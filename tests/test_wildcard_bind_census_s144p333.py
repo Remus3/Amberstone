@@ -4,10 +4,11 @@ ADR-011 makes every RC server local-only; `core/port_handoff.py` and `agents/dae
 `vision_server/__init__.py` records the 0.0.0.0 bind it dropped. Each server has its own bind test, but nothing
 looked across the whole tree for a NEW wildcard bind, and ruff S104 only matches the literal "0.0.0.0" (not "::",
 not an empty host, not `host=""`). Measured 2026-11-07 over every tracked non-test `.py` (vendored kit included):
-every wildcard bind is a row in `SANCTIONED`, the dashboard's deliberate `dashboard/server.py` `HOST = "::"` - the
-dual-stack default the tailnet and LAN viewers depend on, whose live value is `bind_host()` (PKG-5). This pins that
-set exactly (it only shrinks), so a new wildcard bind, or a wildcard default copied into an argparse flag, fails
-here with the file and the bound name.
+every wildcard bind was a row in `SANCTIONED`, then the dashboard's `dashboard/server.py` `HOST = "::"`. The
+operator order of 2026-12-08 ("remove tailscale as a thing"; docs/rulings/2026-12-08-remote-lcu-control.md R0)
+bound the dashboard to 127.0.0.1 in every profile, so `SANCTIONED` is now EMPTY: no production listener may bind a
+wildcard. This pins that set exactly (it only shrinks), so a new wildcard bind, or a wildcard default copied into
+an argparse flag, fails here with the file and the bound name.
 
 Detector (AST, so a docstring, comment or `split("::")` separator never counts). A string constant that is a
 wildcard host (`""`, `0.0.0.0`, `::`, `0:0:0:0:0:0:0:0`, `[::]`, `::0`) is a bind site only in a binding context:
@@ -52,13 +53,8 @@ _SERVER_CALLS = {
     "bind",
 }
 
-# (relpath, bound name) -> why a wildcard bind is deliberate. Only shrinks.
-SANCTIONED = {
-    ("dashboard/server.py", "HOST"): (
-        "the dual-stack default: '::' with IPV6_V6ONLY=0 answers IPv4 and IPv6 for the tailnet and LAN viewers; the "
-        "live bind is bind_host() (RC_DASH_BIND, LOOPBACK_BIND for the packaged launcher)"
-    ),
-}
+# (relpath, bound name) -> why a wildcard bind is deliberate. Only shrinks; empty since 2026-12-08 (R0).
+SANCTIONED: dict[tuple[str, str], str] = {}
 
 
 def _is_wildcard(node: ast.AST | None, *, empty_ok: bool = True) -> bool:
@@ -158,6 +154,15 @@ def test_every_production_wildcard_bind_is_a_sanctioned_row():
         f"wildcard-bind sites changed (ADR-011: RC servers are local-only). new: {sorted(sites - set(SANCTIONED))}; "
         f"gone (drop from SANCTIONED): {sorted(set(SANCTIONED) - sites)}"
     )
+
+
+def test_the_dashboard_listener_is_walked_and_binds_no_wildcard():
+    """Anchor for the now-empty `SANCTIONED`: the walk must still reach the dashboard listener, and the detector
+    must still fire on the shape it used to hold, so an empty census cannot pass by walking nothing."""
+    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
+    assert "dashboard/server.py" in tracked
+    assert _scan((REPO_ROOT / "dashboard" / "server.py").read_text(encoding="utf-8")) == []
+    assert _scan('HOST = "::"\n') == [(1, "HOST")], "positive control: the old dashboard default is still caught"
 
 
 def test_every_sanctioned_site_carries_a_reason_and_is_tracked():

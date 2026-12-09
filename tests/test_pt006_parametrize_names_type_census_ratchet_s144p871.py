@@ -1,7 +1,7 @@
 """S144-P-871 - ruff PT006 (``pytest.mark.parametrize`` names passed as a comma string, not a tuple) is pinned as an exact census.
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select PT006`` over every tracked
-``.py`` minus the vendored ``ops/fleet_kit`` and the agent3 suite: 876 findings in 493 files (re-pinned at the s180 repo landing), one message, ALL of them
+``.py`` minus the vendored ``ops/fleet_kit`` and the agent3 suite: 875 findings in 493 files (re-pinned at s185 C13), one message, ALL of them
 test code (production carries zero, asserted separately). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so PT006
 never runs and no test named it. Every finding is the first argument of a ``pytest.mark.parametrize`` call written as a
 string literal that names more than one argument (``"a, b"``), where the pytest style guide wants ``("a", "b")``.
@@ -295,7 +295,7 @@ _CENSUS = {
     "tests/test_launcher_first_run.py": 4,
     "tests/test_launcher_host_restart_pkg6b.py": 1,
     "tests/test_launcher_key_read_rm810.py": 1,
-    "tests/test_launcher_service_host.py": 4,
+    "tests/test_launcher_service_host.py": 3,
     "tests/test_launcher_update_cycle_pkg6b.py": 1,
     "tests/test_launcher_updater.py": 2,
     "tests/test_lcu_cmd_payload_schema_rm296a.py": 1,
@@ -590,7 +590,7 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 876
+    assert sum(_CENSUS.values()) == 875
     assert len(_CENSUS) == 493
 
 

@@ -78,7 +78,7 @@ def test_line_cite_pattern_catches_the_old_forms():
         ("dashboard/_dispatch.py", "def _gather_get"),
         ("dashboard/_dispatch.py", "def _gather_post"),
         ("dashboard/_dispatch.py", "routes_loop_monitor.GET_ROUTES"),
-        ("dashboard/server.py", 'HOST = "::"'),
+        ("dashboard/server.py", 'HOST = "127.0.0.1"'),
         ("dashboard/server.py", "class _DualStackHTTPServer"),
         ("core/vision_tesseract.py", "_DROP_FIELDS: set"),
         ("core/vision_tesseract.py", "def configure_drop_fields"),

@@ -411,8 +411,7 @@ def launcher_probe_manifest(port: int) -> dict:
         # The host defers restart commands while a game runs (PKG-6b); the
         # probe's [G] restart must not depend on League running on this box.
         "restart_game_guard": False,
-        "profiles": {"packaged": {"env": {"RC_DASH_BIND": "127.0.0.1"},
-                                  "dash_token_gate": False}},
+        "profiles": {"packaged": {"env": {}, "dash_token_gate": False}},
         "services": [{"name": LAUNCHER_PROBE_SERVICE, "role": "agent",
                       "argv": list(LAUNCHER_PROBE_ARGV), "restart": "never",
                       "profiles": ["packaged"]}],

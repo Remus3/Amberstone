@@ -272,7 +272,7 @@ def test_shipped_manifest_points_at_tracked_entry_points():
     (lambda d: d.update(env={"X": None}), "env"),
     (lambda d: d.update(env={"BAD NAME": "1"}), "env"),
     (lambda d: d["profiles"].update(kiosk={"env": {}}), "profile"),
-    (lambda d: d["profiles"]["packaged"]["env"].update(RC_DASH_BIND=5), "env"),
+    (lambda d: d["profiles"]["packaged"]["env"].update(RC_PKG1_SAMPLE=5), "env"),
     (lambda d: d.update(profiles=[]), "profiles"),
 ])
 def test_parse_config_rejects_bad_manifest(mutate, needle):
@@ -283,32 +283,37 @@ def test_parse_config_rejects_bad_manifest(mutate, needle):
     assert needle in str(err.value).lower()
 
 
-# ------------------------------- profile env (PKG-5 dashboard bind)
+# ------------------------------- profile env (the dashboard bind)
+#
+# Operator order 2026-12-08 (docs/rulings/2026-12-08-remote-lcu-control.md
+# R0): dashboard/server.py binds 127.0.0.1 in every profile and reads no
+# bind variable, so no profile may carry one.
 
-BIND = "RC_DASH_BIND"   # dashboard/server.py BIND_ENV (PKG-5)
+REMOVED = ("RC_DASH_BIND", "RC_DASH_CONTROL_NETS")
 
 
-def test_shipped_profiles_pin_the_dashboard_bind():
-    packaged = sh.load_config(SERVICES_JSON, "packaged").env_map()
-    dev = sh.load_config(SERVICES_JSON, "dev").env_map()
-    assert packaged[BIND] == "127.0.0.1", "a default install binds loopback only"
-    assert BIND in dev and dev[BIND] is None, "Legion's profile must leave it UNSET"
+def test_no_profile_sets_a_removed_bind_variable():
+    doc = json.loads(SERVICES_JSON.read_text(encoding="utf-8"))
+    envs = [doc.get("env", {})] + [p.get("env", {}) for p in doc["profiles"].values()]
+    assert len(envs) == 1 + len(sh.PROFILES), "a profile went missing"
+    for env in envs:
+        for name in REMOVED:
+            assert name not in env, name
+    for profile in sh.PROFILES:
+        env = sh.load_config(SERVICES_JSON, profile).env_map()
+        for name in REMOVED:
+            assert name not in env, (profile, name)
 
 
 def test_services_json_names_no_host_or_tailnet_address():
     text = SERVICES_JSON.read_text(encoding="utf-8")
     ips = re.findall(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])", text)
-    assert ips and set(ips) == {"127.0.0.1"}, ips
-    assert not re.search(r"\.ts\.net|tailnet\.|rc-host", text, re.I)
+    assert set(ips) <= {"127.0.0.1"}, ips
+    assert not re.search(r"\.ts\.net|tailnet|tailscale|rc-host|RC_DASH_BIND", text, re.I)
 
 
-def _env_has(env: dict, key: str) -> bool:
-    return any(k.upper() == key.upper() for k in env)
-
-
-@pytest.mark.parametrize("profile, expected", [("packaged", "127.0.0.1"), ("dev", None)])
-def test_profile_env_reaches_the_dashboard_owner(tmp_path, monkeypatch, profile, expected):
-    monkeypatch.setenv(BIND, "192.0.2.7")           # an inherited value (RFC 5737)
+@pytest.mark.parametrize("profile", ["packaged", "dev"])
+def test_profile_env_passes_the_inherited_environment(tmp_path, monkeypatch, profile):
     monkeypatch.setenv("RC_PKG1_INHERITED", "kept")
     root = make_root(tmp_path)
     cfg = sh.load_config(SERVICES_JSON, profile)
@@ -316,15 +321,10 @@ def test_profile_env_reaches_the_dashboard_owner(tmp_path, monkeypatch, profile,
     host = make_host(root, cfg, popen=fp, job=FakeJob([]))
     host.start()
     assert len(fp.calls) == len(cfg.services)
-    sup_kw = next(kw for argv, kw in fp.calls if any("rc_supervisor.py" in a for a in argv))
-    for env in [sup_kw["env"]] + [kw["env"] for _argv, kw in fp.calls]:
-        assert env is not None
-        assert env.get("RC_PKG1_INHERITED") == "kept", "the rest is inherited"
-        if expected is None:
-            assert not _env_has(env, BIND), "dev removes an inherited bind"
-        else:
-            assert env[BIND] == expected
-    assert os.environ[BIND] == "192.0.2.7", "the host's own environment is untouched"
+    for _argv, kw in fp.calls:
+        env = kw["env"]
+        assert env is None or env.get("RC_PKG1_INHERITED") == "kept", "the rest is inherited"
+    assert os.environ["RC_PKG1_INHERITED"] == "kept", "the host's own environment is untouched"
 
 
 def test_child_environment_inherits_when_there_is_nothing_to_change():

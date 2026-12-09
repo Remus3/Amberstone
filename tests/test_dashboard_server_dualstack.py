@@ -1,12 +1,18 @@
-"""Regression guard for the 2026-06-02 dual-stack dashboard bind.
+"""Regression guard for the :8888 listener's address family.
 
-`rc-host` resolves IPv6-first on clients (Tailscale AAAA fd7a:... + link-local
-fe80::). A v4-only 0.0.0.0 listener left the browser's IPv6 connects - including
-the long-lived /api/state-stream EventSource that carries live data - hitting no
-listener, so the hostname "loaded the page but showed no live data" (page
-survived via IPv4 fallback) while typed IPv4 URLs worked fully. These pins lock
-the dual-stack bind (`::` + IPV6_V6ONLY=0) so a refactor can't silently regress
-it back to an IPv4-only listener.
+History: on 2026-06-02 the dashboard moved to a dual-stack ``::`` bind
+(IPV6_V6ONLY=0) because an IPv6-first host name left a v4-only listener
+answering half the browser's connects. The operator order of 2026-12-08
+("remove tailscale as a thing"; docs/rulings/2026-12-08-remote-lcu-control.md
+R0) made RC single-machine: the listener binds ``127.0.0.1`` only, so no
+remote name resolves to it and the dual-stack default is gone.
+
+THE ::1 STALL TRAP. ``localhost`` can resolve to ``::1`` first; a client that
+dials ``localhost`` then tries an address nobody listens on before falling
+back. Every caller dials ``127.0.0.1``, never ``localhost``.
+
+The ``_DualStackMixin`` machinery stays: an IPv4 literal gets an AF_INET
+socket, and an IPv6 literal (a test's ``::1``) still gets IPV6_V6ONLY cleared.
 """
 from __future__ import annotations
 
@@ -22,26 +28,24 @@ class _Noop(BaseHTTPRequestHandler):
         pass
 
 
-class DualStackBindTests(unittest.TestCase):
-    def test_host_is_v6_wildcard(self) -> None:
-        self.assertEqual(srv.HOST, "::")
+class LoopbackBindTests(unittest.TestCase):
+    def test_host_is_ipv4_loopback(self) -> None:
+        self.assertEqual(srv.HOST, "127.0.0.1")
+        self.assertEqual(srv.bind_host(), "127.0.0.1")
 
-    def test_dual_protocol_server_is_v6(self) -> None:
-        self.assertEqual(
-            srv._DualProtocolHTTPServer.address_family, socket.AF_INET6
-        )
+    def test_the_bind_family_is_af_inet(self) -> None:
+        self.assertEqual(srv._family_for(srv.HOST), socket.AF_INET)
 
-    def test_dual_stack_fallback_is_v6(self) -> None:
-        self.assertEqual(
-            srv._DualStackHTTPServer.address_family, socket.AF_INET6
-        )
+    def test_a_real_bind_of_host_is_loopback_v4(self) -> None:
+        s = srv._DualStackHTTPServer((srv.HOST, 0), _Noop)
+        try:
+            self.assertEqual(s.socket.family, socket.AF_INET)
+            self.assertEqual(s.server_address[0], "127.0.0.1")
+        finally:
+            s.server_close()
 
-    def test_mixin_clears_v6only_on_real_bind(self) -> None:
-        # Binding the no-TLS fallback exercises _DualStackMixin.server_bind on a
-        # real socket. Assert the family is v6 AND IPV6_V6ONLY is cleared so the
-        # single listener accepts IPv4 (v4-mapped) connections too - the exact
-        # property that lets an IPv6-first hostname reach the dashboard.
-        s = srv._DualStackHTTPServer(("::", 0), _Noop)
+    def test_an_ipv6_literal_still_clears_v6only(self) -> None:
+        s = srv._DualStackHTTPServer(("::1", 0), _Noop)
         try:
             self.assertEqual(s.socket.family, socket.AF_INET6)
             self.assertEqual(

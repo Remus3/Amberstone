@@ -35,8 +35,8 @@
 // 3.11.9 embed from April, missing half the lock) is refused by name in
 // `rejected`, which main.js logs - never picked silently.
 // Profile: --profile=<p> > RC_LAUNCHER_PROFILE > packaged when packaged, dev
-// for a checkout launch (dev keeps the wildcard :8888 bind the tailnet view
-// needs, PACKAGING_PLAN V3). Opt-out: --no-host or RC_SHELL_NO_HOST=1 - the
+// for a checkout launch (dev adds the Phase 3 supervisor; :8888 binds
+// 127.0.0.1 in both, ruling 2026-12-08 R0). Opt-out: --no-host or RC_SHELL_NO_HOST=1 - the
 // shell then behaves exactly as before PKG-6 (it loads the origin and
 // starts nothing).
 //

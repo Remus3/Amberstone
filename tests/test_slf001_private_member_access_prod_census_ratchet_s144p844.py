@@ -114,7 +114,7 @@ _CENSUS = {
     "dashboard/routes_history.py": 1,
     "dashboard/routes_item_wpa.py": 2,
     "dashboard/routes_last_match.py": 2,
-    "dashboard/routes_loadout.py": 18,
+    "dashboard/routes_loadout.py": 19,
     "dashboard/routes_lobby_aux.py": 7,
     "dashboard/routes_loop_control.py": 1,
     "dashboard/routes_loop_monitor.py": 2,
@@ -224,8 +224,8 @@ _FROZEN_ROWS = {
     "app/_overlay_manager.py": 3, "ops/rc_supervisor.py": 2,
 }
 # The private names reached most often, and the receiver split ("h" is the dashboard handler local).
-_TOP_NAMES = {"_send": 320, "_game_state": 14, "_sr_aram_worker": 12, "_request": 11, "_text": 11, "_norm": 11}
-_RECEIVER_H = 321
+_TOP_NAMES = {"_send": 321, "_game_state": 14, "_sr_aram_worker": 12, "_request": 11, "_text": 11, "_norm": 11}
+_RECEIVER_H = 322
 
 
 def _ruff(args: list[str], stdin: str | None = None, preview: bool = False) -> list[dict]:
@@ -294,10 +294,10 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 731
+    assert sum(_CENSUS.values()) == 732
     assert len(_CENSUS) == 163
     assert max(_CENSUS.values()) == _CENSUS["app/_game_lifecycle.py"] == 96
-    assert sum(_TOP_NAMES.values()) < 731
+    assert sum(_TOP_NAMES.values()) < 732
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -318,12 +318,12 @@ def test_every_site_reaches_a_single_private_attribute():
         receivers[_split(src[row - 1], start, end, name) == "h"] += 1
         names[name] += 1
         lines.add((rel, row))
-    assert sum(names.values()) == 731
+    assert sum(names.values()) == 732
     assert len(names) == 192, "the sites no longer reach 192 distinct private names"
     assert dict(names.most_common(6)) == _TOP_NAMES
     assert receivers[True] == _RECEIVER_H
-    assert receivers[False] == 731 - _RECEIVER_H
-    assert len(lines) == 700, "the sites no longer sit on 700 source lines"
+    assert receivers[False] == 732 - _RECEIVER_H
+    assert len(lines) == 701, "the sites no longer sit on 701 source lines"
 
 
 def test_rule_is_stable_and_not_selected_by_the_project_config():

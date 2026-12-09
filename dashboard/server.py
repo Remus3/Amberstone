@@ -5,7 +5,8 @@ Slice 2D (2026-05-01): extracts _DualProtocolHTTPServer + cert lookup
 
 Owns the HTTP/TLS multiplexing socket layer (the 2026-04-28 Game-PC fix
 for plain-HTTP clients hanging on a TLS-only listen socket), the bind
-host and control-peer policy (PKG-5), the cert lookup at ops/tls/rc.pem +
+host (127.0.0.1 only) and control-peer policy (PKG-5, narrowed by the
+2026-12-08 ruling R0), the cert lookup at ops/tls/rc.pem +
 rc-key.pem, and the start-up that runs the server on a daemon thread and
 then starts, each fail-soft: the :8889 vision watchdog, the Daemon Slayer
 :8860 ensure-running check, the TFT scouting watcher, the vision_tracker
@@ -20,11 +21,9 @@ the dashboard package consumes it anymore.
 """
 from __future__ import annotations
 
-import functools
 import html
 import ipaddress
 import logging
-import os
 import re
 import socket
 import threading
@@ -35,47 +34,30 @@ from pathlib import Path
 _log = logging.getLogger("rc.web_dashboard")
 
 PORT = 8888
-# Dual-stack bind. The tailnet node name resolves IPv6-first on clients (Tailscale AAAA
-# fd7a:... + link-local fe80::). A v4-only 0.0.0.0 listener left the browser's
-# IPv6 connect attempts - including the long-lived /api/state-stream EventSource
-# that carries live data - failing with no listener, so the hostname "loaded the
-# page but showed no live data" (page survived via IPv4 fallback) while typed
-# IPv4 URLs worked fully. "::" + IPV6_V6ONLY=0 answers both families. (2026-06-02)
-# HOST is the DEFAULT bind; the live one is bind_host() (PKG-5, below).
-HOST = "::"
-
-# PKG-5 (docs/PACKAGING_PLAN.md, security MUST-FIX M5): the bind host is an
-# IP literal from RC_DASH_BIND; unset keeps HOST (Legion unchanged - the
-# tailnet view and LAN page viewers depend on the wildcard). The packaged
-# launcher sets LOOPBACK_BIND (127.0.0.1: the shell's default origin, and
-# Chromium treats it as a secure context without a cert).
-BIND_ENV = "RC_DASH_BIND"
-LOOPBACK_BIND = "127.0.0.1"
+# RC is single-machine (operator order 2026-12-08, recorded in
+# docs/rulings/2026-12-08-remote-lcu-control.md R0): :8888 binds IPv4
+# loopback in every launcher profile and no environment variable changes it.
+# It replaced a "::" dual-stack default and an env-selected bind (PKG-5).
+# 127.0.0.1 is also the rc-shell's origin, which Chromium treats as a secure
+# context without a cert.
+#
+# THE ::1 STALL TRAP: "localhost" can resolve to ::1 first, and nothing
+# listens there, so a client that dials "localhost" stalls on the IPv6
+# attempt before it falls back. Every caller dials 127.0.0.1, never localhost.
+HOST = "127.0.0.1"
 
 
-def bind_host(environ=None) -> str:
-    """The host :8888 binds: ``RC_DASH_BIND`` when set, else ``HOST``.
+def bind_host() -> str:
+    """The host :8888 binds: always ``HOST`` (IPv4 loopback), in every profile.
 
-    Only an IP literal is accepted - no name resolution at bind time, and no
-    host name has to be written anywhere. Anything else FAILS CLOSED to
-    ``LOOPBACK_BIND`` (logged): a typo must narrow exposure, never widen it.
+    No environment variable is read: a remote bind is not configurable (R0).
     """
-    env = os.environ if environ is None else environ
-    value = (env.get(BIND_ENV) or "").strip()
-    if not value:
-        return HOST
-    try:
-        ipaddress.ip_address(value)
-    except ValueError:
-        _log.warning("%s=%r is not an IP literal - binding %s instead (PKG-5)",
-                     BIND_ENV, value[:64], LOOPBACK_BIND)
-        return LOOPBACK_BIND
-    return value
+    return HOST
 
 
 def _family_for(host: str) -> int:
-    """AF_INET for an IPv4 literal; AF_INET6 (the dual-stack default) for
-    every other value, so ``"::"`` / ``"::1"`` / ``""`` bind as before."""
+    """AF_INET for an IPv4 literal (``HOST``); AF_INET6 for any other value,
+    which only a test hands ``_build_server`` (``"::1"``)."""
     try:
         if ipaddress.ip_address(host).version == 4:
             return socket.AF_INET
@@ -84,24 +66,20 @@ def _family_for(host: str) -> int:
     return socket.AF_INET6
 
 
-# PKG-5 (M5): who may drive the control endpoints (dashboard/_handler.py
-# ``is_control_endpoint``: /api/lcu-cmd, /api/loadout/apply,
-# /api/sr-draft/apply, /api/command, /api/input, /api/analyze, every POST
-# under /api/decisions/) when no RC_DASH_TOKEN is configured. Tailscale
-# numbers its nodes from the CGNAT block and its own ULA /48.
-CONTROL_NETS_ENV = "RC_DASH_CONTROL_NETS"
-TAILNET_NETS = (
-    ipaddress.ip_network("100.64.0.0/10"),
-    ipaddress.ip_network("fd7a:115c:a1e0::/48"),
-)
+# PKG-5 (M5), narrowed by R0: who may drive the control endpoints
+# (dashboard/_handler.py ``is_control_endpoint``: /api/lcu-cmd,
+# /api/loadout/apply, /api/sr-draft/apply, /api/lcu/auto-accept,
+# /api/command, /api/input, /api/analyze, every POST under /api/decisions/
+# and the rest of that set). Loopback and this machine only; a configured
+# RC_DASH_TOKEN is an additional gate, never a way in.
 
 
 def _peer_ip(value):
     """An address string as an ``ipaddress`` object, or None.
 
     The %-zone is dropped (a link-local peer and the address it reached
-    share it) and a v4-mapped IPv6 address - what the dual-stack listener
-    reports for every IPv4 client - is unwrapped to its IPv4 form.
+    share it) and a v4-mapped IPv6 address - what an IPv6 listener reports
+    for an IPv4 client - is unwrapped to its IPv4 form.
     """
     if not isinstance(value, str) or not value:
         return None
@@ -113,55 +91,26 @@ def _peer_ip(value):
     return mapped if mapped is not None else ip
 
 
-@functools.lru_cache(maxsize=8)
-def _extra_control_nets(raw: str) -> tuple:
-    nets = []
-    for raw_part in raw.split(","):
-        part = raw_part.strip()
-        if not part:
-            continue
-        try:
-            nets.append(ipaddress.ip_network(part, strict=False))
-        except ValueError:
-            _log.warning("%s: ignoring %r (not a CIDR) (PKG-5)",
-                         CONTROL_NETS_ENV, part[:64])
-    return tuple(nets)
-
-
-def control_peer_allowed(peer, local=None, environ=None) -> bool:
-    """True when ``peer`` may POST a control endpoint with no token set.
+def control_peer_allowed(peer, local=None) -> bool:
+    """True when ``peer`` may POST a control endpoint.
 
     ``peer`` is the client address, ``local`` the address the connection
-    arrived on (``getsockname()``; None when unknown). Admitted:
+    arrived on (``getsockname()``; None when unknown). Admitted, and only
+    these (R0, docs/rulings/2026-12-08-remote-lcu-control.md):
 
     * loopback;
-    * this machine itself: peer == local (a browser on this box opening
-      its own LAN or tailnet address);
-    * the tailnet: peer AND local inside ``TAILNET_NETS``, so a LAN host
-      that happens to number from 100.64.0.0/10 is not admitted by
-      arriving on the LAN address; an unknown ``local`` admits no tailnet
-      peer;
-    * any CIDR in ``RC_DASH_CONTROL_NETS`` (comma-separated; the explicit
-      opt-in to readmit a LAN range).
+    * this machine itself: peer == local.
 
-    Everything else - the LAN, link-local, an unparseable peer - is False.
+    Everything else - another host on any network, link-local, an
+    unparseable peer, any peer when ``local`` is unknown - is False. No
+    environment variable widens it, and a configured RC_DASH_TOKEN does not
+    admit a peer this refuses (dashboard/_handler.py runs this gate first).
 
-    Limits, by design (know them before relying on this gate):
-
-    * ``RC_DASH_CONTROL_NETS`` matches per address family AFTER a v4-mapped
-      peer is unwrapped: ``0.0.0.0/0`` admits EVERY IPv4 peer (the whole
-      LAN and anything routed in), while ``::/0`` admits every IPv6 peer
-      and NO IPv4 peer. Name the narrowest range that works.
-    * The tailnet rule is range-only: any overlay network numbering from
-      100.64.0.0/10 or fd7a:115c:a1e0::/48 on an interface of this machine
-      is admitted, not just Tailscale. It also relies on the OS dropping a
-      packet that arrives on the LAN interface addressed to the tailnet IP
-      (Windows' default strong-host receive model does; enabling
-      weakhostreceive or IP forwarding on that interface weakens it).
-    * A local reverse proxy or tunnel (Tailscale Funnel / serve, ngrok, an
-      SSH -R forward) connects from loopback, so every remote caller it
-      forwards looks like loopback and is admitted. Run none in front of
-      :8888, or set RC_DASH_TOKEN (which then gates every peer).
+    Limit, by design: a local reverse proxy or tunnel (ngrok, an SSH -R
+    forward, any port forwarder) connects from loopback, so every remote
+    caller it forwards looks like loopback and is admitted. None may run in
+    front of :8888 (R0); a distribution build also refuses every LCU write
+    outright (R1), which a tunnel cannot get past.
     """
     ip = _peer_ip(peer)
     if ip is None:
@@ -169,14 +118,7 @@ def control_peer_allowed(peer, local=None, environ=None) -> bool:
     if ip.is_loopback:
         return True
     here = _peer_ip(local)
-    if here is not None and ip == here:
-        return True
-    if here is not None and any(ip in net for net in TAILNET_NETS) \
-            and any(here in net for net in TAILNET_NETS):
-        return True
-    env = os.environ if environ is None else environ
-    raw = (env.get(CONTROL_NETS_ENV) or "").strip()
-    return bool(raw) and any(ip in net for net in _extra_control_nets(raw))
+    return here is not None and ip == here
 
 
 # S144-T-1795: Windows-only; None elsewhere, where SO_REUSEADDR never lets a
@@ -185,17 +127,18 @@ _EXCLUSIVE_ADDR = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
 
 
 class _DualStackMixin:
-    """Bind AF_INET6 with IPV6_V6ONLY disabled so a single listener accepts both
-    IPv6 and IPv4 (v4-mapped) connections. Must set the sockopt before bind, so
-    we hook server_bind (the socket already exists, unbound, at this point).
+    """Pick the socket family from the bind host and harden the bind.
+
+    The live host is ``HOST`` (127.0.0.1), an IPv4 literal, so the listener
+    is AF_INET - an AF_INET6 socket cannot bind 127.0.0.1. The family is set
+    per INSTANCE before the socket exists. An IPv6 literal (only a test binds
+    one, ``::1``) keeps the class default AF_INET6 with IPV6_V6ONLY cleared;
+    the sockopt must be set before bind, so server_bind is hooked (the socket
+    already exists, unbound, at this point).
 
     On Windows the bind is EXCLUSIVE (SO_EXCLUSIVEADDRUSE, no SO_REUSEADDR;
     S144-T-1795): a second listener on a live port fails to bind instead of
     sharing its connections.
-
-    PKG-5: an IPv4-literal host (the packaged ``LOOPBACK_BIND``) gets an
-    AF_INET socket instead - an AF_INET6 socket cannot bind 127.0.0.1. Set
-    per INSTANCE before the socket exists; the class default stays AF_INET6.
     """
 
     address_family = socket.AF_INET6
@@ -339,15 +282,15 @@ class _GuardedThreadStartMixin:
 
 class _DualStackHTTPServer(_DualStackMixin, _GuardedThreadStartMixin,
                            ThreadingHTTPServer):
-    """Plain (no-TLS) dual-stack fallback used when the mkcert pair is absent."""
+    """Plain (no-TLS) fallback used when the mkcert pair is absent."""
 
 
 class _DualProtocolHTTPServer(_DualStackMixin, _GuardedThreadStartMixin,
                               ThreadingHTTPServer):
     """Accept BOTH plain HTTP and TLS on the same port (2026-04-28
     Game-PC fix). Stdlib wrap_socket() over the listen socket forces every
-    accept() into a TLS handshake - a plaintext `http://` request from a
-    LAN host then connects, never receives bytes back, and times out.
+    accept() into a TLS handshake - a plaintext `http://` request then
+    connects, never receives bytes back, and times out.
 
     This server peeks the first byte per connection:
       * 0x16 (TLS ClientHello)  -> wrap in the TLS context, serve as TLS
@@ -366,7 +309,7 @@ class _DualProtocolHTTPServer(_DualStackMixin, _GuardedThreadStartMixin,
     """
 
     # Total for a connection's setup: peek + 301 head read + TLS handshake.
-    # A loopback / tailnet handshake takes milliseconds; 5.0 s is the
+    # A loopback handshake takes milliseconds; 5.0 s is the
     # per-operation peek timeout this replaces (and RM-739's mc deadline),
     # now a deadline across every step.
     negotiate_deadline_s = 5.0
@@ -560,6 +503,8 @@ def _redirect_host_allowed(host: str) -> bool:
     only the configured / bound addresses. Reverses if: a proxy or other
     in-path client is measured sending an IP-literal Host that differs from
     the address it connected to, or the RM-759 allowlist narrows IP literals.
+    Since R0 (2026-12-08) the listener is loopback-only, so the only client
+    this can redirect is one on this machine.
     """
     try:
         # Deferred like start_dashboard's Handler import, and from the
@@ -598,7 +543,7 @@ def _tls_context(cert_path: Path, key_path: Path):
 
 def _build_server(app_dir: Path, handler_class, *, host: str | None = None,
                   port: int = PORT):
-    """The :8888 listener, bound to ``host`` (default ``bind_host()``, PKG-5).
+    """The :8888 listener, bound to ``host`` (default ``bind_host()``, 127.0.0.1).
 
     If ops/tls/rc.pem + rc-key.pem exist (mkcert-issued), a
     _DualProtocolHTTPServer (HTTP requests get a 301 to HTTPS on the same

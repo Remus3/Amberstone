@@ -30,10 +30,10 @@ Process hygiene
   stream here would grow without bound.
 
 Profiles (services.json `profiles`, chosen by --profile): `packaged` = a
-default install, the dashboard bound to loopback (RC_DASH_BIND=127.0.0.1,
-read by dashboard/server.py, PACKAGING_PLAN M5); `dev` = the operator's
-linked checkout, RC_DASH_BIND removed so :8888 keeps the wildcard bind its
-tailnet view needs (PACKAGING_PLAN V3), plus the Phase 3 supervisor.
+default install; `dev` = the operator's linked checkout, plus the Phase 3
+supervisor. The dashboard binds 127.0.0.1 in both and reads no bind
+variable (dashboard/server.py; ruling 2026-12-08 R0,
+docs/rulings/2026-12-08-remote-lcu-control.md).
 
 Lifecycle
 - Start: probe first (3.3). A healthy supervisor already holding the
@@ -291,7 +291,7 @@ class HostConfig:
     stop_grace_s: float = 15.0
     # The merged environment overrides for this profile: top-level `env`,
     # then `profiles.<profile>.env`. A None value removes an inherited
-    # variable (the dev profile pins RC_DASH_BIND unset this way).
+    # variable.
     env: Tuple[Tuple[str, Optional[str]], ...] = ()
     # PKG-1b: `profiles.<profile>.dash_token_gate`. True exports the stored
     # per-install dashboard token as RC_DASH_TOKEN to every service; default
@@ -1839,8 +1839,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="the launching shell; its exit stops every service")
     ap.add_argument("--services", default=None, help="manifest (default: services.json here)")
     ap.add_argument("--profile", choices=PROFILES, default="packaged",
-                    help="packaged = loopback dashboard; dev = linked checkout, "
-                         "wildcard bind kept for the tailnet view")
+                    help="packaged = default install; dev = linked checkout "
+                         "(adds the Phase 3 supervisor); loopback dashboard in both")
     ap.add_argument("--python", default=None, help="interpreter for the services")
     ap.add_argument("--no-stdin", action="store_true",
                     help="do not treat stdin as the quit channel")

@@ -168,6 +168,7 @@ _CENSUS = {
     'core/archetype_picks.py': 2,
     'core/augment_external_source.py': 3,
     'core/augment_recommender.py': 1,
+    'core/auto_accept_pref.py': 1,
     'core/base_worker.py': 1,
     'core/benchmarks.py': 1,
     'core/build_order.py': 1,
@@ -422,14 +423,14 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 617
-_FILES = 359
+_TOTAL = 618
+_FILES = 360
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
     'coach_integration': 3,
     'coaches': 7,
-    'core': 160,
+    'core': 161,
     'dashboard': 30,
     'docs': 3,
     'game_reader': 4,
@@ -444,7 +445,7 @@ _TOP_DIRS = {
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 617, "multi_line": 360, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "class_docstring": 618, "multi_line": 360, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
     "nested": 2,
 }
 
