@@ -528,6 +528,20 @@ from game state. A non-directive rewrite is not part of the first submission;
 it may be filed as a post-approval portal change. Hand-off Q8 ("advertise League
 live coaching?") is recorded as ANSWERED NO (compliance, not taste).
 
+League post-game recorder (s185 C33): `rc-gep/src/lol_recorder.js`, wired by
+`wireLolGep` in `rc-gep/src/main.js`, enables only in-game League 5426 (never
+the launcher id, never a champ-select / lobby / queue feature) with
+`LOL_FEATURES` = `live_client_data` + `matchState` (`rc-gep/src/features.js`).
+During a game the main process only buffers, in memory, the user's own
+active-player names and runes, the own `all_players` row (other rows dropped
+at ingest), the own events (other names stripped) and own-row snapshots; the
+window's `amberstone:league-last-review` IPC answers `record: null` while a
+game is active. On GameEnd (or the matchEnd event) the record is written to
+`<userData>/league-reviews/` (last 20 kept) and only then is the window told.
+A game closed without an end signal is dropped. Gold, damage and the "At a
+glance" facts stay empty: their source is the launcher-only `end_game` feature.
+Unproven until a real League game runs under ow-electron.
+
 ## 4. External state as of 2026-12-06 (updated 2026-12-08)
 
 - Domain amberstone.lol registered; DNS + hosting on Cloudflare; Cloudflare Pages

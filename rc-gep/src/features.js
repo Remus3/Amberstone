@@ -22,7 +22,7 @@
 // supported-games/teamfight-tactics); the live status feed
 // https://game-events-status.overwolf.com/gamestatus_prod.json names 28164 =
 // "Teamfight Tactics", 28162 = "Teamfight Tactics PBE", 5426 = "League of
-// Legends" (NOT TFT, never enabled here). 21570 appears there only as
+// Legends" (NOT TFT, never in this list; see the League section below). 21570 appears there only as
 // "Teamfight Tactics Set 17" (state 0), is on no docs page, and was removed
 // from this list as unconfirmed.
 export const TFT_GAME_IDS = Object.freeze([28164, 28162]);
@@ -121,3 +121,70 @@ export const INFO_MAP = Object.freeze({
 // GEP info keys whose level field is the STAR level of a unit, kept distinct
 // from the player level, so the RC normaliser never conflates the two.
 export const STAR_LEVEL_KEYS = Object.freeze(["board_pieces", "bench_pieces"]);
+
+// ---------------------------------------------------------------------------
+// League of Legends (s185 C33): the user's OWN post-game review only.
+//
+// Kept apart from TFT_GAME_IDS / FEATURES so the TFT path is unchanged. Only
+// the IN-GAME League id is ever enabled; the League launcher id is never
+// registered here, and no champ-select, lobby, queue or launcher feature is
+// subscribed (docs/AMBERSTONE_PUBLIC_APP.md 2a RULING C: no live League
+// surface; post-game own data only). 5426 = "League of Legends" in the live
+// status feed and on the ow-electron League page
+// (https://dev.overwolf.com/ow-electron/live-game-data-gep/supported-games/
+// league-of-legends).
+// ---------------------------------------------------------------------------
+export const LOL_GAME_IDS = Object.freeze([5426]);
+
+export function isLolGameId(gameId) {
+  const n = Number(gameId);
+  return LOL_GAME_IDS.includes(n);
+}
+
+// The minimum feature set for the fields renderLolReview already reads
+// (rc-gep/renderer/lol_model.js):
+//   live_client_data  active_player names + fullRunes (lol_model.js:151-154,
+//                     :367-368), the own all_players row: championName,
+//                     position, items, summonerSpells, scores, level, runes
+//                     (:191-194, :216, :232, :389-392, :404-447), events incl.
+//                     GameEnd for result and duration (:272-276, :326, :415),
+//                     game_data.gameTime to stamp the snapshots (:197-204)
+//   matchState        queueId for the queue label (:424, :430; gameMode is
+//                     unreliable per Overwolf), matchId, and the matchEnd event
+// Fields lol_model reads only from the launcher end_game feature (gold,
+// damage, the "At a glance" facts) stay absent: that feature is launcher-only.
+export const LOL_FEATURES = Object.freeze(["live_client_data", "matchState"]);
+
+// The info keys the League recorder accepts per feature; every other key is
+// dropped at ingest (live_client_data.port is a local client port, never kept).
+export const LOL_INFO_KEYS = Object.freeze({
+  live_client_data: Object.freeze(["active_player", "all_players", "events", "game_data"]),
+  matchState: Object.freeze(["queueId", "matchId", "matchStarted"]),
+});
+
+// Features the League side may NEVER subscribe: champ-select / lobby / launcher
+// (game_flow, lcu_info, end_game, lobby_info, champ_select), other players
+// (summoner_info carries rank; teams is the whole roster; team_frames carries
+// ally ultimate cooldowns; chat), jungle timers, and augments (operator rule).
+export const LOL_FORBIDDEN_FEATURES = Object.freeze([
+  "augments",
+  "champ_select",
+  "lobby_info",
+  "game_flow",
+  "lcu_info",
+  "end_game",
+  "summoner_info",
+  "teams",
+  "team_frames",
+  "chat",
+  "jungle_camps",
+]);
+
+export function assertLolFeaturesSafe(features) {
+  for (const bad of LOL_FORBIDDEN_FEATURES) {
+    if (features.includes(bad)) {
+      throw new Error("rc-gep: LOL_FEATURES must never include " + bad);
+    }
+  }
+}
+assertLolFeaturesSafe(LOL_FEATURES);

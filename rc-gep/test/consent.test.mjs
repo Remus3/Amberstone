@@ -296,11 +296,12 @@ test("preload exposes only the two privacy calls over the consent.js channels", 
   const invoked = [];
   const electron = {
     contextBridge: { exposeInMainWorld: (key, api) => (exposed[key] = api) },
-    ipcRenderer: { invoke: (ch) => (invoked.push(ch), Promise.resolve({ ok: true })) },
+    ipcRenderer: { invoke: (ch) => (invoked.push(ch), Promise.resolve({ ok: true })), on: () => {} },
   };
   const sandbox = { require: (m) => (m === "electron" ? electron : assert.fail("preload required " + m)) };
   vm.runInNewContext(src, sandbox, { filename: "preload.cjs" });
-  assert.deepEqual(Object.keys(exposed), ["amberstonePrivacy"]);
+  // s185 C33 added the League review bridge (pinned in test/lol_recorder.test.mjs).
+  assert.deepEqual(Object.keys(exposed), ["amberstonePrivacy", "amberstoneLeague"]);
   assert.deepEqual(Object.keys(exposed.amberstonePrivacy).sort(), ["consentStatus", "openAdPrivacySettings"]);
   await exposed.amberstonePrivacy.openAdPrivacySettings();
   await exposed.amberstonePrivacy.consentStatus();

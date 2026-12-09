@@ -19,6 +19,9 @@
 //     EXCLUDES augments (see features.js).
 //   - subscribe new-info-update and new-game-event; forward each scrubbed
 //     event to RC via the Forwarder (forward.js).
+//   - League (s185 C33): wireLolGep enables ONLY in-game League 5426 with
+//     LOL_FEATURES and feeds lol_recorder.js, which buffers own-row data in
+//     memory and releases a review to the window only after the match ends.
 //
 // ASCII only. No em/en dashes, no smart quotes.
 
@@ -26,9 +29,10 @@
 
 import { scrub, scrubInfoUpdate } from "./scrub.js";
 import { Forwarder, loadToken, defaultSpoolPath } from "./forward.js";
-import { FEATURES, isTftGameId } from "./features.js";
+import { FEATURES, LOL_FEATURES, isTftGameId, isLolGameId } from "./features.js";
 import { createDesktopWindow } from "./window.js";
 import { createConsentGate, wireConsentIpc } from "./consent.js";
+import { createLolRecorder, createLolStore, gepPayloads, wireLolIpc } from "./lol_recorder.js";
 
 // Minimal console logger that NEVER prints a token or a raw event body.
 const defaultLogger = {
@@ -126,7 +130,11 @@ export function wireGep(deps) {
     );
   };
 
+  // A League (5426) update belongs to wireLolGep, never to the TFT forwarder.
+  const isLol = (e) => isLolGameId(detectedGameId(e));
+
   const onInfoUpdate = (e) => {
+    if (isLol(e)) return;
     const envelope = toForwardEnvelope("new-info-update", e);
     if (envelope === null) return; // not an INFO_MAP key: forward nothing.
     Promise.resolve(forwarder.send(envelope)).catch((err) =>
@@ -135,6 +143,7 @@ export function wireGep(deps) {
   };
 
   const onGameEvent = (e) => {
+    if (isLol(e)) return;
     Promise.resolve(forwarder.send(toForwardEnvelope("new-game-event", e))).catch((err) =>
       logger.error("forward new-game-event failed: " + (err && err.message))
     );
@@ -145,6 +154,64 @@ export function wireGep(deps) {
   gep.on("new-game-event", onGameEvent);
 
   return { onGameDetected, onInfoUpdate, onGameEvent };
+}
+
+// wireLolGep: the League counterpart of wireGep (s185 C33). Same emitter, same
+// retry helper, but it enables ONLY the in-game League id (features.js
+// LOL_GAME_IDS) with LOL_FEATURES, and hands every update to the recorder
+// (lol_recorder.js), which buffers in memory and releases a review only after
+// the match ends. Nothing here forwards, spools or reaches a window.
+// deps: { gep, recorder, logger?, features?, setFeatures? }.
+export function wireLolGep(deps) {
+  const gep = deps.gep;
+  const recorder = deps.recorder;
+  const logger = deps.logger || defaultLogger;
+  const features = deps.features || LOL_FEATURES;
+  const setFeatures =
+    deps.setFeatures ||
+    ((gameId) =>
+      setRequiredFeaturesWithRetry(
+        (gid, feats) => gep.setRequiredFeatures(gid, feats),
+        gameId,
+        features,
+        { logger }
+      ));
+
+  // (payload) or (event, gameId, ...): the game id is the second argument when
+  // it is a plain value, else read from the payload.
+  const gameIdOf = (args) =>
+    args.length > 1 && args[1] != null && typeof args[1] !== "object" ? args[1] : detectedGameId(args[0]);
+
+  const onGameDetected = (...args) => {
+    const gameId = gameIdOf(args);
+    if (!isLolGameId(gameId)) return; // TFT and everything else: not ours.
+    const e = args[0];
+    if (e && typeof e.enable === "function") e.enable();
+    recorder.gameDetected(Number(gameId));
+    Promise.resolve(setFeatures(Number(gameId), features)).catch((err) =>
+      logger.error("setFeatures threw for game " + gameId + ": " + (err && err.message))
+    );
+  };
+
+  const onInfoUpdate = (...args) => {
+    for (const p of gepPayloads(args)) recorder.ingestInfo(p);
+  };
+
+  const onGameEvent = (...args) => {
+    for (const p of gepPayloads(args)) recorder.ingestEvent(p);
+  };
+
+  const onGameExit = (...args) => {
+    const gameId = gameIdOf(args);
+    if (isLolGameId(gameId)) recorder.gameExited(Number(gameId));
+  };
+
+  gep.on("game-detected", onGameDetected);
+  gep.on("new-info-update", onInfoUpdate);
+  gep.on("new-game-event", onGameEvent);
+  gep.on("game-exit", onGameExit);
+
+  return { onGameDetected, onInfoUpdate, onGameEvent, onGameExit };
 }
 
 // ---------------------------------------------------------------------------
@@ -175,10 +242,16 @@ async function bootstrap() {
     app.overwolf.disableAnonymousAnalytics();
   }
 
-  const packages = app.overwolf.packages;
-  const gep = packages.gep;
+  // GEP is absent in a plain Electron dev run: degrade quietly (no live data
+  // this launch), as the consent gate does for a missing CMP API.
+  const packages = (app.overwolf && app.overwolf.packages) || null;
+  const gep = (packages && packages.gep) || null;
 
-  wireGep({ gep, forwarder, logger });
+  if (gep) {
+    wireGep({ gep, forwarder, logger });
+  } else {
+    logger.info("Overwolf GEP not present (plain Electron dev mode?): no game data this launch");
+  }
 
   // RM-2154: the front-facing desktop window (Comp Book + post-game review,
   // Overwolf Ads slot in this window only).
@@ -192,8 +265,26 @@ async function bootstrap() {
   wireConsentIpc({ ipcMain: electron.ipcMain, gate: consentGate, window: win, logger });
   consentGate.start();
 
+  // s185 C33: the League post-game recorder. Reviews live in userData only;
+  // the window hears of one only after the match ends (lol_recorder.js).
+  try {
+    const lolStore = createLolStore({ userDataDir: app.getPath("userData"), logger });
+    let lolIpc = null;
+    const lolRecorder = createLolRecorder({
+      store: lolStore,
+      logger,
+      onRecord: () => lolIpc && lolIpc.notifyReady(),
+    });
+    lolIpc = wireLolIpc({ ipcMain: electron.ipcMain, recorder: lolRecorder, store: lolStore, window: win, logger });
+    if (gep) wireLolGep({ gep, recorder: lolRecorder, logger });
+  } catch (err) {
+    logger.warn("League recorder is off this launch: " + (err && err.message));
+  }
+
   // ow-electron emits 'ready' on the gep package once it is live.
-  packages.on("ready", (_e, name) => logger.info("gep package ready: " + name));
+  if (packages && typeof packages.on === "function") {
+    packages.on("ready", (_e, name) => logger.info("gep package ready: " + name));
+  }
 }
 
 // Bootstrap ONLY when actually running under (ow-)electron, or for an explicit
