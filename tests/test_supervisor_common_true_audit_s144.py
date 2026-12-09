@@ -23,8 +23,8 @@ S144-T-1271 - ``_env_port`` returned any int: ``70000`` reached ``bind`` as an
 
 S144-T-1272 - ``_env_bind_host`` accepted IPv6 literals, but the :8890
   ThreadingTCPServer and the preflight probe are AF_INET, so ``::1`` failed
-  both and the supervisor aborted with a false "port already in use". Only
-  IPv4 literals are accepted now; anything else is loopback as before.
+  both and the supervisor aborted with a false "port already in use". s185
+  C35 removed the env reader: ``BIND_HOST`` is the IPv4 literal 127.0.0.1.
 
 S144-T-1273 - ``_verify_decisions_version`` promised a RuntimeError (the one
   ``_run`` logs cleanly) but a JSON list raised AttributeError, undecodable
@@ -240,23 +240,15 @@ def test_env_port_unset_is_the_default(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# S144-T-1272: _env_bind_host
+# S144-T-1272: the bind host (the env reader is gone since s185 C35)
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("raw", ["::1", "::", "fe80::1", "::ffff:127.0.0.1"])
-def test_bind_host_refuses_ipv6_literals(monkeypatch, raw):
-    monkeypatch.setenv("RC_TEST_BIND_S144T1272", raw)
-    assert common._env_bind_host("RC_TEST_BIND_S144T1272") == "127.0.0.1"
-
-
-@pytest.mark.parametrize("raw", ["127.0.0.1", " 127.0.0.1 ", "::1"])
-def test_every_accepted_bind_host_is_af_inet_bindable(monkeypatch, raw):
-    """What the reader returns, the AF_INET servers can bind."""
-    monkeypatch.setenv("RC_TEST_BIND_S144T1272", raw)
-    host = common._env_bind_host("RC_TEST_BIND_S144T1272")
+def test_bind_host_is_af_inet_bindable():
+    """BIND_HOST is an IPv4 literal the AF_INET servers can bind."""
+    assert common.BIND_HOST == "127.0.0.1"
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        sock.bind((host, 0))
+        sock.bind((common.BIND_HOST, 0))
     finally:
         sock.close()
 

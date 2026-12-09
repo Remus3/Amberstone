@@ -4,11 +4,11 @@
 watchdog spawns under pythonw, where an uncaught traceback goes nowhere and
 the watchdog sees only a dead child. Three paths escaped it:
 
-* F1 - ``RC_VISION_BIND`` is a documented override that may name a
-  non-loopback host (``0.0.0.0`` is pinned as accepted by
-  ``tests/test_vision_server_bind_rm150.py``). When :8889 was already held,
-  main handed that host to ``core.port_handoff.await_port``, whose
-  ``require_loopback`` raised ValueError straight out of main.
+* F1 - ``RC_VISION_BIND`` was a documented override that could name a
+  non-loopback host. When :8889 was already held, main handed that host to
+  ``core.port_handoff.await_port``, whose ``require_loopback`` raised
+  ValueError straight out of main. s185 C35 removed the override, so a stale
+  value is ignored and the bind is always 127.0.0.1.
 * F2 - a failure inside ``serve_forever`` other than KeyboardInterrupt
   escaped unlogged, and no exit path ever called ``server_close``: the
   listening socket and the 16 pool workers were never released (the
@@ -92,6 +92,8 @@ def held_port():
 
 
 # -- F1: a non-loopback override with :8889 held ---------------------------
+# s185 C35: the override is gone, so a stale RC_VISION_BIND is ignored and a
+# held port always takes the loopback handoff wait (no raise, no bind).
 
 @pytest.mark.parametrize("bind", ["0.0.0.0", "192.0.2.10", "rc-host"])
 def test_non_loopback_override_with_port_held_exits_clean(stubbed, held_port,
@@ -107,7 +109,8 @@ def test_non_loopback_override_with_port_held_exits_clean(stubbed, held_port,
     assert made == []
     msgs = [r.getMessage() for r in caplog.records
             if r.levelno >= logging.WARNING]
-    assert any(str(held_port) in m and bind in m for m in msgs), msgs
+    assert any(str(held_port) in m and "already in use" in m for m in msgs), msgs
+    assert not any(bind in m for m in msgs), msgs
 
 
 def test_loopback_override_with_port_held_still_waits(stubbed, held_port):
@@ -122,12 +125,12 @@ def test_loopback_override_with_port_held_still_waits(stubbed, held_port):
     assert made == []
 
 
-def test_non_loopback_override_with_port_free_still_binds_it(stubbed):
-    # The override itself is unchanged (RM-150 pins 0.0.0.0 as accepted).
+def test_non_loopback_override_with_port_free_binds_loopback(stubbed):
+    # s185 C35: the old override is ignored; main binds 127.0.0.1.
     made, srv, mp = stubbed
     mp.setenv("RC_VISION_BIND", "0.0.0.0")
     assert vision_server.main() == 0
-    assert made == [("0.0.0.0", vision_server.PORT)]
+    assert made == [("127.0.0.1", vision_server.PORT)]
     assert srv.closed == 1
 
 

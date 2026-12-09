@@ -15,7 +15,9 @@ Usage:
   python -m agents.daemon_slayer rank Aatrox --level 11 --items 3006 --budget 3500 --top 10
   python -m agents.daemon_slayer beam Aatrox --level 11 --target-armor 80 --beam-width 10 --top 5
   python -m agents.daemon_slayer beam MissFortune --level 13 --mode ARAM --total-budget 14000
-  python -m agents.daemon_slayer serve --host 0.0.0.0 --port 8860
+  python -m agents.daemon_slayer serve --port 8860
+
+serve binds 127.0.0.1 only; there is deliberately no --host option (s185 C35).
 """
 
 from __future__ import annotations
@@ -196,7 +198,6 @@ def _cmd_beam(args: argparse.Namespace) -> int:
 
 def _cmd_serve(args: argparse.Namespace) -> int:
     return serve_forever(
-        host=args.host,
         port=args.port,
         patch=args.patch,
         data_root=Path(args.data_root) if args.data_root else None,
@@ -310,9 +311,7 @@ def build_parser() -> argparse.ArgumentParser:
     beam.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     beam.set_defaults(func=_cmd_beam)
 
-    serve = sub.add_parser("serve", help="start the local HTTP engine on :8860")
-    serve.add_argument("--host", default=DEFAULT_HOST,
-                       help=f"bind host (default {DEFAULT_HOST}; use 0.0.0.0 to expose on LAN)")
+    serve = sub.add_parser("serve", help=f"start the local HTTP engine on {DEFAULT_HOST}:{DEFAULT_PORT}")
     serve.add_argument("--port", type=int, default=DEFAULT_PORT,
                        help=f"bind port (default {DEFAULT_PORT})")
     serve.set_defaults(func=_cmd_serve)

@@ -21,6 +21,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import local_hosts as _local_hosts
 from core import log_rotation
 from core.log_rotation import LFRotatingFileHandler
 from core.polled_json import atomic_write_text, remove_if_holds
@@ -137,35 +138,16 @@ WS_PORT = _env_port("RC_PHASE3_WS_PORT", 8891)
 WEB_PORT = _env_port("RC_PHASE3_WEB_PORT", 8890)
 
 
-def _env_bind_host(name: str, default: str = "127.0.0.1") -> str:
-    """Bind address for :8890/:8891 (RM-231). Loopback unless overridden.
-
-    Measured 2026-10-04 before narrowing: every in-repo client reaches these
-    ports on 127.0.0.1 - the :8888 dashboard proxies :8890 via
-    `dashboard/_handler.py` SUPERVISOR_ORIGIN and `routes_state` /api/analyze,
-    and `web/js/main.js` routes the :8891 WS to 127.0.0.1 from every HTTPS
-    page (a remote HTTPS viewer could never reach Legion's :8891 anyway);
-    no ESTABLISHED remote connection was present on either port. A remote
-    client that genuinely needs the wide bind sets RC_PHASE3_BIND_HOST
-    deliberately. Only an IPv4 literal is accepted; anything else falls back
-    to loopback rather than widening by accident.
-
-    S144-T-1272: IPv4 only, because both listeners that use it are AF_INET -
-    the :8890 ``socketserver.ThreadingTCPServer`` and the ``_port_available``
-    preflight probe. An IPv6 literal such as ``::1`` failed both, and the
-    supervisor aborted with a false "port already in use".
-    """
-    import ipaddress
-    raw = (os.environ.get(name) or "").strip()
-    if not raw:
-        return default
-    try:
-        return str(ipaddress.IPv4Address(raw))
-    except ValueError:  # AddressValueError is a ValueError
-        return default
-
-
-BIND_HOST = _env_bind_host("RC_PHASE3_BIND_HOST")
+# Bind address for :8890 / :8891: always 127.0.0.1 (RM-231, s185 C35).
+# Measured 2026-10-04 before narrowing: every in-repo client reaches these
+# ports on 127.0.0.1 - the :8888 dashboard proxies :8890 via
+# `dashboard/_handler.py` SUPERVISOR_ORIGIN and `routes_state` /api/analyze,
+# and `web/js/main.js` routes the :8891 WS to 127.0.0.1. The env override it
+# once had is gone (operator order 2026-12-08, "remove tailscale as a
+# thing"): RC is single-PC and loopback-only, so nothing moves this bind.
+# IPv4 because both listeners are AF_INET (the :8890 ThreadingTCPServer and
+# the `_port_available` preflight probe; S144-T-1272).
+BIND_HOST = _local_hosts.BIND_HOST
 HEARTBEAT_INTERVAL = 5.0
 # Legacy 2-PC SMB-push target (Game-PC LAN IP). Retired post-1PC (ADR-011):
 # Game-PC is out of the pipeline, so the cross-machine push path is dead and

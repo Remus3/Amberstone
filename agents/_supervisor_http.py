@@ -1162,8 +1162,8 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
         Agent 0 review). Fails with 400 on malformed input.
 
         Trust model: same as /api/input - whoever can reach 8890 can
-        dispatch tasks. Bound to loopback by default (RM-231,
-        RC_PHASE3_BIND_HOST); don't widen it beyond a trusted network.
+        dispatch tasks. Bound to 127.0.0.1 only (RM-231; no override since
+        s185 C35), so that is this machine alone.
         """
         raw = self._read_body()
         try:

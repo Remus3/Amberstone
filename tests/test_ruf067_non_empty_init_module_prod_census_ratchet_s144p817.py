@@ -55,7 +55,7 @@ _CENSUS = {
     "mc/__init__.py": 2,
     "tft/cv/__init__.py": 1,
     "tft/engine/__init__.py": 3,
-    "vision_server/__init__.py": 7,
+    "vision_server/__init__.py": 6,
 }
 
 # repo-relative file -> statement kinds at the finding rows ("Assign:<target>" for an assignment).
@@ -73,7 +73,7 @@ _KINDS = {
     "tft/cv/__init__.py": {"Assign:EXTRACTOR_VERSION": 1},
     "tft/engine/__init__.py": {"Assign:ENGINE_NAME": 1, "Assign:ENGINE_SCHEMA": 1, "FunctionDef": 1},
     "vision_server/__init__.py": {
-        "FunctionDef": 4, "Assign:_HANDOFF_WINDOW_S": 1, "Assign:_HANDOFF_POLL_S": 1, "If": 1,
+        "FunctionDef": 3, "Assign:_HANDOFF_WINDOW_S": 1, "Assign:_HANDOFF_POLL_S": 1, "If": 1,
     },
 }
 
@@ -152,7 +152,7 @@ def test_census_files_are_tracked_init_modules():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 34
+    assert sum(_CENSUS.values()) == 33
     assert len(_CENSUS) == 10
     assert set(_KINDS) == set(_CENSUS)
     assert all(sum(kinds.values()) == _CENSUS[rel] for rel, kinds in _KINDS.items())
@@ -160,7 +160,7 @@ def test_census_totals():
     for kinds in _KINDS.values():
         for key, n in kinds.items():
             totals[key.split(":")[0]] += n
-    assert dict(totals) == {"Assign": 14, "Try": 7, "Expr": 5, "FunctionDef": 5, "ClassDef": 2, "If": 1}
+    assert dict(totals) == {"Assign": 14, "Try": 7, "Expr": 5, "FunctionDef": 4, "ClassDef": 2, "If": 1}
     frozen = {"main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
               "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
     carried = {rel for rel in _CENSUS if rel in frozen or rel.startswith("app/")}
@@ -176,7 +176,7 @@ def test_every_site_is_a_non_reexport_module_statement():
         kind = _kind((REPO_ROOT / rel).read_text(encoding="utf-8"), row)
         kinds.setdefault(rel, Counter())[kind] += 1
         checked += 1
-    assert checked == 34
+    assert checked == 33
     assert {rel: dict(c) for rel, c in kinds.items()} == _KINDS
 
 

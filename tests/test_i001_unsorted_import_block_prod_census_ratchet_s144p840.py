@@ -250,8 +250,11 @@ _FROZEN_ROWS = {
 # module block of dashboard/_state_builder.py (same site, one statement longer).
 # s185 C34 merge: Import 452 -> 453 and _SPAN_ROWS 2535 -> 2536, C31b added
 # `import os` inside the already-unsorted module block of vision_server/_http.py.
-_STATEMENTS = {"ImportFrom": 950, "Import": 453, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2536
+# s185 C35: ImportFrom 950 -> 952, Import 453 -> 452 and _SPAN_ROWS 2536 -> 2537, `from core import local_hosts` joined the
+# already-unsorted module blocks of agents/_supervisor_common.py and vision_server/__init__.py, and
+# vision_server/__init__.py dropped `import os`.
+_STATEMENTS = {"ImportFrom": 952, "Import": 452, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2537
 _MODULE_LEVEL = 178
 _NESTED = 101
 

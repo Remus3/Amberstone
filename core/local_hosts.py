@@ -24,6 +24,12 @@ PATH = Path(__file__).resolve().parent.parent / "ops" / "local_hosts.json"
 # The only names this machine answers to, and the dashboard cert's SANs.
 LOOPBACK_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
 
+# The one address every RC listener binds (vision :8889, Phase 3 :8890 /
+# :8891, DS :8860, ds-matchdb-mcp). No env var, config key or CLI option
+# changes it (s185 C35); a ``host`` argument a listener still accepts for
+# older callers is inert. tests/test_loopback_only_listeners_s185c35.py.
+BIND_HOST = "127.0.0.1"
+
 
 def tailnet_ipv4(cfg: object = None) -> None:
     """Return None: RC binds no tailnet address (``cfg`` is ignored)."""

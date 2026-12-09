@@ -6,8 +6,9 @@ starts at the empty-string literal inside ``vision_server._bind_host`` -
 runs through ``core.port_handoff.await_port`` / ``can_bind`` into
 ``socket.bind``. The ``require_loopback`` refusal stops it at run time, but
 the source is the literal, not the refusal test, so the earlier dismissal
-misread it. ``_bind_host`` is rewritten with no wildcard literal; behaviour
-is unchanged: unset or blank still means 127.0.0.1.
+misread it. ``_bind_host`` is rewritten with no wildcard literal. Since
+s185 C35 (operator order 2026-12-08) it reads no environment at all: unset,
+blank or set, the bind is 127.0.0.1.
 """
 from __future__ import annotations
 
@@ -53,9 +54,7 @@ def test_empty_or_blank_means_loopback(monkeypatch, blank):
     assert vision_server._bind_host() == "127.0.0.1"
 
 
-@pytest.mark.parametrize("raw, want", [("127.0.0.2", "127.0.0.2"),
-                                       ("  ::1  ", "::1"),
-                                       ("localhost\n", "localhost")])
-def test_set_value_is_stripped_and_used(monkeypatch, raw, want):
+@pytest.mark.parametrize("raw", ["127.0.0.2", "  ::1  ", "localhost\n", "0.0.0.0"])
+def test_a_set_value_is_ignored(monkeypatch, raw):
     monkeypatch.setenv("RC_VISION_BIND", raw)
-    assert vision_server._bind_host() == want
+    assert vision_server._bind_host() == "127.0.0.1"

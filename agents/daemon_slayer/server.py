@@ -3700,13 +3700,17 @@ def start_server(
     patch: Optional[str] = None,
     data_root: Optional[Path] = None,
 ) -> ThreadingHTTPServer:
-    """Create and return a server bound to ``host:port``. Caller drives the
+    """Create and return a server bound to ``127.0.0.1:port``. Caller drives the
     serving loop (``server.serve_forever()`` for blocking, or
     ``threading.Thread(target=server.serve_forever)`` for a daemon thread).
+
+    ``host`` is inert (s185 C35, operator order 2026-12-08): DS binds
+    ``DEFAULT_HOST`` (127.0.0.1) whatever a caller passes.
 
     A snapshot can be injected directly (test path) or loaded from disk
     via the ``patch`` / ``data_root`` overrides.
     """
+    host = DEFAULT_HOST
     if snapshot is None:
         snapshot = _load_default_snapshot(patch=patch, data_root=data_root)
     _CACHE.set(snapshot)
@@ -3789,7 +3793,7 @@ def serve_forever(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
         return 2
     snap = _CACHE.get()
     _log.info("Daemon Slayer engine v%s on http://%s:%d  (patch %s, %d champions, %d items)",
-              ENGINE_VERSION, host, port, snap.patch,
+              ENGINE_VERSION, srv.server_address[0], srv.server_address[1], snap.patch,
               len(snap.champions), len(snap.items))
     try:
         srv.serve_forever()

@@ -123,16 +123,17 @@ class _Server:
 
 
 class BindHostTests(unittest.TestCase):
-    """HALF A - the listener address is loopback, and it is config not code."""
+    """HALF A - the listener address is loopback, and no config moves it."""
 
     def test_default_bind_is_loopback(self) -> None:
         self.assertEqual(vision_server._bind_host(), "127.0.0.1")
 
-    def test_bind_host_is_env_overridable(self) -> None:
+    def test_bind_host_ignores_the_old_env_override(self) -> None:
+        """s185 C35 (operator order 2026-12-08): the env knob is gone."""
         prev = os.environ.get("RC_VISION_BIND")
         os.environ["RC_VISION_BIND"] = "0.0.0.0"
         try:
-            self.assertEqual(vision_server._bind_host(), "0.0.0.0")
+            self.assertEqual(vision_server._bind_host(), "127.0.0.1")
         finally:
             if prev is None:
                 os.environ.pop("RC_VISION_BIND", None)
