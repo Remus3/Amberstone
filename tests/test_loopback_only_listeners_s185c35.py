@@ -24,7 +24,6 @@ are ignored, and hold the detector's own positive controls.
 from __future__ import annotations
 
 import ast
-import asyncio
 import logging
 import os
 import re
@@ -35,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._asyncio_isolation import run_coro
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 from tests.test_wildcard_bind_census_s144p333 import _callee, _is_test_path
 from tests.test_wildcard_bind_census_s144p333 import _scan as _wildcard_scan
@@ -110,7 +110,8 @@ def test_ws_server_binds_loopback_whatever_host_it_is_given(monkeypatch, value):
         finally:
             await srv.stop()
 
-    assert asyncio.run(_bound()) == [LOOPBACK]
+    # RM-100 / RM-1974c: the sanctioned off-main-thread runner, never a bare asyncio.run().
+    assert run_coro(_bound()) == [LOOPBACK]
 
 
 def test_ws_server_cli_has_no_host_option():
