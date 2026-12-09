@@ -53,6 +53,7 @@ _BASELINE: dict[str, int] = {
     "tests/test_inbox_responder_runner.py": 1,  # isabs on a decoded fd path inside a patched-open fake
     "tests/test_launcher_first_run.py": 1,  # packaging owner's test
     "tools/live_write_tracer.py": 1,  # splitext inside the tracer's own hook, on the plain os layer
+    "vision_server/_http.py": 1,  # CodeQL path-injection containment (s185 C31b): string rule on purpose
 }
 _FIXED = (
     "tools/p3_ascii_census.py",

@@ -19,6 +19,7 @@ import os
 import socket
 import threading
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -93,7 +94,7 @@ def _body(resp: bytes) -> bytes:
 
 def test_inbox_file_admits_a_plain_name(inbox):
     got = _http._inbox_file(inbox, "note.txt")
-    assert os.path.samefile(got, inbox / "note.txt")
+    assert Path(got).samefile(inbox / "note.txt")
 
 
 @pytest.mark.parametrize("name", [
@@ -113,12 +114,12 @@ def test_inbox_file_admits_a_plain_name(inbox):
     "note\x00.txt",
 ])
 def test_inbox_file_refuses_every_escape(inbox, name):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="escapes the inbox"):
         _http._inbox_file(inbox, name)
 
 
 def test_inbox_file_refuses_an_absolute_path_into_the_parent(inbox, tmp_path):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="escapes the inbox"):
         _http._inbox_file(inbox, str(tmp_path / "secret.txt"))
 
 
@@ -132,7 +133,7 @@ def test_unc_is_refused_before_any_realpath_call(inbox, monkeypatch, name):
         return real(p, *a, **k)
 
     monkeypatch.setattr(os.path, "realpath", spy)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="escapes the inbox"):
         _http._inbox_file(inbox, name)
     assert seen == []
 
@@ -140,10 +141,10 @@ def test_unc_is_refused_before_any_realpath_call(inbox, monkeypatch, name):
 def test_a_symlink_out_of_the_inbox_is_refused(inbox, tmp_path):
     link = inbox / "link.txt"
     try:
-        os.symlink(tmp_path / "secret.txt", link)
+        link.symlink_to(tmp_path / "secret.txt")
     except (OSError, NotImplementedError):
         pytest.skip("symlink creation not permitted here")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="escapes the inbox"):
         _http._inbox_file(inbox, "link.txt")
 
 

@@ -37,6 +37,8 @@ ROWS: dict[str, str] = {
     "core/lcu_mastery.py": "tests/test_lcu_mastery.py",
     "core/mayhem_augment_source.py": "tests/test_mayhem_augment_source_rm866.py",
     "core/meta_crawl.py": "tests/test_meta_crawl.py",
+    # s185 C16 retired the phone push; only sweep_refusal (test-driven) remains.
+    "core/operator_push.py": "tests/test_operator_push.py",
     "core/pro_match_index.py": "tests/test_pro_match_index.py",
     "core/provider_cascade.py": "tests/test_provider_cascade.py",
     "core/replay_seek.py": "tests/test_replay_seek.py",

@@ -212,6 +212,7 @@ def handshake_refusal(
             return "origin is not an http(s) page"
         # origin_hosts holds loopback entries only (_normalise_hosts), so
         # the loopback test alone decides: no tailnet / LAN page passes.
+        del origin_hosts
         if _host_is_loopback(host):
             return None
         return "origin host not allowed"

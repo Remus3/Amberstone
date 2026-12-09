@@ -3,7 +3,7 @@
 ruff.toml selects the isort family (``I``) and then ignores ``I001`` with the reason "defer to a dedicated cleanup
 pass", so no ruff run watches import order and no test named the rule. Measured 2026-11-12 with
 ``ruff --isolated --target-version py39 --select I001`` over every tracked ``.py`` that is not test code (a ``tests/``
-or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 280 findings in 186 files (re-pinned at the s180 repo landing), 2535 source
+or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 280 findings in 186 files (re-pinned at the s180 repo landing), 2536 source
 rows. It is a STABLE rule (no ``--preview`` needed). 178 findings start at column 0 (a module import block) and 102 are
 indented (the lazy-import idiom inside a function, or a ``try:`` import guard). Every span holds import statements, 1401
 of them (949 ``from`` imports, 452 ``import`` lines) plus 12 flag assignments and one call that a ``try:`` /
@@ -248,8 +248,10 @@ _FROZEN_ROWS = {
 # s185 merge: ImportFrom 949 -> 950 and _SPAN_ROWS 2534 -> 2535, RM-2168 added
 # `from core.distribution import blank_spike_keys` inside the already-unsorted
 # module block of dashboard/_state_builder.py (same site, one statement longer).
-_STATEMENTS = {"ImportFrom": 950, "Import": 452, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2535
+# s185 C34 merge: Import 452 -> 453 and _SPAN_ROWS 2535 -> 2536, C31b added
+# `import os` inside the already-unsorted module block of vision_server/_http.py.
+_STATEMENTS = {"ImportFrom": 950, "Import": 453, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2536
 _MODULE_LEVEL = 178
 _NESTED = 101
 

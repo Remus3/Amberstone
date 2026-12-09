@@ -33,7 +33,7 @@ import pytest
 from core import auto_accept_pref
 from core import distribution
 from dashboard import _dispatch
-from dashboard import routes_auto_accept, routes_loadout, routes_sr_draft
+from dashboard import routes_loadout, routes_sr_draft
 from dashboard._handler import Handler
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
@@ -266,9 +266,8 @@ _WILDCARDS = {"0.0.0.0", "::", "[::]", "::0"}
 
 
 def _scoped_files() -> list[Path]:
-    files = [p for p in repo_files(REPO_ROOT, ("*.py", "*.js", "*.json"))
-             if relative_posix(p) in SCOPE]
-    return files
+    return [p for p in repo_files(REPO_ROOT, ("*.py", "*.js", "*.json"))
+            if relative_posix(p) in SCOPE]
 
 
 def _wildcard_literals(text: str) -> list[int]:

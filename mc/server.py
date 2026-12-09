@@ -63,8 +63,7 @@ def bind_addresses(cfg=None) -> list:
     dict) is accepted for older callers and deliberately ignored: no config
     value can widen the bind."""
     del cfg
-    out = ["127.0.0.1"]
-    return out
+    return ["127.0.0.1"]
 
 
 BIND_ADDRESSES = bind_addresses()

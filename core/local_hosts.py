@@ -28,7 +28,6 @@ LOOPBACK_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
 def tailnet_ipv4(cfg: object = None) -> None:
     """Return None: RC binds no tailnet address (``cfg`` is ignored)."""
     del cfg
-    return None
 
 
 def cert_sans(cfg: object = None) -> list[str]:

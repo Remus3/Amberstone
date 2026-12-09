@@ -97,8 +97,8 @@ def test_mc_perimeter_symbols_the_trust_model_names_exist() -> None:
     server_src = _text("mc/server.py")
     assert "CERT_PATH.exists() and KEY_PATH.exists()" in server_src
     assert "refusing to start" in server_src
-    # "(never a wildcard ...)": the bind list is loopback plus the tailnet.
-    assert 'out = ["127.0.0.1"]' in server_src
+    # "(never a wildcard ...)": the bind list is loopback only (s185 C16).
+    assert 'return ["127.0.0.1"]' in server_src
 
 
 def test_interrupt_kill_loop_is_serial_with_a_twenty_second_taskkill() -> None:

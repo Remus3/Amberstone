@@ -22,8 +22,8 @@ _HOSTILE = [
     "..\\escape",
     "sub/../../escape",
     "/abs/escape",
-    "C:/escape",
-    "C:\\escape",
+    "C:/fake-escape",
+    "C:\\fake-escape",
     "\\\\server\\share\\escape",
     "//server/share/escape",
     "ar\x00am",
@@ -77,7 +77,7 @@ def test_analyzer_valid_mode_path_unchanged(dbdir):
 
 @pytest.mark.parametrize("mode", _HOSTILE + ["not-a-mode"])
 def test_analyzer_refuses_hostile_mode(dbdir, mode):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unsupported mode"):
         an.Analyzer(mode)
 
 
@@ -85,5 +85,5 @@ def test_analyzer_refuses_hostile_mode(dbdir, mode):
 def test_analyzer_guard_refuses_even_if_allow_list_widened(dbdir, monkeypatch, mode):
     monkeypatch.setattr(an, "SUPPORTED_MODES",
                         tuple(an.SUPPORTED_MODES) + (mode,))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unsupported mode"):
         an.Analyzer(mode)

@@ -76,9 +76,9 @@ def _imports(rel):
 def test_the_deny_fixture_is_live(no_network):
     """Positive control: the fixture really does trip on a network call."""
     with pytest.raises(_NetworkTouchedError):
-        socket.create_connection(("127.0.0.1", 9))
+        socket.create_connection(("127.0.0.1", 9), timeout=1)
     with pytest.raises(_NetworkTouchedError):
-        urllib.request.urlopen("http://127.0.0.1:9/")  # noqa: S310 - denied before any I/O
+        urllib.request.urlopen("http://127.0.0.1:9/", timeout=1)  # noqa: S310 - denied before any I/O
 
 
 def test_operator_push_imports_no_network_module():
