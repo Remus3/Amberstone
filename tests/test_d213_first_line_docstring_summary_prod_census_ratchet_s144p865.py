@@ -368,7 +368,7 @@ _CENSUS = {
     'core/liveclient_coerce.py': 1,
     'core/log_retention.py': 9,
     'core/log_rotation.py': 13,
-    'core/log_scrub.py': 6,
+    'core/log_scrub.py': 7,
     'core/log_setup.py': 2,
     'core/macro_context.py': 9,
     'core/macro_decision_tree.py': 11,
@@ -444,6 +444,7 @@ _CENSUS = {
     'core/rofl_stats_backfill.py': 10,
     'core/role_bracket_bench.py': 7,
     'core/rune_wpa.py': 10,
+    'core/runtime_paths.py': 3,
     'core/safe_coach_output.py': 2,
     'core/screen_grab.py': 5,
     'core/self_cast_log.py': 16,
@@ -681,7 +682,7 @@ _CENSUS = {
     'ops/audit/p7_arena_boots_regen.py': 5,
     'ops/launcher/__init__.py': 1,
     'ops/launcher/first_run.py': 30,
-    'ops/launcher/service_host.py': 33,
+    'ops/launcher/service_host.py': 37,
     'ops/launcher/update_cycle.py': 24,
     'ops/launcher/updater.py': 36,
     'ops/loop/adjudicator.py': 12,
@@ -986,7 +987,7 @@ _CENSUS = {
     'tools/live_benchmark_band_report.py': 3,
     'tools/live_flip_watcher.py': 6,
     'tools/live_write_tracer.py': 7,
-    'tools/liveclient_relay.py': 4,
+    'tools/liveclient_relay.py': 6,
     'tools/liveclient_shape_audit.py': 4,
     'tools/logger_leak_census.py': 1,
     'tools/macro_response_shadow_report.py': 13,
@@ -1080,9 +1081,11 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 924, 'FunctionDef': 6102, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7303, 'r"""': 81}
-_COLUMNS = {0: 924, 4: 6029, 8: 431}
+# s185 C45a: +10 (WA9 resolver core/runtime_paths.py 3, service_host.py 4,
+# liveclient_relay.py 2, log_scrub.py 1; re-derived by this file's measure).
+_OWNERS = {'Module': 925, 'FunctionDef': 6111, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7312, 'r"""': 82}
+_COLUMNS = {0: 925, 4: 6037, 8: 432}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1134,7 +1137,7 @@ def _docstring_owner(tree: ast.AST, row: int, col: int):
 
 
 _BYTE_PINNED_ROWS = {"ops/loop/slots.py": 5, "ops/loop/winmutex.py": 2}
-_LAUNCHER_ROWS = {'ops/launcher/__init__.py': 1, 'ops/launcher/first_run.py': 30, 'ops/launcher/service_host.py': 33, 'ops/launcher/update_cycle.py': 24, 'ops/launcher/updater.py': 36}
+_LAUNCHER_ROWS = {'ops/launcher/__init__.py': 1, 'ops/launcher/first_run.py': 30, 'ops/launcher/service_host.py': 37, 'ops/launcher/update_cycle.py': 24, 'ops/launcher/updater.py': 36}
 
 
 def test_production_census_matches_exactly():
@@ -1153,15 +1156,15 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7384  # s185 C44: +8 tools/build_installer_license.py (re-derived)
-    assert len(_CENSUS) == 1024
+    assert sum(_CENSUS.values()) == 7394  # s185 C45a: +10 (WA9, re-derived)
+    assert len(_CENSUS) == 1025
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 269
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1795
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 251
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2088
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1797
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 252
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2092
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1189,7 +1192,7 @@ def test_frozen_rows_are_exactly_the_named_files():
 def test_byte_pinned_and_launcher_rows_are_exactly_the_named_files():
     assert {rel: n for rel, n in _CENSUS.items() if rel in ("ops/loop/slots.py", "ops/loop/winmutex.py")} == _BYTE_PINNED_ROWS
     assert {rel: n for rel, n in _CENSUS.items() if rel.startswith("ops/launcher/")} == _LAUNCHER_ROWS
-    assert sum(_LAUNCHER_ROWS.values()) == 124
+    assert sum(_LAUNCHER_ROWS.values()) == 128
 
 
 def test_every_site_is_a_first_line_summary_docstring():
@@ -1217,7 +1220,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7384
+    assert total == 7394
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

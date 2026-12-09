@@ -35,6 +35,9 @@ def _bundle(tmp_path: Path) -> Path:
     dest.mkdir(parents=True)
     for name in ("__init__.py", "service_host.py", "first_run.py", "services.json"):
         shutil.copyfile(LAUNCHER / name, dest / name)
+    # WA9 (s185 C45a): the host resolves its state root with core/runtime_paths.py.
+    (root / "core").mkdir()
+    shutil.copyfile(REPO / "core" / "runtime_paths.py", root / "core" / "runtime_paths.py")
     return root
 
 
@@ -60,11 +63,19 @@ def test_launcher_check_runs_the_real_host_and_stops_it(tmp_path):
     rps.check_launcher_from_unpacked(root, interpreter=Path(sys.executable), work_dir=tmp_path)
     failures = rps.failures()
     assert failures == [], failures
-    status = json.loads((root / "ops" / "runtime" / "launcher_status.json").read_text("utf-8"))
+    # WA9 (s185 C45a): the host's state lives under the folder the smoke
+    # hands it (RC_STATE_ROOT), not in the bundle.
+    state = tmp_path / rps.LAUNCHER_STATE_DIR
+    status = json.loads((state / "ops" / "runtime" / "launcher_status.json").read_text("utf-8"))
     assert status["mode"] == "owned"
     assert status["state"] == "halted", "the final status records the stop"
-    for rel in rps.LAUNCHER_SECRETS:
+    assert not (root / "ops" / "runtime" / "launcher_status.json").exists()
+    for rel in rps.LAUNCHER_STATE_SECRETS:
+        assert (state / rel).is_file(), rel
+    for rel in rps.LAUNCHER_BUNDLE_SECRETS:
         assert (root / rel).is_file(), rel
+    for base in (root, state):
+        assert not (base / rps.LAUNCHER_ABSENT_GATE_FILE).exists()
 
 
 def _fake_shell(tmp_path: Path, bundle_root: Path) -> Path:

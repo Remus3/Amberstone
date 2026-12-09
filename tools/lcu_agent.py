@@ -80,7 +80,9 @@ from core.log_rotation import (  # noqa: E402
     DEFAULT_MAX_BYTES,
     SafeRotatingFileHandler,
 )
+from core.log_scrub import install_root_redaction
 from core.polled_json import atomic_write_text  # noqa: E402
+from core.runtime_paths import state_path
 from core.tls_policy import client_context_noverify  # noqa: E402
 
 # RM-154. The agent runs under pythonw.exe (the RC-LCUAgent task did, the
@@ -90,7 +92,8 @@ from core.tls_policy import client_context_noverify  # noqa: E402
 # went nowhere, and the only symptom was a champ-select UI that stopped
 # updating. Explicit handlers give it a channel that survives.
 # Precedent: the ``logging.FileHandler`` setup in tools/liveclient_relay.py.
-_LOG_FILE = Path(__file__).resolve().parent.parent / "logs" / "lcu_agent.log"
+# WA9 (s185 C45a): under the runtime-state root (core/runtime_paths.py).
+_LOG_FILE = state_path("logs", "lcu_agent.log")
 _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
 # RM-718 (a). A plain FileHandler here grew lcu_agent.log to 27.3 MB by
 # 2026-10-24 (~0.34 MB/day, never rotated) inside a 100 MiB logs/ cap that
@@ -107,6 +110,9 @@ logging.basicConfig(
         _FILE_HANDLER,
     ],
 )
+# REL-3 (ADR-021 D4, s185 C45a): a separate process, so the main process's
+# redaction never reaches it; secrets are redacted on its own root handlers.
+install_root_redaction()
 log = logging.getLogger("lcu_agent")
 
 # Vision-relay base. LOOPBACK by default (RM-150). This was a hardcoded
@@ -130,8 +136,10 @@ def _token_candidates() -> list:
     # the rotated config token -> every /upload-lcu POST 401s silently ->
     # the relay caches no LCU snapshot -> the lobby/champ-select UI never
     # updates. Canonical config path wins; tools-sibling stays for back-compat.
+    # WA9: the canonical file is per-user state (core/runtime_paths.py),
+    # where the service host provisions it.
     here = Path(__file__).resolve().parent
-    return [here.parent / "config" / "vision_token.txt", here / "vision_token.txt"]
+    return [state_path("config", "vision_token.txt"), here / "vision_token.txt"]
 
 
 def _header_safe(tok: str) -> bool:
@@ -1990,7 +1998,7 @@ if __name__ == "__main__":
         # updates.
         log.error("no usable vision token: set RC_VISION_TOKEN or write one "
                   "printable-ASCII line to %s",
-                  Path(__file__).resolve().parent.parent / "config" / "vision_token.txt")
+                  state_path("config", "vision_token.txt"))
         sys.exit(2)
     try: loop()
     except KeyboardInterrupt: sys.exit(0)

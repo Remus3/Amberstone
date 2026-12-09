@@ -71,7 +71,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.log_rotation import LFRotatingFileHandler  # noqa: E402
+from core.log_scrub import install_handler_redaction
 from core.polled_json import atomic_write_text  # noqa: E402
+from core.runtime_paths import state_path
 
 # -- Config --------------------------------------------------------------------
 # Loopback: RC and this listener share the box (1-PC, ADR-011). It was a
@@ -84,23 +86,30 @@ HTTP_TIMEOUT  = 3.0
 # Overlay ACTIVE-toggle signal file. Ctrl+Shift+A (id 3) stamps this with the
 # current epoch time on each press; rc-shell's main process polls it and flips
 # the overlay ACTIVE (rc-shell/src/main.js startActiveToggleWatch). Resolved
-# from this checkout, the same <repo>/ops/runtime/ that rc-shell resolves
-# from its own __dirname - never a baked-in machine checkout path.
+# under the runtime-state root (core/runtime_paths.py, WA9: the checkout in
+# dev, the per-user folder in the packaged profile) - never a baked-in
+# machine checkout path.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-TOGGLE_SIGNAL_FILE = str(_REPO_ROOT / "ops" / "runtime" / "overlay_active_toggle.txt")
+TOGGLE_SIGNAL_FILE = str(state_path("ops", "runtime", "overlay_active_toggle.txt"))
 
 # Overlay panel-cycle signal file. Ctrl+Shift+B (id 4) stamps this with the
 # current epoch on each press; rc-shell polls it and reloads the overlay window at
 # the next panel set coach -> build -> threat (rc-shell/src/main.js
 # startPanelCycleWatch). The panel sets stopped gating widgets on 2026-06-28, so
 # the reload changes no widget; every panel is reachable from the launcher menu.
-PANEL_CYCLE_SIGNAL_FILE = str(_REPO_ROOT / "ops" / "runtime" / "overlay_panel_cycle.txt")
+PANEL_CYCLE_SIGNAL_FILE = str(state_path("ops", "runtime", "overlay_panel_cycle.txt"))
 
 # Overlay content ON/OFF signal file (S134 toggle icon). Ctrl+Shift+O (slot 6)
 # stamps this with the current epoch on each press; rc-shell polls it and hides /
 # shows the overlay content (rc-shell/src/main.js startVisibleToggleWatch), the
 # keyboard twin of the movable ON/OFF icon.
-VISIBLE_TOGGLE_SIGNAL_FILE = str(_REPO_ROOT / "ops" / "runtime" / "overlay_visible_toggle.txt")
+VISIBLE_TOGGLE_SIGNAL_FILE = str(state_path("ops", "runtime", "overlay_visible_toggle.txt"))
+
+
+def _log_path() -> Path:
+    """``<state root>/logs/hotkey_listener.log`` (core/runtime_paths.py, WA9)."""
+    return state_path("logs", "hotkey_listener.log")
+
 
 def _setup_logging() -> logging.Logger:
     """Log to a durable file (always) plus the console when one exists.
@@ -115,7 +124,7 @@ def _setup_logging() -> logging.Logger:
     logger = logging.getLogger("rc.hotkey")
     logger.setLevel(logging.INFO)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
-    log_path = Path(__file__).resolve().parent.parent / "logs" / "hotkey_listener.log"
+    log_path = _log_path()
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         fh = LFRotatingFileHandler(
@@ -129,6 +138,10 @@ def _setup_logging() -> logging.Logger:
         sh = logging.StreamHandler()
         sh.setFormatter(fmt)
         logger.addHandler(sh)
+    # REL-3 (ADR-021 D4, s185 C45a): this service is its own process, so the
+    # dashboard's install_root_redaction never reaches it; secrets are
+    # redacted on its own handlers (they hang off rc.hotkey, not the root).
+    install_handler_redaction(logger)
     return logger
 
 
