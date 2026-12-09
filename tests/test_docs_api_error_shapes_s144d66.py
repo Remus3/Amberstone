@@ -103,7 +103,7 @@ _ERROR_CLAUSES = (
     # Loopback-only order 2026-12-08: the row used to say "a plain IP literal
     # passes"; a non-loopback literal is now 421 (see the host-gate row test).
     "or carries an IPv6 zone id; a non-loopback IP literal is refused too",
-    "answer HTTP 403 with `{\"ok\": false, \"error\": \"lcu_writes_disabled\"}`",
+    'answer HTTP 403 with `{"ok": false, "error": "lcu_writes_disabled"}`',
     "With the TLS pair (`ops/tls/rc.pem`, `ops/tls/rc-key.pem`) a plain-HTTP "
     "connection to `:8888` gets a 301 to HTTPS",
     "without the pair the server speaks plain HTTP and all of it applies",
