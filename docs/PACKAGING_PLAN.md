@@ -17,12 +17,17 @@ all binding:
    session wiring it up.
 2. Live-updatable from local edits or GitHub with minimal or no restart.
 3. NEVER starts at boot: no ONLOGON / boot task, Run key or Startup shortcut.
+   AMENDED s185 (operator ask 2026-12-08, ADR-021 D7): never BY DEFAULT; a
+   user may opt in to a login item ("Launch at Windows startup", "Launch
+   when Riot Client opens", both default OFF). Still no task and no service.
 4. RC's local services start when the app launches: supervisor + app loop,
    dashboard :8888, vision :8889, DS :8860, the LCU agent, the Live Client
    relay and the hotkey listener.
 5. No Overlay Platform M (ow-electron) dependency - operator ruling
    2026-10-25, "do what they are doing; not utilize their software as a
    dependency". `rc-shell/` is already stock Electron, so this holds today.
+   s185 (ADR-021 D1): it still holds for the shell; ow-electron lives only
+   in the separate rc-gep artifact (ADR-020).
 6. The launcher eventually replaces the RC-* ONLOGON tasks; that cutover is
    an OPERATOR step (section 5), never done by a lane.
 
@@ -175,11 +180,13 @@ install on natural quit, never mid-game (`rc-shell/src/main.js:267`).
   signing config; electron-updater then checks only the sha512 in
   `latest.yml` over HTTPS, and SmartScreen warns on every install. Signing
   certificate = operator decision (cost); until then document unsigned.
-  Ruled s146: unsigned for now (S4-S146-R41, ruling 41); re-decide before
-  any build goes to anyone else (distribution); until then every published
-  asset's SHA-256 goes in the release notes and the SmartScreen warning is
-  documented. WA12 (the signing exclusion) binds the certificate change and
-  lands in the same commit as it.
+  Ruled s146: unsigned for now (S4-S146-R41, ruling 41). RE-DECIDED s185 as
+  `docs/adr/ADR-021-amberstone-release-engineering.md` D5: unsigned until
+  the RM-2167 certificate exists, with a `signtool` hook wired but inert;
+  until then every published asset's SHA-256 goes in the release notes and
+  the SmartScreen warning is documented. WA12 (the signing exclusion) binds
+  the certificate change and lands in the same commit as it. Section 7 REL-5
+  carries the work.
 - S5 FIXED (PKG-6 65cc65565: RC-own `rc-shell/assets/icon.ico`). Was: no
   app icon: `rc-shell/electron-builder.yml` declared none, so the
   default Electron icon ships. N8 asset provenance wants an RC-own icon.
@@ -937,3 +944,209 @@ Giving it to anyone else needs all of them:
   the certificate change.
 - Asset provenance audit of everything in the bundle (OVERLAY_COMPLIANCE_PLAN
   N8; `NOTICE` already records the tracked third-party data).
+
+## 7. Amberstone release engineering (s185)
+
+Decision record: [ADR-021](adr/ADR-021-amberstone-release-engineering.md)
+(D1 artifacts, D2 versioning, D3 live update, D4 secure access, D5 signing
+and the installer license page, D6 icon, D7 app lifecycle). Operator asks,
+2026-12-08: an installable exe with its own icon; versioning, live updating
+and secure access done "like any other app" (not like [reference project]);
+companion-app behaviour (self-contained install, close to tray, Quit stops
+every background service, optional launch at startup or when the Riot
+Client opens).
+
+The slices are named REL-1..REL-7 (the s185 brief called them S1-S7; renamed
+because section 1b already uses S1-S15 for its SHOULD findings). Each lands
+through a worktree build agent and a read-only verifier. Ruling 42 still
+binds: no slice publishes a Release; the first publish is one attended
+operator go after the First-Release checklist (section 4).
+
+Measured s185: one GitHub Release exists, `v0.1.0` (2026-10-16, zero
+assets, so no `latest.yml` was ever published); section 3.4's "none exists
+yet" means no shell installer was ever published.
+
+Ordering: `rc-shell/src/main.js` is edited by the Tailscale part-2 slice
+(which also edits `rc-shell/src/config.js` and `rc-shell/src/rc_root.js`)
+and by REL-2, REL-3, REL-4 and REL-7, so those run one at a time in the
+order Tailscale part 2, REL-7, REL-3, REL-4, REL-2. REL-1 and REL-6 touch no
+shell source and may run beside them. REL-5 runs last.
+
+### REL-1 Versioning (ADR-021 D2)
+
+- Files: `core/version.py` (`RC_VERSION = "1.0.0-beta.1"` at the first
+  packaged release), a new stamp script under `tools/`, `rc-shell/package.json`,
+  `rc-gep/package.json`, `tools/build_portable.py` (`backend_version` from
+  `core/version.py`), `rc-shell/src/update_channel.js` and
+  `ops/launcher/updater.py` `CHANNELS` (`dev` renamed `beta`, a saved `dev`
+  migrated), a new root `CHANGELOG.md`, `docs/OPERATIONS.md` (release
+  recipe: tag `vX.Y.Z` / `vX.Y.Z-beta.N`, notes), tests.
+- Acceptance: one test reads every carrier (`core/version.py`, both
+  `package.json`, the staged backend manifest, the electron-builder
+  `buildVersion` / exe resource, `/api/health` `rc_version`) and fails on
+  any disagreement; the stamp script is idempotent and ASCII / LF; the
+  channel rename keeps the existing update_channel and updater tests green
+  with `beta` in place of `dev`; the exe FileVersion is four numeric parts
+  and ProductVersion carries the full semver (measured on a built exe, not
+  assumed); `ENGINE_VERSION` untouched.
+- Waits on: nothing.
+
+### REL-2 Icon wiring (ADR-021 D6)
+
+- Files: `assets/brand/` (master SVG and the 9-size `.ico`, from the s185
+  icon slice), `rc-shell/assets/icon.ico` (replaced), `rc-shell/src/main.js`
+  (BrowserWindow `icon`, the REL-7 tray image), `rc-shell/electron-builder.yml`
+  (`win.icon`, `nsis.installerIcon`, `nsis.uninstallerIcon`; not
+  `installerHeaderIcon`, which is one-click only), `rc-gep/src/window.js`
+  (window icon), tests.
+- Acceptance: the window, tray, taskbar, installer, uninstaller and rc-gep
+  window all use the new icon (a test pins each config key to the one
+  `.ico`); the `.ico` holds all nine sizes (16, 20, 24, 32, 40, 48, 64, 128,
+  256, or the icon slice's recorded set); NOTICE / N8 provenance records it
+  as RC-original.
+- Waits on: the s185 icon slice; REL-7 (the tray exists first); the
+  `main.js` order above.
+
+### REL-3 Hardening, secrets and the token gate (ADR-021 D4)
+
+- Files: `ops/launcher/services.json` (`packaged` profile
+  `dash_token_gate: true`), `rc-shell/src/main.js` (safeStorage for the
+  shell-to-service token, no devtools / no `--remote-debugging-port` when
+  packaged, CSP on every shell page), `rc-shell/src/*.html` (CSP meta),
+  an electron-builder `afterPack` fuses step (`@electron/fuses`:
+  `RunAsNode` off, `EnableNodeCliInspectArguments` off,
+  `EnableEmbeddedAsarIntegrityValidation` on, `OnlyLoadAppFromAsar` on),
+  `tools/build_portable.py` `--distribution` (refuse any `API-Key-*.txt` in
+  the staging tree and any code path that reads one), log redaction,
+  tests.
+- Acceptance: a packaged-profile launch with the gate on serves every
+  dashboard caller (the PKG-5 header-less callers named in section 4 are
+  handled first, `tests/test_dash_token_callers_wa7_pkg6.py`); the
+  distribution staging holds no key file and a test fails if one appears;
+  the fuse state is read back from the built exe (not assumed); no
+  `openDevTools` reachable when `app.isPackaged`; the bind is `127.0.0.1`
+  only in the packaged profile; a log scan of a smoke run finds no key or
+  token value. The League-client write-verb refusal of
+  `docs/rulings/2026-12-08-remote-lcu-control.md` (landing s185) is asserted
+  for the distribution build.
+- Waits on: the `main.js` order above; the remote-LCU ruling slice.
+
+### REL-4 Updater wiring and UX (ADR-021 D3)
+
+- Files: `rc-shell/src/main.js`, `rc-shell/src/backend_update.js`,
+  `rc-shell/src/update_channel.js`, `ops/launcher/updater.py`, an About box
+  (version from `core/version.py` through `/api/health`), tests.
+- Acceptance: shell updates download in the background (blockmap
+  differential) and surface one "Restart to update" prompt, never during a
+  live game; the shell holds the expected backend manifest sha256 and
+  refuses a manifest that does not match; a manifest whose
+  `min_shell_version` is above the running shell is refused with a "update
+  the app first" message; `updater.rollback` reachable from the UI; a fake
+  Release source drives check, stage, apply and rollback in tests with no
+  network.
+- Waits on: REL-1 (the channel rename and the single version); the
+  `main.js` order above.
+
+### REL-5 Build and smoke (ADR-021 D1, D5)
+
+- Files: `rc-shell/electron-builder.yml` (`nsis.oneClick: false`,
+  `nsis.perMachine: false`, explicit `nsis.license` to a build-time ASCII
+  file made from the approved Terms of Use + Privacy Policy, an inert
+  `signtool` hook), `tools/build_portable.py` / `tools/package_portable.py`
+  (staging), `tools/run_packaged_smoke.py` (extended to the installed
+  exe), tests.
+  Staging (npm install, portable staging) under `<sidecar>\RC\Tools\`;
+  output under `<sidecar>\RC\Build\`; neither is ever committed.
+- Acceptance: a fresh build produces one NSIS exe whose installer shows the
+  license page and installs per-user with no admin; the installed app
+  starts its services, shows the window, and Quit leaves nothing (REL-7's
+  zero-process check); an upgrade install over the previous build keeps
+  user data (WA9); the exe's SHA-256 is recorded for the release notes; the
+  never-at-boot guards still pass. `rc-shell/test/launcher_wiring.test.js`
+  is updated for the builder keys it pins (`oneClick`) without dropping the
+  `include:` / `script:` ban.
+- Waits on: REL-1, REL-2, REL-3, REL-4, REL-7; the operator for the
+  certificate (signing stays inert without it) and the site deploy (the
+  license page names the public URLs).
+
+### REL-6 rc-gep Overwolf packaging (ADR-021 D1)
+
+- Files: `rc-gep/package.json` (ow-electron-builder config; its
+  description still says "never packaged or distributed" and is corrected
+  here), `rc-gep/README.md`, rc-gep build config, tests. npm installs in a
+  staging copy under `<sidecar>\RC\Tools\` (ADR-019).
+- Acceptance: an ow-electron-builder build of rc-gep with
+  `@overwolf/ow-electron` ^44.11.3, the CMP and the Overwolf privacy
+  disclosure wired, `disableAnonymousAnalytics()` kept, the augment and
+  roster bans kept (`rc-gep/src/features.js`, `rc-gep/src/scrub.js`), the
+  RC version stamped by REL-1, and no Overwolf runtime or DLL committed.
+- Waits on: the operator (Overwolf developer account and credentials,
+  Overwolf app approval, the site deploy, and the certificate for a
+  distributed build, which `docs/AMBERSTONE_PUBLIC_APP.md` section 2 lists
+  as a MUST); REL-1; RM-2159 (ow-electron dev mode).
+
+### REL-7 App lifecycle: tray, Quit, login item, Riot-Client trigger (ADR-021 D7)
+
+What exists today (measured s185): single-instance lock
+`rc-shell/src/main.js:2683` with a second-instance handler that un-hides
+and focuses (`:2687`); NO tray; window close only persists state (`:736`)
+and `window-all-closed` quits (`:2805`); `before-quit` holds until the
+service host stops (`:2756`, `stopServiceHost` `:2129`); the service host
+puts every child in one KILL_ON_JOB_CLOSE job with no breakaway
+(`ops/launcher/service_host.py:14`, `WinJob` `:808`); vision
+(`dashboard/_vision_watchdog.py:243`) and DS
+(`core/daemon_slayer_client.py:452`) spawn with `CREATE_NO_WINDOW` only, so
+they inherit the job (static read, not yet proven live). FLAG: `spawn_ds`
+(`core/daemon_slayer_client.py:338`) runs `schtasks /Run /TN
+RC-DaemonSlayer` first (`:352`), and a task-started DS sits OUTSIDE the job;
+the packaged profile must skip that route. No login item; two guards ban
+one (`rc-shell/test/launcher_wiring.test.js:662`,
+`tools/build_portable.py:340` `BOOT_SIGNATURES`). Runtime state lives in the
+backend root today (WA9).
+
+- Files: `rc-shell/src/main.js`, a new pure `rc-shell/src/tray.js` (menu
+  model) and `rc-shell/src/login_item.js` (the ONE module allowed to call
+  `setLoginItemSettings`), a pure Riot-Client watcher module,
+  `rc-shell/src/store.js` (persisted settings), the two never-at-boot
+  guards (narrowed to the one allow-listed module, default OFF asserted,
+  never deleted), `core/daemon_slayer_client.py` (no task route in the
+  packaged profile), `--rc-root` seeding of a userData backend state root,
+  `rc-shell/electron-builder.yml` (uninstaller asks before deleting user
+  data), tests.
+- Behaviour: per-user install, user data under `app.getPath('userData')`;
+  close (X) hides to tray ("Close to tray" default ON, one-time notice);
+  tray menu Open Amberstone / Check for updates / Launch at Windows startup
+  / Launch when Riot Client opens / Quit Amberstone; Quit stops every
+  service; DORMANT state (services off, watcher only) when started by the
+  Riot-Client option; the watcher polls at most every 5 s (windowless) unless
+  a no-admin event source is measured, and only reads process image names
+  (`RiotClientServices.exe`, `LeagueClient.exe`); ACTIVE on Riot Client
+  start, DORMANT again when it closes and no game is live.
+- Acceptance tests: close-to-tray keeps the services up; Quit leaves zero
+  processes from the install dir or the bundled Python and zero listeners on
+  8888 / 8889 / 8860; the single instance holds (a second launch focuses);
+  the login-item arguments are set and unset by the two toggles (`--hidden`
+  for startup), both default OFF; DORMANT has zero backend processes; a
+  simulated Riot Client process start moves DORMANT to ACTIVE and its exit
+  (no game live) moves back; every state and setting persists in userData.
+- Waits on: the Tailscale part-2 slice (it edits `rc-shell/src/config.js`,
+  `rc-shell/src/rc_root.js` and `main.js`); D6's icon for the tray image is
+  wired later by REL-2 (REL-7 uses the current icon).
+
+### Operator blockers (money, accounts, legal)
+
+- [ ] Buy the code-signing certificate (RM-2167; money). Until then builds
+  ship unsigned (ADR-021 D5) and Overwolf's signed-build MUST is unmet.
+- [ ] Deploy the site (`wrangler pages deploy site`) so
+  `https://amberstone.lol/terms.html` and `https://amberstone.lol/privacy.html`
+  are live. The Terms of Use and Privacy Policy text was approved in chat on
+  2026-12-08; the deploy is its own operator-gated act, and Overwolf and the
+  installer license page need the URLs live.
+- [ ] Overwolf developer account, the one-time developer fee, the
+  `OW_CLI_EMAIL` / `OW_CLI_API_KEY` credentials and the Overwolf app
+  submission and approval (REL-6).
+- [ ] Riot production approvals 918925 / 918930 (gate Riot Sign On and any
+  Riot-data feature in a distributed build; ADR-021 D4).
+- [ ] The publishing `GH_TOKEN` and the attended go for the first Release
+  (ruling 42; the section 4 First-Release checklist, including the
+  section 6 gates, still binds).

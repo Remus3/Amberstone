@@ -80,12 +80,9 @@ the operator can provision. None of this is required to run the unit tests.
 
 Dev mode is Windows-only and runs UNPACKAGED. There is no packaged build.
 
-## Never packaged, never distributed
+## Packaging
 
-rc-gep is a local dev-mode tool only. It is NEVER packaged or distributed:
-Overwolf's monetization terms and their rejection of pure "bridge" apps mean a
-packaged rc-gep would not be allowed, and RC does not need one. Do not add a
-builder, a release workflow, or a store listing.
+Packaging is ruled in `docs/adr/ADR-021-amberstone-release-engineering.md` D1: rc-gep ships as a separate artifact through Overwolf's installer and store (build slice REL-6, `docs/PACKAGING_PLAN.md` section 7).
 
 ## Licence note
 
