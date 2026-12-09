@@ -231,7 +231,7 @@ _CENSUS = {
     'ops/launcher/first_run.py': 6,
     'ops/launcher/service_host.py': 7,
     'ops/launcher/update_cycle.py': 2,
-    'ops/launcher/updater.py': 22,
+    'ops/launcher/updater.py': 23,
     'ops/loop/drain_waves_2_3.py': 3,
     'ops/loop/executor.py': 2,
     'ops/loop/fleet_route.py': 8,
@@ -359,9 +359,9 @@ _CENSUS = {
     'vision_server/_stats.py': 3,
 }
 
-_DIRECT_RAISES = 689
+_DIRECT_RAISES = 690
 _BARE_RERAISES = 40
-_DISTINCT_FUNCTIONS = 668
+_DISTINCT_FUNCTIONS = 669
 _ASYNC_FUNCTIONS = 4
 _SECTION_DOCSTRINGS = 4
 
@@ -372,7 +372,7 @@ _RESERVED_ROWS = {
     "ops/launcher/first_run.py": 6,
     "ops/launcher/service_host.py": 7,
     "ops/launcher/update_cycle.py": 2,
-    "ops/launcher/updater.py": 22,
+    "ops/launcher/updater.py": 23,
     "ops/loop/slots.py": 1,
     "ops/loop/winmutex.py": 1,
     "ops/rc_supervisor.py": 2,
@@ -436,12 +436,12 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 729
+    assert sum(_CENSUS.values()) == 730
     assert len(_CENSUS) == 292
-    assert _DIRECT_RAISES + _BARE_RERAISES == 729
+    assert _DIRECT_RAISES + _BARE_RERAISES == 730
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
-    assert sum(reserved.values()) == 43
+    assert sum(reserved.values()) == 44
 
 
 def _last_name(node: ast.AST) -> str | None:

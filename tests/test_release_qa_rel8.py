@@ -306,12 +306,12 @@ def test_installer_size_cli(tmp_path):
 def test_find_uninstall_entries_matches_the_install_dir_only():
     entries = [
         {"key": "a", "DisplayName": "Amberstone 1.0.0", "UninstallString": '"C:\\T\\Inst\\Uninstall Amberstone.exe" /currentuser'},
-        {"key": "b", "DisplayName": "Other", "UninstallString": '"C:\\Other\\u.exe"'},
+        {"key": "b", "DisplayName": "Other", "UninstallString": '"C:\\Program Files\\Other\\u.exe"'},
         {"key": "c", "DisplayName": "Amberstone 1.0.0", "UninstallString": '"C:\\T\\Inst2\\Uninstall Amberstone.exe"'},
     ]
     got = rqa.find_uninstall_entries(entries, "c:\\t\\inst")
     assert [e["key"] for e in got] == ["a"]
-    assert rqa.find_uninstall_entries(entries, "C:\\Nowhere") == []
+    assert rqa.find_uninstall_entries(entries, "C:\\nonexistent") == []
 
 
 def test_judge_install_present_and_absent():

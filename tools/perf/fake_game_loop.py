@@ -43,7 +43,6 @@ import json
 import operator
 import os
 import shutil
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -70,6 +69,7 @@ def _mod(name: str) -> ModuleType:
 # Bound after the sys.path insert above, so a direct `python tools/perf/...` run resolves tools/.
 inv_mod = _mod("tools.perf.process_inventory")
 polled_json = _mod("core.polled_json")
+tls_policy = _mod("core.tls_policy")
 
 EXIT_OK, EXIT_USAGE = 0, 3
 HOST = "127.0.0.1"  # fixed: no env / config / CLI override (loopback-only order, 2026-12-08)
@@ -358,7 +358,7 @@ def main(argv: list | None = None) -> int:
             srv.server_close()
             sys.stderr.write(f"fake_game_loop: {exc}\n")
             return EXIT_USAGE
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx = tls_policy.server_context()  # RM-752: the one TLS floor
         ctx.load_cert_chain(str(cert), str(key))
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
         scheme = "https"

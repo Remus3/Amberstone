@@ -24,7 +24,7 @@ const MAIN = fs.readFileSync(path.join(SRC, "main.js"), "utf8");
 const REPO = path.join(__dirname, "..", "..");
 const RUNTIME_PATHS = fs.readFileSync(path.join(REPO, "core", "runtime_paths.py"), "utf8");
 
-const BACKEND = path.resolve("C:/Prog/Amberstone/resources/backend");
+const BACKEND = path.resolve("C:/Program Files/Amberstone/resources/backend");
 const USERDATA = path.resolve("C:/Users/u/AppData/Roaming/Amberstone");
 
 test("the env name and folder match core/runtime_paths.py", () => {
@@ -46,7 +46,7 @@ test("stateRootFor: dev is the backend root, whatever the env says", () => {
 });
 
 test("stateRootFor: an inherited absolute RC_STATE_ROOT wins in packaged (QA isolation); a relative one is ignored", () => {
-  const qa = path.resolve("E:/qa/state");
+  const qa = path.resolve("E:/test/qa/state");
   const s = lch.stateRootFor({ profile: "packaged", isPackaged: true, env: { RC_STATE_ROOT: qa }, userDataDir: USERDATA, root: BACKEND });
   assert.deepStrictEqual(s, { root: qa, source: "env", relocated: true });
   const rel = lch.stateRootFor({ profile: "packaged", isPackaged: true, env: { RC_STATE_ROOT: "rel/dir" }, userDataDir: USERDATA, root: BACKEND });

@@ -864,9 +864,11 @@ def manifest_pin_digest(data: bytes) -> str:
     try:
         doc = json.loads(data.decode("ascii"))
     except (UnicodeDecodeError, ValueError) as exc:
-        raise ManifestError(f"manifest is not ASCII JSON: {type(exc).__name__}") from None
+        msg = f"manifest is not ASCII JSON: {type(exc).__name__}"
+        raise ManifestError(msg) from None
     if not isinstance(doc, dict):
-        raise ManifestError("manifest is not a JSON object")
+        msg = "manifest is not a JSON object"
+        raise ManifestError(msg)
     doc.pop("archive", None)
     canon = json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
     return hashlib.sha256(canon.encode("ascii")).hexdigest()
