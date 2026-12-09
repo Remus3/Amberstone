@@ -14,8 +14,11 @@ plain dict - no IO side-effects, no http handler coupling.
 """
 import sqlite3
 import urllib.request as _ur  # module scope: tests fake it with tests/_module_view.bind_urlopen
+from datetime import datetime
+from pathlib import Path
 
 from core.resolved_wr import classify, resolution_select, resolved_wr, wr_pct
+from core.runtime_paths import logs_dir
 from dashboard._context import (
     APP_DIR as _APP_DIR,
     DB_CONN_LOCAL as _DB_CONN_LOCAL,
@@ -328,6 +331,13 @@ def _live_metrics_enabled() -> bool:
         return os.environ.get("RC_LIVE_METRICS", "0") == "1"
 
 
+def _diag_log_path() -> Path:
+    """Return today's main-process log under the WA9 state root."""
+    # main.py logs under core/runtime_paths.py state_root() (RC_STATE_ROOT in
+    # the packaged profile, the checkout in dev), so the tail reads there too.
+    return logs_dir() / f"{datetime.now().strftime('%Y-%m-%d')}.log"
+
+
 def _build_diagnostics() -> dict:
     """Connection status + log tail + health snapshot for the
     Diagnostics view. Folds in the connection-check use case from
@@ -363,8 +373,7 @@ def _build_diagnostics() -> dict:
                                     "detail": f"unreachable ({type(exc).__name__}) - normal if no game"})
     # Tail today's log
     try:
-        from datetime import datetime
-        log_path = _APP_DIR / "logs" / f"{datetime.now().strftime('%Y-%m-%d')}.log"
+        log_path = _diag_log_path()
         if log_path.exists():
             content = log_path.read_text(encoding="utf-8", errors="replace")
             out["log_tail"] = content.splitlines()[-40:]

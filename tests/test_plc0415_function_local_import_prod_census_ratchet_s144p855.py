@@ -198,7 +198,7 @@ _CENSUS = {
     'dashboard/_state_builder.py': 16,
     'dashboard/_vision_watchdog.py': 2,
     'dashboard/_writers.py': 2,
-    'dashboard/builders.py': 8,
+    'dashboard/builders.py': 7,
     'dashboard/builders_home.py': 9,
     'dashboard/builders_last_match.py': 2,
     'dashboard/builders_lcu_enrich.py': 2,
@@ -394,7 +394,7 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1271  # s185 C47 2a: +1 tools/build_installer_license.py (core.polled_json, RM-258)
+_TOTAL = 1270  # s185 C48: -1 dashboard/builders.py (_build_diagnostics datetime import moved to module scope)
 _FILES = 324
 _TOP_DIRS = {
     '<root>': 21,
@@ -403,7 +403,7 @@ _TOP_DIRS = {
     'coach_integration': 27,
     'coaches': 102,
     'core': 240,
-    'dashboard': 277,
+    'dashboard': 276,
     'game_reader': 9,
     'lcu': 20,
     'lib': 8,
@@ -415,8 +415,8 @@ _TOP_DIRS = {
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 253, "from": 1018, "relative": 60, "star": 0, "in_function": 1271, "method": 286, "nested": 5,
-    "async": 15, "under_try": 637, "under_if": 203, "main_guard": 0, "multiline": 38,
+    "import": 253, "from": 1017, "relative": 60, "star": 0, "in_function": 1270, "method": 286, "nested": 5,
+    "async": 15, "under_try": 636, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

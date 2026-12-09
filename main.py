@@ -35,9 +35,13 @@ def _parse_args():
 
 args = _parse_args()
 
+# - Runtime state root (WA9, operator-approved frozen edit 2026-12-09):
+# RC_STATE_ROOT in the packaged profile, else APP_DIR (dev, unchanged).
+from core.runtime_paths import state_root as _state_root
+
 # - Logging (must come before any other import that logs)
 from core.log_setup import setup as _log_setup, get as _log_get
-_log_setup(APP_DIR, debug=args.debug)
+_log_setup(_state_root(), debug=args.debug)
 _log = _log_get("main")
 _log.info("Amberstone starting  debug=%s  python=%s", args.debug, sys.version.split()[0])
 
@@ -156,11 +160,11 @@ except Exception as _e:
 # grew to 191 MB. Hourly sweep deletes >14d *.log* and caps total at 100 MB.
 try:
     from core.log_retention import start as _lr_start
-    _lr_start(APP_DIR / "logs")
+    _lr_start(_state_root() / "logs")
 except Exception as _e:
     _log.warning("log_retention start failed (non-fatal): %s", _e)
 
-# - Web dashboard (Chrome on Legion at https://rc-host:8888/)
+# - Web dashboard (loopback only, https://127.0.0.1:8888/)
 try:
     from web_dashboard import start_dashboard as _start_dash
     _start_dash(APP_DIR)
