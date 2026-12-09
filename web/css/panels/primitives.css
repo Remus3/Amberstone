@@ -136,7 +136,7 @@ body > header { transition: height 180ms ease; }
    * meta 24 -> 22px per line, and the timeline filter labels moved up
    * 7px (1920x920) / 10px (923x1280) on the swap. 1.2 is about Lato's own
    * normal value. The row buttons inherit it through `font: inherit`.
-   * Guard: tests/snapshot_panels/test_replay_font_swap.py. */
+   * Guard retired RM-2182 (no webfont, no swap). */
   line-height: 1.2;
 }
 /* hx-card tactical frame: card body surface + gold corner brackets.

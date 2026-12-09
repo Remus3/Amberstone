@@ -612,7 +612,7 @@ footer .prefs-chip:hover { color: var(--text); }
    * Lato (Google Fonts, display=swap) replaces the first-paint fallback.
    * `normal` is the face's own ascent + descent: 44px head on the
    * fallback, 40px on Lato, a 4px jump on every view. 1.2 is Lato's own
-   * normal value. Guard: tests/snapshot_panels/test_view_head_font_swap.py. */
+   * normal value. Guard retired RM-2182 (no webfont, no swap). */
   line-height: 1.2;
 }
 /* RM-1011: the UA `font` on a button resets line-height to `normal`,
@@ -633,7 +633,7 @@ footer .prefs-chip:hover { color: var(--text); }
  * for a drop-down select whatever the author rule (measured, even an
  * inline style), and the body selects hold a fixed height (44 / 45px)
  * in every face.
- * Guard: tests/snapshot_panels/test_view_body_font_swap.py. */
+ * Guard retired RM-2182 (no webfont, no swap). */
 .view-section-body { line-height: 1.2; }
 :where(.view-section-body :is(button, input, textarea)) {
   line-height: inherit;

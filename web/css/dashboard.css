@@ -2,16 +2,15 @@
  * Round 46: Neo-fintech palette (inspired by dribbble #2590277).
  * Deep blue-black canvas, tonal card separation, coral-pink primary
  * accent, lavender secondary accent, generous corner radius, soft
- * shadows in place of borders. Lato sans-serif (mono preserved for
+ * shadows in place of borders. System sans-serif (Segoe UI stack) (mono preserved for
  * code, task IDs, activity ticker).
  * Authoring canvas: 1920x1080 in Chrome windowed (titlebar + URL bar +
  * bookmarks bar visible - usable viewport ~ 1920x~920). F11 fullscreen
  * recovers the browser chrome; `main` flex-grows into the extra height.
  */
 
-@import url("https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap");
-
-
+/* RM-2182: no remote font host. System sans stack (Segoe UI first; nothing
+ * vendored, no network fetch). Lato was an OFL-1.1 Google Fonts @import. */
 @import './tokens.css';
 @import './panels/base.css';
 /* Candidate theme overrides (DS2). MUST cascade after base.css so the
