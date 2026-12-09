@@ -64,13 +64,18 @@ test("assertFeaturesSafe throws on roster and on augments (load-time guard)", ()
   assert.doesNotThrow(() => assertFeaturesSafe(["me", "board"]));
 });
 
-test("TFT game-id allow-list accepts only the three TFT ids", () => {
-  assert.deepEqual([...TFT_GAME_IDS].sort((a, b) => a - b), [21570, 28162, 28164]);
-  assert.equal(isTftGameId(21570), true);
+test("TFT game-id allow-list accepts only the two documented TFT ids", () => {
+  // RM-2166: Overwolf docs name 28164 = TFT and 28162 = TFT PBE (see features.js).
+  assert.deepEqual([...TFT_GAME_IDS].sort((a, b) => a - b), [28162, 28164]);
   assert.equal(isTftGameId(28164), true);
   assert.equal(isTftGameId(28162), true);
   // string form still matches
-  assert.equal(isTftGameId("21570"), true);
+  assert.equal(isTftGameId("28164"), true);
+});
+
+test("TFT allow-list rejects 21570, the undocumented Set 17 status-feed id (RM-2166)", () => {
+  assert.equal(isTftGameId(21570), false);
+  assert.equal(isTftGameId("21570"), false);
 });
 
 test("TFT allow-list rejects a non-TFT id (e.g. League 5426)", () => {

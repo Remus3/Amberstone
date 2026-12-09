@@ -331,11 +331,17 @@ a partly rendered page, not verbatim. Ground truth re-read at HEAD `b2bbb214a3`.
   `rc-shell/src/`. Acceptance: the verbatim section 5 text renders in the RC
   dashboard footer and the shell about surface, guarded by a test reading
   section 5.
-- RM-2166 (AUTONOMOUS, research) verify the TFT GEP game id
-  (`rc-gep/src/features.js:20` hard-codes 21570 / 28164 / 28162; only LoL 5426
-  is confirmed) and whether ow-electron GEP currently supports LoL and TFT.
-  Acceptance: each id and support claim cited to a fetched Overwolf page, or
-  the row says UNVERIFIED with the fetch failure.
+- RM-2166 (DONE s185, measured 2026-12-08): 28164 = TFT and 28162 = TFT PBE
+  (dev.overwolf.com/ow-electron/live-game-data-gep/supported-games/
+  teamfight-tactics: "TFT and TFT PBE have their own Game IDs (28164 and
+  28162), separate from LOL"; game-events-status.overwolf.com/
+  gamestatus_prod.json agrees); LoL 5426 and launcher 10902 confirmed there.
+  21570 is only "Teamfight Tactics Set 17" (state 0) in that feed, on no docs
+  page: removed from `rc-gep/src/features.js`. ow-electron GEP: the Electron
+  docs sidebar lists League of Legends, Arena, Launcher and TFT; the feed has
+  disabled_electron=false for 5426, 10902, 28164, 28162 (min electron GEP
+  315.0.1 / 318.4.1 for PBE). UNVERIFIED: the meaning of the feed "state"
+  field (the status-health page body did not render).
 - RM-2167 (OPERATOR-GATED, purchase) a code-signing certificate from a trusted
   CA for the ow-electron build. Acceptance: the cert lives outside the repo and
   a signed dev build verifies with signtool.

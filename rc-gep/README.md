@@ -13,7 +13,7 @@ is Overwolf's, signed by Overwolf; a self-authored injector remains forbidden).
 ## What it does
 
 - On app ready: `app.overwolf.disableAnonymousAnalytics()` on EVERY launch.
-- Enables GEP for TFT game ids ONLY (`21570`, `28164`, `28162`); any other
+- Enables GEP for TFT game ids ONLY (`28164` TFT, `28162` TFT PBE; RM-2166); any other
   detected game is ignored.
 - Requests a fixed list of TFT features (`src/features.js` `FEATURES`) with
   retry/backoff. The list EXCLUDES `augments` on purpose.
