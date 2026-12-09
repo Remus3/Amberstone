@@ -52,19 +52,30 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from core.distribution import is_distribution
 from core.polled_json import atomic_write_text
 
 _log = logging.getLogger("rc.lcu")
 
 _PREF_PATH = Path(__file__).resolve().parent.parent / "data" / "auto_accept_pref.json"
 
-# Serialize writes so a dashboard POST cannot interleave with another POST.
-# Reads take no lock (a single read of a small JSON blob).
+# Serializes writes (no POST interleaves with another); reads take no lock.
 _WRITE_LOCK = threading.Lock()
 
 # Default-OFF: no stored choice -> agree with the agent's boot default, which
 # is what the dashboard control shows.
 _DEFAULT_ENABLED = False
+
+
+# Ruling 2026-12-08 R1 (docs/rulings/2026-12-08-remote-lcu-control.md): with
+# the DISTRIBUTION_BUILD marker (core.distribution.is_distribution),
+# is_enabled() is False whatever the file says - so both gates above stay off -
+# and set_enabled() raises AutoAcceptRefusedError without writing. The operator's
+# own checkout carries no marker and is unchanged (R3). Not an OSError on
+# purpose: the route maps OSError to a retryable 503.
+class AutoAcceptRefusedError(RuntimeError):
+    """set_enabled() in a distribution build (ruling 2026-12-08 R1)."""
+
 
 # Last value this process read from, or wrote to, the file (None = none yet).
 # Returned on a transient read error only. A plain attribute store is atomic
@@ -104,9 +115,11 @@ def is_enabled() -> bool:
     """Return whether ready-check auto-accept is currently enabled.
 
     Never raises (the live tick calls it); see the module docstring for what
-    each kind of read failure returns.
+    each kind of read failure returns. Always False in a distribution build.
     """
     global _last_good, _last_problem
+    if is_distribution():
+        return False
     try:
         raw = _PREF_PATH.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -134,9 +147,12 @@ def set_enabled(enabled: bool) -> bool:
     ``enabled`` must be a real bool: ``bool("false")`` is True, so coercing a
     caller's value used to store the opposite of what a string meant.
     Raises TypeError for a non-bool (nothing is written) and lets the write's
-    OSError propagate (the memo is left unchanged).
+    OSError propagate (the memo is left unchanged). Raises AutoAcceptRefusedError
+    in a distribution build, before anything else (nothing is written).
     """
     global _last_good
+    if is_distribution():
+        raise AutoAcceptRefusedError
     if not isinstance(enabled, bool):
         raise TypeError("enabled must be a bool")
     with _WRITE_LOCK:

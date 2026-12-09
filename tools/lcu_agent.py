@@ -73,7 +73,7 @@ from lcu.snapshot_shape import (  # noqa: E402,F401
 from lcu.lcu_rune_writer import is_rc_owned_page  # noqa: E402
 from lcu.local_cell import local_cell as _local_cell  # noqa: E402
 from lcu.local_cell import cell_index as _cell_index  # noqa: E402
-from core import auto_accept_pref  # noqa: E402
+from core import auto_accept_pref, distribution  # noqa: E402
 from core.queue_modes import is_tft_context  # noqa: E402
 from core.log_rotation import (  # noqa: E402
     DEFAULT_BACKUP_COUNT,
@@ -186,8 +186,8 @@ def _resolve_auth_token() -> str:
     # Lane 8 audit 2026-08-03: a hardcoded 32-hex token used to be
     # returned here. It was DEAD (it did not match the live token) but
     # dashboard/routes_static.py serves this file's SOURCE at
-    # /agent/lcu_agent.py with no auth on a "::" bind, so the literal was
-    # published to the LAN and tailnet - and a missing config silently
+    # /agent/lcu_agent.py with no auth on what was then a wildcard bind, so
+    # the literal was published to other hosts - and a missing config silently
     # produced a WRONG token, 401ing every request with no report.
     # Return "" so the caller can fail loudly. Never reintroduce it.
     return ""
@@ -569,9 +569,22 @@ def _loadout_refusal(verb: str) -> dict | None:
     return {"ok": False, "err": "tft queue: no League loadout writes"}
 
 
+# Ruling 2026-12-08 R1 (docs/rulings/2026-12-08-remote-lcu-control.md): a
+# distribution build executes no queued command - every verb in
+# execute_command writes to the League client or to CONFIG (set_config), which
+# drives the auto features. The dashboard already answers these routes 403;
+# this is the last gate before the LCU.
+def _distribution_refusal(verb: str) -> dict:
+    """Return the refusal for ANY queued command in a distribution build, else an empty dict."""
+    if not distribution.is_distribution():
+        return {}
+    log.info("[cmd] %s refused: distribution build", str(verb)[:64])
+    return {"ok": False, "err": "lcu writes are disabled in this build"}
+
+
 def execute_command(cmd: dict) -> dict:
     name = cmd.get("cmd", "")
-    refusal = _loadout_refusal(name)
+    refusal = _distribution_refusal(name) or _loadout_refusal(name)
     if refusal is not None:
         return refusal
     if name == "set_config":
@@ -1271,8 +1284,11 @@ def execute_command(cmd: dict) -> dict:
 def auto_features() -> None:
     """Apply config-driven automatic actions. Called on its own thread at
     AUTO_INTERVAL cadence so it stays responsive even when capture_state
-    is mid-flight on the state-push thread."""
-    if not _lcu["port"]:
+    is mid-flight on the state-push thread.
+
+    Off in a distribution build (ruling 2026-12-08 R1): no ready-check
+    accept and no summoner-spell PATCH, whatever CONFIG says."""
+    if distribution.is_distribution() or not _lcu["port"]:
         return
     # Auto-accept ready-check pops
     if CONFIG.get("auto_accept"):
@@ -1709,7 +1725,7 @@ def _fetch_latest_match_for_ingest():
 
 def post_last_match_ingest(tracked_puuid: str, match_detail: dict) -> tuple[bool, str]:
     """POST the LCU match detail to Legion. Returns (ok, detail).
-    No auth header - /api/last-match/ingest is LAN-trust only for now
+    No auth header - /api/last-match/ingest is loopback-trust only for now
     (matches existing convention for /upload-lcu)."""
     url = f"{LEGION_DASHBOARD}/api/last-match/ingest"
     body = json.dumps({

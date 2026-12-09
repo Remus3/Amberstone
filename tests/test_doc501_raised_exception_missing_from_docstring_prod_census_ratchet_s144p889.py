@@ -112,7 +112,7 @@ _CENSUS = {
     'core/aram_item_interaction.py': 2,
     'core/archetype_picks.py': 3,
     'core/augment_external_source.py': 6,
-    'core/auto_accept_pref.py': 1,
+    'core/auto_accept_pref.py': 2,
     'core/build_order_precompute.py': 1,
     'core/build_planner/planner.py': 3,
     'core/build_planner/relax.py': 6,
@@ -360,7 +360,7 @@ _CENSUS = {
     'vision_server/_stats.py': 3,
 }
 
-_DIRECT_RAISES = 689
+_DIRECT_RAISES = 690
 _BARE_RERAISES = 40
 _DISTINCT_FUNCTIONS = 669
 _ASYNC_FUNCTIONS = 4
@@ -437,9 +437,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 729
+    assert sum(_CENSUS.values()) == 730
     assert len(_CENSUS) == 293
-    assert _DIRECT_RAISES + _BARE_RERAISES == 729
+    assert _DIRECT_RAISES + _BARE_RERAISES == 730
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 43

@@ -91,7 +91,7 @@ log = logging.getLogger("rc.web_dashboard")
 # to opt out of by accident. `BaseHTTPRequestHandler.log_message` translates
 # C0 controls, DEL and the C1 range to `\xHH` before writing - OVERRIDING the
 # method silently drops that, and the request target is attacker-controlled
-# from anywhere the `HOST = "::"` bind reaches (dashboard/server.py `HOST`).
+# from anywhere the `HOST = "127.0.0.1"` bind reaches (dashboard/server.py `HOST`).
 # Measured: `GET /api/<ESC>[31m...` put a raw 0x1b into the record, and the
 # sink is logs/YYYY-MM-DD.log, which the operator reads in a terminal.
 #
@@ -107,13 +107,14 @@ log = logging.getLogger("rc.web_dashboard")
 # reads as `_handler._SCRUB_RANGES` to pin it to core's object.
 
 
-# D9 control-endpoint class: POSTs gated behind X-RC-Token == RC_DASH_TOKEN
-# when that env var is set. It is set NOWHERE in this deployment today, so
-# PKG-5 (M5, 2026-10-26) added the layer that does run: with no token, a
-# control POST is served only to a loopback, same-machine or tailnet peer
-# (dashboard/server.py control_peer_allowed; RC_DASH_CONTROL_NETS readmits a
-# named LAN range) and every other peer gets 403. Reads and non-control
-# POSTs stay open to LAN viewers (the RM-240 posture below).
+# D9 control-endpoint class: two gates, in this order. (1) The PEER (PKG-5,
+# M5, 2026-10-26, narrowed by the 2026-12-08 ruling R0,
+# docs/rulings/2026-12-08-remote-lcu-control.md): a control POST is served
+# only to a loopback or same-machine peer (dashboard/server.py
+# control_peer_allowed) and every other peer gets 403, token or not. (2)
+# X-RC-Token == RC_DASH_TOKEN when that env var is set (set NOWHERE in this
+# deployment today). The listener itself binds 127.0.0.1 only, so (1) is
+# defense in depth behind the bind.
 #
 # RM-296c (2026-10-03), decided deliberately rather than by omission: every
 # POST that WRITES TO THE LCU COMMAND QUEUE is a control endpoint, because it
@@ -128,7 +129,7 @@ log = logging.getLogger("rc.web_dashboard")
 # de-registered it from the :8888 dispatch table (Mission Control serves it),
 # so on this surface it 404s and the literal was dead.
 #
-# PKG-5 fix round (2026-10-26), three more writers a LAN peer must not reach:
+# PKG-5 fix round (2026-10-26), three more writers a remote peer must not reach:
 # /api/lcu/auto-accept persists the ready-check flag that the frozen
 # lcu/lcu_client.py auto-accept tick reads before it accepts a queue pop (it
 # drives the client exactly like a queue writer); /api/vision-reference
@@ -149,18 +150,17 @@ _CONTROL_ENDPOINTS = frozenset({
 # RM-240 (2026-10-03): the two decision-resolving POSTs -
 # /api/decisions/<id> and /api/decisions/respond_active - write through
 # DecisionStore.record_choice (removes the pending decision, appends to
-# data/decisions_log.jsonl: irreversible) and were in NEITHER list. Posture
-# DECIDED: the RC_DASH_TOKEN gate, not a :8888 rebind - the dashboard client
-# already sends `localStorage.rc_dash_token` as X-RC-Token on control POSTs
-# (now also from coach_decisions.js), whereas rebinding :8888 to loopback +
-# tailnet would cut every LAN viewer at once. Every POST under the prefix is
-# covered (both routes, and any future decision writer). The GETs under
+# data/decisions_log.jsonl: irreversible) and were in NEITHER list, so they
+# joined the control class: both gates above apply (the dashboard client
+# already sends `localStorage.rc_dash_token` as X-RC-Token on control POSTs,
+# now also from coach_decisions.js). Every POST under the prefix is covered
+# (both routes, and any future decision writer). The GETs under
 # /api/decisions/ (log, heartbeat) are never POSTed and are unaffected.
 _CONTROL_PREFIXES = ("/api/decisions/",)
 
 
 def is_control_endpoint(path_base: str) -> bool:
-    """True when a POST to ``path_base`` must pass the RC_DASH_TOKEN gate."""
+    """True when a POST to ``path_base`` must pass the peer and token gates."""
     return (path_base in _CONTROL_ENDPOINTS
             or path_base.startswith(_CONTROL_PREFIXES))
 
@@ -186,8 +186,8 @@ def _cors_allowed_origin(origin: str) -> str | None:
     Client-origin-GATED, never wildcard: only a loopback origin (the Pengu
     Loader plugin's League-client origin) or an exact match in the optional
     ``RC_CORS_ALLOW_ORIGINS`` env allowlist (comma-separated) is echoed back.
-    Everything else (remote hosts, the LAN bind, ``null``, absent) returns
-    None so the browser blocks the cross-origin read. RC is LAN-only and this
+    Everything else (remote hosts, ``null``, absent) returns
+    None so the browser blocks the cross-origin read. RC is loopback-only and this
     only governs READING GET responses (cross-origin POSTs are still rejected
     by ``_csrf_ok``), so echoing a same-machine loopback origin is safe.
 
@@ -267,12 +267,12 @@ def _same_origin_ok(headers) -> bool:
             # answer to is a rebinding, whatever its port or Host.
             if not is_allowed_host(src_hp):
                 return False
-            # Same hostname is fine (port may differ - e.g. dashboard
-            # opened via localhost vs LAN IP from same machine).
+            # Same hostname is fine (port may differ - e.g. a page on
+            # another loopback port of this machine).
             if src_hp == host_h:
                 continue
-            # Origin from local loopback when request host is the LAN
-            # bind is also fine - script callers, dev probes.
+            # Origin from local loopback when the request host is another
+            # name of this machine is also fine - script callers, dev probes.
             if src_hp in local_aliases and host_h not in local_aliases:
                 continue
             if host_h in local_aliases and src_hp in local_aliases:
@@ -329,11 +329,12 @@ _MAX_POST_BYTES = 1 << 20
 # RM-152: wall-clock budget for reading a POST body off the socket. The cap
 # above bounds SIZE, which does nothing about a client that declares a legal
 # length and then sends nothing - that pins a ThreadingHTTPServer thread until
-# the client goes away, reachable from anywhere the "::" bind reaches, and it
-# happens before the RC_DASH_TOKEN check so no token gates it.
+# the client goes away (from any process on this machine since the
+# 127.0.0.1-only bind, 2026-12-08), and it happens before the peer and token
+# checks so neither gates it.
 #
 # 10s is roughly three orders of magnitude more than a real 1 MiB body needs
-# over loopback or the LAN, which is the only place RC's clients live.
+# over loopback, which is the only place RC's clients live.
 _BODY_READ_TIMEOUT_S = 10.0
 
 # High-frequency dashboard pollers - the dashboard hits these at 2Hz across
@@ -413,7 +414,7 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
 
         The stdlib prefixes ``address_string()`` to every log_message; this
         override used to drop it, so no HTTP log line named who sent the
-        request - on a port reachable from the whole LAN and the tailnet.
+        request (the port was then reachable from other hosts as well).
 
         Narrowed deliberately rather than suppressed with a noqa: the
         stdlib body is ``return self.client_address[0]``, so the only ways
@@ -445,7 +446,7 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
             return False
         try:
             local = sock.getsockname()[0]
-        except Exception:  # noqa: BLE001 - unknown arrival address: no tailnet
+        except Exception:  # noqa: BLE001 - unknown arrival address: loopback only
             local = None
         try:
             return bool(control_peer_allowed(peer, local))
@@ -579,7 +580,7 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
         # HTTP for this origin again - eliminates the original Game-PC
         # "http://... not connecting" symptom permanently. 1-year max-age is
         # standard. We don't include preload / includeSubDomains because
-        # this is LAN-only and we don't own the rest of the IP space.
+        # this is loopback-only and we don't own the rest of the IP space.
         # Only set when the connection itself is TLS - when wrap_socket
         # is in play, the underlying request socket has an .cipher() attr.
         try:
@@ -622,7 +623,7 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
 
     def _csrf_ok(self) -> bool:
         """AUDIT 2026-04-28 (deferred-low-value): same-origin guard for
-        POST endpoints. RC is LAN-only so cross-site CSRF is mitigated by
+        POST endpoints. RC is loopback-only so cross-site CSRF is mitigated by
         threat model, but a misbehaving / compromised tab on Legion could
         still cross-origin-POST into 8888. Browsers send Origin (and
         Referer) on cross-origin POSTs; non-browser clients (curl, our
@@ -639,10 +640,10 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
         return _same_origin_ok(self.headers)
 
     def do_POST(self) -> None:
-        # 2026-04-27 audit: cap POST body at 1 MiB. RC is LAN-only and the
-        # legitimate inputs (chat text, /api/bridge messages) are tiny -
-        # an unbounded read on Content-Length: 999999999 would let a LAN
-        # attacker (or a misbehaving tab) allocate a multi-GB buffer per
+        # 2026-04-27 audit: cap POST body at 1 MiB. RC is loopback-only and
+        # the legitimate inputs (chat text, /api/bridge messages) are tiny -
+        # an unbounded read on Content-Length: 999999999 would let a local
+        # process (or a misbehaving tab) allocate a multi-GB buffer per
         # request. Also: don't echo the exception message back to the
         # client, since urllib/json error strings can leak file paths or
         # unrelated headers.
@@ -690,9 +691,9 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
             # and reads to EOF. Measured against the real Handler on an
             # ephemeral port: the request hung with no response and completed
             # in 0.00s the instant the client shut down its write side. The
-            # server binds HOST "::" on a ThreadingHTTPServer, so the cost is
-            # one pinned thread per request, from anywhere on the LAN or
-            # tailnet. Identical defect to the one closed in
+            # server was a wildcard-bound ThreadingHTTPServer then, so the
+            # cost was one pinned thread per request from any host (loopback
+            # only since 2026-12-08). Identical defect to the one closed in
             # vision_server/_http.py the same day (LEDGER 1177) - that sweep
             # did not look across files, so the wider surface kept it.
             if n < 0:
@@ -742,6 +743,15 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
         # D9: Control Endpoint Auth
         path_base = self.path.split("?", 1)[0]
         if is_control_endpoint(path_base):
+            if not self._control_peer_ok():
+                # PKG-5 (M5), narrowed by R0 (2026-12-08): the PEER decides
+                # first, token or not - only loopback or this machine itself
+                # may drive the client, and a token never admits anyone else.
+                log.warning("control endpoint peer reject: peer=%s path=%s",
+                            self._peer(), _scrub_log(path_base))
+                self._send(403, b'{"error":"control_peer_refused"}',
+                           "application/json")
+                return
             dash_token = os.environ.get("RC_DASH_TOKEN", "").strip()
             if dash_token:
                 req_token = (self.headers.get("X-RC-Token") or "").strip()
@@ -766,14 +776,6 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
                                 self._peer(), path_base)
                     self._send(401, b'{"error":"unauthorized"}', "application/json")
                     return
-            elif not self._control_peer_ok():
-                # PKG-5 (M5): no token configured, so the PEER decides. A
-                # LAN host may load the page but never drive the client.
-                log.warning("control endpoint peer reject: peer=%s path=%s",
-                            self._peer(), _scrub_log(path_base))
-                self._send(403, b'{"error":"control_peer_refused"}',
-                           "application/json")
-                return
 
         # Slice 2C-7d (2026-05-01): every POST route lives in
         # dashboard/routes_*. Dispatcher handled or it's a 404.

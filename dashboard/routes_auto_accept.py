@@ -25,9 +25,15 @@ Routes:
   Raw exception text stays in the log only (CLAUDE.md error rule).
 
 Trust model: a control endpoint (``dashboard/_handler.py``
-``_CONTROL_ENDPOINTS``) behind the RC_DASH_TOKEN gate - it drives the client
-exactly like a queue writer, because the flag decides whether a ready check
-is accepted. The route itself only flips that flag; it executes nothing.
+``_CONTROL_ENDPOINTS``) behind the peer and RC_DASH_TOKEN gates - it drives
+the client exactly like a queue writer, because the flag decides whether a
+ready check is accepted. The route itself only flips that flag; it executes
+nothing.
+
+Distribution build (ruling 2026-12-08 R1,
+docs/rulings/2026-12-08-remote-lcu-control.md): the POST answers 403
+{"ok": false, "error": "lcu_writes_disabled"} before reading the body and
+writes nothing; the GET reports ``is_enabled()``, which is False there.
 """
 from __future__ import annotations
 
@@ -35,11 +41,13 @@ import json
 import logging
 
 from core import auto_accept_pref
+from core.distribution import is_distribution
 
 log = logging.getLogger("rc.web_dashboard")
 
 _GENERIC_ERR = "internal error - see logs"
 _SAVE_ERR = "could not save the auto-accept preference - retry"
+_WRITES_DISABLED = "lcu_writes_disabled"
 
 
 def _send_json(h, code: int, payload: dict) -> None:
@@ -60,6 +68,9 @@ def _serve_get(h) -> None:
 
 def _serve_post(h, body) -> None:
     """POST /api/lcu/auto-accept - body {"enabled": bool} -> persist + echo."""
+    if is_distribution():
+        _send_json(h, 403, {"ok": False, "error": _WRITES_DISABLED})
+        return
     if not isinstance(body, dict):
         _send_json(h, 400, {"ok": False, "error": "expected a JSON object body"})
         return
@@ -77,15 +88,17 @@ def _serve_post(h, body) -> None:
         return
     try:
         stored = auto_accept_pref.set_enabled(enabled)
+    except auto_accept_pref.AutoAcceptRefusedError:
+        # The marker appeared between the check above and the save.
+        _send_json(h, 403, {"ok": False, "error": _WRITES_DISABLED})
     except OSError:
         log.warning("api/lcu/auto-accept POST: save failed", exc_info=True)
         _send_json(h, 503, {"ok": False, "error": _SAVE_ERR})
-        return
     except Exception:  # last-resort guard, never drop the reply
         log.exception("api/lcu/auto-accept POST failed")
         _send_json(h, 500, {"ok": False, "error": _GENERIC_ERR})
-        return
-    _send_json(h, 200, {"ok": True, "enabled": stored})
+    else:
+        _send_json(h, 200, {"ok": True, "enabled": stored})
 
 
 def _equals(p: str):

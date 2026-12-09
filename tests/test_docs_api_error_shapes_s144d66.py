@@ -58,23 +58,21 @@ _LOCAL_HOST = b"Host: 127.0.0.1\r\n"
 # Stated clauses, pinned verbatim: an earlier draft of this guard stayed green
 # when a verifier flipped values inside clauses like these.
 _AUTH_CLAUSES = (
-    "`dashboard/server.py` binds `::` unless `RC_DASH_BIND` names another address",
-    "The `dev` launcher profile leaves it unset, so `:8888` listens on every address "
-    "of this machine, the LAN and the tailnet included",
-    "the `packaged` profile sets `127.0.0.1`",
+    "`dashboard/server.py` binds `127.0.0.1` in every launcher profile, and no "
+    "environment variable changes it, so `:8888` answers this machine only",
     "and every POST under `/api/decisions/`",
-    "Each of those is gated one of two ways",
+    "Each of those passes two gates",
     "With `RC_DASH_TOKEN` set, every peer",
     "The control list (`is_control_endpoint`, `dashboard/_handler.py`)",
-    "With none set, the peer decides (`control_peer_allowed`, `dashboard/server.py`)",
+    "The peer decides first (`control_peer_allowed`, `dashboard/server.py`)",
     "the server's own gates ask no credential of a GET or of a POST outside the "
     "control list",
     "One route module adds its own check: `dashboard/routes_recordings.py` asks "
     "for the same token when `RC_DASH_TOKEN` is set",
     "every peer, loopback included, must send it as `X-RC-Token`, or the answer "
     "is 401",
-    "Loopback, this machine's own address, the tailnet and any CIDR in "
-    "`RC_DASH_CONTROL_NETS` pass; anything else, a LAN host included, gets 403",
+    "Loopback and this machine's own address pass; anything else gets 403, token "
+    "or not",
     "A local reverse proxy or tunnel connects from loopback, so everyone it "
     "forwards passes",
 )
@@ -492,12 +490,14 @@ def test_without_the_tls_pair_the_listener_speaks_plain_http(tmp_path):
         srv.server_close()
 
 
-def test_the_bind_default_and_the_profiles_are_what_the_doc_says():
-    assert server_mod.bind_host({}) == "::"
-    assert server_mod.bind_host({"RC_DASH_BIND": "127.0.0.1"}) == "127.0.0.1"
+def test_the_bind_and_the_profiles_are_what_the_doc_says(monkeypatch):
+    assert server_mod.bind_host() == "127.0.0.1"
+    monkeypatch.setenv("RC_DASH_BIND", "::")
+    assert server_mod.bind_host() == "127.0.0.1"
     profiles = json.loads(_SERVICES.read_text(encoding="utf-8"))["profiles"]
-    assert profiles["dev"]["env"]["RC_DASH_BIND"] is None
-    assert profiles["packaged"]["env"]["RC_DASH_BIND"] == "127.0.0.1"
+    assert set(profiles) == {"dev", "packaged"}
+    for profile in profiles.values():
+        assert "RC_DASH_BIND" not in profile.get("env", {})
 
 
 @pytest.fixture
@@ -598,14 +598,19 @@ def test_send_error_answers_500_with_the_line_and_never_the_exception():
     [("127.0.0.1", "127.0.0.1", {}, True),
      ("::1", "::1", {}, True),
      ("192.0.2.10", "192.0.2.10", {}, True),
-     ("100.64.0.5", "100.64.0.1", {}, True),
+     ("100.64.0.5", "100.64.0.1", {}, False),
      ("192.0.2.10", "192.0.2.20", {}, False),
      ("100.64.0.5", "192.0.2.20", {}, False),
-     ("192.0.2.10", "192.0.2.20", {"RC_DASH_CONTROL_NETS": "192.0.2.0/24"}, True)],
-    ids=["loopback", "loopback-v6", "this-machine", "tailnet", "lan-host",
-         "tailnet-numbered-peer-on-the-lan-address", "control-nets"])
-def test_the_peer_summary_is_what_the_gate_decides(peer, local, environ, admitted):
-    assert server_mod.control_peer_allowed(peer, local, environ) is admitted
+     ("192.0.2.10", "192.0.2.20", {"RC_DASH_CONTROL_NETS": "192.0.2.0/24"}, False),
+     ("192.0.2.10", "192.0.2.20", {"RC_DASH_TOKEN": "synthetic-dash-token"}, False)],
+    ids=["loopback", "loopback-v6", "this-machine", "overlay-peer", "lan-host",
+         "overlay-numbered-peer-on-the-lan-address", "control-nets-gone",
+         "token-admits-no-peer"])
+def test_the_peer_summary_is_what_the_gate_decides(peer, local, environ, admitted,
+                                                   monkeypatch):
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    assert server_mod.control_peer_allowed(peer, local) is admitted
 
 
 def test_the_recordings_check_asks_only_when_a_token_is_set(monkeypatch):
@@ -630,14 +635,17 @@ def test_the_control_list_equals_the_source_both_ways():
 def test_the_bind_and_gate_names_are_the_ones_in_the_source():
     auth = _doc_section("## Authentication")
     assert f"`{_constant(_SERVER, 'HOST')}`" in auth
-    assert f"`{_constant(_SERVER, 'BIND_ENV')}`" in auth
     server_text = _SERVER.read_text(encoding="utf-8")
     handler_text = _HANDLER.read_text(encoding="utf-8")
     for name, source in (("RC_DASH_TOKEN", handler_text),
-                         ("X-RC-Token", handler_text),
-                         ("RC_DASH_CONTROL_NETS", server_text)):
+                         ("X-RC-Token", handler_text)):
         assert name in source, f"{name} left the source"
         assert f"`{name}`" in auth, f"{name} left the doc"
+    # Operator order 2026-12-08 (R0): the bind and peer variables are gone
+    # from the source and from the doc.
+    for gone in ("RC_DASH_BIND", "RC_DASH_CONTROL_NETS", "tailnet"):
+        assert gone not in server_text, f"{gone} is back in the source"
+        assert gone not in auth, f"{gone} is back in the doc"
 
 
 def test_the_one_route_level_token_check_is_named_and_still_the_only_one():

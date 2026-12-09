@@ -237,10 +237,9 @@ computes its `capability_gap` field in the RC process
 
 ## Authentication
 
-`dashboard/server.py` binds `::` unless `RC_DASH_BIND` names another address. The
-`dev` launcher profile leaves it unset, so `:8888` listens on every address of this
-machine, the LAN and the tailnet included; the `packaged` profile sets `127.0.0.1`
-(`ops/launcher/services.json`). The Host gate below refuses a name this machine does not
+`dashboard/server.py` binds `127.0.0.1` in every launcher profile, and no environment
+variable changes it, so `:8888` answers this machine only
+(`docs/rulings/2026-12-08-remote-lcu-control.md` R0). The Host gate below refuses a name this machine does not
 answer to, but it is not a credential: the server's own gates ask no credential of
 a GET or of a POST outside the control list. One route module adds its own check:
 `dashboard/routes_recordings.py` asks for the same token when `RC_DASH_TOKEN` is set.
@@ -248,16 +247,15 @@ a GET or of a POST outside the control list. One route module adds its own check
 The control list (`is_control_endpoint`, `dashboard/_handler.py`) is `/api/command`,
 `/api/input`, `/api/analyze`, `/api/lcu-cmd`, `/api/loadout/apply`,
 `/api/sr-draft/apply`, `/api/lcu/auto-accept`, `/api/vision-reference`,
-`/api/coach-choice`, and every POST under `/api/decisions/`. Each of those is gated
-one of two ways:
+`/api/coach-choice`, and every POST under `/api/decisions/`. Each of those passes two
+gates:
 
+- The peer decides first (`control_peer_allowed`, `dashboard/server.py`).
+  Loopback and this machine's own address pass; anything else gets 403, token or not.
+  A local reverse proxy or tunnel connects from loopback, so everyone it forwards
+  passes: run none in front of `:8888`.
 - With `RC_DASH_TOKEN` set, every peer, loopback included, must send it as
   `X-RC-Token`, or the answer is 401.
-- With none set, the peer decides (`control_peer_allowed`, `dashboard/server.py`).
-  Loopback, this machine's own address, the tailnet and any CIDR in
-  `RC_DASH_CONTROL_NETS` pass; anything else, a LAN host included, gets 403. A local
-  reverse proxy or tunnel connects from loopback, so everyone it forwards passes:
-  run none in front of `:8888`, or set the token.
 
 ## Error shapes
 
@@ -278,8 +276,8 @@ is `text/plain`; a refused HEAD gets the headers alone.
 | 400 | `bad_body` | `Content-Length` is negative or not an integer, or the body is not a JSON object |
 | 413 | `payload_too_large` | `Content-Length` is over 1 MiB |
 | 408 | `body_read_timeout` | The declared body did not arrive within 10 s |
-| 401 | `unauthorized` | Control POST, token set, `X-RC-Token` missing or wrong |
-| 403 | `control_peer_refused` | Control POST, no token set, peer not admitted |
+| 403 | `control_peer_refused` | Control POST, peer not admitted, token or not |
+| 401 | `unauthorized` | Control POST, peer admitted, token set, `X-RC-Token` missing or wrong |
 | 400 | `bad_request_body` | The body fails the route's request model; the reply adds a `fields` list |
 | 404 | `not found` | No route matches, and for a GET no proxy path either |
 

@@ -31,17 +31,41 @@ TRUST BOUNDARY (lane 8 cycle 38, 2026-08-31)
     RM-296 rather than guessed at here - each of the 28 verbs has its own
     shape and a wrong guess breaks champ-select silently.
 """
+import functools
 import json
 import logging
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
+from core.distribution import is_distribution
 from dashboard._dispatch import equals
 from dashboard._errors import forward_upstream_error
 from dashboard._json_flags import coerce_json_flag
 
 log = logging.getLogger("rc.web_dashboard")
+
+# Ruling 2026-12-08 R1 (docs/rulings/2026-12-08-remote-lcu-control.md): a
+# distribution build answers every LCU-queue write here with 403, every verb,
+# loopback included. The own-box checkout (no DISTRIBUTION_BUILD marker) is
+# unchanged.
+_LCU_WRITES_DISABLED = b'{"ok": false, "error": "lcu_writes_disabled"}'
+
+
+_Route = Callable[[object, dict], None]
+
+
+def _lcu_queue_write(route: _Route) -> _Route:
+    """Wrap a route that writes the LCU queue: 403 in a distribution build."""
+    @functools.wraps(route)
+    def guarded(h: object, payload: dict) -> None:
+        if is_distribution():
+            h._send(403, _LCU_WRITES_DISABLED, "application/json")
+            return
+        route(h, payload)
+    return guarded
+
 
 # Raw exception text can leak file paths - log it, never render it
 # (same policy as dashboard/_handler.do_POST; audit cycle 8 slice E).
@@ -552,6 +576,7 @@ def _resolve_variant(champ: str, variant: str, mode: str,
     return resolved
 
 
+@_lcu_queue_write
 def _serve_loadout_apply_post(h, payload) -> None:
     # Body: {champion, variant, mode, push_runes?, push_items?, push_summoners?,
     #        override_runes?:{keystone,primary,secondary},
@@ -674,6 +699,7 @@ def _serve_loadout_apply_post(h, payload) -> None:
         h._send(500, json.dumps({"error": _GENERIC_ERR}).encode(), "application/json")
 
 
+@_lcu_queue_write
 def _serve_lcu_cmd_post(h, payload) -> None:
     # Forward command to vision server's LCU queue.
     # Body: {cmd: "accept_ready"} or {cmd:"set_config", auto_accept:true}

@@ -272,7 +272,8 @@ def test_ds_server_symbols():
 
 def test_dashboard_symbols():
     host = _top_assign("dashboard/server.py", "HOST")
-    assert isinstance(host, ast.Constant) and host.value == "::"
+    # 127.0.0.1 since the operator order of 2026-12-08 (it was the "::" wildcard).
+    assert isinstance(host, ast.Constant) and host.value == "127.0.0.1"
     assert "RC_DASH_TOKEN" in _strings(_method("dashboard/_handler.py", "Handler", "do_POST"))
     _method("dashboard/_handler.py", "Handler", "_proxy_to_supervisor")
     _top("dashboard/routes_state.py", "_serve_state_stream")

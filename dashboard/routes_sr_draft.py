@@ -75,6 +75,7 @@ from dashboard._json_flags import (
     coerce_json_flag,
     first_ambiguous_flag,
 )
+from dashboard.routes_loadout import _lcu_queue_write
 
 log = logging.getLogger("rc.web_dashboard")
 
@@ -325,6 +326,9 @@ def _enqueue(cmd_obj: dict, token: str) -> bool:
     return True
 
 
+# Ruling 2026-12-08 R1: this route writes the same LCU command queue as
+# /api/lcu-cmd, so a distribution build refuses it the same way (403).
+@_lcu_queue_write
 def _serve_sr_draft_apply_post(h, payload) -> None:
     try:
         if not isinstance(payload, dict):
