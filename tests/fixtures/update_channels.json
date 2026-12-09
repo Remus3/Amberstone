@@ -1,0 +1,28 @@
+{
+ "_doc": "REL-4 (ADR-021 D2 + D3): the ONE update-channel table both update layers read. rc-shell/src/update_channel.js (shell, electron-updater) and ops/launcher/updater.py (backend) must agree with it; rc-shell/test/update_channel.test.js, rc-shell/test/backend_update.test.js and tests/test_launcher_update_rel4.py each resolve every case below. A retired name maps to its successor; anything else unknown falls back to the default, never to a prerelease channel.",
+ "channels": ["stable", "beta"],
+ "default": "stable",
+ "legacy": {"dev": "beta"},
+ "prerelease_channels": ["beta"],
+ "feed": {"stable": "latest", "beta": "beta"},
+ "feed_file_for_version": [["1.0.0-beta.1", "beta.yml"], ["1.2.0-beta.10", "beta.yml"], ["1.0.0", "latest.yml"], ["2.3.4", "latest.yml"]],
+ "resolve": [
+  ["stable", "stable"],
+  ["beta", "beta"],
+  ["dev", "beta"],
+  ["Dev", "beta"],
+  [" DEV ", "beta"],
+  [" Beta ", "beta"],
+  ["STABLE", "stable"],
+  ["nightly", "stable"],
+  ["latest", "stable"],
+  ["alpha", "stable"],
+  ["", "stable"],
+  ["   ", "stable"],
+  [null, "stable"],
+  [7, "stable"],
+  [true, "stable"],
+  [["beta"], "stable"],
+  [{"channel": "beta"}, "stable"]
+ ]
+}

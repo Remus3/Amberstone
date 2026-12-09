@@ -17,6 +17,18 @@ deploy worker rather than in Electron:
              health-check the restarts the shell performed. Never checks or
              applies a release, needs no /api/state: the shell runs it at
              launch and while a record exists even when main.py is down.
+    rollback: REL-4 (ADR-021 D3) - the operator's "roll back the last
+             backend update": [resume] -> updater.rollback, held while a game
+             is live (the rollback gate below) -> finish -> verify; the undone
+             version is marked bad (never offered again).
+
+REL-4 PIN (ADR-021 D3): `run --pin-version V --pin SHA` = the manifest
+sha256 the shell carries for release V; a release V whose manifest differs is
+refused (`integrity`) and nothing is staged. Builds are unsigned (D5), so the
+pin is only as trusted as the shell that carries it: until a certificate
+exists it guards against a swapped asset on a release the shell already
+knows, nothing more, and any other version rides HTTPS from the repo's own
+Release.
 
 READY (review F1 / F7): main.py writes alive=True from DevRuntime before its
 imports (main.py:98 -> :171), so a heartbeat proves nothing about new code.
@@ -100,6 +112,8 @@ sibling updater and service host are loaded from their files.
 from __future__ import annotations
 
 import argparse
+import functools
+import hashlib
 import importlib.util
 import json
 import os
@@ -158,7 +172,8 @@ OK_EXIT = 0
 FAIL_EXIT = 1
 DEFER_EXIT = 3
 OK_STATUSES = ("up-to-date", "noop", "applied", "pending", "interrupted", "busy", "owed",
-               "skipped", "idle", "applied-unrestarted")
+               "skipped", "idle", "applied-unrestarted",
+               "rolled-back")   # REL-4: the operator rollback (rollback_cycle)
 # Fix round 3: R4 the supervisor takes a rollback request within its loop;
 # R7 a recover that cannot complete backs off and, after this many tries,
 # asks for attention; R5 the shell's idle LCU phases (rc-shell
@@ -632,6 +647,22 @@ def _make_ctx(root: Path, *, clock, sleep, now, uptime, parent_alive, health, se
 
 
 # ----------------------------------------------------------------- steps
+
+
+# REL-4 (ADR-021 D3): the shell's pinned manifest sha256 binds only the
+# version it names - checked on the release's manifest BEFORE anything is
+# staged, and again on whatever staging is then used (a reused one included).
+# Unsigned posture (D5): another version rides HTTPS trust from the repo's own
+# Release until a certificate exists. pin = (version, sha256) or None.
+def _check_pin(source: object, release: object, pin: tuple[str, str] | None) -> str:
+    if pin is None or release.version != pin[0]:
+        return ""
+    want = pin[1].lower()
+    raw = source.read(release, release.manifest, up.MAX_MANIFEST_BYTES)
+    if hashlib.sha256(raw).hexdigest() != want:
+        msg = "the release manifest does not match the pinned sha256"
+        raise up.IntegrityError(msg)
+    return want
 
 
 def _staged_or_stage(ctx: _Ctx, source: Any, release: Any, channel: str,
@@ -1138,7 +1169,8 @@ def _resume(ctx: _Ctx, current: Optional[str], *, restarts_sent: bool) -> Option
 
 
 def _run(ctx: _Ctx, source: Any, current: Optional[str], *, channel: str,
-         shell_version: Optional[str], game_check) -> CycleResult:
+         shell_version: Optional[str], game_check,
+         pin: tuple[str, str] | None) -> CycleResult:
     resumed = _resume(ctx, current, restarts_sent=False)
     if resumed is not None:
         return resumed
@@ -1154,7 +1186,11 @@ def _run(ctx: _Ctx, source: Any, current: Optional[str], *, channel: str,
                                f"({bad[release.version].get('status')}); waiting for a newer one")
         release = alt
     ctx.log(f"release {release.version} available (installed {current})")
+    pin_sha = _check_pin(source, release, pin)
     staged = _staged_or_stage(ctx, source, release, channel, shell_version)
+    if pin_sha and staged.manifest_sha256 != pin_sha:
+        msg = "the staged manifest does not match the pinned sha256"
+        raise up.IntegrityError(msg)
     ctx.phase("staged", staged.version)
     applied = up.apply(ctx.root, staged.version,
                        game_check=game_check if game_check is not None
@@ -1230,6 +1266,7 @@ def _ctx_kw(*, clock, sleep, now, uptime, parent_alive, health, serving, service
 
 def run_cycle(root: Path, source: Any, *, channel: str = "stable",
               shell_version: Optional[str] = None,
+              pin_version: str | None = None, pin_sha256: str | None = None,
               game_check: Optional[Callable[[], Optional[str]]] = None,
               health: Optional[Callable[[], Dict[str, Any]]] = None,
               serving: Optional[Callable[[], bool]] = None,
@@ -1245,19 +1282,59 @@ def run_cycle(root: Path, source: Any, *, channel: str = "stable",
               settle_s: float = SETTLE_S, stable_s: float = STABLE_S, poll_s: float = POLL_S,
               log: Optional[Callable[[str], None]] = None) -> CycleResult:
     """One update cycle. Never raises for an expected outcome: every refusal
-    is a CycleResult with its code. Every side effect is injectable."""
+    is a CycleResult with its code. Every side effect is injectable.
+    REL-4: pin_version + pin_sha256 = the manifest sha256 the shell carries
+    for that version (_pin_for); a channel is a CHANNELS member or a retired
+    name (dev = beta)."""
     kw = _ctx_kw(clock=clock, sleep=sleep, now=now, uptime=uptime, parent_alive=parent_alive,
                  health=health,
                  serving=serving, services_probe=services_probe,
                  supervisor_alive=supervisor_alive, game_check=game_check,
                  finish_timeout_s=finish_timeout_s, health_timeout_s=health_timeout_s,
                  settle_s=settle_s, stable_s=stable_s, poll_s=poll_s)
+    pin = (pin_version, pin_sha256) if pin_version and pin_sha256 else None
     return _guarded(root, kw, lambda ctx, cur: _run(
         ctx, source, cur, channel=channel, shell_version=shell_version,
-        game_check=game_check), log or (lambda _m: None))
+        game_check=game_check, pin=pin), log or (lambda _m: None))
 
 
-def resume_cycle(root: Path, *, restarts_sent: bool = False,
+# REL-4 (ADR-021 D3, "rollback is updater.rollback"): undo the last applied
+# update on the operator's word (resume_cycle(rollback=True) = rollback_cycle).
+# Anything an earlier cycle left is finished first; the rollback restarts
+# main.py, so it is held by the same gate as every other rollback
+# (_recover_hold: a live game, unless main.py is down); the undone version is
+# marked bad so the next cycle never offers it again (a newer release still
+# is). A comment, not a docstring: the prod docstring census ratchets.
+def _operator_rollback(ctx: _Ctx, current: str | None) -> CycleResult:
+    resumed = _resume(ctx, current, restarts_sent=False)
+    if resumed is not None:
+        return resumed
+    hold = _recover_hold(ctx)
+    if hold:
+        ctx.log(f"operator rollback held ({hold})")
+        return CycleResult("deferred", None, current,
+                           _clean(f"the rollback waits for the game to end ({hold})"),
+                           code="game_live")
+    res = up.rollback(ctx.root, game_check=ctx.game_reason)
+    version = current
+    _mark_bad(ctx.root, version, "rolled-back")
+    if res.status == "done":
+        _write_cycle(ctx.root, phase="done")
+        return CycleResult("rolled-back", version, up.installed_version(ctx.root),
+                           "the last update was rolled back (it had changed no file)",
+                           restart=restart_actions(res.plan.restart.to_dict()))
+    ctx.log(f"rollback requested: {res.request_id}")
+    ctx.phase("deploying", version)
+    fin = _wait_finish(ctx)
+    out = _after_finish(ctx, fin, current)
+    if out.status != "applied":
+        return out
+    return CycleResult("rolled-back", version, up.installed_version(ctx.root),
+                       _clean(f"rolled back {version}: {out.detail}"),
+                       restart=out.restart, extra=out.extra)
+
+
+def resume_cycle(root: Path, *, restarts_sent: bool = False, rollback: bool = False,
                  game_check: Optional[Callable[[], Optional[str]]] = None,
                  health: Optional[Callable[[], Dict[str, Any]]] = None,
                  serving: Optional[Callable[[], bool]] = None,
@@ -1283,11 +1360,18 @@ def resume_cycle(root: Path, *, restarts_sent: bool = False,
                  settle_s=settle_s, stable_s=stable_s, poll_s=poll_s)
 
     def body(ctx: _Ctx, cur: Optional[str]) -> CycleResult:
+        if rollback:
+            return _operator_rollback(ctx, cur)   # REL-4
         got = _resume(ctx, cur, restarts_sent=restarts_sent)
         if got is not None:
             return got
         return CycleResult("idle", None, cur, "nothing to resume", extra=_notice_check(ctx))
     return _guarded(root, kw, body, log or (lambda _m: None))
+
+
+# REL-4: the operator rollback as one cycle, under the same lock, phases and
+# JSON line as run / resume (_operator_rollback).
+rollback_cycle = functools.partial(resume_cycle, rollback=True)
 
 
 # ------------------------------------------------------------------- CLI
@@ -1298,6 +1382,24 @@ def _log_to_file(root: Path) -> Callable[[str], None]:
     return log.write
 
 
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+# REL-4 argparse types for --pin (64 hex digits) and --pin-version (semver).
+def _cli_sha256(value: str) -> str:
+    if not _SHA256_RE.match(value or ""):
+        msg = "--pin must be 64 hex digits"
+        raise argparse.ArgumentTypeError(msg)
+    return value.lower()
+
+
+def _cli_version(value: str) -> str:
+    if not up.VERSION_RE.match(value or ""):
+        msg = "--pin-version must be semver X.Y.Z[-pre]"
+        raise argparse.ArgumentTypeError(msg)
+    return value
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="update_cycle",
                                  description="Amberstone backend update cycle (PKG-6b).")
@@ -1306,12 +1408,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     run = sub.add_parser("run")
     run.add_argument("--source", required=True,
                      help="local:<dir>, github or github:<owner>/<repo>")
-    run.add_argument("--channel", choices=up.CHANNELS, default="stable")
+    run.add_argument("--channel", type=str.lower, default=up.DEFAULT_CHANNEL,
+                     choices=(*up.CHANNELS, *up.LEGACY_CHANNELS),
+                     help=f"one of {', '.join(up.CHANNELS)} (a legacy dev reads as beta)")
     run.add_argument("--shell-version", default=None)
+    # REL-4 (ADR-021 D3): the manifest sha256 the shell carries for one version.
+    run.add_argument("--pin-version", default=None, type=_cli_version)
+    run.add_argument("--pin", default=None, type=_cli_sha256,
+                     help="expected manifest sha256 of --pin-version")
     res_p = sub.add_parser("resume")
     res_p.add_argument("--restarts-sent", action="store_true",
                        help="the shell performed the owed restarts: health-check them")
-    for p in (run, res_p):
+    for p in (run, res_p, sub.add_parser("rollback", help="undo the last applied update (REL-4)")):
         p.add_argument("--parent-pid", type=int, default=None,
                        help="the shell; once it is gone the cycle stops (never recovers)")
         p.add_argument("--finish-timeout", type=float, default=FINISH_TIMEOUT_S)
@@ -1331,8 +1439,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.parent_pid:
             parent = sh.ParentWatch(args.parent_pid)
             common["parent_alive"] = parent.alive
-        if args.cmd == "resume":
-            res = resume_cycle(root, restarts_sent=args.restarts_sent, **common)
+        if args.cmd in {"resume", "rollback"}:   # REL-4: rollback = resume_cycle(rollback=True)
+            res = resume_cycle(root, restarts_sent=getattr(args, "restarts_sent", False),
+                               rollback=args.cmd == "rollback", **common)
         else:
             try:
                 source = up._source(args.source)
@@ -1340,7 +1449,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 res = CycleResult("refused", detail=_clean(exc), code=exc.code)
             else:
                 res = run_cycle(root, source, channel=args.channel,
-                                shell_version=args.shell_version, **common)
+                                shell_version=args.shell_version,
+                                pin_version=args.pin_version, pin_sha256=args.pin, **common)
     finally:
         if parent is not None:
             parent.close()

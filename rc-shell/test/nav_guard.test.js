@@ -125,11 +125,20 @@ test("main.js has no unguarded window-open handler left", () => {
   // starting view.
   // s185 C38 (REL-3) adds a fourth: the flat deny every webContents gets at
   // creation (web-contents-created), which the three above then replace.
+  // s185 C39 (REL-4) adds a fifth: the update prompt's own flat deny.
   const handlers = MAIN_SRC.match(/setWindowOpenHandler\(/g) || [];
-  assert.strictEqual(handlers.length, 4, "guardNavigation + toggle icon + starting view + the creation-time deny only");
+  assert.strictEqual(
+    handlers.length,
+    5,
+    "guardNavigation + toggle icon + starting view + update prompt + the creation-time deny only"
+  );
   assert.ok(
     MAIN_SRC.includes('contents.setWindowOpenHandler(() => ({ action: "deny" }))'),
     "the creation-time default is a flat deny"
+  );
+  assert.ok(
+    MAIN_SRC.includes('promptWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }))'),
+    "the REL-4 update prompt denies every window.open"
   );
   assert.ok(
     MAIN_SRC.includes('toggleWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }))'),

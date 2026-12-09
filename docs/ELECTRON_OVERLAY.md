@@ -294,8 +294,9 @@ changes. Achieved by:
 3. Pin the dashboard contract the overlay depends on: `/api/state` shape +
    `mode_key` values + the overlay panel set. A smoke test asserts the overlay
    route renders against the mock fixtures (`web/data/ui_mock/*`).
-4. Release channels: `stable` (operator daily) vs `dev` (you, while iterating).
-   Companion Settings switches channel.
+4. Release channels: `stable` (operator daily) vs `beta` (prereleases, while
+   iterating; named `dev` before REL-1 / REL-4, and a saved `dev` still reads as
+   `beta`). Companion Settings switches channel.
 5. Crash isolation: overlay window crash must not take down the companion or the
    game. Separate renderer processes; main process restarts a dead overlay.
 
@@ -334,9 +335,9 @@ Each phase is its own session(s). Acceptance = the listed proof.
 - **Phase 4 - Overlay interactivity (Surface B, active).** ACTIVE mode toggle,
   change-pulse notifications, wire DS weight tweak / A+B coach / build reorder
   controls. Proof: operator changes a DS weight from the overlay mid-match.
-- **Phase 5 - Stabilization.** electron-updater + Releases, stable/dev channels,
-  overlay-route smoke test, crash isolation. Proof: operator runs `stable`
-  channel daily while you push to `dev`.
+- **Phase 5 - Stabilization.** electron-updater + Releases, stable/beta channels
+  (`dev` until REL-1 / REL-4), overlay-route smoke test, crash isolation. Proof:
+  operator runs `stable` channel daily while you push to `beta`.
 - **Phase 6 - In-client panels (Surface C, optional).** Pengu plugin under
   `pengu/`, CORS header, client-injected panel. Proof: panel renders inside
   champ-select.

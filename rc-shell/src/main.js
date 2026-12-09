@@ -41,7 +41,7 @@
 //     Pure decisions in ./overlay_toggle; keyboard twin = Ctrl+Shift+O via the
 //     Win32 listener signal file (startVisibleToggleWatch).
 //
-// Phase 5 (stabilization): electron-updater + GitHub Releases, on stable/dev
+// Phase 5 (stabilization): electron-updater + GitHub Releases, on stable/beta
 // channels (see ./update_channel, the pure channel/plan core). The updater is
 // lazy-loaded so a bare checkout runs identically with updates disabled; all
 // update events are console-only (no dialogs over a live game) and a download
@@ -97,6 +97,8 @@ const ind = require("./active_indicator");
 const ctz = require("./clickthrough_zones");
 const upd = require("./update_channel");
 const bu = require("./backend_update");
+const uui = require("./update_ui"); // REL-4: the shell-update prompt (pure + DI controller).
+const backendPin = bu.pinFrom(require("../package.json")); // REL-4 (ADR-021 D3): null until a release writes it.
 const cg = require("./crash_guard");
 const tog = require("./overlay_toggle");
 const nav = require("./nav_guard");
@@ -157,7 +159,7 @@ let overlayDisplayTimer = null; // RM-145: debounce for the display-change re-ap
 let activeRevertTimer = null; // setTimeout wakeup for the ACTIVE auto-revert.
 let overlaySettings = ov.overlaySettingsFrom({}); // operator overlay settings (OVL1); loaded from saved at boot.
 let activeRevert = ov.makeActiveRevert({ delayMs: overlaySettings.activeRevertSec * 1000 }); // pure deadline state.
-let updateChannel = upd.DEFAULT_CHANNEL; // stable/dev release channel (Phase 5).
+let updateChannel = upd.DEFAULT_CHANNEL; // stable/beta release channel (Phase 5; REL-1 dev -> beta).
 let updateInitialTimer = null; // one-shot delay before the first update check.
 let updateIntervalTimer = null; // recurring update-check handle.
 const crashGuard = cg.makeCrashGuard({}); // per-window renderer restart budget (Phase 5).
@@ -347,16 +349,21 @@ function setupAutoUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = upd.channelConfig(updateChannel).allowPrerelease;
+  aimUpdaterFeed(); // REL-4
   autoUpdater.on("error", (err) => {
     console.log(
       "[rc-shell] update error: " + (err && err.message ? err.message : String(err))
     );
+    updatePrompt.dispatch({ type: "error" }); // REL-4: friendly text only, never the raw error.
   });
   autoUpdater.on("update-available", (info) => {
     console.log(
       "[rc-shell] update available: " + (info && info.version ? info.version : "?")
     );
+    updatePrompt.dispatch({ type: "available", version: info && info.version });
   });
+  autoUpdater.on("update-not-available", () => updatePrompt.dispatch({ type: "not-available" }));
+  autoUpdater.on("download-progress", (p) => updatePrompt.dispatch({ type: "progress", percent: p && p.percent }));
   autoUpdater.on("update-downloaded", (info) => {
     pendingShellUpdate = info && info.version ? String(info.version) : "?";
     console.log(
@@ -364,19 +371,86 @@ function setupAutoUpdater() {
         pendingShellUpdate
     );
     buildMenu(); // offer "Relaunch to update when idle".
+    updatePrompt.dispatch({ type: "downloaded", version: pendingShellUpdate }); // REL-4: shows once idle.
   });
   updateInitialTimer = setTimeout(() => {
     updateInitialTimer = null;
+    updatePrompt.dispatch({ type: "check" });
     autoUpdater.checkForUpdates().catch(() => {});
   }, plan.initialDelayMs);
   updateIntervalTimer = setInterval(() => {
+    updatePrompt.dispatch({ type: "check" });
     autoUpdater.checkForUpdates().catch(() => {});
   }, plan.intervalMs);
 }
 
+// --- REL-4: the "Update ready - Restart now / Later" prompt (./update_ui) -----
+// A small frameless window shown INACTIVE at the bottom right, only while a
+// fresh /api/state says no game is live (setGate on every poll). Later =
+// installs on quit (autoInstallOnAppQuit, gated in before-quit); Restart now
+// = the existing idle relaunch (maybeRelaunchForUpdate), never mid-game.
+const updatePrompt = uui.createPromptController({
+  createWindow: createUpdatePromptWindow,
+  workArea: () => screen.getPrimaryDisplay().workArea,
+  onChoice: onUpdatePromptChoice,
+  log: (line) => console.log("[rc-shell] " + line),
+});
+ipcMain.handle(uui.IPC.get, (event) => (updatePrompt.isPromptSender(event) ? updatePrompt.view : null));
+ipcMain.on(uui.IPC.choice, (event, raw) => {
+  updatePrompt.choose(raw, updatePrompt.isPromptSender(event));
+});
+
+// REL-4: read the channel's own feed file (stable -> latest.yml, beta ->
+// beta.yml; electron-builder.yml publish.channel writes them). The
+// electron-updater channel setter turns allowDowngrade on; it goes back off.
+function aimUpdaterFeed() {
+  autoUpdater.channel = upd.feedChannel(updateChannel);
+  autoUpdater.allowDowngrade = false;
+}
+
+function createUpdatePromptWindow(bounds) {
+  const promptWin = new BrowserWindow(Object.assign({}, bounds, {
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    backgroundColor: "#161d29",
+    title: "Amberstone update",
+    webPreferences: {
+      preload: path.join(__dirname, "update_prompt_preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: lockdown.allowDevTools, // REL-3 (s185 C44: the REL-4 prompt too)
+    },
+  }));
+  promptWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  promptWin.webContents.on("will-navigate", (e) => e.preventDefault());
+  promptWin.loadFile(path.join(__dirname, "update_prompt.html"));
+  return promptWin;
+}
+
+function onUpdatePromptChoice(choice) {
+  if (choice !== "restart") {
+    return; // Later: installs on quit; dismiss: only closes a check result.
+  }
+  const d = uui.restartDecision({ pending: pendingShellUpdate, stateFresh: pollFresh, idle: lastUpdateIdle, inGame: lastInGame });
+  if (d.action === "none") {
+    return;
+  }
+  relaunchArmed = true; // the same armed relaunch as the menu checkbox.
+  buildMenu();
+  console.log("[rc-shell] restart to update: " + (d.action === "relaunch" ? "now" : "held until no game is live"));
+  maybeRelaunchForUpdate();
+}
+
 // Switch the release channel from the menu: validate, persist via the merge
 // patch (window/overlay keys survive), re-aim the updater, and check right
-// away - a stable -> dev flip should pick up a waiting prerelease without
+// away - a stable -> beta flip should pick up a waiting prerelease without
 // sitting out the 4-hour interval.
 function setUpdateChannel(ch) {
   updateChannel = upd.resolveChannel({ updateChannel: ch }, {});
@@ -386,26 +460,30 @@ function setUpdateChannel(ch) {
   );
   if (autoUpdater) {
     autoUpdater.allowPrerelease = upd.channelConfig(updateChannel).allowPrerelease;
+    aimUpdaterFeed(); // REL-4
   }
   const plan = upd.checkPlan({
     isPackaged: app.isPackaged,
     updaterPresent: !!autoUpdater,
   });
   if (plan.enabled) {
+    updatePrompt.dispatch({ type: "check" });
     autoUpdater.checkForUpdates().catch(() => {});
   }
   buildMenu(); // refresh the radio state
 }
 
 // "Check for updates" (app menu and tray): the existing electron-updater call;
-// a dev launch or a bare checkout only logs why updates are off. REL-4 owns
-// the visible progress / result UX.
+// a dev launch or a bare checkout only logs why updates are off. REL-4: a
+// manual check reports checking / downloading / up to date / could not check
+// in the update prompt (./update_ui), and re-opens a ready prompt.
 function checkForShellUpdates() {
   const plan = upd.checkPlan({
     isPackaged: app.isPackaged,
     updaterPresent: !!autoUpdater,
   });
   if (plan.enabled) {
+    updatePrompt.dispatch({ type: "check", manual: true });
     autoUpdater.checkForUpdates().catch(() => {});
   } else {
     console.log("[rc-shell] updates disabled: " + plan.reason);
@@ -461,6 +539,11 @@ function buildMenu() {
           // PKG-6b: run the backend update cycle now (still idle-gated).
           label: "Check for backend updates now",
           click: () => maybeRunBackendCycle(true),
+        },
+        {
+          // REL-4 (ADR-021 D3): updater.rollback through the cycle, idle-gated.
+          label: "Roll back last backend update",
+          click: () => rollbackBackend(),
         },
         {
           // PKG-6: a downloaded shell update installs on a natural quit; this
@@ -2197,6 +2280,7 @@ function runPoll() {
     pollFailures = ok ? 0 : pollFailures + 1;
     pollFresh = ok; // the relaunch gate trusts lastInGame only off a fresh answer.
     maybeRelaunchForUpdate();
+    updatePrompt.setGate({ stateFresh: pollFresh, idle: lastUpdateIdle, inGame: lastInGame }); // REL-4
     applyOwedRestarts(); // PKG-6b: owed backend restarts, only when idle.
     schedulePoll(ov.nextPollDelay(pollFailures, ov.OVERLAY_DEFAULTS.pollMs));
   });
@@ -2867,6 +2951,7 @@ function backendPlan(mode, restartsSent) {
     python: hostPython,
     hostOwned: hostOwnsServices(),
     channel: updateChannel,
+    pin: backendPin, // REL-4 (ADR-021 D3): the manifest sha256 this build carries.
     shellVersion: app.getVersion(),
     parentPid: process.pid,
     env: process.env,
@@ -2892,6 +2977,28 @@ function runBackendCycle() {
   runBackendChild(plan, (result) => {
     backendLastRunMs = bu.lastRunAfter(result, startedMs, bu.CHECK_DEFAULTS.intervalMs);
   });
+}
+
+// REL-4: the operator's backend rollback (update_cycle.py `rollback`). The
+// shell's gate first (fresh + idle + no cycle in flight); the cycle holds it
+// again while a game is live and marks the undone version bad. Its result
+// owes restarts like an applied update (bu.ACTION_STATUSES).
+function rollbackBackend() {
+  const d = bu.rollbackDue({
+    idle: lastUpdateIdle && pollFresh,
+    stateFresh: pollFresh,
+    inFlight: !!backendCycleChild || hostRespawning,
+  });
+  if (!d.run || shellQuitting) {
+    console.log("[rc-shell] backend rollback waits: " + (shellQuitting ? "quitting" : d.reason));
+    return;
+  }
+  const plan = backendPlan("rollback", false);
+  if (!plan.enabled) {
+    console.log("[rc-shell] backend rollback skipped: " + plan.reason);
+    return;
+  }
+  runBackendChild(plan, null);
 }
 
 function runBackendResume(restartsSent) {
@@ -3149,6 +3256,11 @@ if (!gotLock) {
   // PKG-6: hold the quit until the service host has stopped (stop line,
   // bounded grace, then the host is ended and its job takes the services).
   app.on("before-quit", (event) => {
+    if (!shellQuitting && autoUpdater && pendingShellUpdate) {
+      // REL-4: Later installs on quit - unless the last state says a game is live.
+      autoUpdater.autoInstallOnAppQuit = uui.installOnQuit({ stateFresh: pollFresh, idle: lastUpdateIdle, inGame: lastInGame });
+    }
+    updatePrompt.destroy(); // REL-4
     shellQuitting = true; // PKG-6b: no host respawn, no new backend cycle.
     stopRiotWatcher(); // REL-7: Quit ends the watcher until the next login.
     if (lch.quitNeedsHostStop({ running: !!hostChild, stopped: hostStopped })) {

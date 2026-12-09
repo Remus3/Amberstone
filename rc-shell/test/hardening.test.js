@@ -157,7 +157,7 @@ test("main.js: every shell page carries exactly the shared CSP meta", () => {
 
 test("main.js: every BrowserWindow is isolated, sandboxed, node-free, devtools by policy", () => {
   const sites = MAIN_SRC.split("new BrowserWindow(").length - 1;
-  assert.strictEqual(sites, 4, "premise: companion, overlay, toggle, starting");
+  assert.strictEqual(sites, 5, "premise: companion, overlay, toggle, starting, REL-4 update prompt");
   const prefs = MAIN_SRC.match(/webPreferences: \{[\s\S]*?\n\s{4,6}\},/g) || [];
   assert.strictEqual(prefs.length, sites, "one webPreferences block per window");
   for (const p of prefs) {

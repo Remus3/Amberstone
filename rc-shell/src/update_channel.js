@@ -66,6 +66,26 @@ function channelConfig(channel) {
   return { channel: c, allowPrerelease: c === "beta" };
 }
 
+// REL-4: the feed file a channel reads: stable -> latest(.yml), beta ->
+// beta(.yml). main.js sets autoUpdater.channel to it (then allowDowngrade
+// back to false - the electron-updater setter turns it on), so an install
+// built from a beta (whose app-update.yml says channel beta) still reads
+// latest.yml once switched to stable instead of 404ing on beta.yml.
+const FEEDS = Object.freeze({ stable: "latest", beta: "beta" });
+
+function feedChannel(channel) {
+  return FEEDS[normChannel(channel) || DEFAULT_CHANNEL];
+}
+
+// The update file electron-builder writes for a version under
+// electron-builder.yml `publish.channel: ${channel}`: the prerelease id, else
+// latest (app-builder-lib macroExpander). Pinned against the shared table so
+// the build side and feedChannel stay one contract.
+function feedFileForVersion(version) {
+  const m = /^[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z-]+)/.exec(typeof version === "string" ? version.trim() : "");
+  return (m ? m[1] : "latest") + ".yml";
+}
+
 // One-time migration of a saved-state blob: a legacy updateChannel (dev) is
 // rewritten to its successor (beta). Returns { state, changed }; never
 // mutates; an unchanged or garbage input comes back as-is with changed=false,
@@ -141,6 +161,8 @@ module.exports = {
   normChannel,
   resolveChannel,
   channelConfig,
+  feedChannel,
+  feedFileForVersion,
   mergeChannelPatch,
   migrateChannelState,
   checkPlan,

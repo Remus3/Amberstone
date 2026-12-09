@@ -23,7 +23,11 @@ folder (a PKG-4 build output, or the operator's local channel); GitHubSource
 reads the same two assets from a GitHub Release through an injectable
 `fetch(url, max_bytes)` (default https_get), so tests never touch a network.
 Channels mirror the shell (rc-shell/src/update_channel.js): `stable` rides
-full releases only, `dev` also rides prereleases; drafts are never offered.
+full releases only, `beta` also rides prereleases; drafts are never offered.
+REL-4 (ADR-021 D2): the old `dev` channel is `beta`; a stored `dev` reads as
+`beta` (LEGACY_CHANNELS), anything else unknown as `stable`
+(_resolve_channel), and both layers are pinned by the one shared table
+tests/fixtures/update_channels.json.
 
 INTEGRITY MODEL (fail closed at every step; any violation refuses the WHOLE
 update and leaves nothing staged):
@@ -158,7 +162,12 @@ DEFAULT_ROOT = HERE.parent.parent
 
 SCHEMA = 1
 KIND = "amberstone-backend"
-CHANNELS = ("stable", "dev")
+CHANNELS = ("stable", "beta")
+DEFAULT_CHANNEL = "stable"
+# Retired channel names -> their CHANNELS successor (REL-1 / REL-4: dev -> beta).
+LEGACY_CHANNELS = {"dev": "beta"}
+# The channels that also ride prereleases.
+PRERELEASE_CHANNELS = ("beta",)
 LEVELS = ("none", "hot_reload", "restart", "relaunch")
 APP_EFFECTS = ("none", "hot_reload", "restart")
 INSTALLED_MANIFEST = "backend-manifest.json"   # shipped at the bundle root (tools/build_portable.py, PKG-6b)
@@ -368,6 +377,44 @@ class StateError(UpdateError):
 
 class SourceError(UpdateError):
     code = "source"
+
+
+# REL-4: the release's min_shell_version is above the running shell, so the
+# shell says "update the app first" (its own code, not `manifest`).
+class ShellTooOldError(ManifestError):
+
+    """A release needs a newer shell than the one running."""
+
+    code = "shell_too_old"
+
+
+# REL-4 channel rules (private: up._source is the precedent for a module-level
+# helper update_cycle reaches). _channel_name: a CHANNELS member for `value` (a retired
+# name maps to its successor), or None when it names no channel; case and
+# surrounding blanks ignored.
+def _channel_name(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    c = value.strip().lower()
+    if c in CHANNELS:
+        return c
+    return LEGACY_CHANNELS.get(c)
+
+
+# The effective channel: _channel_name(value), else DEFAULT_CHANNEL - an
+# unknown value never lands on a prerelease channel (the shell's
+# update_channel.resolveChannel, same shared table).
+def _resolve_channel(value: object) -> str:
+    return _channel_name(value) or DEFAULT_CHANNEL
+
+
+# A manifest's channel field, matched EXACTLY: a CHANNELS member, or a retired
+# name (a manifest built before the rename says dev) mapped to its successor;
+# anything else None.
+def _manifest_channel(raw: object) -> str | None:
+    if isinstance(raw, str) and raw in LEGACY_CHANNELS:
+        return LEGACY_CHANNELS[raw]
+    return raw if isinstance(raw, str) and raw in CHANNELS else None
 
 
 # ------------------------------------------------------------- file helpers
@@ -741,8 +788,10 @@ def parse_manifest(doc: Any, *, require_archive: bool = True) -> Manifest:
         raise ManifestError(f"manifest kind must be {KIND!r}")
     version = doc.get("version")
     version_key(version)
-    channel = doc.get("channel")
-    if channel not in CHANNELS:
+    # A manifest built before the REL-4 rename may still say `dev` (= beta);
+    # it is matched exactly (no case folding, never the stable fallback).
+    channel = _manifest_channel(doc.get("channel"))
+    if channel is None:
         raise ManifestError(f"manifest channel must be one of {CHANNELS}")
     min_shell = doc.get("min_shell_version")
     if min_shell is not None:
@@ -837,7 +886,7 @@ class Source:
 class LocalSource(Source):
     """A folder of backend-<ver>.json + backend-<ver>.zip pairs (a PKG-4 build
     output or the operator's local channel). A version with a prerelease tag
-    rides the dev channel only."""
+    rides the beta channel only."""
 
     def __init__(self, directory: Path) -> None:
         self.directory = Path(directory)
@@ -902,7 +951,7 @@ def https_get(url: str, *, max_bytes: int, timeout: float = 30.0) -> bytes:
 class GitHubSource(Source):
     """GitHub Releases of owner/repo. Each release offers the backend as two
     assets, backend-<ver>.json + backend-<ver>.zip; drafts are skipped and a
-    GitHub prerelease rides the dev channel only."""
+    GitHub prerelease rides the beta channel only."""
 
     def __init__(self, owner: str = DEFAULT_GITHUB_OWNER,
                  repo: str = DEFAULT_GITHUB_REPO, *,
@@ -965,13 +1014,13 @@ def check(source: Source, *, channel: str = "stable",
     """The newest release on `channel` strictly newer than current_version
     (any release when the current version is unknown), or None. `exclude`
     names versions never to offer (PKG-6b: a release that already failed)."""
-    if channel not in CHANNELS:
+    if (norm := _channel_name(channel)) is None:   # REL-4: a retired name (dev) is accepted
         raise UpdateError(f"unknown channel {channel!r}; expected one of {CHANNELS}")
     floor = version_key(current_version) if current_version else None
     skip = {str(v) for v in exclude}
     best: Optional[Release] = None
     for rel in source.releases():
-        if rel.prerelease and channel != "dev":
+        if rel.prerelease and norm not in PRERELEASE_CHANNELS:
             continue
         if rel.version in skip:
             continue
@@ -1318,9 +1367,9 @@ def _check_shell(manifest: Manifest, shell_version: Optional[str]) -> None:
     if need is None:
         return
     if shell_version is None:
-        raise ManifestError(f"release needs shell >= {need} and the shell version is unknown")
+        raise ShellTooOldError(f"release needs shell >= {need} and the shell version is unknown")
     if version_key(shell_version) < version_key(need):
-        raise ManifestError(f"release needs shell >= {need}; this shell is {shell_version}")
+        raise ShellTooOldError(f"release needs shell >= {need}; this shell is {shell_version}")
 
 
 def _extract(blob: bytes, manifest: Manifest, dest: Path) -> None:
@@ -1400,7 +1449,7 @@ def stage(root: Path, source: Source, release: Release, *, channel: str = "stabl
     """Fetch, verify and atomically stage `release` under
     ops/runtime/staging/<ver>/ (payload/, manifest.json, staged.json)."""
     root = _install_root(root)
-    if channel not in CHANNELS:
+    if (norm := _channel_name(channel)) is None:   # REL-4: a retired name (dev) is accepted
         raise UpdateError(f"unknown channel {channel!r}")
     if read_state(root).get("pending"):
         # The worker may be copying out of a staging dir right now; a restage
@@ -1418,8 +1467,8 @@ def stage(root: Path, source: Source, release: Release, *, channel: str = "stabl
     manifest = parse_manifest_bytes(raw)
     if manifest.version != release.version:
         raise ManifestError(f"manifest says {manifest.version}, release says {release.version}")
-    if manifest.channel == "dev" and channel != "dev":
-        raise ManifestError("a dev-channel release cannot be staged on the stable channel")
+    if manifest.channel in PRERELEASE_CHANNELS and norm not in PRERELEASE_CHANNELS:
+        raise ManifestError("a beta-channel release cannot be staged on the stable channel")
     _check_shell(manifest, shell_version)
     _check_not_ignored(ignore, (f.path for f in manifest.files))
     blob = source.read(release, release.archive, MAX_ARCHIVE_BYTES)
@@ -2138,6 +2187,16 @@ def _source(spec: str) -> Source:
     raise UpdateError("source must be local:<dir>, github or github:<owner>/<repo>")
 
 
+# argparse type for --channel: a CHANNELS member or a retired name
+# (normalised); anything else is a usage error (exit 2).
+def _cli_channel(value: str) -> str:
+    c = _channel_name(value)
+    if c is None:
+        msg = f"invalid channel {value!r} (choose from {', '.join(CHANNELS)})"
+        raise argparse.ArgumentTypeError(msg)
+    return c
+
+
 def _run(args: argparse.Namespace) -> Dict[str, Any]:
     root = Path(args.root)
     if args.cmd == "classify":
@@ -2174,7 +2233,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("--source", required=True,
                        help="local:<dir>, github or github:<owner>/<repo>")
-        p.add_argument("--channel", choices=CHANNELS, default="stable")
+        p.add_argument("--channel", type=_cli_channel, default=DEFAULT_CHANNEL,
+                       help=f"one of {', '.join(CHANNELS)} (a legacy dev reads as beta)")
         if name == "stage":
             p.add_argument("--version", required=True)
             p.add_argument("--pin", default=None, help="expected manifest sha256")

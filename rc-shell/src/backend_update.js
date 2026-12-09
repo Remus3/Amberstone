@@ -6,8 +6,15 @@
 //
 // The shell runs ONE windowless child per update cycle, the backend's own
 //     <python> -I <root>/ops/launcher/update_cycle.py --root <root> run
-//              --source <src> --channel <stable|dev> [--shell-version <v>]
-//              --parent-pid <electron pid>
+//              --source <src> --channel <stable|beta> [--shell-version <v>]
+//              [--pin-version <v> --pin <sha256>] --parent-pid <electron pid>
+// REL-4 (ADR-021 D2 + D3): the channel is the shell's own
+// (./update_channel normChannel: a stored legacy `dev` reads as `beta`,
+// anything unknown as `stable`), so both layers ride one feed - pinned by
+// tests/fixtures/update_channels.json. The pin is the backend manifest
+// sha256 this shell build carries (package.json `amberstoneBackendPin`,
+// written at release time); `rollback` mode runs the cycle's operator
+// rollback (updater.rollback) from the Shell menu, through the same idle gate.
 // (check -> stage -> apply -> finish -> verify -> recover, all in Python,
 // tested under pytest with the real deploy worker), reads its ONE JSON line,
 // and then owes the restarts it names:
@@ -31,12 +38,15 @@
 "use strict";
 
 const path = require("path");
+const upd = require("./update_channel");
 
 const CYCLE_SCRIPT = Object.freeze(["ops", "launcher", "update_cycle.py"]);
 const SOURCE_ENV = "RC_BACKEND_UPDATE_SOURCE";
 const ENABLE_ENV = "RC_BACKEND_UPDATES";
 const DEFAULT_SOURCE = "github";
-const CHANNELS = Object.freeze(["stable", "dev"]);
+const CHANNELS = upd.CHANNELS; // REL-4: ONE channel list for both layers.
+const SHA256_RE = /^[0-9a-fA-F]{64}$/;
+const MODES = Object.freeze(["run", "resume", "rollback"]);
 // The cycle bounds its own waits (finish 300 s + verify 180 s + settle +
 // stable windows); this is the shell's outer guard, and it never fires while
 // the cycle's own phase says deploying or recovering (watchdogDecision).
@@ -52,7 +62,7 @@ const DEPLOY_STOP_GRACE_MS = 165000;
 // F5: the restart / update gate. Idle only in these LCU gameflow phases (or
 // with no LCU phase at all) and with no live game signal in /api/state.
 const IDLE_PHASES = Object.freeze(["", "None", "Lobby"]);
-// /api/state carries them under `health` (dashboard/_state_builder.py:1058-1072).
+// /api/state carries them under `health` (dashboard/_state_builder.py:1071-1084).
 const LIVE_GAME_FLAGS = Object.freeze(["has_game", "aram_mode", "arena_mode", "tft_mode", "brawl_mode"]);
 // Fix round 2 (B3): the process-level check before a host respawn. Mirrors
 // ops/launcher/updater.py GAME_PROCESS_NAMES (lower-case image names).
@@ -77,10 +87,12 @@ const VERSION_RE = /^[0-9A-Za-z.+-]{1,64}$/;
 const STATUSES = Object.freeze([
   "up-to-date", "noop", "applied", "pending", "interrupted", "busy", "owed", "skipped", "idle",
   "applied-unrestarted", "deferred", "refused", "failed", "lost", "recovered", "error",
+  "rolled-back",
 ]);
 // Results that carry restarts to perform: a verified deploy, restarts still
-// owed, and a recover (the old code must be loaded again).
-const ACTION_STATUSES = Object.freeze(["applied", "owed", "recovered"]);
+// owed, a recover (the old code must be loaded again) and an operator
+// rollback (REL-4, the same).
+const ACTION_STATUSES = Object.freeze(["applied", "owed", "recovered", "rolled-back"]);
 
 function isAbsLocal(p) {
   return typeof p === "string" && p.trim() !== "" && path.isAbsolute(p.trim());
@@ -141,7 +153,7 @@ function cyclesEnabled(opts) {
 function cyclePlan(opts) {
   const o = opts && typeof opts === "object" ? opts : {};
   const mode = o.mode === undefined ? "run" : o.mode;
-  if (mode !== "run" && mode !== "resume") {
+  if (!MODES.includes(mode)) {
     return { enabled: false, reason: "bad-mode" };
   }
   const gate = cyclesEnabled(o);
@@ -154,7 +166,7 @@ function cyclePlan(opts) {
   if (!isAbsLocal(o.python)) {
     return { enabled: false, reason: "no-interpreter" };
   }
-  if (mode === "run" && o.hostOwned !== true) {
+  if ((mode === "run" || mode === "rollback") && o.hostOwned !== true) {
     return { enabled: false, reason: "host-not-owning" };
   }
   const root = path.resolve(o.root.trim());
@@ -164,15 +176,23 @@ function cyclePlan(opts) {
     return { enabled: false, reason: "no-cycle-script" };
   }
   const src = resolveSource(o.env);
-  const channel = CHANNELS.includes(o.channel) ? o.channel : "stable";
-  const args = mode === "run"
-    ? ["-I", script, "--root", root, "run", "--source", src.source, "--channel", channel]
-    : ["-I", script, "--root", root, "resume"];
+  // REL-4: the shell's own channel rules (legacy dev -> beta, unknown -> stable).
+  const channel = upd.normChannel(o.channel) || upd.DEFAULT_CHANNEL;
+  let args;
+  if (mode === "run") {
+    args = ["-I", script, "--root", root, "run", "--source", src.source, "--channel", channel];
+  } else {
+    args = ["-I", script, "--root", root, mode];
+  }
   if (mode === "resume" && o.restartsSent === true) {
     args.push("--restarts-sent");
   }
   if (mode === "run" && typeof o.shellVersion === "string" && VERSION_RE.test(o.shellVersion)) {
     args.push("--shell-version", o.shellVersion);
+  }
+  const pin = mode === "run" ? pinFrom({ amberstoneBackendPin: o.pin }) : null;
+  if (pin) {
+    args.push("--pin-version", pin.version, "--pin", pin.manifestSha256);
   }
   if (Number.isInteger(o.parentPid) && o.parentPid > 0) {
     args.push("--parent-pid", String(o.parentPid));
@@ -191,6 +211,43 @@ function cyclePlan(opts) {
   };
 }
 
+// REL-4 (ADR-021 D3): the backend manifest sha256 this shell build carries,
+// from its package.json `amberstoneBackendPin` {version, manifestSha256}
+// (injected at release time, e.g. electron-builder extraMetadata; absent in
+// a checkout and in every build until the release tooling writes it). A
+// valid pin is {version, manifestSha256 (lower-case)}; anything else is null
+// (no pin: the cycle rides HTTPS trust alone, the unsigned posture).
+function pinFrom(pkg) {
+  const raw = pkg && typeof pkg === "object" ? pkg.amberstoneBackendPin : null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const v = typeof raw.version === "string" ? raw.version.trim() : "";
+  const sha = typeof raw.manifestSha256 === "string" ? raw.manifestSha256.trim() : "";
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/.test(v) || !SHA256_RE.test(sha)) {
+    return null;
+  }
+  return { version: v, manifestSha256: sha.toLowerCase() };
+}
+
+// REL-4: may the operator's "Roll back last backend update" run now? The same
+// rule as a new cycle - a fresh, idle /api/state and nothing in flight. The
+// cycle itself holds it again while a game is live (update_cycle
+// _recover_hold), so this is the shell's first gate, not its only one.
+function rollbackDue(opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  if (o.inFlight === true) {
+    return { run: false, reason: "in-flight" };
+  }
+  if (o.stateFresh !== true) {
+    return { run: false, reason: "state-unknown" };
+  }
+  if (o.idle !== true) {
+    return { run: false, reason: "game-live" };
+  }
+  return { run: true, reason: "idle" };
+}
+
 // F5: is this /api/state answer an idle moment for an update or a service
 // restart? Stricter than the overlay's liveGameFromState: champ select,
 // ready check, queue, loading and the post-game screens all count as busy.
@@ -202,7 +259,7 @@ function idleForUpdate(state) {
   if (lc && typeof lc === "object" && !Array.isArray(lc) && Object.keys(lc).length > 0) {
     return false;
   }
-  // B3: the flags live under `health` (dashboard/_state_builder.py:1058-1072);
+  // B3: the flags live under `health` (dashboard/_state_builder.py:1071-1084);
   // a top-level copy is honoured too.
   const health = state.health && typeof state.health === "object" && !Array.isArray(state.health)
     ? state.health : {};
@@ -534,6 +591,10 @@ function friendlyNotice(result) {
   if (r.code === "recovery_attention") {
     return "Backend update recovery needs attention - see ops/runtime/logs/update_cycle.log";
   }
+  if (r.code === "shell_too_old") {
+    // REL-4: the release's min_shell_version is above this shell.
+    return "A backend update needs a newer Amberstone - update the app first (Check for updates)";
+  }
   return null;
 }
 
@@ -546,7 +607,8 @@ function nextNotice(current, result) {
     return n;
   }
   const r = result && typeof result === "object" ? result : {};
-  return ["applied", "recovered", "idle", "up-to-date", "noop"].includes(r.status) ? null : current;
+  return ["applied", "recovered", "idle", "up-to-date", "noop", "rolled-back"].includes(r.status)
+    ? null : current;
 }
 
 // G4: the shell's backend-update state, advanced by each cycle result.
@@ -671,9 +733,12 @@ module.exports = {
   RETRY_DELAY_MS,
   MAX_HOST_SERVICES,
   STATUSES,
+  CHANNELS,
   resolveSource,
   cyclesEnabled,
   cyclePlan,
+  pinFrom,
+  rollbackDue,
   idleForUpdate,
   gameInTasklist,
   recordsFrom,

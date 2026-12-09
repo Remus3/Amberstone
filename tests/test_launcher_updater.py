@@ -421,13 +421,13 @@ def test_u2_manifest_version_must_match_the_release(tmp_path):
         up.stage(root, src, bad, shell_version="9.9.9")
 
 
-def test_u2_stable_channel_refuses_a_dev_manifest(tmp_path):
+def test_u2_stable_channel_refuses_a_beta_manifest(tmp_path):
     root = make_root(tmp_path)
-    rel_dir = build_release(tmp_path / "rel", "1.1.0", NEW_FILES, channel="dev")
+    rel_dir = build_release(tmp_path / "rel", "1.1.0", NEW_FILES, channel="beta")
     src = up.LocalSource(rel_dir)
     with pytest.raises(up.ManifestError):
         up.stage(root, src, src.release("1.1.0"), channel="stable", shell_version="9.9.9")
-    assert up.stage(root, src, src.release("1.1.0"), channel="dev",
+    assert up.stage(root, src, src.release("1.1.0"), channel="beta",
                     shell_version="9.9.9").version == "1.1.0"
 
 
@@ -503,13 +503,13 @@ def test_verify_staged_without_staging_is_a_state_error(tmp_path):
 def test_check_local_source_channels(tmp_path):
     rel_dir = tmp_path / "rel"
     build_release(rel_dir, "1.1.0", NEW_FILES)
-    build_release(rel_dir, "1.2.0-dev.1", NEW_FILES, channel="dev")
+    build_release(rel_dir, "1.2.0-beta.1", NEW_FILES, channel="beta")
     build_release(rel_dir, "1.0.5", NEW_FILES)
     (rel_dir / "backend-2.0.0.json").write_text("{}", encoding="ascii")  # no zip
     src = up.LocalSource(rel_dir)
-    assert [r.version for r in src.releases()] == ["1.0.5", "1.1.0", "1.2.0-dev.1"]
+    assert [r.version for r in src.releases()] == ["1.0.5", "1.1.0", "1.2.0-beta.1"]
     assert up.check(src, channel="stable", current_version="1.0.0").version == "1.1.0"
-    assert up.check(src, channel="dev", current_version="1.0.0").version == "1.2.0-dev.1"
+    assert up.check(src, channel="beta", current_version="1.0.0").version == "1.2.0-beta.1"
     assert up.check(src, channel="stable", current_version="1.1.0") is None
     assert up.check(src, channel="stable", current_version=None).version == "1.1.0"
     with pytest.raises(up.UpdateError):
@@ -530,8 +530,8 @@ def _gh_releases():
     return [
         {"tag_name": "v1.3.0", "draft": True, "prerelease": False,
          "assets": [asset("backend-1.3.0.json"), asset("backend-1.3.0.zip")]},
-        {"tag_name": "v1.2.0-dev.1", "draft": False, "prerelease": True,
-         "assets": [asset("backend-1.2.0-dev.1.json"), asset("backend-1.2.0-dev.1.zip")]},
+        {"tag_name": "v1.2.0-beta.1", "draft": False, "prerelease": True,
+         "assets": [asset("backend-1.2.0-beta.1.json"), asset("backend-1.2.0-beta.1.zip")]},
         {"tag_name": "v1.1.0", "draft": False, "prerelease": False,
          "assets": [asset("backend-1.1.0.json"), asset("backend-1.1.0.zip"),
                     asset("Amberstone-Setup.exe")]},
@@ -558,7 +558,7 @@ def test_u6_github_source_uses_the_injected_fetch_only(tmp_path):
         return blobs[url]
 
     src = up.GitHubSource("o", "r", fetch=fetch)
-    assert [r.version for r in src.releases()] == ["1.1.0", "1.2.0-dev.1"]
+    assert [r.version for r in src.releases()] == ["1.1.0", "1.2.0-beta.1"]
     rel = up.check(src, channel="stable", current_version="1.0.0")
     assert rel.version == "1.1.0"
     root = make_root(tmp_path)
