@@ -591,10 +591,10 @@ test("main.js: will-redirect and will-frame-navigate apply the navigation policy
   assert.ok(body.includes('"will-frame-navigate"'), "frame navigations are checked");
 });
 
-test("main.js: the origin resolves with the per-host allow-list and the host-served origin (S2, M4)", () => {
+test("main.js: the origin resolves loopback-only with the host-served origin (S2, M4)", () => {
   const body = fnBody("resolveShellConfig");
   assert.ok(body.includes("cfgmod.resolveConfig("), "one resolver");
-  assert.ok(body.includes("localHosts"), "localHosts passed");
+  assert.ok(!MAIN_SRC.includes("localHosts"), "no per-host allow-list (loopback-only order)");
   assert.ok(body.includes("servedOrigin"), "the host-served origin is passed");
   assert.strictEqual((MAIN_SRC.match(/cfgmod\.resolveConfig\(/g) || []).length, 1, "no second, unvalidated resolve");
   assert.ok(fnBody("bootTick").includes("resolveShellConfig("), "the boot watch resolves with the served origin");

@@ -227,7 +227,7 @@ _CENSUS = {
     "core/hot_reload.py": 4,
     "core/hotkeys.py": 1,
     "core/http_head_deadline.py": 1,
-    "core/http_host_gate.py": 8,
+    "core/http_host_gate.py": 6,
     "core/hud_settings.py": 2,
     "core/hz_build_shadow.py": 6,
     "core/hz_choice_shadow.py": 8,
@@ -250,7 +250,6 @@ _CENSUS = {
     "core/live_metrics.py": 5,
     "core/live_session_recorder.py": 1,
     "core/liveclient_cache.py": 3,
-    "core/local_hosts.py": 1,
     "core/log_retention.py": 4,
     "core/log_rotation.py": 4,
     "core/log_scrub.py": 1,
@@ -695,14 +694,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1983
-_FILES = 632
+_TOTAL = 1980
+_FILES = 631
 _TOP_DIRS = {
-    "core": 607, "tools": 532, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 604, "tools": 532, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1983, "function": 1982, "async_function": 1, "module_level": 1900,
-    "in_class": 73, "nested": 10, "decorated": 16, "multiline": 1209, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1980, "function": 1979, "async_function": 1, "module_level": 1897,
+    "in_class": 73, "nested": 10, "decorated": 16, "multiline": 1208, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

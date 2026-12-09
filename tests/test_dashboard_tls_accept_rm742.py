@@ -209,8 +209,8 @@ def test_a_trickling_plain_client_does_not_stall_a_tls_client():
 
 
 def test_a_plain_http_client_still_gets_the_301(monkeypatch):
-    # RM-772: the 301 echoes only an allowlisted Host; inject the placeholder
-    # name (never the live per-host config).
+    # RM-772: the 301 echoes only an allowlisted Host - loopback only since
+    # the 2026-12-08 order, whatever a stale per-host config names.
     # RM-819: the cache lives in core.http_host_gate (the shared gate).
     from core import http_host_gate as _host_gate
     from dashboard import _handler
@@ -221,7 +221,7 @@ def test_a_plain_http_client_still_gets_the_301(monkeypatch):
         with socket.create_connection((_HOST, port),
                                       timeout=_CLIENT_TIMEOUT_S) as raw:
             raw.sendall(b"GET /api/state?x=1 HTTP/1.1\r\n"
-                        b"Host: rc-host:8888\r\n"
+                        b"Host: localhost:8888\r\n"
                         b"User-Agent: rm742\r\n\r\n")
             try:
                 reply = _read_all(raw)
@@ -231,7 +231,7 @@ def test_a_plain_http_client_still_gets_the_301(monkeypatch):
     lines = head.split(b"\r\n")
     assert lines[0] == b"HTTP/1.1 301 Moved Permanently", lines[0]
     headers = dict(h.split(b": ", 1) for h in lines[1:])
-    location = f"https://rc-host:{server.PORT}/api/state?x=1".encode("ascii")
+    location = f"https://localhost:{server.PORT}/api/state?x=1".encode("ascii")
     assert headers[b"Location"] == location, headers
     assert headers[b"Content-Type"] == b"text/html; charset=utf-8", headers
     assert headers[b"Connection"] == b"close", headers

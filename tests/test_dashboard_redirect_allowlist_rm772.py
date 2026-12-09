@@ -11,11 +11,12 @@ to itself. Measured live 2026-10-23 before the fix: ``GET /p`` with
 ``Location: https://rebind.example:8888/p``.
 
 THE FIX: a Host the allowlist refuses falls back to the existing
-``127.0.0.1`` default; allowed names (loopback, IP literals, this machine's
-configured names) still redirect to themselves, spelled as sent.
+``127.0.0.1`` default; allowed names still redirect to themselves, spelled
+as sent. Since OPERATOR ORDER 2026-12-08 (RC is loopback-only) the allowed
+names are loopback only: a tailnet / LAN name or address is refused too.
 
-Every name below is a placeholder; the allowlist is INJECTED and the live
-per-host config (``ops/local_hosts.json``) is never read.
+Every name below is a placeholder; ``_CFG`` is a STALE per-host config that
+must widen nothing, and the live ``ops/local_hosts.json`` is never read.
 """
 from __future__ import annotations
 
@@ -103,8 +104,11 @@ def _expected(host: str, path: str = "/p") -> bytes:
     b"rebind.example", b"rebind.example:8888", b"rebind.example.",
     b"localhost.rebind.example", b"127.0.0.1.nip.io",
     b"rc-host.rebind.example", b"evil",
+    b"rc-host:8888", b"RC-HOST", b"rc-host.example-tailnet.ts.net",
+    b"rc-host.example-tailnet.ts.net.", b"100.64.0.5:8888", b"192.0.2.77",
 ], ids=["name", "name-port", "trailing-dot", "localhost-prefix", "nip-io",
-        "suffix-trick", "bare-label"])
+        "suffix-trick", "bare-label", "tailnet-name-port", "tailnet-upper",
+        "tailnet-fqdn", "tailnet-fqdn-dot", "tailnet-v4", "lan-v4"])
 def test_a_refused_host_falls_back_to_loopback(port, host_value):
     """Passed before the fix: the foreign name was echoed into Location."""
     assert _location(port, host_value) == _expected("127.0.0.1")
@@ -112,15 +116,15 @@ def test_a_refused_host_falls_back_to_loopback(port, host_value):
 
 def test_an_unreadable_config_falls_back_to_loopback_names_only(
         port, monkeypatch):
-    """The allowlist's own fail-closed path applies to the redirect too: a
-    configured name is no longer echoed, IP literals and loopback still are."""
+    """The allowlist's own fail-closed path applies to the redirect too:
+    loopback is still echoed, nothing else is."""
     def _boom(*_a, **_kw):
         raise OSError("per-host config unreadable (RM-772 test)")
     monkeypatch.setattr(_host_gate, "_allowed_names_cache", None)
     monkeypatch.setattr(_host_gate, "build_allowed_host_names", _boom)
     assert _location(port, b"rc-host") == _expected("127.0.0.1")
     assert _location(port, b"localhost") == _expected("localhost")
-    assert _location(port, b"192.0.2.7") == _expected("192.0.2.7")
+    assert _location(port, b"192.0.2.7") == _expected("127.0.0.1")
 
 
 # -- allowed names still redirect to themselves --------------------------------
@@ -129,14 +133,8 @@ def test_an_unreadable_config_falls_back_to_loopback_names_only(
     (b"127.0.0.1", "127.0.0.1"),
     (b"localhost:8888", "localhost"),
     (b"[::1]:8888", "[::1]"),
-    (b"rc-host:8888", "rc-host"),
-    (b"RC-HOST", "RC-HOST"),
-    (b"rc-host.example-tailnet.ts.net", "rc-host.example-tailnet.ts.net"),
-    (b"rc-host.example-tailnet.ts.net.", "rc-host.example-tailnet.ts.net."),
-    (b"100.64.0.5:8888", "100.64.0.5"),
-    (b"192.0.2.77", "192.0.2.77"),      # any IP literal (a LAN DHCP move)
-], ids=["loopback-v4", "localhost", "loopback-v6", "name-port", "upper",
-        "fqdn", "fqdn-dot", "tailnet-v4", "lan-v4-unlisted"])
+    (b"LOCALHOST", "LOCALHOST"),
+], ids=["loopback-v4", "localhost", "loopback-v6", "upper"])
 def test_an_allowed_host_still_redirects_to_itself(port, host_value, host):
     assert _location(port, host_value) == _expected(host)
 

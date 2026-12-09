@@ -11,6 +11,10 @@ server are unchanged. Imports are stdlib plus ``core.local_hosts`` and
 ``core.log_scrub`` (both stdlib-only), so the DS shell can take it without
 closing a cycle with the core modules that import DS.
 
+OPERATOR ORDER 2026-12-08 ("remove tailscale as a thing"): RC is loopback
+only, so the allowlist is exactly ``core.local_hosts.LOOPBACK_HOSTS`` and
+the loopback IP literals. No per-host config and no env extra widens it.
+
 ``HostAllowlistMixin`` is listed FIRST in a handler's bases, before
 ``HeadDeadlineMixin`` and the ``BaseHTTPRequestHandler`` base. The
 allowlist is process-wide (``_allowed_names_cache``, built on first use);
@@ -22,7 +26,6 @@ import http.client
 import ipaddress
 import json
 import logging
-import os
 import threading
 import time
 from email import errors as _email_errors
@@ -44,15 +47,14 @@ log = logging.getLogger("rc.http_host_gate")
 # only its certificate name stood in the way). RM-819: the same held on every
 # other RC server, which now runs this gate too.
 #
-# The gate: the Host must name loopback, an IP LITERAL, or one of this
-# machine's configured names (core.local_hosts: the cert SANs and the tailnet
-# name / FQDN, all per-host config) plus the RC_ALLOWED_HOSTS env extras
-# (comma-separated). Any IP literal passes because a rebinding needs a NAME
-# whose answer changes - an IP-literal Host cannot come from one - and that
-# keeps a LAN viewer working across a DHCP move. A missing or empty Host
-# passes: browsers always send one, HTTP/1.0 scripts may not. The names are
-# read once per process (a config change takes a restart, like the cert).
-_LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
+# The gate: the Host must name loopback - ``localhost``, an address in
+# 127.0.0.0/8 or ``::1`` - and nothing else (OPERATOR ORDER 2026-12-08: RC
+# is single-machine, loopback-only). The tailnet / LAN names and addresses a
+# stale ops/local_hosts.json may still hold, the old RC_ALLOWED_HOSTS env
+# extras and non-loopback IP literals (which used to pass for a LAN viewer)
+# are all refused. A missing or empty Host passes: browsers always send one,
+# HTTP/1.0 scripts may not.
+_LOOPBACK_NAMES = frozenset(_local_hosts.LOOPBACK_HOSTS)
 _HOST_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-._")
 _allowed_names_cache: frozenset[str] | None = None
 
@@ -92,17 +94,6 @@ def _canon_host(name: str) -> str:
         return str(ipaddress.ip_address(name))
     except ValueError:
         return name.lower()
-
-
-def _norm_host_name(raw) -> str:
-    """A configured name, normalised like a parsed Host; '' when unusable."""
-    if not isinstance(raw, str):
-        return ""
-    name = raw.strip().lower()
-    if name.startswith("[") and name.endswith("]"):
-        name = name[1:-1]
-    name = name.removesuffix(".")
-    return _canon_host(name) if name else ""
 
 
 def _ascii_digits(text: str) -> bool:
@@ -153,39 +144,34 @@ def host_header_hostname(value: str) -> str | None:
     return _canon_host(name)
 
 
-def build_allowed_host_names(cfg: dict | None = None,
-                             env: str | None = None) -> frozenset[str]:
-    """Loopback names + this machine's configured names + env extras.
+def build_allowed_host_names(cfg: object = None,
+                             env: object = None) -> frozenset[str]:
+    """Return the allowlist: the loopback names, always.
 
-    ``cfg`` is the ``core.local_hosts`` config dict (read from disk when
-    None); ``env`` the RC_ALLOWED_HOSTS text (read from the environment
-    when None). Injectable so tests never read the live per-host file.
+    ``cfg`` (a per-host config dict) and ``env`` (RC_ALLOWED_HOSTS text)
+    are accepted for old callers and IGNORED: since the loopback-only order
+    neither may widen the gate.
     """
-    if cfg is None:
-        cfg = _local_hosts.load()
-    if env is None:
-        env = os.environ.get("RC_ALLOWED_HOSTS", "")
-    raw: list = list(_local_hosts.cert_sans(cfg))
-    raw.extend(cfg.get(key) for key in ("tailnet_name", "tailnet_fqdn"))
-    raw.extend((env or "").split(","))
-    names = set(_LOOPBACK_NAMES)
-    names.update(n for n in map(_norm_host_name, raw) if n)
-    return frozenset(names)
+    del cfg, env
+    return _LOOPBACK_NAMES
 
 
 def allowed_host_names() -> frozenset[str]:
-    """The process-wide allowlist, built on first use."""
+    """Return the process-wide allowlist, built on first use, loopback only.
+
+    The cache is a test injection seam; whatever is injected, a name
+    outside ``_LOOPBACK_NAMES`` is never returned.
+    """
     global _allowed_names_cache
     names = _allowed_names_cache
     if names is None:
         try:
             names = build_allowed_host_names()
-        except Exception:  # noqa: BLE001 - a bad config must not open the gate
-            log.warning("RM-759 host allowlist: per-host config unreadable; "
-                        "loopback and IP literals only")
+        except Exception:  # noqa: BLE001 - a fault must not open the gate
+            log.warning("RM-759 host allowlist: builder failed; loopback only")
             names = _LOOPBACK_NAMES
         _allowed_names_cache = names
-    return names
+    return frozenset(names) & _LOOPBACK_NAMES
 
 
 def is_allowed_host(hostname) -> bool:
@@ -197,11 +183,15 @@ def is_allowed_host(hostname) -> bool:
     except ValueError:
         return hostname in allowed_host_names()
     # RM-825 (e): an IPv6 zone id (`[fe80::1%25x]`, `fe80::1%eth0`) parses
-    # as an address and passed here as an IP literal. Refused (421): no
-    # browser sends a zone id in a Host (RFC 6874 was never implemented by
-    # one), so no real client is lost, and the IP-literal rule above (the
-    # RM-819 (c) decision) is about a LAN viewer's plain address.
-    return getattr(addr, "scope_id", None) is None
+    # as an address; it is refused (421): no browser sends a zone id in a
+    # Host (RFC 6874 was never implemented by one).
+    if getattr(addr, "scope_id", None) is not None:
+        return False
+    # Loopback-only order: 127.0.0.0/8 or exactly ::1. An IPv4-mapped
+    # ``::ffff:127.0.0.1`` is refused (no browser sends one).
+    if isinstance(addr, ipaddress.IPv4Address):
+        return addr.is_loopback
+    return addr == ipaddress.IPv6Address("::1")
 
 
 # RM-773 (2026-10-23): the stdlib reads the header block with

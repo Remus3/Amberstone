@@ -84,13 +84,13 @@ RESOLVED_DECISIONS = {
     "decisions": [],
     # 1-PC (ADR-011, phase3-d021; RM-768): Legion is the only runtime host.
     # Game-PC is retired and the Peer bridge decommissioned (ADR-012,
-    # phase3-d024), so neither keeps a role here. The real node name and
-    # addresses are per-host config in the gitignored ops/local_hosts.json;
-    # this register carries placeholders only (rc-host, 100.64.0.x).
+    # phase3-d024), so neither keeps a role here. OPERATOR ORDER 2026-12-08
+    # ("remove tailscale as a thing"): RC is loopback-only, so Legion is
+    # named by loopback and no tailnet or LAN identity is recorded.
     "topology": {
         "runtime_hosts": ["legion_pc"],
-        "legion_pc": "rc-host",
-        "legion_tailnet_address": "100.64.0.x",
+        "legion_pc": "localhost",
+        "network": "loopback-only (OPERATOR ORDER 2026-12-08)",
         "install_root": "<repo>\\",
         "retired": (
             "Game-PC retired 2026-05-29 (ADR-011, phase3-d021); Peer bridge "

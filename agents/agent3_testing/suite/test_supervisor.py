@@ -71,7 +71,7 @@ def test_resolved_decisions_written() -> None:
     # RM-768: 1-PC (ADR-011) - Legion is the only runtime host, placeholders
     # only; the retired Game-PC keeps no topology role.
     assert data["topology"]["runtime_hosts"] == ["legion_pc"]
-    assert data["topology"]["legion_pc"] == "rc-host"
+    assert data["topology"]["legion_pc"] == "localhost"
     assert "game_pc" not in data["topology"]
     assert data["db"]["files"] == MODE_DBS
 

@@ -1,9 +1,3 @@
 {
-  "_doc": "Per-host network identity. Copy to ops/local_hosts.json (GITIGNORED) and fill in this machine's values. Read by core/local_hosts.py (mc/server.py tailnet bind) and tools/regen_rc_cert.ps1 (extra TLS SANs). Empty or absent = loopback only. Never put these values in a tracked file, a note or a log.",
-  "tailnet_name": "",
-  "tailnet_fqdn": "",
-  "tailnet_ipv4": "",
-  "lan_ipv4": "",
-  "lan_subnet": "",
-  "cert_sans": []
+  "_doc": "RC is single-machine and loopback-only (OPERATOR ORDER 2026-12-08): no tailnet or LAN identity is configured anywhere, and no RC server, certificate or allow-list reads this file. An older install may still have a gitignored ops/local_hosts.json; its keys are inert, and only the leak scanner (tools/credential_history_scan.py) reads it, for values to hunt for in history. Never put a host name or address in a tracked file, a note or a log."
 }

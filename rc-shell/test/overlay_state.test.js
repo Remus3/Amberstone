@@ -138,13 +138,13 @@ test("liveGameFromState: garbage-safe (null / arrays / strings / non-object live
 
 test("overlayUrl: appends overlay=1", () => {
   assert.strictEqual(
-    ov.overlayUrl("https://rc-host:8888/"),
-    "https://rc-host:8888/?overlay=1"
+    ov.overlayUrl("https://127.0.0.1:8888/"),
+    "https://127.0.0.1:8888/?overlay=1"
   );
 });
 
 test("overlayUrl: preserves an existing query", () => {
-  const out = ov.overlayUrl("https://rc-host:8888/?ui_mock=1");
+  const out = ov.overlayUrl("https://127.0.0.1:8888/?ui_mock=1");
   assert.ok(out.includes("ui_mock=1"));
   assert.ok(out.includes("overlay=1"));
 });
@@ -335,31 +335,31 @@ test("OVERLAY_DEFAULTS: hotkeyCycle is Alt+Shift+C (spec sec 5)", () => {
 });
 
 test("overlayUrl: panelSet appends panelset=NAME alongside overlay=1", () => {
-  const out = ov.overlayUrl("https://rc-host:8888/", "build");
+  const out = ov.overlayUrl("https://127.0.0.1:8888/", "build");
   assert.ok(out.includes("overlay=1"), out);
   assert.ok(out.includes("panelset=build"), out);
 });
 
 test("overlayUrl: backward compatible - no panelSet keeps plain overlay=1", () => {
   assert.strictEqual(
-    ov.overlayUrl("https://rc-host:8888/"),
-    "https://rc-host:8888/?overlay=1"
+    ov.overlayUrl("https://127.0.0.1:8888/"),
+    "https://127.0.0.1:8888/?overlay=1"
   );
   assert.strictEqual(
-    ov.overlayUrl("https://rc-host:8888/", null),
-    "https://rc-host:8888/?overlay=1"
+    ov.overlayUrl("https://127.0.0.1:8888/", null),
+    "https://127.0.0.1:8888/?overlay=1"
   );
 });
 
 test("overlayUrl: unknown panelSet is dropped (defensive)", () => {
   assert.strictEqual(
-    ov.overlayUrl("https://rc-host:8888/", "garbage"),
-    "https://rc-host:8888/?overlay=1"
+    ov.overlayUrl("https://127.0.0.1:8888/", "garbage"),
+    "https://127.0.0.1:8888/?overlay=1"
   );
 });
 
 test("overlayUrl: panelSet normalized (case + whitespace)", () => {
-  const out = ov.overlayUrl("https://rc-host:8888/", "  THREAT ");
+  const out = ov.overlayUrl("https://127.0.0.1:8888/", "  THREAT ");
   assert.ok(out.includes("panelset=threat"), out);
 });
 
@@ -906,15 +906,15 @@ test("resolveOverlayBounds: garbage metrics fall back to default box", () => {
 
 test("overlayUrl: scale != 1 appends ovscale", () => {
   assert.strictEqual(
-    ov.overlayUrl("https://rc-host:8888/", null, 1.3),
-    "https://rc-host:8888/?overlay=1&ovscale=1.3"
+    ov.overlayUrl("https://127.0.0.1:8888/", null, 1.3),
+    "https://127.0.0.1:8888/?overlay=1&ovscale=1.3"
   );
 });
 
 test("overlayUrl: scale == 1 omits ovscale (baseline URL unchanged)", () => {
   assert.strictEqual(
-    ov.overlayUrl("https://rc-host:8888/", null, 1),
-    "https://rc-host:8888/?overlay=1"
+    ov.overlayUrl("https://127.0.0.1:8888/", null, 1),
+    "https://127.0.0.1:8888/?overlay=1"
   );
 });
 

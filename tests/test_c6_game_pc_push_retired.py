@@ -133,8 +133,11 @@ def test_d011_names_legion_as_only_runtime_host() -> None:
     text = d011["title"] + " " + d011["summary"]
     assert "Legion" in text
     assert "only runtime host" in text
-    assert "rc-host" in text
-    assert "100.64.0.x" in text
+    # OPERATOR ORDER 2026-12-08: loopback-only, no tailnet identity.
+    assert "loopback-only" in text
+    for stale in ("rc-host", "100.64.0.x", "example-tailnet",
+                  "Prefer tailnet hostnames"):
+        assert stale not in text, stale
     # The old 3-machine live roles are gone.
     for stale in ("3 machines", "All three in tailnet", "runs League + Chrome",
                   "cross-Claude peer for", "peer-host"):

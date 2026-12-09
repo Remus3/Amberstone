@@ -444,11 +444,14 @@ def test_an_http_09_post_is_the_stdlib_400_not_a_silent_close(served):
 
 @pytest.mark.parametrize(
     ("host", "status"),
-    [(b"localhost", 404), (b"203.0.113.9", 404), (b"[2001:db8::1]", 404),
+    [(b"localhost", 404), (b"127.0.0.1", 404), (b"[::1]", 404),
+     (b"203.0.113.9", 421), (b"[2001:db8::1]", 421),
      (b"[fe80::1%25x]", 421), (b"not-this-box.example", 421)],
-    ids=["allowed-name", "v4-literal", "v6-literal", "zone-id", "foreign-name"])
+    ids=["allowed-name", "loopback-v4", "loopback-v6", "v4-literal",
+         "v6-literal", "zone-id", "foreign-name"])
 def test_the_host_gate_row_is_what_the_gate_decides(host, status, served):
-    """The allowed name is the control: a gate refusing every name fails here."""
+    """The allowed name is the control: a gate refusing every name fails here.
+    Loopback-only order (2026-12-08): a non-loopback IP literal is 421."""
     raw = b"GET " + _NO_ROUTE + b" HTTP/1.1\r\nHost: " + host + b"\r\n\r\n"
     assert _exchange(served, raw)[0] == status
 

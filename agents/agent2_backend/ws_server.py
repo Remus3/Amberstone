@@ -33,8 +33,8 @@ WebSocket handshake, and any web page can open ws://127.0.0.1):
   /ingest  - refused when the request carries ANY Origin (no browser client
              exists for it) or the peer is not loopback.
   /push    - accepted with no Origin (local tools) or an http(s) Origin whose
-             host is loopback or one of the dashboard's own cert SAN hosts
-             (``core.local_hosts.cert_sans``); refused otherwise (403).
+             host is loopback; refused otherwise (403). RC is loopback-only
+             (OPERATOR ORDER 2026-12-08): no tailnet or LAN origin passes.
 
 Logging split:
   logs/ws/ingest.log   - /ingest connect/disconnect/frame traffic (SEND/ERROR)
@@ -153,15 +153,20 @@ def _host_is_loopback(host: str | None) -> bool:
 
 
 def _load_origin_hosts() -> frozenset[str]:
-    """The dashboard's cert SAN hosts from per-host config (gitignored
-    ops/local_hosts.json). An absent or malformed file gives none, which
-    leaves only loopback origins accepted on /push."""
+    """The dashboard's cert SAN hosts (``core.local_hosts.cert_sans``):
+    loopback only since the loopback-only order."""
     from core import local_hosts
     return _normalise_hosts(local_hosts.cert_sans())
 
 
 def _normalise_hosts(hosts: Iterable[str]) -> frozenset[str]:
-    return frozenset(h.strip().lower() for h in hosts if isinstance(h, str) and h.strip())
+    """Return the lower-cased, stripped LOOPBACK hosts only.
+
+    A non-loopback entry (a tailnet or LAN name an old caller passes) is
+    dropped, so no origin allow-list ever admits one.
+    """
+    out = (h.strip().lower() for h in hosts if isinstance(h, str) and h.strip())
+    return frozenset(h for h in out if _host_is_loopback(h))
 
 
 def handshake_refusal(
@@ -174,8 +179,8 @@ def handshake_refusal(
 
     ``origins`` is every ``Origin`` header value on the request (more than one
     is malformed), ``peer`` the socket's remote address tuple (or None),
-    ``origin_hosts`` the lower-cased non-loopback hosts a /push page may be
-    served from. Paths other than /ingest and /push are left to the router,
+    ``origin_hosts`` the lower-cased hosts a /push page may be served from;
+    only loopback entries ever admit a page. Paths other than /ingest and /push are left to the router,
     which closes them with 1008.
     """
     if path == "/ingest":
@@ -205,7 +210,9 @@ def handshake_refusal(
             return "malformed origin"
         if parts.scheme not in ("http", "https") or not host:
             return "origin is not an http(s) page"
-        if _host_is_loopback(host) or host.lower() in origin_hosts:
+        # origin_hosts holds loopback entries only (_normalise_hosts), so
+        # the loopback test alone decides: no tailnet / LAN page passes.
+        if _host_is_loopback(host):
             return None
         return "origin host not allowed"
     return None
