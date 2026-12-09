@@ -17,12 +17,13 @@
 // loaded and no request is made (the window CSP sets connect-src 'none').
 export const AD_SLOT = Object.freeze({ width: 400, height: 300 });
 
-export const PAGES = Object.freeze(["home", "compbook", "review", "about"]);
+export const PAGES = Object.freeze(["home", "compbook", "review", "league-review", "about"]);
 
 export const NAV = Object.freeze([
   { page: "home", label: "Home" },
   { page: "compbook", label: "Comp Book" },
-  { page: "review", label: "Post-game review" },
+  { page: "review", label: "TFT review" },
+  { page: "league-review", label: "League review" },
   { page: "about", label: "About and legal" },
 ]);
 

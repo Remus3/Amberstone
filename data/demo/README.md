@@ -9,6 +9,12 @@ instead of blank panels, without using anyone's real games.
 - `amberstone_app_demo.json` - a Comp Book with six lines (one pinned, two
   from "your games", three untested) and one post-game review, for TFT Set 19
   on patch 16.23.1. Same shape as `MOCK` in `rc-gep/renderer/data/mock_data.js`.
+  `lol_post_game` adds one League of Legends game (Ahri mid, Ranked Solo/Duo)
+  in the shape Overwolf GEP delivers it, for the League post-game review page
+  (`rc-gep/renderer/lol_model.js`). It keeps only the local player's own rows;
+  its event names are the fictional names below without their tags, and its
+  champion, item, rune and spell names come from
+  `data/meta_build/ddragon/16.23.1/`.
 
 ## Rules for this data
 

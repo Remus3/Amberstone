@@ -10,7 +10,7 @@ connect-src 'none'.
 
 Outputs, all under site/assets/screenshots/:
     <page>.webp         1920x1080 app pages, used by the site pages
-    comp-book.png, post-game-review.png
+    comp-book.png, post-game-review.png, lol-post-game-review.png
                         1920x1080 PNG copies the README links
     pinned-plan.png     the site's pinned-plan illustration (site/index.html),
                         captured at 2x; an illustration, not a game capture
@@ -19,9 +19,11 @@ Outputs, all under site/assets/screenshots/:
                         (docs/specs/SPEC_rm423_atlas_frame_recapture.md)
     --social            writes docs/assets/social-preview.png (1280x640): the
                         brand icon, name, tagline and the Comp Book capture
+    --only STEM         write only the named file stems (repeatable); every
+                        page is still captured, so --embed-atlas stays whole
 
 Usage (repo root):
-    python tools/capture_amberstone_demo_shots.py [--embed-atlas] [--social]
+    python tools/capture_amberstone_demo_shots.py [--embed-atlas] [--social] [--only STEM ...]
 
 ASCII only.
 """
@@ -61,9 +63,10 @@ SHOTS = (
     ("home", "#/home", "Amberstone - Home", ""),
     ("comp-book", "#/compbook/demo-ahri-arcanist", "Amberstone - Comp Book", ""),
     ("comp-detail", "#/compbook/demo-kaisa-kda", "Amberstone - Comp Book line, board by stage", "Board by stage"),
-    ("post-game-review", "#/review", "Amberstone - Post-game review", ""),
+    ("post-game-review", "#/review", "Amberstone - TFT post-game review", ""),
+    ("lol-post-game-review", "#/league-review", "Amberstone - League post-game review", ""),
 )
-README_PNGS = ("comp-book", "post-game-review")
+README_PNGS = ("comp-book", "post-game-review", "lol-post-game-review")
 PIN_STEM = "pinned-plan"
 PIN_LABEL = "Amberstone - pinned plan over the game (illustration)"
 
@@ -247,13 +250,30 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--embed-atlas", action="store_true", help="also rewrite the ATLAS_SNAPSHOTS gallery in atlas.html")
     ap.add_argument("--social", action="store_true", help="also write docs/assets/social-preview.png")
     ap.add_argument("--icon", type=Path, default=ICON, help="512px brand icon PNG for --social")
+    ap.add_argument(
+        "--only",
+        action="append",
+        metavar="STEM",
+        help="write only this file stem under site/assets/screenshots/ (repeatable)",
+    )
     args = ap.parse_args(argv)
+    stems = {s for s, _h, _l, _sc in SHOTS} | {PIN_STEM}
+    unknown = sorted(set(args.only or ()) - stems)
+    if unknown:
+        ap.error(f"--only: unknown stem(s) {unknown}; known: {sorted(stems)}")
+
+    def wanted(stem: str) -> bool:
+        return not args.only or stem in args.only
+
     shots = capture()
     for stem, _hash, _label, _scroll in SHOTS:
-        _emit(OUT_DIR / f"{stem}.webp", _webp(shots[stem]))
+        if wanted(stem):
+            _emit(OUT_DIR / f"{stem}.webp", _webp(shots[stem]))
     for stem in README_PNGS:
-        _emit(OUT_DIR / f"{stem}.png", _png(shots[stem]))
-    _emit(OUT_DIR / f"{PIN_STEM}.png", _png(shots[PIN_STEM]))
+        if wanted(stem):
+            _emit(OUT_DIR / f"{stem}.png", _png(shots[stem]))
+    if wanted(PIN_STEM):
+        _emit(OUT_DIR / f"{PIN_STEM}.png", _png(shots[PIN_STEM]))
     if args.embed_atlas:
         sys.stdout.write(f"atlas.html: {embed_atlas(shots)} snapshots embedded\n")
     if args.social:
