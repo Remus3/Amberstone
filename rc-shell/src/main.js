@@ -182,6 +182,12 @@ const toggleDrag = tog.makeToggleDrag({ thresholdPx: tog.TOGGLE_DEFAULTS.dragThr
 
 // --- PKG-6 launcher state ------------------------------------------------------
 let backendRoot = null; // the resolved RC backend root (./rc_root); null = none found.
+// WA9 (s185 C47): where the host writes runtime state (launcher_status.json,
+// hotkey signal files, dash token) - lch.stateRootFor. Dev = backendRoot;
+// an installed packaged build = <userData>/backend, handed to the host as
+// RC_STATE_ROOT when stateRelocated.
+let stateRoot = null;
+let stateRelocated = false;
 let hostChild = null; // the service host ChildProcess while it runs.
 let hostEnabled = false; // a host spawn was planned and attempted this launch.
 let hostPid = null; // its pid (the status file is filtered by it).
@@ -2261,7 +2267,7 @@ function currentDashToken() {
   const now = Date.now();
   if (tokenCache.token === null && lch.refreshDue(tokenCache.readAt, now)) {
     tokenCache.readAt = now;
-    const p = lch.dashTokenPath(backendRoot);
+    const p = lch.dashTokenPath(stateRoot); // WA9 C47: first-run writes it under the state root.
     if (p) {
       try {
         tokenCache.token = lch.readToken(fs.readFileSync(p, "utf8"));
@@ -2359,7 +2365,7 @@ function doToggleActive() {
 // the old __dirname-relative path pointed nowhere and the hotkeys went dead.
 // No root = the watches stay off (logged once), never a guessed path.
 function signalFiles() {
-  return rcRoot.signalPaths(backendRoot);
+  return rcRoot.signalPaths(stateRoot); // WA9 C47: the listener writes under the state root.
 }
 function _readSignal(file) {
   if (!file) {
@@ -2507,6 +2513,17 @@ function resolveBackend() {
     console.log("[rc-shell] backend root candidates refused: " + JSON.stringify(r.rejected));
   }
   console.log("[rc-shell] backend root: " + (r.root ? "found (" + r.source + ")" : "none"));
+  const prof = lch.resolveProfile({ argv: process.argv, env: process.env, isPackaged: app.isPackaged });
+  const s = lch.stateRootFor({
+    profile: prof.profile,
+    isPackaged: app.isPackaged,
+    env: process.env,
+    userDataDir: app.getPath("userData"),
+    root: backendRoot,
+  });
+  stateRoot = backendRoot ? s.root : null;
+  stateRelocated = !!stateRoot && s.relocated;
+  console.log("[rc-shell] state root: " + (stateRoot ? s.source : "none")); // source only, never a path.
 }
 
 // S6: productName moved userData from <appData>/rc-shell to
@@ -2595,7 +2612,8 @@ function startServiceHost() {
   try {
     child = spawn(plan.command, plan.args, {
       cwd: plan.cwd,
-      env: lch.hostEnvironment(process.env, shellToken), // REL-3 C43: the secret in env, never argv.
+      // REL-3 C43: the secret in env, never argv. WA9 C47: the state root too.
+      env: lch.hostEnvironment(process.env, shellToken, stateRelocated ? stateRoot : null),
       windowsHide: true, // libuv adds CREATE_NO_WINDOW: no console flash.
       stdio: ["pipe", "ignore", "ignore"],
     });
@@ -2762,7 +2780,7 @@ function bootTick() {
   if (appViewLoaded) {
     return;
   }
-  const status = svc.readStatus(rcRoot.runtimeFile(backendRoot, svc.STATUS_FILE_NAME));
+  const status = svc.readStatus(rcRoot.runtimeFile(stateRoot, svc.STATUS_FILE_NAME));
   const served = status.ok && !status.stale && status.origin ? status.origin : undefined;
   const cfg = resolveShellConfig(served);
   probeHealth(cfg.origin, (ok) => {
@@ -2868,10 +2886,10 @@ function maybeRelaunchForUpdate() {
 
 // The host OWNS the services (not attach / blocked): its fresh status says so.
 function hostOwnsServices() {
-  if (!hostChild || !backendRoot) {
+  if (!hostChild || !stateRoot) {
     return false;
   }
-  const status = svc.readStatus(rcRoot.runtimeFile(backendRoot, svc.STATUS_FILE_NAME));
+  const status = svc.readStatus(rcRoot.runtimeFile(stateRoot, svc.STATUS_FILE_NAME));
   return status.ok && !status.stale && status.mode === "owned" && status.hostPid === hostPid;
 }
 

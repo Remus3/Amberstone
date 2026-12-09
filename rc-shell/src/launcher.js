@@ -81,6 +81,10 @@ const TOKEN_HEADER = "X-RC-Token";
 // REL-3 (s185 C43): the shell secret reaches the service host in this
 // environment variable (ops/launcher/service_host.py SHELL_TOKEN_ENV).
 const SHELL_TOKEN_ENV = "RC_SHELL_TOKEN";
+// WA9 (ADR-021 D7, s185 C47): the runtime-state root the shell hands the host
+// (core/runtime_paths.py STATE_ROOT_ENV / BACKEND_DIR; a test pins the pair).
+const STATE_ROOT_ENV = "RC_STATE_ROOT";
+const BACKEND_STATE_DIR = "backend";
 const MAX_TOKEN_CHARS = 512;
 const MAX_TOKEN_FILE_BYTES = 4096;
 
@@ -400,11 +404,16 @@ function withTokenHeader(headers, url, origin, token) {
 // of RC_SHELL_TOKEN removed and, when `token` is a legal header value, set to
 // the shell's secret. The token travels in the child's environment block
 // only - never on the command line (hostLaunchPlan args) and never in a log.
-function hostEnvironment(env, token) {
+// WA9 (s185 C47): every case spelling of RC_STATE_ROOT is removed too, and
+// set to `stateRoot` when that is an absolute local path (stateRootFor says
+// when: a relocated packaged state root only). Dev passes none, so a dev
+// host keeps writing into the checkout, as before.
+function hostEnvironment(env, token, stateRoot) {
   const e = env && typeof env === "object" ? env : {};
   const out = {};
   for (const k of Object.keys(e)) {
-    if (k.toUpperCase() !== SHELL_TOKEN_ENV) {
+    const up = k.toUpperCase();
+    if (up !== SHELL_TOKEN_ENV && up !== STATE_ROOT_ENV) {
       out[k] = e[k];
     }
   }
@@ -412,7 +421,41 @@ function hostEnvironment(env, token) {
   if (valid !== null && valid === token) {
     out[SHELL_TOKEN_ENV] = token;
   }
+  if (isAbsLocal(stateRoot)) {
+    out[STATE_ROOT_ENV] = path.resolve(stateRoot.trim());
+  }
   return out;
+}
+
+// ---- runtime-state root (WA9, ADR-021 D7, s185 C47) ---------------------------
+
+// Where the host writes runtime state (launcher_status.json, the hotkey
+// signal files, logs) and so where the shell must READ them. opts: profile,
+// isPackaged, env, userDataDir, root. Returns {root, source, relocated}:
+//   dev profile          -> the backend root (the checkout), not relocated
+//   packaged, env        -> an absolute RC_STATE_ROOT the shell inherited
+//                           (QA isolation), relocated
+//   packaged, installed  -> <userData>/backend (isPackaged === true only),
+//                           relocated
+//   otherwise            -> the backend root: a checkout run of the packaged
+//                           profile never writes into the real per-user
+//                           folder (core/runtime_paths.py resolve_for_profile)
+// relocated = the shell hands `root` to the host as RC_STATE_ROOT.
+function stateRootFor(opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const env = o.env && typeof o.env === "object" ? o.env : {};
+  const backend = isAbsLocal(o.root) ? path.resolve(o.root.trim()) : null;
+  if (o.profile !== "packaged") {
+    return { root: backend, source: "backend", relocated: false };
+  }
+  const inherited = typeof env[STATE_ROOT_ENV] === "string" ? env[STATE_ROOT_ENV] : "";
+  if (isAbsLocal(inherited)) {
+    return { root: path.resolve(inherited.trim()), source: "env", relocated: true };
+  }
+  if (o.isPackaged === true && isAbsLocal(o.userDataDir)) {
+    return { root: path.join(path.resolve(o.userDataDir.trim()), BACKEND_STATE_DIR), source: "userData", relocated: true };
+  }
+  return { root: backend, source: "backend", relocated: false };
 }
 
 // The X-RC-Token value the shell sends: its own secret when THIS shell
@@ -742,6 +785,9 @@ module.exports = {
   stripTokenHeader,
   withTokenHeader,
   hostEnvironment,
+  STATE_ROOT_ENV,
+  BACKEND_STATE_DIR,
+  stateRootFor,
   pickDashToken,
   senderAllowed,
   healthOk,

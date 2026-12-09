@@ -249,7 +249,7 @@ test("main.js: the secret is loaded before the host spawn and the header hook", 
 });
 
 test("main.js: the host gets the secret by environment, never argv; the header uses pickDashToken", () => {
-  assert.ok(/env: lch\.hostEnvironment\(process\.env, shellToken\)/.test(MAIN));
+  assert.ok(/env: lch\.hostEnvironment\(process\.env, shellToken, stateRelocated \? stateRoot : null\)/.test(MAIN));
   assert.ok(/lch\.pickDashToken\(\{ shellToken,/.test(MAIN));
   assert.ok(!/console\.\w+\([^)]*shellToken/.test(MAIN), "the secret is never passed to a console call");
 });

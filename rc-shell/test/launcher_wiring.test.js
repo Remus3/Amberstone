@@ -578,7 +578,8 @@ function fnBody(name) {
 
 test("main.js: the hotkey signal files come from rc_root, never from __dirname (M3)", () => {
   assert.ok(!/__dirname,\s*"\.\.",\s*"\.\.",\s*"ops"/.test(MAIN_SRC), "no __dirname/../../ops path left");
-  assert.ok(MAIN_SRC.includes("rcRoot.signalPaths(backendRoot)"), "signal paths from the resolved root");
+  // WA9 (s185 C47): from the resolved STATE root (= backendRoot in dev).
+  assert.ok(MAIN_SRC.includes("rcRoot.signalPaths(stateRoot)"), "signal paths from the resolved state root");
   assert.ok(MAIN_SRC.includes("rcRoot.resolveRcRoot("), "the root is resolved, not derived");
   assert.ok(MAIN_SRC.includes("lch.bundledBackendDir(process.resourcesPath)"), "packaged root = resources/backend");
 });
