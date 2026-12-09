@@ -277,7 +277,7 @@ def test_riot_distribution_refuses_the_tft_key_file(riot_files, distribution):
     assert riot_api._get_tft_api_key() is None
 
 
-@pytest.mark.parametrize("dist,want", [(False, FAKE_ANTHROPIC), (True, "")])
+@pytest.mark.parametrize(("dist", "want"), [(False, FAKE_ANTHROPIC), (True, "")])
 def test_tft_worker_drops_the_frozen_readers_key_in_distribution(monkeypatch, tmp_path, dist, want):
     # Frozen app/_game_lifecycle.py _try_read_api_key reads API-Key-Claude.txt
     # itself and hands the value to TftWorker; the worker is the seam.
