@@ -111,6 +111,11 @@ const tr = require("./tray");
 const li = require("./login_item");
 const rw = require("./riot_watcher");
 const hd = require("./hardening"); // REL-3 lockdown policy (s185 C38).
+// REL-8 (ADR-021 D8, s185 C46): the release-QA workflow's control hooks,
+// --quit and --qa-ready-file=<abs .json>. Inert unless passed; never in a menu.
+const qa = require("./qa_hooks");
+const qaArgs = qa.parseQaArgs(process.argv);
+let qaReady = null; // the ready-file reporter; null unless --qa-ready-file was passed.
 // REL-3 secure access (ADR-021 D4, s185 C43): the safeStorage-held shell
 // secret, and redaction of every console line (keys, tokens, auth headers).
 const secret = require("./shell_secret");
@@ -960,6 +965,19 @@ function quitApp() {
   app.quit();
 }
 
+// REL-8: record a ready-file mark (no-op unless --qa-ready-file was passed).
+// The file is written once both "window" and "services" are in.
+function qaMark(name) {
+  if (!qaReady) {
+    return;
+  }
+  try {
+    qaReady.mark(name);
+  } catch (e) {
+    console.log("[rc-shell] qa ready file not written (" + ((e && e.code) || "error") + ")");
+  }
+}
+
 // ACTIVE: start the service host (PKG-6) and the views. Used at launch and
 // when the Riot Client watcher (or Open) wakes a DORMANT app.
 function activateServices(reason) {
@@ -979,6 +997,7 @@ function activateServices(reason) {
     // RC2 E1: apply the persisted companion pin once the window exists.
     applyCompanionAlwaysOnTop();
     startPoll();
+    qaMark("services"); // REL-8: no host = no services to wait for.
   }
   return true;
 }
@@ -1152,6 +1171,7 @@ function createWindow(resolved) {
   mainWindow.webContents.on("did-finish-load", () => {
     injectDragRegion(mainWindow);
     injectWindowControls(mainWindow);
+    qaMark("window"); // REL-8 (first load only counts).
   });
 
   attachCrashGuard(mainWindow, "companion");
@@ -2696,6 +2716,7 @@ function createStartingWindow() {
   });
   startingWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   startingWindow.webContents.on("will-navigate", (e) => e.preventDefault());
+  startingWindow.webContents.once("did-finish-load", () => qaMark("window"));
   startingWindow.loadFile(path.join(__dirname, "starting.html"));
   // REL-7: its close (X) also goes to the tray (the services keep starting);
   // the companion then comes up unseen, and Open shows it.
@@ -2796,6 +2817,7 @@ function enterAppView(cfg) {
     bootShowTimer = null;
   }
   console.log("[rc-shell] app view: /api/health answered (origin from " + cfg.originSource + ")");
+  qaMark("services"); // REL-8: the services are up.
   createWindow(cfg);
   applyCompanionAlwaysOnTop();
   startPoll();
@@ -3230,12 +3252,21 @@ app.on("web-contents-created", (_event, contents) => {
 const gotLock = !debugRefused && app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
+} else if (qaArgs.quit) {
+  // REL-8: a --quit launch that got the lock found no running app to quit.
+  console.log("[rc-shell] --quit: no running instance");
+  app.exit(0);
 } else {
-  app.on("second-instance", () => {
-    // A second launch (the desktop / Start-menu shortcut, the in-game launcher
-    // re-tap, a login item while already running) is the operator asking to
-    // SEE the shell: openApp() un-hides and focuses the right window (a
-    // DORMANT app goes ACTIVE first). REL-7 single instance.
+  app.on("second-instance", (_event, argv) => {
+    // REL-8: --quit (the release-QA workflow) runs the tray's Quit. Any other
+    // second launch (a shortcut, the in-game launcher re-tap, a login item) is
+    // the operator asking to SEE the shell: openApp() un-hides and focuses
+    // the right window (a DORMANT app goes ACTIVE first). REL-7.
+    if (qa.parseQaArgs(argv).quit) {
+      console.log("[rc-shell] --quit from a second launch");
+      quitApp();
+      return;
+    }
     openApp();
   });
 
@@ -3259,6 +3290,18 @@ if (!gotLock) {
     // DORMANT: services off, only the passive Riot Client watcher.
     launchFlags = li.parseLaunchArgs(process.argv);
     startHidden = launchFlags.hidden;
+    if (qaArgs.readyFile) {
+      // REL-8: armed before the services start, so both marks are caught.
+      qaReady = qa.createReadyReporter({
+        file: qaArgs.readyFile,
+        uptime: () => process.uptime(),
+        now: () => Date.now(),
+        write: (file, payload) => qa.writeReadyFile(fs, file, payload),
+        info: () => ({ pid: process.pid, version: app.getVersion(), hidden: startHidden, host: hostEnabled, mode: appMode }),
+      });
+    } else if (qaArgs.refused) {
+      console.log("[rc-shell] --qa-ready-file refused (" + qaArgs.refused + ")");
+    }
     createTray();
     syncLoginItem(); // the login item always matches the saved prefs (default: none).
     if (tr.startMode({ flags: launchFlags, prefs: lifecycle }) === "dormant") {

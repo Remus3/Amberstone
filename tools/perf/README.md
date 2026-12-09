@@ -23,7 +23,37 @@ installed app).
   chain, job membership) plus every listener it holds. Exit 1 if a selected
   process listens on a non-loopback address; with `--expect-empty` (the
   after-Quit check) also if any selected process or any listener on
-  `--ports` remains.
+  `--ports` remains; with `--allow-names a,b` if a selected process has any
+  other image name; with `--require-ports P` if nothing selected listens on P.
+- `release_qa.py` (REL-8, s185 C46) - the release-QA workflow's assertions,
+  every budget read from `budgets.json`: `wait-ready` (the app's
+  `--qa-ready-file` JSON; window-up time under `cold_start_to_window_s_max`),
+  `installer-size`, `check-install` (exe, uninstaller, HKCU uninstall entry,
+  Start-menu shortcut present or absent, polled), `check-path` (user data
+  kept or deleted), `quit` (runs `<exe> --quit`, then polls until nothing
+  from the install dir runs and nothing listens on the ports, under
+  `quit_to_zero_processes_s_max`). Exit 0 pass, 1 fail, 3 usage.
+- `fake_game_loop.py` (REL-8) - a synthetic Live Client API on
+  `127.0.0.1:2999` (HTTPS, self-signed per run; loopback only) replaying an
+  always-running fictional game, so the soak runs the app against a game
+  with no League, Riot client, Vanguard or live game anywhere.
+
+## Release QA (`.github/workflows/release-qa.yml`)
+
+Runs on a fresh `windows-latest` VM on `v*` tags and manual dispatch only,
+never on this PC: build the unsigned installer, silent install (`/S /D=`),
+assert the install, launch `--hidden --qa-ready-file=<f>`, inventory,
+30-minute soak against `fake_game_loop.py`, `--quit`, silent uninstall (user
+data kept), reinstall, uninstall with `/DELETEDATA` (user data gone), and
+upload the soak report and inventories. The app hooks live in
+`rc-shell/src/qa_hooks.js` (inert unless passed); `/DELETEDATA` is in
+`rc-shell/installer/uninstaller.nsh`. The upgrade job (install N-1, then N)
+waits for the first published release; the workflow header records why.
+
+Positive controls (`tests/test_release_qa_rel8.py`, run locally in the
+suite): a deliberately leaky process fails the soak and an idle one passes;
+an orphaned child fails `--expect-empty` and passes once gone; a `0.0.0.0`
+listener fails the loopback check and a `127.0.0.1` one passes.
 
 Selectors (all three tools): `--pid N` (that process and its descendants;
 `self` = the tool's own process), `--match a,b` (case-insensitive name
@@ -69,9 +99,6 @@ suite, not in the app. To check whether the app's own processes show it:
 
 ## Still owed by REL-8 proper
 
-The release-QA workflow (REL-5 build, silent install / uninstall on a CI VM,
-lifecycle states from REL-7), `tracemalloc` deltas from the services, demo
-fixtures replaying a synthetic game loop, the cold-start / Quit-time /
-installer-size measurements against `budgets.json`, the positive controls (a
-leaking fixture fails the slope check, an orphaned child fails the Quit
-check), and the first `measured_baseline`.
+A first green run of the release-QA workflow (it cannot run until main is
+pushed), the upgrade job, DORMANT / ACTIVE driving on the VM, `tracemalloc`
+deltas from the services, and the first `measured_baseline`.

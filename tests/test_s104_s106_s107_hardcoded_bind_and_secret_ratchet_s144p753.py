@@ -50,6 +50,8 @@ _TEST_CENSUS = {
     ("S104", "tests/test_perf_harness_rel8a.py"): 5,
     ("S104", "tests/test_phase3_bind_loopback_rm231.py"): 2,
     ("S104", "tests/test_port_handoff_residuals_rm834.py"): 1,
+    # s185 C46: the positive control binds a real 0.0.0.0 listener; the fake loop must refuse that host.
+    ("S104", "tests/test_release_qa_rel8.py"): 2,
     ("S104", "tests/test_remote_lcu_control_ruling_2026_12_08.py"): 1,
     ("S104", "tests/test_replay_session.py"): 2,
     ("S104", "tests/test_vision_bind_host_alert66.py"): 2,

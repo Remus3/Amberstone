@@ -12,7 +12,10 @@ Checks (exit 1 on any; exit 0 clean; exit 3 usage):
 - a selected process listening on a NON-loopback address (0.0.0.0, ::, a
   LAN or tailnet address) - an extra guard for the loopback-only order;
 - with --expect-empty (the after-Quit check): any selected process, or any
-  listener on --ports, still present.
+  listener on --ports, still present;
+- with --allow-names a,b (REL-8): a selected process whose image name is not
+  in the list (case-insensitive);
+- with --require-ports P,Q (REL-8): a port no selected process listens on.
 
 Read-only: it launches nothing and never launches League, the Riot client,
 Vanguard or a game.
@@ -125,13 +128,38 @@ def parent_chain(table: list, pid: int) -> list:
     return chain
 
 
-def evaluate(snap: dict, *, expect_empty: bool) -> list:
-    """Return the violation strings for a snapshot (empty = clean)."""
+def evaluate(
+    snap: dict,
+    *,
+    expect_empty: bool,
+    allow_names: Iterable[str] | None = None,
+    require_ports: Iterable[int] = (),
+) -> list:
+    """Return the violation strings for a snapshot (empty = clean).
+
+    allow_names (REL-8): every selected process's image name must be in it
+    (case-insensitive); None = no name check. require_ports (REL-8): a
+    selected process must listen on each of these ports.
+    """
+    selected = snap.get("_selected", set())
     bad = [
         f"non-loopback listener {r['proto']} {r['ip']}:{r['port']} pid {r['pid']}"
         for r in snap.get("listeners", ())
-        if r.get("pid") in snap.get("_selected", set()) and not r.get("loopback")
+        if r.get("pid") in selected and not r.get("loopback")
     ]
+    if allow_names is not None:
+        allowed = {str(n).strip().lower() for n in allow_names if str(n).strip()}
+        bad.extend(
+            f"unexpected process {p.get('name') or '?'} pid {p.get('pid')}"
+            for p in snap.get("processes", ())
+            if str(p.get("name") or "").lower() not in allowed
+        )
+    held = {r.get("port") for r in snap.get("listeners", ()) if r.get("pid") in selected}
+    bad.extend(
+        f"no listener on required port {port}"
+        for port in require_ports
+        if int(port) not in held
+    )
     if expect_empty:
         if snap.get("processes"):
             bad.append(f"{len(snap['processes'])} selected process(es) still running")
@@ -178,6 +206,11 @@ def snapshot(
     }
 
 
+def parse_ports(value: str) -> list:
+    """Return the ints of a comma list ('' -> []); ValueError on a non-integer."""
+    return [int(p) for p in str(value or "").split(",") if p.strip()]
+
+
 def main(argv: list | None = None) -> int:
     """CLI: print the snapshot JSON; exit 1 on any violation, 3 on usage."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -192,6 +225,16 @@ def main(argv: list | None = None) -> int:
         action="store_true",
         help="after-Quit check: nothing may remain",
     )
+    ap.add_argument(
+        "--allow-names",
+        default=None,
+        help="comma list of image names; any other selected process is a violation",
+    )
+    ap.add_argument(
+        "--require-ports",
+        default="",
+        help="comma list of ports a selected process must listen on",
+    )
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
     root = sampler_mod.parse_pid(args.pid)
@@ -202,12 +245,19 @@ def main(argv: list | None = None) -> int:
         )
         return EXIT_USAGE
     try:
-        ports = [int(p) for p in args.ports.split(",") if p.strip()]
+        ports = parse_ports(args.ports)
+        required = parse_ports(args.require_ports)
     except ValueError:
-        sys.stderr.write("process_inventory: --ports must be integers\n")
+        sys.stderr.write("process_inventory: --ports / --require-ports must be integers\n")
         return EXIT_USAGE
+    allow = None if args.allow_names is None else sampler_mod.split_match(args.allow_names)
     snap = snapshot(root_pid=root, match=match, exe_dir=args.exe_dir, ports=ports)
-    violations = evaluate(snap, expect_empty=args.expect_empty)
+    violations = evaluate(
+        snap,
+        expect_empty=args.expect_empty,
+        allow_names=allow,
+        require_ports=required,
+    )
     snap.pop("_selected", None)
     snap["violations"] = violations
     text = json.dumps(snap, indent=2, ensure_ascii=True) + "\n"

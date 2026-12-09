@@ -315,3 +315,26 @@ test("installer/uninstaller.nsh: asks before deleting user data, default No; sil
     assert.ok(!re.test(nsh), "the include must not match " + re);
   }
 });
+
+test("installer/uninstaller.nsh REL-8: /DELETEDATA deletes silently for automation; the prompt is unchanged", () => {
+  const nsh = fs.readFileSync(path.join(SHELL, "installer", "uninstaller.nsh"), "utf8");
+  const body = /!macro customUnInstall\n([\s\S]*?)!macroend/.exec(nsh)[1];
+  // The interactive prompt stays byte-for-byte what s185 C38 shipped.
+  assert.ok(body.includes(
+    'MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your Amberstone settings and data?' +
+    "$\\r$\\n$\\r$\\nThis removes your saved settings, overlay layout and logs. Choose No to keep them " +
+    'for a later reinstall." /SD IDNO IDNO amberstoneKeepUserData'), "the prompt text and default are unchanged");
+  // The switch is read from the uninstaller's own parameters, documented in the header.
+  assert.ok(body.includes("${GetParameters}"), "reads the command line");
+  assert.ok(/\$\{GetOptions\} \S+ "\/DELETEDATA" /.test(body), "the /DELETEDATA option");
+  assert.ok(/\/DELETEDATA/.test(nsh.slice(0, nsh.indexOf("!macro customUnInstall"))), "documented in the header");
+  // Ordering: the switch is checked inside the not-updated branch, so an
+  // updater run keeps the data even if the switch is passed.
+  const upd = body.indexOf("${ifNot} ${isUpdated}");
+  assert.ok(upd !== -1 && upd < body.indexOf("/DELETEDATA"), "an update never deletes");
+  // Without the switch a silent run still never asks and keeps the data.
+  const opt = body.indexOf("/DELETEDATA");
+  const silent = body.indexOf("${ifNot} ${Silent}");
+  assert.ok(silent > opt, "the silent check guards the prompt in the no-switch branch");
+  assert.strictEqual((body.match(/RMDir/g) || []).length, 1, "still one delete, shared by both paths");
+});

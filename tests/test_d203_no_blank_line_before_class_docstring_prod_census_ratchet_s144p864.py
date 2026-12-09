@@ -397,6 +397,7 @@ _CENSUS = {
     'tools/liveclient_relay.py': 1,
     'tools/md_guard_selector.py': 1,
     'tools/outbound_reciprocity_check.py': 1,
+    'tools/perf/release_qa.py': 1,
     'tools/perf/sampler.py': 1,
     'tools/perseus_sync.py': 1,
     'tools/phase_watcher.py': 2,
@@ -425,8 +426,8 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 622  # s185 C45b: +2 tools/build_shell.py (re-derived)
-_FILES = 362
+_TOTAL = 623  # s185 C47: C45b +2 tools/build_shell.py, C46 +1 tools/perf/release_qa.py (re-derived on the merged tree)
+_FILES = 363  # s185 C47: both C45b and C46 took 361 -> 362; merged tree measures 363
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -443,11 +444,11 @@ _TOP_DIRS = {
     'ops': 56,
     'scripts': 10,
     'tft': 23,
-    'tools': 132,
+    'tools': 133,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 622, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 232,
+    "class_docstring": 623, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 233,
     "nested": 2,
 }
 

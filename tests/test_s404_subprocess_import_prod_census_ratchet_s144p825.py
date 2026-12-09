@@ -119,6 +119,8 @@ _CENSUS = {
     'tools/md_guard_selector.py': 1,
     'tools/p3_ascii_census.py': 1,
     'tools/package_portable.py': 1,
+    'tools/perf/fake_game_loop.py': 1,
+    'tools/perf/release_qa.py': 1,
     'tools/perseus_recall.py': 1,
     'tools/perseus_sync.py': 1,
     'tools/precommit_gate.py': 1,
@@ -219,10 +221,10 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 89
-    assert len(_CENSUS) == 88
+    assert sum(_CENSUS.values()) == 91  # s185 C47: C45b +1 build_shell, C46 +2 tools/perf (re-derived)
+    assert len(_CENSUS) == 90
     assert {rel for rel, n in _CENSUS.items() if n > 1} == {"tools/bootstrap_env_check.py"}
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 53
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 55
     assert {rel for rel in _CENSUS if rel in _FROZEN_ROWS} == _FROZEN_ROWS
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "an unpinned frozen file carries a row"
@@ -234,7 +236,7 @@ def test_every_site_is_a_subprocess_import():
     kinds: Counter = Counter()
     for rel, row, start, end in _prod_findings():
         kinds[_classify((REPO_ROOT / rel).read_text(encoding="utf-8"), row, start, end)] += 1
-    assert dict(kinds) == {("plain", "module"): 85,("plain", "nested"): 2, ("alias", "nested"): 2}
+    assert dict(kinds) == {("plain", "module"): 87,("plain", "nested"): 2, ("alias", "nested"): 2}
 
 
 def test_rule_is_preview_only():
