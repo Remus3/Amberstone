@@ -14,8 +14,8 @@
 # only makes the build reproducible when that gate opens.
 #
 # generateUpdatesFilesForAllChannels emits the per-channel latest*.yml feed
-# files so the stable/dev channel split (src/update_channel.js) has a feed
-# to read on both channels.
+# files for non-github providers; for github, publish.channel below is what
+# gives the stable/beta split (src/update_channel.js) a feed on both channels.
 
 # Riot compliance 2026-08-11: appId changed off the old product-name domain.
 # OPERATOR-APPROVED BREAKING CHANGE - Windows treats a new appId as a DIFFERENT
@@ -61,5 +61,12 @@ publish:
   provider: github
   owner: Remus3
   repo: Amberstone
+  # REL-4: the feed file name. electron-builder 26 never infers the channel
+  # for the github provider and ignores generateUpdatesFilesForAllChannels
+  # there (app-builder-lib updateInfoBuilder computeChannelNames), so it is
+  # set here: ${channel} = the version's prerelease id, else "latest"
+  # (macroExpander). 1.0.0-beta.1 writes beta.yml, 1.0.0 writes latest.yml -
+  # the files update_channel.feedChannel reads (beta / stable).
+  channel: ${channel}
 
 generateUpdatesFilesForAllChannels: true

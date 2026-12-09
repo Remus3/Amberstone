@@ -330,7 +330,7 @@ _LAUNCHER_ROWS = {
 }
 
 _TOP_EXCEPTIONS = {"ValueError": 440, "RuntimeError": 61, "TypeError": 38, "SystemExit": 37, "ParseError": 34, "Refused": 30}
-_DISTINCT_EXCEPTIONS = 116
+_DISTINCT_EXCEPTIONS = 117   # REL-4 s185 C39: updater.ShellTooOldError (2 sites moved off ManifestError)
 _MULTI_LINE_FSTRINGS = 192
 _ATTRIBUTE_CALLEES = 16
 _FIELD_SPLIT = {1: 714, 2: 357, 3: 76, 4: 21, 5: 1}

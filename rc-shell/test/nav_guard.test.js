@@ -124,7 +124,11 @@ test("main.js has no unguarded window-open handler left", () => {
   // local file page with no links: the toggle icon and (PKG-6) the launcher's
   // starting view.
   const handlers = MAIN_SRC.match(/setWindowOpenHandler\(/g) || [];
-  assert.strictEqual(handlers.length, 3, "guardNavigation + toggle icon + starting view only");
+  assert.strictEqual(handlers.length, 4, "guardNavigation + toggle icon + starting view + update prompt only");
+  assert.ok(
+    MAIN_SRC.includes('promptWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }))'),
+    "the REL-4 update prompt denies every window.open"
+  );
   assert.ok(
     MAIN_SRC.includes('toggleWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }))'),
     "the toggle icon keeps its flat deny"

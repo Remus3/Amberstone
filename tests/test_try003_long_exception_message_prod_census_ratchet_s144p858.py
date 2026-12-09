@@ -411,7 +411,7 @@ _LAUNCHER_ROWS = {
 
 _TOP_EXCEPTIONS = {"ValueError": 606, "SystemExit": 84, "RuntimeError": 82, "TypeError": 55, "InputError": 45,
                    "ParseError": 36, "Refused": 35, "ConfigError": 30}
-_DISTINCT_EXCEPTIONS = 122
+_DISTINCT_EXCEPTIONS = 123   # REL-4 s185 C39: updater.ShellTooOldError (2 sites moved off ManifestError)
 _MULTI_LINE_CALLS = 406
 _ATTRIBUTE_CALLEES = 22
 _FSTRING_FIRST_ARG = 1157

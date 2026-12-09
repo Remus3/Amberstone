@@ -96,7 +96,7 @@ def test_m2_backend_version_rules(repo, tmp_path, kw, want):
     out = _built(repo, tmp_path, **kw)
     doc = _manifest(out)
     assert doc["version"] == want
-    assert doc["channel"] == ("dev" if "-" in want else "stable")
+    assert doc["channel"] == ("beta" if "-" in want else "stable")   # REL-4: dev -> beta
     assert json.loads((out / bp.MANIFEST_NAME).read_text(encoding="utf-8"))[
         "backend_version"] == want
 

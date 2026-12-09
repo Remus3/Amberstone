@@ -379,7 +379,9 @@ restart count and last error. The shell shows a starting view until
   (a) the NSIS shell installer + `latest.yml` (electron-updater, existing,
   installs on quit) and (b) `backend-<ver>.zip` + `backend-<ver>.json`
   (per-file sha256, minimum shell version, payload allow-list). The
-  launcher checks (b) on the same stable / dev channel as the shell,
+  launcher checks (b) on the same stable / beta channel as the shell
+  (REL-4: `dev` renamed `beta`, one shared table
+  `tests/fixtures/update_channels.json` pins both layers),
   verifies every sha256, stages under `ops/runtime/staging/<ver>/`, and
   writes a SIGNED deploy request (`ops/rc_transactional_deploy.py:197`
   `sign_request`). The frozen supervisor applies it with its existing
@@ -1057,6 +1059,61 @@ earlier, against the dev profile).
   network.
 - Waits on: REL-1 (the channel rename and the single version); the
   `main.js` order above.
+- BUILT s185 (C39), not yet proven on a packaged install (no Release is
+  published, ruling 42):
+  - Channels: `stable` / `beta` in both layers; a stored `dev` reads as
+    `beta`, anything else unknown as `stable` (never a prerelease feed by
+    accident). One table, `tests/fixtures/update_channels.json`, is read by
+    `rc-shell/test/update_channel.test.js`, `rc-shell/test/backend_update.test.js`
+    and `tests/test_launcher_update_rel4.py`; `backend_update.js` takes its
+    channel list from `update_channel.js`.
+  - Shell UX: `rc-shell/src/update_ui.js` + `update_prompt.html` (own
+    preload, CSP, textContent only). electron-updater checks 15 s after
+    launch, every 4 h (`update_channel.CHECK_DEFAULTS`) and from the tray /
+    menu "Check for updates" (a manual check reports checking / downloading /
+    up to date / could not check; background checks are silent); it
+    downloads in the background; then one non-modal prompt "Update ready -
+    Restart now / Later", shown inactive (no focus steal) only while a fresh
+    `/api/state` is idle (no liveclient, no `health.has_game` / mode flag -
+    `dashboard/_state_builder.py:1071`-`:1084` - and an LCU phase of none /
+    Lobby). Restart now = the existing armed relaunch
+    (`launcher.relaunchDecision`, waits while a game is live). Later =
+    install on quit, unless the last state says a game is live (then the
+    install waits for the next quit).
+  - Backend: `update_cycle.py run --pin-version V --pin SHA` (the manifest
+    sha256 the shell carries in its package.json `amberstoneBackendPin`;
+    nothing writes it yet - the release tooling, REL-5, must inject it with
+    electron-builder `extraMetadata`); `update_cycle.py rollback`
+    (`updater.rollback`, held while a game is live, marks the version bad),
+    reachable from the Shell menu "Roll back last backend update"; a release
+    needing a newer shell is refused with code `shell_too_old` and the menu
+    notice says "update the app first".
+  - Feed files: electron-builder 26 never infers a channel for the github
+    provider and skips `generateUpdatesFilesForAllChannels` there (measured:
+    a 1.0.0-beta.1 build wrote only `latest.yml`), so `electron-builder.yml`
+    sets `publish.channel: ${channel}` - the version's prerelease id, else
+    `latest`. A `-beta.N` build writes `beta.yml`, a plain `X.Y.Z` build
+    `latest.yml`; the shell reads `update_channel.feedChannel` (stable ->
+    latest, beta -> beta) and resets `allowDowngrade` after setting the
+    channel. Pinned by `rc-shell/test/update_channel.test.js`, which drives
+    the installed app-builder-lib over the real config when node_modules is
+    present (skips otherwise). On beta, when the newest Release is a stable
+    one (no `beta.yml`), electron-updater 6.8 falls back to its `latest.yml`
+    (allowPrerelease), so beta users still receive stable releases.
+  - Verification posture, unsigned (ADR-021 D5): a shell update is checked
+    ONLY by electron-updater's sha512 of the installer against the channel
+    feed file (`latest.yml` / `beta.yml`), both over HTTPS from the repo's
+    own Release. That proves the download matches the feed, not who
+    published it: anyone able to publish a Release on the repo can ship an
+    update, and the backend pin is only as trusted as the unsigned shell
+    carrying it. Differential (blockmap) download happens only when the
+    previous and new blockmaps are both published; otherwise the full
+    installer downloads. SmartScreen warns on every install. Publisher
+    verification starts with the RM-2167 certificate.
+  - Rollback: the backend rolls back in place (above). The shell has no
+    in-place rollback (electron-updater has none): a bad shell release is
+    superseded by publishing a newer fixed release, or the user reinstalls
+    the previous installer from the Releases page.
 
 ### REL-5 Build and smoke (ADR-021 D1, D5)
 

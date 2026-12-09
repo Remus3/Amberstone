@@ -972,7 +972,9 @@ def backend_manifest(out: Path, files: dict, version: str) -> dict:
         total += size
         entries.append({"path": rel, "sha256": files[rel], "size": size})
     return {"schema": updater_mod.SCHEMA, "kind": updater_mod.KIND, "version": version,
-            "channel": "dev" if "-" in version else "stable", "files": entries}
+            # REL-4: a prerelease rides the beta channel (the old dev name).
+            "channel": updater_mod.PRERELEASE_CHANNELS[0] if "-" in version
+            else updater_mod.DEFAULT_CHANNEL, "files": entries}
 
 
 def write_backend_manifest(out: Path, files: dict, version: str) -> int:

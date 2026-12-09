@@ -426,7 +426,9 @@ A packaged install updates its Python backend without a reinstall (`docs/PACKAGI
 The shell runs ONE windowless child per cycle and acts on its one JSON line; nothing runs at boot.
 
 - Cycle: `<python> -I ops/launcher/update_cycle.py --root <backend> run --source <src>
-  [--channel stable|dev] [--shell-version V] [--parent-pid N]` = finish anything pending, then
+  [--channel stable|beta] [--shell-version V] [--pin-version V --pin SHA256] [--parent-pid N]`
+  (REL-4: a legacy `dev` reads as `beta`; the pin is the backend manifest sha256 the shell build
+  carries, binding only that version) = finish anything pending, then
   check, stage (or reuse a verified staging), apply (a signed deploy request for the frozen
   supervisor), finish, verify, `recover()` when it does not come back. Verify = READY: health.json
   carries `last_state_provider_ok` (written only after main.py's imports and app constructor), a
@@ -442,6 +444,11 @@ The shell runs ONE windowless child per cycle and acts on its one JSON line; not
   recovered / error (`code` = the updater's stable code), 3 deferred (a game is live).
   `... status` prints the cycle record (`ops/runtime/launcher/update_cycle.json`), the installed
   version and the updater state. Log: `ops/runtime/logs/update_cycle.log`.
+  `... rollback` (REL-4, Shell menu "Roll back last backend update") undoes the last applied
+  update through `updater.rollback`: held (exit 3) while a game is live unless main.py is down,
+  then finish + verify; exit 0 `rolled-back`, and the undone version is never offered again.
+  A release whose `min_shell_version` is above the shell is refused with code `shell_too_old`
+  (the menu notice says to update the app first).
 - Source: `RC_BACKEND_UPDATE_SOURCE` = `github` (default, the repo's Releases; none published yet,
   hand-off ASKS 42) | `github:<owner>/<repo>` | `local:<absolute folder>` holding
   `backend-<ver>.json` + `backend-<ver>.zip`. A packaged launch checks 2 min after launch, then

@@ -101,7 +101,10 @@ test("cyclePlan: a bad channel, version or pid never reaches the argv", () => {
   assert.ok(p.args.includes("stable"));
   assert.ok(!p.args.includes("--shell-version"));
   assert.ok(!p.args.includes("--parent-pid"));
-  assert.ok(plan({ channel: "dev" }).args.includes("dev"));
+  // REL-4: a stored legacy dev reaches the cycle as beta (both layers agree).
+  assert.ok(plan({ channel: "dev" }).args.includes("beta"));
+  assert.ok(!plan({ channel: "dev" }).args.includes("dev"));
+  assert.ok(plan({ channel: "beta" }).args.includes("beta"));
 });
 
 // ---- when -------------------------------------------------------------------------
@@ -650,4 +653,79 @@ test("PKG-6c main.js hands resumeDue whether its /api/state is fresh", () => {
   const body = fnBody("maybeResumeBackend");
   assert.ok(body.includes("stateFresh: pollFresh"), "the unknown-state rule needs pollFresh");
   assert.ok(body.includes("idle: lastUpdateIdle && pollFresh"));
+});
+
+// ---- REL-4 (ADR-021 D3) ---------------------------------------------------------
+
+const CHANNEL_TABLE = JSON.parse(fs.readFileSync(
+  path.join(__dirname, "..", "..", "tests", "fixtures", "update_channels.json"), "utf8"));
+
+test("REL-4 cyclePlan: the --channel argv follows the shared channel table", () => {
+  assert.deepStrictEqual(bu.CHANNELS, CHANNEL_TABLE.channels);
+  for (const [raw, want] of CHANNEL_TABLE.resolve) {
+    const args = plan({ channel: raw }).args;
+    assert.strictEqual(args[args.indexOf("--channel") + 1], want, JSON.stringify(raw));
+  }
+});
+
+test("REL-4 pinFrom: only a semver version plus 64 hex digits is a pin", () => {
+  const sha = "Ab".repeat(32);
+  assert.deepStrictEqual(bu.pinFrom({ amberstoneBackendPin: { version: "1.0.0-beta.1", manifestSha256: sha } }),
+    { version: "1.0.0-beta.1", manifestSha256: sha.toLowerCase() });
+  for (const bad of [null, {}, { amberstoneBackendPin: null },
+    { amberstoneBackendPin: { version: "1.0.0", manifestSha256: "zz" } },
+    { amberstoneBackendPin: { version: "1.0; rm", manifestSha256: sha } },
+    { amberstoneBackendPin: { version: "1.0.0", manifestSha256: sha + "0" } }]) {
+    assert.strictEqual(bu.pinFrom(bad), null, JSON.stringify(bad));
+  }
+});
+
+test("REL-4 cyclePlan: a pin reaches a run as --pin-version/--pin, never a resume", () => {
+  const pin = { version: "1.0.0-beta.1", manifestSha256: "ab".repeat(32) };
+  const args = plan({ pin }).args;
+  assert.strictEqual(args[args.indexOf("--pin-version") + 1], "1.0.0-beta.1");
+  assert.strictEqual(args[args.indexOf("--pin") + 1], "ab".repeat(32));
+  assert.ok(!plan({ pin, mode: "resume" }).args.includes("--pin"));
+  assert.ok(!plan({ pin: { version: "x", manifestSha256: "y" } }).args.includes("--pin"));
+  assert.ok(!plan().args.includes("--pin"));
+});
+
+test("REL-4 cyclePlan: rollback mode runs the cycle's rollback (needs an owning host)", () => {
+  const p = plan({ mode: "rollback" });
+  assert.strictEqual(p.enabled, true);
+  assert.deepStrictEqual(p.args, ["-I", CYCLE, "--root", path.resolve(ROOT), "rollback",
+    "--parent-pid", "4242"]);
+  assert.strictEqual(plan({ mode: "rollback", hostOwned: false }).reason, "host-not-owning");
+});
+
+test("REL-4 parseCycleOutput: a rollback owes the restarts it names", () => {
+  const r = bu.parseCycleOutput(out({ ok: true, status: "rolled-back", version: "1.1.0",
+    restart: { host_services: ["vision"], respawn_host: false } }), 0);
+  assert.strictEqual(r.status, "rolled-back");
+  assert.deepStrictEqual(r.actions.hostServices, ["vision"]);
+});
+
+test("REL-4 friendlyNotice: a release that needs a newer shell says update the app first", () => {
+  const n = bu.friendlyNotice({ status: "refused", code: "shell_too_old" });
+  assert.match(n, /update the app first/i);
+  assert.ok(/^[\x20-\x7e]+$/.test(n));
+  assert.strictEqual(bu.nextNotice(n, { status: "rolled-back" }), null);
+});
+
+test("REL-4 rollbackDue: only idle, fresh, nothing in flight", () => {
+  const base = { idle: true, stateFresh: true, inFlight: false };
+  assert.deepStrictEqual(bu.rollbackDue(base), { run: true, reason: "idle" });
+  assert.strictEqual(bu.rollbackDue(Object.assign({}, base, { idle: false })).reason, "game-live");
+  assert.strictEqual(bu.rollbackDue(Object.assign({}, base, { stateFresh: false })).reason, "state-unknown");
+  assert.strictEqual(bu.rollbackDue(Object.assign({}, base, { inFlight: true })).reason, "in-flight");
+  assert.strictEqual(bu.rollbackDue(null).run, false);
+});
+
+test("REL-4 main.js: the rollback menu item goes through the idle gate and the pin is read once", () => {
+  assert.ok(MAIN_SRC.includes("bu.pinFrom("), "main.js reads the shell's backend pin");
+  const body = fnBody("rollbackBackend");
+  assert.ok(body.includes("bu.rollbackDue("));
+  assert.ok(body.includes("idle: lastUpdateIdle && pollFresh"));
+  assert.ok(body.includes('"rollback"'));
+  assert.ok(fnBody("backendPlan").includes("pin: backendPin"));
 });
