@@ -75,24 +75,25 @@ For every fact in the section 1 table, grep all LIVING docs for stale instances 
 
 Rule: pick the phrasing already in the doc and swap only the number/version. Do not restructure sentences. If a doc rounds ("~3,000 matches", "about two-thirds") keep the rounding unless it's now wrong.
 
-### 4. README pass - locked style contract (s207, revised by GH-HYGIENE 2026-10-18)
+### 4. README pass - locked style contract (s207, revised by GH-HYGIENE 2026-10-18 and the outward-facing ORDER 2026-12-08)
 
-The README was deliberately rewritten in s207 to a plain-English summary. MAIN's GH-HYGIENE ORDER of 2026-10-18 12:15 (an operator order relayed under FLEET-COMMON 6) then made it the public front page and validated it against HEAD: the "How this repo is built" heading stays (posture ruling 2026-10-15 1d), the licence is stated plainly and matches `LICENSE`, and every install step, command, flag, path, badge, screenshot and link is checked against the current code. The old s207 skeleton (8 sections, exactly one 6-row table, no install steps) would strip the Quickstart and "How this repo is built", so it is RETIRED; the contract below is the README as that ORDER left it. Every s207 constraint that does not conflict is kept.
+The README was deliberately rewritten in s207 to a plain-English summary. MAIN's GH-HYGIENE ORDER of 2026-10-18 12:15 (an operator order relayed under FLEET-COMMON 6) then made it the public front page and validated it against HEAD: the "How this repo is built" heading stays (posture ruling 2026-10-15 1d), the licence is stated plainly and matches `LICENSE`, and every install step, command, flag, path, badge, screenshot and link is checked against the current code. The old s207 skeleton (8 sections, exactly one 6-row table, no install steps) would strip the Quickstart and "How this repo is built", so it is RETIRED. The operator's outward-facing ORDER (chat, 2026-12-08: "github needs to be updated for outward facing reading as well") then reframed the page for a stranger: the public Amberstone app (TFT-focused, rulings A-E of `docs/AMBERSTONE_PUBLIC_APP.md` section 2a) first - features, install, privacy and security, fair play, Overwolf, status, legal, contributing - and the developer and agent-facing material below a `## For developers` boundary. The contract below is the README as that ORDER left it. Every earlier constraint that does not conflict is kept.
 
 README skeleton - its `#` / `##` headings, in order. README.md must match this list line for line; `tests/test_sync_all_md_readme_contract.py` parses this block and fails on any difference:
 
 ```text
 # Amberstone
 ## Contents
-## What makes it different
-## What it does
-## Quickstart
-## How it works
-## Daemon Slayer build engine
-## Riot policy stance
-## Limitations
+## Features
+## Install
+## Privacy and security
+## Fair play and Riot policy
+## Overwolf
 ## Status
-## How the work gets done
+## Legal and license
+## Contributing
+## For developers
+## Quickstart
 ## How this repo is built
 ## Data sources and credits
 ## Documentation map
@@ -102,18 +103,19 @@ README skeleton - its `#` / `##` headings, in order. README.md must match this l
 
 - Audience: a smart reader who is NOT this codebase's engineer. Prose first; short bulleted lists only where the skeleton already uses them (features, policy removals, limitations, sources, the documentation map), never a dump of internals.
 - **Keep the skeleton above: same headings, same order.** Do not add, drop, rename or reorder a section on a sync pass. A section change needs a MAIN or operator ORDER, and then this block and README.md change in the same commit.
-- Top matter, before `## Contents` and with no heading of its own: the hero image (`docs/assets/social-preview.png`), the tagline, ONE badge row, the single-machine / no-installer statement and the atlas link. Every badge URL resolves and every workflow a badge names exists under `.github/workflows/`.
+- Top matter, before `## Contents` and with no heading of its own: the title, the one-line value proposition, ONE badge row, the hero screenshot (an app-window capture with sample data; until it is tracked, an HTML comment naming its expected path, never a link to a missing file) and a short "what it is / where it stands" paragraph. Every badge URL resolves and every workflow a badge names exists under `.github/workflows/`. The old `docs/assets/social-preview.png` is NOT the hero: its baked-in text promises real-time coaching, which RULING C forbids.
 - `## Contents` is a navigation table: one row per `##` section after it, in the same order, each anchor resolving to its heading (guarded by the same test).
-- Exactly **3** tables: the Contents table, the port map in `## How it works` (every port in `core.ports.ALL`; guarded by `tests/test_readme_port_map.py`) and the scoring-mode table in `## Daemon Slayer build engine` (one row per scoring mode the engine picks from a role). Don't add tables. The one fenced ASCII diagram in `## How it works` stays consistent with the port map.
-- **Install steps live ONLY in `## Quickstart`** (GH-HYGIENE section 1). Every step, command and flag there must match HEAD (`install.bat`, `start.bat`, `requirements.txt`, the Python version in `.github/workflows/ci.yml`, `scripts/install_hooks.py`); fix a stale step, never add a second install path. Run and maintenance procedures stay in `docs/OPERATIONS.md`, linked, not restated.
-- **`## How this repo is built` stays** (GH-HYGIENE; posture ruling 2026-10-15 1d). It explains the agent-facing root files (`CLAUDE.md`, `.claude/`, `ops/`, `.githooks/`, `RC-NEXT-SESSION.txt`) for an outside reader and ends with the **Licence** paragraph. The licence is stated plainly and matches `LICENSE` and `NOTICE`; the closing disclaimer after the last `---` (Riot trademark notice, then the licence scope, no heading) says the same thing.
+- Exactly **2** tables: the Contents table and the port map in `## For developers` (every port in `core.ports.ALL`; guarded by `tests/test_readme_port_map.py`). Don't add tables; the build engine's scoring modes live in `docs/DAEMON_SLAYER.md`.
+- **Outward half.** Everything above `## For developers` is for a stranger: no internal jargon (lanes, fleet, MAIN, LEDGER, RM ids, session numbers), no Tailscale or tailnet text (RC is loopback-only), and no promise of live League coaching or live advice in any wording (RULING C; `tests/test_readme_outward_facing_s185.py` runs the RM-2169 paraphrase scan over the whole README). Features match the approved site copy (`site/features.html`). `## Legal and license` carries the Riot disclaimer VERBATIM from `docs/AMBERSTONE_PUBLIC_APP.md` section 5 and the **License** paragraph, which matches `LICENSE` and `NOTICE`.
+- **Install steps live ONLY in two sections:** `## Install` for the packaged app (the Windows installer from GitHub Releases or amberstone.lol, with self-update, tray, launch-at-startup and launch-with-Riot-Client per ADR-021, each marked as coming until the first packaged release ships) and `## Quickstart` for a source checkout (GH-HYGIENE section 1). Every Quickstart step, command and flag must match HEAD (`install.bat`, `start.bat`, `requirements.txt`, the Python version in `.github/workflows/ci.yml`, `scripts/install_hooks.py`); fix a stale step, never add a third install path. Run and maintenance procedures stay in `docs/OPERATIONS.md`, linked, not restated.
+- **`## How this repo is built` stays** (GH-HYGIENE; posture ruling 2026-10-15 1d), below `## For developers`. It explains how the work gets done (one maintainer directing Claude Code agents, a separate verifier) and the agent-facing root files (`CLAUDE.md`, `.claude/`, `ops/`, `.githooks/`, `RC-NEXT-SESSION.txt`) for an outside reader, and explains any internal term it uses.
 - **No session changelog, no `sNNN` ids, no commit SHAs, no enumerated "then we added X" history.** README describes the *current* system, not how it got here. The one date allowed is the `As of YYYY-MM-DD.` line that opens `## Status`; move it only when the Status prose is re-verified in that pass.
 - Public-facing (GH-HYGIENE section 3, FLEET-COMMON 17): no secrets, machine paths, host names or addresses, emails, account ids, sibling repo names or paths, and no AI or bot attribution. An internal fleet term appears only where the README explains it.
 - No deep cross-machine/topology specifics and no RC-Tutor strategy - those live in CLAUDE.md / docs.
 - Only the hard facts update (ports, scoring modes, the Status date, any number the README already carries), pulled from section 1 and HEAD. Do not pin a test count, item count or patch number the README does not already name. Prose stays prose.
 - Every relative link and image resolves and external links answer (section 6 verifies), including every `## Documentation map` entry.
 
-If the README's structural claims (modes covered, what the engine does, the single-machine build) still match reality, only the facts change. If something structural genuinely changed (a mode retired, a new top-level capability), update the one relevant sentence - minimally. A new section is an ORDER, not a sync edit.
+If the README's structural claims (the public app's features, the install behaviours and which of them have shipped, what the engine does) still match reality, only the facts change. If something structural genuinely changed (a mode retired, a new top-level capability), update the one relevant sentence - minimally. A new section is an ORDER, not a sync edit.
 
 ### 5. Per-doc congruence pass (LIVING only)
 

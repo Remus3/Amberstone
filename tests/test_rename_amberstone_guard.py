@@ -173,7 +173,9 @@ class DisclaimerIsCorrect(unittest.TestCase):
 
     def test_disclaimer_names_the_new_product_and_riot_games(self) -> None:
         readme = _read("README.md")
-        m = re.search(r"^.*not endorsed by Riot Games.*$", readme, re.M)
+        # Riot's own boilerplate (docs/AMBERSTONE_PUBLIC_APP.md section 5)
+        # reads "isn't endorsed"; the README carries it verbatim since s185.
+        m = re.search(r"^.*(?:not|isn't) endorsed by Riot Games.*$", readme, re.M)
         self.assertIsNotNone(m, "README has no non-endorsement disclaimer")
         line = m.group(0)
         self.assertIn("Amberstone", line,

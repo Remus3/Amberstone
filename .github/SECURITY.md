@@ -24,15 +24,19 @@ Only the current `main` branch. One tag, `v0.1.0`, and its GitHub release
 exist as a historical snapshot of a source release (notes in
 `docs/releases/v0.1.0.md`); neither is patched. There are no other releases
 and no backports, so a fix lands as a commit on `main` and nothing else is
-patched.
+patched. Once the first packaged release of the Amberstone desktop app ships,
+the latest published release is supported too, and a fix reaches installed
+copies through the app's own self-update.
 
 ## What this project actually is, because it changes the threat model
 
-Amberstone runs on ONE Windows machine, alongside the game it watches. Every
-service binds a local port; nothing is intended to be reachable from another
-host, and there is no hosted deployment, no multi-tenant surface and no user
-accounts. The realistic threat model is therefore local: something already on
-that machine, or content the machine ingests.
+Amberstone runs on ONE Windows machine, alongside the game it reads. Every
+service binds to loopback (`127.0.0.1`) only; nothing is intended to be
+reachable from another host, and there is no hosted deployment, no
+multi-tenant surface and no Amberstone account. The realistic threat model is
+therefore local: something already on that machine, or content the machine
+ingests. A distribution build ships no API key file, so an installed copy
+holds no developer credential to leak.
 
 The parts worth pointing a reviewer at:
 
