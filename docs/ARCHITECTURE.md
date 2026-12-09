@@ -235,6 +235,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `core/recycle_bin.py` | checked send-to-Recycle-Bin (refuses a silent permanent delete) |
 | `core/riot_api.py` | Riot Web API client + rate limiter + endpoint wrappers |
 | `core/riot_api_cache.py` | SQLite cache for core/riot_api.py |
+| `core/runtime_paths.py` | WA9 runtime-state root resolver (install dir vs per-user data) |
 | `core/sgp_client.py` | service-gateway match-history client - serves event modes Match-V5 refuses |
 | `core/sr_schedule.py` | ONE cited Summoner's Rift objective schedule |
 | `core/vision_fusion.py` | confidence-weighted partial-read fusion of Live Client + CV reads |

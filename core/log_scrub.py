@@ -386,11 +386,29 @@ def install_scrub_filter(*loggers: logging.Logger | str) -> None:
 # which main.py imports after its log setup.
 def install_root_redaction(environ: Mapping[str, str] | None = None) -> None:
     """Attach redact_record to every root handler, register the tokens."""
+    install_handler_redaction(logging.getLogger(), environ=environ)
+
+
+# s185 C45a (REL-3 gap b): the service processes the host spawns (LCU agent,
+# hotkey listener, Live Client relay, vision server, DS) are separate
+# interpreters, so the main process's install_root_redaction never reaches
+# them; each entrypoint calls this after its own logging setup. A service
+# whose handlers hang off a named logger (tools/hotkey_listener.py's
+# rc.hotkey) passes that logger.
+def install_handler_redaction(*loggers: logging.Logger | str,
+                              environ: Mapping[str, str] | None = None) -> None:
+    """Attach redact_record to every handler of `loggers` (default: the root).
+
+    The live token values from the environment are registered first.
+    """
     env = os.environ if environ is None else environ
     register_secret_values(*(env.get(name) for name in SECRET_ENV_NAMES))
-    for handler in list(logging.getLogger().handlers):
-        if redact_record not in handler.filters:
-            handler.addFilter(redact_record)
+    for logger_or_name in loggers or (logging.getLogger(),):
+        lg = (logging.getLogger(logger_or_name) if isinstance(logger_or_name, str)
+              else logger_or_name)
+        for handler in list(lg.handlers):
+            if redact_record not in handler.filters:
+                handler.addFilter(redact_record)
 
 
 # A function filter (logging calls it with the record). Never drops a

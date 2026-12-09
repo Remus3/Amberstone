@@ -191,7 +191,7 @@ NO_LINKS = ("no hard link from the private scratch folder to the target on this 
 class SecretResult(NamedTuple):
     name: str
     path: Path
-    state: str                      # created | present | env | invalid | error
+    state: str                      # created | present | env | invalid | error | skipped
     acl: Optional[bool] = None      # True restricted, False failed, None untouched
     detail: Optional[str] = None    # never a secret value
 
@@ -211,8 +211,11 @@ class ProvisionReport(NamedTuple):
             if res.detail:
                 line += f": {res.detail}"
             out.append(line)
+        skipped = any(r.name == "dash_token" and r.state == "skipped" for r in self.results)
         if DASH_TOKEN_ENV in self.env:
             out.append(f"first run: dash token gate on, {DASH_TOKEN_ENV} exported to the services")
+        elif self.gate and skipped:
+            out.append("first run: dash token gate on, keyed by the service host (no token file)")
         elif self.gate:
             out.append("first run: dash token gate on but no valid dash token, "
                        "control endpoints stay ungated")
@@ -1020,31 +1023,49 @@ def provision_deploy_key(root: Path, *, scratch: ScratchFolder) -> SecretResult:
 def provision(root: Path, *, dash_token_gate: bool = False,
               environ: Optional[Mapping[str, str]] = None,
               restrict: Optional[Callable[[HeldDir], bool]] = None,
-              verify: Optional[Callable[[HeldDir], bool]] = None) -> ProvisionReport:
-    """Create every missing per-install secret under `root`; idempotent.
+              verify: Optional[Callable[[HeldDir], bool]] = None,
+              state_root: Path | None = None,
+              dash_token_file: bool = True) -> ProvisionReport:
+    """Create every missing per-install secret; idempotent.
 
     `environ` is the services' environment (default os.environ). The report's
     `env` holds RC_DASH_TOKEN only when `dash_token_gate` is true AND the
     stored dash token is valid; otherwise it is empty and the services'
     environment is left exactly as the profile made it. `restrict` /
     `verify` (both take a held object) default to restrict_held /
-    verify_held."""
+    verify_held.
+
+    WA9 (ADR-021 D7, s185 C45a): the vision and dash tokens are per-user
+    state and go under `state_root` (default `root`, core/runtime_paths.py);
+    the deploy key stays under `root`, where the PKG-2 deploy pipeline reads
+    it (ops/launcher/updater.py deploy_key_path,
+    ops/rc_transactional_deploy.py DEFAULT_KEY_PATH). Each root gets its own
+    scratch folder, because a secret is hard-linked from the scratch folder
+    into place and a link cannot cross volumes. `dash_token_file=False` (the
+    packaged profile: the gate token comes from the shell, ADR-021 D4)
+    writes no dash token and reports it `skipped`."""
     root = Path(root)
+    state = Path(state_root) if state_root is not None else root
     environ = os.environ if environ is None else environ
-    scratch = ScratchFolder(root.joinpath(*SCRATCH_REL),
-                            restrict or restrict_held,
-                            verify or verify_held)
+    restrict, verify = restrict or restrict_held, verify or verify_held
+    scratch = ScratchFolder(root.joinpath(*SCRATCH_REL), restrict, verify)
+    state_scratch = scratch if state == root else \
+        ScratchFolder(state.joinpath(*SCRATCH_REL), restrict, verify)
     try:
         results = (
-            provision_vision_token(root, environ, scratch=scratch),
-            provision_dash_token(root, scratch=scratch),
+            provision_vision_token(state, environ, scratch=state_scratch),
+            provision_dash_token(state, scratch=state_scratch) if dash_token_file else
+            SecretResult("dash_token", state.joinpath(*DASH_TOKEN_REL), "skipped",
+                         detail="packaged profile: the gate token comes from the shell"),
             provision_deploy_key(root, scratch=scratch),
         )
     finally:
         scratch.close()
+        if state_scratch is not scratch:
+            state_scratch.close()
     env: Dict[str, str] = {}
-    if dash_token_gate:
-        token = read_token(root.joinpath(*DASH_TOKEN_REL))
+    if dash_token_gate and dash_token_file:
+        token = read_token(state.joinpath(*DASH_TOKEN_REL))
         if token:
             env[DASH_TOKEN_ENV] = token
     return ProvisionReport(results, env, bool(dash_token_gate))

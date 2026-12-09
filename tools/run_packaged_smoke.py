@@ -385,9 +385,18 @@ def check_imports_from_unpacked(bundle_root: Path) -> None:
 LAUNCHER_PROBE_SERVICE = "smoke_probe"
 LAUNCHER_PROBE_ARGV = ["-c", "import time; time.sleep(600)"]
 # The per-install secrets the host's first run creates (ops/launcher/first_run.py
-# VISION_TOKEN_REL, DASH_TOKEN_REL, DEPLOY_KEY_REL).
-LAUNCHER_SECRETS = ("config/vision_token.txt", "ops/runtime/dash_token.txt",
-                    "ops/runtime/deploy_request.key")
+# VISION_TOKEN_REL, DEPLOY_KEY_REL). WA9 (s185 C45a): the vision token is
+# per-user state under the RC_STATE_ROOT the shell hands over; the deploy key
+# stays in the bundle (the PKG-2 deploy pipeline reads it there); the packaged
+# profile writes no dash token file at all (DASH_TOKEN_REL, ADR-021 D4).
+LAUNCHER_STATE_SECRETS = ("config/vision_token.txt",)
+LAUNCHER_BUNDLE_SECRETS = ("ops/runtime/deploy_request.key",)
+LAUNCHER_SECRETS = LAUNCHER_STATE_SECRETS + LAUNCHER_BUNDLE_SECRETS
+LAUNCHER_ABSENT_GATE_FILE = "ops/runtime/dash_token.txt"
+# The per-user state folder the smoke hands the host, as the shell does
+# (core/runtime_paths.py STATE_ROOT_ENV), under the smoke's work dir.
+LAUNCHER_STATE_DIR = "smoke_state"
+STATE_ROOT_ENV = "RC_STATE_ROOT"
 # Variables that would hand the host a secret instead of a file
 # (core/vision_token.py RC_VISION_TOKEN; RC_DASH_TOKEN is the gate's own).
 LAUNCHER_SECRET_ENV = frozenset({"RC_VISION_TOKEN", "RC_DASH_TOKEN"})
@@ -433,8 +442,8 @@ def _probe_entry(doc: dict) -> dict:
     return {}
 
 
-def _host_log_tail(bundle_root: Path) -> str:
-    log = bundle_root / "ops" / "runtime" / "logs" / "service_host.log"
+def _host_log_tail(state_root: Path) -> str:
+    log = state_root / "ops" / "runtime" / "logs" / "service_host.log"
     try:
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -457,14 +466,18 @@ def check_launcher_from_unpacked(bundle_root: Path, interpreter: Optional[Path] 
     work = Path(work_dir) if work_dir else bundle_root.parent
     manifest = work / "smoke_services.json"
     manifest.write_text(json.dumps(launcher_probe_manifest(_free_port())), encoding="utf-8")
+    # WA9: the host keeps its runtime state under the folder the shell hands
+    # over; the smoke hands it a fresh one, never the real per-user folder.
+    state = work / LAUNCHER_STATE_DIR
     # The shell reads the same file (rc-shell/src/service_status.js STATUS_FILE_NAME).
-    status_path = bundle_root / "ops" / "runtime" / "launcher_status.json"
+    status_path = state / "ops" / "runtime" / "launcher_status.json"
     argv = [str(py), "-I", str(host), "--root", str(bundle_root), "--services", str(manifest),
             "--profile", "packaged", "--parent-pid", str(os.getpid())]
     # A fresh machine: no per-install secret arrives through the environment,
     # so the host's first run must create every one of them on disk.
     env = {k: v for k, v in os.environ.items()
            if k.upper() not in LAUNCHER_SECRET_ENV}
+    env[STATE_ROOT_ENV] = str(state)
     try:
         proc = subprocess.Popen(argv, cwd=str(bundle_root), stdin=subprocess.PIPE,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -485,12 +498,12 @@ def check_launcher_from_unpacked(bundle_root: Path, interpreter: Optional[Path] 
             time.sleep(0.25)
         if proc.poll() is not None:
             _fail("service host exited before its service ran",
-                  f"exit {proc.returncode}: {_host_log_tail(bundle_root)}")
+                  f"exit {proc.returncode}: {_host_log_tail(state)}")
             return
         if not (doc.get("mode") == "owned" and entry.get("state") == "running"):
             _fail("probe service never reported running",
                   f"mode {doc.get('mode')!r}, state {entry.get('state')!r}: "
-                  f"{_host_log_tail(bundle_root)}")
+                  f"{_host_log_tail(state)}")
             return
         watch = sh.ParentWatch(int(entry["pid"]))
         _ok("host started the probe service in OWNED mode", f"pid {entry['pid']}")
@@ -501,11 +514,7 @@ def check_launcher_from_unpacked(bundle_root: Path, interpreter: Optional[Path] 
                   f"schema {doc.get('schema')!r}")
         if os.name == "nt":
             (_ok if doc.get("job") is True else _fail)("services run inside a Windows job object")
-        missing = [rel for rel in LAUNCHER_SECRETS if not (bundle_root / rel).is_file()]
-        if missing:
-            _fail("first-run secrets not provisioned", str(missing))
-        else:
-            _ok("first-run secrets provisioned", ", ".join(LAUNCHER_SECRETS))
+        _check_first_run_files(state, bundle_root)
         watch = _check_restart_command(proc, status_path, entry, watch)
         try:
             proc.stdin.write(b"stop\n")
@@ -532,6 +541,18 @@ def check_launcher_from_unpacked(bundle_root: Path, interpreter: Optional[Path] 
                 pass
         if watch is not None:
             watch.close()
+
+
+def _check_first_run_files(state: Path, bundle_root: Path) -> None:
+    """[G] First-run secrets sit where WA9 puts them; no dash token file anywhere."""
+    missing = [rel for rel in LAUNCHER_STATE_SECRETS if not (state / rel).is_file()]
+    missing += [rel for rel in LAUNCHER_BUNDLE_SECRETS if not (bundle_root / rel).is_file()]
+    if missing:
+        _fail("first-run secrets not provisioned", str(missing))
+    else:
+        _ok("first-run secrets provisioned", ", ".join(LAUNCHER_SECRETS))
+    stray = [str(r) for r in (state, bundle_root) if (r / LAUNCHER_ABSENT_GATE_FILE).exists()]
+    (_fail if stray else _ok)("packaged profile writes no dash token file", ", ".join(stray))
 
 
 def _check_restart_command(proc, status_path: Path, entry: dict, watch):

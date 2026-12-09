@@ -81,7 +81,11 @@ except Exception:
     DEFAULT_HOST, DEFAULT_PORT = _DEFAULT_HOST, _DEFAULT_PORT
     serve_forever = None
 
-_LOG_FILE = _PROJECT_ROOT / "logs" / "daemon_slayer_startup.log"
+# WA9 (s185 C45a): under the runtime-state root (core/runtime_paths.py, stdlib
+# only): the checkout in dev, the per-user folder in the packaged profile.
+from core.runtime_paths import state_path
+
+_LOG_FILE = state_path("logs", "daemon_slayer_startup.log")
 # A registered RC-DaemonSlayer task (unregistered on this host since the
 # 2026-10-31 launcher cutover) runs as SYSTEM; appends under
 # _PROJECT_ROOT can fail there, and the launcher is invoked via pythonw.exe

@@ -205,9 +205,10 @@ def test_vision_token_is_created_where_and_how_the_reader_reads_it(tmp_path, mon
 
 
 def test_vision_token_location_is_the_readers_constant():
-    # core/vision_token.py:69 builds the path from the repo root.
+    # core/vision_token.py builds the path under the runtime-state root
+    # (core/runtime_paths.py, WA9 s185 C45a; the repo root in dev).
     text = (ROOT / "core" / "vision_token.py").read_text(encoding="utf-8")
-    assert '"config" / "vision_token.txt"' in text
+    assert 'state_path("config", "vision_token.txt")' in text
     assert fr.VISION_TOKEN_REL == ("config", "vision_token.txt")
     assert fr.VISION_TOKEN_ENV == "RC_VISION_TOKEN"
     assert 'os.environ.get("RC_VISION_TOKEN")' in text
@@ -1143,10 +1144,13 @@ def _config(gate: bool = False):
     return sh.parse_config(doc, "packaged")
 
 
-def _host(root, cfg, *, events, probe_mode="owned", provision=None, logs=None):
+def _host(root, cfg, *, events, probe_mode="owned", provision=None, logs=None,
+          profile=None):
     kw = {}
     if provision is not None:
         kw["provision"] = provision
+    if profile is not None:
+        kw["profile"] = profile
     popen = _Popen(events)
     host = sh.ServiceHost(
         root, cfg, popen=popen, job_factory=lambda: None,
@@ -1189,16 +1193,29 @@ def test_attach_and_blocked_modes_never_provision(tmp_path, mode):
     assert not vision_path(root).exists()
 
 
+@pytest.mark.parametrize("profile", ["dev", "packaged"])
 @pytest.mark.parametrize("gate", [False, True])
-def test_the_gate_decides_whether_services_see_rc_dash_token(tmp_path, monkeypatch, gate):
+def test_the_gate_decides_whether_services_see_rc_dash_token(tmp_path, monkeypatch, gate,
+                                                             profile):
     monkeypatch.delenv("RC_DASH_TOKEN", raising=False)
+    monkeypatch.delenv("RC_SHELL_TOKEN", raising=False)
     monkeypatch.delenv("RC_VISION_TOKEN", raising=False)   # conftest's test default
     root = make_root(tmp_path)
     events = []
     # The DEFAULT provisioner: real restrict + real verify (icacls / chmod).
-    host, popen = _host(root, _config(gate), events=events)
+    host, popen = _host(root, _config(gate), events=events, profile=profile)
     host.start()
-    token = first_line(dash_path(root))
+    if profile == "dev":
+        token = first_line(dash_path(root))
+    else:
+        # WA9 / ADR-021 D4 (s185 C45a): the packaged profile writes no token
+        # file; with no shell secret the gate is keyed by a per-run token.
+        assert not dash_path(root).exists()
+        token = None
+        if gate:
+            token = popen.calls[0][1]["env"]["RC_DASH_TOKEN"]
+            assert len(token) == 64
+            int(token, 16)
     assert len(popen.calls) == 2
     for _argv, kw in popen.calls:
         # Read the one value / one verdict to a local: a failing assert on the
@@ -1219,7 +1236,7 @@ def test_default_provisioning_logs_names_never_values(tmp_path, monkeypatch):
     monkeypatch.delenv("RC_VISION_TOKEN", raising=False)   # conftest's test default
     root = make_root(tmp_path, deploy_module=True)
     logs, events = [], []
-    host, popen = _host(root, _config(True), events=events, logs=logs)
+    host, popen = _host(root, _config(True), events=events, logs=logs, profile="dev")
     host.start()
     values = [first_line(vision_path(root)), first_line(dash_path(root)),
               first_line(key_path(root))]
@@ -1279,11 +1296,14 @@ def test_real_isolated_host_provisions_a_fresh_root(tmp_path):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(10)
-    values = [first_line(vision_path(root)), first_line(dash_path(root)),
-              first_line(key_path(root))]
+    # Packaged profile (the default) on a tree that is not an installed
+    # bundle: the state root is `root`; WA9 writes no dash token file.
+    assert not dash_path(root).exists()
+    values = [first_line(vision_path(root)), first_line(key_path(root))]
     log = (root / "ops" / "runtime" / "logs" / "service_host.log").read_text(encoding="utf-8")
     assert "first run: vision_token created" in log
     assert "first run: deploy_key created" in log
+    assert "first run: dash_token skipped" in log
     for value in values:
         assert value not in log
     status = (root / "ops" / "runtime" / "launcher_status.json").read_text(encoding="utf-8")

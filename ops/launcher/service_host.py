@@ -80,7 +80,21 @@ Attach and blocked mode refuse every restart (nothing here is owned). The
 outcome of the last COMMAND_HISTORY commands is in the status file under
 `commands`: [{"id", "cmd", "at", "results": {name: outcome}, "error"?}].
 
-Status: ops/runtime/launcher_status.json, written atomically and rewritten
+State root (WA9, ADR-021 D7, s185 C45a). The profile selects where the
+host and its services write runtime state (core/runtime_paths.py, the one
+resolver): `packaged` = the shell's RC_STATE_ROOT, else
+<APPDATA>/Amberstone/backend for an installed bundle (else the backend
+root), exported to every service as RC_STATE_ROOT;
+`dev` = the backend root (the checkout), RC_STATE_ROOT stripped. The host's
+own status file, pid lock, log, generated supervisor config and the
+per-user secrets (vision token) live under the state root. Still under the
+install root, because a frozen or install-coupled consumer reads them there:
+the supervisor request channel (frozen ops/rc_supervisor.py and main.py's
+DevRuntime), host_stops.json (the shell-run update cycle) and the PKG-2
+deploy key. In the packaged profile no dash_token.txt is written: the gate
+token is the shell's secret, or a per-run token when none came.
+
+Status: <state root>/ops/runtime/launcher_status.json, written atomically and rewritten
 at least every STATUS_HEARTBEAT_S while the host lives. Schema 1 is the
 contract the shell parses (rc-shell/src/service_status.js header, PKG-3):
     {"schema": 1, "updated": ISO-8601 UTC, "host_pid", "parent_pid",
@@ -720,11 +734,67 @@ def provision_first_run(root: Path, config: HostConfig, environ: Dict[str, str],
     """Create the missing per-install secrets (PACKAGING_PLAN 3.2) and return
     the environment overrides for the services: RC_DASH_TOKEN only when the
     profile's dash_token_gate is on. Logs names and paths, never a value."""
-    report = _first_run_module().provision(
-        root, dash_token_gate=config.dash_token_gate, environ=environ)
-    for line in report.lines(Path(root)):
-        log(line)
-    return dict(report.env)
+    return state_provisioner(Path(root), dash_token_file=True)(root, config, environ, log)
+
+
+def state_provisioner(state_root: Path, *, dash_token_file: bool) -> Callable[..., dict[str, str]]:
+    """Return a provision callable that keeps the per-user secrets under `state_root`.
+
+    WA9 (s185 C45a): the vision token (and in dev the dash token) is per-user
+    state; `dash_token_file=False` (the packaged profile, ADR-021 D4: the
+    gate token comes from the shell) writes no dash token at all.
+    """
+    def provision(root: Path, config: HostConfig, environ: dict[str, str],
+                  log: Callable[[str], None]) -> dict[str, str]:
+        report = _first_run_module().provision(
+            root, dash_token_gate=config.dash_token_gate, environ=environ,
+            state_root=Path(state_root), dash_token_file=dash_token_file)
+        for line in report.lines(Path(state_root)):
+            log(line)
+        return dict(report.env)
+    return provision
+
+
+def _runtime_paths_module() -> ModuleType:
+    """Load core/runtime_paths.py from its file.
+
+    This host runs under -I with no RC package on sys.path; the resolver is
+    stdlib only, like first_run.
+
+    Raises:
+        ImportError: the file has no loader.
+
+    """
+    name = "rc_launcher_runtime_paths"
+    mod = sys.modules.get(name)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(
+            name, DEFAULT_ROOT / "core" / "runtime_paths.py")
+        if spec is None or spec.loader is None:
+            msg = "core/runtime_paths.py is not loadable"
+            raise ImportError(msg)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+    return mod
+
+
+STATE_ROOT_ENV = "RC_STATE_ROOT"   # core/runtime_paths.py STATE_ROOT_ENV (a test pins it)
+
+
+def resolve_state_root(profile: str, root: Path,
+                       environ: dict[str, str] | None = None) -> Path:
+    """Return where `profile` keeps runtime state (WA9).
+
+    core/runtime_paths resolve_for_profile: dev = `root`; packaged =
+    RC_STATE_ROOT from the shell, else <APPDATA>/Amberstone/backend for an
+    installed bundle (it ships backend-manifest.json), else `root`.
+    """
+    return Path(_runtime_paths_module().resolve_for_profile(profile, Path(root), environ))
 
 
 # ------------------------------------------------------------ Win32
@@ -1254,13 +1324,19 @@ class ServiceHost:
                  log: Optional[Callable[[str], None]] = None,
                  provision: Optional[Callable[..., Dict[str, str]]] = None,
                  port_terminator: Optional[Callable[[Any, int], str]] = None,
-                 game_check: Optional[Callable[[], Optional[str]]] = None) -> None:
+                 game_check: Optional[Callable[[], Optional[str]]] = None,
+                 state_root: Path | None = None) -> None:
         self.root = Path(root)
         self.config = config
         self.profile = profile
+        # WA9: `runtime_dir` is the install-coupled channel the frozen
+        # supervisor and the update cycle read (module docstring, State
+        # root); `state_runtime_dir` holds this host's own runtime state.
         self.runtime_dir = self.root / "ops" / "runtime"
+        self.state_root = Path(state_root) if state_root is not None else self.root
+        self.state_runtime_dir = self.state_root / "ops" / "runtime"
         self.status_path = Path(status_path) if status_path else \
-            self.runtime_dir / "launcher_status.json"
+            self.state_runtime_dir / "launcher_status.json"
         self.python_exe = python_exe or service_python()
         self.parent_pid = parent_pid
         self._popen = popen
@@ -1272,8 +1348,9 @@ class ServiceHost:
         self._probe = probe or (lambda: probe_existing(self.root, port))
         self._health = health or (lambda: fetch_health_origin(port))
         self._log = log or (lambda msg: None)
-        self._provision = provision or provision_first_run
-        self._env = child_environment(config.env_map())
+        self._provision = provision or state_provisioner(
+            self.state_root, dash_token_file=profile != "packaged")
+        self._env = child_environment(self._state_env(config.env_map()))
         self.mode: Optional[str] = None
         self.job: Any = None
         self.origin: Optional[str] = None
@@ -1326,7 +1403,9 @@ class ServiceHost:
         sup_cfg: Optional[str] = None
         if any("{supervisor_config}" in a for rt in self._services for a in rt.spec.argv):
             try:
-                sup_cfg = str(generate_supervisor_config(self.root, self.python_exe))
+                sup_cfg = str(generate_supervisor_config(
+                    self.root, self.python_exe,
+                    out_path=supervisor_config_path(self.state_root)))
             except ConfigError as exc:
                 self._log(f"supervisor config: {exc}")
                 sup_cfg = None
@@ -1420,12 +1499,32 @@ class ServiceHost:
         if self.config.dash_token_gate and shell_token:
             overrides[GATE_ENV] = shell_token
             self._log("token gate: on, keyed by the shell secret")
+        elif self.config.dash_token_gate and self.profile == "packaged" \
+                and not overrides.get(GATE_ENV):
+            # WA9 / REL-3 (s185 C45a): the packaged profile writes no token
+            # file, so with no shell secret the gate fails CLOSED on a
+            # per-run token held only in the services' environment.
+            overrides[GATE_ENV] = secrets.token_hex(32)
+            self._log("token gate: on, keyed by a per-run token (no shell secret)")
         if handed_off:
             overrides[HANDOFF_ENV] = None   # never inherited by a service
         if overrides:
-            merged = self.config.env_map()
+            merged = self._state_env(self.config.env_map())
             merged.update(overrides)
             self._env = child_environment(merged)
+
+    def _state_env(self, env: dict[str, str | None]) -> dict[str, str | None]:
+        """Return the profile env plus the WA9 state root switch.
+
+        packaged exports RC_STATE_ROOT; dev strips an inherited one (the
+        checkout is the state root there, exactly as before).
+        """
+        out = dict(env)
+        if self.profile == "packaged":
+            out[STATE_ROOT_ENV] = str(self.state_root)
+        elif _env_has(os.environ, STATE_ROOT_ENV):
+            out[STATE_ROOT_ENV] = None
+        return out
 
     def _resolve_argv(self, spec: ServiceSpec, sup_cfg: Optional[str]) -> List[str]:
         values = {"root": str(self.root), "supervisor_config": sup_cfg or ""}
@@ -1926,7 +2025,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve()
-    log = HostLog(root / "ops" / "runtime" / "logs" / "service_host.log")
+    # WA9: the profile picks the state root; the host's own log and pid lock
+    # live there (core/runtime_paths.py).
+    try:
+        state_root = resolve_state_root(args.profile, root, dict(os.environ))
+    except (ImportError, OSError, SyntaxError) as exc:
+        # A bundle without core/runtime_paths.py is broken (main.py needs
+        # core/ too): say so where the pre-WA9 log lived, start nothing.
+        HostLog(root / "ops" / "runtime" / "logs" / "service_host.log").write(
+            f"state root unresolved ({type(exc).__name__}): {exc}")
+        return 1
+    log = HostLog(state_root / "ops" / "runtime" / "logs" / "service_host.log")
     manifest = Path(args.services) if args.services else DEFAULT_SERVICES
     try:
         config = load_config(manifest, args.profile)
@@ -1934,7 +2043,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         log.write(f"bad manifest: {exc}")
         print(f"service_host: {exc}", file=sys.stderr)
         return 2
-    lock = HostLock(root / "ops" / "runtime" / "service_host.pid",
+    lock = HostLock(state_root / "ops" / "runtime" / "service_host.pid",
                     {"parent_pid": args.parent_pid, "profile": args.profile})
     if not lock.acquire():
         log.write("another service host holds ops/runtime/service_host.pid")
@@ -1948,14 +2057,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             parent_alive=parent.alive if parent else None,
             parent_pid=args.parent_pid,
             python_exe=args.python or service_python(),
-            log=log.write)
+            log=log.write, state_root=state_root)
         stop_event = threading.Event()
         if not args.no_stdin and sys.stdin is not None:
             threading.Thread(target=_watch_stdin, args=(host, stop_event, sys.stdin),
                              name="service-host-stdin", daemon=True).start()
         _install_signals(host, stop_event)
-        log.write(f"service host up: root={root} profile={args.profile} "
-                  f"parent={args.parent_pid}")
+        log.write(f"service host up: root={root} state_root={state_root} "
+                  f"profile={args.profile} parent={args.parent_pid}")
         try:
             host.run(stop_event)
         except Exception as exc:   # noqa: BLE001 - logged, then a clean exit code

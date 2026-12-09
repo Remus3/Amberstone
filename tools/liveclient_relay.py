@@ -19,6 +19,7 @@ boot. To run it by hand (the host's copy stopped), from the repo root:
 When in champ select / not in game, /liveclientdata returns 404 - relay
 backs off and retries.
 """
+import importlib.util
 import logging
 import os
 import ssl
@@ -27,6 +28,10 @@ import time
 import urllib.request
 import urllib.error
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 LIVE_URLS = [
     "https://127.0.0.1:2999/liveclientdata/allgamedata",
@@ -34,6 +39,41 @@ LIVE_URLS = [
 ]
 
 _ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_sibling(name: str, rel: str) -> "ModuleType | None":
+    """Return a core helper loaded by file path, or None.
+
+    The relay also runs as a standalone copy with no repo (so no ``core/``)
+    above it, and it never puts the repo on sys.path, so the helper is loaded
+    from its file when present.
+    """
+    path = _ROOT / rel
+    if not path.is_file():
+        return None
+    mod = sys.modules.get(name)
+    if mod is not None:
+        return mod
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except (ImportError, OSError, SyntaxError):
+        return None
+    sys.modules[name] = mod
+    return mod
+
+
+def _state_root() -> Path:
+    """Return the runtime-state root (WA9, s185 C45a; core/runtime_paths.py).
+
+    The per-user folder in the packaged profile, else this checkout.
+    """
+    paths = _load_sibling("rc_relay_runtime_paths", "core/runtime_paths.py")
+    return paths.state_root() if paths is not None else _ROOT
+
 
 # Lane 8 audit 2026-08-03. The service host runs this under pythonw.exe
 # (originally read from the RC-LiveClientRelay task XML; the host keeps that
@@ -52,9 +92,9 @@ _DEFAULT_LOG_FILE = _ROOT / "logs" / "liveclient_relay.log"
 
 
 def _log_file() -> Path:
-    """logs/liveclient_relay.log, or a non-empty ``RC_LIVECLIENT_RELAY_LOG``."""
+    """<state root>/logs/liveclient_relay.log, or a non-empty ``RC_LIVECLIENT_RELAY_LOG``."""
     override = (os.environ.get(LOG_FILE_ENV) or "").strip()
-    return Path(override) if override else _DEFAULT_LOG_FILE
+    return Path(override) if override else _state_root() / "logs" / "liveclient_relay.log"
 
 
 class _LFFileHandler(logging.FileHandler):
@@ -83,6 +123,12 @@ logging.basicConfig(
         _LFFileHandler(str(_LOG_FILE), encoding="utf-8"),
     ],
 )
+# REL-3 (ADR-021 D4, s185 C45a): a separate process, so the main process's
+# redaction never reaches it; secrets are redacted on its own root handlers
+# (core/log_scrub.py, loaded from its file; a standalone copy has none).
+_SCRUB = _load_sibling("rc_relay_log_scrub", "core/log_scrub.py")
+if _SCRUB is not None:
+    _SCRUB.install_root_redaction()
 log = logging.getLogger("liveclient_relay")
 
 
@@ -102,7 +148,7 @@ def _upload_url() -> str:
 
 def _token_candidates() -> list[Path]:
     """Config files searched for the vision token, in priority order."""
-    return [_ROOT / "config" / "vision_token.txt",
+    return [_state_root() / "config" / "vision_token.txt",
             Path(__file__).resolve().parent / "vision_token.txt"]
 
 

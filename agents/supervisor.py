@@ -68,6 +68,7 @@ import time
 import traceback
 from typing import Any
 
+from core.log_scrub import install_handler_redaction as _install_handler_redaction
 from core.log_scrub import scrub_log as _scrub_log_text
 
 from agents.agent0_gatekeeper.evaluator import Evaluator
@@ -1150,6 +1151,10 @@ def main() -> int:
     # RM-909 (d): the rc.* -> supervisor.log tee is this process's, not an
     # importer's, so it is installed here rather than at import.
     _install_rc_log_tee()
+    # REL-3 (ADR-021 D4, s185 C45a): a separate service process (dev
+    # profile), so the main process's redaction never reaches it; secrets are
+    # redacted on the supervisor handlers (shared with the rc.* tee above).
+    _install_handler_redaction("supervisor")
     try:
         return asyncio.run(_run())
     except KeyboardInterrupt:

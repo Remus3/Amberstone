@@ -43,6 +43,9 @@ def _bundle(tmp_path: Path) -> Path:
     shutil.copyfile(REPO / "ops" / "rc_transactional_deploy.py",
                     root / "ops" / "rc_transactional_deploy.py")
     shutil.copyfile(REPO / ".gitignore", root / ".gitignore")
+    # WA9 (s185 C45a): the host resolves its state root with core/runtime_paths.py.
+    (root / "core").mkdir()
+    shutil.copyfile(REPO / "core" / "runtime_paths.py", root / "core" / "runtime_paths.py")
     lic = b"Apache License\n"
     (root / "LICENSE").write_bytes(lic)
     (root / "backend-manifest.json").write_text(json.dumps({
@@ -58,7 +61,9 @@ def test_g_the_host_restarts_a_service_on_the_restart_command(tmp_path):
     rps.check_launcher_from_unpacked(root, interpreter=Path(sys.executable), work_dir=tmp_path)
     assert rps.failures() == [], rps.failures()
     assert any(p.startswith("host restarted the probe service") for p in rps._passes), rps._passes
-    status = json.loads((root / "ops" / "runtime" / "launcher_status.json").read_text("utf-8"))
+    # WA9 (s185 C45a): the status file lives under the state root the smoke hands over.
+    state = tmp_path / rps.LAUNCHER_STATE_DIR
+    status = json.loads((state / "ops" / "runtime" / "launcher_status.json").read_text("utf-8"))
     rec = next(c for c in status["commands"] if c["id"] == rps.LAUNCHER_RESTART_ID)
     assert rec["results"] == {rps.LAUNCHER_PROBE_SERVICE: "restarted"}
 

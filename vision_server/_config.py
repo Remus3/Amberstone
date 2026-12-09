@@ -17,13 +17,17 @@ import time
 from pathlib import Path
 
 from core.log_rotation import LFFileHandler
+from core.log_scrub import install_root_redaction
+from core.runtime_paths import state_path
 
 # -- Logger -----------------------------------------------------------------
 # P2-W1-app-A CWD hardening: anchor the log file to the repo root (this
 # module's grandparent dir) instead of the process CWD. dashboard/server.py
 # spawns this server by file path, so a CWD other than the repo root would
 # otherwise scatter moon_vision_server.log to wherever the spawn happened.
-_LOG_PATH = Path(__file__).resolve().parent.parent / "moon_vision_server.log"
+# WA9 (s185 C45a): the root is the runtime-state root (core/runtime_paths.py),
+# the checkout in dev and the per-user folder in the packaged profile.
+_LOG_PATH = state_path("moon_vision_server.log")
 # RM-812: a non-empty RC_VISION_SERVER_LOG replaces _LOG_PATH (the default,
 # kept as the anchored constant) as the handler's file. Read at import, when
 # the handler is built; the test suite points it at tmp_path, so a child that
@@ -59,6 +63,11 @@ def _log_handlers() -> list[logging.Handler]:
         handlers.append(logging.StreamHandler(sys.stdout))
     target = _log_target()
     try:
+        if target == _LOG_PATH:
+            # WA9: a fresh per-user state root has no folder yet. Only the
+            # default is created; an RC_VISION_SERVER_LOG override keeps the
+            # missing-directory contract below.
+            target.parent.mkdir(parents=True, exist_ok=True)
         handlers.append(LFFileHandler(str(target), encoding="utf-8"))
     except OSError as exc:
         source = LOG_PATH_ENV if target != _LOG_PATH else "default"
@@ -83,6 +92,10 @@ def _configure_logging() -> None:
         format="%(asctime)s [%(levelname)s] %(message)s",
         handlers=_log_handlers(),
     )
+    # REL-3 (ADR-021 D4, s185 C45a): the vision server is its own process,
+    # so the main process's redaction never reaches it; secrets are redacted
+    # on the root handlers built here.
+    install_root_redaction()
 
 
 _configure_logging()

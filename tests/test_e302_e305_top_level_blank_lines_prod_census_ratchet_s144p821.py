@@ -18,7 +18,7 @@ line reflow would also touch about 70 files for no behaviour change.
   decorator when decorated) of a module-level def / class, and fewer than two blank lines sit above its leading comment
   block. E305: the row is a module-level statement that is not a def / class, the statement before it in the module
   body is a def / class, and fewer than two blank lines sit above its leading comment block. A stray shape (a finding
-  the rule no longer means) fails it. The kind split (112 def and 11 class for E302; 65 sites with one blank line and
+  the rule no longer means) fails it. The kind split (111 def and 11 class for E302; 65 sites with one blank line and
   16 with none for E305) is pinned too.
 
 A NEW finding is either a whitespace slip to fix or another deliberate layout (add a row here on purpose). Test code is
@@ -73,7 +73,6 @@ _CENSUS = {
         "tft/tft_state_reader.py": 2,
         "tools/bootstrap_env_check.py": 1,
         "tools/dev_cli.py": 2,
-        "tools/hotkey_listener.py": 1,
         "tools/lcu_agent.py": 1,
         "tools/run_phase2_perf.py": 13,
         "tools/run_phase2_smoke.py": 1,
@@ -204,8 +203,9 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E302", "E305"]
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [123, 81]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [28, 54]
+    # s185 C45a: tools/hotkey_listener.py went clean (E302 fixed beside the WA9 edit).
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [122, 81]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [27, 54]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():
@@ -276,7 +276,7 @@ def test_every_site_has_its_rules_own_shape():
             else:
                 kinds[(rule, kind)] += 1
     assert not bad, f"sites that do not have their rule's shape: {bad}"
-    assert kinds == Counter({('E302', 'def'): 112, ('E302', 'class'): 11, ('E305', '1'): 65, ('E305', '0'): 16})
+    assert kinds == Counter({('E302', 'def'): 111, ('E302', 'class'): 11, ('E305', '1'): 65, ('E305', '0'): 16})
 
 
 def test_rules_are_preview_only():

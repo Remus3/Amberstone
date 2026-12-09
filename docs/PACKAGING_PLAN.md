@@ -1184,6 +1184,82 @@ earlier, against the dev profile).
   (the D7 user-data prompt), which the boot-route scan also reads; `script:`
   stays banned. The signtool hook, the installer build and the installed-exe
   smoke are still open.
+- WA9 part A (s185 C45a): runtime state leaves the install dir.
+  - Resolver: `core/runtime_paths.py` (stdlib only), the ONE switch
+    `RC_STATE_ROOT`. Unset = the install root (the dev checkout, exactly as
+    before); absolute = that folder, with the install-relative layout kept
+    (`ops/runtime`, `logs`, `data`, `config`). Target: D7's userData, so
+    `<userData>\backend` = `%APPDATA%\Amberstone\backend` (decision recorded
+    in the module docstring; D7 names userData but no backend sub-folder).
+  - Switch: the service host's `--profile` (`ops/launcher/service_host.py`
+    `main`, `resolve_state_root`). packaged = the shell's `RC_STATE_ROOT`,
+    else, for an installed bundle (it ships `backend-manifest.json`),
+    `%APPDATA%\Amberstone\backend`, else the install root (a packaged run
+    against a checkout or test tree never touches the real per-user
+    folder); exported to every service (main.py
+    under the supervisor, vision and DS under their watchdogs inherit it);
+    dev = the checkout, an inherited `RC_STATE_ROOT` stripped.
+  - Routed: the host's status file, pid lock, log and generated supervisor
+    config; the vision token (provisioned and read: `core/vision_token.py`,
+    `tools/lcu_agent.py`, `tools/liveclient_relay.py`); the LCU agent,
+    hotkey listener, relay, vision server and DS logs; the three hotkey
+    signal files. `dash_token.txt` is never written in the packaged profile
+    (ADR-021 D4: the gate token is the shell secret, or a per-run token the
+    host mints when none came, so the gate fails closed); dev unchanged.
+  - Still under the install root, pinned EXACTLY by
+    `tests/test_wa9_runtime_state_root_s185c45a.py` `INSTALL_COUPLED` (a
+    packaged host run against a read-only install, audit-hook recorded,
+    with a misrouted-write positive control): `ops/runtime/supervisor_requests`
+    (frozen supervisor + DevRuntime channel), `ops/runtime/launcher/host_stops.json`
+    (read by the shell-run update cycle), `ops/runtime/deploy_request.key`
+    and its `ops/runtime/first_run` scratch (the PKG-2 deploy pipeline, which
+    also rewrites the install dir by design; WA9 part B).
+  - Inventory: every write-mode open, write_text / write_bytes, os.replace,
+    mkdir, sqlite3.connect, FileHandler, json.dump and atomic_write line in
+    the packaged closure (all tracked `.py` minus tests, scripts, docs,
+    ops/fleet_kit, ops/loop, oss, mc, rc-shell, rc-gep and tools except the
+    four service scripts). Measured at the C45a base: 226 files / 761 lines
+    (with the agent3 test suite); the ratchet's own measure (`_census`,
+    files that do not import the resolver, `test_*` excluded) after C45a:
+    603 lines in 189 files (core 217, ops 158, agents 59, tft 46, dashboard
+    37, lib 27, coaches 25, others 34), pinned and ratcheted down only. A
+    file that imports the resolver counts as routed even where some writes
+    stay put on purpose (the host's `INSTALL_COUPLED`; `tools/lcu_agent.py`
+    `force_scan.json`, `agent_state.json` and `rewind_history.db`, which share
+    readers with the main process).
+  - Why the rest waits: most of it is written or read by the FROZEN
+    main-process chain, so moving one side alone splits the state. Operator
+    asks (the minimal edit each needs; `from core.runtime_paths import
+    state_root`):
+    - `main.py:40` hands `APP_DIR` to `core/log_setup.py:131` (logs): pass
+      `state_root()` instead.
+    - `main.py:93` and `main.py:124` (DevRuntime and MetricsCache runtime
+      dir, read from the install's `ops/rc_config.json` at `main.py:82`):
+      pass `str(state_root() / <that value>)`; then the host's generated
+      supervisor config sets `runtime_dir` absolute (the frozen supervisor
+      already honours it, `ops/rc_supervisor.py:692`) and
+      `supervisor_requests` leaves `INSTALL_COUPLED`.
+    - `main.py:159` (log retention): `state_root() / "logs"`.
+    - `ops/rc_dev_runtime.py:565` builds `monitor_state.json` from
+      `project_root`, not `runtime_dir` (`:204`): use `self.runtime_dir`.
+    - `app/__init__.py:42` `DATA_FILE`: `state_root() / "coaching_data.json"`.
+    - `app/_game_lifecycle.py:236`, `:237`, `:241` (TFT live / coaching /
+      rating files under `SCRIPT_DIR / "data"`): the same root swap; then
+      the dashboard and coach readers of those files move with them.
+    - `main.py:74` (ResourceManager) and `main.py:166` (dashboard) are handed
+      `APP_DIR` but are not frozen: their writers route inside once the
+      frozen writers they share files with have moved.
+    No junction fallback: a junction inside the install dir needs a writable
+    install (the case WA9 exists for), and an uninstaller that recurses into
+    it could delete the user data it points at.
+  - Shell side (owned by the rc-shell main.js slice): pass
+    `RC_STATE_ROOT=<userData>\backend` in the host environment
+    (`rc-shell/src/launcher.js` `hostEnvironment`, called at
+    `rc-shell/src/main.js:2578`) and read `launcher_status.json`
+    (`rc-shell/src/main.js:2744` and `rc-shell/src/main.js:2852`) and the
+    hotkey signal files (`rc-shell/src/main.js:2342`, `rc_root.signalPaths`)
+    under it. Until it does, a packaged shell reads
+    the install-root status file the host no longer writes.
 
 ### REL-6 rc-gep Overwolf packaging (ADR-021 D1)
 

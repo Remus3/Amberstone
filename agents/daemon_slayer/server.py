@@ -91,6 +91,8 @@ from core.http_host_gate import HostAllowlistMixin
 from core.log_rotation import DEFAULT_BACKUP_COUNT as _LOG_BACKUP_COUNT
 from core.log_rotation import DEFAULT_MAX_BYTES as _LOG_MAX_BYTES
 from core.log_rotation import rotating_file_handler as _rotating_file_handler
+from core.log_scrub import install_root_redaction as _install_root_redaction
+from core.runtime_paths import state_path as _state_path
 from core.log_scrub import MAX_LINE_CHARS as _LOG_MAX_CHARS
 from core.log_scrub import scrub_log as _scrub_log
 from core.log_scrub import install_scrub_filter as _install_scrub_filter
@@ -3734,7 +3736,9 @@ def start_server(
 LOG_FILE_ENV = "RC_DS_LOG_FILE"
 LOG_FILE_HANDLER_NAME = "rc-ds-log-file"
 LOG_FILE_LEVEL = logging.WARNING  # RM-2106: the file contract is WARNING-and-up
-_LOG_FILE = Path(__file__).resolve().parents[2] / "logs" / "daemon_slayer.log"
+# WA9 (s185 C45a): under the runtime-state root (core/runtime_paths.py): the
+# checkout in dev, the per-user folder in the packaged profile.
+_LOG_FILE = _state_path("logs", "daemon_slayer.log")
 _LOG_FORMAT = "%(asctime)s %(name)s %(levelname)s %(message)s"
 _LOG_FILE_LOCK = threading.Lock()
 
@@ -3786,6 +3790,10 @@ def serve_forever(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
     """Blocking entry point used by the CLI."""
     logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT)
     install_file_log()
+    # REL-3 (ADR-021 D4, s185 C45a): DS is its own process, so the main
+    # process's redaction never reaches it; secrets are redacted on its
+    # root handlers (stderr and the log file).
+    _install_root_redaction()
     try:
         srv = start_server(host=host, port=port, patch=patch, data_root=data_root)
     except SnapshotNotFound as e:

@@ -253,8 +253,12 @@ _FROZEN_ROWS = {
 # s185 C35: ImportFrom 950 -> 952, Import 453 -> 452 and _SPAN_ROWS 2536 -> 2537, `from core import local_hosts` joined the
 # already-unsorted module blocks of agents/_supervisor_common.py and vision_server/__init__.py, and
 # vision_server/__init__.py dropped `import os`.
-_STATEMENTS = {"ImportFrom": 952, "Import": 452, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2537
+# s185 C45a: ImportFrom 952 -> 958, Import 452 -> 453 and _SPAN_ROWS 2537 -> 2544, the WA9 resolver /
+# log-redaction imports joined the already-unsorted module blocks of agents/daemon_slayer/server.py,
+# agents/supervisor.py, tools/lcu_agent.py, tools/liveclient_relay.py and vision_server/_config.py
+# (re-derived by this file's own measure; no row moved).
+_STATEMENTS = {"ImportFrom": 958, "Import": 453, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2544
 _MODULE_LEVEL = 178
 _NESTED = 101
 

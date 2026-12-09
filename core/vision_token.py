@@ -57,8 +57,9 @@ from __future__ import annotations
 
 import logging
 import os
-from pathlib import Path
 from typing import Literal
+
+from core.runtime_paths import state_path
 
 logger = logging.getLogger("core.vision_token")
 
@@ -66,7 +67,10 @@ logger = logging.getLogger("core.vision_token")
 # Resolution is env var OR config file ONLY; absence raises RuntimeError
 # so a misconfigured deploy fails loud at import time instead of silently
 # authenticating every request with a known constant.
-_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "vision_token.txt"
+# WA9 (ADR-021 D7, s185 C45a): the token is per-install state, so it lives
+# under the runtime-state root (core/runtime_paths.py): the checkout in dev,
+# the per-user folder the service host provisions it into when packaged.
+_CONFIG_PATH = state_path("config", "vision_token.txt")
 
 TokenSource = Literal["env", "config"]
 
