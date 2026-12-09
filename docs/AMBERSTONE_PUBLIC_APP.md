@@ -122,11 +122,11 @@ the packaging and game-id gaps ride RM-2159 and RM-2166.
   `overwolf.packages` lists "gep" only (`package.json:8-12`).
 - GAP rc-gep game ids: `rc-gep/src/features.js:20` hard-codes TFT ids 21570 /
   28164 / 28162, none confirmed from a fetched Overwolf page (only LoL 5426 is).
-- PASS disclaimer: verbatim in every site page footer (`site/index.html:265`,
+- PASS disclaimer: verbatim in every site page footer (`site/index.html:207`,
   and the same `p.disclaimer` line in 404, download, faq, features, privacy,
   support, terms) and in the app window (`rc-gep/renderer/app.js:46`, rendered
   at `:311` About and `:365` on the rail of every page).
-- PASS site claims: `site/features.html:157-162` and `site/index.html:215-217`
+- PASS site claims: `site/features.html:157-162` and `site/index.html:157-159`
   list the TFT and LoL bans; no win-rate, scouting or timer feature is
   advertised. Privacy and terms: DONE 2026-12-08, the DRAFT banners were
   removed (`site/privacy.html:36`, `site/terms.html:36`, operator-approved).

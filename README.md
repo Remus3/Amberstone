@@ -5,10 +5,7 @@ plan before the game, learn after it.**
 
 [![CI](https://github.com/Remus3/Amberstone/actions/workflows/ci.yml/badge.svg)](https://github.com/Remus3/Amberstone/actions/workflows/ci.yml) [![Docs guards](https://github.com/Remus3/Amberstone/actions/workflows/docs-guards.yml/badge.svg)](https://github.com/Remus3/Amberstone/actions/workflows/docs-guards.yml) [![Release](https://img.shields.io/github/v/release/Remus3/Amberstone?include_prereleases)](https://github.com/Remus3/Amberstone/releases) [![License: Apache-2.0](https://img.shields.io/github/license/Remus3/Amberstone)](./LICENSE) [![Platform: Windows](https://img.shields.io/badge/platform-Windows-lightgrey)](#install) [![Website](https://img.shields.io/badge/website-amberstone.lol-orange)](https://amberstone.lol)
 
-<!-- HERO SCREENSHOT placeholder: site/assets/screenshots/comp-book.png
-     (the Comp Book window, realistic sample data). Replace this comment with
-     a Markdown image of that path once the file is tracked; the relative-link
-     guard refuses a missing target, so it cannot be linked before then. -->
+![The Amberstone Comp Book window, shown with sample data](site/assets/screenshots/comp-book.png)
 
 Amberstone gives you a Teamfight Tactics plan you pick before you queue, keeps
 that plan one glance away while you play, and reviews your own match when it
@@ -41,10 +38,6 @@ The website is [amberstone.lol](https://amberstone.lol).
 
 ## Features
 
-<!-- SCREENSHOTS: site/assets/screenshots/pinned-plan.png and
-     site/assets/screenshots/post-game-review.png belong beside the two
-     features below once tracked. -->
-
 **Comp Book (Teamfight Tactics, before the game).** Browse pre-picked team
 compositions with their core units, main traits, item guidance for the carries,
 a difficulty label and short notes for the early, mid and late game. Pick one
@@ -56,10 +49,14 @@ movable panel over the game. It shows the same static entry you chose before
 the match. It never reads your board, shop or bench, and it never changes with
 what happens in the game.
 
+![The pinned plan panel, shown with sample data](site/assets/screenshots/pinned-plan.png)
+
 **Post-game review of your own matches.** When a match ends, Amberstone
 summarizes how your own game went and tracks your results over time, so you can
 pick one thing to work on next. It covers your matches only and shows them
 only to you.
+
+![A post-game review of one match, shown with sample data](site/assets/screenshots/post-game-review.png)
 
 **Reference.** Traits, champions and comps built from Riot's published set
 data, so the reference follows each new set and patch.

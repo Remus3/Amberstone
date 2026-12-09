@@ -286,8 +286,8 @@ performance expectations".
   holds, ends every child); no console window ever flashes (`CREATE_NO_WINDOW`). In the
   packaged profile `spawn_ds` never uses the scheduled-task route
   (`core/daemon_slayer_client.py:338`, `:352`), so DS stays in the job.
-- **Memory / leak soak:** a soak harness `tools/perf/soak.py` runs the unpacked build
-  from `<sidecar>\RC\Build` with demo fixtures replaying a synthetic game loop (no live
+- **Memory / leak soak:** a soak harness under `tools/perf/` (`soak.py`, built by
+  REL-8) runs the unpacked build from `<sidecar>\RC\Build` with demo fixtures replaying a synthetic game loop (no live
   game). Every 10 s it samples every process: private bytes, working set, handles,
   threads, GDI / USER objects (renderers), and Python `tracemalloc` top deltas from the
   services. Runs: a 30-minute CI smoke and an on-demand 4-8 h local soak. Pass: after a
