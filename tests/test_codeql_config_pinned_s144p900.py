@@ -47,7 +47,8 @@ _EXPECTED_MATRIX = {
 _PY_EXT = {".py", ".pyw", ".pyi"}
 _JS_EXT = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
 _ANALYSABLE_EXT = _PY_EXT | _JS_EXT
-_PUSH_GLOB_EXTS = {".py", ".js", ".ts", ".mjs"}
+# s185 C47: + .cjs for rc-gep/src/preload.cjs (the ow-electron preload is CommonJS).
+_PUSH_GLOB_EXTS = {".py", ".js", ".ts", ".mjs", ".cjs"}
 _PUSH_REQUIRED_GLOBS = {".github/workflows/**", ".github/codeql/**"}
 
 
@@ -140,13 +141,15 @@ def test_push_filter_covers_every_tracked_analysable_extension():
     assert sum(_ext(p) == ".py" for p in live) >= 1000
     assert sum(_ext(p) == ".js" for p in live) >= 50
     assert sum(_ext(p) == ".mjs" for p in live) >= 10
+    assert "rc-gep/src/preload.cjs" in live
 
 
 def test_probes_are_live():
     # Uncovered-extension scanner: a tracked .tsx outside the archive is reported; inside the ignore it is not.
     assert _uncovered_exts(["a/b.tsx", "c.py"], _EXPECTED_IGNORE, {".py"}) == {".tsx"}
     assert _uncovered_exts(["docs/_archive/x/b.tsx"], _EXPECTED_IGNORE, {".py"}) == set()
-    assert _uncovered_exts(["web/x.cjs"], [], _PUSH_GLOB_EXTS) == {".cjs"}
+    assert _uncovered_exts(["web/x.cts"], [], _PUSH_GLOB_EXTS) == {".cts"}
+    assert _uncovered_exts(["web/x.cjs"], [], _PUSH_GLOB_EXTS) == set()
     # Glob matcher: archive globs match at depth, not siblings.
     assert _glob_matches("docs/_archive/a/b/c.js", "docs/_archive/**")
     assert not _glob_matches("docs/other/c.js", "docs/_archive/**")

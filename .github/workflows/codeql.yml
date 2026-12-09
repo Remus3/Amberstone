@@ -38,6 +38,7 @@ on:
       - '**/*.js'
       - '**/*.ts'
       - '**/*.mjs'
+      - '**/*.cjs'
       - '.github/workflows/**'
       - '.github/codeql/**'
   pull_request:
