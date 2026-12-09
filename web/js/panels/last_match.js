@@ -730,9 +730,9 @@ function _setMeta(m, historyCount, _enriched) {
   if (!meta) return;
   const parts = [_modeText(m.mode), _matchAgo(m.timestamp)];
   if (typeof historyCount === "number" && historyCount > 0) {
-    parts.push(`baseline · ${historyCount} prior games`);
+    parts.push(`baseline - ${historyCount} prior games`);
   }
-  meta.textContent = parts.filter(Boolean).join(" · ");
+  meta.textContent = parts.filter(Boolean).join(" - ");
 }
 
 // S144-U-344: the hero name is a "show this champion in History" control

@@ -233,7 +233,7 @@ function renderStats(p) {
     const sh = dist ? "" : (safe(p.powerspike_status) || "");
     const ns = dist ? "" : (safe(p.next_spike) || "");
     let v = sh;
-    if (ns && ns !== "-") v = sh ? `${sh} · ${ns}` : ns;
+    if (ns && ns !== "-") v = sh ? `${sh} - ${ns}` : ns;
     setv("st-spike-status", v || "-");
   }
   setv("st-cs-at-10",     p.cs_at_10);
@@ -265,7 +265,7 @@ function renderStats(p) {
     const td = safe(p.time_dead_summary) || "";
     const ta = safe(p.time_alive_pct) || "";
     let v = td;
-    if (ta && ta !== "-") v = td ? `${td} · alive ${ta}` : `alive ${ta}`;
+    if (ta && ta !== "-") v = td ? `${td} - alive ${ta}` : `alive ${ta}`;
     setv("st-time-dead", v || "-");
   }
   setv("st-skillshot",    p.skillshot_summary);
@@ -313,7 +313,7 @@ function renderStats(p) {
   const mh = safe(p.matchup_history) || "";
   const cw = safe(p.counter_warning) || "";
   let matchup = mh;
-  if (cw && cw !== "-") matchup = mh ? `${mh} · ${cw}` : cw;
+  if (cw && cw !== "-") matchup = mh ? `${mh} - ${cw}` : cw;
   setv("st-matchup", matchup || "-");
   setv("st-champ-key",    p.champ_key_metric);
   setv("st-keystone",     p.keystone_procs);
@@ -326,7 +326,7 @@ function renderStats(p) {
     const sd = safe(p.lp_session_delta) || "";
     const dur = safe(p.session_duration) || "";
     let v = sd;
-    if (dur && dur !== "-") v = sd ? `${sd} · ${dur}` : dur;
+    if (dur && dur !== "-") v = sd ? `${sd} - ${dur}` : dur;
     setv("st-session-delta", v || "-");
   }
   setv("st-gold-diff-trend", p.team_gold_diff_trend);
