@@ -112,13 +112,17 @@ _READ_PAIR = """async (sr) => {
 
 # The reminders the app itself shows before the pick goes in (the DS
 # Controls pane is unhidden by its own renderer, after the hint is attached).
+# RM-2129: the TFT Comp Book card (#ovt-planner) is un-hidden only when its
+# book fetch lands, one fetch AFTER the mode stamp, so the TFT read waits for
+# its reminder too (CI 47779090233 / 48170187202 read the launcher alone).
 _SHOWN_JS = """(sels) => sels.every((s) => {
   const h = document.querySelector(s + ' > .ovx-hotkey-hint');
   return !!h && h.checkVisibility();
 })"""
+_LAUNCHER = ["#w-launcher"]
 _SHOWN = {
-    "sr": ["#w-launcher", "#am-pane-ovds", "#view-active-match .am-pane-build"],
-    "tft": ["#w-launcher"],
+    "sr": [*_LAUNCHER, "#am-pane-ovds", "#view-active-match .am-pane-build"],
+    "tft": [*_LAUNCHER, "#ovt-planner"],
 }
 
 
@@ -234,7 +238,7 @@ def test_the_tft_wait_needs_the_mode_stamp_not_just_the_launcher_hint(
                   + "/?ui_mock=1&mode=tft&overlay=1&theme=hextech",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(f"() => {_BOOTED_JS}", timeout=10_000)
-        page.wait_for_function(_SHOWN_JS, arg=_SHOWN["tft"], timeout=10_000)
+        page.wait_for_function(_SHOWN_JS, arg=_LAUNCHER, timeout=10_000)
         assert held, "the TFT fixture request never reached the held route"
         assert not page.evaluate(_ready_js("tft")), (
             "the new wait passed before the mode stamp")
@@ -244,6 +248,54 @@ def test_the_tft_wait_needs_the_mode_stamp_not_just_the_launcher_hint(
             "this control cannot show the race", old["live"])
         held[0].continue_()
         page.wait_for_function(_ready_js("tft"), timeout=10_000)
+        # the Comp Book card lands one fetch after the stamp (the test below)
+        page.wait_for_function(_SHOWN_JS, arg=_SHOWN["tft"], timeout=10_000)
+        new = page.evaluate(_READ_PAIR, False)
+        assert {h["id"] for h in new["live"]} == _EXPECT["tft"], new["live"]
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
+
+
+def test_the_tft_wait_needs_the_comp_book_card_not_just_the_mode_stamp(
+        mock_server, pw_browser):
+    # RM-2129 second race (CI 47779090233 and 48170187202 read {'w-launcher'}
+    # where {'w-launcher', 'w-tft-planner'} was expected). The mode stamp's
+    # own render pass (main.js _amMockLoad -> renderTftOverlay) is what first
+    # asks the Comp Book card for its book (overlay_tft_comps.js render ->
+    # schedule -> load); the card stays hidden until /data/ui_mock/
+    # tft_compbook.json lands and its rerender un-hides it. So the stamp is
+    # true one fetch BEFORE the planner reminder is on the field. The book is
+    # held here (a slow fetch stands in for CI load), which makes the order
+    # deterministic: the stamp passes, the read is the launcher alone, and the
+    # reminders wait must not pass until the book is released.
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(
+        ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    held: list = []
+    page.route("**/data/ui_mock/tft_compbook.json",
+               lambda route: held.append(route))
+    try:
+        with page.expect_request("**/data/ui_mock/tft_compbook.json",
+                                 timeout=10_000):
+            page.goto(mock_server.url
+                      + "/?ui_mock=1&mode=tft&overlay=1&theme=hextech",
+                      wait_until="domcontentloaded", timeout=15_000)
+            page.wait_for_function(_ready_js("tft"), timeout=10_000)
+        stamped = page.evaluate(_READ_PAIR, False)
+        assert held, "the Comp Book request never reached the held route"
+        assert {h["id"] for h in stamped["live"]} == {"w-launcher"}, (
+            "the stamp-only read already had the planner reminder, so this "
+            "control cannot show the race", stamped["live"])
+        assert not page.evaluate(_SHOWN_JS, _SHOWN["tft"]), (
+            "the reminders wait passed before the Comp Book card landed")
+        held[0].continue_()
+        page.wait_for_function(_SHOWN_JS, arg=_SHOWN["tft"], timeout=10_000)
         new = page.evaluate(_READ_PAIR, False)
         assert {h["id"] for h in new["live"]} == _EXPECT["tft"], new["live"]
     finally:
