@@ -1,0 +1,287 @@
+{
+  "preview": true,
+  "synthetic": true,
+  "note": "SYNTHETIC demo data for Amberstone screenshots (s185). Every value is invented. Unit, trait and item names come from the tracked Set 19 / patch 16.23.1 set data (tests/fixtures/tft_setdata/ddragon_set19_c4c.json, data/icons/items/) so the boards read as plausible; trait memberships are illustrative. The only player name is from the fictional set in data/demo/README.md. Same shape as rc-gep/renderer/data/mock_data.js (MOCK) so tools/capture_amberstone_demo_shots.py can serve it in place of the preview module. No augments, no win-rates, no live-board readout and no other player's data, per the public-app compliance envelope (docs/AMBERSTONE_PUBLIC_APP.md section 2).",
+  "provenance": {
+    "compbook": "data/demo/amberstone_app_demo.json (synthetic)",
+    "post_game": "data/demo/amberstone_app_demo.json (synthetic)"
+  },
+  "player": {
+    "riot_id": "Lantern#AMB1",
+    "region_label": "Demo"
+  },
+  "compbook": {
+    "set_id": 19,
+    "set_content_version": "16.23.1",
+    "selected_comp_id": "demo-ahri-arcanist",
+    "comps": [
+      {
+        "comp_id": "demo-ahri-arcanist",
+        "origin": "operator",
+        "label": "Ahri Arcanists",
+        "carry": {
+          "unit_api": "DA_19_Ahri",
+          "name": "Ahri",
+          "cost": 4,
+          "items": [
+            {"api": "DA_BlueBuff", "name": "Blue Buff"},
+            {"api": "DA_RabadonsDeathcap", "name": "Rabadon's Deathcap"},
+            {"api": "DA_JeweledGauntlet", "name": "Jeweled Gauntlet"}
+          ]
+        },
+        "boards": {
+          "early": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Annie19"],
+          "mid": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Annie19", "DA_Evelynn19", "DA_Kaisa19", "DA_19_Ahri"],
+          "late": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Evelynn19", "DA_Kaisa19", "DA_19_Ahri", "DA_Leona19", "DA_AkaliKDA19", "DA_DrMundo19"]
+        },
+        "units": {
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Neeko19": {"name": "Neeko", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_Annie19": {"name": "Annie", "cost": 2},
+          "DA_Evelynn19": {"name": "Evelynn", "cost": 3},
+          "DA_Kaisa19": {"name": "Kai'Sa", "cost": 3},
+          "DA_19_Ahri": {"name": "Ahri", "cost": 4},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_AkaliKDA19": {"name": "Akali", "cost": 5},
+          "DA_DrMundo19": {"name": "Dr. Mundo", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "Arcanist", "count": 4},
+          {"trait": "K/DA", "count": 4},
+          {"trait": "Bodyguard", "count": 2}
+        ],
+        "three_star": ["DA_Lillia19"],
+        "games": 9,
+        "notes": "Slow roll at level 7 for Ahri, then push 8 for Leona and Akali.",
+        "inferred": false
+      },
+      {
+        "comp_id": "demo-kaisa-kda",
+        "origin": "own",
+        "label": "K/DA Kai'Sa",
+        "carry": {
+          "unit_api": "DA_Kaisa19",
+          "name": "Kai'Sa",
+          "cost": 3,
+          "items": [
+            {"api": "DA_GuinsoosRageblade", "name": "Guinsoo's Rageblade"},
+            {"api": "DA_InfinityEdge", "name": "Infinity Edge"},
+            {"api": "DA_LastWhisper", "name": "Last Whisper"}
+          ]
+        },
+        "boards": {
+          "early": ["DA_Yunara19", "DA_Neeko19", "DA_Lillia19"],
+          "mid": ["DA_Yunara19", "DA_Neeko19", "DA_Kaisa19", "DA_Briar19", "DA_Evelynn19", "DA_Gragas19"],
+          "late": ["DA_Neeko19", "DA_Kaisa19", "DA_Briar19", "DA_Evelynn19", "DA_19_Ahri", "DA_AkaliKDA19", "DA_Leona19", "DA_MissFortune19"]
+        },
+        "units": {
+          "DA_Yunara19": {"name": "Yunara", "cost": 1},
+          "DA_Neeko19": {"name": "Neeko", "cost": 1},
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_Kaisa19": {"name": "Kai'Sa", "cost": 3},
+          "DA_Briar19": {"name": "Briar", "cost": 3},
+          "DA_Evelynn19": {"name": "Evelynn", "cost": 3},
+          "DA_19_Ahri": {"name": "Ahri", "cost": 4},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_AkaliKDA19": {"name": "Akali", "cost": 5},
+          "DA_MissFortune19": {"name": "Miss Fortune", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "K/DA", "count": 4},
+          {"trait": "Arcanist", "count": 2}
+        ],
+        "three_star": ["DA_Kaisa19"],
+        "games": 5,
+        "notes": "Reroll at level 6 for Kai'Sa three-star.",
+        "inferred": true
+      },
+      {
+        "comp_id": "demo-yorick-pentakill",
+        "origin": "own",
+        "label": "Pentakill Yorick",
+        "carry": {
+          "unit_api": "DA_Yorick19",
+          "name": "Yorick",
+          "cost": 4,
+          "items": [
+            {"api": "DA_Bloodthirster", "name": "Bloodthirster"},
+            {"api": "DA_SteraksGage", "name": "Sterak's Gage"},
+            {"api": "DA_TitansResolve", "name": "Titan's Resolve"}
+          ]
+        },
+        "boards": {
+          "early": ["DA_Olaf19", "DA_Karthus19", "DA_Gnar19"],
+          "mid": ["DA_Olaf19", "DA_Karthus19", "DA_Gnar19", "DA_Viego19", "DA_Gragas19", "DA_Yorick19"],
+          "late": ["DA_Olaf19", "DA_Karthus19", "DA_Viego19", "DA_Gragas19", "DA_Yorick19", "DA_Kayle19", "DA_Leona19", "DA_Mordekaiser19"]
+        },
+        "units": {
+          "DA_Olaf19": {"name": "Olaf", "cost": 1},
+          "DA_Gnar19": {"name": "Gnar", "cost": 1},
+          "DA_Karthus19": {"name": "Karthus", "cost": 2},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_Viego19": {"name": "Viego", "cost": 3},
+          "DA_Yorick19": {"name": "Yorick", "cost": 4},
+          "DA_Kayle19": {"name": "Kayle", "cost": 4},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_Mordekaiser19": {"name": "Mordekaiser", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "Pentakill", "count": 4},
+          {"trait": "Bodyguard", "count": 2}
+        ],
+        "three_star": [],
+        "games": 3,
+        "notes": "",
+        "inferred": true
+      },
+      {
+        "comp_id": "demo-akali-true-damage",
+        "origin": "solver",
+        "label": "True Damage Akali",
+        "carry": {
+          "unit_api": "DA_Akali_TrueDamage19",
+          "name": "Akali",
+          "cost": 5,
+          "items": [
+            {"api": "DA_JeweledGauntlet", "name": "Jeweled Gauntlet"},
+            {"api": "DA_InfinityEdge", "name": "Infinity Edge"},
+            {"api": "DA_HandOfJustice", "name": "Hand of Justice"}
+          ]
+        },
+        "boards": {
+          "early": ["DA_Kennen19", "DA_Qiyana19", "DA_Camille19"],
+          "mid": ["DA_Kennen19", "DA_Qiyana19", "DA_Camille19", "DA_Senna19", "DA_Ekko19"],
+          "late": ["DA_Qiyana19", "DA_Senna19", "DA_Ekko19", "DA_Yasuo19", "DA_Locke19", "DA_Akali_TrueDamage19", "DA_Pyke19"]
+        },
+        "units": {
+          "DA_Kennen19": {"name": "Kennen", "cost": 1},
+          "DA_Qiyana19": {"name": "Qiyana", "cost": 2},
+          "DA_Camille19": {"name": "Camille", "cost": 2},
+          "DA_Senna19": {"name": "Senna", "cost": 3},
+          "DA_Ekko19": {"name": "Ekko", "cost": 3},
+          "DA_Yasuo19": {"name": "Yasuo", "cost": 4},
+          "DA_Locke19": {"name": "Locke", "cost": 4},
+          "DA_Akali_TrueDamage19": {"name": "Akali", "cost": 5},
+          "DA_Pyke19": {"name": "Pyke", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "True Damage", "count": 4}
+        ],
+        "three_star": [],
+        "games": null,
+        "notes": "",
+        "inferred": false
+      },
+      {
+        "comp_id": "demo-mundo-bodyguard",
+        "origin": "solver",
+        "label": "Bodyguard Frontline",
+        "carry": {
+          "unit_api": "DA_DrMundo19",
+          "name": "Dr. Mundo",
+          "cost": 5,
+          "items": [
+            {"api": "DA_GargoyleStoneplate", "name": "Gargoyle Stoneplate"},
+            {"api": "DA_WarmogsArmor", "name": "Warmog's Armor"},
+            {"api": "DA_SunfireCape", "name": "Sunfire Cape"}
+          ]
+        },
+        "boards": {
+          "early": ["DA_Sett19", "DA_Gragas19", "DA_Olaf19"],
+          "mid": ["DA_Sett19", "DA_Gragas19", "DA_KSante19", "DA_Leona19", "DA_Swain19"],
+          "late": ["DA_Sett19", "DA_Gragas19", "DA_KSante19", "DA_Leona19", "DA_Swain19", "DA_DrMundo19", "DA_Rell19"]
+        },
+        "units": {
+          "DA_Sett19": {"name": "Sett", "cost": 1},
+          "DA_Olaf19": {"name": "Olaf", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_KSante19": {"name": "K'Sante", "cost": 3},
+          "DA_Swain19": {"name": "Swain", "cost": 3},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_DrMundo19": {"name": "Dr. Mundo", "cost": 5},
+          "DA_Rell19": {"name": "Rell", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "Bodyguard", "count": 4}
+        ],
+        "three_star": [],
+        "games": null,
+        "notes": "",
+        "inferred": false
+      },
+      {
+        "comp_id": "demo-vayne-fast8",
+        "origin": "solver",
+        "label": "Fast 8 Vayne",
+        "carry": {
+          "unit_api": "DA_Vayne19",
+          "name": "Vayne",
+          "cost": 4,
+          "items": [
+            {"api": "DA_GuinsoosRageblade", "name": "Guinsoo's Rageblade"},
+            {"api": "DA_KrakensFury", "name": "Kraken's Fury"},
+            {"api": "DA_InfinityEdge", "name": "Infinity Edge"}
+          ]
+        },
+        "boards": {
+          "early": ["DA_Varus19", "DA_Kennen19", "DA_Camille19"],
+          "mid": ["DA_Varus19", "DA_Camille19", "DA_Senna19", "DA_Swain19", "DA_Leona19"],
+          "late": ["DA_Senna19", "DA_Swain19", "DA_Leona19", "DA_Vayne19", "DA_Kayle19", "DA_Mordekaiser19", "DA_Nidalee19", "DA_Rell19"]
+        },
+        "units": {
+          "DA_Varus19": {"name": "Varus", "cost": 1},
+          "DA_Kennen19": {"name": "Kennen", "cost": 1},
+          "DA_Camille19": {"name": "Camille", "cost": 2},
+          "DA_Senna19": {"name": "Senna", "cost": 3},
+          "DA_Swain19": {"name": "Swain", "cost": 3},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_Vayne19": {"name": "Vayne", "cost": 4},
+          "DA_Kayle19": {"name": "Kayle", "cost": 4},
+          "DA_Mordekaiser19": {"name": "Mordekaiser", "cost": 5},
+          "DA_Nidalee19": {"name": "Nidalee", "cost": 5},
+          "DA_Rell19": {"name": "Rell", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "Bodyguard", "count": 2},
+          {"trait": "Pentakill", "count": 2}
+        ],
+        "three_star": [],
+        "games": null,
+        "notes": "",
+        "inferred": true
+      }
+    ]
+  },
+  "post_game": {
+    "mode": "TFT",
+    "queue_label": "Ranked",
+    "set_number": 19,
+    "timestamp": "2026-12-06 21:14:03",
+    "duration_s": 2287,
+    "placement": 1,
+    "lobby_size": 8,
+    "hp_final": 34,
+    "level": 9,
+    "gold_left": 6,
+    "last_round": 38,
+    "board": [
+      {"name": "Ahri", "star": 2, "cost": 4, "items": ["Blue Buff", "Rabadon's Deathcap", "Jeweled Gauntlet"], "traits": ["K/DA", "Arcanist"]},
+      {"name": "Akali", "star": 2, "cost": 5, "items": ["Hand of Justice"], "traits": ["K/DA"]},
+      {"name": "Dr. Mundo", "star": 1, "cost": 5, "items": ["Gargoyle Stoneplate", "Warmog's Armor", "Dragon's Claw"], "traits": ["Record Mogul", "Bodyguard"]},
+      {"name": "Leona", "star": 2, "cost": 4, "items": ["Crownguard"], "traits": ["Bodyguard"]},
+      {"name": "Kai'Sa", "star": 2, "cost": 3, "items": [], "traits": ["K/DA"]},
+      {"name": "Evelynn", "star": 2, "cost": 3, "items": [], "traits": ["K/DA"]},
+      {"name": "Gragas", "star": 2, "cost": 2, "items": ["Bramble Vest"], "traits": ["Bodyguard"]},
+      {"name": "Neeko", "star": 2, "cost": 1, "items": [], "traits": ["Arcanist"]},
+      {"name": "Lillia", "star": 3, "cost": 1, "items": ["Spear of Shojin"], "traits": ["Arcanist"]}
+    ],
+    "traits": [
+      {"name": "K/DA", "units": 4, "tier": 2, "active": true},
+      {"name": "Arcanist", "units": 3, "tier": 1, "active": true},
+      {"name": "Bodyguard", "units": 3, "tier": 1, "active": true},
+      {"name": "Record Mogul", "units": 1, "tier": 1, "active": true}
+    ]
+  }
+}

@@ -400,6 +400,19 @@ h2.h3-size { font-size: 1.45rem; margin-top: 0; }
 /* ---------- App-window mockups (HTML/CSS, illustrative) ---------- */
 .mock { margin: 0; }
 .mock figcaption { margin-top: 12px; font-size: 0.85rem; color: var(--text-muted); }
+/* Real captures of the app window (synthetic demo data, data/demo/). */
+.shot-link { display: block; border-radius: var(--radius-lg); }
+.shot-link:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+.shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #120f0b;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
 .app {
   background: #120f0b;
   border: 1px solid var(--border);
