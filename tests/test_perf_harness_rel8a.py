@@ -82,7 +82,13 @@ def _sawtooth(t):
 def test_budgets_file_holds_the_initial_rel8_budgets():
     data = json.loads(soak.BUDGETS_PATH.read_text(encoding="ascii"))
     assert data["schema_version"] == 1
-    assert data["measured_baseline"] is None
+    # s185 C50: the first measured baseline sits beside the budgets; it never edits them.
+    base = data["measured_baseline"]
+    assert isinstance(base, dict)
+    for key in ("date", "commit", "agent_env", "installer_mb", "cold_start_window_s",
+                "active_idle_cpu_percent_avg", "quit_to_zero_processes_s",
+                "leak_private_mb_per_h", "leak_handles_per_h", "verdicts"):
+        assert key in base, key
     b = data["budgets"]
     assert b["cold_start_to_window_s_max"] == 4.0
     assert b["dormant_cpu_percent_avg_max"] == 0.5

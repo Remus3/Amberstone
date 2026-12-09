@@ -21,5 +21,54 @@
     "ram_mb_total": "working set MB summed over the sampled processes, averaged over the post-warm-up samples",
     "leak_slopes": "ordinary least squares slope per process over the samples after leak_warmup_s; per hour"
   },
-  "measured_baseline": null
+  "measured_baseline": {
+    "date": "2026-12-09",
+    "commit": "cb7fe9e5a4",
+    "run": "s185 C50, REL-8 local release smoke on this PC (not the CI VM): installed build, window open, 15 min tools/perf/fake_game_loop.py then 5 min idle, soak.py --interval 10, default 600 s warm-up",
+    "agent_env": "launched with --disable-gpu-sandbox (GPU process CreateProcess error_code=18 in the agent session, RM-2172) and RC_STATE_ROOT set to a walk folder (QA isolation); numbers from a normal desktop launch may differ",
+    "installer_mb": 191.582,
+    "exe_file_version": "1.0.0.2001",
+    "exe_product_version": "1.0.0-beta.1",
+    "cold_start_window_s": 0.217,
+    "cold_start_services_ready_s": 5.281,
+    "active_game_cpu_percent_avg": 0.096,
+    "active_idle_cpu_percent_avg": 0.098,
+    "active_game_ram_mb_total_avg": 749.6,
+    "active_idle_ram_mb_total_avg": 783.4,
+    "dormant_cpu_percent_avg": null,
+    "dormant_ram_mb_total": null,
+    "dormant_note": "DORMANT (services off, watcher only) was not driven; the active RAM above is the whole window-open tree (12 processes), not a DORMANT figure",
+    "quit_to_zero_processes_s": 1.145,
+    "process_count": 12,
+    "listeners": "127.0.0.1:8888 and 127.0.0.1:8860 only; none after Quit",
+    "leak_window": "post-warm-up 600-1200 s (300 s of game, then the game end and 300 s idle); a 10-minute window, not the 4 h soak (RM-2173)",
+    "leak_private_mb_per_h": {
+      "renderer": 72.435,
+      "service_host": 53.079,
+      "shell_main": 16.659,
+      "main_py": 16.093,
+      "network_utility": 0.887,
+      "other_services_max": -0.047
+    },
+    "leak_handles_per_h": {
+      "renderer": 1773.189,
+      "gpu_process": 67.609,
+      "main_py": 21.616,
+      "shell_main": -8.332,
+      "service_host": 0.11,
+      "other_services_max": 0.0
+    },
+    "monotonic_handle_growth": ["renderer"],
+    "gdi_objects_total": 43,
+    "gdi_per_h": 0.0,
+    "verdicts": {
+      "installer_mb": "pass",
+      "cold_start_to_window": "pass",
+      "active_idle_cpu": "pass",
+      "quit_to_zero": "pass",
+      "leak_private_mb_per_h": "breach (renderer, service_host, shell_main, main_py; RM-2174)",
+      "leak_handles_per_h": "breach (renderer monotonic, gpu_process, main_py; RM-2174)",
+      "dormant_cpu_ram": "not measured"
+    }
+  }
 }
