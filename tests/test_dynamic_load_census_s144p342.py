@@ -126,6 +126,7 @@ _SITES = {
     ("tools/build_icons.py", "import_module", "_load"):
         "SIBLING: _load(name) binder; every in-file caller passes a literal (ops.loop.scratch_root, core.polled_json, "
         "and the tools-venv-only resvg_py / PIL.Image)",
+    ("tools/build_shell.py", "import_module", "default_tools_dir"): _LITERAL,
     ("tools/capture_amberstone_demo_shots.py", "import_module", "module"): _POLY,
     ("tools/ci_watchdog.py", "spec_from_file_location", "_kit_module"): _SIBLING,
     ("tools/landing_sampler.py", "import_module", "_kit"): _SIBLING,

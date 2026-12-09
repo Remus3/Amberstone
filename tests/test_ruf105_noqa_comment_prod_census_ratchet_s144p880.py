@@ -465,6 +465,7 @@ _CENSUS = {
     'tools/build_order_coverage.py': 4,
     'tools/build_portable.py': 4,
     'tools/build_rank_baselines.py': 7,
+    'tools/build_shell.py': 2,
     'tools/build_third_party_notices.py': 1,
     'tools/calibrate_vision.py': 2,
     'tools/caveman_default.py': 1,
@@ -664,7 +665,7 @@ _CODES = {
     "B018": 1,
     "BLE001": 1883,
     "D401": 1,
-    "E402": 407,
+    "E402": 409,
     "E501": 1,
     "E731": 2,
     "F401": 31,
@@ -750,9 +751,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2424  # s185 C44: re-derived on the C40 + C43 merged tree
-    assert len(_CENSUS) == 600
-    assert sum(_CODES.values()) == 2424 + _TWO_CODE_DIRECTIVES
+    assert sum(_CENSUS.values()) == 2426  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert len(_CENSUS) == 601
+    assert sum(_CODES.values()) == 2426 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

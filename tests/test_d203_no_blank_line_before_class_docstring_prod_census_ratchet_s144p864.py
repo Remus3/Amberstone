@@ -351,6 +351,7 @@ _CENSUS = {
     'tools/backfill_match_ingest_misattribution.py': 1,
     'tools/build_installer_license.py': 2,
     'tools/build_portable.py': 1,
+    'tools/build_shell.py': 2,
     'tools/build_python_embed.py': 3,
     'tools/champion_loadout_sweep_item_s8.py': 1,
     'tools/citation_audit.py': 1,
@@ -424,8 +425,8 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 620  # s185 C44: +2 tools/build_installer_license.py, +1 ops/launcher/updater.py (D211 fix)
-_FILES = 361
+_TOTAL = 622  # s185 C45b: +2 tools/build_shell.py (re-derived)
+_FILES = 362
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -442,11 +443,11 @@ _TOP_DIRS = {
     'ops': 56,
     'scripts': 10,
     'tft': 23,
-    'tools': 130,
+    'tools': 132,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 620, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "class_docstring": 622, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 232,
     "nested": 2,
 }
 

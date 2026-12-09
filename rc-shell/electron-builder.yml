@@ -31,8 +31,20 @@ appId: com.amberstone.shell
 productName: Amberstone
 # Exe LegalCopyright (ASCII: the builder's default carries a non-ASCII sign).
 # CompanyName comes from package.json author; FileDescription and ProductName
-# from productName; the version from package.json (REL-1, never set here).
+# from productName; the app version from package.json (REL-1).
 copyright: "Copyright (c) 2026 Amberstone"
+
+# s185 C45b (ADR-021 D2): the exe FileVersion is four numeric parts and the
+# full semver is the ProductVersion. electron-builder 26.18 writes
+# FileVersion = buildVersion (else the raw semver) and a numeric-only
+# ProductVersion, so buildVersion carries the numeric form, derived from
+# core/version.py by tools/stamp_version.py windows_file_version
+# (beta.K -> 2000+K, rc.K -> 3000+K, release -> 9000; 1.0.0-beta.1 ->
+# 1.0.0.2001). Never hand-edit it: `stamp_version.py --write` stamps it and
+# `--check` fails on drift. tools/build_shell.py writes the semver
+# ProductVersion string after the pack and reads both back.
+# buildVersion: written by tools/stamp_version.py --write
+buildVersion: "1.0.0.2001"
 
 directories:
   output: dist
