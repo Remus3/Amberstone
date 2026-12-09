@@ -29,6 +29,7 @@ from pathlib import Path
 
 from coaches.sr_draft_profile import is_sr_draft_queue
 from core.coaching_payload import validate_coaching_payload
+from core.distribution import blank_spike_keys
 from core.queue_modes import is_tft_context, mode_key_from_queue_id
 from dashboard._adaptation_latch import compute as _latch_compute
 from dashboard._context import APP_DIR, read_json
@@ -1058,7 +1059,10 @@ def build_state() -> dict:
 
     _warn_slow_stages(_stages)
 
-    return {
+    # RM-2168: a distributed build nulls the power-spike keys at any depth and
+    # drops the spike callouts before ANY consumer (HTTP, SSE, OBS) sees them;
+    # a no-op on the personal tool (core/distribution.py blank_spike_keys).
+    return blank_spike_keys({
         "mode_key": mode_key,
         # TFT-09 (docs/TFT_PROGRAM.md section 4.1): the ONE server-side TFT
         # context authority the TFT panes read (no second queue table in JS).
@@ -1093,4 +1097,4 @@ def build_state() -> dict:
         "minimap_rect": minimap_rect,
         "minimap_dots": minimap_dots,
         "zoi": zoi,
-    }
+    })

@@ -115,6 +115,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
+from core.distribution import is_distribution
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
 
@@ -124,6 +125,10 @@ _ROUTE = "api/spike-markers"
 _PUBLIC_500 = "spike-markers failed - see logs"
 _FIXED_500_BODY = json.dumps(
     {"ok": False, "error": _PUBLIC_500}).encode("utf-8")
+# RM-2168: a distributed build (core/distribution.py) serves no power-spike
+# markers at all; the client gate in web/js/panels/active_match.js never asks.
+_DISTRIBUTION_404_BODY = json.dumps(
+    {"ok": False, "error": "not available in this build"}).encode("utf-8")
 
 # 5-min response TTL mirrors routes_cc_conditional_pressure exactly.
 _CACHE_TTL_S = 300.0
@@ -414,6 +419,9 @@ def _send_last_resort(h, exc: Exception) -> None:
 
 def _serve_spike_markers(h) -> None:
     """GET /api/spike-markers handler."""
+    if is_distribution():
+        _reply(h, 404, _DISTRIBUTION_404_BODY)
+        return
     t0 = time.perf_counter()
     try:
         status, body = _build(h, t0)
