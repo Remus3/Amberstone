@@ -378,6 +378,131 @@ a partly rendered page, not verbatim. Ground truth re-read at HEAD `b2bbb214a3`.
   negative control feeds a post-game-review sentence and asserts it passes; the
   existing 30-character `coach` check stays.
 
+### 2c. CMP, privacy policy and ow-electron version (s185, researched 2026-12-08)
+
+Sources are official Overwolf pages fetched 2026-12-08 unless tagged
+"operator evidence" (console screenshots, not public docs). Not fetched:
+the console notification pages (login), the "CMP integration guide" and
+"submission checklist" as separately titled pages (public equivalents below),
+npmjs.com HTML (HTTP 403; the registry JSON was read instead).
+
+Requirements (public docs):
+
+- CMP reference, `app.overwolf` namespace: `isCMPRequired()`,
+  `shouldShowCMPFirstLayer()`, `openCMPFirstLayerWindow()`,
+  `openAdPrivacySettingsWindow()`, `rejectAllConsent()`; `openCMPWindow()` is
+  deprecated. "The built-in first layer requires `@overwolf/ow-electron`
+  44.11.3 or later." Run the check "on every launch" and init ad units only
+  after it resolves; the Manage button is visible to every user, not gated on
+  `isCMPRequired()`; wrap the calls in try/catch; test with `--force-cmp`. No
+  effective or deadline date on the page.
+  https://dev.overwolf.com/ow-electron/reference/ads/consent-management-platform
+- Release checklist: installer must ask users to accept a Terms of Use and a
+  Privacy Policy, at public URLs that need no login; the Privacy Policy "MUST
+  also include" the statement "[App Name] uses services provided by Overwolf
+  Ltd. ("Overwolf"). Any information Overwolf processes in connection with
+  those services is governed by Overwolf's privacy policy." (every ow-electron
+  app, any installer); CMP item = first-layer check on every launch plus a
+  Privacy section with a Manage button; apps without Overwolf monetization are
+  not approved; the API whitelist comes from the app-idea process.
+  https://dev.overwolf.com/ow-electron/getting-started/release-your-app
+- Overwolf privacy-policy link: the checklist links
+  https://www.overwolf.com/legal/privacy/ ; the CMP page footer links
+  https://legal.overwolf.com/docs/overwolf/website/privacy-policy . Use the
+  checklist URL (the one the rule names); re-check which Overwolf prefers.
+- Region screens (EU full CMP window, US settings, rest default) date from the
+  May 12 2025 newsletter, not Dec 2026.
+  https://blog.overwolf.com/developers-april-newsletter-documentation-overhaul
+- Dec 2026 item: operator evidence only. Console notification "CMP and Privacy
+  Policy updates for Overwolf Electron apps" (Dec 8 2026, 3:18 AM), quoted:
+  "Two updates for every Electron app: an easier way to show the CMP first
+  layer, and a required privacy policy disclosure." ... "Starting with
+  @overwolf/ow-electron 44.11.3, dedicated APIs can check whether the screen is
+  needed and show it for you. Run the built-in check on every launch, even if
+  you use the Overwolf Installer." ... "Every Overwolf Electron app must
+  include the disclosure below in its Privacy Policy. During installation, ask
+  users to accept YOUR Terms of Use and Privacy Policy." ... "Please send your
+  DevRel contact public links to your app's Privacy Policy and Terms of Use.
+  Include those links when you submit your app." The public pages above already
+  carry the same rules; no deadline is stated in either.
+
+Gap verdicts on main at this commit:
+
+- (a) First layer before the first ad, checked every launch: NOT MET. No call to
+  any `app.overwolf` CMP API in `rc-gep/src/main.js`; the app loads no ad SDK
+  (`rc-gep/renderer/app.js:6-7`). Not yet binding while no ad loads, binding
+  before the first ad.
+- (b) Manage button in privacy settings: NOT MET. `rc-gep/renderer/app.js:306`
+  is a "Privacy and ad choices" button whose handler only toggles a note
+  (`rc-gep/renderer/app.js:455-459`); it does not call
+  `openAdPrivacySettingsWindow()`.
+- (c) Overwolf disclosure inside our privacy policy: NOT MET verbatim.
+  `site/privacy.html:87` says Overwolf's handling "is governed by Overwolf's own
+  privacy policy" without the required statement or the Overwolf Ltd. wording;
+  `grep "Overwolf Ltd" site/` is empty. The policy is still DRAFT
+  (`site/privacy.html:7`). A separate agent owns the site edit.
+- (d) Installer asks users to accept Terms and Privacy Policy: NOT MET. No
+  public installer exists (`rc-gep/package.json:4` "never packaged"); terms
+  and privacy pages exist (`site/terms.html`, `site/privacy.html`) and the app
+  About card links both (`rc-gep/renderer/app.js:303-304`).
+- (e) Public Privacy Policy and Terms links sent to DevRel and in the
+  submission: NOT MET, an operator act. Pages exist but are DRAFT.
+- Met already: IAB CMP wording in the policy (`site/privacy.html:93`); ads in
+  the desktop window only (`rc-gep/src/window.js:4`).
+
+Q7 (ow-electron version; recommendation only, operator-gated, no install):
+
+- npm registry (@overwolf/ow-electron): dist-tags latest 44.11.3 (published
+  2026-12-03), beta 44.11.3-beta.4, 44-x-y 44.10.1, 42-x-y 42.11.15, 39-x-y
+  39.8.13 (2026-08-06); 39.8.10 was published 2026-07-13.
+  https://registry.npmjs.org/@overwolf/ow-electron
+- The dev-mode guide still lists "Minimum version | ow-electron-builder@26.9.0
+  and ow-electron@39.8.10", a floor, not a pin.
+  https://dev.overwolf.com/ow-electron/guides/dev-tools/dev-mode/
+- `rc-gep/package.json:22` pins ^44.11.3, exactly the CMP first-layer minimum,
+  and 44.11.3 satisfies the 39.8.10 floor. Recommend keeping ^44.11.3 (or
+  later) over 39.8.10 for any ad-bearing build; the release checklist also says
+  "Install the latest OW Electron Version". The dev-mode guide naming 39.8.10 is
+  not a conflict. Q7 still rules the install location.
+- Operator evidence (console onboarding page, screenshot 2026-12-08): card 1
+  "Idea Submission & Account whitelist" Approved (account created Dec 6 2026);
+  card 2 "Submit your app for review" Locked, "Locked until your account is
+  whitelisted. The SDK and developer tools are not downloadable before then.";
+  card 3 "Build and earn" Locked. Apparent ambiguity (card 1 Approved, card 2
+  Locked) is RESOLVED by further operator evidence (All apps page, 2026-12-08):
+  banner "Proposal approved & account whitelisted / You're all set to build!
+  Your app proposal has been greenlit and developer permissions are enabled.",
+  Amberstone row Status Approved, last updated December 6, 2026. The Locked
+  badge is the next stage, not a block, so the SDK should now be available.
+  Public docs alone do not settle it: the develop-your-idea page says "After
+  your app idea has been approved and your account is whitelisted, you gain
+  access to Overwolf's development tools" and the registry serves the package
+  publicly (read 2026-12-08).
+  https://dev.overwolf.com/ow-electron/getting-started/develop-your-idea
+- Operator evidence, console notification "Releases roundup - ow-electron"
+  (Dec 6 2026), quoted: "ow-electron version 44.11.3 is now available in the
+  latest channel." "overlay version 2.6.14 is now available to all your users."
+  "ow-electron-builder version 26.18.1 is now available in latest channel"
+  "recorder version 0.32.70 is now available to all your users." So 44.11.3 is
+  both latest and the CMP-API minimum; ^44.11.3 is the right pin.
+  `rc-gep/package.json` pins no ow-electron-builder (devDependencies carry only
+  `@overwolf/ow-electron-packages-types`, line 25); the dev-mode floor 26.9.0
+  and latest 26.18.1 matter only when the Q6 packaging ruling adds it. Do not
+  confuse it with `rc-shell/package.json:22` plain electron-builder ^26.18.0.
+- Operator evidence, console Riot policy notice (Dec 3 2026), quoted: "Riot
+  Games does not allow tools or features that let players accept queues and
+  operate champ select on mobile. These features are not accepted or approved."
+  "If your app supports this feature, please reach out to your DevRel and have
+  it removed immediately." Compliance rule: no mobile queue-accept or
+  champ-select-operation feature in the public app. Verdict on RC / Amberstone
+  is left to the separate audit agent; not assessed here.
+
+Proposed rows (merger files): CMP wiring in rc-gep (a, b: first-layer check on
+every launch before any ad, `openAdPrivacySettingsWindow()` behind the Manage
+button, try/catch, `--force-cmp` test); privacy disclosure (c, site owner);
+installer terms and privacy acceptance step (d); DevRel links submission (e,
+operator).
+
 ## 3. Live-data mechanism (GEP) and the vision cutover
 
 Live TFT state comes from the Overwolf Game Events Provider (GEP), delivered
