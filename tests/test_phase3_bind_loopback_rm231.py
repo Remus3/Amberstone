@@ -1,9 +1,11 @@
-"""RM-231: the Phase 3 supervisor's :8890 / :8891 bind defaults to loopback.
+"""RM-231: the Phase 3 supervisor's :8890 / :8891 bind is loopback.
 
 It hardcoded `0.0.0.0`, so both ports were LAN- and tailnet-reachable. The
 client set was enumerated before the flip (every in-repo client reaches them
-on 127.0.0.1; see `agents/_supervisor_common._env_bind_host`). This pins the
-chosen bind so it cannot drift back, and pins the deliberate escape hatch.
+on 127.0.0.1; see `agents/_supervisor_common.BIND_HOST`). This pins the
+chosen bind so it cannot drift back. The `RC_PHASE3_BIND_HOST` escape hatch
+it once pinned is gone (s185 C35, operator order 2026-12-08): no env value
+moves the bind.
 """
 from __future__ import annotations
 
@@ -21,20 +23,20 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_default_bind_is_loopback():
-    assert common._env_bind_host("RC_TEST_UNSET_BIND_RM231") == "127.0.0.1"
+    assert common.BIND_HOST == "127.0.0.1"
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("0.0.0.0", "0.0.0.0"),
-    ("100.64.0.1", "100.64.0.1"),
-    ("  127.0.0.1 ", "127.0.0.1"),
-    ("rc-host", "127.0.0.1"),      # hostnames are refused, not resolved
-    ("0.0.0.0; rm", "127.0.0.1"),
-    ("", "127.0.0.1"),
-])
-def test_override_accepts_only_ip_literals(monkeypatch, raw, expected):
-    monkeypatch.setenv("RC_TEST_BIND_RM231", raw)
-    assert common._env_bind_host("RC_TEST_BIND_RM231") == expected
+@pytest.mark.parametrize("raw", ["0.0.0.0", "100.64.0.1", "rc-host"])
+def test_the_old_env_override_is_ignored(raw):
+    env = dict(os.environ, RC_PHASE3_BIND_HOST=raw)
+    out = subprocess.run(
+        [sys.executable, "-c",
+         "from agents._supervisor_common import BIND_HOST; print(BIND_HOST)"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
+    )
+    assert out.returncode == 0, out.stderr[-500:]
+    assert out.stdout.strip() == "127.0.0.1"
 
 
 def test_module_constant_resolves_to_loopback_without_override():

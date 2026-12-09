@@ -294,7 +294,6 @@ _CENSUS = {
     "tools/stop_claim_gate.py": 10,
     "tools/strip_u2500.py": 1,
     "tools/tft_cv_accuracy.py": 1,
-    "vision_server/__init__.py": 1,
     "vision_server/_frame.py": 2,
     "vision_server/_http.py": 1,
     "vision_server/_inference.py": 1,
@@ -302,7 +301,7 @@ _CENSUS = {
 
 # number of return statements (ruff's own count) -> number of findings.
 _SIZES = {
-    7: 134, 8: 72, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
+    7: 133, 8: 72, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
     27: 1, 107: 1,
 }
 
@@ -390,9 +389,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 320
-    assert len(_CENSUS) == 242
-    assert sum(_SIZES.values()) == 320
+    assert sum(_CENSUS.values()) == 319
+    assert len(_CENSUS) == 241
+    assert sum(_SIZES.values()) == 319
 
 
 def test_every_finding_is_a_many_return_def_and_shape_split_holds():
@@ -414,10 +413,10 @@ def test_every_finding_is_a_many_return_def_and_shape_split_holds():
         sizes[len(rets)] += 1
         values["has_value_return" if any(_carries_value(r) for r in rets) else "only_bare_or_none"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 277, "method": 43}
+    assert kinds == {"function": 276, "method": 43}
     assert dict(sizes) == _SIZES
-    assert values == {"has_value_return": 300, "only_bare_or_none": 20}
-    assert len(positions) == 320
+    assert values == {"has_value_return": 299, "only_bare_or_none": 20}
+    assert len(positions) == 319
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

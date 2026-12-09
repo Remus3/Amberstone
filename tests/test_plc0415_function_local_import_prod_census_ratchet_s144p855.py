@@ -68,7 +68,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    'agents/_supervisor_common.py': 4,
+    'agents/_supervisor_common.py': 3,
     'agents/_supervisor_ephemeral.py': 1,
     'agents/_supervisor_http.py': 34,
     'agents/agent1_lead/scheduler.py': 1,
@@ -393,11 +393,11 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1271
+_TOTAL = 1270
 _FILES = 323
 _TOP_DIRS = {
     '<root>': 21,
-    'agents': 119,
+    'agents': 118,
     'app': 17,
     'coach_integration': 27,
     'coaches': 102,
@@ -414,7 +414,7 @@ _TOP_DIRS = {
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 254, "from": 1017, "relative": 60, "star": 0, "in_function": 1271, "method": 286, "nested": 5,
+    "import": 253, "from": 1017, "relative": 60, "star": 0, "in_function": 1270, "method": 286, "nested": 5,
     "async": 15, "under_try": 637, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 

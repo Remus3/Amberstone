@@ -377,10 +377,10 @@ def _tree():
     return [
         _FakeProc(1, 0, "System"),
         _FakeProc(10, 1, "explorer.exe"),
-        _FakeProc(20, 10, "Amberstone.exe", exe=r"C:\Apps\Amberstone\Amberstone.exe"),
-        _FakeProc(21, 20, "Amberstone.exe", exe=r"C:\Apps\Amberstone\Amberstone.exe"),
-        _FakeProc(22, 20, "python.exe", exe=r"C:\Py\python.exe"),
-        _FakeProc(23, 22, "pythonw.exe", exe=r"C:\Py\pythonw.exe"),
+        _FakeProc(20, 10, "Amberstone.exe", exe=r"C:\Program Files\Amberstone\Amberstone.exe"),
+        _FakeProc(21, 20, "Amberstone.exe", exe=r"C:\Program Files\Amberstone\Amberstone.exe"),
+        _FakeProc(22, 20, "python.exe", exe=r"C:\Program Files\Python\python.exe"),
+        _FakeProc(23, 22, "pythonw.exe", exe=r"C:\Program Files\Python\pythonw.exe"),
         _FakeProc(30, 10, "notepad.exe"),
     ]
 
@@ -389,8 +389,8 @@ def test_select_pids_roots_matches_exe_dir_and_descendants():
     table = smp.process_table(_FakePs(_tree()))
     assert smp.select_pids(table, root_pid=22) == {22, 23}
     assert smp.select_pids(table, match=("amberSTONE",)) == {20, 21, 22, 23}
-    assert smp.select_pids(table, exe_dir=r"C:\Apps\Amberstone") == {20, 21, 22, 23}
-    assert smp.select_pids(table, exe_dir=r"C:\Apps\Amber") == set()
+    assert smp.select_pids(table, exe_dir=r"C:\Program Files\Amberstone") == {20, 21, 22, 23}
+    assert smp.select_pids(table, exe_dir=r"C:\Program Files\Amber") == set()
     assert smp.select_pids(table) == set()
 
 

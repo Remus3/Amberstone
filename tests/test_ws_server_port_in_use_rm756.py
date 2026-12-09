@@ -102,7 +102,7 @@ def test_main_logs_one_error_and_returns_1(logs, held_port, monkeypatch, caplog)
     # _main's basicConfig must not touch the root logger inside the test run.
     monkeypatch.setattr(logging, "basicConfig", lambda **_kw: None)
     with caplog.at_level(logging.ERROR, logger=ws_server.__name__):
-        rc = run_coro(ws_server._main("127.0.0.1", held_port), timeout=30.0)
+        rc = run_coro(ws_server._main(held_port), timeout=30.0)
     assert rc == 1
     errors = [
         r for r in caplog.records
@@ -133,7 +133,7 @@ def test_module_entry_point_exits_nonzero_without_traceback(held_port, tmp_path)
     log_root = _redirected_log_root(tmp_path)
     out = subprocess.run(
         [sys.executable, "-m", "agents.agent2_backend.ws_server",
-         "--host", "127.0.0.1", "--port", str(held_port)],
+         "--port", str(held_port)],
         cwd=ROOT, capture_output=True, text=True, timeout=60,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
     )

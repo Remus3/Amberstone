@@ -1012,7 +1012,8 @@ def serve_forever(host: str = HOST, port: int = PORT) -> int:
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--host", default=HOST)
+    # No --host option (s185 C35, operator order 2026-12-08): the server
+    # binds HOST (127.0.0.1) only.
     p.add_argument("--port", type=int, default=PORT)
     p.add_argument("--show-token", action="store_true",
                    help="print token and exit (for client config setup)")
@@ -1020,7 +1021,7 @@ def main() -> int:
     if args.show_token:
         print(AUTH_TOKEN)
         return 0
-    return serve_forever(args.host, args.port)
+    return serve_forever(HOST, args.port)
 
 
 if __name__ == "__main__":

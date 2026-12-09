@@ -45,7 +45,8 @@ at tmp_path, so a child process a test starts leaves the live logs alone) -
 every construction, not only a process's first (S144-T-1473).
 
 Usage (standalone test):
-  python -m agents.agent2_backend.ws_server --host 127.0.0.1 --port 8891
+  python -m agents.agent2_backend.ws_server --port 8891
+(binds 127.0.0.1; there is deliberately no --host option, s185 C35)
 
 In production the supervisor imports and runs ``WSServer.run_forever()`` on
 its event loop.
@@ -79,7 +80,7 @@ LOG_DIR_ENV = "RC_WS_LOG_DIR"
 
 log = logging.getLogger(__name__)
 
-DEFAULT_HOST = "127.0.0.1"  # RM-231: loopback; widen only deliberately
+DEFAULT_HOST = "127.0.0.1"  # RM-231 + s185 C35: the only bind; nothing widens it
 DEFAULT_PORT = 8891
 HEARTBEAT_INTERVAL_SEC = 5.0
 
@@ -273,7 +274,10 @@ class WSServer:
         port: int = DEFAULT_PORT,
         origin_hosts: Iterable[str] | None = None,
     ) -> None:
-        self.host = host
+        # s185 C35: ``host`` is inert - the WS listener binds 127.0.0.1 only,
+        # whatever a caller passes (operator order 2026-12-08).
+        del host
+        self.host = DEFAULT_HOST
         self.port = port
         self._push_clients: set[ServerConnection] = set()
         self._ingest_clients: set[ServerConnection] = set()
@@ -562,9 +566,9 @@ class WSServer:
             await self.stop()
 
 
-async def _main(host: str, port: int) -> int:
+async def _main(port: int) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    srv = WSServer(host=host, port=port)
+    srv = WSServer(port=port)
     try:
         await srv.start()
     except RuntimeError as e:
@@ -579,7 +583,6 @@ async def _main(host: str, port: int) -> int:
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--host", default=DEFAULT_HOST)
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = p.parse_args()
-    sys.exit(asyncio.run(_main(args.host, args.port)))
+    sys.exit(asyncio.run(_main(args.port)))

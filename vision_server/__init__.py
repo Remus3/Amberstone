@@ -20,10 +20,10 @@ binds.
 """
 from __future__ import annotations
 
-import os
 import socket
 import sys
 
+from core import local_hosts as _local_hosts
 from core import port_handoff as _port_handoff
 
 from ._config import PORT, _get_client, api_key_present, log
@@ -58,7 +58,7 @@ __all__ = [
 
 
 def _bind_host() -> str:
-    """Listener address for :8889. Loopback by default (RM-150).
+    """Listener address for :8889: always 127.0.0.1 (RM-150, s185 C35).
 
     This bound ``0.0.0.0`` from the pre-ADR-011 2-PC era, when the frame and
     LCU agents ran on a second machine. Every client is Legion-local now
@@ -67,17 +67,15 @@ def _bind_host() -> str:
     and tailnet reachability for a route family gated by one ``X-RC-Token``
     header - the amplifier LEDGER 1177 named on the ``/sync/get/`` traversal.
 
-    Overridable for the same reason ``core/game_host.py`` is: the host is
-    config, not code. A blank value is treated as unset, so a scheduled task
-    that exports an empty variable cannot silently re-open the wildcard.
+    The old environment override is gone (operator order 2026-12-08, "remove
+    tailscale as a thing"): RC is single-PC and loopback-only, so no env var
+    or config value moves this bind. ``core/game_host.py`` stays config
+    because it is an outbound client target, not a bind.
 
     No wildcard literal on purpose (CodeQL alert 66, MAIN ORDER 2026-10-26
-    0315): the old ``(... or "").strip()`` spelling put an empty-string
-    literal on a data path into ``socket.bind`` via ``core.port_handoff``.
+    0315).
     """
-    raw = os.environ.get("RC_VISION_BIND")
-    host = raw.strip() if raw else None
-    return host or "127.0.0.1"
+    return _local_hosts.BIND_HOST
 
 
 # Session 129: how long main() waits for a predecessor that still holds :8889
@@ -95,16 +93,12 @@ def make_server(host: str, port: int, handler=None) -> PooledHTTPServer:
     (the session 106 wedge, twice); this one never starts a thread on the
     accept path. Concurrency is kept (S7): 16 workers, so a slow vision /
     OCR handler still never serializes the relays or the LCU queue.
+
+    ``host`` is inert (s185 C35): the listener binds ``_bind_host()``,
+    127.0.0.1, whatever a caller passes.
     """
+    host = _bind_host()
     return PooledHTTPServer((host, port), handler or Handler)
-
-
-def _is_loopback(host: str) -> bool:
-    try:
-        _port_handoff.require_loopback(host)
-    except ValueError:
-        return False
-    return True
 
 
 def main() -> int:
@@ -112,10 +106,10 @@ def main() -> int:
     no ``__main__``). Returns the process exit code.
 
     Runs under pythonw, where an uncaught traceback goes nowhere, so every
-    failure path logs and returns (s144 true-audit, S144-T-691): a held port
-    with a non-loopback ``RC_VISION_BIND`` exits 0 instead of raising out of
-    the loopback-only handoff, a failed client warm-up still serves the
-    relays, and the server is always closed on the way out.
+    failure path logs and returns (s144 true-audit, S144-T-691): a failed
+    client warm-up still serves the relays, and the server is always closed
+    on the way out. The bind is always loopback (s185 C35), so a held port
+    always takes the session-129 handoff wait.
     """
     if not api_key_present():
         log.error("No API key")
@@ -126,13 +120,6 @@ def main() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.settimeout(1)
         already = probe.connect_ex(("127.0.0.1", PORT)) == 0
-    if already and not _is_loopback(host):
-        # core/port_handoff only ever probes or binds loopback (ADR-011), so
-        # the session-129 wait is not available for a non-loopback override;
-        # leave the holder alone, as before that wait existed.
-        log.warning("Port %d already in use and bind host %r is not loopback "
-                    "- no handoff wait. Exiting.", PORT, host)
-        return 0
     if already:
         # Session 129 (sibling of the RC-DS-MatchDB-MCP restart race): an
         # answering connect is not yet "another instance is running". The
