@@ -2,7 +2,7 @@
 """One operator INTENT equals one idempotency key.
 
 The dashboard control plane fires real side effects (halt the loop, claim a
-lane). Those requests cross a phone, Tailscale and a browser that may already
+lane). Those requests cross a browser and a client retry loop that may already
 be wedged, so the SAME intent can arrive more than once without the operator
 ever meaning it twice. Disabling a button does not cover that: the click has
 already become an in-flight request, and a frozen UI retries it. The durable fix

@@ -55,9 +55,14 @@ Therefore the backend origin is a single value the Electron shell decides at
 load time:
 
 ```
-RC_ORIGIN = https://rc-host:8888      # thin-client over tailnet (now)
-RC_ORIGIN = https://127.0.0.1:8888      # after 1-PC consolidation (later)
+RC_ORIGIN = https://rc-host:8888      # thin-client over tailnet (then, retired)
+RC_ORIGIN = https://127.0.0.1:8888      # after 1-PC consolidation (now)
 ```
+
+Update 2026-12-08: RC is loopback-only (operator order, ruling
+`docs/rulings/2026-12-08-remote-lcu-control.md` R0). The shell accepts only a
+loopback origin (`validateOrigin`, `rc-shell/src/config.js`); the tailnet
+origin above is history.
 
 Consequence: build the overlay now against Legion. When/if the consolidation
 happens, flip `RC_ORIGIN` to localhost. No Electron rework, no JS change. The

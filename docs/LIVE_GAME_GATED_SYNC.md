@@ -2573,7 +2573,8 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   (i) NEW, the flag path: "turning it on is an RC restart" now runs through the 2026-10-31 launcher
   cutover. `ops/launcher/service_host.py` spawns its services with `os.environ` plus the manifest
   overrides (`child_environment`; `ops/launcher/services.json` top-level `env` is `{}` and the dev
-  profile only unsets `RC_DASH_BIND`), and `ops/rc_supervisor.py` passes no `env=`, so it
+  profile then only unset `RC_DASH_BIND`, removed 2026-12-08 with the loopback-only order, so both
+  profile `env` maps are now `{}`), and `ops/rc_supervisor.py` passes no `env=`, so it
   inherits. Nothing sets `RC_WAVE_CALLOUT` today: it reaches the dashboard only from the
   environment rc-shell was launched in, or from a new manifest `env` entry (`ops/launcher/**` is
   main-session owned). Either way it stays a main-session act, never a lane's. (ii) NEW, the shadow
@@ -4092,8 +4093,9 @@ survivability flips below cannot roll otherwise.
   started with `RC_ARAM_STATE_DEBOUNCE=1`" means the variable must be in rc-shell's environment when
   it spawns `ops/launcher/service_host.py`. The services inherit it: `child_environment` in
   `ops/launcher/service_host.py` starts from `os.environ` and applies only the overrides it is given
-  (the `services.json` ones - top-level `env` is `{}`, the `dev` profile overrides only
-  `RC_DASH_BIND` - plus first-run provisioning secrets such as `RC_DASH_TOKEN`; none touches this
+  (the `services.json` ones - top-level `env` is `{}`, the `dev` profile then overrode only
+  `RC_DASH_BIND`, removed 2026-12-08 so it is `{}` too - plus first-run provisioning secrets such
+  as `RC_DASH_TOKEN`; none touches this
   flag), and the supervisor's RC `subprocess.Popen` in
   `ops/rc_supervisor.py` passes no `env=`, so RC inherits too. Two routes, both operator / merger
   acts, never the watcher's: set the variable at User scope and relaunch rc-shell from a process
@@ -4133,7 +4135,8 @@ survivability flips below cannot roll otherwise.
   `:327-328`. (3) THE PRECONDITION IS UNCHANGED. The default is `"0"`; `reg query` finds
   `RC_ARAM_STATE_DEBOUNCE` in neither the user nor the machine environment key;
   `ops/launcher/services.json` has top-level `env` `{}`, `profiles.dev.env` and `profiles.packaged.env`
-  name only `RC_DASH_BIND`, and no service names the flag. (4) THE REPLAY INPUT IS STILL ABSENT. Seven
+  named only `RC_DASH_BIND` (removed 2026-12-08; both are `{}` now), and no service names the
+  flag. (4) THE REPLAY INPUT IS STILL ABSENT. Seven
   day logs are kept (`2026-10-27` to `2026-10-31`, `2026-11-09`, `2026-11-10`), and none holds an
   `ARAM Haiku raw`, `ARAM state-debounce` or `ARAM coach error` line. (5) THE TOOL IS STILL GREEN:
   `tests/test_gated_g312_aram_debounce_lag.py` gave 20 passed at `73aec07b5`. The CHECK, the tool
@@ -6207,7 +6210,8 @@ waits on the RM-875 wiring.)
   variable is absent from both the user and the machine environment keys (`reg query`, both
   "unable to find"), and no tracked launcher or config names it. Since the 2026-10-31 launcher
   cutover RC inherits rc-shell's environment: `ops/launcher/service_host.py` `child_environment`
-  starts from `os.environ`, and `ops/launcher/services.json` sets only `RC_DASH_BIND` (top-level
+  starts from `os.environ`, and `ops/launcher/services.json` then set only `RC_DASH_BIND` (removed
+  2026-12-08 with the loopback-only order; top-level
   `env` is `{}`). So the flag reaches RC by a User-scope variable plus an rc-shell relaunch, or by
   an `env` entry in `ops/launcher/services.json` (a main-session path); either is a merger /
   operator act, as in G3-12. (3) THE REPLAY INPUT IS STILL ABSENT. The 15 retained day logs
@@ -7921,7 +7925,8 @@ Ids `LX-nn` map to the RM rows in `BACKLOG.md` "External-lift intake".
   `main.py` by inheritance only: rc-shell passes its own `process.env` to the service host,
   the service host applies `ops/launcher/services.json` `env` plus the profile's `env`
   (`child_environment`; neither names `RC_LCU_INPROCESS`: top-level `{}`, dev and packaged
-  set only `RC_DASH_BIND`), and the supervisor's `subprocess.Popen` passes no `env=`. The
+  then set only `RC_DASH_BIND`, removed 2026-12-08, so both are `{}` now), and the supervisor's
+  `subprocess.Popen` passes no `env=`. The
   in-process path logs nothing on success (`dashboard/_lcu_inprocess.py` logs only
   `_log_degrade`), so no log line can witness it either. Measured today: the variable is in
   NEITHER read-only `reg query "HKCU\Environment"` NOR the HKLM `Session Manager\Environment`

@@ -177,7 +177,7 @@ server-side TFT context authority: `{"active": bool, "phase": "lobby" | "match" 
 
 These two live in `dashboard/routes_*.py` alongside the dashboard modules above, but
 `dashboard/_dispatch.py` does NOT register them: `mc/routes.py` mounts them on the
-Mission Control server (`mc/server.py`, `PORT = 8895`, tailnet + loopback). They are
+Mission Control server (`mc/server.py`, `PORT = 8895`, loopback only). They are
 listed here only so a reader who greps `dashboard/routes_loop_*` does not conclude
 they are reachable on `:8888` - they are not.
 
@@ -270,7 +270,7 @@ is `text/plain`; a refused HEAD gets the headers alone.
 |---|---|---|
 | 400 | `bad_header_block` | The header parse lost lines of the block, so a `Host` could be hidden |
 | 400 | `bad_request_target` | The target is not `/...` (or `*` with `OPTIONS`) |
-| 421 | `misdirected_host` | A `Host` line has a name this machine does not answer to, or an IPv6 zone id; a plain IP literal passes |
+| 421 | `misdirected_host` | A `Host` line names anything but loopback (`localhost`, `127.0.0.0/8`, `::1`), or carries an IPv6 zone id; a non-loopback IP literal is refused too (`is_allowed_host`, `core/http_host_gate.py`) |
 | 403 | `cross_origin` | `Origin` or `Referer` is present and fails the same-origin rule (`_same_origin_ok`) |
 | 411 | `length_required` | The body is chunked |
 | 400 | `bad_body` | `Content-Length` is negative or not an integer, or the body is not a JSON object |
@@ -303,3 +303,19 @@ exception itself is never in the body. An exception nothing catches (one that
 leaves the route and its dispatcher) is answered by the handler itself, GET or POST: the
 same 500 with the same line, and the connection is closed. If the route had already begun
 its reply, nothing more is written and the connection closes. A success with nothing to report is usually `{"ok": true}`.
+
+**Distribution build: LCU writes refused.** In a distribution build (the
+`DISTRIBUTION_BUILD` marker, `is_distribution()` in `core/distribution.py`;
+`docs/rulings/2026-12-08-remote-lcu-control.md` R1) the routes that write the League
+client answer HTTP 403 with `{"ok": false, "error": "lcu_writes_disabled"}`, every peer,
+loopback included, before the body is used: `POST /api/lcu-cmd` and
+`POST /api/loadout/apply` (the `_lcu_queue_write` wrapper, `dashboard/routes_loadout.py`)
+and `POST /api/lcu/auto-accept` (`dashboard/routes_auto_accept.py`). In the same build
+`GET /api/lcu/auto-accept` answers 200 with `enabled` false. The own-box checkout (no
+marker) is unchanged.
+
+**rc-shell origin.** The desktop shell loads only a loopback origin: `validateOrigin`
+in `rc-shell/src/config.js` accepts `localhost`, `127.0.0.0/8` and `::1` and refuses
+every other host (`host-not-allowed`). There is no per-host allow-list any more; the
+old `{localHosts}` argument is ignored, and a stale `ops/local_hosts.json` widens
+nothing.

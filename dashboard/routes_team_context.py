@@ -5,11 +5,11 @@ Wire shape:
   POST /api/team-context/refresh  <- Legion LCU agent on ChampSelect
                                     transition. Body is the 10-player
                                     roster + queue_id. Local-only now
-                                    (loopback / Tailnet); the former
+                                    (loopback only); the former
                                     cross-Claude bridge auth posture is
                                     retired with the bridge decommission.
-  GET  /api/team-context           <- Dashboard poll. No auth (loopback /
-                                    Tailnet-only, served by HTTPS dashboard).
+  GET  /api/team-context           <- Dashboard poll. No auth (loopback
+                                    only, served by HTTPS dashboard).
 
 Storage: in-memory dict guarded by a Lock - single-process, so it lives
 as long as the RC process (a restart empties it), which is the desired

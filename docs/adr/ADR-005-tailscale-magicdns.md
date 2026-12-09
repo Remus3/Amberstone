@@ -1,7 +1,7 @@
 # ADR-005: Cross-Claude bridge uses Tailscale MagicDNS hostnames, not LAN IPs
 
 **Date:** 2026-05-02  
-**Status:** Accepted
+**Status:** Superseded 2026-12-08 by operator order ("remove tailscale as a thing") and the ruling `docs/rulings/2026-12-08-remote-lcu-control.md` R0: RC is single-machine and loopback-only, so no tailnet name is used
 
 ## Context
 
@@ -24,3 +24,16 @@ All cross-machine HTTP calls use Tailscale MagicDNS hostnames. These are configu
 ## Update 2026-11-14 (S144-P-967)
 
 The Decision and Watch-for lines above named `ops/local_paths.json` as the hostname config and a rename as a two-machine update (Legion + Peer). Neither was true when re-read against the tree. `ops/local_paths.json` is the shared-secret file of the decommissioned cross-Claude bridge (ADR-012; its template says so). The per-host network identity (node name, tailnet name and addresses, LAN address, extra TLS SANs) is the gitignored `ops/local_hosts.json`, read by `core/local_hosts.py`, and Peer left the pipeline with ADR-011, so a rename touches one file on one machine. Both lines are corrected in place; `tests/test_adr005_adr006_claims_s144p967.py` pins them.
+
+## Update 2026-12-08: superseded - RC is loopback-only
+
+Operator order (chat, 2026-12-08): "remove tailscale as a thing". Recorded as R0 of
+`docs/rulings/2026-12-08-remote-lcu-control.md`. RC is single-machine: every listener
+(dashboard `:8888`, Mission Control `:8895`, the vision server and the agent supervisors)
+binds `127.0.0.1`, every Host gate and certificate SAN is loopback only, and
+`RC_DASH_BIND`, `RC_DASH_CONTROL_NETS`, `TAILNET_NETS` and `RC_ALLOWED_HOSTS` are removed.
+No RC code reads `ops/local_hosts.json` for a live name any more; a stale copy widens
+nothing. The decision above (MagicDNS names for cross-machine calls) therefore has no
+remaining subject. The Tailscale client on the machine is not uninstalled; this record
+covers RC's own posture only. The rule that a host name never enters a tracked file still
+binds (`CLAUDE.md` "Topology"). Reverses if: the operator re-orders remote access.

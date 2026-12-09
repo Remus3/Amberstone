@@ -156,3 +156,13 @@ InProgress for that game and records nothing until the next transition.
 The numbers are read from code, not from this record: `core/disk_guard.py` holds the 20 GB floor, 2 GB finalize
 buffer, 8 GB start headroom, 60 GB cap, 5.0 MB/s fallback and 60 s check; `core/vod_retention.py` holds 14 days and
 60 GB. `tests/test_adr016_claims_s144p979.py` pins each of them, and every sentence of this Update, against the tree.
+
+## Update 2026-12-08: the dashboard is loopback-only
+
+The Serving decision above reasons from "the dashboard is reachable over the tailnet", and the
+2026-11-14 note speaks of a tailnet reader. Since the operator order of 2026-12-08 ("remove
+tailscale as a thing"; ruling `docs/rulings/2026-12-08-remote-lcu-control.md` R0) `:8888`
+binds `127.0.0.1` in every profile and refuses a non-loopback Host, so no tailnet reader
+exists. The serving rules (sidecar-named path only, real-path resolution, no junction or
+symlink, the `RC_DASH_TOKEN` gate, HTTP Range) are kept as defence in depth: recordings
+still carry other players' voices.

@@ -94,9 +94,14 @@ install on natural quit, never mid-game (`rc-shell/src/main.js:267`).
 - M5 FIXED (PKG-5 f3690023f, d2fb1c125). The dashboard binds `::`
   (`dashboard/server.py:42`) and the `RC_DASH_TOKEN` gate is inert (set
   nowhere, `dashboard/_handler.py:699`). With no token, a control POST now
-  passes only for a loopback, same-machine or tailnet peer or an
-  `RC_DASH_CONTROL_NETS` range, else 403 (`dashboard/server.py:128`);
-  `RC_DASH_BIND` picks the bind (packaged 127.0.0.1). Three endpoints joined
+  passed only for a loopback, same-machine or tailnet peer or an
+  `RC_DASH_CONTROL_NETS` range, else 403 (`control_peer_allowed`,
+  `dashboard/server.py`); `RC_DASH_BIND` picked the bind (packaged
+  127.0.0.1). Superseded 2026-12-08 (operator order, ruling
+  `docs/rulings/2026-12-08-remote-lcu-control.md` R0): the bind is
+  `127.0.0.1` in every profile, `RC_DASH_BIND`, `RC_DASH_CONTROL_NETS` and
+  `TAILNET_NETS` are removed, and only a loopback or same-machine peer
+  passes. Three endpoints joined
   the control set (`dashboard/_handler.py:136`: auto-accept,
   vision-reference, coach-choice) and vision-reference ingest is confined
   to `data/vision_calib_reference`. The per-install token stays 3.6 (V3).
@@ -421,12 +426,13 @@ the cutover's dev launch resolved the checkout's hand-made April 3.11.9 embed
 - Packaged profile binds the dashboard to loopback and serves plain HTTP
   when no cert exists (Chromium treats 127.0.0.1 as a secure context). The
   host reports the served origin, and the shell uses exactly that (fixes
-  M4). LAN / tailnet access is an opt-in that requires a cert (the existing
-  mkcert path) and turns TLS pinning on (S1).
+  M4). There is no LAN or tailnet opt-in: RC is loopback-only in every
+  profile (operator order 2026-12-08, ruling
+  `docs/rulings/2026-12-08-remote-lcu-control.md` R0).
 - A per-install `RC_DASH_TOKEN` is generated on first run and set in the
   services' environment; the shell attaches it as `X-RC-Token` to requests
   for its own origin only (`session.webRequest.onBeforeSendHeaders`), so the
-  control endpoints are no longer open even if LAN is enabled (fixes M5).
+  control endpoints are not open to another local process (fixes M5).
 - A local settings page (a file page with a strict CSP, like
   `rc-shell/src/overlay_toggle.html`) takes the optional Anthropic key; the
   host writes it through the `core/anthropic_key.py` conventions. No Riot
@@ -629,10 +635,11 @@ item binds the named slice.
   decision. Theoretical while the dashboard sends no 3xx, but the guard
   must not depend on that.
 - V3 M5 design conflict (PKG-5, with PKG-6 and the section-5 cutover).
-  - A loopback-only packaged bind cuts off the documented
-    `https://rc-host:8888` tailnet view once the launcher replaces the
-    scheduled tasks on Legion, unless Legion's profile keeps a
-    tailnet-reachable bind (the section 3.6 opt-in, set before cutover).
+  - A loopback-only packaged bind cut off the old tailnet view once the
+    launcher replaced the scheduled tasks on Legion. Settled 2026-12-08 by
+    operator order: the tailnet view is retired and every profile is
+    loopback-only (ruling `docs/rulings/2026-12-08-remote-lcu-control.md`
+    R0).
   - A per-install `RC_DASH_TOKEN` 401s every plain-browser control POST
     that sends no `X-RC-Token`; the shell's own-origin header injection
     covers shell windows only. Gated callers with no token header (grep
@@ -967,8 +974,9 @@ Measured s185: one GitHub Release exists, `v0.1.0` (2026-10-16, zero
 assets, so no `latest.yml` was ever published); section 3.4's "none exists
 yet" means no shell installer was ever published.
 
-Ordering: `rc-shell/src/main.js` is edited by the Tailscale part-2 slice
-(which also edits `rc-shell/src/config.js` and `rc-shell/src/rc_root.js`)
+Ordering: `rc-shell/src/main.js` was edited by the Tailscale part-2 slice
+(loopback-only shell origin, landed s185)
+(which also edited `rc-shell/src/config.js` and `rc-shell/src/rc_root.js`)
 and by REL-2, REL-3, REL-4 and REL-7, so those run one at a time in the
 order Tailscale part 2, REL-7, REL-3, REL-4, REL-2. REL-1 and REL-6 touch no
 shell source and may run beside them. REL-5 then builds the installer, and
@@ -1132,7 +1140,7 @@ backend root today (WA9).
   for startup), both default OFF; DORMANT has zero backend processes; a
   simulated Riot Client process start moves DORMANT to ACTIVE and its exit
   (no game live) moves back; every state and setting persists in userData.
-- Waits on: the Tailscale part-2 slice (it edits `rc-shell/src/config.js`,
+- Waited on: the Tailscale part-2 slice (landed s185; it edited `rc-shell/src/config.js`,
   `rc-shell/src/rc_root.js` and `main.js`); D6's icon for the tray image is
   wired later by REL-2 (REL-7 uses the current icon).
 

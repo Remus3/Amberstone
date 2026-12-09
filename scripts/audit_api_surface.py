@@ -220,7 +220,7 @@ def render_markdown(grouped: dict) -> str:
         "lcu": "LCU (League Client) - `https://127.0.0.1:<port>`",
         "web": "Riot Web API - `https://<region>.api.riotgames.com`",
         "liveclient": "LiveClient API - `https://127.0.0.1:2999`",
-        "internal": "Internal RC dashboard - `https://rc-host:8888`",
+        "internal": "Internal RC dashboard - `https://127.0.0.1:8888`",
     }
     by_surface: dict[str, list[tuple[str, list[dict]]]] = defaultdict(list)
     for (surface, endpoint), entries in grouped.items():

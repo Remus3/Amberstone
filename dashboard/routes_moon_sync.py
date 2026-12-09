@@ -3,8 +3,8 @@
 
 A thin, additive, READ-ONLY reader over the poller's own ``status.md``. It adds
 zero pixels: there is no panel and no UI fixture ritual, only JSON, so the
-answer is one browser tab or one curl away from any machine that can reach
-``https://rc-host:8888``.
+answer is one browser tab or one curl away on this machine
+(``https://127.0.0.1:8888``; the dashboard is loopback-only).
 
 WHY A DUPLICATE OF THE POLLER'S RULE LIVES HERE. ``status_verdict`` below is a
 deliberate second copy of the poller's own grading rule, not an oversight, and

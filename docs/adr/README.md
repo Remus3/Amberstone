@@ -14,13 +14,13 @@ adding a row here in the same commit.
 | [002](ADR-002-ds-before-haiku.md) | Daemon Slayer item ranking runs BEFORE the Haiku coaching call | Accepted |
 | [003](ADR-003-in-process-vision-server.md) | Vision server on Legion at `127.0.0.1:8889` (decided in-process) | Accepted, AMENDED 2026-06-11 / 2026-10-23: a SEPARATE `pythonw moon_vision_server.py` process that RC's VisionWatchdog respawns; an RC restart does not reload it |
 | [004](ADR-004-bridge-watcher-daemon.md) | Bridge tasks processed by an always-on daemon, not `/loop` polling | **Superseded by ADR-012** |
-| [005](ADR-005-tailscale-magicdns.md) | Cross-Claude bridge uses Tailscale MagicDNS hostnames, not LAN IPs | Accepted (bridge itself decommissioned - the MagicDNS preference still stands for the tailnet) |
+| [005](ADR-005-tailscale-magicdns.md) | Cross-Claude bridge uses Tailscale MagicDNS hostnames, not LAN IPs | **Superseded 2026-12-08** by operator order ("remove tailscale as a thing", ruling `docs/rulings/2026-12-08-remote-lcu-control.md` R0): RC is loopback-only, no tailnet name is used; the bridge itself was decommissioned (ADR-012) |
 | [006](ADR-006-riot-api-key-policy.md) | Riot API key permitted for full-team context enrichment | Accepted (supersedes the earlier no-key stance) |
 | [007](ADR-007-event-coach-pivot.md) | Event-driven coaching pivot | Accepted |
 | [008](ADR-008-unified-asset-hash.md) | Unified asset-hash for cache-busting + auto-reload | Accepted |
 | [009](ADR-009-replay-events-cleanroom.md) | Replay-events sidecar over Match-V5 timeline; `league_record` GPLv3 cleanroom | Accepted |
 | [010](ADR-010-arena-s2-augment-leveling.md) | Arena S2 Augment Level-Up pre-stage doctrine | Accepted |
-| [011](ADR-011-one-pc-consolidation.md) | One-PC consolidation (Game-PC -> Legion) | Accepted |
+| [011](ADR-011-one-pc-consolidation.md) | One-PC consolidation (Game-PC -> Legion) | Accepted (Update 2026-12-08: loopback-only, no tailnet access) |
 | [012](ADR-012-bridge-decommissioned.md) | RC<->Peer cross-Claude bridge + lessons-sync decommissioned | Accepted (supersedes ADR-004) |
 | [013](ADR-013-laning-verdict-flip-retired.md) | HZ-A laning-verdict flip RETIRED - the verdict carries zero information | Accepted (closes RM-155) |
 | [014](ADR-014-aram-laning-table-known-wrong-not-regenerated.md) | Shipped ARAM laning tables are KNOWN-WRONG on economy (`gold_at_band` x `0.5/1.01`) and are deliberately NOT regenerated | Accepted (closes RM-175) |
@@ -35,7 +35,7 @@ adding a row here in the same commit.
 ## Reading order for a new session
 
 Topology and where things run: **011** (one-PC), **003** (vision server, now a separate process),
-**005** (tailnet naming). Coaching pipeline: **002** (DS before Haiku), **007**
+**005** (tailnet naming, superseded 2026-12-08: RC is loopback-only). Coaching pipeline: **002** (DS before Haiku), **007**
 (event-driven pivot), **010** (Arena augments), **013** (laning-verdict flip
 retired - read before touching Lane A precompute or re-running its flip gate),
 **014** (the shipped ARAM laning tables are known-wrong on economy - read before
