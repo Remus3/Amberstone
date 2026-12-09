@@ -1143,6 +1143,30 @@ backend root today (WA9).
 - Waited on: the Tailscale part-2 slice (landed s185; it edited `rc-shell/src/config.js`,
   `rc-shell/src/rc_root.js` and `main.js`); D6's icon for the tray image is
   wired later by REL-2 (REL-7 uses the current icon).
+- Status (s185, BUILT on a worktree branch, not yet merged): pure
+  `rc-shell/src/tray.js` (prefs, close decision, one-time notice, tray and
+  channel menu models, start mode), `rc-shell/src/login_item.js` (the one
+  login-item module: startup = `--hidden`, Riot = `--hidden --dormant`, both
+  default OFF), `rc-shell/src/riot_watcher.js` (DORMANT watcher: requires
+  nothing, polls an injected `tasklist /FO CSV /NH` image-name snapshot every
+  5 s, ACTIVE on `RiotClientServices.exe` / `Riot Client.exe` /
+  `RiotClientUx.exe` / `LeagueClient.exe` or a live game, DORMANT after 2
+  absent polls); main.js wires close-to-tray, tray, `openApp` (single
+  instance), `activateServices` / `deactivateServices` and Quit (watcher
+  stop, then the host stop). The channel menu offers stable / beta only. DS
+  job escape FIXED: `ops/launcher/services.json` `profiles.packaged.env`
+  sets `RC_DS_TASK_ROUTE=off`, so `spawn_ds` never runs schtasks there and
+  DS is always a job child. Guards narrowed, not deleted:
+  `launcher_wiring.test.js` (login item only in `login_item.js`) and
+  `tools/build_portable.py` `BOOT_SCAN_ALLOW` (`login item` only for that
+  file). Still open: the productName change to `Amberstone` (D7; needs
+  `package.json` plus a second userData migration), WA9 (backend runtime
+  state still under the install dir), the uninstaller user-data prompt, the
+  FROZEN `ops/rc_supervisor.py` `_Phase3Watcher` (`schtasks /Run
+  RC-Phase3-Supervisor` on a missing Phase 3 lockfile, every profile; a
+  task-started Phase 3 would sit outside the job where that task is still
+  registered), and the live Quit proof (REL-5, `tools/perf/process_inventory.py
+  --expect-empty`).
 
 ### REL-8 Release QA and performance (ADR-021 D8)
 

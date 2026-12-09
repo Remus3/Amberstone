@@ -84,6 +84,8 @@ const {
   globalShortcut,
   ipcMain,
   session,
+  Tray,
+  nativeImage,
 } = require("electron");
 
 const cfgmod = require("./config");
@@ -103,6 +105,9 @@ const legal = require("./legal");
 const tls = require("./tls_pin");
 const svc = require("./service_status");
 const lch = require("./launcher");
+const tr = require("./tray");
+const li = require("./login_item");
+const rw = require("./riot_watcher");
 
 // In-game overlay liveness (CRITICAL). A fullscreen League window fully OCCLUDES
 // this always-on-top transparent overlay. On Windows, Chromium's native window-
@@ -196,6 +201,15 @@ let shellQuitting = false; // before-quit ran: no respawn, no new cycle.
 const signalTimers = []; // the three hotkey signal-file intervals (cleared on quit).
 const pinCache = { pins: [], readAt: null }; // the install's leaf pin (S1), lazily (re)read.
 const tokenCache = { token: null, readAt: null }; // the per-install X-RC-Token, lazily (re)read.
+// --- REL-7 app lifecycle (ADR-021 D7) -------------------------------------------
+let tray = null; // the notification-area icon; null = none (then close / all-closed quit as before).
+let lifecycle = tr.prefsFrom({}); // closeToTray / closeNoticeShown / launchAtStartup / launchWithRiot.
+let launchFlags = li.parseLaunchArgs([]); // --hidden / --dormant of this launch (login item).
+let appMode = "active"; // "active" = services on; "dormant" = tray only, services off.
+let companionTrayed = false; // the companion sits in the tray: the surface machine keeps it hidden.
+let startHidden = false; // a --hidden start: no starting view, no companion until Open.
+let riotWatcher = null; // the DORMANT-mode Riot Client watcher (./riot_watcher).
+let servicesStopping = false; // a Riot-Client-closed stop is in flight.
 
 // Debounced state writer so a drag (many move events) does not hammer the disk.
 let saveTimer = null;
@@ -382,6 +396,21 @@ function setUpdateChannel(ch) {
   buildMenu(); // refresh the radio state
 }
 
+// "Check for updates" (app menu and tray): the existing electron-updater call;
+// a dev launch or a bare checkout only logs why updates are off. REL-4 owns
+// the visible progress / result UX.
+function checkForShellUpdates() {
+  const plan = upd.checkPlan({
+    isPackaged: app.isPackaged,
+    updaterPresent: !!autoUpdater,
+  });
+  if (plan.enabled) {
+    autoUpdater.checkForUpdates().catch(() => {});
+  } else {
+    console.log("[rc-shell] updates disabled: " + plan.reason);
+  }
+}
+
 // A minimal application menu: size presets + always-on-top toggle + update
 // channel (Phase 5) + reload. This is the low-risk preset switcher the spec
 // marks optional. No global hotkeys (those are Phase 2); these are app-menu
@@ -415,31 +444,17 @@ function buildMenu() {
           click: () => toggleAlwaysOnTop(),
         },
         { type: "separator" },
-        {
-          label: "Update channel: Stable",
+        // REL-7 (REL-1 leftover): one radio per upd.CHANNELS member (stable,
+        // beta); the resolved channel (a legacy dev reads as beta) is checked.
+        ...tr.channelMenuModel(updateChannel, upd.CHANNELS).map((item) => ({
+          label: item.label,
           type: "radio",
-          checked: updateChannel === "stable",
-          click: () => setUpdateChannel("stable"),
-        },
-        {
-          label: "Update channel: Dev",
-          type: "radio",
-          checked: updateChannel === "dev",
-          click: () => setUpdateChannel("dev"),
-        },
+          checked: item.checked,
+          click: () => setUpdateChannel(item.channel),
+        })),
         {
           label: "Check for updates now",
-          click: () => {
-            const plan = upd.checkPlan({
-              isPackaged: app.isPackaged,
-              updaterPresent: !!autoUpdater,
-            });
-            if (plan.enabled) {
-              autoUpdater.checkForUpdates().catch(() => {});
-            } else {
-              console.log("[rc-shell] updates disabled: " + plan.reason);
-            }
-          },
+          click: () => checkForShellUpdates(),
         },
         {
           // PKG-6b: run the backend update cycle now (still idle-gated).
@@ -654,6 +669,299 @@ function loadShellState() {
   // Phase 5: the release channel resolves like the origin - env override
   // beats saved state beats the stable default.
   updateChannel = upd.resolveChannel(saved, process.env);
+  // REL-1: a saved legacy `dev` channel is rewritten as `beta` once.
+  const mig = upd.migrateChannelState(saved);
+  if (mig.changed) {
+    store.save(statePath(), mig.state);
+  }
+
+  // REL-7: close-to-tray, the one-time notice and the two login options.
+  lifecycle = tr.prefsFrom(saved);
+}
+
+// --- REL-7 app lifecycle (ADR-021 D7) -----------------------------------------
+
+// Persist a lifecycle patch (merge: window / overlay / channel keys survive).
+function saveLifecycle(patch) {
+  const next = tr.mergeLifecyclePatch(store.load(statePath(), {}), patch);
+  store.save(statePath(), next);
+  lifecycle = tr.prefsFrom(next);
+}
+
+// Make the Windows login item match the saved prefs (./login_item, the one
+// module that registers one). Both options OFF = no login item.
+function syncLoginItem() {
+  const plan = li.loginItemPlan({
+    prefs: lifecycle,
+    isPackaged: app.isPackaged,
+    exePath: process.execPath,
+    appPath: app.getAppPath(),
+  });
+  if (!li.applyLoginItem(app, plan)) {
+    console.log("[rc-shell] login item update failed");
+  }
+}
+
+function setLaunchOption(key, on) {
+  saveLifecycle({ [key]: !!on });
+  syncLoginItem();
+  refreshTrayMenu();
+}
+
+// The tray icon image: the shell's own icon file (REL-2 replaces it), else
+// the exe's embedded icon.
+function trayIconImage() {
+  const file = path.join(__dirname, "..", "assets", "icon.ico");
+  try {
+    if (fs.existsSync(file)) {
+      const img = nativeImage.createFromPath(file);
+      if (!img.isEmpty()) {
+        return img;
+      }
+    }
+  } catch (_e) {
+    // fall through to the empty image; the exe icon replaces it below.
+  }
+  return nativeImage.createEmpty();
+}
+
+function refreshTrayMenu() {
+  if (!tray) {
+    return;
+  }
+  const clicks = {
+    open: () => openApp(),
+    "check-updates": () => checkForShellUpdates(),
+    "launch-at-startup": (item) => setLaunchOption("launchAtStartup", item.checked),
+    "launch-with-riot": (item) => setLaunchOption("launchWithRiot", item.checked),
+    quit: () => quitApp(),
+  };
+  const template = tr.trayMenuModel({ prefs: lifecycle }).map((m) => {
+    if (m.type === "separator") {
+      return { type: "separator" };
+    }
+    const item = { label: m.label, type: m.type, click: clicks[m.id] };
+    if (m.type === "checkbox") {
+      item.checked = m.checked;
+    }
+    return item;
+  });
+  tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function createTray() {
+  if (tray) {
+    return;
+  }
+  try {
+    const img = trayIconImage();
+    tray = new Tray(img);
+    if (img.isEmpty()) {
+      app.getFileIcon(process.execPath, { size: "small" }).then((icon) => {
+        if (tray && !tray.isDestroyed()) {
+          tray.setImage(icon);
+        }
+      }).catch(() => {});
+    }
+  } catch (e) {
+    tray = null; // no tray: close and window-all-closed quit as before REL-7.
+    console.log("[rc-shell] tray unavailable: " + (e && e.message ? e.message : "error"));
+    return;
+  }
+  tray.setToolTip(tr.TRAY_TOOLTIP);
+  tray.on("click", () => openApp());
+  tray.on("double-click", () => openApp());
+  refreshTrayMenu();
+}
+
+// The one-time close-to-tray notice (persisted, so it is shown once ever).
+function showCloseNotice() {
+  saveLifecycle({ closeNoticeShown: true });
+  if (tray && typeof tray.displayBalloon === "function") {
+    try {
+      tray.displayBalloon({
+        title: tr.CLOSE_NOTICE.title,
+        content: tr.CLOSE_NOTICE.message + " " + tr.CLOSE_NOTICE.detail,
+        noSound: true,
+      });
+      return;
+    } catch (_e) {
+      // fall back to a message box
+    }
+  }
+  dialog.showMessageBox(tr.CLOSE_NOTICE).catch(() => {});
+}
+
+// The companion's close (X): hide to the tray (services stay up) unless a
+// quit is under way or there is no tray to come back from.
+function onCompanionClose(event) {
+  persistWindowStateNow();
+  const decision = tr.closeDecision({
+    quitting: shellQuitting,
+    closeToTray: lifecycle.closeToTray,
+    trayAlive: !!tray,
+  });
+  if (decision !== "hide") {
+    return;
+  }
+  event.preventDefault();
+  companionTrayed = true;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.hide();
+  }
+  if (tr.closeNoticeDue({ decision, noticeShown: lifecycle.closeNoticeShown })) {
+    showCloseNotice();
+  }
+}
+
+// Open Amberstone (tray Open / tray click / a second launch): a DORMANT app
+// goes ACTIVE for good (the watcher stops: the user took over); an ACTIVE one
+// shows the surface it should show, un-hidden and focused.
+function openApp() {
+  if (shellQuitting) {
+    return;
+  }
+  companionTrayed = false;
+  startHidden = false;
+  if (appMode === "dormant") {
+    stopRiotWatcher();
+    activateServices("opened from the tray");
+    return;
+  }
+  // The operator asked to SEE the shell: clear any hotkey force-hide, defeat
+  // the applySurface no-op guard so the surface is really (re)shown, then
+  // raise + focus that window (focus() alone never un-hides a hidden window,
+  // diagnosed 2026-06-30).
+  surfaceHidden = false;
+  lastSurface = null;
+  const surface = ov.resolveSurface(lastMode, surfaceHidden, lastInGame);
+  applySurface(surface);
+  if (ov.relaunchFocusTarget(surface) === "overlay") {
+    // In-game: raise the HUD (only once painted). S134: an operator-chosen
+    // OFF stays OFF - the ON/OFF icon is raised instead.
+    if (overlayContentOn && overlayWindow && !overlayWindow.isDestroyed() && overlayReady) {
+      overlayWindow.showInactive();
+      overlayWindow.moveTop();
+    }
+    raiseToggle();
+  } else if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+  } else if (startingWindow && !startingWindow.isDestroyed()) {
+    startingWindow.show(); // PKG-6: still starting - show the starting view.
+    startingWindow.focus();
+  }
+}
+
+// Quit Amberstone: the watcher ends, then app.quit runs before-quit, which
+// holds until the service host has stopped (its job takes every service).
+function quitApp() {
+  stopRiotWatcher();
+  app.quit();
+}
+
+// ACTIVE: start the service host (PKG-6) and the views. Used at launch and
+// when the Riot Client watcher (or Open) wakes a DORMANT app.
+function activateServices(reason) {
+  appMode = "active";
+  console.log("[rc-shell] services on (" + reason + ")");
+  hostStopPromise = null;
+  hostStopped = false;
+  hostExitCode = null;
+  appViewLoaded = false;
+  lastSurface = null;
+  startServiceHost(); // PKG-6: the services start with the APP, never at boot.
+  setupBackendUpdates(); // PKG-6b: after the host plan (needs hostEnabled).
+  if (hostEnabled) {
+    startBootWatch(); // starting view until /api/health answers (enterAppView).
+  } else {
+    createWindow();
+    // RC2 E1: apply the persisted companion pin once the window exists.
+    applyCompanionAlwaysOnTop();
+    startPoll();
+  }
+  return true;
+}
+
+// DORMANT: stop the service host (its job takes every service) and close the
+// views, keeping only the tray and the watcher. Refused (false) while a host
+// respawn or a stop is in flight; the watcher then retries next poll.
+function deactivateServices(reason) {
+  if (appMode !== "active" || shellQuitting || hostRespawning || servicesStopping || backendCycleChild) {
+    return false;
+  }
+  servicesStopping = true;
+  appMode = "dormant";
+  console.log("[rc-shell] services off (" + reason + ")");
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  if (bootTimer) {
+    clearTimeout(bootTimer);
+    bootTimer = null;
+  }
+  if (bootShowTimer) {
+    clearTimeout(bootShowTimer);
+    bootShowTimer = null;
+  }
+  stopBackendCycles();
+  for (const w of [mainWindow, overlayWindow, toggleWindow, startingWindow]) {
+    if (w && !w.isDestroyed()) {
+      w.destroy(); // not close(): no close-to-tray hop, nothing to persist twice.
+    }
+  }
+  stopServiceHost(reason).then(() => {
+    servicesStopping = false;
+    hostEnabled = false;
+  });
+  return true;
+}
+
+// DORMANT start: tray + the passive watcher, nothing else.
+function startRiotWatcher() {
+  stopRiotWatcher();
+  riotWatcher = rw.createRiotWatcher({
+    listProcesses: listProcessImages,
+    schedule: (fn, ms) => setTimeout(fn, ms),
+    cancel: (h) => clearTimeout(h),
+    intervalMs: rw.POLL_MS,
+    onActive: () => {
+      companionTrayed = false;
+      startHidden = false;
+      return activateServices("Riot Client opened");
+    },
+    onDormant: () => deactivateServices("Riot Client closed"),
+  });
+  riotWatcher.start("dormant");
+}
+
+function stopRiotWatcher() {
+  if (riotWatcher) {
+    riotWatcher.stop();
+    riotWatcher = null;
+  }
+}
+
+// The watcher's ONLY view of the machine: one read-only process snapshot of
+// image names (tasklist /FO CSV /NH - no /V, so no owner or window-title read).
+// It opens nothing on, and sends nothing to, a Riot or Vanguard process.
+function listProcessImages(cb) {
+  try {
+    execFile("tasklist", ["/FO", "CSV", "/NH"], {
+      windowsHide: true,
+      timeout: 15000,
+      maxBuffer: 4 * 1024 * 1024,
+      encoding: "utf8",
+    }, (err, stdout) => {
+      cb(err || null, err ? null : rw.imagesFromTasklist(stdout));
+    });
+  } catch (e) {
+    cb(e, null);
+  }
 }
 
 // The origin config: env RC_ORIGIN > the host-served origin (PKG-6, M4) >
@@ -714,6 +1022,12 @@ function createWindow(resolved) {
     opts.x = x;
     opts.y = y;
   }
+  if (startHidden || companionTrayed) {
+    // REL-7: a --hidden start (login item) or a tray-resident app builds the
+    // companion unseen; Open brings it up.
+    opts.show = false;
+    companionTrayed = true;
+  }
 
   mainWindow = new BrowserWindow(opts);
 
@@ -745,7 +1059,10 @@ function createWindow(resolved) {
 
   mainWindow.on("move", persistWindowState);
   mainWindow.on("resize", persistWindowState);
-  mainWindow.on("close", persistWindowStateNow);
+  mainWindow.on("close", onCompanionClose); // REL-7: X hides to the tray.
+  mainWindow.on("session-end", () => {
+    shellQuitting = true; // Windows logoff / shutdown: never hold it with a hide.
+  });
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
@@ -1571,6 +1888,7 @@ function raiseCompanion() {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return;
   }
+  companionTrayed = false; // an explicit raise takes it out of the tray.
   if (!mainWindow.isVisible()) {
     mainWindow.showInactive(); // make it visible without stealing game focus.
   }
@@ -1591,12 +1909,16 @@ function applySurface(surface) {
   // S134: the overlay ON/OFF toggle layers over the window policy - the HUD
   // shows only when the surface wants it AND the content is ON; the icon
   // follows the in-game surface in both content states.
-  const actions = tog.applyContentToggle(
-    ov.windowActionsWithPolicy(surface, {
-      keepCompanion: overlaySettings.keepCompanion,
-    }),
-    surface,
-    overlayContentOn
+  // REL-7: a tray-resident companion stays hidden until Open.
+  const actions = tr.applyTrayHide(
+    tog.applyContentToggle(
+      ov.windowActionsWithPolicy(surface, {
+        keepCompanion: overlaySettings.keepCompanion,
+      }),
+      surface,
+      overlayContentOn
+    ),
+    companionTrayed
   );
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (actions.companion === "show") {
@@ -2192,7 +2514,8 @@ function stopServiceHost(reason) {
 
 // The starting view: a small, FRAMED local window (native close button, no
 // preload bridge, strict CSP) shown while the services come up. Closing it
-// before the app is ready quits the app (and stops the host).
+// sends the app to the tray (REL-7); without a tray it quits (and stops the
+// host).
 let startingWindow = null;
 function createStartingWindow() {
   if (startingWindow && !startingWindow.isDestroyed()) {
@@ -2220,6 +2543,15 @@ function createStartingWindow() {
   startingWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   startingWindow.webContents.on("will-navigate", (e) => e.preventDefault());
   startingWindow.loadFile(path.join(__dirname, "starting.html"));
+  // REL-7: its close (X) also goes to the tray (the services keep starting);
+  // the companion then comes up unseen, and Open shows it.
+  startingWindow.on("close", (event) => {
+    if (tr.closeDecision({ quitting: shellQuitting, closeToTray: lifecycle.closeToTray, trayAlive: !!tray }) === "hide") {
+      event.preventDefault();
+      companionTrayed = true;
+      startingWindow.hide();
+    }
+  });
   startingWindow.on("closed", () => {
     startingWindow = null;
   });
@@ -2288,7 +2620,9 @@ function startBootWatch() {
   // pre-cutover scheduled tasks already run RC) never flashes it.
   bootShowTimer = setTimeout(() => {
     bootShowTimer = null;
-    if (!appViewLoaded && startingWindow && !startingWindow.isDestroyed()) {
+    // REL-7: a --hidden start (login item) stays in the tray; an error
+    // still surfaces (renderStartingView shows it).
+    if (!startHidden && !appViewLoaded && startingWindow && !startingWindow.isDestroyed()) {
       startingWindow.show();
     }
   }, lch.STARTING_SHOW_DELAY_MS);
@@ -2699,37 +3033,11 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    // A second launch (the RC Overlay desktop shortcut / in-game launcher re-tap)
-    // is the operator asking to SEE the shell. The old handler only focus()ed the
-    // companion - but focus() never un-hides a .hide()'d window, so once a
-    // crash-guard give-up (or an in-game hide) had hidden the companion, the
-    // shortcut looked dead (diagnosed 2026-06-30: companion window present but
-    // IsWindowVisible=False, unreachable). Clear any hotkey force-hide, defeat the
-    // applySurface no-op guard (lastSurface = null) so the correct surface is
-    // actually (re)shown via showInactive, then raise + focus that window.
-    surfaceHidden = false;
-    lastSurface = null;
-    const surface = ov.resolveSurface(lastMode, surfaceHidden, lastInGame);
-    applySurface(surface);
-    if (ov.relaunchFocusTarget(surface) === "overlay") {
-      // In-game: raise the HUD (only once painted, so we never flash it pre-layout).
-      // S134: an operator-chosen OFF stays OFF across a relaunch tap - the ON/OFF
-      // icon is raised instead, and it is the one-tap way back.
-      if (overlayContentOn && overlayWindow && !overlayWindow.isDestroyed() && overlayReady) {
-        overlayWindow.showInactive();
-        overlayWindow.moveTop();
-      }
-      raiseToggle();
-    } else if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) {
-        mainWindow.restore();
-      }
-      mainWindow.show(); // un-hide (focus alone will not) + raise to front
-      mainWindow.focus();
-    } else if (startingWindow && !startingWindow.isDestroyed()) {
-      startingWindow.show(); // PKG-6: still starting - show the starting view.
-      startingWindow.focus();
-    }
+    // A second launch (the desktop / Start-menu shortcut, the in-game launcher
+    // re-tap, a login item while already running) is the operator asking to
+    // SEE the shell: openApp() un-hides and focuses the right window (a
+    // DORMANT app goes ACTIVE first). REL-7 single instance.
+    openApp();
   });
 
   app.whenReady().then(() => {
@@ -2739,23 +3047,25 @@ if (!gotLock) {
     loadShellState();
     registerIpc();
     installTokenHeader();
-    startServiceHost(); // PKG-6: the services start with the APP, never at boot.
     setupAutoUpdater();
-    setupBackendUpdates(); // PKG-6b: after the host plan (needs hostEnabled).
     registerHotkeys();
     watchDisplayChanges(); // RM-145: overlay must track a display-mode change.
     startActiveToggleWatch();
     startPanelCycleWatch();
     startVisibleToggleWatch(); // S134: Ctrl+Shift+O overlay content ON/OFF.
-    if (hostEnabled) {
-      startBootWatch(); // starting view until /api/health answers (enterAppView).
+    // REL-7: tray, login item, start mode. --hidden (a login item) starts in
+    // the tray; --dormant with "Launch when Riot Client opens" on starts
+    // DORMANT: services off, only the passive Riot Client watcher.
+    launchFlags = li.parseLaunchArgs(process.argv);
+    startHidden = launchFlags.hidden;
+    createTray();
+    syncLoginItem(); // the login item always matches the saved prefs (default: none).
+    if (tr.startMode({ flags: launchFlags, prefs: lifecycle }) === "dormant") {
+      appMode = "dormant";
+      console.log("[rc-shell] dormant: services off until the Riot Client opens");
+      startRiotWatcher();
     } else {
-      createWindow();
-      // RC2 E1: apply the persisted companion pin once the window exists. The
-      // saved top-level alwaysOnTop already seeded the BrowserWindow at create;
-      // this aligns the overlay-settings companionAlwaysOnTop with it.
-      applyCompanionAlwaysOnTop();
-      startPoll();
+      activateServices("app launch"); // startServiceHost(); the services start with the APP, never at boot.
     }
     app.on("activate", () => {
       // macOS re-open behavior; harmless on Windows.
@@ -2769,6 +3079,7 @@ if (!gotLock) {
   // bounded grace, then the host is ended and its job takes the services).
   app.on("before-quit", (event) => {
     shellQuitting = true; // PKG-6b: no host respawn, no new backend cycle.
+    stopRiotWatcher(); // REL-7: Quit ends the watcher until the next login.
     if (lch.quitNeedsHostStop({ running: !!hostChild, stopped: hostStopped })) {
       event.preventDefault();
       stopServiceHost("quit").then(() => app.quit());
@@ -2814,10 +3125,18 @@ if (!gotLock) {
     stopBackendCycles(); // PKG-6b
     activeRevert.cancel();
     globalShortcut.unregisterAll();
+    stopRiotWatcher();
+    if (tray && !tray.isDestroyed()) {
+      tray.destroy(); // no stale icon left in the notification area.
+    }
+    tray = null;
   });
 
   app.on("window-all-closed", () => {
-    // Quit on all platforms (single-window companion; no tray to keep alive).
-    app.quit();
+    // REL-7: with a tray the app lives until Quit (a DORMANT app has no window
+    // at all); without one, quit as before.
+    if (tr.quitOnAllClosed({ quitting: shellQuitting, trayAlive: !!tray })) {
+      app.quit();
+    }
   });
 }

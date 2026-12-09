@@ -380,6 +380,13 @@ BOOT_SCAN_ALLOW = {
         frozenset({"schtasks"}),
         "FROZEN supervisor: `schtasks /Run RC-Phase3-Supervisor` of an existing task, "
         "breaker-bounded (plan S9); it creates no task"),
+    # REL-7 (ADR-021 D7) narrowed intent 3 to "never BY DEFAULT": this is the ONE
+    # module allowed to register a login item, only after the user ticks a tray
+    # option (both default OFF, pinned by rc-shell/test/launcher_wiring.test.js).
+    "rc-shell/src/login_item.js": (
+        frozenset({"login item"}),
+        ("REL-7 opt-in login item (tray: Launch at Windows startup / when the Riot "
+         "Client opens), both default OFF; no task, no Run-key write of its own")),
     "tools/ds_keepalive.py": (
         frozenset({"schtasks"}),
         "`schtasks /Query` only: asks whether RC-DaemonSlayer is registered and stands "

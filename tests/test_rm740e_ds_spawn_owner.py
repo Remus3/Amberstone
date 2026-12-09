@@ -86,12 +86,17 @@ class _Popen:
 
 
 class SpawnDsRoute(unittest.TestCase):
-    def _spawn(self, sched: _Schtasks, *, use_task: bool = True):
+    def _spawn(self, sched: _Schtasks, *, use_task: bool = True,
+               task_route: str | None = None):
         popen = _Popen()
         with mock.patch.object(dsc, "_USE_TASK", use_task, create=True), \
                 pytest.MonkeyPatch.context() as mp:
             # dsc's own subprocess name only (RM-801, tests/_module_view.py).
             bind_subprocess(mp, dsc, run=sched, Popen=popen)
+            if task_route is None:
+                mp.delenv(dsc.DS_TASK_ROUTE_ENV, raising=False)
+            else:
+                mp.setenv(dsc.DS_TASK_ROUTE_ENV, task_route)
             try:
                 result = dsc.spawn_ds()
                 error = None
@@ -159,6 +164,32 @@ class SpawnDsRoute(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(sched.calls, [])
         self.assertEqual(len(popen.calls), 1)
+
+    # REL-7 (ADR-021 D7): the packaged service host sets RC_DS_TASK_ROUTE=off,
+    # so DS is never started by Task Scheduler (outside the host's
+    # KILL_ON_JOB_CLOSE job) and always dies with the app on Quit.
+    def test_task_route_off_runs_no_schtasks_even_with_a_registered_task(self):
+        for value in ("off", "OFF", "0", "false", "no", " off "):
+            sched = _Schtasks(run_rc=0, query_rc=0)
+            result, error, popen = self._spawn(sched, task_route=value)
+            self.assertIsNone(error, value)
+            self.assertEqual(sched.calls, [], f"{value!r}: no schtasks at all")
+            self.assertEqual(len(popen.calls), 1, value)
+            self.assertEqual(popen.calls[0][1].get("creationflags"), dsc._NO_WINDOW,
+                             "a plain windowless child: it inherits the job")
+            self.assertIn("child pid", str(result))
+
+    def test_task_route_unset_or_on_keeps_the_task_route(self):
+        for value in (None, "", "on", "1"):
+            sched = _Schtasks(run_rc=0)
+            result, error, popen = self._spawn(sched, task_route=value)
+            self.assertEqual([c[0][1] for c in sched.calls], ["/Run"], repr(value))
+            self.assertEqual(popen.calls, [], repr(value))
+
+    def test_task_route_allowed_reads_a_mapping(self):
+        self.assertTrue(dsc.task_route_allowed({}))
+        self.assertFalse(dsc.task_route_allowed({"RC_DS_TASK_ROUTE": "off"}))
+        self.assertEqual(dsc.DS_TASK_ROUTE_ENV, "RC_DS_TASK_ROUTE")
 
 
 class WatchdogUsesTheTaskRoute(unittest.TestCase):
