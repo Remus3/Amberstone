@@ -23,7 +23,7 @@ The product visuals are HTML/CSS mockups with sample data, labelled
 "Illustrative mockup" in their captions; swap in real app captures once
 RM-2154 produces them. The Riot disclaimer lives in every page footer,
 directly above the copyright line.
-- `favicon.svg` - favicon.
+- `favicon.svg` - favicon; a generated copy of `assets/brand/amberstone-icon-small.svg` (edit the source, then run `python tools/build_icons.py`).
 - `riot.txt` - Riot domain-verification file (placeholder; see below).
 - `wrangler.toml` - Cloudflare Pages project config (no secrets).
 - `.assetsignore` - keeps README/config out of the deployed asset set.

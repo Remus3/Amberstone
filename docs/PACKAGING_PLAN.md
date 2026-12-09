@@ -180,9 +180,9 @@ install on natural quit, never mid-game (`rc-shell/src/main.js:267`).
   asset's SHA-256 goes in the release notes and the SmartScreen warning is
   documented. WA12 (the signing exclusion) binds the certificate change and
   lands in the same commit as it.
-- S5 FIXED (PKG-6 65cc65565: RC-own `rc-shell/assets/icon.ico`). Was: no
-  app icon: `rc-shell/electron-builder.yml` declared none, so the
-  default Electron icon ships. N8 asset provenance wants an RC-own icon.
+- S5 FIXED (PKG-6 65cc65565; s185 RC-original Amberstone icon, 9 frames 16-256, built by `tools/build_icons.py`
+  from `assets/brand/*.svg`, provenance `assets/brand/README.md`). Was: no app icon: `rc-shell/electron-builder.yml`
+  declared none, so the default Electron icon ships. N8 asset provenance wants an RC-own icon.
 - S6 FIXED (PKG-6 65cc65565: `productName` "Amberstone Shell" plus a
   one-time state migration). Was: userData split.
   `rc-shell/package.json:2` named the app `rc-shell`
