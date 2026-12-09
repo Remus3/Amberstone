@@ -255,15 +255,6 @@ def test_a_well_formed_run_records_zero_malformed(tmp_path, capsys):
     assert _records(tmp_path)[-1]["malformed"] == 0
 
 
-def test_the_operator_push_gate_refuses_a_malformed_config(tmp_path):
-    from core import operator_push  # noqa: PLC0415
-
-    refusal = operator_push.sweep_refusal(
-        "harmless text", root=_root(tmp_path, dict(_GOOD, Supervisor={})))
-    assert refusal and "refused" in refusal
-    _no_value_in(refusal)
-
-
 # --------------------------------------------------------------------------
 # 5. The env override keeps the per-host file's coded slots armed
 # --------------------------------------------------------------------------

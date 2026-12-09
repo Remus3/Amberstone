@@ -97,7 +97,6 @@ _FIXED = (
     "core/minimap_blob_detect.py",
     "core/minimap_geometry.py",
     "core/minimap_identity.py",
-    "core/operator_push.py",
     "core/precomputed_laning_coach.py",
     "core/replay_seek.py",
     "core/resolved_wr.py",

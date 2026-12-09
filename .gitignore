@@ -490,9 +490,9 @@ ops/lane_worktrees.json
 # tailnet and LAN addresses, extra TLS SANs. ops/local_hosts.example.json ships.
 ops/local_hosts.json
 
-# Y-45 phone push (core/operator_push.py): the ntfy server url, topic and the
-# token REFERENCE for this install. Topic + url are capabilities; never commit.
-# config/push_notify.example.json ships (disabled).
+# Y-45 phone push (RETIRED s185 C16, module removed s185 C40): an old install
+# may still hold its server url, topic and token REFERENCE here. Topic + url are
+# capabilities; the ignore stays so a leftover file is never committed.
 config/push_notify.json
 
 # Pre-public flip 2026-09-07: rosters of OTHER PEOPLE'S accounts. Both are

@@ -30,7 +30,6 @@ RUNTIME_FILES = (
     "dashboard/routes_loop_control.py",
     "dashboard/routes_loop_status.py",
     "dashboard/routes_loop_monitor.py",
-    "core/operator_push.py",
     "core/operator_notify.py",
 )
 
