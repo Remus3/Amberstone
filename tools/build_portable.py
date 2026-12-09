@@ -907,17 +907,28 @@ def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list
 # --------------------------------------------------------------------------- #
 # Updater ownership baseline (PKG-6b)
 # --------------------------------------------------------------------------- #
-def resolve_backend_version(version: Optional[str], backend_version: Optional[str]) -> str:
+# REL-1 (ADR-021 D2): core/version.py is the single version source. Bound
+# by name here, below the sys.path bootstrap and the phase-journal marker
+# line cites above (docs/ARCHITECTURE.md), without another E402 noqa.
+version_mod = __import__("core.version", fromlist=["read_rc_version"])
+
+
+def resolve_backend_version(version: Optional[str], backend_version: Optional[str],
+                            repo: Path | None = None) -> str:
     """The backend version the install reports to the updater: an explicit
     --backend-version (must be semver; a leading v is dropped), else the
-    bundle version when it is semver (a release build), else
-    DEFAULT_BACKEND_VERSION."""
+    built repo's core/version.py RC_VERSION when it is semver (REL-1, ADR-021
+    D2: the single version source), else the bundle version when it is
+    semver (a release build), else DEFAULT_BACKEND_VERSION."""
     if backend_version is not None:
         ver = _strip_v(str(backend_version))
         if not updater_mod.VERSION_RE.match(ver):
             raise BundleError(f"--backend-version must be semver [v]X.Y.Z[-pre]: "
                               f"{backend_version!r}")
         return ver
+    source = version_mod.read_rc_version(repo) if repo is not None else None
+    if source and updater_mod.VERSION_RE.match(source):
+        return source
     if version and updater_mod.VERSION_RE.match(_strip_v(version)):
         return _strip_v(version)
     return DEFAULT_BACKEND_VERSION
@@ -1068,7 +1079,7 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
     pin = embed_pin or embed_mod.PINS[embed_mod.DEFAULT_VERSION]
     options = embed_options or embed_mod.EmbedOptions()
     try:
-        backend_ver = resolve_backend_version(version, backend_version)
+        backend_ver = resolve_backend_version(version, backend_version, root)
     except BundleError as exc:
         _err(str(exc))
         return 1

@@ -5,10 +5,14 @@
 // shell versions and auto-updates on its OWN cadence (electron-updater +
 // GitHub Releases), decoupled from RC backend versioning.
 //
-// Two release channels (spec section 8.4):
-//   - stable: the operator daily driver. Rides FULL GitHub Releases only.
-//   - dev:    the iterating channel. Also rides PRERELEASE GitHub Releases
-//             (electron-updater GitHub provider: allowPrerelease=true).
+// Two release channels (spec section 8.4; ADR-021 D2):
+//   - stable: rides FULL GitHub Releases only (latest.yml).
+//   - beta:   also rides PRERELEASE GitHub Releases, e.g. v1.0.0-beta.1
+//             (electron-updater GitHub provider: allowPrerelease=true; the
+//             prerelease identifier names the feed, beta.yml).
+// REL-1 renamed the old `dev` channel to `beta`: a saved or env `dev` reads
+// as `beta` (LEGACY_CHANNELS), so an existing install keeps its prerelease
+// feed, and migrateChannelState rewrites the saved value.
 //
 // Precedence for resolveChannel: env RC_SHELL_CHANNEL > saved state > stable.
 // Same shape as config.resolveConfig so the two resolutions read alike.
@@ -20,8 +24,10 @@
 
 "use strict";
 
-const CHANNELS = Object.freeze(["stable", "dev"]);
+const CHANNELS = Object.freeze(["stable", "beta"]);
 const DEFAULT_CHANNEL = "stable";
+// Retired channel names -> their CHANNELS successor (REL-1: dev -> beta).
+const LEGACY_CHANNELS = Object.freeze({ dev: "beta" });
 
 // Update-check cadence. The initial delay lets the shell boot + first paint
 // before touching the network; the interval keeps the check quiet (a packaged
@@ -31,11 +37,13 @@ const CHECK_DEFAULTS = Object.freeze({
   intervalMs: 14400000, // 4 hours
 });
 
-// Normalize a raw channel value to a CHANNELS member, else "". Non-string or
-// blank input -> "" (callers decide the fallback).
+// Normalize a raw channel value to a CHANNELS member, else "". A legacy name
+// maps to its successor (dev -> beta). Non-string or blank input -> ""
+// (callers decide the fallback).
 function normChannel(value) {
   const c = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return CHANNELS.includes(c) ? c : "";
+  if (CHANNELS.includes(c)) return c;
+  return Object.prototype.hasOwnProperty.call(LEGACY_CHANNELS, c) ? LEGACY_CHANNELS[c] : "";
 }
 
 // Resolve the effective channel: env RC_SHELL_CHANNEL > saved.updateChannel >
@@ -55,7 +63,26 @@ function resolveChannel(saved, env) {
 // packaged shell onto prereleases.
 function channelConfig(channel) {
   const c = normChannel(channel) || DEFAULT_CHANNEL;
-  return { channel: c, allowPrerelease: c === "dev" };
+  return { channel: c, allowPrerelease: c === "beta" };
+}
+
+// One-time migration of a saved-state blob: a legacy updateChannel (dev) is
+// rewritten to its successor (beta). Returns { state, changed }; never
+// mutates; an unchanged or garbage input comes back as-is with changed=false,
+// so a caller persists only when changed is true.
+function migrateChannelState(state) {
+  if (!state || typeof state !== "object" || Array.isArray(state)) {
+    return { state, changed: false };
+  }
+  const raw = state.updateChannel;
+  const c = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!Object.prototype.hasOwnProperty.call(LEGACY_CHANNELS, c)) {
+    return { state, changed: false };
+  }
+  return {
+    state: Object.assign({}, state, { updateChannel: LEGACY_CHANNELS[c] }),
+    changed: true,
+  };
 }
 
 // Merge a channel choice into a full saved-state blob WITHOUT touching any
@@ -109,10 +136,12 @@ function checkPlan(opts) {
 module.exports = {
   CHANNELS,
   DEFAULT_CHANNEL,
+  LEGACY_CHANNELS,
   CHECK_DEFAULTS,
   normChannel,
   resolveChannel,
   channelConfig,
   mergeChannelPatch,
+  migrateChannelState,
   checkPlan,
 };

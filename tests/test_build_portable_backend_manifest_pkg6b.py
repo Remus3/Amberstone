@@ -12,7 +12,8 @@ the backend could never live-update a real build.
   M1 the build writes it; it parses under the updater's own schema check
      (files only, no archive) and names every payload-eligible shipped file
      with its sha256 and size, and nothing the updater would refuse
-  M2 version: --backend-version, else the bundle version when it is semver,
+  M2 version: --backend-version, else the built repo's core/version.py
+     RC_VERSION (REL-1, ADR-021 D2), else the bundle version when it is semver,
      else 0.0.0 (a local build: every published release is newer); a bad
      explicit version refuses the build
   M3 end to end: an update that CHANGES a shipped file plans cleanly on the
@@ -98,6 +99,31 @@ def test_m2_backend_version_rules(repo, tmp_path, kw, want):
     assert doc["channel"] == ("dev" if "-" in want else "stable")
     assert json.loads((out / bp.MANIFEST_NAME).read_text(encoding="utf-8"))[
         "backend_version"] == want
+
+
+def test_m2_rel1_core_version_is_the_default_backend_version(repo, tmp_path):
+    """REL-1 (ADR-021 D2): with no --backend-version, the built repo's
+    core/version.py RC_VERSION is the backend version (it beats a semver
+    bundle --version); an explicit --backend-version still wins."""
+    pkg4._write(repo, "core/version.py", 'RC_VERSION = "1.0.0-beta.1"\n')
+    pkg4._commit(repo, "core/version.py")
+    for kw, want in (({}, "1.0.0-beta.1"),
+                     ({"version": "20261208"}, "1.0.0-beta.1"),
+                     ({"version": "1.2.3"}, "1.0.0-beta.1"),
+                     ({"backend_version": "2.0.0"}, "2.0.0")):
+        out = tmp_path / ("out-" + str(len(kw)) + "-" + str(kw.get("version", ""))
+                          + str(kw.get("backend_version", "")))
+        assert bp.build(repo, out, embed="none", **kw) == 0
+        assert _manifest(out)["version"] == want, kw
+        assert json.loads((out / bp.MANIFEST_NAME).read_text(encoding="utf-8"))[
+            "backend_version"] == want, kw
+
+
+def test_m2_rel1_resolve_ignores_a_non_semver_core_version(tmp_path):
+    (tmp_path / "core").mkdir()
+    (tmp_path / "core" / "version.py").write_text('RC_VERSION = "3.5"\n', encoding="ascii")
+    assert bp.resolve_backend_version(None, None, repo=tmp_path) == bp.DEFAULT_BACKEND_VERSION
+    assert bp.resolve_backend_version("1.2.3", None, repo=tmp_path) == "1.2.3"
 
 
 def test_m2_a_bad_explicit_backend_version_refuses_the_build(repo, tmp_path):

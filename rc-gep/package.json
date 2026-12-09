@@ -1,7 +1,7 @@
 {
   "name": "rc-gep",
-  "version": "0.1.0",
-  "description": "RC-GEP: an ow-electron dev-mode companion that reads TFT Overwolf GEP events and forwards them, scrubbed, to RC over loopback. Read-only coaching feed; never requests or forwards augment data; never packaged or distributed.",
+  "version": "1.0.0-beta.1",
+  "description": "RC-GEP: an ow-electron companion that reads TFT Overwolf GEP events and forwards them, scrubbed, to RC over loopback. Read-only coaching feed; never requests or forwards augment data. Ships as a separate artifact through Overwolf's own installer (ADR-021 D1).",
   "private": true,
   "type": "module",
   "main": "src/main.js",
