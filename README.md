@@ -49,13 +49,11 @@ movable panel over the game. It shows the same static entry you chose before
 the match. It never reads your board, shop or bench, and it never changes with
 what happens in the game.
 
-![The pinned plan panel, shown with sample data](site/assets/screenshots/pinned-plan.png)
-
 **Post-game review of your own matches.** When a match ends, Amberstone
 summarizes how your own game went and tracks your results over time, so you can
 pick one thing to work on next. It covers your own matches only.
 
-![A post-game review of one match, shown with sample data](site/assets/screenshots/post-game-review.png)
+![The Teamfight Tactics post-game review of one finished game: placement, final board, traits and a few plain facts, shown with sample data](site/assets/screenshots/post-game-review.png)
 
 **Reference.** Traits, champions and comps built from Riot's published set
 data, so the reference follows each new set and patch.
@@ -63,7 +61,7 @@ data, so the reference follows each new set and patch.
 **League of Legends.** Static reference data to read before a game, and a
 review of your own match after it.
 
-<!-- LOL-SCREENSHOT SLOT: a League of Legends capture (site/assets/screenshots/lol-*.png, added by the screenshots slice) goes here. Do not link the file before it is tracked. -->
+![The League of Legends post-game review of one finished game: result, final build, runes and spells, level-up times and a timeline, shown with sample data](site/assets/screenshots/lol-post-game-review.png)
 
 **Free.** Amberstone is supported by Overwolf Ads shown in its desktop window
 only. There is no other monetization.

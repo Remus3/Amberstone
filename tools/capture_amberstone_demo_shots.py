@@ -12,11 +12,11 @@ Outputs, all under site/assets/screenshots/:
     <page>.webp         1920x1080 app pages, used by the site pages
     comp-book.png, post-game-review.png, lol-post-game-review.png
                         1920x1080 PNG copies the README links
-    pinned-plan.png     the site's pinned-plan illustration (site/index.html),
-                        captured at 2x; an illustration, not a game capture
     --embed-atlas       rewrites window.ATLAS_SNAPSHOTS in atlas.html with the
                         same frames, downsampled once to 1280x720
-                        (docs/specs/SPEC_rm423_atlas_frame_recapture.md)
+                        (docs/specs/SPEC_rm423_atlas_frame_recapture.md), plus
+                        the site's pinned-plan illustration (site/index.html,
+                        captured at 2x; an illustration, not a game capture)
     --social            writes docs/assets/social-preview.png (1280x640): the
                         brand icon, name, tagline and the Comp Book capture
     --only STEM         write only the named file stems (repeatable); every
@@ -259,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         help="write only this file stem under site/assets/screenshots/ (repeatable)",
     )
     args = ap.parse_args(argv)
-    stems = {s for s, _h, _l, _sc in SHOTS} | {PIN_STEM}
+    stems = {s for s, _h, _l, _sc in SHOTS}
     unknown = sorted(set(args.only or ()) - stems)
     if unknown:
         ap.error(f"--only: unknown stem(s) {unknown}; known: {sorted(stems)}")
@@ -274,8 +274,6 @@ def main(argv: list[str] | None = None) -> int:
     for stem in README_PNGS:
         if wanted(stem):
             _emit(OUT_DIR / f"{stem}.png", _png(shots[stem]))
-    if wanted(PIN_STEM):
-        _emit(OUT_DIR / f"{PIN_STEM}.png", _png(shots[PIN_STEM]))
     if args.embed_atlas:
         sys.stdout.write(f"atlas.html: {embed_atlas(shots)} snapshots embedded\n")
     if args.social:

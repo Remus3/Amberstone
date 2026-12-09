@@ -399,6 +399,7 @@ h2.h3-size { font-size: 1.45rem; margin-top: 0; }
 
 /* ---------- App-window mockups (HTML/CSS, illustrative) ---------- */
 .mock { margin: 0; }
+.grid + .mock { margin-top: 32px; }
 .mock figcaption { margin-top: 12px; font-size: 0.85rem; color: var(--text-muted); }
 /* Real captures of the app window (synthetic demo data, data/demo/). */
 .shot-link { display: block; border-radius: var(--radius-lg); }
