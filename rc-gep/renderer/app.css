@@ -533,6 +533,85 @@ h1, h2, h3, h4, p { margin: 0; }
 
 .facts { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
 
+/* League post-game review (s185 C29): same hero, grid and cards as TFT. */
+.review-hero-lol .stats {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  margin: 0;
+}
+.review-hero-lol .stat dd { white-space: nowrap; }
+.stat-sub { display: block; font-size: 14px; font-weight: 400; color: var(--text-muted); }
+.review-main { display: grid; gap: 20px; min-width: 0; }
+
+.item-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+.item-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-soft);
+  border-top: 3px solid var(--amber);
+}
+.item-tile .tile-mono { grid-row: span 2; width: 40px; height: 40px; font-size: 15px; border-color: var(--border); }
+.item-name { font-weight: 600; font-size: 15px; line-height: 1.3; }
+.item-meta { font-size: 13px; color: var(--text-muted); }
+.item-tile.is-trinket { border-top-color: var(--border); }
+
+.card h3 + .lvl-strip, .card h3 + .tl-list { margin-top: 0; }
+.lvl-strip { list-style: none; margin: 0 0 20px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.lvl-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-soft);
+}
+.lvl-num { font-weight: 700; font-size: 16px; }
+.lvl-time { font-size: 14px; color: var(--text-muted); }
+
+.tl-list { list-style: none; margin: 0; padding: 0; columns: 2 300px; column-gap: 20px; }
+.tl-row {
+  display: grid;
+  grid-template-columns: 52px 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  break-inside: avoid;
+  font-size: 15px;
+}
+.tl-time { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.tl-tag { font-weight: 600; }
+.tl-kill .tl-tag { color: var(--ok); }
+.tl-death .tl-tag { color: var(--bad); }
+.tl-assist .tl-tag { color: var(--text); }
+.tl-objective .tl-tag { color: var(--amber-hover); }
+.tl-item .tl-tag { color: var(--focus); }
+
+.loadout { margin: 0; display: grid; gap: 14px; }
+.loadout-row dt { font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.loadout-row dd { margin: 0; }
+.loadout-row .chips { margin-top: 6px; }
+.chip-key { border-color: var(--amber); color: var(--amber-hover); font-weight: 600; }
+.chip-spell { border-color: #4f6f8f; }
+
 /* ----------------------------------------------------------------------- */
 /* About                                                                   */
 /* ----------------------------------------------------------------------- */

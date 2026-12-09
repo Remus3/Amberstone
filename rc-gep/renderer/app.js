@@ -1,7 +1,8 @@
 // rc-gep/renderer/app.js
 //
 // Amberstone desktop window renderer (RM-2154 look-and-feel prototype).
-// Hash-routed single page: Home, Comp Book, Post-game review, About and legal.
+// Hash-routed single page: Home, Comp Book, TFT review, League review, About
+// and legal.
 // Driven by the scrubbed preview data in ./data/mock_data.js; makes NO network
 // request (the page CSP sets connect-src 'none') and loads NO ad SDK - the
 // Overwolf Ads slot is a sized placeholder in the desktop window only.
@@ -42,6 +43,7 @@ import {
   splitTraits,
   unitInfo,
 } from "./model.js";
+import { groupThousands, lolReview, timelineRows } from "./lol_model.js";
 
 export const RIOT_DISCLAIMER =
   "Amberstone isn't endorsed by Riot Games and doesn't reflect the views or " +
@@ -258,8 +260,8 @@ function renderReview() {
     '<span class="trait-tier">' + (t.active ? "Tier " + esc(t.tier) : "Inactive") + "</span></li>";
   const facts = postGameFacts(m).map((f) => "<li>" + esc(f) + "</li>").join("");
   return (
-    '<header class="page-head"><h1 id="page-title" tabindex="-1">Post-game review</h1>' +
-    '<p class="lead">Your last game only. Your board, your traits, your numbers.</p></header>' +
+    '<header class="page-head"><h1 id="page-title" tabindex="-1">TFT post-game review</h1>' +
+    '<p class="lead">Your last TFT game only. Your board, your traits, your numbers.</p></header>' +
     '<section class="card review-hero place-' + esc(band) + '" aria-labelledby="h-result">' +
     '<div class="review-place"><h2 id="h-result" class="sr-only">Result</h2>' +
     '<span class="hero-num">' + esc(ordinal(m.placement)) + '</span><span class="hero-of">of ' + esc(m.lobby_size) + "</span></div>" +
@@ -284,15 +286,148 @@ function renderReview() {
   );
 }
 
+// League of Legends post-game review (s185 C29). Mirrors renderReview: one
+// result hero, the build and timeline on the left, loadout and facts on the
+// right. Every block and stat is omitted when its GEP source is absent; the
+// page reads only the user's own row (lol_model.js) and has no control of any
+// kind.
+export function renderLolReview(record) {
+  const v = lolReview(record);
+  const head =
+    '<header class="page-head"><h1 id="page-title" tabindex="-1">League post-game review</h1>' +
+    '<p class="lead">Your last League game only. Your champion, your build, your numbers.</p></header>';
+  if (!v) {
+    return (
+      head +
+      '<section class="card review-empty" aria-labelledby="h-lol-empty"><h2 id="h-lol-empty">No League game recorded yet</h2>' +
+      "<p>When your next League game ends, its review appears here.</p></section>"
+    );
+  }
+  const stat = (label, value, sub) =>
+    value == null
+      ? ""
+      : '<div class="stat"><dt>' + esc(label) + "</dt><dd>" + esc(value) +
+        (sub == null ? "" : '<span class="stat-sub">' + esc(sub) + "</span>") + "</dd></div>";
+  const kda =
+    v.kills != null && v.deaths != null && v.assists != null ? v.kills + " / " + v.deaths + " / " + v.assists : null;
+  const stats =
+    stat("KDA", kda) +
+    stat("CS", v.cs, v.csPerMin == null ? null : v.csPerMin + " / min") +
+    stat("Gold", groupThousands(v.gold), v.goldPerMin == null ? null : v.goldPerMin + " / min") +
+    stat("Vision score", v.visionScore) +
+    stat("Champion damage", groupThousands(v.damageDealt)) +
+    stat("Damage taken", groupThousands(v.damageTaken)) +
+    // The level timeline ends at the final level; show it here only without one.
+    (v.levels.length ? "" : stat("Level", v.level));
+  const resultWord = v.result === "win" ? "Victory" : v.result === "loss" ? "Defeat" : null;
+  const band = v.result === "win" ? "first" : v.result === "loss" ? "bottom" : "unknown";
+  const title = [v.champion, v.role].filter(Boolean).join(" - ");
+  const when = v.recordedAt ? formatTimestamp(v.recordedAt) : "-";
+  const sub = [v.queue, v.durationS == null ? null : formatDuration(v.durationS), when === "-" ? null : when]
+    .filter(Boolean)
+    .join(" - ");
+  const meta =
+    title || sub
+      ? '<div class="review-meta">' + (title ? '<p class="review-title">' + esc(title) + "</p>" : "") +
+        (sub ? '<p class="muted">' + esc(sub) + "</p>" : "") + "</div>"
+      : "";
+  const hero =
+    '<section class="card review-hero review-hero-lol place-' + esc(band) + '" aria-labelledby="h-lol-result">' +
+    '<h2 id="h-lol-result" class="sr-only">Result</h2>' +
+    (resultWord ? '<div class="review-place"><span class="hero-num">' + esc(resultWord) + "</span></div>" : "") +
+    meta +
+    (stats ? '<dl class="stats">' + stats + "</dl>" : "") +
+    "</section>";
+
+  const build = v.build.length
+    ? '<section class="card" aria-labelledby="h-lol-build"><h2 id="h-lol-build">Final build</h2>' +
+      '<ul class="item-grid">' +
+      v.build
+        .map(
+          (b) =>
+            '<li class="item-tile' + (b.trinket ? " is-trinket" : "") + '">' +
+            '<span class="tile-mono" aria-hidden="true">' + esc(initials(b.name.replace(/'/g, ""))) + "</span>" +
+            '<span class="item-name">' + esc(b.name) + "</span>" +
+            (b.trinket ? '<span class="item-meta">Trinket</span>' : "") + "</li>"
+        )
+        .join("") +
+      "</ul></section>"
+    : "";
+
+  const rows = timelineRows(v);
+  const levels = v.levels.length
+    ? '<h3>Level ups</h3><ol class="lvl-strip">' +
+      v.levels
+        .map(
+          (l) =>
+            '<li class="lvl-chip"><span class="sr-only">Level </span><span class="lvl-num">' + esc(l.level) +
+            '</span><span class="sr-only"> at </span><span class="lvl-time">' + esc(formatDuration(l.t)) + "</span></li>"
+        )
+        .join("") +
+      "</ol>"
+    : "";
+  const events = rows.length
+    ? '<h3>Game events</h3><ol class="tl-list">' +
+      rows
+        .map(
+          (r) =>
+            '<li class="tl-row tl-' + esc(r.kind) + '"><span class="tl-time">' + esc(formatDuration(r.t)) + "</span>" +
+            '<span class="tl-tag">' + esc(r.label) + "</span>" +
+            (r.detail ? '<span class="tl-detail">' + esc(r.detail) + "</span>" : "") + "</li>"
+        )
+        .join("") +
+      "</ol>"
+    : "";
+  const timeline =
+    levels || events
+      ? '<section class="card" aria-labelledby="h-lol-timeline"><h2 id="h-lol-timeline">Timeline</h2>' +
+        levels + events + "</section>"
+      : "";
+
+  const chipList = (names, cls) =>
+    '<ul class="chips">' + names.map((n) => '<li class="chip ' + cls + '">' + esc(n) + "</li>").join("") + "</ul>";
+  const row = (label, body) => '<div class="loadout-row"><dt>' + esc(label) + "</dt><dd>" + body + "</dd></div>";
+  const r = v.runes || {};
+  const tree = (name, runes, fallback) => {
+    if (runes && runes.length) return row(name || fallback, chipList(runes, "chip-rune"));
+    return name ? row(fallback, chipList([name], "chip-rune")) : "";
+  };
+  const loadoutRows =
+    (v.spells.length ? row("Spells", chipList(v.spells, "chip-spell")) : "") +
+    (r.keystone ? row("Keystone", chipList([r.keystone], "chip-key")) : "") +
+    tree(r.primaryTree, r.primary, "Primary") +
+    tree(r.secondaryTree, r.secondary, "Secondary");
+  const loadout = loadoutRows
+    ? '<section class="card" aria-labelledby="h-lol-loadout"><h2 id="h-lol-loadout">Runes and spells</h2>' +
+      '<dl class="loadout">' + loadoutRows + "</dl></section>"
+    : "";
+  const facts = v.facts.length
+    ? '<section class="card" aria-labelledby="h-lol-facts"><h2 id="h-lol-facts">At a glance</h2>' +
+      '<ul class="facts">' + v.facts.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></section>"
+    : "";
+  const left = build + timeline;
+  const right = loadout + facts;
+  return (
+    head +
+    hero +
+    (left || right
+      ? '<div class="review-grid">' +
+        '<div class="review-main">' + left + "</div>" +
+        '<div class="review-side">' + right + "</div></div>"
+      : "")
+  );
+}
+
 function renderAbout() {
   return (
     '<header class="page-head"><h1 id="page-title" tabindex="-1">About and legal</h1>' +
-    '<p class="lead">Amberstone is a Teamfight Tactics companion: a Comp Book you pick from before a game, ' +
-    "and a review of your own games after.</p></header>" +
+    '<p class="lead">Amberstone is a Teamfight Tactics and League of Legends companion: a Comp Book you ' +
+    "pick from before a TFT game, and a review of your own games after.</p></header>" +
     '<div class="about-grid">' +
     '<section class="card" aria-labelledby="h-rules"><h2 id="h-rules">What Amberstone never does</h2>' +
     '<ul class="facts">' +
-    "<li>No live board advice during a game.</li>" +
+    "<li>No live board advice during a TFT game.</li>" +
+    "<li>No live coaching during a League game.</li>" +
     "<li>No augment data, anywhere.</li>" +
     "<li>No win rates, anywhere.</li>" +
     "<li>Post-game review shows only your own data.</li>" +
@@ -324,6 +459,7 @@ const NAV_ICONS = {
   home: "M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5",
   compbook: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19M9 7h6M9 10.5h6",
   review: "M3 21h18M6 21V12M11 21V6M16 21v-6M21 21V9",
+  "league-review": "M12 3l8 3v6c0 4.6-3.4 8.2-8 9-4.6-.8-8-4.4-8-9V6zM9 12l2 2 4-4",
   about: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.5",
 };
 
@@ -427,6 +563,8 @@ function render() {
     paintCompBook(false);
   } else if (route.page === "review") {
     main.innerHTML = renderReview();
+  } else if (route.page === "league-review") {
+    main.innerHTML = renderLolReview(MOCK.lol_post_game);
   } else if (route.page === "about") {
     main.innerHTML = renderAbout();
   } else {

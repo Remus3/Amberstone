@@ -12,7 +12,11 @@ a real Riot ID, PUUID or match id. The guards:
 - the fixture keeps the public-app compliance envelope: no augment and no
   rate keys, no lobby origin;
 - the shape matches what the renderer reads (positive control so an empty
-  fixture cannot pass).
+  fixture cannot pass);
+- the League game (C29, ``lol_post_game``) keeps only the local player's own
+  rows, names only fictional players in its events, carries no rank field, and
+  uses champion / item / rune / spell names that exist in the tracked DDragon
+  data for the fixture's patch.
 
 ASCII only.
 """
@@ -109,6 +113,102 @@ def test_public_app_compliance_envelope():
     assert not [k for k in keys if "augment" in k or k.startswith("god_")]
     assert not [k for k in keys if k.endswith("rate") or k in {"top4_games", "avg_placement"}]
     assert all(c["origin"] != "lobby" for c in data["compbook"]["comps"])
+
+
+DDRAGON = ROOT / "data" / "meta_build" / "ddragon"
+# The game names (no tag) the League events may use: the fictional set only.
+_FICTIONAL_GAME_NAMES = frozenset(n.split("#", 1)[0] for n in FICTIONAL)
+
+
+def _lol() -> dict:
+    return json.loads(_text())["lol_post_game"]
+
+
+def _events(lol: dict) -> list[dict]:
+    return lol["live_client_data"]["events"]["Events"]
+
+
+def test_lol_game_shape_is_populated():
+    """s185 C29: one GEP-shaped League game, own row only, every review field fed."""
+    lol = _lol()
+    assert lol["source"] == "gep"
+    assert lol["match_state"]["queueId"]
+    eg = lol["end_game"]
+    assert eg["gameLength"] > 0
+    own = [p for t in eg["teams"] for p in t["players"]]
+    assert len(own) == 1, "only the local player's end_game row is kept"
+    me = own[0]
+    for key in (
+        "CHAMPIONS_KILLED",
+        "NUM_DEATHS",
+        "ASSISTS",
+        "MINIONS_KILLED",
+        "GOLD_EARNED",
+        "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS",
+        "TOTAL_DAMAGE_TAKEN",
+        "VISION_SCORE",
+    ):
+        assert isinstance(me["stats"][key], int), key
+    assert len(me["items"]) == 7
+    lcd = lol["live_client_data"]
+    assert len(lcd["all_players"]) == 1, "only the local player's live row is kept"
+    assert lcd["all_players"][0]["riotId"] == json.loads(_text())["player"]["riot_id"]
+    assert lcd["active_player"]["fullRunes"]["keystone"]["displayName"]
+    assert len(lol["snapshots"]) >= 10
+    kinds = {e["EventName"] for e in _events(lol)}
+    assert {"ChampionKill", "DragonKill", "TurretKilled", "GameEnd"} <= kinds
+
+
+def test_lol_event_names_are_fictional_and_no_rank_or_other_player_field():
+    lol = _lol()
+    names: set[str] = set()
+    for e in _events(lol):
+        for key in ("KillerName", "VictimName", "Recipient"):
+            if key in e:
+                names.add(e[key])
+        names.update(e.get("Assisters", []))
+    assert names, "positive control: the events name players"
+    assert names <= _FICTIONAL_GAME_NAMES, sorted(names - _FICTIONAL_GAME_NAMES)
+    keys = {k.lower() for k in _iter_keys(lol)}
+    banned = {
+        "elochange",
+        "league_points",
+        "tier",
+        "division",
+        "rank",
+        "puuid",
+        "summonerid",
+        "gameid",
+        "accountid",
+        "win_probability",
+        "winprobability",
+    }
+    assert not keys & banned, sorted(keys & banned)
+
+
+def test_lol_names_are_patch_consistent():
+    """Champion, item, rune and spell names exist in the tracked DDragon data for the fixture patch."""
+    data = json.loads(_text())
+    patch = data["compbook"]["set_content_version"]
+    base = DDRAGON / patch
+    items = json.loads((base / "item.json").read_text(encoding="utf-8"))["data"]
+    champs = json.loads((base / "champion.json").read_text(encoding="utf-8"))["data"]
+    spells = json.loads((base / "summoner.json").read_text(encoding="utf-8"))["data"]
+    runes = json.loads((base / "runesReforged.json").read_text(encoding="utf-8"))
+    rune_names = {r["name"] for t in runes for s in t["slots"] for r in s["runes"]} | {t["name"] for t in runes}
+    lol = data["lol_post_game"]
+    me = lol["live_client_data"]["all_players"][0]
+    champ = next(c for c in champs.values() if c["name"] == me["championName"])
+    assert int(champ["key"]) == lol["end_game"]["championId"]
+    seen = [it for s in lol["snapshots"] for it in s["items"]] + me["items"]
+    assert seen
+    for it in seen:
+        assert items[str(it["itemID"])]["name"] == it["displayName"], it
+    for slot in ("summonerSpellOne", "summonerSpellTwo"):
+        assert me["summonerSpells"][slot]["displayName"] in {s["name"] for s in spells.values()}
+    fr = lol["live_client_data"]["active_player"]["fullRunes"]
+    for r in [fr["keystone"], fr["primaryRuneTree"], fr["secondaryRuneTree"], *fr["generalRunes"]]:
+        assert r["displayName"] in rune_names, r
 
 
 def _iter_keys(obj: object) -> Iterator[str]:
