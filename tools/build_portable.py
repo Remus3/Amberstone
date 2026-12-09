@@ -282,6 +282,50 @@ _PHASE3_RE = re.compile(
     r"^agents/(?:supervisor\.py|_supervisor_[^/]+\.py|_minimap_bbox\.py"
     r"|agent\d+_[^/]+/|state/)")
 
+# s185 C49: tracked files a launcher-run process READS at startup that a rule
+# above drops, each shipped as a DERIVED copy holding only what its readers
+# use. C47's install smoke measured the frozen supervisor exiting 1 on every
+# start without agents/state/resolved_decisions.json (ops/rc_supervisor.py
+# _verify_decisions_version: fail-closed on `version`), and lib/modes.py reads
+# `db.files` from it at import (reached from coaches/_adaptation_common.py).
+# The tracked file is the operator's Phase 3 decision record - workflow prose,
+# scheduled-task recipes (the boot scan flags its `schtasks`), machine role
+# names - so it is never copied whole. Decision (C49): derive {version,
+# db.files}. Alternatives: ship it verbatim (refused: operator prose and a
+# boot-scan hit in the public app); edit the supervisor's check (frozen).
+def derive_resolved_decisions(src: bytes) -> bytes:
+    """Return the startup readers' subset of resolved_decisions.json, as ASCII."""
+    data = json.loads(src.decode("utf-8"))
+    files = data["db"]["files"]
+    if not isinstance(data.get("version"), str) or not isinstance(files, list):
+        raise ValueError("resolved_decisions.json lacks version or db.files")
+    out = {"version": data["version"], "db": {"files": list(files)},
+           "_derived": ("tools/build_portable.py: the startup readers' subset of the "
+                        "tracked Phase 3 decision record (s185 C49)")}
+    return (json.dumps(out, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
+
+
+STARTUP_READ_FILES = {
+    "agents/state/resolved_decisions.json": derive_resolved_decisions,
+}
+
+# Literal reads of an EXCLUDED tracked file that the import closure makes and
+# that tolerate the file's absence (each reader reports "missing" or falls
+# back), so they may stay excluded. Every other hit of excluded_path_reads()
+# refuses the build. tests/test_build_portable_startup_reads_c49.py fails on a
+# stale row.
+OPTIONAL_EXCLUDED_READS = {
+    "agents/daemon_slayer/tests/test_stranded_hsp_seam_r197.py": (
+        "core/ops_panels.py DS seam-map panel (operator ops page): _read_source "
+        "reports 'missing'"),
+    "docs/LIVE_GAME_GATED_SYNC.md": (
+        "core/ops_panels.py gated-queue panel (operator ops page): _read_source "
+        "reports 'missing'"),
+    "ops/loop/config.json": (
+        "dashboard/routes_loop_monitor.py Mission Control loop monitor: "
+        "_read_json(CONFIG_PATH) or {}"),
+}
+
 _DEV_FILES = frozenset({
     "CLAUDE.md", "WAKEUP_NOTES.md", "ROADMAP.md", "BACKLOG.md",
     "RC-NEXT-SESSION.txt", "atlas.html", "mission_control.py",
@@ -959,6 +1003,112 @@ def _closure_refusal(closure: Closure, included: set, plan: BundlePlan, root: Pa
     return None
 
 
+# --------------------------------------------------------------------------- #
+# Startup reads of excluded files (s185 C49)
+# --------------------------------------------------------------------------- #
+# The import closure proves every MODULE ships; it says nothing about the data
+# files those modules open. A literal path in a closure module - a pathlib
+# join of string segments (`ROOT / "agents" / "state" / "x.json"`) or a string
+# holding a slash - that names a tracked file the rules exclude is a read the
+# bundle cannot satisfy. Each candidate is tried from the repo root and from
+# the reader's own folder (`Path(__file__).parent / "x.json"`).
+def excluded_map(plan: BundlePlan) -> dict:
+    """Return {excluded rel: reason} from a plan."""
+    return {rel: reason for reason, rels in plan.excluded.items() for rel in rels}
+
+
+def _join_segments(node: ast.BinOp) -> list:
+    """Return the trailing string segments of a `/` chain (empty if none)."""
+    segs: list = []
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        right = node.right
+        if isinstance(right, ast.Constant) and isinstance(right.value, str):
+            segs.append(right.value)
+        else:
+            segs = []
+        node = node.left
+    return segs[::-1]
+
+
+def _path_candidates(node: ast.AST) -> list:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        segs = _join_segments(node)
+        return ["/".join(segs)] if segs else []
+    if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+            and "/" in node.value and len(node.value) < 260:
+        return [node.value]
+    return []
+
+
+def excluded_path_reads(root: Path, rels: Iterable[str], excluded: dict) -> list:
+    """Return sorted (excluded rel, reader rel, line) for each literal path in
+    `rels` that names a key of `excluded`. Only the outermost `/` chain of an
+    expression counts, so `a / "b" / "c"` is one candidate, not three."""
+    root = Path(root)
+    found = set()
+    for rel in rels:
+        if not rel.endswith(".py"):
+            continue
+        try:
+            tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        here = PurePosixPath(rel).parent.as_posix()
+        inner = {id(n.left) for n in ast.walk(tree)
+                 if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div)}
+        for node in ast.walk(tree):
+            if id(node) in inner:
+                continue
+            for cand in _path_candidates(node):
+                cand = cand.replace("\\", "/").strip("/")
+                for target in (cand, cand if here == "." else f"{here}/{cand}"):
+                    if target in excluded:
+                        found.add((target, rel, node.lineno))
+    return sorted(found)
+
+
+def startup_read_refusal(root: Path, closure: Closure, included: set,
+                         plan: BundlePlan) -> str | None:
+    """Return why a closure module's read of an excluded file refuses the build."""
+    readers = sorted(closure.files & included)
+    hits = [h for h in excluded_path_reads(root, readers, excluded_map(plan))
+            if h[0] not in OPTIONAL_EXCLUDED_READS and h[0] not in STARTUP_READ_FILES]
+    if not hits:
+        return None
+    return ("the import closure reads files the exclusion rules drop (ship them via "
+            "STARTUP_READ_FILES, or name an absence-tolerant read in "
+            "OPTIONAL_EXCLUDED_READS): " + ", ".join(
+                f"{target} ({reader}:{line})" for target, reader, line in hits))
+
+
+_DERIVED_KEYS = frozenset({"version", "db", "_derived"})
+
+
+def _is_derived_copy(path: Path) -> bool:
+    """Report whether `path` holds a derive_resolved_decisions() shaped copy."""
+    try:
+        data = json.loads(Path(path).read_bytes().decode("ascii"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and "_derived" in data and set(data) <= _DERIVED_KEYS
+
+
+def derived_startup_files(root: Path, universe: Iterable[str]) -> dict:
+    """Return {rel: derived bytes} for each STARTUP_READ_FILES entry the index
+    (`universe`) tracks; raises BundleError on one that cannot be derived."""
+    out = {}
+    tracked = set(universe)
+    for rel, derive in sorted(STARTUP_READ_FILES.items()):
+        if rel not in tracked:
+            continue
+        try:
+            out[rel] = derive((Path(root) / rel).read_bytes())
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise BundleError(f"{rel}: cannot derive the startup copy "
+                              f"({type(exc).__name__})") from exc
+    return out
+
+
 def _write_distribution_marker(out: Path, *, distribution: bool) -> None:
     """Write the DISTRIBUTION_BUILD marker at the bundle root (distribution only)."""
     if distribution:
@@ -1001,7 +1151,12 @@ def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list
             if _is_runtime_key_name(path.name):
                 problems.append(f"{rel}: {R_SECRET}")
             continue
-        reason = exclusion_reason(rel, distribution=distribution)
+        if rel in STARTUP_READ_FILES:
+            # s185 C49: ships, but only as the derived copy, never whole.
+            reason = None if _is_derived_copy(path) else (
+                "not the derived startup copy (the tracked file never ships whole)")
+        else:
+            reason = exclusion_reason(rel, distribution=distribution)
         if reason:
             problems.append(f"{rel}: {reason}")
         elif is_lfs_pointer(path):
@@ -1331,13 +1486,14 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
         plan = plan_bundle(root, index, distribution=distribution)
         roots = closure_roots(root, universe)
         modified = modified_tracked_files(root, git_runner=git_runner)
+        derived = derived_startup_files(root, universe)
     except BundleError as exc:
         _err(str(exc))
         return 1
     if plan.missing_on_disk:
         _err(f"tracked but missing on disk: {plan.missing_on_disk[:20]}")
         return 1
-    shipped = set(plan.include) | set(plan.lfs_pointers)
+    shipped = set(plan.include) | set(plan.lfs_pointers) | set(derived)
     dirty = sorted(p for p in modified if p in shipped)
     if dirty and not allow_dirty:
         _err("included files differ from HEAD (commit them, or pass --allow-dirty "
@@ -1358,8 +1514,9 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
     if closure.missing_entries:
         _err(f"closure entry points not in the index: {closure.missing_entries}")
         return 1
-    refusal = _closure_refusal(closure, set(plan.include), plan, root,
-                               distribution=distribution)
+    refusal = (_closure_refusal(closure, set(plan.include), plan, root,
+                                distribution=distribution)
+               or startup_read_refusal(root, closure, set(plan.include), plan))
     if refusal:
         _err(refusal)
         return 1
@@ -1398,6 +1555,11 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
         src, dst = root / rel, out / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
+        files[rel] = _sha256(dst)
+    for rel, data in derived.items():   # s185 C49: STARTUP_READ_FILES
+        dst = out / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
         files[rel] = _sha256(dst)
 
     stamp = None
