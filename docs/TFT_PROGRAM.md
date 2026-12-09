@@ -831,14 +831,14 @@ The chain from a HUD change to `/api/state` today:
    Each Tesseract call costs about 137 ms.
 3. **Worker poll.** `core/tft_worker.py:44` polls every 1.5 s.
 4. **The bottleneck.** The HUD scalars reach `/api/state` ONLY through the coach file
-   (`dashboard/_state_builder.py:700-701`). That file is written only after a Haiku coach
+   (`dashboard/_state_builder.py:701-702`). That file is written only after a Haiku coach
    call:
    - a new round fires one call;
    - otherwise there is a 45 s debounce (`tft/tft_coach_engine.py:772`, `:892-897`);
    - the write is SKIPPED when the advice text did not change (`:995-1001`).
    So gold, level and stage wait for an LLM round trip, and most gold changes never land.
    `coach.health` is a snapshot from the last write. `coach.hp` is refilled from the EoG
-   file, and the fill only replaces blanks (`dashboard/_state_builder.py:299`, `:337`), so
+   file, and the fill only replaces blanks (`dashboard/_state_builder.py:300`, `:338`), so
    a stale `health` survives next to a fresh `hp`.
 5. **State cadence.** `/api/state` is rebuilt every 0.5 s (`RC_STATE_CADENCE_SEC`,
    `dashboard/routes_state.py:207`).
