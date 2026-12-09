@@ -128,8 +128,8 @@ the packaging and game-id gaps ride RM-2159 and RM-2166.
   at `:311` About and `:365` on the rail of every page).
 - PASS site claims: `site/features.html:157-162` and `site/index.html:215-217`
   list the TFT and LoL bans; no win-rate, scouting or timer feature is
-  advertised. Privacy and terms still read DRAFT (`site/privacy.html:36`,
-  `site/terms.html:36`) - the go-live MUST above still binds.
+  advertised. Privacy and terms: DONE 2026-12-08, the DRAFT banners were
+  removed (`site/privacy.html:36`, `site/terms.html:36`, operator-approved).
 - RC DASHBOARD (personal tool, NOT the public app; it binds only if RC itself
   is ever distributed under RM-189 / `docs/PACKAGING_PLAN.md`):
   `tft/tft_scouting.py:1-9` builds an in-game opponent digest (rank, average
@@ -439,14 +439,14 @@ Gap verdicts on main at this commit:
 - (c) Overwolf disclosure inside our privacy policy: NOT MET verbatim.
   `site/privacy.html:87` says Overwolf's handling "is governed by Overwolf's own
   privacy policy" without the required statement or the Overwolf Ltd. wording;
-  `grep "Overwolf Ltd" site/` is empty. The policy is still DRAFT
-  (`site/privacy.html:7`). A separate agent owns the site edit.
+  `grep "Overwolf Ltd" site/` is empty. DRAFT marking: DONE 2026-12-08 (s185).
+  A separate agent owns the site edit.
 - (d) Installer asks users to accept Terms and Privacy Policy: NOT MET. No
   public installer exists (`rc-gep/package.json:4` "never packaged"); terms
   and privacy pages exist (`site/terms.html`, `site/privacy.html`) and the app
   About card links both (`rc-gep/renderer/app.js:303-304`).
 - (e) Public Privacy Policy and Terms links sent to DevRel and in the
-  submission: NOT MET, an operator act. Pages exist but are DRAFT.
+  submission: NOT MET, an operator act. Pages exist, no longer DRAFT (2026-12-08).
 - Met already: IAB CMP wording in the policy (`site/privacy.html:93`); ads in
   the desktop window only (`rc-gep/src/window.js:4`).
 
@@ -689,6 +689,7 @@ External / program steps:
       from CommunityDragon Set 19 or a working TFT key once available.
 - [ ] Site polish: confirm the 404 page deploys, keep README.md and wrangler.toml
       out of the public asset set via .assetsignore.
+- [x] 2026-12-08 operator approved final Terms of Use and Privacy Policy text (s185).
 - [ ] Verify EULA + privacy + IAB CMP are hosted and reachable before the public
       launch.
 
