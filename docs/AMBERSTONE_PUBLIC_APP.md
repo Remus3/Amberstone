@@ -708,6 +708,88 @@ Release path
   20 class traits still await CommunityDragon Set 19 data or a working TFT data
   key pull (RM-2144..RM-2147).
 
+### 4b. Packaging the Overwolf installer (REL-6, ADR-021 D1, s185 C41)
+
+`rc-gep/package.json` carries the whole ow-electron-builder config in its `build`
+field; `rc-gep/test/packaging.test.mjs` pins it against the code.
+
+- Identity: `productName` and `build.productName` "Amberstone",
+  `author.name` "Amberstone", `build.appId` `com.amberstone.app` (distinct from
+  rc-shell's `com.amberstone.shell`, so the two installers never share an
+  install or uninstall key). Overwolf derives the app UID from
+  productName/name + author.name, so changing either changes the UID.
+- Version: the REL-1 carrier `version` (core/version.py); no `buildVersion` or
+  `extraMetadata`. `python tools/stamp_version.py --check` passes.
+- Icon: `win.icon` = `../rc-shell/assets/icon.ico`, the s185 RC-original
+  Amberstone icon (ADR-021 D6); one file for both artifacts.
+- Contents: `asar: true`; `files` ships package.json, `src/**` (incl. the
+  consent preload `src/preload.cjs`) and `renderer/**` (incl. the generated
+  preview data `renderer/data/mock_data.js`, which `renderer/app.js` imports);
+  it excludes `test/`, `*.test.*`, READMEs, source maps, the spool, `*.jsonl`
+  and credential files. `@overwolf/ow-electron` and
+  `@overwolf/ow-electron-builder` are devDependencies, so the asar carries no
+  node_modules. Target NSIS x64, assisted (`oneClick: false`), per-user.
+- Game ids: Overwolf documents no package.json or builder field for game ids
+  (the builder's `overwolf` schema allows only disableAdOptimization,
+  enableOWCertSigning, enablePackageBundling, overridePackagesUrl,
+  requireSigning); the runtime registers them through
+  `gep.setRequiredFeatures`. The top-level `amberstone.gepGames` block is RC's
+  own declaration for the store submission, pinned equal to `src/features.js`:
+  TFT 28164 + 28162, League 5426, League launcher 10902 with `end_game` only.
+- Runtime import fix: `src/main.js` now imports the built-in `electron`
+  module. The `@overwolf/ow-electron` npm package exports only the binary
+  path, and the asar does not carry it.
+- Build: `npm run pack:dir` (unpacked) or `npm run build:ow-electron`
+  (installer), both with `--publish=never`. Nothing is ever uploaded from RC.
+- Signing gate (the operator's ask): ow-electron-builder 26.18.2 defaults
+  `overwolf.requireSigning` to true and aborts without `OW_CLI_EMAIL`,
+  `OW_CLI_API_KEY` and `OW_BUILD_KEY` (Console > Profile > API Keys and
+  Release management > App Keys). The committed config keeps that default.
+  Without Overwolf signing the gaming packages (GEP) do not load at runtime;
+  the first QA submission may go in unsigned, and every later release must
+  be signed and code-signed with the publisher's own certificate (RM-2167).
+- Measured 2026-12-09 in a staging copy under `<sidecar>\RC\Tools\`
+  (ow-electron 44.11.3, ow-electron-builder 26.18.2): `--win --dir` with no
+  credentials aborted on the signing gate; with the CLI-only override
+  `-c.overwolf.requireSigning=false` both `--dir` and the NSIS build finished,
+  giving `Amberstone.exe` (ProductName Amberstone, FileVersion 1.0.0-beta.1)
+  and an installer of about 117 MB. The asar held only package.json, src/ and
+  renderer/. Not yet proven: the packaged app was not launched, and GEP
+  loading needs the signed build.
+- Runtime writes (s185 C42): every file the app writes lives under
+  `app.getPath("userData")`, never in the read-only asar. `src/data_dir.js`
+  `assertDataDir` is the one guard (it refuses the source tree, the
+  install / resources dir and the executable's dir); `src/main.js`
+  `resolveDataDir` passes the dir to the `Forwarder` (spool at
+  `<userData>/spool/events.jsonl`; the old bundle-relative `defaultSpoolPath`
+  is gone) and to the League store (`<userData>/league-reviews/`). The
+  plain-node `npm run replay` uses Electron's default userData path for
+  Amberstone (or `RC_GEP_USER_DATA`). Nothing is migrated: no packaged build
+  ever shipped. `rc-gep/test/data_dir.test.mjs` pins it, including a static
+  sweep that fails on any shipped writer that derives a path from its own
+  location.
+- Installer license page (s185 C42, section 2c (d)): `build.nsis.license` =
+  `legal/installer-license.txt`, a plain-text file that
+  `tools/gen_gep_installer_license.py` derives from `site/terms.html` then
+  `site/privacy.html` (the text of each page's main element; the page chrome
+  and the in-page contents list are dropped, an absolute link gets its URL in
+  parentheses). Plain text, not HTML: the builder shows a .txt license in the
+  stock MUI license page, while an .html license takes one file, needs the
+  EmbedHTML plugin and would carry the site's navigation, stylesheet and
+  relative links. `tests/test_gep_installer_license_c42.py` fails when the
+  file drifts from the generator or when its words differ from the pages'
+  words (an independent regex extraction). Measured 2026-12-09 in the
+  staging copy: the rebuilt unsigned NSIS installer's decompressed header
+  holds the whole license text, and the generated script carries
+  `MUI_PAGE_LICENSE` on that file. Not yet proven: the page was not seen on
+  screen (the installer was not run).
+- Sources (read 2026-12-09):
+  https://dev.overwolf.com/ow-electron/guides/dev-tools/app-signing/ ,
+  https://dev.overwolf.com/ow-electron/getting-started/onboarding-resources/first-app ,
+  the official sample's package.json (MIT; key names only, nothing copied)
+  https://github.com/overwolf/ow-electron-packages-sample , and the
+  installed builder's own schema (`@overwolf/app-builder-lib` scheme.json).
+
 ## 5. Riot mandatory disclaimer (verbatim)
 
 Amberstone isn't endorsed by Riot Games and doesn't reflect the views or opinions

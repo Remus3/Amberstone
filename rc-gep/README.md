@@ -21,8 +21,11 @@ is Overwolf's, signed by Overwolf; a self-authored injector remains forbidden).
   through the single scrub choke point (`src/scrub.js`), and POSTs the result
   to RC at `http://127.0.0.1:8888/api/tft/gep` with an `X-RC-Token` header.
 - When RC is down (connection refused) or replies non-2xx, the scrubbed event
-  is appended to a local, size-capped jsonl spool (`spool/events.jsonl`).
-  `npm run replay` drains the spool to RC later.
+  is appended to a local, size-capped jsonl spool under the app's userData
+  directory (`<userData>/spool/events.jsonl`; never inside the app bundle,
+  which is a read-only asar in a packaged build). `npm run replay` drains the
+  spool to RC later; under plain node it uses Electron's default userData
+  path for Amberstone, or `RC_GEP_USER_DATA` when set.
 
 ## Desktop window (RM-2154 look-and-feel prototype)
 
@@ -78,11 +81,23 @@ the operator can provision. None of this is required to run the unit tests.
 5. `npm install` (another step does this; it is skipped here - offline).
 6. `npm start` (runs `ow-electron .`).
 
-Dev mode is Windows-only and runs UNPACKAGED. There is no packaged build.
+Dev mode is Windows-only and runs UNPACKAGED.
 
 ## Packaging
 
 Packaging is ruled in `docs/adr/ADR-021-amberstone-release-engineering.md` D1: rc-gep ships as a separate artifact through Overwolf's installer and store (build slice REL-6, `docs/PACKAGING_PLAN.md` section 7).
+
+The ow-electron-builder config is the `build` field of `package.json`
+(`test/packaging.test.mjs` pins it). `npm run pack:dir` builds the unpacked
+app, `npm run build:ow-electron` the NSIS installer; both pass
+`--publish=never`. A release build needs `OW_CLI_EMAIL`, `OW_CLI_API_KEY` and
+`OW_BUILD_KEY` in the environment (Overwolf signing; the builder aborts without
+them). The installer's license page shows the Terms of Service and the
+Privacy Policy from `legal/installer-license.txt`, which
+`tools/gen_gep_installer_license.py` derives from `site/terms.html` and
+`site/privacy.html` (never edit it by hand; rerun the tool after a site
+edit). Details, the measured staging build and open items:
+`docs/AMBERSTONE_PUBLIC_APP.md` section 4b.
 
 ## Licence note
 
@@ -100,6 +115,8 @@ Packaging is ruled in `docs/adr/ADR-021-amberstone-release-engineering.md` D1: r
   info-key -> normalised-shape mapping notes RC's normaliser matches.
 - `src/scrub.js` - the single scrub choke point (augment drop + secret redact).
 - `src/forward.js` - loopback POST client, token resolution, spool + replay.
+- `src/data_dir.js` - the one write-location guard: every runtime write goes
+  under the injected userData dir, never the source tree or install dir.
 - `src/main.js` - ow-electron main process; wiring is pure/injectable so it is
   unit-testable without Electron.
 - `src/window.js` - the desktop window factory (injectable BrowserWindow).

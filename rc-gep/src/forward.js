@@ -12,6 +12,10 @@
 //     token value is NEVER logged.
 //   - On a refused connection (RC down) or a non-2xx reply, the scrubbed event
 //     is appended to the spool (atomic, size-capped) instead of being lost.
+//   - The spool lives under the app's userData directory (s185 C42): the
+//     caller injects dataDir (main.js passes app.getPath("userData")) and
+//     data_dir.js refuses any dir inside the app bundle, which is a read-only
+//     asar in a packaged build.
 //   - Nothing here blocks the event loop: all I/O is async with a timeout and
 //     bounded retry/backoff.
 //
@@ -26,11 +30,8 @@ import http from "node:http";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-// Directory of this module, Windows-safe (fileURLToPath handles the drive
-// letter and percent-encoding that a raw URL.pathname mangles).
-const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+import { assertDataDir } from "./data_dir.js";
 
 export const DEFAULT_ENDPOINT = "http://127.0.0.1:8888/api/tft/gep";
 export const DEFAULT_MAX_SPOOL_BYTES = 5 * 1024 * 1024; // 5 MiB cap.
@@ -117,7 +118,14 @@ export class Forwarder {
     }
     this.url = u;
     this.token = opts.token || null;
-    this.spoolPath = opts.spoolPath || path.join(MODULE_DIR, "..", "spool", "events.jsonl");
+    // opts.spoolPath (tests, explicit callers) or <dataDir>/spool/events.jsonl.
+    // Either way the directory must be outside the app bundle.
+    if (opts.spoolPath) {
+      assertDataDir(path.dirname(opts.spoolPath), "forward spool");
+      this.spoolPath = path.resolve(opts.spoolPath);
+    } else {
+      this.spoolPath = spoolPathFor(opts.dataDir);
+    }
     this.maxSpoolBytes = opts.maxSpoolBytes || DEFAULT_MAX_SPOOL_BYTES;
     this.timeoutMs = opts.timeoutMs || DEFAULT_TIMEOUT_MS;
     this.retries = opts.retries == null ? DEFAULT_RETRIES : opts.retries;
@@ -269,9 +277,10 @@ export class Forwarder {
   }
 }
 
-// Convenience: default spool path next to this module (ESM-safe, Windows-safe).
-export function defaultSpoolPath() {
-  return path.join(MODULE_DIR, "..", "spool", "events.jsonl");
+// The spool path under an app userData dir. Throws if dataDir is missing or
+// inside the app bundle (data_dir.js assertDataDir).
+export function spoolPathFor(dataDir) {
+  return path.join(assertDataDir(dataDir, "forward spool"), "spool", "events.jsonl");
 }
 
 export { isLoopbackHost, sleep };

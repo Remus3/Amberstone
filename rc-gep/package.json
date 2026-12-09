@@ -2,6 +2,7 @@
   "name": "rc-gep",
   "version": "1.0.0-beta.1",
   "description": "RC-GEP: an ow-electron companion that reads TFT Overwolf GEP events and forwards them, scrubbed, to RC over loopback. Read-only coaching feed; never requests or forwards augment data. Ships as a separate artifact through Overwolf's own installer (ADR-021 D1).",
+  "productName": "Amberstone",
   "private": true,
   "type": "module",
   "main": "src/main.js",
@@ -10,20 +11,89 @@
       "gep"
     ]
   },
+  "amberstone": {
+    "gepGames": {
+      "tft": [
+        28164,
+        28162
+      ],
+      "lol": [
+        5426
+      ],
+      "lolLauncher": {
+        "id": 10902,
+        "features": [
+          "end_game"
+        ]
+      }
+    }
+  },
   "scripts": {
     "start": "ow-electron .",
     "replay": "node src/main.js --replay",
-    "test": "node --test"
+    "test": "node --test",
+    "pack:dir": "ow-electron-builder --win --dir --publish=never",
+    "build:ow-electron": "ow-electron-builder --win --publish=never"
+  },
+  "build": {
+    "appId": "com.amberstone.app",
+    "productName": "Amberstone",
+    "copyright": "Copyright 2026 Amberstone",
+    "asar": true,
+    "nodeGypRebuild": false,
+    "overwolf": {
+      "disableAdOptimization": false
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "src/**/*",
+      "renderer/**/*",
+      "!test/**",
+      "!**/*.test.*",
+      "!**/README.md",
+      "!**/*.map",
+      "!**/*.jsonl",
+      "!**/*.tmp",
+      "!spool/**",
+      "!.rc-token",
+      "!.ow-cli-credentials",
+      "!**/*.credentials.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "../rc-shell/assets/icon.ico",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Amberstone",
+      "license": "legal/installer-license.txt"
+    }
   },
   "engines": {
     "node": ">=18"
   },
-  "dependencies": {
-    "@overwolf/ow-electron": "^44.11.3"
-  },
   "devDependencies": {
+    "@overwolf/ow-electron": "^44.11.3",
+    "@overwolf/ow-electron-builder": "^26.18.2",
     "@overwolf/ow-electron-packages-types": "^1.1.15"
   },
-  "author": "Amberstone",
+  "author": {
+    "name": "Amberstone"
+  },
   "license": "Apache-2.0"
 }
