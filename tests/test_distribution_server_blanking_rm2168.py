@@ -17,7 +17,6 @@ an empty fixture cannot pass.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 from unittest import mock
@@ -27,6 +26,7 @@ import pytest
 from agents.agent2_backend import file_ingest
 from core import distribution
 from dashboard import _deterministic_coaching, _state_builder, routes_spike_markers, routes_state
+from tests._asyncio_isolation import run_coro
 
 SPIKE_KEYS = ("powerspike_status", "next_spike", "power_spike_map", "spike_crossed")
 
@@ -182,7 +182,7 @@ def _push_coach(tmp_path: Path) -> dict:
     src.write_text(json.dumps(_COACH), encoding="utf-8")
     ws = _FakeWS()
     ingest = file_ingest.FileIngest(ws)
-    asyncio.run(ingest._check_one(src, "coaching_data.json", mode="sr", envelope_type="state"))
+    run_coro(ingest._check_one(src, "coaching_data.json", mode="sr", envelope_type="state"))
     assert len(ws.frames) == 1
     return ws.frames[0]
 
