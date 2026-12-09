@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Amberstone">
+  <!-- Amberstone app icon master (32px and up). RC-original, authored s185. See assets/brand/README.md. -->
+  <rect width="1024" height="1024" rx="224" fill="#16130e"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="216" fill="none" stroke="#3a2c18" stroke-width="16"/>
+  <polygon points="512,112 858,312 713,396 512,280" fill="#ffc14d"/>
+  <polygon points="858,312 858,712 713,628 713,396" fill="#e89a26"/>
+  <polygon points="858,712 512,912 512,744 713,628" fill="#b8691a"/>
+  <polygon points="512,912 166,712 311,628 512,744" fill="#d98b1f"/>
+  <polygon points="166,712 166,312 311,396 311,628" fill="#f0a830"/>
+  <polygon points="166,312 512,112 512,280 311,396" fill="#ffd27a"/>
+  <polygon points="512,280 713,396 713,628 512,744 311,628 311,396" fill="#f5b23a"/>
+  <polygon points="346,424 500,335 500,363 346,452" fill="#ffe3a3"/>
+</svg>

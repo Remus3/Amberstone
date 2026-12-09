@@ -1,6 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Amberstone">
+  <!-- Amberstone icon, hand-tuned 16-24px variant on a 4-unit grid. RC-original, authored s185. -->
   <rect width="64" height="64" rx="12" fill="#16130e"/>
-  <polygon points="32,10 52,24 44,52 20,52 12,24" fill="#f0a830"/>
-  <polygon points="32,10 52,24 32,30 12,24" fill="#ffc14d"/>
-  <polygon points="32,30 44,52 20,52" fill="#d98b1f"/>
+  <polygon points="32,4 56,16 44,24 32,20" fill="#ffc14d"/>
+  <polygon points="56,16 56,48 44,40 44,24" fill="#e89a26"/>
+  <polygon points="56,48 32,60 32,44 44,40" fill="#b8691a"/>
+  <polygon points="32,60 8,48 20,40 32,44" fill="#d98b1f"/>
+  <polygon points="8,48 8,16 20,24 20,40" fill="#f0a830"/>
+  <polygon points="8,16 32,4 32,20 20,24" fill="#ffd27a"/>
+  <polygon points="32,20 44,24 44,40 32,44 20,40 20,24" fill="#f5b23a"/>
 </svg>

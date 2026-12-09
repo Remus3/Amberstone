@@ -160,7 +160,7 @@ Switch from the **Shell** app menu (Ctrl+1 / Ctrl+2 / Ctrl+3 while focused).
 rc-shell/
   package.json        electron devDependency + start/test/dist scripts
   electron-builder.yml  packaging (backend in resources/backend, icon, NSIS)
-  assets/icon.ico     the app icon (original drawing, no third-party asset)
+  assets/icon.ico     the app icon (RC-original, built by tools/build_icons.py)
   src/
     main.js           Electron main process (windows, launcher wiring, cert, presets)
     launcher.js       PURE launcher decisions (host plan, token, sender, relaunch)
