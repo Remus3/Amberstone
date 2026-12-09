@@ -14,8 +14,8 @@ HTML and CSS with no build step.
 - `download.html` - release status, at-a-glance spec (mirrors the Overwolf listing fields), install / update / uninstall.
 - `faq.html` - FAQ (no-JS `<details>` accordion): general, fair play, data, ads, help.
 - `support.html` - contact, bug-report checklist, privacy and security requests.
-- `privacy.html` - privacy policy DRAFT (operator must review before go-live); includes a "This website" section.
-- `terms.html` - Terms of Service / EULA DRAFT (operator must review before go-live).
+- `privacy.html` - privacy policy (operator-approved 2026-12-08); includes a "This website" section.
+- `terms.html` - Terms of Service / EULA (operator-approved 2026-12-08).
 - `404.html` - not-found page; uses root-absolute paths so it renders at any depth.
 - `style.css` - shared stylesheet (no web fonts, no CDN, no JS anywhere on the site).
 
