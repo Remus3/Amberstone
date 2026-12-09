@@ -432,10 +432,12 @@ Gap verdicts on main at this commit:
   any `app.overwolf` CMP API in `rc-gep/src/main.js`; the app loads no ad SDK
   (`rc-gep/renderer/app.js:6-7`). Not yet binding while no ad loads, binding
   before the first ad.
+  BUILT s185 C12: `rc-gep/src/consent.js` launch check every launch (gate `ensureConsentBeforeAds()`), wired in `rc-gep/src/main.js` bootstrap.
 - (b) Manage button in privacy settings: NOT MET. `rc-gep/renderer/app.js:306`
   is a "Privacy and ad choices" button whose handler only toggles a note
   (`rc-gep/renderer/app.js:455-459`); it does not call
   `openAdPrivacySettingsWindow()`.
+  BUILT s185 C12: About "Privacy" has a "Manage ad privacy" button for every user, via `src/preload.cjs` IPC to `openAdPrivacySettingsWindow()`.
 - (c) Overwolf disclosure inside our privacy policy: NOT MET verbatim.
   `site/privacy.html:87` says Overwolf's handling "is governed by Overwolf's own
   privacy policy" without the required statement or the Overwolf Ltd. wording;

@@ -16,6 +16,8 @@
 import { fileURLToPath } from "node:url";
 
 export const RENDERER_INDEX = fileURLToPath(new URL("../renderer/index.html", import.meta.url));
+// Sandboxed CommonJS preload: exposes only the ad-privacy bridge (consent.js).
+export const PRELOAD_PATH = fileURLToPath(new URL("./preload.cjs", import.meta.url));
 
 // 1920x1080 is the design baseline; 1280x720 is the smallest supported window.
 export const WINDOW_SIZE = Object.freeze({
@@ -47,6 +49,7 @@ export function desktopWindowOptions() {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      preload: PRELOAD_PATH,
     },
   };
 }

@@ -14,6 +14,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  PRELOAD_PATH,
   RENDERER_INDEX,
   WINDOW_SIZE,
   createDesktopWindow,
@@ -59,6 +60,13 @@ test("window options: 1920x1080 baseline, 1280x720 floor, locked-down renderer",
   assert.equal(o.webPreferences.nodeIntegration, false);
   assert.equal(o.webPreferences.sandbox, true);
   assert.equal(o.show, false);
+});
+
+test("window preload is the sandboxed CommonJS privacy bridge and exists on disk", () => {
+  const o = desktopWindowOptions();
+  assert.equal(o.webPreferences.preload, PRELOAD_PATH);
+  assert.ok(PRELOAD_PATH.endsWith(".cjs"), "a sandboxed preload must be CommonJS");
+  assert.ok(existsSync(PRELOAD_PATH), "preload exists on disk");
 });
 
 test("createDesktopWindow loads the renderer and shows on ready-to-show", () => {
