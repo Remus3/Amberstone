@@ -15,9 +15,17 @@
 "use strict";
 
 // TFT game ids recognised by Overwolf GEP. RC-GEP enables ONLY these; any other
-// detected game is ignored. 21570 = TFT (live), 28164 / 28162 = TFT variant /
-// mobile client ids carried in the ow-electron GEP docs for the TFT package.
-export const TFT_GAME_IDS = Object.freeze([21570, 28164, 28162]);
+// detected game is ignored (fail closed).
+// RM-2166, verified 2026-12-08 against Overwolf's own pages: the ow-electron
+// TFT page says "TFT and TFT PBE have their own Game IDs (28164 and 28162),
+// separate from LOL" (https://dev.overwolf.com/ow-electron/live-game-data-gep/
+// supported-games/teamfight-tactics); the live status feed
+// https://game-events-status.overwolf.com/gamestatus_prod.json names 28164 =
+// "Teamfight Tactics", 28162 = "Teamfight Tactics PBE", 5426 = "League of
+// Legends" (NOT TFT, never enabled here). 21570 appears there only as
+// "Teamfight Tactics Set 17" (state 0), is on no docs page, and was removed
+// from this list as unconfirmed.
+export const TFT_GAME_IDS = Object.freeze([28164, 28162]);
 
 export function isTftGameId(gameId) {
   // Coerce to Number so a string game id from an event still matches.

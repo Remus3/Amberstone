@@ -41,10 +41,10 @@ test("game-detected enables ONLY a TFT game and requests features", () => {
   });
 
   let tftEnabled = false;
-  gep.emit("game-detected", { gameId: 21570, enable: () => (tftEnabled = true) });
+  gep.emit("game-detected", { gameId: 28164, enable: () => (tftEnabled = true) });
   assert.equal(tftEnabled, true);
   assert.equal(setCalls.length, 1);
-  assert.equal(setCalls[0].gameId, 21570);
+  assert.equal(setCalls[0].gameId, 28164);
   assert.equal(setCalls[0].features.includes("augments"), false);
 });
 
@@ -74,14 +74,14 @@ test("new-info-update and new-game-event are forwarded SCRUBBED", async () => {
   wireGep({ gep, forwarder, logger: silentLogger, setFeatures: () => Promise.resolve() });
 
   gep.emit("new-info-update", {
-    gameId: 21570,
+    gameId: 28164,
     feature: "me",
     key: "gold",
     value: 30,
     augments: ["should-be-dropped"],
     token: "secret",
   });
-  gep.emit("new-game-event", { gameId: 21570, name: "round_start", puuid: "abc" });
+  gep.emit("new-game-event", { gameId: 28164, name: "round_start", puuid: "abc" });
 
   // Let the fire-and-forget promises settle.
   await new Promise((r) => setImmediate(r));
@@ -89,7 +89,7 @@ test("new-info-update and new-game-event are forwarded SCRUBBED", async () => {
   assert.equal(forwarder.sent.length, 2);
   const info = forwarder.sent[0];
   assert.equal(info.type, "new-info-update");
-  assert.equal(info.gameId, 21570);
+  assert.equal(info.gameId, 28164);
   assert.equal(info.event.value, 30);
   assert.equal("augments" in info.event, false, "augments must be scrubbed before forward");
   assert.equal(info.event.token, REDACTED);
@@ -106,13 +106,13 @@ test("roster and unknown info updates are NOT forwarded (RM-2161)", async () => 
   wireGep({ gep, forwarder, logger: silentLogger, setFeatures: () => Promise.resolve() });
 
   gep.emit("new-info-update", {
-    gameId: 21570,
+    gameId: 28164,
     feature: "roster",
     key: "player_status",
     value: { name: "Opp", health: 40, level: 5, rank: "PLAT" },
   });
-  gep.emit("new-info-update", { gameId: 21570, feature: "me", key: "not_a_mapped_key", value: 1 });
-  gep.emit("new-info-update", { gameId: 21570, feature: "me", key: "gold", value: 7 });
+  gep.emit("new-info-update", { gameId: 28164, feature: "me", key: "not_a_mapped_key", value: 1 });
+  gep.emit("new-info-update", { gameId: 28164, feature: "me", key: "gold", value: 7 });
   await new Promise((r) => setImmediate(r));
 
   assert.equal(forwarder.sent.length, 1, "only the INFO_MAP key forwards");
@@ -139,7 +139,7 @@ test("setRequiredFeaturesWithRetry retries then succeeds", async () => {
     if (n < 3) throw new Error("not ready");
     return "ok";
   };
-  const res = await setRequiredFeaturesWithRetry(setFn, 21570, ["me"], {
+  const res = await setRequiredFeaturesWithRetry(setFn, 28164, ["me"], {
     retries: 4,
     delayMs: 1,
     sleep: () => Promise.resolve(),
@@ -153,7 +153,7 @@ test("setRequiredFeaturesWithRetry gives up after exhausting retries", async () 
   const setFn = async () => {
     throw new Error("never ready");
   };
-  const res = await setRequiredFeaturesWithRetry(setFn, 21570, ["me"], {
+  const res = await setRequiredFeaturesWithRetry(setFn, 28164, ["me"], {
     retries: 2,
     delayMs: 1,
     sleep: () => Promise.resolve(),

@@ -134,7 +134,7 @@ test("an unknown feature.key update forwards nothing (RM-2161)", () => {
 test("every INFO_MAP key still forwards, scrubbed (RM-2161)", () => {
   for (const mapKey of Object.keys(INFO_MAP)) {
     const [feature, key] = mapKey.split(".");
-    const ev = { gameId: 21570, feature, key, value: { gold: 0 }, token: "t", augments: [1] };
+    const ev = { gameId: 28164, feature, key, value: { gold: 0 }, token: "t", augments: [1] };
     assert.equal(isForwardableInfo(ev), true, mapKey);
     const out = scrubInfoUpdate(ev);
     assert.notEqual(out, null, mapKey);
