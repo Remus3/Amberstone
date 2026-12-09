@@ -58,7 +58,7 @@ def _js_const(path: Path, name: str) -> str:
 def _by_id(path: Path, elem_id: str) -> str:
     src = path.read_text(encoding="utf-8")
     m = re.search(r'<p\b[^>]*\bid="' + elem_id + r'"[^>]*>(.*?)</p>', src, re.S)
-    assert m, f"{path.relative_to(ROOT).as_posix()}: no <p id=\"{elem_id}\">"
+    assert m, f'{path.relative_to(ROOT).as_posix()}: no <p id="{elem_id}">'
     return _norm(re.sub(r"<[^>]+>", "", m.group(1)))
 
 

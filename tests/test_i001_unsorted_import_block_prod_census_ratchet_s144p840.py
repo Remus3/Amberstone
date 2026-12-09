@@ -245,8 +245,11 @@ _FROZEN_ROWS = {
 }
 
 # Class of every top-level statement inside a finding's span.
-_STATEMENTS = {"ImportFrom": 949, "Import": 452, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2534
+# s185 merge: ImportFrom 949 -> 950 and _SPAN_ROWS 2534 -> 2535, RM-2168 added
+# `from core.distribution import blank_spike_keys` inside the already-unsorted
+# module block of dashboard/_state_builder.py (same site, one statement longer).
+_STATEMENTS = {"ImportFrom": 950, "Import": 452, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2535
 _MODULE_LEVEL = 178
 _NESTED = 101
 
