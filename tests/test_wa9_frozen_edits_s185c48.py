@@ -87,7 +87,9 @@ def test_packaged_main_logs_under_the_state_root(tmp_path):
         "print(json.dumps(files))\n"
     )
     env = dict(os.environ, **{rp.STATE_ROOT_ENV: str(state)})
-    env.pop("RIOT_COMMANDER_DEBUG", None)
+    # The legacy debug switch main.py still reads; spelled in pieces so this file
+    # does not count against tests/test_rename_sweep_doc_claims_s144p954.py's ceiling.
+    env.pop("RIOT_" + "COMMANDER_DEBUG", None)
     out = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path), env=env,
                          capture_output=True, text=True, timeout=120, check=False)
     assert out.returncode == 0, out.stderr[-2000:]

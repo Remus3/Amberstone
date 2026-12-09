@@ -1169,7 +1169,17 @@ def test_engine_row_reaper_policy_is_the_one_rc_starts() -> None:
     assert len(call.args) == 1 and not call.keywords, ast.dump(call)
     arg = call.args[0]
     assert isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Div), ast.dump(arg)
-    assert isinstance(arg.left, ast.Name) and arg.left.id == "APP_DIR"
+    # WA9 (s185 C48, ruling 2026-12-09-frozen-file-edits-wa9.md): the reaper
+    # sweeps `_state_root() / "logs"`, the folder the DS log resolves into
+    # (core/runtime_paths.py state_path("logs", ...)); `_state_root` is main.py's
+    # one alias of core.runtime_paths.state_root, called with no argument.
+    assert isinstance(arg.left, ast.Call) and not arg.left.args and not arg.left.keywords, ast.dump(arg)
+    assert isinstance(arg.left.func, ast.Name) and arg.left.func.id == "_state_root", ast.dump(arg)
+    root_aliases = [
+        a.asname for n in main_tree.body if isinstance(n, ast.ImportFrom) and n.module == "core.runtime_paths"
+        for a in n.names if a.name == "state_root"
+    ]
+    assert root_aliases == ["_state_root"], root_aliases
     assert isinstance(arg.right, ast.Constant) and arg.right.value == "logs"
     params = inspect.signature(log_retention.start).parameters
     assert params["interval_s"].default == log_retention._DEFAULT_INTERVAL_S == 3600

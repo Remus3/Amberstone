@@ -10,7 +10,7 @@ production names. Seven are renamed here, each after a ``git grep -w`` showed no
 files and no test, doc or log assertion on the old spelling:
 ``_UnusableLLMReply`` (agents/agent7_context/input_parser.py, imported by ui_feedback.py),
 ``_SkipDeterministic`` (dashboard/_state_builder.py), ``_BadSince`` (dashboard/routes_events.py),
-``_BlocklistInvalid`` (lib/http/client.py), ``_Refused`` (core/operator_push.py), ``_Invalid``
+``_BlocklistInvalid`` (lib/http/client.py), ``_Refused`` (core/operator_push.py, since deleted), ``_Invalid``
 (tft/rounds/store.py), ``_Fallback`` (tools/daemon_slayer_cdragon_ratio_extract.py); each now ends in ``Error``.
 
 Four stay as the baseline, each for a stated reason, and the baseline only shrinks:

@@ -398,11 +398,11 @@ def test_install_coupled_set_is_exactly_what_a_packaged_run_touches(read_only_in
 
 
 def _probe(code: str, state: Path) -> dict:
-    env = dict(os.environ, **{rp.STATE_ROOT_ENV: str(state)})
+    child_env = dict(os.environ, **{rp.STATE_ROOT_ENV: str(state)})
     for name in ("RC_LIVECLIENT_RELAY_LOG", "RC_VISION_SERVER_LOG", "RC_DS_LOG_FILE"):
-        env.pop(name, None)
-    env.setdefault("RC_VISION_TOKEN", "t" * 32)
-    out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=env,
+        child_env.pop(name, None)
+    child_env.setdefault("RC_VISION_TOKEN", "t" * 32)
+    out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=child_env,
                          capture_output=True, text=True, timeout=120, check=False)
     assert out.returncode == 0, out.stderr[-2000:]
     return json.loads(out.stdout.strip().splitlines()[-1])
@@ -439,14 +439,14 @@ def test_routed_paths_resolve_under_the_state_root(tmp_path):
 
 
 def test_routed_paths_stay_in_the_checkout_without_a_state_root(tmp_path):
-    env = dict(os.environ)
-    env.pop(rp.STATE_ROOT_ENV, None)
-    env.setdefault("RC_VISION_TOKEN", "t" * 32)
+    child_env = dict(os.environ)
+    child_env.pop(rp.STATE_ROOT_ENV, None)
+    child_env.setdefault("RC_VISION_TOKEN", "t" * 32)
     # vision_token writes nothing at import (the service modules open their
     # logs at import, so they are probed only against a tmp state root).
     code = ("import json, sys\nsys.path.insert(0, '.')\nfrom core import vision_token\n"
             "print(json.dumps([str(vision_token._CONFIG_PATH)]))\n")
-    out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=env,
+    out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=child_env,
                          capture_output=True, text=True, timeout=120, check=False)
     assert out.returncode == 0, out.stderr[-2000:]
     (token,) = json.loads(out.stdout.strip().splitlines()[-1])

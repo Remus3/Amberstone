@@ -168,10 +168,12 @@ _DISCLAIMER_RE = re.compile(r"RIOT_DISCLAIMER =\s*((?:\"[^\"]*\"\s*(?:\+\s*)?)+)
 
 def test_disclaimer_regex_is_linear_on_long_whitespace():
     import time
+
+    from tests._timing_budget import fleet_test_guard
     hostile = 'RIOT_DISCLAIMER =""' + ' ""' * 5000 + " " * 20000
     t0 = time.perf_counter()
     assert _DISCLAIMER_RE.search(hostile) is None
-    assert time.perf_counter() - t0 < 2.0
+    assert time.perf_counter() - t0 < fleet_test_guard.budget(2.0)
     ok = 'RIOT_DISCLAIMER = "a" +\n  "b"   +   "c";'
     m = _DISCLAIMER_RE.search(ok)
     assert m and "".join(re.findall(r"\"([^\"]*)\"", m.group(1))) == "abc"

@@ -72,7 +72,8 @@ def test_the_probe_would_catch_a_lost_pin(tmp_path):
     product = _real_appdata_product()
     if product is None:
         return
-    assert _under(rp.resolve_for_profile("packaged", _bundle(tmp_path), env), product)
+    resolved = rp.resolve_for_profile("packaged", _bundle(tmp_path), env)
+    assert _under(resolved, product)
 
 
 def test_a_child_process_inherits_the_pin(tmp_path):

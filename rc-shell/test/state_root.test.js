@@ -25,7 +25,7 @@ const REPO = path.join(__dirname, "..", "..");
 const RUNTIME_PATHS = fs.readFileSync(path.join(REPO, "core", "runtime_paths.py"), "utf8");
 
 const BACKEND = path.resolve("C:/Program Files/Amberstone/resources/backend");
-const USERDATA = path.resolve("C:/Users/u/AppData/Roaming/Amberstone");
+const USERDATA = path.resolve("D:/profile/AppData/Roaming/Amberstone");
 
 test("the env name and folder match core/runtime_paths.py", () => {
   assert.strictEqual(lch.STATE_ROOT_ENV, "RC_STATE_ROOT");
