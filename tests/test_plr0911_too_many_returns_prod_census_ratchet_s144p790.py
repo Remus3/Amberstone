@@ -136,7 +136,6 @@ _CENSUS = {
     "core/obs_recorder.py": 1,
     "core/op_score_curve.py": 1,
     "core/opening_tendency.py": 1,
-    "core/operator_push.py": 2,
     "core/perf_curve.py": 1,
     "core/post_game_rubric.py": 1,
     "core/precomputed_laning_coach.py": 1,
@@ -303,7 +302,7 @@ _CENSUS = {
 
 # number of return statements (ruff's own count) -> number of findings.
 _SIZES = {
-    7: 136, 8: 72, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
+    7: 134, 8: 72, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
     27: 1, 107: 1,
 }
 
@@ -391,9 +390,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 322
-    assert len(_CENSUS) == 243
-    assert sum(_SIZES.values()) == 322
+    assert sum(_CENSUS.values()) == 320
+    assert len(_CENSUS) == 242
+    assert sum(_SIZES.values()) == 320
 
 
 def test_every_finding_is_a_many_return_def_and_shape_split_holds():
@@ -415,10 +414,10 @@ def test_every_finding_is_a_many_return_def_and_shape_split_holds():
         sizes[len(rets)] += 1
         values["has_value_return" if any(_carries_value(r) for r in rets) else "only_bare_or_none"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 279, "method": 43}
+    assert kinds == {"function": 277, "method": 43}
     assert dict(sizes) == _SIZES
-    assert values == {"has_value_return": 302, "only_bare_or_none": 20}
-    assert len(positions) == 322
+    assert values == {"has_value_return": 300, "only_bare_or_none": 20}
+    assert len(positions) == 320
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

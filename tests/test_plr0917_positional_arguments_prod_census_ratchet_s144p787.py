@@ -99,7 +99,6 @@ _CENSUS = {
     'core/live_item_tape.py': 1,
     'core/log_rotation.py': 1,
     'core/meta_crawl.py': 1,
-    'core/operator_push.py': 1,
     'core/patch_impact.py': 2,
     'core/pickban_targets.py': 1,
     'core/playstyle_labels.py': 1,
@@ -192,7 +191,7 @@ _CENSUS = {
 
 # number of positional parameters (ruff's own count) -> number of findings.
 _SIZES = {
-    6: 82, 7: 47, 8: 18, 9: 15, 10: 9, 11: 6, 12: 9, 13: 4, 14: 4, 17: 2, 18: 1, 20: 1, 21: 1, 24: 1, 27: 1,
+    6: 81, 7: 47, 8: 18, 9: 15, 10: 9, 11: 6, 12: 9, 13: 4, 14: 4, 17: 2, 18: 1, 20: 1, 21: 1, 24: 1, 27: 1,
     29: 1, 33: 1, 34: 1, 36: 1, 47: 1, 57: 2, 63: 1,
 }
 
@@ -268,9 +267,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 209
-    assert len(_CENSUS) == 135
-    assert sum(_SIZES.values()) == 209
+    assert sum(_CENSUS.values()) == 208
+    assert len(_CENSUS) == 134
+    assert sum(_SIZES.values()) == 208
 
 
 def test_every_finding_is_a_wide_def_and_shape_split_holds():
@@ -292,10 +291,10 @@ def test_every_finding_is_a_wide_def_and_shape_split_holds():
         sizes[counted] += 1
         defaults["has_default" if func.args.defaults else "no_default"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 185, "method": 24}
+    assert kinds == {"function": 185, "method": 23}
     assert dict(sizes) == _SIZES
-    assert defaults == {"has_default": 144, "no_default": 65}
-    assert len(positions) == 209
+    assert defaults == {"has_default": 144, "no_default": 64}
+    assert len(positions) == 208
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 2
 
 

@@ -24,8 +24,8 @@ non-str Authorization value is the plain 401, so "no header", "wrong token"
 and "garbage token" stay byte-identical. The compare runs on bytes because
 ``hmac.compare_digest`` raises TypeError on a str holding any non-ASCII.
 
-GET is not gated here. The bind scope (loopback + tailnet only, see
-mc/server.py) is the perimeter for read-only status.
+GET is not gated here. The bind scope (loopback only, see mc/server.py)
+is the perimeter for read-only status.
 
 The token is never logged, never echoed in a response body, and never placed
 in a URL or query string.

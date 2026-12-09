@@ -79,7 +79,6 @@ _CENSUS = {
     "core/obs_publisher.py": 3,
     "core/obs_recorder.py": 6,
     "core/op_score_curve.py": 1,
-    "core/operator_push.py": 1,
     "core/patch_impact.py": 1,
     "core/perf_curve.py": 1,
     "core/player_gpi.py": 2,
@@ -249,8 +248,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 245
-    assert len(_CENSUS) == 144
+    assert sum(_CENSUS.values()) == 244
+    assert len(_CENSUS) == 143
 
 
 def test_every_site_is_a_single_pass_handler():
@@ -268,7 +267,7 @@ def test_every_site_is_a_single_pass_handler():
         if isinstance(h.type, ast.Name) and h.type.id == "Exception":
             broad += 1
         checked += 1
-    assert checked == 245
+    assert checked == 244
     assert broad == 100, f"the broad `except Exception: pass` share moved: {broad}"
 
 

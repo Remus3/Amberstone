@@ -55,7 +55,6 @@ _CENSUS = {
     "core/live_event_hub.py": 1,
     "core/live_metrics.py": 2,
     "core/minimap_identity.py": 1,
-    "core/operator_push.py": 1,
     "core/rank_tier_source.py": 1,
     "core/replay_history.py": 3,
     "core/sgp_client.py": 1,
@@ -163,8 +162,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 84
-    assert len(_CENSUS) == 51
+    assert sum(_CENSUS.values()) == 83
+    assert len(_CENSUS) == 50
 
 
 def test_every_site_is_a_raise_in_a_handled_try_body():
@@ -181,10 +180,10 @@ def test_every_site_is_a_raise_in_a_handled_try_body():
         exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
         raised[ast.unparse(exc)] += 1
         checked += 1
-    assert checked == 84
-    assert dict(handlers) == {1: 70, 2: 8, 3: 6}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 83
+    assert dict(handlers) == {1: 69, 2: 8, 3: 6}, f"the handler-count split moved: {dict(handlers)}"
     named = {k: raised[k] for k in ("ValueError", "RuntimeError", "OSError", "TypeError")}
-    assert named == {"ValueError": 34, "RuntimeError": 9, "OSError": 7, "TypeError": 7}, f"the raised-type split moved: {named}"
+    assert named == {"ValueError": 33, "RuntimeError": 9, "OSError": 7, "TypeError": 7}, f"the raised-type split moved: {named}"
 
 
 def test_probe_is_live():

@@ -2,11 +2,11 @@
 
 No test named SLF001, and ruff.toml does not select the flake8-self family, so no ruff run watches it. Measured
 2026-11-12 with ``ruff --isolated --target-version py39 --select SLF001`` over every tracked ``.py`` that is not test
-code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 731 findings on
-700 source lines in 163 files, 192 distinct private names (re-pinned at the s180 repo landing). It is a STABLE rule (a preview run reports the same set).
+code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 727 findings on
+698 source lines in 162 files, 189 distinct private names (re-pinned at the s180 repo landing; s185 C16 retired core/operator_push.py). It is a STABLE rule (a preview run reports the same set).
 Ruff anchors one finding on the attribute expression ``<receiver>.<_name>`` (never ``self`` or ``cls``): 321 sites
 hang off the one local ``h`` (the ``BaseHTTPRequestHandler`` every dashboard route module receives, whose ``_send``
-is the shared reply helper: 320 of the 731), 410 off anything else (``app``, ``client``, ``fp``, worker objects).
+is the shared reply helper: 320 of the 727), 406 off anything else (``app``, ``client``, ``fp``, worker objects).
 Three dashboard route families dominate (routes_state 28, routes_diag 25, routes_static 20), and the hand-written
 ``tools/gated_*`` probes and ``tools/run_phase2_perf.py`` reach into app objects on purpose. Six files are frozen
 (app/_game_lifecycle.py 96, app/_health_monitor.py 7, app/_remediation.py 7, main.py 5, app/_overlay_manager.py 3,
@@ -69,7 +69,6 @@ _CENSUS = {
     "core/obs_frame_source.py": 1,
     "core/obs_publisher.py": 1,
     "core/obs_recorder.py": 2,
-    "core/operator_push.py": 4,
     "core/ops_panels.py": 1,
     "core/pgr_event_report.py": 1,
     "core/safe_coach_output.py": 1,
@@ -294,8 +293,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 731
-    assert len(_CENSUS) == 163
+    assert sum(_CENSUS.values()) == 727
+    assert len(_CENSUS) == 162
     assert max(_CENSUS.values()) == _CENSUS["app/_game_lifecycle.py"] == 96
     assert sum(_TOP_NAMES.values()) < 731
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -318,12 +317,12 @@ def test_every_site_reaches_a_single_private_attribute():
         receivers[_split(src[row - 1], start, end, name) == "h"] += 1
         names[name] += 1
         lines.add((rel, row))
-    assert sum(names.values()) == 731
-    assert len(names) == 192, "the sites no longer reach 192 distinct private names"
+    assert sum(names.values()) == 727
+    assert len(names) == 189, "the sites no longer reach 189 distinct private names"
     assert dict(names.most_common(6)) == _TOP_NAMES
     assert receivers[True] == _RECEIVER_H
-    assert receivers[False] == 731 - _RECEIVER_H
-    assert len(lines) == 700, "the sites no longer sit on 700 source lines"
+    assert receivers[False] == 727 - _RECEIVER_H
+    assert len(lines) == 698, "the sites no longer sit on 698 source lines"
 
 
 def test_rule_is_stable_and_not_selected_by_the_project_config():

@@ -152,7 +152,6 @@ _CENSUS = {
     "core/minimap_identity.py": 1,
     "core/moment_marks.py": 9,
     "core/operator_notify.py": 1,
-    "core/operator_push.py": 10,
     "core/port_handoff.py": 3,
     "core/ports.py": 3,
     "core/post_game_score.py": 4,
@@ -412,11 +411,11 @@ _LAUNCHER_ROWS = {
 
 _TOP_EXCEPTIONS = {"ValueError": 606, "SystemExit": 84, "RuntimeError": 82, "TypeError": 55, "InputError": 45,
                    "ParseError": 36, "Refused": 35, "ConfigError": 30}
-_DISTINCT_EXCEPTIONS = 123
-_MULTI_LINE_CALLS = 407
+_DISTINCT_EXCEPTIONS = 122
+_MULTI_LINE_CALLS = 406
 _ATTRIBUTE_CALLEES = 22
-_FSTRING_FIRST_ARG = 1166
-_LITERAL_FIRST_ARG = 470
+_FSTRING_FIRST_ARG = 1157
+_LITERAL_FIRST_ARG = 469
 _TWO_ARG_CALLS = 1
 
 
@@ -487,14 +486,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1636
-    assert len(_CENSUS) == 326
+    assert sum(_CENSUS.values()) == 1626
+    assert len(_CENSUS) == 325
     assert sum(1 for n in _CENSUS.values() if n == 1) == 102
     assert max(_CENSUS.values()) == 102
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 103
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 447
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 78
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 360
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 77
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 350
     assert sum(1 for rel in _CENSUS if rel.startswith("ops/")) == 38
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 282
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/")) == 205
@@ -549,7 +548,7 @@ def test_every_site_is_a_whole_raise_call():
             assert len(call.args) == 1, f"{rel}:{first}: {len(call.args)} positional arguments"
         if last > first:
             multi += 1
-    assert sum(names.values()) == 1636
+    assert sum(names.values()) == 1626
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(8)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

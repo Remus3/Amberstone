@@ -74,7 +74,6 @@ _CENSUS = {
     "core/live_event_hub.py": 1,
     "core/log_rotation.py": 1,
     "core/log_scrub.py": 1,
-    "core/operator_push.py": 1,
     "core/pgr_event_report.py": 3,
     "core/player_gpi.py": 1,
     "core/replay_history.py": 2,
@@ -230,8 +229,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 148
-    assert len(_CENSUS) == 108
+    assert sum(_CENSUS.values()) == 147
+    assert len(_CENSUS) == 107
 
 
 def test_every_site_is_a_loop_append_and_shape_split_holds():
@@ -245,8 +244,8 @@ def test_every_site_is_a_loop_append_and_shape_split_holds():
         assert in_loop, f"{rel}:{row}:{col} is not a bare .append statement in a for body"
         assert message in (_EXTEND, _COMPREHENSION), message
         split[(message == _EXTEND, guarded)] += 1
-    assert sum(split.values()) == 148
-    assert split == {(True, False): 97, (True, True): 25, (False, False): 10, (False, True): 16}
+    assert sum(split.values()) == 147
+    assert split == {(True, False): 97, (True, True): 24, (False, False): 10, (False, True): 16}
 
 
 def test_probe_is_live():

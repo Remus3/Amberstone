@@ -13,7 +13,9 @@ S144-T-834 - an unexpected exception from a listener (or from starting one)
 escaped ``main()`` with nothing logged and the other listeners never shut
 down. Now it is logged and ``main()`` returns a non-zero code.
 
-S144-T-835 - a secondary listener (the tailnet address) whose serve loop
+S144-T-835 - a secondary listener (an extra bind address; production binds
+127.0.0.1 alone since the s185 loopback-only order, but main() still
+supervises a list, so these tests drive two) whose serve loop
 died left the process up and serving loopback only, and ``main()`` later
 returned 0 - a failure that looked like success. Now any listener stopping
 on its own stops the process with a non-zero code.
@@ -301,14 +303,14 @@ def test_a_primary_listener_crash_is_logged_and_exits_non_zero(
     caplog.set_level(logging.INFO, logger=_LOGGER)
     events, _made = _wire(monkeypatch, tmp_path, {
         "127.0.0.1": RuntimeError("selector died"),
-        "100.64.0.1": None,
+        "127.0.0.2": None,
     })
     rc = _run_main()
     assert rc not in (0, None)
     assert any(r.levelno >= logging.ERROR and "RuntimeError" in r.getMessage()
                for r in caplog.records), [r.getMessage() for r in caplog.records]
-    assert ("100.64.0.1", "shutdown") in events, events
-    for addr in ("127.0.0.1", "100.64.0.1"):
+    assert ("127.0.0.2", "shutdown") in events, events
+    for addr in ("127.0.0.1", "127.0.0.2"):
         _closed_after_shutdown(events, addr)
 
 
@@ -317,7 +319,7 @@ def test_a_dead_secondary_listener_stops_the_process_non_zero(
     caplog.set_level(logging.INFO, logger=_LOGGER)
     events, _made = _wire(monkeypatch, tmp_path, {
         "127.0.0.1": None,
-        "100.64.0.1": OSError("select failed"),
+        "127.0.0.2": OSError("select failed"),
     })
     t0 = time.monotonic()
     rc = _run_main()
@@ -325,9 +327,9 @@ def test_a_dead_secondary_listener_stops_the_process_non_zero(
         "the dead listener went unnoticed")
     assert rc not in (0, None)
     assert ("127.0.0.1", "shutdown") in events, events
-    assert any(r.levelno >= logging.ERROR and "100.64.0.1" in r.getMessage()
+    assert any(r.levelno >= logging.ERROR and "127.0.0.2" in r.getMessage()
                for r in caplog.records)
-    for addr in ("127.0.0.1", "100.64.0.1"):
+    for addr in ("127.0.0.1", "127.0.0.2"):
         _closed_after_shutdown(events, addr)
 
 
@@ -335,7 +337,7 @@ def test_an_interrupt_shuts_every_listener_down_before_closing(
         monkeypatch, tmp_path):
     events, _made = _wire(monkeypatch, tmp_path, {
         "127.0.0.1": None,
-        "100.64.0.1": None,
+        "127.0.0.2": None,
     })
 
     def _interrupt(stop):
@@ -345,7 +347,7 @@ def test_an_interrupt_shuts_every_listener_down_before_closing(
     monkeypatch.setattr(mod, "_wait_for_stop", _interrupt, raising=False)
     rc = _run_main()
     assert rc == 0
-    for addr in ("127.0.0.1", "100.64.0.1"):
+    for addr in ("127.0.0.1", "127.0.0.2"):
         mine = [e for a, e in events if a == addr]
         assert mine == ["serve", "shutdown", "close"], (addr, events)
 
@@ -355,7 +357,7 @@ def test_a_listener_thread_that_cannot_start_exits_non_zero(
     caplog.set_level(logging.INFO, logger=_LOGGER)
     events, _made = _wire(monkeypatch, tmp_path, {
         "127.0.0.1": None,
-        "100.64.0.1": None,
+        "127.0.0.2": None,
     })
     real = mod._start_listener if hasattr(mod, "_start_listener") else None
     calls = []
@@ -375,7 +377,7 @@ def test_a_listener_thread_that_cannot_start_exits_non_zero(
                for r in caplog.records)
     # The one that did start was shut down, then everything closed.
     assert ("127.0.0.1", "shutdown") in events, events
-    for addr in ("127.0.0.1", "100.64.0.1"):
+    for addr in ("127.0.0.1", "127.0.0.2"):
         _closed_after_shutdown(events, addr)
 
 

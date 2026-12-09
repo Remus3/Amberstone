@@ -153,7 +153,6 @@ _CENSUS = {
     'core/minimap_identity.py': 1,
     'core/moment_marks.py': 3,
     'core/operator_notify.py': 1,
-    'core/operator_push.py': 1,
     'core/polled_json.py': 1,
     'core/port_handoff.py': 2,
     'core/ports.py': 2,
@@ -355,9 +354,9 @@ _CENSUS = {
     'vision_server/_stats.py': 3,
 }
 
-_DIRECT_RAISES = 682
+_DIRECT_RAISES = 681
 _BARE_RERAISES = 40
-_DISTINCT_FUNCTIONS = 662
+_DISTINCT_FUNCTIONS = 661
 _ASYNC_FUNCTIONS = 4
 _SECTION_DOCSTRINGS = 4
 
@@ -432,9 +431,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 722
-    assert len(_CENSUS) == 288
-    assert _DIRECT_RAISES + _BARE_RERAISES == 722
+    assert sum(_CENSUS.values()) == 721
+    assert len(_CENSUS) == 287
+    assert _DIRECT_RAISES + _BARE_RERAISES == 721
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 43

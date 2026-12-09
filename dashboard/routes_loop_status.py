@@ -1,12 +1,13 @@
 # arch: GET /api/loop-status route table - S10 Task 9 de-registered it from the :8888 dispatch table; only mc/routes.py imports it now (:8895) | section=dashboard | frozen=no
-"""GET /api/loop-status - at-a-glance headless-loop progress for mobile.
+"""GET /api/loop-status - at-a-glance headless-loop progress.
 
 A thin, additive, read-only aggregator over the headless-loop control files
 (``ops/loop/control/*``, written by ``ops/loop/loop_controller.py`` +
 ``ops/loop/done_sentinel.py``) plus the last git commit. NO engine math, NO
 new dependency, NO writes - it only reads. Surfaced as a SETTINGS card so the
-operator can watch a Gemini-directed loop from the phone over Tailscale
-(https://rc-host:8888 -> Settings) without shelling into Legion.
+operator can watch a Gemini-directed loop over Mission Control's loopback
+HTTPS surface on this machine. RC is single-machine and loopback-only
+(operator order 2026-12-08): no off-box client reaches this route.
 
 Sources (each read is individually fail-soft -> None / [] on any error):
 

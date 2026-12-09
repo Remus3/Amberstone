@@ -96,7 +96,6 @@ _CENSUS = {
     "core/live_session_recorder.py": 2,
     "core/math_core.py": 5,
     "core/moment_marks.py": 1,
-    "core/operator_push.py": 1,
     "core/post_game_score.py": 2,
     "core/pro_match_index.py": 1,
     "core/provider_cascade.py": 2,
@@ -252,7 +251,7 @@ _LAUNCHER_ROWS = {
 
 _TOP_EXCEPTIONS = {"ValueError": 168, "SystemExit": 47, "RuntimeError": 22, "InputError": 21, "_FallbackError": 16,
                    "TypeError": 17}
-_DISTINCT_EXCEPTIONS = 75
+_DISTINCT_EXCEPTIONS = 74
 _MULTI_LINE_STRINGS = 23
 _ATTRIBUTE_CALLEES = 6
 
@@ -321,14 +320,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 507
-    assert len(_CENSUS) == 186
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 92
+    assert sum(_CENSUS.values()) == 506
+    assert len(_CENSUS) == 185
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 91
     assert max(_CENSUS.values()) == 29
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 64
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 195
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 46
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 89
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 45
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 88
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 91
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -363,7 +362,7 @@ def test_every_site_is_the_first_argument_of_a_raise_call():
             names[func.id] += 1
         if last > first:
             multi += 1
-    assert sum(names.values()) == 507
+    assert sum(names.values()) == 506
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(6)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

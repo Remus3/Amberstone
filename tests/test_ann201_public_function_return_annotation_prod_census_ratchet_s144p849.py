@@ -81,7 +81,6 @@ _CENSUS = {
     "core/mode_capabilities.py": 1,
     "core/obs_publisher.py": 2,
     "core/opening_tendency.py": 1,
-    "core/operator_push.py": 1,
     "core/provider_cascade.py": 1,
     "core/recycle_bin.py": 1,
     "core/replay_analysis.py": 1,
@@ -195,7 +194,7 @@ _CENSUS = {
 # Exact shape splits over the 466 sites.
 _ASYNC = 2
 _METHODS = 53
-_RETURNS_VALUE = 413
+_RETURNS_VALUE = 412
 _GENERATORS = 10
 _DECORATED = 7
 
@@ -273,8 +272,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 466
-    assert len(_CENSUS) == 133
+    assert sum(_CENSUS.values()) == 465
+    assert len(_CENSUS) == 132
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -319,7 +318,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 466
+    assert total == 465
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_returns == _RETURNS_VALUE
@@ -339,7 +338,7 @@ def test_the_ann201_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 466
+    assert len(found) == 465
 
 
 def test_probe_flags_the_unannotated_public_def_but_not_the_near_misses():

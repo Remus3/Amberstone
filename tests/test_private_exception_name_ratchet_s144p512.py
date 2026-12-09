@@ -110,13 +110,16 @@ def test_baseline_names_only_tracked_files():
 
 
 def test_the_seven_renamed_classes_exist_under_their_new_names():
-    """Pins the rename itself: the old spelling is gone from the module, the new one is defined there."""
+    """Pins the rename itself: the old spelling is gone from the module, the new one is defined there.
+
+    Six remain: core/operator_push.py's ``_RefusedError`` left with the retired
+    phone push (s185 C16).
+    """
     cases = {
         "agents/agent7_context/input_parser.py": ("_UnusableLLMReply", "_UnusableLLMReplyError"),
         "dashboard/_state_builder.py": ("_SkipDeterministic", "_SkipDeterministicError"),
         "dashboard/routes_events.py": ("_BadSince", "_BadSinceError"),
         "lib/http/client.py": ("_BlocklistInvalid", "_BlocklistInvalidError"),
-        "core/operator_push.py": ("_Refused", "_RefusedError"),
         "tft/rounds/store.py": ("_Invalid", "_InvalidError"),
         "tools/daemon_slayer_cdragon_ratio_extract.py": ("_Fallback", "_FallbackError"),
     }

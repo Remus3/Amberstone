@@ -354,7 +354,6 @@ _CENSUS = {
     "tests/test_onhit_ap_routing.py": 1,
     "tests/test_opening_tendency.py": 1,
     "tests/test_operator_identity_true_audit_s144t159.py": 1,
-    "tests/test_operator_push.py": 1,
     "tests/test_ops_atomic_writers_rm261.py": 2,
     "tests/test_outbound_reciprocity_check.py": 1,
     "tests/test_overlay_legibility_cites_symbols_s144p95.py": 1,
@@ -590,8 +589,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 876
-    assert len(_CENSUS) == 493
+    assert sum(_CENSUS.values()) == 875
+    assert len(_CENSUS) == 492
 
 
 def _is_parametrize(func: ast.expr) -> bool:

@@ -200,7 +200,6 @@ _CENSUS = {
     "core/obs_recorder.py": 3,
     "core/op_score_curve.py": 1,
     "core/opening_tendency.py": 1,
-    "core/operator_push.py": 2,
     "core/ops_panels.py": 2,
     "core/patch_impact.py": 2,
     "core/perf_curve.py": 1,
@@ -506,7 +505,7 @@ _CENSUS = {
 
 # ruff's reported score -> number of findings.
 _SIZES = {
-    21: 16, 18: 24, 12: 103, 13: 98, 11: 143, 14: 68, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 6,
+    21: 16, 18: 24, 12: 103, 13: 98, 11: 142, 14: 67, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 6,
     16: 44, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 12, 19: 19, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
@@ -609,9 +608,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 740
-    assert len(_CENSUS) == 437
-    assert sum(_SIZES.values()) == 740
+    assert sum(_CENSUS.values()) == 738
+    assert len(_CENSUS) == 436
+    assert sum(_SIZES.values()) == 738
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -633,12 +632,12 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 638, "method": 95, "async method": 5, "async function": 2}
+    assert kinds == {"function": 637, "method": 94, "async method": 5, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
-    assert sizes[11] == 143
-    assert sum(n for s, n in sizes.items() if s <= 12) == 246
+    assert sizes[11] == 142
+    assert sum(n for s, n in sizes.items() if s <= 12) == 245
     assert sum(n for s, n in sizes.items() if s >= 30) == 32
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 71

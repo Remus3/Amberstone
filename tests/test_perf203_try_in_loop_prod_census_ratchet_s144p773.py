@@ -72,7 +72,6 @@ _CENSUS = {
     "core/log_setup.py": 1,
     "core/metrics_cache.py": 2,
     "core/obs_recorder.py": 1,
-    "core/operator_push.py": 1,
     "core/patch_impact.py": 1,
     "core/polled_json.py": 1,
     "core/replay_seek.py": 1,
@@ -203,8 +202,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 114
-    assert len(_CENSUS) == 95
+    assert sum(_CENSUS.values()) == 113
+    assert len(_CENSUS) == 94
 
 
 def test_every_site_is_a_per_iteration_try():
@@ -226,9 +225,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 114
-    assert dict(loops) == {"For": 107, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 106, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 113
+    assert dict(loops) == {"For": 106, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 105, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 

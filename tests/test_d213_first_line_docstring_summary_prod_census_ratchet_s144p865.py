@@ -403,7 +403,7 @@ _CENSUS = {
     'core/opening_tendency.py': 9,
     'core/operator_identity.py': 7,
     'core/operator_notify.py': 5,
-    'core/operator_push.py': 7,
+    'core/operator_push.py': 2,
     'core/ops_panels.py': 11,
     'core/patch_impact.py': 7,
     'core/perf_curve.py': 7,
@@ -1075,9 +1075,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 918, 'FunctionDef': 6090, 'ClassDef': 332, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7282, 'r"""': 81}
-_COLUMNS = {0: 918, 4: 6013, 8: 432}
+_OWNERS = {'Module': 918, 'FunctionDef': 6085, 'ClassDef': 332, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7277, 'r"""': 81}
+_COLUMNS = {0: 918, 4: 6009, 8: 431}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1148,7 +1148,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7363
+    assert sum(_CENSUS.values()) == 7358
     assert len(_CENSUS) == 1019
     assert sum(1 for n in _CENSUS.values() if n == 1) == 143
     assert max(_CENSUS.values()) == 275
@@ -1156,7 +1156,7 @@ def test_census_totals():
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 262
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1766
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 253
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2096
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2091
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1212,7 +1212,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7363
+    assert total == 7358
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

@@ -248,7 +248,7 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
         """Route access logs into RC logging instead of stderr.
 
         RM-321: overriding this drops the stdlib's control-character
-        escaping, and :8895 listens on the tailnet address at INFO, so the
+        escaping, and :8895 logs every access line at INFO, so the
         message is scrubbed via core.log_scrub (never dashboard/ - mc/ is
         deliberately decoupled from it).
         """

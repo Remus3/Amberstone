@@ -3,8 +3,8 @@
 
 The route is the WRITE complement to GET /api/loop-status: it writes the
 headless-loop control files (ops/loop/control/{STOP,directive_override.md}) so
-the operator can halt / resume / queue a directive override from the phone over
-Tailscale. It must be fail-soft, atomic (tmp + os.replace, no stray .tmp), cap
+the operator can halt / resume / queue a directive override over Mission Control
+(loopback only). It must be fail-soft, atomic (tmp + os.replace, no stray .tmp), cap
 input sizes, reject unknown / empty actions with 400, and never execute anything
 itself. All file IO is redirected at the module-level CONTROL_DIR constant so
 these tests touch only a tmp dir.

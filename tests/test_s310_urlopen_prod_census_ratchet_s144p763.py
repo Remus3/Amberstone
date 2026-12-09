@@ -52,7 +52,6 @@ _CENSUS = {
     "core/liveclient_cache.py": 1,
     "core/minimap_blob_detect.py": 1,
     "core/moon_proxy.py": 8,
-    "core/operator_push.py": 2,
     "core/rank_tier_source.py": 1,
     "core/replay_camera.py": 2,
     "core/replay_seek.py": 4,
@@ -121,7 +120,7 @@ _CENSUS = {
     "vision_server/_relay.py": 1,
 }
 
-_CALLEES = {"urlopen": 65, "Request": 65}
+_CALLEES = {"urlopen": 65, "Request": 63}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -210,9 +209,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 130
-    assert len(_CENSUS) == 76
-    assert sum(_CALLEES.values()) == 130
+    assert sum(_CENSUS.values()) == 128
+    assert len(_CENSUS) == 75
+    assert sum(_CALLEES.values()) == 128
 
 
 def test_callee_vocabulary_is_closed():
@@ -235,7 +234,7 @@ def test_no_site_names_a_non_http_scheme_literal():
                 f"{rel}:{row} the literal URL prefix {prefix[:12]!r} is not http / https"
             )
         checked += 1
-    assert checked == 130
+    assert checked == 128
 
 
 def test_probe_is_live():

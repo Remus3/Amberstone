@@ -102,7 +102,6 @@ _CENSUS = {
     "core/obs_frame_source.py": 1,
     "core/obs_publisher.py": 3,
     "core/opening_tendency.py": 1,
-    "core/operator_push.py": 1,
     "core/patch_impact.py": 1,
     "core/polled_json.py": 1,
     "core/port_handoff.py": 1,
@@ -254,8 +253,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 199
-    assert len(_CENSUS) == 136
+    assert sum(_CENSUS.values()) == 198
+    assert len(_CENSUS) == 135
 
 
 def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
@@ -275,9 +274,9 @@ def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
         valued[has_value] += 1
         finally_[has_finally] += 1
         handlers[n_handlers] += 1
-    assert valued == {True: 186, False: 13}
-    assert finally_ == {False: 193, True: 6}
-    assert handlers == {1: 181, 2: 17, 3: 1}
+    assert valued == {True: 185, False: 13}
+    assert finally_ == {False: 192, True: 6}
+    assert handlers == {1: 181, 2: 16, 3: 1}
 
 
 def test_probe_is_live():

@@ -44,7 +44,6 @@ _TEST_CENSUS = {
     ("S104", "tests/test_codeql_redos_bind_fixes_rm908.py"): 3,
     ("S104", "tests/test_dashboard_bind_profile_pkg.py"): 2,
     ("S104", "tests/test_local_hosts_config.py"): 2,
-    ("S104", "tests/test_mission_control_server.py"): 1,
     ("S104", "tests/test_phase3_bind_loopback_rm231.py"): 3,
     ("S104", "tests/test_port_handoff_residuals_rm834.py"): 1,
     ("S104", "tests/test_replay_session.py"): 2,
