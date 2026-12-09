@@ -949,14 +949,15 @@ Giving it to anyone else needs all of them:
 
 Decision record: [ADR-021](adr/ADR-021-amberstone-release-engineering.md)
 (D1 artifacts, D2 versioning, D3 live update, D4 secure access, D5 signing
-and the installer license page, D6 icon, D7 app lifecycle). Operator asks,
-2026-12-08: an installable exe with its own icon; versioning, live updating
-and secure access done "like any other app" (not like [reference project]);
-companion-app behaviour (self-contained install, close to tray, Quit stops
-every background service, optional launch at startup or when the Riot
-Client opens).
+and the installer license page, D6 icon, D7 app lifecycle, D8 release QA
+and performance). Operator asks, 2026-12-08: an installable exe with its
+own icon; versioning, live updating and secure access done "like any other
+app" (not like [reference project]); companion-app behaviour (self-contained
+install, close to tray, Quit stops every background service, optional
+launch at startup or when the Riot Client opens); install / uninstall,
+process and memory-leak testing to professional performance expectations.
 
-The slices are named REL-1..REL-7 (the s185 brief called them S1-S7; renamed
+The slices are named REL-1..REL-8 (the s185 brief called them S1-S8; renamed
 because section 1b already uses S1-S15 for its SHOULD findings). Each lands
 through a worktree build agent and a read-only verifier. Ruling 42 still
 binds: no slice publishes a Release; the first publish is one attended
@@ -970,7 +971,9 @@ Ordering: `rc-shell/src/main.js` is edited by the Tailscale part-2 slice
 (which also edits `rc-shell/src/config.js` and `rc-shell/src/rc_root.js`)
 and by REL-2, REL-3, REL-4 and REL-7, so those run one at a time in the
 order Tailscale part 2, REL-7, REL-3, REL-4, REL-2. REL-1 and REL-6 touch no
-shell source and may run beside them. REL-5 runs last.
+shell source and may run beside them. REL-5 then builds the installer, and
+REL-8 gates the release on it (its soak harness and budgets file can start
+earlier, against the dev profile).
 
 ### REL-1 Versioning (ADR-021 D2)
 
@@ -1132,6 +1135,53 @@ backend root today (WA9).
 - Waits on: the Tailscale part-2 slice (it edits `rc-shell/src/config.js`,
   `rc-shell/src/rc_root.js` and `main.js`); D6's icon for the tray image is
   wired later by REL-2 (REL-7 uses the current icon).
+
+### REL-8 Release QA and performance (ADR-021 D8)
+
+- Files: a new release-QA workflow under `.github/workflows/` (windows
+  runner; triggers: release tags and `workflow_dispatch` only, never every
+  push), `tools/perf/soak.py`, `tools/perf/budgets.json` (the ONE budgets
+  file the tests read), a process-inventory helper, demo fixtures that
+  replay a synthetic game loop, tests. Reuse candidate for the sampler:
+  `tools/landing_sampler.py` (tree RSS, RM-2132). Output under
+  `<sidecar>\RC\Build\perf\`, never committed.
+- Clean-machine install / uninstall (CI VM only; never on the operator's
+  PC; Windows Sandbox is an optional documented local path, never enabled
+  by a run): build; silent install `/S` and a per-user `/D` path; assert
+  files, Start-menu shortcut, HKCU uninstall entry, exe-resource version
+  equals `core/version.py`, no admin; launch hidden, assert the process tree
+  and `127.0.0.1`-only listeners; drive ACTIVE / DORMANT / QUIT and assert
+  zero app processes and zero listeners on 8888 / 8889 / 8860 after Quit;
+  install N then N+1 and assert userData settings survive; silent uninstall
+  and assert install dir, uninstall key, shortcuts and login item gone, no
+  scheduled task, userData kept or removed per the prompt choice.
+- Process hygiene: per-state inventory (count, names, parent chain, job
+  membership); kill the shell pid and assert the host and every child end
+  (parent-pid watch, then KILL_ON_JOB_CLOSE); no console window flashes; DS
+  never started through the scheduled-task route in the packaged profile.
+- Soak: sample every process every 10 s (private bytes, working set,
+  handles, threads, GDI / USER objects, `tracemalloc` top deltas from the
+  services); 30-minute CI smoke and an on-demand 4-8 h local soak of the
+  unpacked build from `<sidecar>\RC\Build`; pass = after a 10-minute
+  warm-up, per-process regression slope <= 1 MB/h private bytes and
+  <= 10 handles/h, no monotonic handle or thread growth; samples, summary
+  JSON and an HTML chart report. First question: does the RM-2132 / P2
+  residual (about 17 percent unexplained growth, measured in pytest workers
+  on the snapshot-panel suite) reproduce in the app's own processes, or is it
+  suite-only.
+- Budgets (initial; tuned after the first measurement, baselines recorded
+  beside them in `tools/perf/budgets.json`): cold start to window < 4 s;
+  DORMANT CPU < 0.5 percent average and RAM < 150 MB total; ACTIVE idle CPU
+  < 3 percent average; Quit to zero processes < 5 s; installer < 200 MB; a
+  background update apply with no UI freeze. A breach fails the workflow.
+- Acceptance: the workflow runs green on a tag-like dispatch against a REL-5
+  build; every step above is an assertion, not a log line; a deliberately
+  leaking fixture fails the soak slope check and a deliberately orphaned
+  child fails the Quit check (positive controls); budgets are read only from
+  `tools/perf/budgets.json`.
+- Waits on: REL-5 (a buildable installer) and REL-7 (the lifecycle states);
+  the soak harness and the budgets file can be built earlier against the
+  dev profile.
 
 ### Operator blockers (money, accounts, legal)
 

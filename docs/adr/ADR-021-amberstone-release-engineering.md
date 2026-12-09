@@ -257,6 +257,62 @@ Reverses if: the operator withdraws the startup / Riot-Client options, or Riot o
 Vanguard objects to passive process-name detection (then the Riot-Client option is
 dropped and only manual launch and the login item remain).
 
+### D8 Release QA and performance
+
+Operator ask, chat 2026-12-08 (verbatim): "and testing should be done on the install
+and uninstall and processes and memory leaks etc ; to ensure good and professional
+performance expectations".
+
+- **Clean-machine install / uninstall** runs on a GitHub Actions Windows runner (a
+  fresh VM each run) as a release-QA workflow, triggered on release tags and manual
+  dispatch, never on every push. Steps: build the installer; silent install (`/S`, plus
+  a per-user `/D` test path); assert the installed files, the Start-menu shortcut, the
+  HKCU uninstall entry, the app version in the exe resource, and that no admin was
+  needed; launch hidden and assert the process tree and that every listener is on
+  `127.0.0.1` only; drive ACTIVE, DORMANT and QUIT, and after Quit assert zero app
+  processes and zero listeners on 8888 / 8889 / 8860; simulate an update (install N,
+  then N+1) and assert the userData settings survive; silent uninstall and assert the
+  install dir, the uninstall key and the shortcuts are gone, the login item is removed,
+  no scheduled task exists, and userData is kept or removed per the prompt choice.
+  This keeps installs OFF the operator's machine: local installs on the operator's PC
+  are not part of automated QA (CLAUDE.md halt boundary). Windows Sandbox may be an
+  optional, documented-only local path: `C:\Windows\System32\WindowsSandbox.exe` is
+  present (read-only file check, s185), which suggests the optional feature is
+  enabled; it was not launched, and nothing ever enables the feature (an admin and
+  reboot act).
+- **Process hygiene:** an inventory per state (process count and names, parent chain,
+  job-object membership); no orphans after Quit or after a shell crash (kill the shell
+  pid: the service host's parent-pid watch ends the host, and its job, which the host
+  holds, ends every child); no console window ever flashes (`CREATE_NO_WINDOW`). In the
+  packaged profile `spawn_ds` never uses the scheduled-task route
+  (`core/daemon_slayer_client.py:338`, `:352`), so DS stays in the job.
+- **Memory / leak soak:** a soak harness `tools/perf/soak.py` runs the unpacked build
+  from `<sidecar>\RC\Build` with demo fixtures replaying a synthetic game loop (no live
+  game). Every 10 s it samples every process: private bytes, working set, handles,
+  threads, GDI / USER objects (renderers), and Python `tracemalloc` top deltas from the
+  services. Runs: a 30-minute CI smoke and an on-demand 4-8 h local soak. Pass: after a
+  10-minute warm-up, a linear-regression slope per process within budget (start at
+  <= 1 MB/h private bytes and <= 10 handles/h) and no monotonic handle or thread
+  growth. Output: the samples, a summary JSON and an HTML chart report under
+  `<sidecar>\RC\Build\perf\`. First question for the harness: RM-2132 / hand-off P2,
+  the about 17 percent of memory growth left unexplained after `8fe1e20c32`. That
+  growth was measured in pytest workers running the snapshot-panel suite, not in the
+  installed app, and P2 itself closed in s183 with the residual carried, so the
+  harness first establishes whether the residual reproduces in the app's own
+  processes; if it does not, it is recorded as suite-only.
+- **Performance budgets** (initial values; tuned after the first measurement, with the
+  measured baselines recorded beside them): cold start to window under 4 s; DORMANT
+  CPU under 0.5 percent average and RAM under 150 MB total; ACTIVE idle CPU under
+  3 percent average; Quit to zero processes under 5 s; installer under 200 MB; a
+  background update apply with no UI freeze. A breach fails the release-QA workflow.
+  The budgets live in ONE file, `tools/perf/budgets.json`, which the tests read.
+
+Reverses if: GitHub Actions stops offering a Windows runner to this repo (then
+Windows Sandbox becomes the primary clean-machine path, still never the operator's own
+install), or a measured baseline shows a budget is unreachable on the reference
+hardware (then the budget is re-set in `tools/perf/budgets.json` with the measurement,
+never silently widened).
+
 ## Alternatives
 
 - **Copy the reference project's packaging.** Rejected by the operator's own words
@@ -276,6 +332,9 @@ dropped and only manual launch and the login item remain).
 - **A Windows service or scheduled task for the Riot-Client trigger.** Rejected:
   services would run without the app (the operator's ask is the opposite), and
   task writes are operator territory.
+- **Install-testing on the operator's own PC.** Rejected: an install is a write
+  outside the repo (halt boundary), and a dirty dev box hides missing-dependency
+  bugs that a fresh VM exposes.
 - **A WMI `Win32_ProcessStartTrace` subscription for the watcher.** Documented by
   Microsoft as needing elevation (UNVERIFIED here), which a per-user app does not
   have; `__InstanceCreationEvent ... WITHIN n` is itself a WMI poll. REL-7 measures
@@ -294,5 +353,6 @@ migration; a DORMANT watcher process-polls while the app sits in the tray.
 **Watch for:** the first published Release sets the upgrade contract for every later
 install (ruling 42 keeps the publish an attended operator go); the never-at-boot
 guards must be narrowed, not removed; the `RC-DaemonSlayer` task route; a carrier
-that drifts from `core/version.py` (the agreement test is the guard).  
+that drifts from `core/version.py` (the agreement test is the guard); a perf budget
+widened without a recorded measurement.  
 **Reverses if:** see each decision's own line above.
