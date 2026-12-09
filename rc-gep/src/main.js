@@ -19,9 +19,13 @@
 //     EXCLUDES augments (see features.js).
 //   - subscribe new-info-update and new-game-event; forward each scrubbed
 //     event to RC via the Forwarder (forward.js).
-//   - League (s185 C33): wireLolGep enables ONLY in-game League 5426 with
+//   - League (s185 C33): wireLolGep enables in-game League 5426 with
 //     LOL_FEATURES and feeds lol_recorder.js, which buffers own-row data in
 //     memory and releases a review to the window only after the match ends.
+//     s185 C36: it also enables the League launcher with end_game ONLY
+//     (features.js assertLolRegistrationSafe), merged into the stored record.
+//   - Every handler reads its arguments through gep_args.js normalizeGepArgs
+//     (documented (event, gameId, data) plus the single-payload form).
 //
 // ASCII only. No em/en dashes, no smart quotes.
 
@@ -29,10 +33,21 @@
 
 import { scrub, scrubInfoUpdate } from "./scrub.js";
 import { Forwarder, loadToken, defaultSpoolPath } from "./forward.js";
-import { FEATURES, LOL_FEATURES, isTftGameId, isLolGameId } from "./features.js";
+import {
+  FEATURES,
+  LOL_FEATURES,
+  LOL_LAUNCHER_FEATURES,
+  LOL_GAME_IDS,
+  LOL_LAUNCHER_GAME_ID,
+  isTftGameId,
+  isLolGameId,
+  isLolLauncherGameId,
+  assertLolRegistrationSafe,
+} from "./features.js";
 import { createDesktopWindow } from "./window.js";
 import { createConsentGate, wireConsentIpc } from "./consent.js";
-import { createLolRecorder, createLolStore, gepPayloads, wireLolIpc } from "./lol_recorder.js";
+import { createLolRecorder, createLolStore, wireLolIpc } from "./lol_recorder.js";
+import { normalizeGepArgs } from "./gep_args.js";
 
 // Minimal console logger that NEVER prints a token or a raw event body.
 const defaultLogger = {
@@ -66,17 +81,25 @@ export async function setRequiredFeaturesWithRetry(setFn, gameId, features, opts
   return { ok: false, attempts: retries + 1, error: lastErr && lastErr.message };
 }
 
+// The game id an envelope carries (gameId, else gameInfo.id), or null.
+function toForwardGameId(rawEvent) {
+  return (
+    (rawEvent &&
+      (rawEvent.gameId != null
+        ? rawEvent.gameId
+        : rawEvent.gameInfo && rawEvent.gameInfo.id != null
+          ? rawEvent.gameInfo.id
+          : null)) ||
+    null
+  );
+}
+
 // Build the JSON envelope RC receives. The scrubbed event is nested so the
 // RC-side normaliser can branch on `type` and read `event` (the GEP payload).
 // An info update whose feature.key is not an INFO_MAP key (RM-2161: the roster,
 // anything unknown) yields NULL: the caller forwards nothing.
 export function toForwardEnvelope(type, rawEvent) {
-  const gameId =
-    rawEvent && (rawEvent.gameId != null
-      ? rawEvent.gameId
-      : rawEvent.gameInfo && rawEvent.gameInfo.id != null
-        ? rawEvent.gameInfo.id
-        : null);
+  const gameId = toForwardGameId(rawEvent);
   const event = type === "new-info-update" ? scrubInfoUpdate(rawEvent) : scrub(rawEvent);
   if (event === null && type === "new-info-update") return null;
   return {
@@ -87,19 +110,20 @@ export function toForwardEnvelope(type, rawEvent) {
   };
 }
 
-// Extract a game id from a game-detected event across ow-electron shapes.
-function detectedGameId(e) {
-  if (!e) return null;
-  if (e.gameId != null) return e.gameId;
-  if (e.gameInfo && e.gameInfo.id != null) return e.gameInfo.id;
-  if (e.id != null) return e.id;
-  return null;
-}
-
 // wireGep: attach handlers to a GEP emitter. Returns the handler set so a test
 // can assert wiring. gep must expose .on(event, handler). forwarder must expose
 // async send(envelope). setFeatures(gameId, features) is injected (defaults to
 // setRequiredFeaturesWithRetry over gep.setRequiredFeatures).
+//
+// Handler arguments (s185 C36): ow-electron calls every handler as
+// (event, gameId, data) - see gep_args.js for the documented signatures - and
+// the older single-payload form is still read. Before C36 these handlers read
+// only their FIRST argument, which under the documented signature is the
+// Electron Event / GepGameLaunchEvent (no gameId, no feature, no key), so no
+// TFT game was ever enabled and no TFT update was ever forwarded. Both forms
+// now go through normalizeGepArgs, the one normaliser League uses too.
+// Only TFT game ids are forwarded (fail closed); League ids belong to
+// wireLolGep.
 export function wireGep(deps) {
   const gep = deps.gep;
   const forwarder = deps.forwarder;
@@ -115,38 +139,41 @@ export function wireGep(deps) {
         { logger }
       ));
 
-  const onGameDetected = (e) => {
-    const gameId = detectedGameId(e);
+  const onGameDetected = (...args) => {
+    const { event, gameId } = normalizeGepArgs(args);
     if (!isTftGameId(gameId)) {
       logger.info("ignoring non-TFT game " + gameId);
       return; // do NOT enable; RC-GEP is TFT only.
     }
-    if (typeof e.enable === "function") {
-      e.enable();
+    if (event && typeof event.enable === "function") {
+      event.enable();
     }
     // Fire and forget; retry/backoff lives inside setFeatures.
-    Promise.resolve(setFeatures(gameId, features)).catch((err) =>
+    Promise.resolve(setFeatures(Number(gameId), features)).catch((err) =>
       logger.error("setFeatures threw for game " + gameId + ": " + (err && err.message))
     );
   };
 
-  // A League (5426) update belongs to wireLolGep, never to the TFT forwarder.
-  const isLol = (e) => isLolGameId(detectedGameId(e));
+  // TFT ids only: a League update (in-game or launcher) belongs to wireLolGep.
+  const tftPayloads = (args) =>
+    normalizeGepArgs(args).payloads.filter((p) => isTftGameId(toForwardGameId(p)));
 
-  const onInfoUpdate = (e) => {
-    if (isLol(e)) return;
-    const envelope = toForwardEnvelope("new-info-update", e);
-    if (envelope === null) return; // not an INFO_MAP key: forward nothing.
-    Promise.resolve(forwarder.send(envelope)).catch((err) =>
-      logger.error("forward new-info-update failed: " + (err && err.message))
-    );
+  const onInfoUpdate = (...args) => {
+    for (const p of tftPayloads(args)) {
+      const envelope = toForwardEnvelope("new-info-update", p);
+      if (envelope === null) continue; // not an INFO_MAP key: forward nothing.
+      Promise.resolve(forwarder.send(envelope)).catch((err) =>
+        logger.error("forward new-info-update failed: " + (err && err.message))
+      );
+    }
   };
 
-  const onGameEvent = (e) => {
-    if (isLol(e)) return;
-    Promise.resolve(forwarder.send(toForwardEnvelope("new-game-event", e))).catch((err) =>
-      logger.error("forward new-game-event failed: " + (err && err.message))
-    );
+  const onGameEvent = (...args) => {
+    for (const p of tftPayloads(args)) {
+      Promise.resolve(forwarder.send(toForwardEnvelope("new-game-event", p))).catch((err) =>
+        logger.error("forward new-game-event failed: " + (err && err.message))
+      );
+    }
   };
 
   gep.on("game-detected", onGameDetected);
@@ -157,52 +184,63 @@ export function wireGep(deps) {
 }
 
 // wireLolGep: the League counterpart of wireGep (s185 C33). Same emitter, same
-// retry helper, but it enables ONLY the in-game League id (features.js
-// LOL_GAME_IDS) with LOL_FEATURES, and hands every update to the recorder
-// (lol_recorder.js), which buffers in memory and releases a review only after
-// the match ends. Nothing here forwards, spools or reaches a window.
-// deps: { gep, recorder, logger?, features?, setFeatures? }.
+// retry helper, same argument normaliser (gep_args.js). It enables the in-game
+// League id (features.js LOL_GAME_IDS) with LOL_FEATURES and, since s185 C36,
+// the League launcher with LOL_LAUNCHER_FEATURES = ["end_game"] only; every
+// registration passes assertLolRegistrationSafe first. Every update goes to
+// the recorder (lol_recorder.js), which buffers in memory and releases a
+// review only after the match ends. Nothing here forwards, spools or reaches a
+// window. The launcher never opens or closes a recorded game.
+// deps: { gep, recorder, logger?, features?, launcherFeatures?, setFeatures? }.
 export function wireLolGep(deps) {
   const gep = deps.gep;
   const recorder = deps.recorder;
   const logger = deps.logger || defaultLogger;
-  const features = deps.features || LOL_FEATURES;
-  const setFeatures =
+  const inGameFeatures = deps.features || LOL_FEATURES;
+  const launcherFeatures = deps.launcherFeatures || LOL_LAUNCHER_FEATURES;
+  const featuresFor = (gameId) =>
+    isLolGameId(gameId) ? inGameFeatures : isLolLauncherGameId(gameId) ? launcherFeatures : null;
+  // Fail loud at wiring time on an unsafe override, as features.js does at load.
+  assertLolRegistrationSafe(LOL_GAME_IDS[0], inGameFeatures);
+  assertLolRegistrationSafe(LOL_LAUNCHER_GAME_ID, launcherFeatures);
+  const rawSet =
     deps.setFeatures ||
-    ((gameId) =>
+    ((gameId, features) =>
       setRequiredFeaturesWithRetry(
         (gid, feats) => gep.setRequiredFeatures(gid, feats),
         gameId,
         features,
         { logger }
       ));
-
-  // (payload) or (event, gameId, ...): the game id is the second argument when
-  // it is a plain value, else read from the payload.
-  const gameIdOf = (args) =>
-    args.length > 1 && args[1] != null && typeof args[1] !== "object" ? args[1] : detectedGameId(args[0]);
+  const setFeatures = (gameId, features) => {
+    assertLolRegistrationSafe(gameId, features);
+    return rawSet(gameId, features);
+  };
 
   const onGameDetected = (...args) => {
-    const gameId = gameIdOf(args);
-    if (!isLolGameId(gameId)) return; // TFT and everything else: not ours.
-    const e = args[0];
-    if (e && typeof e.enable === "function") e.enable();
-    recorder.gameDetected(Number(gameId));
-    Promise.resolve(setFeatures(Number(gameId), features)).catch((err) =>
-      logger.error("setFeatures threw for game " + gameId + ": " + (err && err.message))
-    );
+    const { event, gameId } = normalizeGepArgs(args);
+    const features = featuresFor(gameId);
+    if (!features) return; // TFT and everything else: not ours.
+    if (event && typeof event.enable === "function") event.enable();
+    if (isLolGameId(gameId)) recorder.gameDetected(Number(gameId));
+    const fail = (err) => logger.error("setFeatures threw for game " + gameId + ": " + (err && err.message));
+    try {
+      Promise.resolve(setFeatures(Number(gameId), features)).catch(fail);
+    } catch (err) {
+      fail(err);
+    }
   };
 
   const onInfoUpdate = (...args) => {
-    for (const p of gepPayloads(args)) recorder.ingestInfo(p);
+    for (const p of normalizeGepArgs(args).payloads) recorder.ingestInfo(p);
   };
 
   const onGameEvent = (...args) => {
-    for (const p of gepPayloads(args)) recorder.ingestEvent(p);
+    for (const p of normalizeGepArgs(args).payloads) recorder.ingestEvent(p);
   };
 
   const onGameExit = (...args) => {
-    const gameId = gameIdOf(args);
+    const { gameId } = normalizeGepArgs(args);
     if (isLolGameId(gameId)) recorder.gameExited(Number(gameId));
   };
 

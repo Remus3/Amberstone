@@ -180,7 +180,7 @@ test("League ids: in-game 5426 only, never the launcher 10902, kept apart from T
   for (const f of LOL_FEATURES) assert.equal(FEATURES.includes(f), false, "League feature leaked into TFT: " + f);
 });
 
-test("features.js never registers 10902 or a champ-select / lobby / launcher feature", () => {
+test("features.js: 5426 keeps its banned list; no champ-select / lobby / launcher feature on 5426", () => {
   assert.deepEqual([...LOL_FEATURES], ["live_client_data", "matchState"]);
   for (const bad of ["champ_select", "lobby_info", "game_flow", "lcu_info", "end_game", "summoner_info", "teams", "team_frames", "chat", "augments"]) {
     assert.equal(LOL_FEATURES.includes(bad), false, bad);
@@ -188,20 +188,24 @@ test("features.js never registers 10902 or a champ-select / lobby / launcher fea
     assert.throws(() => assertLolFeaturesSafe(["live_client_data", bad]), new RegExp(bad));
   }
   assert.doesNotThrow(() => assertLolFeaturesSafe(LOL_FEATURES));
-  // Source scan: no code line (comments stripped) in src/ names the launcher id.
+  // Source scan (s185 C36): the launcher id appears in code (comments
+  // stripped) exactly once, as the LOL_LAUNCHER_GAME_ID constant in features.js.
+  const hits = [];
   for (const name of fs.readdirSync(SRC)) {
     const raw = fs.readFileSync(path.join(SRC, name), "utf8");
-    const code = raw
+    raw
       .split("\n")
       .map((l) => l.replace(/\/\/.*$/, ""))
-      .join("\n");
-    assert.equal(/\b10902\b/.test(code), false, name + " names the launcher id 10902 in code");
+      .forEach((l) => {
+        if (/\b10902\b/.test(l)) hits.push(name + ": " + l.trim());
+      });
   }
+  assert.deepEqual(hits, ["features.js: export const LOL_LAUNCHER_GAME_ID = 10902;"]);
   // The live_client_data port (an LCU-style secret) is not an allowed key.
   assert.equal(LOL_INFO_KEYS.live_client_data.includes("port"), false);
 });
 
-test("wireLolGep enables 5426 only, with LOL_FEATURES; 10902 and TFT ids are not enabled by it", () => {
+test("wireLolGep enables 5426 with LOL_FEATURES and 10902 with end_game only; TFT ids are not enabled by it", () => {
   const gep = new EventEmitter();
   const calls = [];
   wireLolGep({
@@ -217,10 +221,11 @@ test("wireLolGep enables 5426 only, with LOL_FEATURES; 10902 and TFT ids are not
   for (const id of [10902, 28164, 5426]) {
     gep.emit("game-detected", { gameId: id, enable: () => (flags[id] = true) });
   }
-  assert.deepEqual(flags, { 5426: true });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].gameId, 5426);
-  assert.deepEqual([...calls[0].features], ["live_client_data", "matchState"]);
+  assert.deepEqual(flags, { 5426: true, 10902: true });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map((c) => c.gameId), [10902, 5426]);
+  assert.deepEqual([...calls[0].features], ["end_game"]);
+  assert.deepEqual([...calls[1].features], ["live_client_data", "matchState"]);
 });
 
 test("the TFT wiring forwards nothing for a League game (TFT path unchanged for TFT ids)", async () => {
@@ -406,8 +411,8 @@ test("malformed, missing and off-list payloads never throw and never record", as
     info("live_client_data", "events", "[[["),
     info("live_client_data", "port", "53988"),
     info("matchState", "queueId", "not-a-number"),
-    // end_game is launcher-only (10902): as a string or an object it is not
-    // a subscribed feature, so it is dropped at ingest.
+    // end_game is read from the launcher id only (s185 C36): on the in-game id
+    // 5426, as a string or an object, it is dropped at ingest.
     info("end_game", "lol_end_game_stats", JSON.stringify({ gameLength: 1800, teams: [] })),
     info("end_game", "lol_end_game_stats", { gameLength: 1800, teams: [] }),
     info("champ_select", "raw", "{}"),

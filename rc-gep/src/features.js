@@ -125,12 +125,14 @@ export const STAR_LEVEL_KEYS = Object.freeze(["board_pieces", "bench_pieces"]);
 // ---------------------------------------------------------------------------
 // League of Legends (s185 C33): the user's OWN post-game review only.
 //
-// Kept apart from TFT_GAME_IDS / FEATURES so the TFT path is unchanged. Only
-// the IN-GAME League id is ever enabled; the League launcher id is never
-// registered here, and no champ-select, lobby, queue or launcher feature is
-// subscribed (docs/AMBERSTONE_PUBLIC_APP.md 2a RULING C: no live League
-// surface; post-game own data only). 5426 = "League of Legends" in the live
-// status feed and on the ow-electron League page
+// Kept apart from TFT_GAME_IDS / FEATURES so the TFT path is unchanged. The
+// IN-GAME League id is enabled with LOL_FEATURES; the League LAUNCHER id is
+// enabled with EXACTLY one feature, end_game (s185 C36 decision,
+// docs/AMBERSTONE_PUBLIC_APP.md section 3): post-game data about the user's
+// own finished match. No champ-select, lobby, queue or live in-game display
+// feature is ever subscribed (2a RULING C: no live League surface; post-game
+// own data only). 5426 = "League of Legends" in the live status feed and on the
+// ow-electron League page
 // (https://dev.overwolf.com/ow-electron/live-game-data-gep/supported-games/
 // league-of-legends).
 // ---------------------------------------------------------------------------
@@ -152,7 +154,7 @@ export function isLolGameId(gameId) {
 //   matchState        queueId for the queue label (:424, :430; gameMode is
 //                     unreliable per Overwolf), matchId, and the matchEnd event
 // Fields lol_model reads only from the launcher end_game feature (gold,
-// damage, the "At a glance" facts) stay absent: that feature is launcher-only.
+// damage, the "At a glance" facts) come from LOL_LAUNCHER_FEATURES below.
 export const LOL_FEATURES = Object.freeze(["live_client_data", "matchState"]);
 
 // The info keys the League recorder accepts per feature; every other key is
@@ -162,8 +164,8 @@ export const LOL_INFO_KEYS = Object.freeze({
   matchState: Object.freeze(["queueId", "matchId", "matchStarted"]),
 });
 
-// Features the League side may NEVER subscribe: champ-select / lobby / launcher
-// (game_flow, lcu_info, end_game, lobby_info, champ_select), other players
+// Features the in-game League id may NEVER subscribe: champ-select / lobby /
+// launcher (game_flow, lcu_info, end_game, lobby_info, champ_select), other players
 // (summoner_info carries rank; teams is the whole roster; team_frames carries
 // ally ultimate cooldowns; chat), jungle timers, and augments (operator rule).
 export const LOL_FORBIDDEN_FEATURES = Object.freeze([
@@ -188,3 +190,62 @@ export function assertLolFeaturesSafe(features) {
   }
 }
 assertLolFeaturesSafe(LOL_FEATURES);
+
+// ---------------------------------------------------------------------------
+// League LAUNCHER (s185 C36): end_game only.
+//
+// lol_end_game_stats (category end_game_lol) is the only GEP source of gold,
+// damage and the "At a glance" facts, and it lives only on the launcher id
+// (https://dev.overwolf.com/ow-electron/live-game-data-gep/supported-games/
+// league-of-legends-launcher; the live status feed names the launcher 10902).
+// It is post-game data about the user's own finished match. The launcher's
+// other features (game_flow, summoner_info, champ_select, lobby_info,
+// lcu_info, game_info, clash, chat) stay barred: they are champ select, lobby,
+// queue control or session data. Only lol_end_game_stats is read; the
+// league_points key (rank) and the TFT / Arena end-game keys are dropped.
+// ---------------------------------------------------------------------------
+export const LOL_LAUNCHER_GAME_ID = 10902;
+export const LOL_LAUNCHER_FEATURES = Object.freeze(["end_game"]);
+export const LOL_LAUNCHER_INFO_KEYS = Object.freeze({
+  end_game: Object.freeze(["lol_end_game_stats"]),
+});
+
+export function isLolLauncherGameId(gameId) {
+  return Number(gameId) === LOL_LAUNCHER_GAME_ID;
+}
+
+// The feature list wireLolGep registers for a detected game id, or null when
+// the League side registers nothing for it.
+export function lolFeaturesFor(gameId) {
+  if (isLolGameId(gameId)) return LOL_FEATURES;
+  if (isLolLauncherGameId(gameId)) return LOL_LAUNCHER_FEATURES;
+  return null;
+}
+
+// The League registration guard. The launcher may register ONLY ["end_game"]
+// (any other launcher feature throws, and so does an empty list); end_game on
+// any other id throws; the in-game id keeps the LOL_FORBIDDEN_FEATURES list;
+// any other id is not the League side's to register. Runs at module load below
+// and again inside wireLolGep before every setRequiredFeatures call.
+export function assertLolRegistrationSafe(gameId, features) {
+  const list = Array.isArray(features) ? features : [];
+  if (isLolLauncherGameId(gameId)) {
+    if (!list.length) throw new Error("rc-gep: the League launcher registers end_game only, got none");
+    for (const f of list) {
+      if (!LOL_LAUNCHER_FEATURES.includes(f)) {
+        throw new Error("rc-gep: the League launcher may register end_game only, never " + f);
+      }
+    }
+    return;
+  }
+  if (list.includes("end_game")) {
+    throw new Error("rc-gep: end_game may be registered on the League launcher only, never on game " + gameId);
+  }
+  if (isLolGameId(gameId)) {
+    assertLolFeaturesSafe(list);
+    return;
+  }
+  throw new Error("rc-gep: game " + gameId + " is not a League id the League side registers");
+}
+assertLolRegistrationSafe(LOL_GAME_IDS[0], LOL_FEATURES);
+assertLolRegistrationSafe(LOL_LAUNCHER_GAME_ID, LOL_LAUNCHER_FEATURES);

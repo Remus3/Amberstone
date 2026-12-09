@@ -23,6 +23,12 @@
 //   - Storage is the app's userData directory only (createLolStore refuses the
 //     install directory and the source tree); the last N games are kept
 //     (default 20), older ones are pruned.
+//   - The launcher's end_game.lol_end_game_stats (s185 C36, the only GEP source
+//     of gold, damage and the "At a glance" facts) is cut to the own row at
+//     ingest and merged into the stored record by match id or end time; if it
+//     arrives after the save, the record is re-saved and the window gets the
+//     same data-free "review ready" signal. If it never arrives, those fields
+//     stay omitted.
 //   - No Riot API call, no key, no network: GEP in, local file out.
 //
 // Pure and injectable: no electron import. node --test drives it with fakes.
@@ -35,7 +41,15 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { LOL_FEATURES, LOL_INFO_KEYS, isLolGameId } from "./features.js";
+import {
+  LOL_FEATURES,
+  LOL_INFO_KEYS,
+  LOL_LAUNCHER_FEATURES,
+  LOL_LAUNCHER_INFO_KEYS,
+  isLolGameId,
+  isLolLauncherGameId,
+} from "./features.js";
+import { normalizeGepArgs } from "./gep_args.js";
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 // rc-gep/ in a checkout, <resources>/app(.asar) in an installed build.
@@ -92,17 +106,12 @@ function text(v) {
 }
 
 // ---------------------------------------------------------------------------
-// Handler-argument shapes. ow-electron GEP calls a handler either with one
-// payload, or as (event, gameId, ...payloads). Returns the payload objects,
-// each carrying a gameId.
+// Handler-argument shapes: the payload objects of one handler call, each
+// carrying a gameId. The ONE normaliser is gep_args.js normalizeGepArgs (s185
+// C36); this name is kept for the League tests.
 // ---------------------------------------------------------------------------
 export function gepPayloads(args) {
-  if (!Array.isArray(args) || args.length === 0) return [];
-  if (args.length === 1) return isObj(args[0]) ? [args[0]] : [];
-  const gid = args[1] != null && typeof args[1] !== "object" ? args[1] : null;
-  const rest = args.slice(2).filter(isObj);
-  if (!rest.length) return isObj(args[0]) ? [args[0]] : [];
-  return rest.map((p) => (p.gameId == null && gid != null ? { ...p, gameId: gid } : p));
+  return normalizeGepArgs(args).payloads;
 }
 
 // One info payload -> [{gameId, feature, key, value}]. Reads the flat
@@ -129,6 +138,15 @@ function isAllowedInfo(u) {
   if (!isLolGameId(u.gameId)) return false;
   if (!LOL_FEATURES.includes(u.feature)) return false;
   const keys = Object.prototype.hasOwnProperty.call(LOL_INFO_KEYS, u.feature) ? LOL_INFO_KEYS[u.feature] : [];
+  return keys.includes(u.key);
+}
+
+// The launcher (10902) end_game.lol_end_game_stats update, and nothing else
+// from the launcher id.
+function isAllowedLauncherInfo(u) {
+  if (!isLolLauncherGameId(u.gameId)) return false;
+  if (!LOL_LAUNCHER_FEATURES.includes(u.feature)) return false;
+  const keys = Object.prototype.hasOwnProperty.call(LOL_LAUNCHER_INFO_KEYS, u.feature) ? LOL_LAUNCHER_INFO_KEYS[u.feature] : [];
   return keys.includes(u.key);
 }
 
@@ -298,6 +316,113 @@ function eventsOf(value) {
 }
 
 // ---------------------------------------------------------------------------
+// Launcher end_game (s185 C36): the user's OWN row only, at ingest.
+// lol_end_game_stats carries every player of both teams; only the own row, the
+// own team's win flag and the game length survive. The stats are cut to the
+// keys renderer/lol_model.js reads (gold, damage, KDA, CS, vision and the "At a
+// glance" facts). Rank-like fields (eloChange, league points) are never kept.
+// ---------------------------------------------------------------------------
+const END_GAME_STAT_KEYS = Object.freeze([
+  "CHAMPIONS_KILLED",
+  "NUM_DEATHS",
+  "ASSISTS",
+  "MINIONS_KILLED",
+  "NEUTRAL_MINIONS_KILLED",
+  "GOLD_EARNED",
+  "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS",
+  "TOTAL_DAMAGE_TAKEN",
+  "VISION_SCORE",
+  "LEVEL",
+  "WIN",
+  "LOSE",
+  "TOTAL_TIME_SPENT_DEAD",
+  "LARGEST_KILLING_SPREE",
+  "WARD_PLACED",
+  "WARD_KILLED",
+  "VISION_WARDS_BOUGHT_IN_GAME",
+  "TOTAL_TIME_CROWD_CONTROL_DEALT",
+  "TOTAL_DAMAGE_SELF_MITIGATED",
+  "TOTAL_HEAL",
+]);
+
+function endGameValue(value) {
+  let eg = gepValue(value);
+  if (isObj(eg) && !Array.isArray(eg.teams) && eg.lol_end_game_stats != null) eg = gepValue(eg.lol_end_game_stats);
+  return isObj(eg) ? eg : null;
+}
+
+function scrubEndGamePlayer(p) {
+  const out = pickNames(p, {});
+  if (text(p.gameName)) out.gameName = text(p.gameName);
+  if (num(p.championId) != null) out.championId = num(p.championId);
+  if (text(p.championName)) out.championName = text(p.championName);
+  if (num(p.level) != null) out.level = num(p.level);
+  if (text(p.detectedTeamPosition)) out.detectedTeamPosition = text(p.detectedTeamPosition);
+  // Slot order matters (slot 6 is the trinket), so an empty slot stays 0.
+  if (Array.isArray(p.items)) out.items = p.items.map((i) => (num(i) == null ? 0 : num(i)));
+  const stats = {};
+  const src = isObj(p.stats) ? p.stats : {};
+  for (const k of END_GAME_STAT_KEYS) {
+    if (num(src[k]) != null) stats[k] = num(src[k]);
+  }
+  out.stats = stats;
+  return out;
+}
+
+// value: the lol_end_game_stats payload (string or object). names: the own
+// lower-cased name set from the recorded active player, if any. Returns the
+// own-row-only end_game object, or null when the own row cannot be found.
+export function scrubEndGame(value, names) {
+  const eg = endGameValue(value);
+  if (!eg || !Array.isArray(eg.teams)) return null;
+  const own = new Set(names || []);
+  for (const k of ["summonerName", "riotId", "gameName"]) {
+    const t = text(eg[k]);
+    if (!t) continue;
+    own.add(t.toLowerCase());
+    if (t.includes("#")) own.add(t.split("#")[0].toLowerCase());
+  }
+  let found = null;
+  if (own.size) {
+    for (const team of eg.teams) {
+      if (found || !isObj(team)) continue;
+      const row = (Array.isArray(team.players) ? team.players : []).find((p) => isOwnRow(own, p));
+      if (row) found = { team, row };
+    }
+  }
+  if (!found) {
+    // Fallback: the player team's row with the user's own championId.
+    const champ = num(eg.championId);
+    const mine = eg.teams.find((t) => isObj(t) && t.isPlayerTeam === true);
+    const row = mine && champ != null ? (Array.isArray(mine.players) ? mine.players : []).find((p) => isObj(p) && num(p.championId) === champ) : null;
+    if (row) found = { team: mine, row };
+  }
+  if (!found) return null;
+  const team = { players: [scrubEndGamePlayer(found.row)] };
+  if (typeof found.team.isPlayerTeam === "boolean") team.isPlayerTeam = found.team.isPlayerTeam;
+  if (typeof found.team.isWinningTeam === "boolean") team.isWinningTeam = found.team.isWinningTeam;
+  const out = { teams: [team] };
+  const gid = idOf(eg.gameId);
+  if (gid) out.gameId = gid;
+  if (num(eg.gameLength) != null) out.gameLength = num(eg.gameLength);
+  if (num(eg.championId) != null) out.championId = num(eg.championId);
+  for (const k of ["summonerName", "riotId"]) {
+    if (text(eg[k])) out[k] = text(eg[k]);
+  }
+  return out;
+}
+
+// The trailing digit run of a match id ("NA1_4711" and 4711 agree).
+function matchDigits(id) {
+  const m = /(\d+)\s*$/.exec(String(id == null ? "" : id));
+  return m ? m[1] : null;
+}
+
+// How long after a record was saved an end_game with no comparable match id
+// may still be merged into it.
+export const END_GAME_MERGE_WINDOW_MS = 15 * 60 * 1000;
+
+// ---------------------------------------------------------------------------
 // The recorder state machine.
 //   IDLE    --game-detected / first allowed update / matchStart--> IN_GAME
 //   IN_GAME --GameEnd event or matchEnd event--> ENDED (record saved, then
@@ -314,6 +439,10 @@ export function createLolRecorder(deps = {}) {
   let state = RECORDER_STATE.IDLE;
   let buf = null;
   let lastMatchId = null;
+  // The last record this process saved (end_game merges into it), and the
+  // chain that serialises saves so a late merge never races the first write.
+  let lastRecord = null;
+  let persist = Promise.resolve();
 
   const newBuffer = () => ({
     match_id: null,
@@ -322,7 +451,22 @@ export function createLolRecorder(deps = {}) {
     snapshots: [],
     gameTime: null,
     names: new Set(),
+    end_game: null,
   });
+
+  // Save a record, then (only if it was written) signal the window. The signal
+  // itself (wireLolIpc notifyReady) carries no data and is refused mid-game.
+  const persistRecord = (record) => {
+    if (!store || typeof store.save !== "function") return persist;
+    persist = persist
+      .then(() => store.save(record))
+      .then((res) => {
+        if (res && res.ok === false) return;
+        if (onRecord) onRecord(record);
+      })
+      .catch((err) => logger.warn("League review could not be saved: " + errMessage(err)));
+    return persist;
+  };
 
   const begin = () => {
     state = RECORDER_STATE.IN_GAME;
@@ -363,6 +507,7 @@ export function createLolRecorder(deps = {}) {
       snapshots: buf.snapshots.map((s) => ({ ...s })),
     };
     if (lcd.active_player) record.live_client_data.active_player = lcd.active_player;
+    if (buf.end_game) record.end_game = buf.end_game;
     return record;
   };
 
@@ -376,14 +521,65 @@ export function createLolRecorder(deps = {}) {
       logger.info("League game ended with no own row recorded; nothing to review");
       return;
     }
-    if (!store || typeof store.save !== "function") return;
-    Promise.resolve()
-      .then(() => store.save(record))
-      .then((res) => {
-        if (res && res.ok === false) return;
-        if (onRecord) onRecord(record);
+    lastRecord = record;
+    persistRecord(record);
+  };
+
+  // Does end_game belong to this record? Both match ids known: they must
+  // agree. Otherwise: the record was saved within the merge window.
+  const endGameFits = (record, eg) => {
+    if (!isObj(record)) return false;
+    const a = matchDigits(record.match_id);
+    const b = matchDigits(eg.gameId);
+    if (a && b) return a === b;
+    const saved = Date.parse(record.recorded_at);
+    if (!Number.isFinite(saved)) return false;
+    const age = now().getTime() - saved;
+    return age >= -60 * 1000 && age <= END_GAME_MERGE_WINDOW_MS;
+  };
+
+  const mergeInto = (record, eg) => {
+    const merged = { ...record, end_game: eg };
+    lastRecord = merged;
+    return persistRecord(merged);
+  };
+
+  // A launcher end_game update. Mid-game for the same match: held in the
+  // buffer and written with the record. After the record is saved: merged into
+  // it, re-saved (same file) and re-signalled. No matching record: dropped.
+  const applyEndGame = (value) => {
+    const namesFrom = (rec) => ownNameSet(rec && rec.live_client_data && rec.live_client_data.active_player);
+    if (state === RECORDER_STATE.IN_GAME && buf) {
+      const eg = scrubEndGame(value, buf.names);
+      const a = matchDigits(buf.match_id);
+      const b = eg && matchDigits(eg.gameId);
+      if (eg && a && b && a === b) {
+        buf.end_game = eg;
+        return;
+      }
+    }
+    if (lastRecord) {
+      const eg = scrubEndGame(value, namesFrom(lastRecord));
+      if (eg && endGameFits(lastRecord, eg)) mergeInto(lastRecord, eg);
+      else logger.info("League end_game matched no recorded game; dropped");
+      return;
+    }
+    if (!store || typeof store.latest !== "function") return;
+    // No record in this process (the app restarted after the game): the newest
+    // stored record, if the end_game fits it.
+    persist = persist
+      .then(() => store.latest())
+      .then((rec) => {
+        if (lastRecord) return; // a game ended meanwhile; it owns the next merge.
+        const eg = rec ? scrubEndGame(value, namesFrom(rec)) : null;
+        if (eg && endGameFits(rec, eg)) {
+          lastRecord = rec;
+          mergeInto(rec, eg);
+        } else {
+          logger.info("League end_game matched no recorded game; dropped");
+        }
       })
-      .catch((err) => logger.warn("League review could not be saved: " + errMessage(err)));
+      .catch((err) => logger.warn("League end_game could not be merged: " + errMessage(err)));
   };
 
   const applyInfo = (u) => {
@@ -440,7 +636,8 @@ export function createLolRecorder(deps = {}) {
   const ingestInfo = (raw) => {
     try {
       for (const u of flattenInfo(raw)) {
-        if (isAllowedInfo(u)) applyInfo(u);
+        if (isAllowedLauncherInfo(u)) applyEndGame(u.value);
+        else if (isAllowedInfo(u)) applyInfo(u);
       }
     } catch (err) {
       logger.warn("League info update skipped: " + errMessage(err));
