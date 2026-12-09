@@ -302,6 +302,7 @@ _CENSUS = {
     'tools/backfill_home_items_from_rewind.py': 1,
     'tools/backup_irreplaceable.py': 1,
     'tools/bootstrap_env_check.py': 2,
+    'tools/build_installer_license.py': 1,
     'tools/build_python_embed.py': 2,
     'tools/calibrate_vision.py': 1,
     'tools/champion_loadout_align.py': 2,
@@ -393,8 +394,8 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1270
-_FILES = 323
+_TOTAL = 1271  # s185 C47 2a: +1 tools/build_installer_license.py (core.polled_json, RM-258)
+_FILES = 324
 _TOP_DIRS = {
     '<root>': 21,
     'agents': 118,
@@ -410,11 +411,11 @@ _TOP_DIRS = {
     'ops': 94,
     'scripts': 14,
     'tft': 91,
-    'tools': 201,
+    'tools': 202,
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 253, "from": 1017, "relative": 60, "star": 0, "in_function": 1270, "method": 286, "nested": 5,
+    "import": 253, "from": 1018, "relative": 60, "star": 0, "in_function": 1271, "method": 286, "nested": 5,
     "async": 15, "under_try": 637, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 

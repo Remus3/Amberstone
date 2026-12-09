@@ -364,15 +364,23 @@ def render(target: str, sources: Sequence[Path] | None = None) -> str:
 
 
 def write(target: str, root: Path = _PROJECT_ROOT) -> bool:
-    """Write one target atomically (tmp then replace); True when its bytes changed."""
+    """Write one target atomically; True when its bytes changed.
+
+    RM-258 / RM-261: through core.polled_json.atomic_write_bytes (per-writer
+    scratch name, fsync, bounded WinError 5 retry), never a hand-rolled
+    destination-derived tmp then rename.
+    """
     out = root / TARGETS[target].output
     data = render(target, default_sources(root)).encode("ascii")
     if out.is_file() and out.read_bytes() == data:
         return False
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.name + ".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(out)
+    project = str(_PROJECT_ROOT)
+    if project not in sys.path:
+        sys.path.insert(0, project)
+    from core.polled_json import atomic_write_bytes
+
+    atomic_write_bytes(out, data)
     return True
 
 
