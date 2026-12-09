@@ -78,11 +78,19 @@ the operator can provision. None of this is required to run the unit tests.
 5. `npm install` (another step does this; it is skipped here - offline).
 6. `npm start` (runs `ow-electron .`).
 
-Dev mode is Windows-only and runs UNPACKAGED. There is no packaged build.
+Dev mode is Windows-only and runs UNPACKAGED.
 
 ## Packaging
 
 Packaging is ruled in `docs/adr/ADR-021-amberstone-release-engineering.md` D1: rc-gep ships as a separate artifact through Overwolf's installer and store (build slice REL-6, `docs/PACKAGING_PLAN.md` section 7).
+
+The ow-electron-builder config is the `build` field of `package.json`
+(`test/packaging.test.mjs` pins it). `npm run pack:dir` builds the unpacked
+app, `npm run build:ow-electron` the NSIS installer; both pass
+`--publish=never`. A release build needs `OW_CLI_EMAIL`, `OW_CLI_API_KEY` and
+`OW_BUILD_KEY` in the environment (Overwolf signing; the builder aborts without
+them). Details, the measured staging build and open items:
+`docs/AMBERSTONE_PUBLIC_APP.md` section 4b.
 
 ## Licence note
 

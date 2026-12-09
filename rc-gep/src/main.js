@@ -4,8 +4,8 @@
 // TFT events and forwards them, scrubbed, to RC over loopback.
 //
 // Testability: ALL wiring logic lives in pure, injectable functions
-// (wireGep, setRequiredFeaturesWithRetry, toForwardEnvelope). The electron /
-// ow-electron import is DYNAMIC and only happens inside bootstrap(), which is
+// (wireGep, setRequiredFeaturesWithRetry, toForwardEnvelope). The "electron"
+// import (the ow-electron runtime API) is DYNAMIC and only happens inside bootstrap(), which is
 // gated behind the RC_GEP_NO_BOOTSTRAP env guard. So a unit test can
 // `import` this module, inject a fake GEP emitter and a fake forwarder, and
 // drive every handler WITHOUT installing or launching Electron.
@@ -271,7 +271,12 @@ async function bootstrap() {
     return;
   }
 
-  const electron = await import("@overwolf/ow-electron");
+  // s185 C41: the runtime API is the built-in "electron" module (ow-electron
+  // declares its API on module 'electron'; Overwolf's own sample imports from
+  // 'electron'). The @overwolf/ow-electron npm package is only the dev-time
+  // binary wrapper: its main export is the executable PATH, and it is a
+  // devDependency the packaged asar never carries.
+  const electron = await import("electron");
   const app = electron.app;
 
   await app.whenReady();
