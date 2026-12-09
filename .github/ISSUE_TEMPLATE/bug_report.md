@@ -32,7 +32,7 @@ assignees: ''
 
 ## Environment
 
-- Commit or branch:
+- Amberstone version (About box), or commit and branch if run from source:
 - Windows version:
 - Python version:
 - Game mode, if it matters (SR / ARAM / Arena / TFT / rotating):

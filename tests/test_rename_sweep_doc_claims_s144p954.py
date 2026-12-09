@@ -124,7 +124,8 @@ def test_the_updater_feed_and_the_install_identity_read_the_new_name():
 def test_the_disclaimer_and_the_h1_exist():
     readme = _read("README.md")
     assert readme.startswith("# Amberstone")
-    assert re.search(r"^.*Amberstone is not endorsed by Riot Games.*$", readme, re.M)
+    # s185: the README carries Riot's boilerplate verbatim ("isn't endorsed").
+    assert re.search(r"^.*Amberstone (?:is not|isn't) endorsed by Riot Games.*$", readme, re.M)
 
 
 def test_the_guard_exemptions_the_page_calls_deleted_are_not_code():

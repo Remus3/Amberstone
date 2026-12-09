@@ -1,9 +1,10 @@
 # Contributing
 
 Read this first, because the honest answer is unusual: **Amberstone is a
-personal project published as source, not a project seeking contributors.** It
-runs on one Windows machine against a live game client, and most of it cannot
-be exercised without that machine and a Riot account in a match.
+one-maintainer project published as source, not a project seeking
+contributors.** It is a Windows companion app in development (see the
+[`README`](../README.md)), and much of it cannot be exercised without a Windows
+PC running the game client.
 
 So set expectations accordingly:
 

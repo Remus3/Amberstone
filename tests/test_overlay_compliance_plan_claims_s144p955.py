@@ -173,7 +173,8 @@ def test_the_rename_and_hexcore_claims_match_the_rename_page():
     assert "**Tier 0: EXECUTED 2026-08-11**" in rename
     assert "scoped, not executed" not in _TEXT
     assert "Tier 0" in _status() and "docs/RENAME_SWEEP_AMBERSTONE.md" in _status()
-    assert "is not endorsed by Riot Games" in " ".join(_read("README.md").split())
+    # s185: the README carries Riot's boilerplate verbatim ("isn't endorsed").
+    assert re.search(r"(?:is not|isn't) endorsed by Riot Games", " ".join(_read("README.md").split()))
     assert "deleted 2026-09-14" in _TEXT
     assert "Amberstone" in json.dumps(json.loads(_read("rc-shell/package.json")).get("productName", ""))
 
