@@ -246,12 +246,12 @@ def test_foreground_sighting_refreshes_grace(monkeypatch):
 
 
 @pytest.mark.parametrize("image", ["league of legends.exe",
-                                   "amberstone shell.exe", "electron.exe"])
+                                   "amberstone.exe", "electron.exe"])
 def test_overlay_or_league_foreground_lets_grab_proceed(monkeypatch, image):
     """The RC overlay (rc-shell, focusable while ACTIVE) can hold foreground
     for ~20s mid-game; its transparent frame over League is still game content,
     so the GDI gate must not go dark. Packaged name = electron-builder
-    productName "Amberstone Shell"; live launches run node_modules electron.exe."""
+    productName "Amberstone"; live launches run node_modules electron.exe."""
     grabs = _gdi(monkeypatch, _textured(), fg=None)
     monkeypatch.setattr(_frame, "_foreground_image", lambda: image)
     out = _frame._maybe_self_grab()
@@ -353,7 +353,7 @@ def test_agent_gate_not_foreground_primary_only(agent, monkeypatch):
     assert agent.capture_gate(primary=False) is None
 
 
-@pytest.mark.parametrize("image", ["amberstone shell.exe", "electron.exe"])
+@pytest.mark.parametrize("image", ["amberstone.exe", "electron.exe"])
 def test_agent_gate_overlay_foreground_counts_as_game(agent, monkeypatch, image):
     monkeypatch.setattr(agent, "_input_desktop_locked", lambda: False)
     monkeypatch.setattr(agent, "_foreground_image", lambda: image)

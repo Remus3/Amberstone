@@ -465,7 +465,7 @@ test("relaunchDecision: only an armed, downloaded shell update, on a fresh not-i
 test("userDataMigration: copy the old rc-shell state once into the productName folder", () => {
   const appData = path.join(BASE, "appdata");
   const oldFile = path.join(appData, "rc-shell", "rc-shell-state.json");
-  const newDir = path.join(appData, "Amberstone Shell");
+  const newDir = path.join(appData, "Amberstone");
   const newFile = path.join(newDir, "rc-shell-state.json");
   const m = lch.userDataMigration({ userDataDir: newDir, appDataDir: appData, probe: fakeFs([oldFile]) });
   assert.deepStrictEqual(m, { migrate: true, from: oldFile, to: newFile, reason: "migrate" });
@@ -478,6 +478,71 @@ test("userDataMigration: copy the old rc-shell state once into the productName f
     lch.userDataMigration({ userDataDir: path.join(appData, "rc-shell"), appDataDir: appData, probe: fakeFs([oldFile]) }).reason,
     "same-dir"
   );
+});
+
+// ---- product-rename migration (s185 C38, ADR-021 D7) -----------------------------
+
+test("productRenameMigration: copy <appData>/Amberstone Shell into <appData>/Amberstone once", () => {
+  const appData = path.join(BASE, "appdata");
+  const oldDir = path.join(appData, "Amberstone Shell");
+  const newDir = path.join(appData, "Amberstone");
+  const newState = path.join(newDir, "rc-shell-state.json");
+  assert.strictEqual(lch.PRE_RENAME_USERDATA_DIR, "Amberstone Shell");
+  const dirFs = (dirs, files) => (p) => (dirs.includes(p) ? "dir" : files.includes(p) ? "file" : null);
+  assert.deepStrictEqual(
+    lch.productRenameMigration({ userDataDir: newDir, appDataDir: appData, probe: dirFs([oldDir], []) }),
+    { migrate: true, from: oldDir, to: newDir, reason: "migrate" }
+  );
+  // Chromium may already have made the new folder (a lockfile): still migrate
+  // until the new folder holds real shell state.
+  assert.strictEqual(
+    lch.productRenameMigration({ userDataDir: newDir, appDataDir: appData, probe: dirFs([oldDir, newDir], []) }).reason,
+    "migrate"
+  );
+  assert.strictEqual(
+    lch.productRenameMigration({ userDataDir: newDir, appDataDir: appData, probe: dirFs([oldDir, newDir], [newState]) })
+      .reason,
+    "already-migrated"
+  );
+  assert.strictEqual(
+    lch.productRenameMigration({ userDataDir: newDir, appDataDir: appData, probe: dirFs([], []) }).reason,
+    "nothing-to-migrate"
+  );
+  assert.strictEqual(
+    lch.productRenameMigration({ userDataDir: oldDir, appDataDir: appData, probe: dirFs([oldDir], []) }).reason,
+    "same-dir"
+  );
+  assert.strictEqual(lch.productRenameMigration({ userDataDir: "rel", appDataDir: appData }).reason, "no-paths");
+});
+
+test("copyTreeMissing: copies what is missing, never overwrites, skips locks and caches, never deletes", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rc-c38-"));
+  try {
+    const from = path.join(root, "Amberstone Shell");
+    const to = path.join(root, "Amberstone");
+    fs.mkdirSync(path.join(from, "Local Storage", "leveldb"), { recursive: true });
+    fs.mkdirSync(path.join(from, "Cache", "Cache_Data"), { recursive: true });
+    fs.writeFileSync(path.join(from, "rc-shell-state.json"), "{\"old\":1}");
+    fs.writeFileSync(path.join(from, "Local Storage", "leveldb", "000003.log"), "ls");
+    fs.writeFileSync(path.join(from, "Cache", "Cache_Data", "data_0"), "cache");
+    fs.writeFileSync(path.join(from, "lockfile"), "");
+    fs.writeFileSync(path.join(from, "Preferences"), "old-prefs");
+    fs.mkdirSync(to, { recursive: true });
+    fs.writeFileSync(path.join(to, "Preferences"), "new-prefs");
+    const r = lch.copyTreeMissing(from, to, fs);
+    assert.strictEqual(fs.readFileSync(path.join(to, "rc-shell-state.json"), "utf8"), "{\"old\":1}");
+    assert.strictEqual(fs.readFileSync(path.join(to, "Local Storage", "leveldb", "000003.log"), "utf8"), "ls");
+    assert.strictEqual(fs.readFileSync(path.join(to, "Preferences"), "utf8"), "new-prefs", "never overwrites");
+    assert.ok(!fs.existsSync(path.join(to, "lockfile")), "no Chromium lock copied");
+    assert.ok(!fs.existsSync(path.join(to, "Cache")), "no regenerable cache copied");
+    assert.ok(fs.existsSync(path.join(from, "rc-shell-state.json")), "the old folder is kept");
+    assert.strictEqual(r.copied, 2);
+    assert.ok(r.skipped >= 3);
+    assert.strictEqual(r.failed, 0);
+    assert.deepStrictEqual(lch.copyTreeMissing(path.join(root, "nope"), to, fs), { copied: 0, skipped: 0, failed: 0 });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // ---- TLS mode + pin refresh ------------------------------------------------------
@@ -684,8 +749,17 @@ test("no shell code or builder option starts the app at login or boot", () => {
     }
   }
   assert.strictEqual(allowedSeen, loginItem.length, "the allow-listed module is the one that registers it");
-  for (const re of [/runAtStartup/i, /openAtLogin/i, /^\s*include:/m, /^\s*script:/m, /CurrentVersion/i]) {
+  for (const re of [/runAtStartup/i, /openAtLogin/i, /^\s*script:/m, /CurrentVersion/i]) {
     assert.ok(!re.test(BUILDER_YML), "electron-builder.yml must not match " + re);
+  }
+  // s185 C38 narrowed (never deleted) the include ban: exactly ONE NSIS
+  // include, the uninstaller user-data prompt (ADR-021 D5 / D7), and it is
+  // scanned for every boot route the shell code is.
+  const includes = BUILDER_YML.match(/^\s*include:\s*(\S+)\s*$/gm) || [];
+  assert.deepStrictEqual(includes.map((l) => l.trim()), ["include: installer/uninstaller.nsh"], "one allow-listed include");
+  const nsh = fs.readFileSync(path.join(__dirname, "..", "installer", "uninstaller.nsh"), "utf8");
+  for (const re of [/CurrentVersion\\Run/i, /\$SMSTARTUP/i, /schtasks/i, /openAtLogin/i, /runAtStartup/i]) {
+    assert.ok(!re.test(nsh), "installer/uninstaller.nsh must not match " + re);
   }
 });
 
@@ -771,8 +845,11 @@ test("main.js REL-7: the companion X goes through closeDecision, hides, and keep
 // -- single instance
 
 test("main.js REL-7: single instance - a second launch opens the running app", () => {
-  assert.ok(/const gotLock = app\.requestSingleInstanceLock\(\);\s*if \(!gotLock\) \{\s*app\.quit\(\);/.test(MAIN_SRC),
-    "a second process quits at once");
+  // s185 C38: a REL-3 debug-switch refusal never takes the lock either.
+  assert.ok(
+    /const gotLock = !debugRefused && app\.requestSingleInstanceLock\(\);\s*if \(!gotLock\) \{\s*app\.quit\(\);/.test(MAIN_SRC),
+    "a second process quits at once"
+  );
   const si = MAIN_SRC.slice(MAIN_SRC.indexOf('app.on("second-instance"'));
   assert.ok(si.slice(0, 500).includes("openApp();"), "and the first one opens");
   const open = fnBody("openApp");

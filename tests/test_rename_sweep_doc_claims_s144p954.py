@@ -115,7 +115,7 @@ def test_the_updater_feed_and_the_install_identity_read_the_new_name():
     assert re.search(r"^\s+owner: Remus3$", yml, re.M)
     assert re.search(r"^\s+repo: Amberstone$", yml, re.M)
     assert "appId: com.amberstone.shell" in yml
-    assert "productName: Amberstone Shell" in yml
+    assert re.search(r"^productName: Amberstone$", yml, re.M)  # s185 C38 dropped " Shell"
     pkg = json.loads(_read("rc-shell/package.json"))
     assert pkg["author"] == "Amberstone" and pkg["description"].startswith("Amberstone ")
     assert 'REPO = "Remus3/Amberstone"' in _read("tools/ci_watchdog.py")

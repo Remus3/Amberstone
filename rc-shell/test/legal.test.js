@@ -20,16 +20,16 @@ test("the disclaimer names the product and Riot's trademark line", () => {
 });
 
 test("about dialog shows the disclaimer verbatim as its detail", () => {
-  const opts = legal.aboutDialogOptions("0.4.0");
+  const opts = legal.aboutDialogOptions("1.0.0-beta.1");
   assert.strictEqual(opts.type, "info");
   assert.strictEqual(opts.title, "About Amberstone");
-  assert.strictEqual(opts.message, "Amberstone Shell 0.4.0");
+  assert.strictEqual(opts.message, "Amberstone 1.0.0-beta.1");
   assert.strictEqual(opts.detail, legal.RIOT_DISCLAIMER);
   assert.deepStrictEqual(opts.buttons, ["OK"]);
   assert.strictEqual(opts.noLink, true);
 });
 
-test("about dialog without a version still names the shell", () => {
-  assert.strictEqual(legal.aboutDialogOptions("").message, "Amberstone Shell");
-  assert.strictEqual(legal.aboutDialogOptions(undefined).message, "Amberstone Shell");
+test("about dialog without a version still names the product", () => {
+  assert.strictEqual(legal.aboutDialogOptions("").message, "Amberstone");
+  assert.strictEqual(legal.aboutDialogOptions(undefined).message, "Amberstone");
 });

@@ -62,7 +62,7 @@ from core.league_settings import _cfg_path, _parse_ini, _read_cfg  # noqa: E402
 
 GAME_IMAGE = "League of Legends.exe"
 SHELL_IMAGE = "explorer.exe"
-PACKAGED_OVERLAY_IMAGE = "Amberstone Shell.exe"  # rc-shell/package.json productName
+PACKAGED_OVERLAY_IMAGE = "Amberstone.exe"  # rc-shell/package.json productName
 DEV_OVERLAY_IMAGE = "electron.exe"  # shared with any other Electron app
 OPENABLE_IMAGES = (SHELL_IMAGE, PACKAGED_OVERLAY_IMAGE, DEV_OVERLAY_IMAGE)
 WINDOW_MODE_LABELS = {"0": "fullscreen", "1": "windowed", "2": "borderless"}

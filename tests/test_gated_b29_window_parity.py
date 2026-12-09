@@ -89,7 +89,7 @@ def test_grade_uipi(overlay, verdict):
 
 def test_the_openable_set_is_exactly_the_shell_and_the_overlay():
     assert set(gbw.OPENABLE_IMAGES) == {
-        "explorer.exe", "Amberstone Shell.exe", "electron.exe"}
+        "explorer.exe", "Amberstone.exe", "electron.exe"}
 
 
 @pytest.mark.parametrize("image", [
@@ -125,7 +125,7 @@ def test_the_tool_takes_no_pid_argument():
 
 def test_collect_opens_only_allowlisted_pids_and_reads_only_the_game_window(monkeypatch):
     images = {gbw.GAME_IMAGE: [100], "LeagueClient.exe": [101], "explorer.exe": [200],
-              "Amberstone Shell.exe": [300], "electron.exe": [400, 401]}
+              "Amberstone.exe": [300], "electron.exe": [400, 401]}
     opened, windows = [], []
     listed = []
 

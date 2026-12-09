@@ -22,7 +22,7 @@ function aboutDialogOptions(version) {
   return {
     type: "info",
     title: "About Amberstone",
-    message: v ? "Amberstone Shell " + v : "Amberstone Shell",
+    message: v ? "Amberstone " + v : "Amberstone",
     detail: RIOT_DISCLAIMER,
     buttons: ["OK"],
     noLink: true,
