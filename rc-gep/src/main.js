@@ -12,6 +12,8 @@
 //
 // What bootstrap() does on app ready (operator-pending dev credentials):
 //   - app.overwolf.disableAnonymousAnalytics() on EVERY launch.
+//   - the Overwolf CMP launch check on EVERY launch (consent.js); ads only
+//     after it resolves, plus the Manage ad-privacy IPC for the renderer.
 //   - packages.gep.on('game-detected', e => e.enable()) for TFT ids ONLY.
 //   - setRequiredFeatures(gameId, FEATURES) WITH retry/backoff. FEATURES
 //     EXCLUDES augments (see features.js).
@@ -26,6 +28,7 @@ import { scrub, scrubInfoUpdate } from "./scrub.js";
 import { Forwarder, loadToken, defaultSpoolPath } from "./forward.js";
 import { FEATURES, isTftGameId } from "./features.js";
 import { createDesktopWindow } from "./window.js";
+import { createConsentGate, wireConsentIpc } from "./consent.js";
 
 // Minimal console logger that NEVER prints a token or a raw event body.
 const defaultLogger = {
@@ -179,7 +182,15 @@ async function bootstrap() {
 
   // RM-2154: the front-facing desktop window (Comp Book + post-game review,
   // Overwolf Ads slot in this window only).
-  createDesktopWindow({ BrowserWindow: electron.BrowserWindow, shell: electron.shell, logger });
+  const win = createDesktopWindow({ BrowserWindow: electron.BrowserWindow, shell: electron.shell, logger });
+
+  // Section 2c (a) + (b): the CMP launch check runs on EVERY launch (a new
+  // gate per process, nothing persisted); any future ad init MUST go through
+  // consentGate.ensureConsentBeforeAds(). The renderer's "Manage ad privacy"
+  // button reaches openAdPrivacySettingsWindow() over IPC.
+  const consentGate = createConsentGate({ api: app.overwolf, logger, getParent: () => win });
+  wireConsentIpc({ ipcMain: electron.ipcMain, gate: consentGate, window: win, logger });
+  consentGate.start();
 
   // ow-electron emits 'ready' on the gep package once it is live.
   packages.on("ready", (_e, name) => logger.info("gep package ready: " + name));

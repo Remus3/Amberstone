@@ -303,9 +303,11 @@ function renderAbout() {
     '<li><a href="https://amberstone.lol/terms" rel="noopener noreferrer" target="_blank">Terms of use (EULA)</a></li>' +
     '<li><a href="https://amberstone.lol/privacy" rel="noopener noreferrer" target="_blank">Privacy policy</a></li>' +
     "</ul>" +
-    '<button type="button" class="btn btn-ghost" data-action="consent">Privacy and ad choices</button>' +
-    '<p class="muted small" id="consent-note" hidden>The consent manager loads with Overwolf Ads. ' +
-    "This preview build loads no ads, so there is nothing to consent to yet.</p>" +
+    '<h3 id="h-privacy" class="privacy-head">Privacy</h3>' +
+    '<p class="muted">See or change how ad partners may use your data, at any time.</p>' +
+    '<button type="button" class="btn btn-ghost" data-action="manage-ad-privacy" ' +
+    'aria-describedby="ad-privacy-status">Manage ad privacy</button>' +
+    '<p class="muted small" id="ad-privacy-status" role="status" aria-live="polite"></p>' +
     "</section>" +
     '<section class="card about-wide" aria-labelledby="h-disclaimer"><h2 id="h-disclaimer">Riot Games</h2>' +
     "<p>" + esc(RIOT_DISCLAIMER) + "</p></section>" +
@@ -452,10 +454,35 @@ function onClick(ev) {
     state.filters = { source: statLink.dataset.source, cost: null, query: "" };
     return; // the href routes to the Comp Book, which paints with this filter
   }
-  const consent = ev.target.closest('[data-action="consent"]');
-  if (consent) {
-    const note = document.getElementById("consent-note");
-    if (note) note.hidden = !note.hidden;
+  const manage = ev.target.closest('[data-action="manage-ad-privacy"]');
+  if (manage) {
+    openAdPrivacy(window.amberstonePrivacy).then((text) => {
+      const status = document.getElementById("ad-privacy-status");
+      if (status) status.textContent = text;
+    });
+  }
+}
+
+// Section 2c (b): the Manage button opens the Overwolf ad-privacy settings
+// window through the preload bridge (src/preload.cjs -> src/consent.js). It is
+// shown to every user. Resolves to the status line to show ("" on success);
+// never throws and never shows a raw error.
+export const AD_PRIVACY_MESSAGES = Object.freeze({
+  unavailable: "Ad privacy settings open in the installed Amberstone app.",
+  failed: "Ad privacy settings could not open. Try again in a moment.",
+});
+
+export async function openAdPrivacy(bridge) {
+  if (!bridge || typeof bridge.openAdPrivacySettings !== "function") {
+    return AD_PRIVACY_MESSAGES.unavailable;
+  }
+  try {
+    const res = await bridge.openAdPrivacySettings();
+    if (res && res.ok) return "";
+    if (res && res.reason === "cmp-api-missing") return AD_PRIVACY_MESSAGES.unavailable;
+    return AD_PRIVACY_MESSAGES.failed;
+  } catch (_err) {
+    return AD_PRIVACY_MESSAGES.failed;
   }
 }
 

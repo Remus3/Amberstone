@@ -541,7 +541,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .about-wide { grid-column: 1 / -1; }
 .link-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; }
 .link-list a { display: inline-flex; align-items: center; min-height: 44px; }
-#consent-note { margin-top: 10px; }
+.card .privacy-head { margin-top: 24px; }
+#ad-privacy-status { margin-top: 10px; }
 
 /* ----------------------------------------------------------------------- */
 /* Ad rail (desktop window only)                                           */
