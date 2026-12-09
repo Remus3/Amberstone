@@ -35,14 +35,16 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from types import ModuleType
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+
 # Imported after the sys.path bootstrap so a direct `python tools/...` run
 # resolves the repo packages.
-def _repo_module(name: str):
+def _repo_module(name: str) -> ModuleType:
     """Import the in-repo module `name` (the sys.path bootstrap above makes it resolvable)."""
     return importlib.import_module(name)
 

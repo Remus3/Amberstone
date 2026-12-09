@@ -38,8 +38,12 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-REPO = Path(__file__).resolve().parent.parent
+if TYPE_CHECKING:
+    from types import ModuleType
+
+REPO =Path(__file__).resolve().parent.parent
 BRAND = Path("assets") / "brand"
 MASTER_SVG = BRAND / "amberstone-icon.svg"
 SMALL_SVG = BRAND / "amberstone-icon-small.svg"
@@ -57,7 +61,7 @@ ICO_PNG_SIZE = 256  # ICO keeps this frame PNG-compressed; 0 encodes it in an IC
 RENDER_TIMEOUT_S = 600  # the re-exec renders every frame; a hung child must not hang the caller
 
 
-def _load(name: str):
+def _load(name: str) -> ModuleType:
     """Import `name` at call time (the repo packages after the sys.path insert, or a tools-venv-only module)."""
     return importlib.import_module(name)
 
