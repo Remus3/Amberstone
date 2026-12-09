@@ -1,0 +1,213 @@
+# .github/workflows/release-qa.yml
+#
+# REL-8 release QA (ADR-021 D8; docs/PACKAGING_PLAN.md "REL-8 Release QA and
+# performance"; s185 C46). Operator ask, chat 2026-12-08: "testing should be
+# done on the install and uninstall and processes and memory leaks etc ; to
+# ensure good and professional performance expectations".
+#
+# A clean-machine run on a fresh GitHub-hosted Windows VM, never on the
+# operator's PC: build the unsigned installer, silent install per user,
+# launch hidden, inventory the process tree and listeners, a 30-minute soak
+# against a synthetic Live Client game loop, Quit, silent uninstall (user data
+# kept), reinstall, uninstall with /DELETEDATA (user data gone). Every step is
+# an assertion with an exit code; every budget is read from
+# tools/perf/budgets.json by the helpers (none is restated here).
+#
+# Triggers: release tags (v*) and manual dispatch only, never every push.
+# Least privilege: contents: read, no job grant, no secret (the build is
+# unsigned and never publishes: --publish never).
+#
+# The app hooks this drives (rc-shell/src/qa_hooks.js, inert unless passed):
+#   --qa-ready-file=<abs .json>  the app writes timings once its first window
+#                                loaded and its services answered /api/health
+#   --quit                       a second launch runs the tray's Quit
+# and the uninstaller switch /DELETEDATA (rc-shell/installer/uninstaller.nsh).
+#
+# Build: the same steps as rc-shell/README.md "Packaging" (tools/build_portable.py
+# then `npm run dist`), with --distribution (the public bundle, RM-2163) and
+# --skip-lfs-pointers: CI never fetches LFS (tests/_lfs_policy.py, RM-509: the
+# per-run transfer would exhaust the repo's LFS quota), so the laning-scenario
+# tables are omitted from this QA build and recorded in its manifest. The
+# version carriers are checked with tools/stamp_version.py --check (REL-1).
+#
+# UPGRADE (install N-1, then N; the userData settings survive; ADR-021 D8 and
+# PACKAGING_PLAN WA9) waits for the first published release: no published
+# Amberstone installer exists yet to be N-1 (rc-shell/electron-builder.yml,
+# "none exists yet"), and a fake N-1 built from this same tree would not test
+# the upgrade contract release 1 sets. When release 1 is published, add an
+# `upgrade` job that downloads its installer (gh release download; contents:
+# read is enough on the public repo), installs it, writes a userData setting,
+# installs this build over it and asserts the setting survived.
+#
+# Not covered here (recorded, not silently dropped): the "no admin" claim
+# (hosted runners run as an administrator), DORMANT / ACTIVE driving (needs a
+# Riot Client process; covered by rc-shell unit tests), the login-item and
+# scheduled-task absence after uninstall, and console-flash detection.
+#
+# Pinned actions: every `uses:` is a full commit SHA with its release tag as a
+# comment (tests/test_workflow_supply_chain_invariants_s144p893.py); checkout
+# and setup-python match the SHAs the other workflows pin
+# (tests/test_release_qa_workflow_rel8.py).
+
+name: release-qa
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  release-qa:
+    name: install, run, soak, quit, uninstall (windows)
+    runs-on: windows-latest
+    # Build about 25 min, soak 30 min, the rest about 10 min.
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+
+      - name: Set up Python 3.14 (the embedded runtime's version)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: QA paths
+        run: |
+          $qa = Join-Path $env:RUNNER_TEMP "qa"
+          New-Item -ItemType Directory -Force $qa | Out-Null
+          "QA_OUT=$qa" >> $env:GITHUB_ENV
+          "QA_INSTALL_DIR=$(Join-Path $env:RUNNER_TEMP 'Amberstone-install')" >> $env:GITHUB_ENV
+          "QA_USERDATA=$(Join-Path $env:APPDATA 'Amberstone')" >> $env:GITHUB_ENV
+          "QA_SHORTCUT=$(Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Amberstone.lnk')" >> $env:GITHUB_ENV
+
+      - name: Install the hashed Python lock
+        timeout-minutes: 20
+        run: python -m pip install --require-hashes -r requirements.txt
+
+      - name: Version carriers agree (REL-1)
+        run: python tools/stamp_version.py --check
+
+      - name: Build the backend bundle
+        timeout-minutes: 30
+        run: python tools/build_portable.py --distribution --skip-lfs-pointers
+
+      - name: Build the unsigned NSIS installer
+        timeout-minutes: 30
+        working-directory: rc-shell
+        run: |
+          npm ci
+          npm run dist -- --publish never
+
+      - name: Installer size
+        run: |
+          $setup = Get-ChildItem rc-shell/dist -Filter "*Setup*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "no installer under rc-shell/dist" }
+          "QA_INSTALLER=$($setup.FullName)" >> $env:GITHUB_ENV
+          (Get-FileHash $setup.FullName -Algorithm SHA256).Hash | Out-File (Join-Path $env:QA_OUT "installer.sha256") -Encoding ascii
+          python tools/perf/release_qa.py installer-size --file "$($setup.FullName)" --out "$env:QA_OUT/installer-size.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Silent install to RUNNER_TEMP
+        timeout-minutes: 10
+        run: |
+          # /D= must be the last argument and unquoted (NSIS).
+          $p = Start-Process -FilePath $env:QA_INSTALLER -ArgumentList "/S", "/D=$env:QA_INSTALL_DIR" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit $($p.ExitCode)" }
+
+      - name: Assert the install (files, uninstaller, HKCU entry, shortcut, version)
+        run: |
+          python tools/perf/release_qa.py check-install --install-dir "$env:QA_INSTALL_DIR" --expect present --shortcut "$env:QA_SHORTCUT" --timeout 60 --out "$env:QA_OUT/install-1.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $got = (Get-Item (Join-Path $env:QA_INSTALL_DIR "Amberstone.exe")).VersionInfo.ProductVersion
+          $want = python -c "from core.version import RC_VERSION; print(RC_VERSION)"
+          if ($got -ne $want) { throw "exe ProductVersion '$got' != core/version.py '$want'" }
+
+      - name: Launch hidden and assert window-up time
+        timeout-minutes: 6
+        run: |
+          $ready = Join-Path $env:QA_OUT "ready.json"
+          Start-Process -FilePath (Join-Path $env:QA_INSTALL_DIR "Amberstone.exe") -ArgumentList "--hidden", "--qa-ready-file=$ready"
+          python tools/perf/release_qa.py wait-ready --file "$ready" --timeout 240 --out "$env:QA_OUT/ready-check.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Process inventory (loopback-only listeners, no unexpected process)
+        run: |
+          python tools/perf/process_inventory.py --exe-dir "$env:QA_INSTALL_DIR" --ports 8888,8889,8860,8890 --require-ports 8888 --allow-names Amberstone.exe,python.exe,pythonw.exe,conhost.exe --out "$env:QA_OUT/inventory-active.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Start the synthetic Live Client game loop
+        run: |
+          $fake = Join-Path $env:QA_OUT "fake-ready.json"
+          Start-Process -FilePath python -ArgumentList "tools/perf/fake_game_loop.py", "--duration", "2400", "--ready-file", "$fake" -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:QA_OUT "fake-game.log")
+          python tools/perf/release_qa.py check-path --path "$fake" --expect present --timeout 60
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Soak 30 minutes (leak slopes and monotonic growth)
+        timeout-minutes: 40
+        run: |
+          python tools/perf/soak.py --exe-dir "$env:QA_INSTALL_DIR" --duration 1800 --interval 10 --out-root "$env:QA_OUT/perf"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Quit and assert nothing remains within the Quit budget
+        timeout-minutes: 5
+        run: |
+          python tools/perf/release_qa.py quit --exe (Join-Path $env:QA_INSTALL_DIR "Amberstone.exe") --exe-dir "$env:QA_INSTALL_DIR" --ports 8888,8889,8860,8890 --out "$env:QA_OUT/quit.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/perf/process_inventory.py --exe-dir "$env:QA_INSTALL_DIR" --ports 8888,8889,8860,8890 --expect-empty --out "$env:QA_OUT/inventory-after-quit.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Silent uninstall keeps user data
+        timeout-minutes: 5
+        run: |
+          python tools/perf/release_qa.py check-path --path "$env:QA_USERDATA" --expect present
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Process -FilePath (Join-Path $env:QA_INSTALL_DIR "Uninstall Amberstone.exe") -ArgumentList "/S" -Wait
+          # The NSIS uninstaller re-runs itself from TEMP and returns early: poll.
+          python tools/perf/release_qa.py check-install --install-dir "$env:QA_INSTALL_DIR" --expect absent --shortcut "$env:QA_SHORTCUT" --timeout 120 --out "$env:QA_OUT/uninstall-1.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/perf/release_qa.py check-path --path "$env:QA_USERDATA" --expect present
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Reinstall, then uninstall with /DELETEDATA removes user data
+        timeout-minutes: 10
+        run: |
+          $p = Start-Process -FilePath $env:QA_INSTALLER -ArgumentList "/S", "/D=$env:QA_INSTALL_DIR" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "reinstall exit $($p.ExitCode)" }
+          python tools/perf/release_qa.py check-install --install-dir "$env:QA_INSTALL_DIR" --expect present --timeout 60 --out "$env:QA_OUT/install-2.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Process -FilePath (Join-Path $env:QA_INSTALL_DIR "Uninstall Amberstone.exe") -ArgumentList "/S", "/DELETEDATA" -Wait
+          python tools/perf/release_qa.py check-install --install-dir "$env:QA_INSTALL_DIR" --expect absent --timeout 120 --out "$env:QA_OUT/uninstall-2.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/perf/release_qa.py check-path --path "$env:QA_USERDATA" --expect absent --timeout 60
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload the soak report and inventories
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-qa-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa
+          if-no-files-found: warn
+          retention-days: 14

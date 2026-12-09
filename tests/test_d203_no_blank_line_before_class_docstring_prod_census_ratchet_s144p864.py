@@ -396,6 +396,7 @@ _CENSUS = {
     'tools/liveclient_relay.py': 1,
     'tools/md_guard_selector.py': 1,
     'tools/outbound_reciprocity_check.py': 1,
+    'tools/perf/release_qa.py': 1,
     'tools/perf/sampler.py': 1,
     'tools/perseus_sync.py': 1,
     'tools/phase_watcher.py': 2,
@@ -424,8 +425,8 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 620  # s185 C44: +2 tools/build_installer_license.py, +1 ops/launcher/updater.py (D211 fix)
-_FILES = 361
+_TOTAL = 621  # s185 C46: +1 tools/perf/release_qa.py (PollClock)
+_FILES = 362
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -442,11 +443,11 @@ _TOP_DIRS = {
     'ops': 56,
     'scripts': 10,
     'tft': 23,
-    'tools': 130,
+    'tools': 131,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 620, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "class_docstring": 621, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 232,
     "nested": 2,
 }
 

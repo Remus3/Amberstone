@@ -41,6 +41,8 @@ _SITES = {
     "core/recycle_bin.py": 2,
     "ops/loop/headless_env.py": 1,
     "tools/gated_b29_window_parity.py": 1,
+    # s185 C46: release QA reads the HKCU uninstall entries; both opens are with items.
+    "tools/perf/release_qa.py": 2,
 }
 
 

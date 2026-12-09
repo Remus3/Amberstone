@@ -1189,3 +1189,159 @@ test("main.js REL-7: no dev channel menu item is left", () => {
   assert.ok(!/setUpdateChannel\("dev"\)/.test(MAIN_SRC));
   assert.ok(MAIN_SRC.includes("tr.channelMenuModel(updateChannel, upd.CHANNELS)"));
 });
+
+// ---- REL-8 (ADR-021 D8, s185 C46): headless QA control hooks ---------------------
+// --quit (sent to the running app through the single-instance handler) runs the
+// tray's Quit; --qa-ready-file=<abs .json> writes one small JSON once the window
+// and the services are up. Both are inert unless passed and never in a menu.
+
+const qa = require("../src/qa_hooks");
+const QA_DIR = path.join(os.tmpdir(), "rc-rel8-qa-fixture");
+const QA_FILE = path.join(QA_DIR, "ready.json");
+
+test("REL-8 qa_hooks: no flag = inert (no quit, no ready file)", () => {
+  for (const argv of [[], ["Amberstone.exe"], ["electron", ".", "--hidden"], null, undefined, "x"]) {
+    const a = qa.parseQaArgs(argv);
+    assert.strictEqual(a.quit, false);
+    assert.strictEqual(a.readyFile, null);
+    assert.strictEqual(a.refused, null);
+  }
+});
+
+test("REL-8 qa_hooks: --quit is an exact flag, never a prefix or a value", () => {
+  assert.strictEqual(qa.parseQaArgs(["app.exe", "--quit"]).quit, true);
+  assert.strictEqual(qa.parseQaArgs(["app.exe", "--hidden", "--quit"]).quit, true);
+  for (const bad of ["--quit=1", "--quitx", "-quit", "/quit", "--QUIT-NOW", "quit"]) {
+    assert.strictEqual(qa.parseQaArgs(["app.exe", bad]).quit, false, bad);
+  }
+  assert.strictEqual(qa.QUIT_FLAG, "--quit");
+});
+
+test("REL-8 qa_hooks: --qa-ready-file takes an absolute .json path, both spellings", () => {
+  assert.strictEqual(qa.parseQaArgs(["a", "--qa-ready-file=" + QA_FILE]).readyFile, QA_FILE);
+  assert.strictEqual(qa.parseQaArgs(["a", "--qa-ready-file", QA_FILE]).readyFile, QA_FILE);
+  assert.strictEqual(qa.parseQaArgs(["a", "--qa-ready-file", QA_FILE, "--quit"]).quit, true);
+  assert.strictEqual(qa.READY_FLAG, "--qa-ready-file");
+});
+
+test("REL-8 qa_hooks: a relative, non-.json, empty or missing ready path is refused, never used", () => {
+  for (const argv of [
+    ["a", "--qa-ready-file=ready.json"],
+    ["a", "--qa-ready-file", path.join("rel", "ready.json")],
+    ["a", "--qa-ready-file=" + path.join(QA_DIR, "ready.txt")],
+    ["a", "--qa-ready-file="],
+    ["a", "--qa-ready-file"],
+    ["a", "--qa-ready-file", "--quit"],
+    ["a", "--qa-ready-file=" + QA_FILE + "\u0000x"],
+  ]) {
+    const r = qa.parseQaArgs(argv);
+    assert.strictEqual(r.readyFile, null, JSON.stringify(argv));
+    assert.ok(typeof r.refused === "string" && r.refused.length > 0, "a reason: " + JSON.stringify(argv));
+  }
+});
+
+test("REL-8 qa_hooks: the reporter writes ONCE, only after both window and services", () => {
+  const writes = [];
+  let t = 0.5;
+  const rep = qa.createReadyReporter({
+    file: QA_FILE,
+    uptime: () => t,
+    now: () => Date.UTC(2026, 11, 9, 12, 0, 0),
+    write: (f, p) => writes.push([f, p]),
+    info: () => ({ pid: 42, version: "1.0.0-beta.1", hidden: true, host: true, mode: "active" }),
+  });
+  t = 1.25;
+  assert.strictEqual(rep.mark("window"), false);
+  assert.strictEqual(rep.mark("window"), false, "a repeat mark keeps the first time");
+  assert.strictEqual(writes.length, 0, "not before the services");
+  t = 7.5;
+  assert.strictEqual(rep.mark("services"), true);
+  assert.strictEqual(rep.mark("services"), false);
+  assert.strictEqual(writes.length, 1, "exactly one write");
+  const [file, payload] = writes[0];
+  assert.strictEqual(file, QA_FILE);
+  assert.strictEqual(payload.schema, qa.READY_SCHEMA);
+  assert.strictEqual(payload.window_s, 1.25);
+  assert.strictEqual(payload.services_s, 7.5);
+  assert.strictEqual(payload.ready_s, 7.5);
+  assert.strictEqual(payload.pid, 42);
+  assert.strictEqual(payload.version, "1.0.0-beta.1");
+  assert.strictEqual(payload.hidden, true);
+  assert.strictEqual(payload.written_at, "2026-12-09T12:00:00.000Z");
+  assert.ok(!/token|secret|key/i.test(JSON.stringify(payload)), "nothing secret rides along");
+  assert.ok(/^[\x20-\x7e]*$/.test(JSON.stringify(payload)), "ASCII");
+});
+
+test("REL-8 qa_hooks: no file = a reporter that never writes; unknown marks never complete it", () => {
+  const writes = [];
+  const off = qa.createReadyReporter({ file: null, uptime: () => 1, now: () => 0, write: (f, p) => writes.push(p), info: () => ({}) });
+  assert.strictEqual(off.mark("window"), false);
+  assert.strictEqual(off.mark("services"), false);
+  const on = qa.createReadyReporter({ file: QA_FILE, uptime: () => 1, now: () => 0, write: (f, p) => writes.push(p), info: () => ({}) });
+  assert.strictEqual(on.mark("window"), false);
+  assert.strictEqual(on.mark("bogus"), false);
+  assert.strictEqual(writes.length, 0);
+  assert.deepStrictEqual([...qa.REQUIRED_MARKS], ["window", "services"]);
+});
+
+test("REL-8 qa_hooks: writeReadyFile is atomic (tmp then rename) and leaves no tmp", () => {
+  fs.rmSync(QA_DIR, { recursive: true, force: true });
+  fs.mkdirSync(QA_DIR, { recursive: true });
+  qa.writeReadyFile(fs, QA_FILE, { schema: 1, window_s: 1 });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(QA_FILE, "ascii")), { schema: 1, window_s: 1 });
+  assert.deepStrictEqual(fs.readdirSync(QA_DIR), ["ready.json"]);
+  const calls = [];
+  const fakeFs = {
+    writeFileSync: (f, d, e) => calls.push(["write", f, e]),
+    renameSync: (a, b) => calls.push(["rename", a, b]),
+  };
+  qa.writeReadyFile(fakeFs, QA_FILE, {});
+  assert.deepStrictEqual(calls.map((c) => c[0]), ["write", "rename"]);
+  assert.strictEqual(calls[0][1], QA_FILE + ".tmp");
+  assert.strictEqual(calls[1][2], QA_FILE);
+  fs.rmSync(QA_DIR, { recursive: true, force: true });
+});
+
+test("main.js REL-8: --quit from a second launch runs the tray's Quit, anything else opens", () => {
+  const si = MAIN_SRC.slice(MAIN_SRC.indexOf('app.on("second-instance"'));
+  const body = si.slice(0, si.indexOf("\n  });\n"));
+  assert.ok(/app\.on\("second-instance", \(_event, argv\) => \{/.test(si), "reads the second launch's argv");
+  assert.ok(body.includes("qa.parseQaArgs(argv).quit"), "the pure parser decides");
+  const q = body.indexOf("quitApp();");
+  const o = body.indexOf("openApp();");
+  assert.ok(q !== -1 && o !== -1 && q < o, "quit first, open otherwise");
+  assert.ok(body.slice(q, o).includes("return;"), "a quit never also opens");
+  // The tray's Quit is the same function.
+  assert.ok(MAIN_SRC.includes("quit: () => quitApp(),"));
+});
+
+test("main.js REL-8: a --quit launch with nothing running exits at once, starting nothing", () => {
+  assert.ok(MAIN_SRC.includes("const qaArgs = qa.parseQaArgs(process.argv);"));
+  assert.ok(
+    /if \(!gotLock\) \{\s*app\.quit\(\);\s*\} else if \(qaArgs\.quit\) \{[^}]*app\.exit\(0\);\s*\} else \{/.test(MAIN_SRC),
+    "no lock = the running app got the --quit; lock + --quit = nothing to quit"
+  );
+});
+
+test("main.js REL-8: the ready file is marked at the first window load and at /api/health", () => {
+  assert.ok(/startingWindow\.webContents\.once\("did-finish-load", \(\) => qaMark\("window"\)\);/.test(fnBody("createStartingWindow")));
+  const cw = fnBody("createWindow");
+  assert.ok(cw.slice(cw.indexOf('mainWindow.webContents.on("did-finish-load"')).includes('qaMark("window");'));
+  assert.ok(fnBody("enterAppView").includes('qaMark("services");'), "services = /api/health answered");
+  assert.ok(fnBody("activateServices").includes('qaMark("services");'), "the no-host path too");
+  const mark = fnBody("qaMark");
+  assert.ok(mark.includes("if (!qaReady)"), "inert without the flag");
+  assert.ok(/catch \(/.test(mark), "a failed write never breaks the app");
+  const ready = MAIN_SRC.indexOf("qaReady = qa.createReadyReporter(");
+  assert.ok(ready !== -1 && ready < MAIN_SRC.indexOf('activateServices("app launch")'), "armed before the services start");
+});
+
+test("main.js REL-8: no menu or tray item exposes the QA hooks", () => {
+  for (const name of ["buildMenu", "refreshTrayMenu"]) {
+    const fn = fnBody(name);
+    assert.ok(!/qa\.|--quit|qa-ready/.test(fn), name + " carries no QA hook");
+  }
+  for (const item of tr.trayMenuModel({ prefs: {} })) {
+    assert.ok(!/qa/i.test(String(item.id || "")), "tray item " + item.id);
+  }
+});

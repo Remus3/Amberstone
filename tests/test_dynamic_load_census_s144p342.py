@@ -130,10 +130,16 @@ _SITES = {
     ("tools/ci_watchdog.py", "spec_from_file_location", "_kit_module"): _SIBLING,
     ("tools/landing_sampler.py", "import_module", "_kit"): _SIBLING,
     ("tools/landing_sampler.py", "import_module", "read_tree_rss"): _LITERAL,
+    ("tools/perf/fake_game_loop.py", "import_module", "_mod"):
+        "SIBLING: _mod(name) binder; every in-file caller passes a literal (tools.perf.process_inventory, "
+        "core.polled_json, and the optional cryptography submodules, with the openssl binary as the fallback)",
     ("tools/perf/process_inventory.py", "import_module", "main"):
         "LITERAL: the repo's own core.polled_json, a string literal, bound at the --out write",
     ("tools/perf/process_inventory.py", "import_module", "module"):
         "LITERAL: tools.perf.sampler, a string literal, bound once after the sys.path insert",
+    ("tools/perf/release_qa.py", "import_module", "_mod"):
+        "SIBLING: _mod(name) binder; every in-file caller passes a literal (tools.perf.soak, "
+        "tools.perf.process_inventory, core.polled_json), bound once after the sys.path insert",
     ("tools/perf/sampler.py", "import_module", "load_psutil"):
         "LITERAL: psutil, a string literal, imported on first use (docs-guards CI has no psutil)",
     ("tools/perf/soak.py", "import_module", "_atomic"):
