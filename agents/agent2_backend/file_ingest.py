@@ -47,6 +47,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from core.distribution import blank_spike_keys
+
 logger = logging.getLogger("agent2.file_ingest")
 
 # 2026-05-10 (s157): mirror the s150 LCU lobby/CS pre-flip into the
@@ -253,12 +255,15 @@ class FileIngest:
             except Exception as e:  # noqa: BLE001
                 logger.debug("preflip mirror skipped: %s", e)
 
+        # RM-2168: a distributed build nulls the power-spike keys before the
+        # raw artifact leaves on /push (core/distribution.py blank_spike_keys;
+        # a no-op on the personal tool), the same as build_state on /api/state.
         envelope: dict[str, Any] = {
             "type": envelope_type,
             "source": source,
             "mtime": mtime,
             "mode": mode,
-            "payload": data,
+            "payload": blank_spike_keys(data),
         }
         # The version is recorded only once the fanout returns: recording it
         # first (the old order) turned one raising fanout into a lost update,

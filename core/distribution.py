@@ -29,3 +29,36 @@ def is_distribution(root: Path | None = None) -> bool:
     if base.joinpath(MARKER_NAME).is_file():
         return True
     return os.environ.get(ENV_FLAG, "").strip().lower() in _TRUE
+
+
+# RM-2168: the RM-2164 gate (web/js/lib/distribution.js) is client-only, so a
+# distributed build nulls the power-spike keys SERVER-side too, at any depth,
+# before serialisation: dashboard/_state_builder.py build_state (HTTP /api/state
+# and SSE) and agents/agent2_backend/file_ingest.py (WS /push). The keys stay on
+# the envelope as a permanent null (the B2 / B4 precedent), and the level / item
+# spike callouts (core/event_callouts.py) are dropped from any list.
+SPIKE_KEYS = ("powerspike_status", "next_spike", "power_spike_map", "spike_crossed")
+SPIKE_CALLOUT_KINDS = ("level_spike", "item_spike")
+
+
+def blank_spike_keys(payload: object, *, distribution: bool | None = None) -> object:
+    """Return a copy of `payload` with every power-spike value nulled in a distributed build."""
+    if distribution is None:
+        distribution = is_distribution()
+    if not distribution:
+        return payload
+    return _blank(payload)
+
+
+def _blank(node: object) -> object:
+    """Null the spike keys and drop spike callouts in a fresh copy of `node`."""
+    if isinstance(node, dict):
+        return {k: None if k in SPIKE_KEYS else _blank(v) for k, v in node.items()}
+    if isinstance(node, (list, tuple)):
+        return [_blank(v) for v in node if not _is_spike_callout(v)]
+    return node
+
+
+def _is_spike_callout(node: object) -> bool:
+    """Return True for a level / item power-spike callout row."""
+    return isinstance(node, dict) and node.get("kind") in SPIKE_CALLOUT_KINDS
