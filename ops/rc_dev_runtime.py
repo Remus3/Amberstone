@@ -562,7 +562,7 @@ class DevRuntime:
         self, action: str, payload: Dict[str, Any]
     ) -> Dict[str, Any]:
         profile_path = self.project_root / "config" / "self_monitor_profile.json"
-        state_path   = self.project_root / "ops" / "runtime" / "monitor_state.json"
+        state_path   = self.runtime_dir / "monitor_state.json"
         cmd_dir      = self.runtime_dir / "monitor_commands"
         kill_flag    = self.runtime_dir / "self_monitor_off.flag"
         pause_flag   = self.runtime_dir / "monitor_paused.flag"

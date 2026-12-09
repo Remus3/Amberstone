@@ -371,6 +371,21 @@ def _new_id() -> str:
 # RC-Phase3-Supervisor scheduled task via `schtasks /Run` (preserves the
 # task's run-as-Admin + HIGHEST run-level context - don't Popen
 # `pythonw -m agents.supervisor` directly from here).
+#
+# REL-7 / WA9 (operator-approved frozen edit 2026-12-09): the packaged
+# profile sets RC_PHASE3_TASK_ROUTE=off (ops/launcher/services.json). It runs
+# no Phase 3, and a task-started Phase 3 would sit outside the service host's
+# job object, so with the route off the watcher only reports
+# "task_route_off" and never runs schtasks. Dev keeps the task route.
+PHASE3_TASK_ROUTE_ENV = "RC_PHASE3_TASK_ROUTE"
+_PHASE3_TASK_ROUTE_OFF = frozenset({"off", "0", "false", "no"})
+
+
+def phase3_task_route_allowed(environ: dict[str, str] | None = None) -> bool:
+    """Return True unless ``RC_PHASE3_TASK_ROUTE`` reads off (the packaged profile)."""
+    env = os.environ if environ is None else environ
+    value = str(env.get(PHASE3_TASK_ROUTE_ENV, "") or "").strip().lower()
+    return value not in _PHASE3_TASK_ROUTE_OFF
 
 
 class _Phase3Watcher:
@@ -436,6 +451,7 @@ class _Phase3Watcher:
         self._restarter = restarter or self._default_restarter
         self._pid_alive = pid_alive_fn or _pid_alive
         self._clock = clock or time.monotonic
+        self._task_route = phase3_task_route_allowed()
 
         self._budget = CircuitBreaker(
             state_file=budget_state_file or (runtime_dir / "phase3_breaker_state.json"),
@@ -567,7 +583,7 @@ class _Phase3Watcher:
         Result keys:
           state: "healthy" | "stale_heartbeat" | "dead_pid" | "missing_lockfile"
                   | "stale_code" | "restarting" | "restart_invocation_failed"
-                  | "cooldown" | "restart_blocked"
+                  | "cooldown" | "restart_blocked" | "task_route_off"
           pid, heartbeat_age_s, acted: bool, plus trigger / cooldown detail
         """
         data = self._read_lockfile()
@@ -622,6 +638,11 @@ class _Phase3Watcher:
             self._last_state = state
             return {"state": state, "pid": pid or None,
                     "heartbeat_age_s": age_s, "acted": False}
+
+        if not self._task_route:
+            self._last_state = "task_route_off"
+            return {"state": "task_route_off", "pid": pid or None,
+                    "heartbeat_age_s": age_s, "acted": False, "trigger": state}
 
         now_mono = self._clock()
         if self._last_restart_mono is not None:
