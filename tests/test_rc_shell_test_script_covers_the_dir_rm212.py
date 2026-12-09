@@ -15,7 +15,7 @@ difference empty in both directions). The trap was real but unrealised, which is
 the cheapest possible moment to close it.
 
 **A DIRECTORY GLOB IS NOT THE FIX, DELIBERATELY.** ``rc-shell/package.json``
-pins ``"node": ">=18"`` and directory-mode ``node --test`` semantics differ
+pins ``"node": ">=22.12.0"`` and directory-mode ``node --test`` semantics differ
 across that range, so swapping the invocation would trade a visible drift risk
 for an invisible version-dependent one. Measured 2026-09-04 on Node v24.15.0:
 ``node --test test/`` does not reproduce the enumerated run cleanly here either.

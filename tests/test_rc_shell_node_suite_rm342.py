@@ -55,7 +55,8 @@ is the shape the still-open RM-214 is about, and that
 The departure is also narrow rather than brave. MEASURED 2026-09-04:
 `ubuntu-latest` resolves to the GitHub-hosted ubuntu-24.04 image, which ships
 Node.js 22.23.2 pre-installed, and `rc-shell/package.json` pins
-`"node": ">=18"`, so the runner this rides already satisfies the requirement
+`"node": ">=22.12.0"` (raised from >=18 in s185 C37: tar 8 and
+@electron/asar 4 need it), so the runner this rides already satisfies the requirement
 with no setup step. Legion runs v24.15.0. If some future runner does not carry
 Node, the correct response is to add `actions/setup-node` to that job, not to
 soften this into a skip.
