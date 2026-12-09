@@ -69,29 +69,62 @@ function _url(mode) {
     : '/data/ui_mock/champ_benchmarks.json';
 }
 
-function _ddragonVersion() {
-  return (CHAMPS && CHAMPS.version) || DDRAGON_FALLBACK_VERSION;
+// s185 C31a (CodeQL js/xss-through-dom #111): a mode reaches _mode only as
+// one of the _MODES constants, never as the clicked button's attribute text,
+// so no DOM text is ever re-read into the HTML string below.
+function _pickMode(v) {
+  for (const m of _MODES) if (m === v) return m;
+  return null;
 }
 
-// Champ icon by slug, local DDragon mirror first then official CDN, then hide -
-// copied onerror chain from build_insights.js _champImgTag. The benchmark rows
-// already key on a DDragon champion id (e.g. "Vayne"), which IS the png slug, so
-// no byId lookup is needed here (unlike build_insights, which starts from a
-// numeric id). CHAMPS supplies the DDragon version for the mirror path.
-// S144-U-421: a plain slug only (build_insights.js _SAFE_SPELL_SLUG), so a
-// name holding a quote never breaks out of the src / onerror attributes.
+// s185 C31a: CHAMPS.version is network data (DDragon versions / the local
+// mirror's index), so it reaches an image URL only as a dotted version.
+const _SAFE_VER = /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/;
+
+function _ddragonVersion() {
+  const v = CHAMPS && CHAMPS.version;
+  return (typeof v === 'string' && _SAFE_VER.test(v)) ? v : DDRAGON_FALLBACK_VERSION;
+}
+
+// Champ icon by slug, local DDragon mirror first then official CDN, then hide
+// (the build_insights.js _champImgTag chain). The benchmark rows already key
+// on a DDragon champion id (e.g. "Vayne"), which IS the png slug, so no byId
+// lookup is needed here. CHAMPS supplies the DDragon version for the path.
+// S144-U-421: a plain slug only (build_insights.js _SAFE_SPELL_SLUG).
+// s185 C31a: no inline onerror handler: the mount's capture-phase 'error'
+// listener (_onImgError) swaps to the CDN, and every URL passes the
+// _safeImgUrl allow-list (scheme + the exact DDragon path shape).
 const _SAFE_SLUG = /^[A-Za-z0-9_]+$/;
+const _LOCAL_IMG = /^\/data\/ddragon\/([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})\/img\/champion\/([A-Za-z0-9_]+)\.png$/;
+const _CDN_IMG = /^https:\/\/ddragon\.leagueoflegends\.com\/cdn\/[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\/img\/champion\/[A-Za-z0-9_]+\.png$/;
+
+function _safeImgUrl(u) {
+  return typeof u === 'string' && (_LOCAL_IMG.test(u) || _CDN_IMG.test(u));
+}
+
+function _cdnFor(localUrl) {
+  const m = typeof localUrl === 'string' ? _LOCAL_IMG.exec(localUrl) : null;
+  if (!m) return '';
+  const u = `https://ddragon.leagueoflegends.com/cdn/${m[1]}/img/champion/${m[2]}.png`;
+  return _safeImgUrl(u) ? u : '';
+}
 
 function _champImgTag(champ) {
   if (typeof champ !== 'string' || !_SAFE_SLUG.test(champ)) return '';
-  const slug = champ;
-  const ver = _ddragonVersion();
-  const localUrl = `/data/ddragon/${ver}/img/champion/${slug}.png`;
-  const cdnUrl = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/champion/${slug}.png`;
-  const onErr =
-    `if(this.dataset.cdn){this.style.display='none';}` +
-    `else{this.dataset.cdn='1';this.src='${cdnUrl}';}`;
-  return `<img class="cb-champ-icon" src="${localUrl}" alt="" loading="lazy" onerror="${onErr}">`;
+  const localUrl = `/data/ddragon/${_ddragonVersion()}/img/champion/${champ}.png`;
+  if (!_safeImgUrl(localUrl)) return '';
+  return `<img class="cb-champ-icon" src="${_esc(localUrl)}" alt="" loading="lazy">`;
+}
+
+// First failure: the official CDN twin of the mirror path; second failure
+// (or a src that is not an allow-listed mirror path): hide the icon.
+function _onImgError(e) {
+  const img = e && e.target;
+  if (!img || img.tagName !== 'IMG' || !img.classList ||
+      !img.classList.contains('cb-champ-icon')) return;
+  const cdn = img.dataset.cdn ? '' : _cdnFor(img.getAttribute('src'));
+  if (cdn) { img.dataset.cdn = '1'; img.src = cdn; }
+  else img.style.display = 'none';
 }
 
 // S144-U-421: the route's numbers reach the page only through these
@@ -189,9 +222,9 @@ function _modeBar() {
   const btns = _MODES.map((m) => {
     const on = m === _mode;
     return `<button type="button" class="cb-mode-btn${on ? ' is-active' : ''}" ` +
-      `id="${_PANE}-tab-${m}" aria-controls="${_PANE}-panel" ` +
+      `id="${_PANE}-tab-${_esc(m)}" aria-controls="${_PANE}-panel" ` +
       `tabindex="${on ? 0 : -1}" ` +
-      `data-cb-mode="${m}" role="tab" aria-selected="${on}">${m.toUpperCase()}</button>`;
+      `data-cb-mode="${_esc(m)}" role="tab" aria-selected="${on}">${_esc(m.toUpperCase())}</button>`;
   }).join('');
   return `<div class="cb-modes" role="tablist" aria-label="Mode">${btns}</div>`;
 }
@@ -201,7 +234,7 @@ function _modeBar() {
 // panel's content, it does not show another panel).
 function _panel(inner) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}">${inner}</div>`;
 }
 
 function _html(data) {
@@ -254,7 +287,7 @@ function _wireModes(mount) {
   bar.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest ? e.target.closest('.cb-mode-btn') : null;
     if (!btn) return;
-    const m = btn.getAttribute('data-cb-mode');
+    const m = _pickMode(btn.getAttribute('data-cb-mode'));
     if (m && m !== _mode) { _mode = m; _sig = ''; renderChampBenchmarks(); }
   });
   bar.addEventListener('keydown', _onModeKeydown);
@@ -282,20 +315,23 @@ function _onModeKeydown(e) {
 // S144-U-404: every repaint swaps the mount with innerHTML, which destroys
 // the focused control, so a keyboard user who selected a mode landed on
 // <body>. Note which mount control held focus (by its stable data attribute)
-// and focus its rebuilt twin after the swap.
+// and focus its rebuilt twin after the swap. s185 C31a: the selector is
+// built only from an allow-listed mode constant, never the attribute text.
 function _focusSel(mount) {
   const ae = document.activeElement;
   if (!ae || ae === mount || !mount.contains(ae)) return '';
-  for (const a of ['data-cb-mode']) {
-    const v = ae.getAttribute(a);
-    if (v !== null) return `[${a}="${v}"]`;
-  }
-  return '';
+  const m = _pickMode(ae.getAttribute('data-cb-mode'));
+  return m ? `[data-cb-mode="${m}"]` : '';
 }
 
 function _swap(mount, html) {
   const sel = _focusSel(mount);
   mount.innerHTML = html;
+  if (!mount._cbImgWired) {
+    // 'error' does not bubble: listen in the capture phase, once per mount.
+    mount._cbImgWired = true;
+    mount.addEventListener('error', _onImgError, true);
+  }
   _wireModes(mount);
   const el = sel ? mount.querySelector(sel) : null;
   if (el) el.focus({ preventScroll: true });
@@ -352,4 +388,8 @@ export function renderChampBenchmarks() {
 }
 
 // Test seam (web/js/panels/codeql_js_hardening.test.mjs).
-export const __test = { _esc, _statCell };
+export const __test = {
+  _esc, _statCell, _row, _html, _pickMode, _champImgTag, _safeImgUrl, _cdnFor,
+  _onImgError, _focusSel,
+  _setMode: (v) => { const m = _pickMode(v); if (m) _mode = m; return _mode; },
+};
