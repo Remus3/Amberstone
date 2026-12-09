@@ -183,10 +183,14 @@ function cyclePlan(opts) {
   // WA9 (s185 C49): the host keeps its status, host_stops.json and the
   // deploy key under the state root; the cycle must read them there.
   const stateArgs = isAbsLocal(o.stateRoot) ? ["--state-root", path.resolve(o.stateRoot.trim())] : [];
+  // RM-2175 (s185 C54): -I ignores PYTHONPYCACHEPREFIX, so the cycle's
+  // bytecode cache is moved by -X (the host's services use the same
+  // <state root>/pycache, service_host.py PYCACHE_DIR).
+  const pyArgs = stateArgs.length ? ["-X", "pycache_prefix=" + path.join(stateArgs[1], "pycache")] : [];
   if (mode === "run") {
-    args = ["-I", script, "--root", root, ...stateArgs, "run", "--source", src.source, "--channel", channel];
+    args = [...pyArgs, "-I", script, "--root", root, ...stateArgs, "run", "--source", src.source, "--channel", channel];
   } else {
-    args = ["-I", script, "--root", root, ...stateArgs, mode];
+    args = [...pyArgs, "-I", script, "--root", root, ...stateArgs, mode];
   }
   if (mode === "resume" && o.restartsSent === true) {
     args.push("--restarts-sent");
@@ -302,6 +306,19 @@ function gameInTasklist(text) {
     }
   }
   return { ok: true, running: false };
+}
+
+// RM-2175 (s185 C54): where those two records live. The cycle's own
+// update_cycle.json follows the relocated state root (update_cycle.py
+// --state-root); the updater's update_state.json stays with the install.
+function recordPaths(root, stateRoot) {
+  const dir = (r) => path.join(path.resolve(r.trim()), "ops", "runtime", "launcher");
+  const install = dir(root);
+  const state = isAbsLocal(stateRoot) ? dir(stateRoot) : install;
+  return {
+    cycle: path.join(state, "update_cycle.json"),
+    updater: path.join(install, "update_state.json"),
+  };
 }
 
 // F1: what an earlier cycle left on disk - update_cycle.json (verify, owed,
@@ -749,6 +766,7 @@ module.exports = {
   idleForUpdate,
   gameInTasklist,
   recordsFrom,
+  recordPaths,
   resumeDue,
   hostStopGraceMs,
   deployInFlight,

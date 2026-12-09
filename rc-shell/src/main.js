@@ -2906,9 +2906,9 @@ function readBackendRecords() {
   if (!backendRoot) {
     return bu.recordsFrom(null, null);
   }
-  const dir = path.join(backendRoot, "ops", "runtime", "launcher");
-  return bu.recordsFrom(readTextOrNull(path.join(dir, "update_cycle.json")),
-    readTextOrNull(path.join(dir, "update_state.json")));
+  // RM-2175: the cycle record sits under the state root the cycle was handed.
+  const files = bu.recordPaths(backendRoot, stateRelocated ? stateRoot : null);
+  return bu.recordsFrom(readTextOrNull(files.cycle), readTextOrNull(files.updater));
 }
 
 // F2: a deploy worker is running right now (deploy_requests/*.deploying).

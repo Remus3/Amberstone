@@ -86,13 +86,42 @@ test("cyclePlan: the documented argv (-I, the cycle script, root, run, source, c
 test("cyclePlan: a relocated state root rides as a top-level --state-root (WA9, s185 C49)", () => {
   const state = path.join(path.dirname(path.resolve(ROOT)), "state-root");
   const run = plan({ stateRoot: state });
-  assert.deepStrictEqual(run.args.slice(0, 7), ["-I", CYCLE, "--root", path.resolve(ROOT),
+  assert.deepStrictEqual(run.args.slice(2, 9), ["-I", CYCLE, "--root", path.resolve(ROOT),
     "--state-root", path.resolve(state), "run"]);
   const resume = plan({ mode: "resume", stateRoot: state });
-  assert.deepStrictEqual(resume.args.slice(2, 7), ["--root", path.resolve(ROOT),
+  assert.deepStrictEqual(resume.args.slice(4, 9), ["--root", path.resolve(ROOT),
     "--state-root", path.resolve(state), "resume"]);
   for (const bad of [null, "", "relative/dir", 7]) {
     assert.ok(!plan({ stateRoot: bad }).args.includes("--state-root"), String(bad));
+  }
+});
+
+test("cyclePlan: a relocated state root moves the cycle's bytecode cache by -X (RM-2175, s185 C54)", () => {
+  const state = path.join(path.dirname(path.resolve(ROOT)), "state-root");
+  const prefix = ["-X", "pycache_prefix=" + path.join(path.resolve(state), "pycache"), "-I"];
+  for (const mode of ["run", "resume", "rollback"]) {
+    assert.deepStrictEqual(plan({ mode, stateRoot: state }).args.slice(0, 3), prefix, mode);
+  }
+  for (const bad of [null, "", "relative/dir", 7]) {
+    const args = plan({ stateRoot: bad }).args;
+    assert.strictEqual(args[0], "-I", String(bad));
+    assert.ok(!args.includes("-X"), String(bad));
+  }
+});
+
+test("recordPaths: the cycle record follows the state root, the updater's stays in the install (RM-2175)", () => {
+  const root = path.resolve(ROOT);
+  const state = path.join(path.dirname(root), "state-root");
+  const rel = path.join(state, "ops", "runtime", "launcher");
+  assert.deepStrictEqual(bu.recordPaths(ROOT, state), {
+    cycle: path.join(rel, "update_cycle.json"),
+    updater: path.join(root, "ops", "runtime", "launcher", "update_state.json"),
+  });
+  for (const none of [null, "", "relative/dir"]) {
+    assert.deepStrictEqual(bu.recordPaths(ROOT, none), {
+      cycle: path.join(root, "ops", "runtime", "launcher", "update_cycle.json"),
+      updater: path.join(root, "ops", "runtime", "launcher", "update_state.json"),
+    }, String(none));
   }
 });
 
