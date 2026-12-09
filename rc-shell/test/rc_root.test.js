@@ -327,9 +327,13 @@ function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// The listener's `"ops" / "runtime" / "<name>"` path expression for one name.
+// The listener's `"ops" / "runtime" / "<name>"` path expression for one name,
+// or its WA9 form (s185 C45a) `state_path("ops", "runtime", "<name>")`: the
+// same relative path under the runtime-state root (core/runtime_paths.py).
 function signalPathRe(name) {
-  return new RegExp('"ops"\\s*/\\s*"runtime"\\s*/\\s*"' + escapeRegExp(name) + '"');
+  const n = escapeRegExp(name);
+  return new RegExp('"ops"\\s*/\\s*"runtime"\\s*/\\s*"' + n + '"' +
+    '|state_path\\(\\s*"ops"\\s*,\\s*"runtime"\\s*,\\s*"' + n + '"\\s*\\)');
 }
 
 test("contract: a signal name's regex metacharacters are literal (CodeQL alert 67)", () => {
@@ -338,6 +342,7 @@ test("contract: a signal name's regex metacharacters are literal (CodeQL alert 6
   const name = "a.b*c+d?e^f$g{1}h(i)j|k[l]m\\n.flag";
   const re = signalPathRe(name);
   assert.match('"ops" / "runtime" / "' + name + '"', re);
+  assert.match('state_path("ops", "runtime", "' + name + '")', re);
   const nearMisses = [
     "aXb*c+d?e^f$g{1}h(i)j|k[l]m\\n.flag",
     "a.bbbc+d?e^f$g{1}h(i)j|k[l]m\\n.flag",
@@ -350,6 +355,7 @@ test("contract: a signal name's regex metacharacters are literal (CodeQL alert 6
   ];
   for (const near of nearMisses) {
     assert.doesNotMatch('"ops" / "runtime" / "' + near + '"', re, near);
+    assert.doesNotMatch('state_path("ops", "runtime", "' + near + '")', re, near);
   }
 });
 
