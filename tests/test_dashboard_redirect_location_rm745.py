@@ -46,9 +46,9 @@ class _Ok(BaseHTTPRequestHandler):
 
 @pytest.fixture(autouse=True)
 def injected_allowlist(monkeypatch):
-    """RM-772: the 301 echoes only a Host the RM-759 allowlist passes, so the
-    placeholder names these tests redirect to are injected (never the live
-    per-host config)."""
+    """RM-772: the 301 echoes only a Host the RM-759 allowlist passes. Since
+    the loopback-only order (2026-12-08) that is loopback only, whatever a
+    stale per-host config names; these tests redirect to ``localhost``."""
     names = _handler.build_allowed_host_names(
         cfg={"tailnet_name": "rc-host",
              "tailnet_fqdn": "rc-host.example-tailnet.ts.net"}, env="")
@@ -134,14 +134,14 @@ def test_a_line_break_in_host_injects_nothing(port, host_value):
 def test_a_control_byte_in_the_path_is_percent_encoded(port, target,
                                                        expected_path):
     lines, _body = _redirect(
-        port, b"GET " + target + b" HTTP/1.1\r\nHost: rc-host:8888\r\n\r\n")
-    assert _location(lines) == _expected("rc-host", expected_path)
+        port, b"GET " + target + b" HTTP/1.1\r\nHost: localhost:8888\r\n\r\n")
+    assert _location(lines) == _expected("localhost", expected_path)
 
 
 def test_a_non_ascii_path_is_percent_encoded_not_mangled(port):
     lines, _body = _redirect(
-        port, b"GET /caf\xc3\xa9 HTTP/1.1\r\nHost: rc-host\r\n\r\n")
-    assert _location(lines) == _expected("rc-host", "/caf%C3%A9")
+        port, b"GET /caf\xc3\xa9 HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    assert _location(lines) == _expected("localhost", "/caf%C3%A9")
 
 
 def test_a_bracketed_ipv6_host_keeps_its_address(port):
@@ -164,9 +164,9 @@ def test_a_host_that_is_not_a_plain_host_falls_back_to_the_default(port,
 
 def test_the_body_escapes_the_url_for_html(port):
     lines, body = _redirect(
-        port, b'GET /a"><b>x&y HTTP/1.1\r\nHost: rc-host\r\n\r\n')
+        port, b'GET /a"><b>x&y HTTP/1.1\r\nHost: localhost\r\n\r\n')
     location = _location(lines)
-    assert location == _expected("rc-host", '/a"><b>x&y')
+    assert location == _expected("localhost", '/a"><b>x&y')
     assert b'"><b>' not in body, body
     escaped = html.escape(location.decode("ascii"), quote=True).encode("ascii")
     assert body.count(escaped) == 2, body
@@ -175,12 +175,15 @@ def test_the_body_escapes_the_url_for_html(port):
 # -- the normal 301 is unchanged ----------------------------------------------
 
 @pytest.mark.parametrize("host_value, host", [
-    (b"rc-host:8888", "rc-host"),
-    (b"RC-HOST", "RC-HOST"),
-    (b"rc-host.example-tailnet.ts.net:8888", "rc-host.example-tailnet.ts.net"),
-    (b"192.0.2.7:8888", "192.0.2.7"),
+    (b"localhost:8888", "localhost"),
+    (b"LOCALHOST", "LOCALHOST"),
     (b"127.0.0.1", "127.0.0.1"),
-], ids=["name-port", "upper", "fqdn", "lan-v4", "loopback"])
+    # Loopback-only order: tailnet / LAN Hosts fall back to the default.
+    (b"rc-host:8888", "127.0.0.1"),
+    (b"rc-host.example-tailnet.ts.net:8888", "127.0.0.1"),
+    (b"192.0.2.7:8888", "127.0.0.1"),
+], ids=["name-port", "upper", "loopback", "tailnet-name", "tailnet-fqdn",
+        "lan-v4"])
 def test_a_normal_request_gets_the_same_301(port, host_value, host):
     lines, body = _redirect(
         port, b"GET /api/state?x=1&y=2 HTTP/1.1\r\nHost: " + host_value

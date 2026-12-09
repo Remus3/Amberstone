@@ -84,10 +84,10 @@
     },
     {
       "id": "phase3-d011",
-      "title": "Topology - Legion is the only runtime host (1-PC, ADR-011), prefer tailnet hostnames",
+      "title": "Topology - Legion is the only runtime host (1-PC, ADR-011), loopback only",
       "decided_at": "2026-04-22",
-      "summary": "Revised 2026-10-22 (C6 F3) from the 2026-04-22 3-machine entry. Legion (tailnet node rc-host / 100.64.0.x in tailnet example-tailnet, LAN 192.0.2.x) is the only runtime host (ADR-011, phase3-d021): League + Vanguard + RC + supervisor + vision server + web dashboard + OBS all run there. Game-PC was retired from the pipeline 2026-05-29 (ADR-011, phase3-d021) and the Peer bridge was decommissioned 2026-06-24 (ADR-012, phase3-d024); neither has a live role. Real node names and addresses are per-host config in gitignored ops/local_hosts.json, never a tracked file. Prefer tailnet hostnames over LAN IPs (MagicDNS old hostname de-registers instantly on rename); code defaults to loopback. Vision runs in-process at 127.0.0.1:8889; the game host is config (core/game_host.py RC_GAME_HOST, default 127.0.0.1).",
-      "source": "CLAUDE.md / Topology + ADR-011 (phase3-d021) + ADR-012 (phase3-d024); revised by C6 F3",
+      "summary": "Revised 2026-10-22 (C6 F3) from the 2026-04-22 3-machine entry, and 2026-12-08 by OPERATOR ORDER (\"remove tailscale as a thing\"). Legion is the only runtime host (ADR-011, phase3-d021): League + Vanguard + RC + supervisor + vision server + web dashboard + OBS all run there, and RC is single-machine and loopback-only: no tailnet name, tailnet or LAN address, or CGNAT allowlist. The certificate SANs, every Host / Origin allow-list and the rc-shell origin allow-list are loopback only (127.0.0.1, ::1, localhost). Game-PC was retired from the pipeline 2026-05-29 (ADR-011, phase3-d021) and the Peer bridge was decommissioned 2026-06-24 (ADR-012, phase3-d024); neither has a live role. A stale gitignored ops/local_hosts.json is inert. Vision runs in-process at 127.0.0.1:8889; the game host is config (core/game_host.py RC_GAME_HOST, default 127.0.0.1).",
+      "source": "CLAUDE.md / Topology + ADR-011 (phase3-d021) + ADR-012 (phase3-d024); revised by C6 F3 and the OPERATOR ORDER 2026-12-08",
       "authority": "operator"
     },
     {
@@ -215,8 +215,8 @@
     "runtime_hosts": [
       "legion_pc"
     ],
-    "legion_pc": "rc-host",
-    "legion_tailnet_address": "100.64.0.x",
+    "legion_pc": "localhost",
+    "network": "loopback-only (OPERATOR ORDER 2026-12-08)",
     "install_root": "<repo>\\",
     "retired": "Game-PC retired 2026-05-29 (ADR-011, phase3-d021); Peer bridge decommissioned 2026-06-24 (ADR-012, phase3-d024)"
   },

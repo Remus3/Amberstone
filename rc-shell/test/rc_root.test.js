@@ -265,36 +265,22 @@ test("signalPaths: the three hotkey signal files under <root>/ops/runtime (M3)",
   assert.strictEqual(rr.signalPaths(null), null);
 });
 
-test("localHostsPath / tlsCertPath: the per-host config + dashboard cert", () => {
-  assert.strictEqual(rr.localHostsPath(ROOT_A), path.join(ROOT_A, "ops", "local_hosts.json"));
+test("tlsCertPath: the dashboard cert", () => {
   assert.strictEqual(rr.tlsCertPath(ROOT_A), path.join(ROOT_A, "ops", "tls", "rc.pem"));
-  assert.strictEqual(rr.localHostsPath(null), null);
   assert.strictEqual(rr.tlsCertPath(undefined), null);
 });
 
-// ---- readLocalHosts ---------------------------------------------------------
+// ---- loopback-only: no per-host config is read (OPERATOR ORDER 2026-12-08) ----
 
-test("readLocalHosts: the parsed object; {} when absent / malformed / non-object", () => {
-  const want = path.join(ROOT_A, "ops", "local_hosts.json");
-  const reader = (body) => (p) => {
-    if (p !== want) {
-      throw new Error("ENOENT");
-    }
-    return body;
-  };
-  assert.deepStrictEqual(rr.readLocalHosts(ROOT_A, reader('{"tailnet_name": "rc-host"}')), {
-    tailnet_name: "rc-host",
-  });
-  assert.deepStrictEqual(rr.readLocalHosts(ROOT_A, reader("{ nope")), {});
-  assert.deepStrictEqual(rr.readLocalHosts(ROOT_A, reader("[1,2]")), {});
-  assert.deepStrictEqual(rr.readLocalHosts(ROOT_A, reader("null")), {});
-  assert.deepStrictEqual(rr.readLocalHosts(ROOT_B, reader("{}")), {}); // ENOENT
-  assert.deepStrictEqual(rr.readLocalHosts(null, reader("{}")), {});
-});
-
-test("readLocalHosts: an oversized file is refused", () => {
-  const big = '{"x":"' + "a".repeat(rr.MAX_LOCAL_HOSTS_BYTES + 1) + '"}';
-  assert.deepStrictEqual(rr.readLocalHosts(ROOT_A, () => big), {});
+test("loopback-only: the shell never reads ops/local_hosts.json", () => {
+  assert.strictEqual(rr.readLocalHosts, undefined);
+  assert.strictEqual(rr.localHostsPath, undefined);
+  assert.strictEqual(rr.MAX_LOCAL_HOSTS_BYTES, undefined);
+  for (const f of ["rc_root.js", "main.js", "config.js"]) {
+    const src = fs.readFileSync(path.join(__dirname, "..", "src", f), "utf8");
+    assert.ok(!src.includes("readLocalHosts"), f);
+    assert.ok(!/["']local_hosts\.json["']/.test(src), f);
+  }
 });
 
 // ---- defaultProbe (the one real-fs helper) -----------------------------------

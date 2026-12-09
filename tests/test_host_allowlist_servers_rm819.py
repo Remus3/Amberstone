@@ -24,8 +24,9 @@ is not origin-form (RM-774), HTTP/0.9 closed - before any route runs.
 The route handlers are replaced by recorders in most tests, so the gate is
 measured on its own and no route reads live state; one test per server
 drives the REAL route. Every name is a placeholder (rc-host, example-tailnet,
-100.64.0.x, 192.0.2.x); the allowlist is INJECTED and the live per-host
-config (``ops/local_hosts.json``) is never read.
+100.64.0.x, 192.0.2.x); ``_CFG`` is a STALE per-host config that must widen
+nothing (OPERATOR ORDER 2026-12-08: RC is loopback-only), and the live
+per-host config (``ops/local_hosts.json``) is never read.
 """
 from __future__ import annotations
 
@@ -273,14 +274,24 @@ def test_a_rebound_host_is_421_before_any_route(gated, rebound):
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1:{p}", "localhost:{p}", "[::1]:{p}",
-                                  "rc-host:{p}", "RC-HOST",
-                                  "rc-host.example-tailnet.ts.net:{p}",
-                                  "100.64.0.5:{p}", "192.0.2.77"])
+                                  "LOCALHOST"])
 def test_an_allowed_host_still_reaches_the_route(gated, host):
     name, port, calls, _srv = gated
     reply = _get(port, host.format(p=port))
     assert _status(reply) == 200, (name, reply[:200])
     assert calls == [("GET", "/health")], name
+
+
+@pytest.mark.parametrize("host", ["rc-host:{p}", "RC-HOST",
+                                  "rc-host.example-tailnet.ts.net:{p}",
+                                  "100.64.0.5:{p}", "192.0.2.77"])
+def test_a_tailnet_or_lan_host_is_421(gated, host):
+    """Positive control for the loopback-only order: the tailnet / LAN
+    Hosts a stale per-host config names are refused on every server."""
+    name, port, calls, _srv = gated
+    reply = _get(port, host.format(p=port))
+    assert _status(reply) == 421, (name, reply[:200])
+    assert calls == [], name
 
 
 def test_a_request_without_host_still_reaches_the_route(gated):

@@ -299,13 +299,22 @@ def test_is_allowed_host_refuses_a_scoped_literal_directly(raw):
     assert not _host_gate.is_allowed_host(raw)
 
 
-@pytest.mark.parametrize("value, want", [("[fe80::1]:8888", "fe80::1"),
-                                         ("[::1]", "::1"),
-                                         ("fe80::1", "fe80::1")])
-def test_an_unscoped_ipv6_literal_still_passes(value, want):
-    """Negative control: the RM-819 (c) IP-literal rule is unchanged."""
+@pytest.mark.parametrize("value, want", [("[::1]", "::1"),
+                                         ("[::1]:8888", "::1"),
+                                         ("::1", "::1")])
+def test_an_unscoped_loopback_ipv6_literal_still_passes(value, want):
+    """Negative control: unscoped ::1 still passes."""
     assert _host_gate.host_header_hostname(value) == want
     assert _host_gate.is_allowed_host(want)
+
+
+@pytest.mark.parametrize("value, want", [("[fe80::1]:8888", "fe80::1"),
+                                         ("fe80::1", "fe80::1")])
+def test_an_unscoped_non_loopback_ipv6_literal_is_refused(value, want):
+    """The RM-819 (c) any-IP-literal rule is gone: RC is loopback-only
+    (OPERATOR ORDER 2026-12-08), so a link-local literal is refused too."""
+    assert _host_gate.host_header_hostname(value) == want
+    assert not _host_gate.is_allowed_host(want)
 
 
 @pytest.fixture

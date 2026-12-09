@@ -163,7 +163,6 @@ const toggleDrag = tog.makeToggleDrag({ thresholdPx: tog.TOGGLE_DEFAULTS.dragThr
 
 // --- PKG-6 launcher state ------------------------------------------------------
 let backendRoot = null; // the resolved RC backend root (./rc_root); null = none found.
-let localHosts = {}; // <root>/ops/local_hosts.json (widens the origin allow-list, S2).
 let hostChild = null; // the service host ChildProcess while it runs.
 let hostEnabled = false; // a host spawn was planned and attempted this launch.
 let hostPid = null; // its pid (the status file is filtered by it).
@@ -658,11 +657,10 @@ function loadShellState() {
 }
 
 // The origin config: env RC_ORIGIN > the host-served origin (PKG-6, M4) >
-// saved > default, each VALIDATED against loopback + this host's
-// ops/local_hosts.json (S2). servedOrigin is optional.
+// saved > default, each VALIDATED as loopback-only (S2; OPERATOR ORDER
+// 2026-12-08: no per-host allow-list). servedOrigin is optional.
 function resolveShellConfig(servedOrigin) {
   const cfg = cfgmod.resolveConfig(store.load(statePath(), {}), process.env, {
-    localHosts,
     servedOrigin: typeof servedOrigin === "string" ? servedOrigin : undefined,
   });
   return cfg;
@@ -2050,7 +2048,6 @@ function resolveBackend() {
     console.log("[rc-shell] backend root candidates refused: " + JSON.stringify(r.rejected));
   }
   console.log("[rc-shell] backend root: " + (r.root ? "found (" + r.source + ")" : "none"));
-  localHosts = rcRoot.readLocalHosts(backendRoot);
 }
 
 // S6: productName moved userData from <appData>/rc-shell to

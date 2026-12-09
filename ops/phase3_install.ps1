@@ -10,9 +10,10 @@
 # Idempotent: safe to re-run. Requires an elevated shell.
 #
 # What this does:
-#   1. Inbound firewall rules for the LAN subnet only:
-#       - RC-Phase3-WebUI    : TCP 8890
-#       - RC-Phase3-WSIngest : TCP 8891
+#   1. Removes the retired inbound LAN firewall rules, if present
+#      (RC-Phase3-WebUI TCP 8890, RC-Phase3-WSIngest TCP 8891). RC is
+#      single-machine and loopback-only (OPERATOR ORDER 2026-12-08), so no
+#      inbound rule is needed: loopback traffic never crosses the firewall.
 #   2. Task Scheduler entry "RC-Phase3-Supervisor":
 #       - Triggers at startup, 30s delay
 #       - Runs pythonw.exe -m agents.supervisor in the repo root
@@ -25,50 +26,24 @@ $ProjectRoot  = Split-Path -Parent $PSScriptRoot
 $PythonExe    = "$env:LOCALAPPDATA\Programs\Python\Python314\pythonw.exe"
 $TaskName     = 'RC-Phase3-Supervisor'
 
-# The LAN subnet is per-host config (gitignored ops\local_hosts.json
-# `lan_subnet`, template ops\local_hosts.example.json), never a tracked literal.
-$LanSubnet    = ''
-$hostsFile    = Join-Path $ProjectRoot 'ops\local_hosts.json'
-if (Test-Path $hostsFile) {
-    $LanSubnet = [string](Get-Content -Raw -Path $hostsFile | ConvertFrom-Json).lan_subnet
-}
-if (-not $LanSubnet.Trim()) {
-    Write-Host 'set lan_subnet in ops\local_hosts.json first (no firewall rule without it)' -ForegroundColor Red
-    exit 1
-}
-
-function Ensure-FirewallRule {
-    param(
-        [string]$Name,
-        [int]$Port,
-        [string]$Description
-    )
+function Remove-RetiredFirewallRule {
+    param([string]$Name)
     $existing = Get-NetFirewallRule -DisplayName $Name -ErrorAction SilentlyContinue
     if ($existing) {
-        Write-Host "firewall rule already exists: $Name (port $Port) -- updating"
         Remove-NetFirewallRule -DisplayName $Name -ErrorAction SilentlyContinue
+        Write-Host "retired LAN firewall rule removed: $Name"
     }
-    New-NetFirewallRule `
-        -DisplayName $Name `
-        -Direction Inbound `
-        -Action Allow `
-        -Protocol TCP `
-        -LocalPort $Port `
-        -RemoteAddress $LanSubnet `
-        -Profile Any `
-        -Description $Description | Out-Null
-    Write-Host "firewall rule set: $Name TCP/$Port from $LanSubnet"
 }
 
 Write-Host '=== Phase 3 installer ==='
 Write-Host "ProjectRoot: $ProjectRoot"
 Write-Host "Python:      $PythonExe"
-Write-Host "LAN:         $LanSubnet"
+Write-Host 'Network:     loopback only (no inbound firewall rule)'
 Write-Host ''
 
-# --- 1. firewall --------------------------------------------------------
-Ensure-FirewallRule -Name 'RC-Phase3-WebUI'    -Port 8890 -Description 'Riot Commander Phase 3 web UI'
-Ensure-FirewallRule -Name 'RC-Phase3-WSIngest' -Port 8891 -Description 'Riot Commander Phase 3 WebSocket relay'
+# --- 1. firewall: loopback-only, so the old LAN rules go -----------------
+Remove-RetiredFirewallRule -Name 'RC-Phase3-WebUI'
+Remove-RetiredFirewallRule -Name 'RC-Phase3-WSIngest'
 
 # --- 2. scheduled task --------------------------------------------------
 $action = New-ScheduledTaskAction `

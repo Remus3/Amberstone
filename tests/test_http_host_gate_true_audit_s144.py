@@ -46,6 +46,7 @@ _HOST = "127.0.0.1"
 
 @pytest.fixture(autouse=True)
 def injected_allowlist(monkeypatch):
+    # env="rc-host" must widen nothing (loopback-only order, 2026-12-08).
     names = gate.build_allowed_host_names(cfg={}, env="rc-host")
     monkeypatch.setattr(gate, "_allowed_names_cache", names)
     return names
@@ -307,6 +308,7 @@ def test_f3_first_refusal_is_logged_once(capture):
 
 @pytest.mark.parametrize("request_line, host, status", [
     (b"GET / HTTP/1.1", b"rebind.example", b"421"),
+    (b"GET / HTTP/1.1", b"rc-host:8888", b"421"),
     (b"GET http://rebind.example/ HTTP/1.1", b"127.0.0.1", b"400"),
 ])
 def test_f4_refused_head_gets_no_100_continue(serve, capture, request_line,
@@ -323,7 +325,7 @@ def test_f4_refused_head_gets_no_100_continue(serve, capture, request_line,
 def test_f4_allowed_head_still_gets_100_continue(serve, capture):
     lg, _cap = capture
     port = serve(_handler_class(lg, protocol="HTTP/1.1"))
-    head = (b"GET / HTTP/1.1\r\nHost: rc-host:8888\r\n"
+    head = (b"GET / HTTP/1.1\r\nHost: localhost:8888\r\n"
             b"Expect: 100-continue\r\nContent-Length: 0\r\n"
             b"Connection: close\r\n\r\n")
     reply = _exchange(port, head)

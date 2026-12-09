@@ -555,6 +555,13 @@ def test_w5_push_refuses_a_foreign_origin_by_default(logs, monkeypatch):
     "https://evilrc-host:8888",
     "https://rc-host.evil.example:8888",
     "https://sub.rc-host:8888",
+    # Loopback-only order: the tailnet / LAN pages an old caller would
+    # still name in origin_hosts are refused (positive control).
+    "https://rc-host:8888",
+    "https://RC-HOST:8888",
+    "https://rc-host.example-tailnet.ts.net:8888",
+    "https://100.64.0.7:8888",
+    "https://192.0.2.10:8888",
 ])
 def test_w5_push_refuses_foreign_origins(logs, origin):
     async def body(srv, base, _port):
@@ -562,7 +569,8 @@ def test_w5_push_refuses_foreign_origins(logs, origin):
         assert srv.push_subscribers == 0
         assert any("REFUSE" in m for m in logs.messages())
 
-    _run(_serve(body, origin_hosts=["rc-host"]))
+    _run(_serve(body, origin_hosts=["rc-host", "rc-host.example-tailnet.ts.net",
+                                    "100.64.0.7", "192.0.2.10"]))
 
 
 @pytest.mark.parametrize("origin", [
@@ -571,21 +579,31 @@ def test_w5_push_refuses_foreign_origins(logs, origin):
     "https://localhost:8888",
     "http://127.0.0.1:8890",
     "https://[::1]:8888",
-    "https://RC-HOST:8888",
-    "https://rc-host.example-tailnet.ts.net:8888",
 ])
-def test_w5_push_accepts_loopback_and_dashboard_san_origins(logs, origin):
+def test_w5_push_accepts_loopback_origins(logs, origin):
     async def body(srv, base, _port):
         assert await _handshake_status(base + "/push", origin) == 101
 
     _run(_serve(body, origin_hosts=["rc-host", "rc-host.example-tailnet.ts.net"]))
 
 
-def test_w5_default_origin_hosts_come_from_local_hosts_cert_sans(logs, monkeypatch):
+def test_w5_origin_hosts_keep_loopback_entries_only(logs, monkeypatch):
+    """Even a widened cert_sans (a stale caller) never puts a tailnet or
+    LAN host into the /push origin allow-list."""
     from core import local_hosts
-    monkeypatch.setattr(local_hosts, "cert_sans", lambda cfg=None: [" Rc-Host ", "100.64.0.7"])
+    monkeypatch.setattr(local_hosts, "cert_sans",
+                        lambda cfg=None: [" Rc-Host ", "100.64.0.7", "192.0.2.10",
+                                          " LocalHost ", "::1"])
     srv = ws_server.WSServer(host="127.0.0.1", port=0)
-    assert srv._origin_hosts == frozenset({"rc-host", "100.64.0.7"})
+    assert srv._origin_hosts == frozenset({"localhost", "::1"})
+    srv = ws_server.WSServer(host="127.0.0.1", port=0,
+                             origin_hosts=["rc-host", "100.64.0.7", "127.0.0.1"])
+    assert srv._origin_hosts == frozenset({"127.0.0.1"})
+
+
+def test_w5_default_origin_hosts_are_loopback(logs):
+    srv = ws_server.WSServer(host="127.0.0.1", port=0)
+    assert srv._origin_hosts == frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 @pytest.mark.parametrize("path,origins,peer,refused", [
@@ -596,7 +614,8 @@ def test_w5_default_origin_hosts_come_from_local_hosts_cert_sans(logs, monkeypat
     ("/ingest", ["https://127.0.0.1:8888"], ("127.0.0.1", 1), True),
     ("/push", [], ("100.64.0.9", 1), False),
     ("/push", ["https://127.0.0.1:8888", "https://127.0.0.1:8888"], ("127.0.0.1", 1), True),
-    ("/push", ["https://rc-host:8888"], ("127.0.0.1", 1), False),
+    ("/push", ["https://rc-host:8888"], ("127.0.0.1", 1), True),
+    ("/push", ["https://100.64.0.7:8888"], ("127.0.0.1", 1), True),
     ("/push", ["https://other-host:8888"], ("127.0.0.1", 1), True),
     ("/push", ["https://evilrc-host:8888"], ("127.0.0.1", 1), True),
     ("/push", ["https://rc-host.evil.example:8888"], ("127.0.0.1", 1), True),

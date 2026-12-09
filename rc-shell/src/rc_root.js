@@ -54,10 +54,6 @@ const SIGNAL_FILES = Object.freeze({
   visibleToggle: "overlay_visible_toggle.txt",
 });
 
-// ops/local_hosts.json is a handful of short strings; anything this large is
-// not a per-host config and is refused rather than parsed.
-const MAX_LOCAL_HOSTS_BYTES = 64 * 1024;
-
 // Real-filesystem probe: "file" | "dir" | null. Never throws.
 function defaultProbe(p) {
   if (typeof p !== "string" || !p) {
@@ -236,37 +232,10 @@ function signalPaths(root) {
   });
 }
 
-// <root>/ops/local_hosts.json (gitignored per-host config, core/local_hosts.py).
-function localHostsPath(root) {
-  return usableRoot(root) ? path.join(root, "ops", "local_hosts.json") : null;
-}
-
 // <root>/ops/tls/rc.pem - the leaf the dashboard serves (dashboard/server.py
 // cert_path); tls_pin.js derives the install's pin from it.
 function tlsCertPath(root) {
   return usableRoot(root) ? path.join(root, "ops", "tls", "rc.pem") : null;
-}
-
-// The per-host config as an object; {} when the root is missing, the file is
-// absent / unreadable / oversized / malformed, or the JSON is not an object
-// (mirrors core/local_hosts.py load()). readFile is injectable:
-// (path) -> string, may throw.
-function readLocalHosts(root, readFile) {
-  const p = localHostsPath(root);
-  if (!p) {
-    return {};
-  }
-  const read = typeof readFile === "function" ? readFile : (f) => fs.readFileSync(f, "utf8");
-  try {
-    const text = read(p);
-    if (typeof text !== "string" || text.length > MAX_LOCAL_HOSTS_BYTES) {
-      return {};
-    }
-    const doc = JSON.parse(text);
-    return doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
-  } catch (_e) {
-    return {};
-  }
 }
 
 module.exports = {
@@ -274,7 +243,6 @@ module.exports = {
   RC_ROOT_ARG,
   ROOT_MARKERS,
   SIGNAL_FILES,
-  MAX_LOCAL_HOSTS_BYTES,
   defaultProbe,
   argRoot,
   checkRoot,
@@ -282,7 +250,5 @@ module.exports = {
   runtimeDir,
   runtimeFile,
   signalPaths,
-  localHostsPath,
   tlsCertPath,
-  readLocalHosts,
 };

@@ -13,18 +13,19 @@ rebind.example:8890:127.0.0.1 http://rebind.example:8890/api/queue`` -> 200.
 thing in the way.
 
 THE FIX. Both handlers refuse, with 421 Misdirected Request, any request
-whose Host names something other than loopback, an IP literal, or one of
-this machine's configured names (``core.local_hosts`` cert SANs and tailnet
-names, plus the ``RC_ALLOWED_HOSTS`` env extras). An IP-literal Host can
-never be the product of a rebinding - the attack needs a NAME whose answer
-changes - so any IP literal passes and a LAN viewer survives a DHCP move. A
-missing Host passes (browsers always send one; HTTP/1.0 scripts may not).
+whose Host names something other than loopback. OPERATOR ORDER 2026-12-08
+("remove tailscale as a thing") made RC loopback-only: the allowlist is
+exactly localhost, 127.0.0.0/8 and ::1. The per-host config's tailnet / LAN
+names and addresses and the old ``RC_ALLOWED_HOSTS`` env extras are ignored,
+and a non-loopback IP literal is refused too (it used to pass for a LAN
+viewer). A missing Host passes (browsers always send one; HTTP/1.0 scripts
+may not).
 ``_same_origin_ok`` additionally requires the Origin / Referer hostname to
 be allowed, and a parse failure now refuses instead of allowing.
 
 Every name below is a placeholder (rc-host, example-tailnet, 100.64.0.x,
-192.0.2.x); the allowlist is INJECTED and the live per-host config
-(``ops/local_hosts.json``) is never read.
+192.0.2.x); ``_CFG`` is a STALE per-host config in the old shape, which
+must widen nothing, and the live ``ops/local_hosts.json`` is never read.
 """
 from __future__ import annotations
 
@@ -46,7 +47,8 @@ if TYPE_CHECKING:
 _HOST = "127.0.0.1"
 _CLOSED = (ConnectionResetError, ConnectionAbortedError)
 
-# Placeholder per-host config, in the ops/local_hosts.json shape.
+# A stale placeholder per-host config, in the old ops/local_hosts.json shape.
+# Loopback-only RC must ignore every key of it.
 _CFG = {
     "tailnet_name": "rc-host",
     "tailnet_fqdn": "rc-host.example-tailnet.ts.net",
@@ -58,12 +60,16 @@ _CFG = {
 
 _REBOUND = ("rebind.example", "rebind.example.", "localhost.rebind.example",
             "127.0.0.1.nip.io", "rc-host.rebind.example", "evil")
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+# Tailnet / LAN identities a stale config names: all refused now.
+_NON_LOOPBACK = ("rc-host", "rc-host.example-tailnet.ts.net", "100.64.0.5",
+                 "192.0.2.10", "192.0.2.77", "2001:db8::5", "0.0.0.0", "::")
 
 
 @pytest.fixture(autouse=True)
 def injected_allowlist(monkeypatch):
-    """The allowlist the servers see, built from placeholder config only."""
-    names = _handler.build_allowed_host_names(cfg=_CFG, env="")
+    """The allowlist the servers see, built from a stale config + env."""
+    names = _handler.build_allowed_host_names(cfg=_CFG, env="rc-host,evil")
     # RM-819: the cache lives in core.http_host_gate (the shared gate).
     monkeypatch.setattr(_host_gate, "_allowed_names_cache", names)
     return names
@@ -102,37 +108,40 @@ def test_host_header_hostname_rejects_malformed(value):
     assert _handler.host_header_hostname(value) is None
 
 
-def test_allowlist_is_built_from_config_lowercased_and_normalised(
-        injected_allowlist):
-    assert {"127.0.0.1", "localhost", "::1", "rc-host",
-            "rc-host.example-tailnet.ts.net"} <= injected_allowlist
-    # Non-strings and blanks are dropped, never str()-ed into a name.
-    assert "7" not in injected_allowlist and "none" not in injected_allowlist
-    assert "" not in injected_allowlist
+def test_stale_config_and_env_extras_widen_nothing(injected_allowlist):
+    assert injected_allowlist == _LOOPBACK
 
 
-def test_env_extras_are_added():
+def test_env_extras_are_ignored(monkeypatch):
     names = _handler.build_allowed_host_names(
         cfg={}, env=" Extra-Name , other.example-tailnet ,, ")
-    assert {"extra-name", "other.example-tailnet"} <= names
-    assert {"127.0.0.1", "localhost", "::1"} <= names
+    assert names == _LOOPBACK
+    monkeypatch.setenv("RC_ALLOWED_HOSTS", "rc-host")
+    assert _handler.build_allowed_host_names(cfg=_CFG) == _LOOPBACK
 
 
 def test_absent_config_is_loopback_only():
     names = _handler.build_allowed_host_names(cfg={}, env="")
-    assert names == frozenset({"127.0.0.1", "localhost", "::1"})
+    assert names == _LOOPBACK
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost", "rc-host",
-                                  "rc-host.example-tailnet.ts.net",
-                                  "100.64.0.5", "192.0.2.10", "192.0.2.77",
-                                  "2001:db8::5"])
+def test_an_injected_non_loopback_name_is_still_refused(monkeypatch):
+    """Defence in depth: even a widened cache admits loopback only."""
+    monkeypatch.setattr(_host_gate, "_allowed_names_cache",
+                        _LOOPBACK | {"rc-host"})
+    assert not _handler.is_allowed_host("rc-host")
+    assert _handler.is_allowed_host("localhost")
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost",
+                                  "127.0.0.2"])
 def test_allowed(host):
     assert _handler.is_allowed_host(host)
 
 
 @pytest.mark.parametrize("host", ["rebind.example", "localhost.rebind.example",
-                                  "127.0.0.1.nip.io", "evil", None])
+                                  "127.0.0.1.nip.io", "evil", None,
+                                  *_NON_LOOPBACK])
 def test_not_allowed(host):
     assert not _handler.is_allowed_host(host)
 
@@ -157,12 +166,18 @@ def test_same_origin_refuses_a_rebound_origin_equal_to_host():
     ("https://127.0.0.1:8888", "127.0.0.1:8888"),
     ("https://[::1]:8888", "[::1]:8888"),
     ("https://localhost:8888", "localhost:8888"),
-    ("https://rc-host:8888", "rc-host:8888"),
-    ("https://192.0.2.10:8888", "192.0.2.10:8888"),
-    ("https://127.0.0.1:8888", "rc-host:8888"),     # loopback script to LAN bind
 ])
 def test_same_origin_still_passes_legitimate_pages(origin, host):
     assert _handler._same_origin_ok(_hdrs(Origin=origin, Host=host))
+
+
+@pytest.mark.parametrize("origin, host", [
+    ("https://rc-host:8888", "rc-host:8888"),
+    ("https://192.0.2.10:8888", "192.0.2.10:8888"),
+    ("https://100.64.0.5:8888", "100.64.0.5:8888"),
+])
+def test_same_origin_refuses_tailnet_and_lan_pages(origin, host):
+    assert not _handler._same_origin_ok(_hdrs(Origin=origin, Host=host))
 
 
 def test_same_origin_without_origin_or_referer_still_passes():
@@ -251,14 +266,24 @@ def test_dashboard_refuses_a_rebound_host(dashboard, name):
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1:{p}", "localhost:{p}", "[::1]:{p}",
-                                  "rc-host:8888", "RC-HOST", "100.64.0.5:8888",
-                                  "192.0.2.10:8888",
-                                  "rc-host.example-tailnet.ts.net:8888"])
+                                  "LOCALHOST"])
 def test_dashboard_serves_allowed_hosts(dashboard, host):
     port, calls = dashboard
     reply = _get(port, host.format(p=port))
     assert _status(reply) == 200, reply[:200]
     assert calls == [("GET", "/api/state")]
+
+
+@pytest.mark.parametrize("host", ["rc-host:8888", "RC-HOST", "100.64.0.5:8888",
+                                  "192.0.2.10:8888",
+                                  "rc-host.example-tailnet.ts.net:8888"])
+def test_dashboard_refuses_a_tailnet_or_lan_host(dashboard, host):
+    """Positive control: the old tailnet / LAN Hosts are 421 now."""
+    port, calls = dashboard
+    reply = _get(port, host)
+    assert _status(reply) == 421, reply[:200]
+    assert b"misdirected_host" in reply
+    assert calls == []
 
 
 def test_dashboard_serves_a_request_without_host(dashboard):

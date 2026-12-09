@@ -17,9 +17,9 @@ const {
   clampPosition,
   originHost,
   isLoopbackHost,
-  allowedOriginHosts,
   validateOrigin,
 } = require("../src/config");
+const configModule = require("../src/config");
 
 // ---- defaultConfig ----------------------------------------------------------
 
@@ -243,9 +243,10 @@ test("originHost: malformed origin returns empty string (no throw)", () => {
 //
 // docs/PACKAGING_PLAN.md S2: RC_ORIGIN or a saved origin used to accept ANY
 // scheme and host, and the preload bridge plus the cert trust followed it.
-// Now: http(s) on loopback, or https on a host named in the per-host
-// ops/local_hosts.json (rc-host / example-tailnet / 100.64.0.x / 192.0.2.x
-// placeholders below - never real values).
+// Now: http(s) on loopback ONLY (OPERATOR ORDER 2026-12-08, "remove tailscale
+// as a thing"). LOCAL_HOSTS below is a STALE per-host config in the old
+// ops/local_hosts.json shape (rc-host / example-tailnet / 100.64.0.x /
+// 192.0.2.x placeholders - never real values); it must widen nothing.
 
 const LOCAL_HOSTS = {
   tailnet_name: "rc-host",
@@ -264,24 +265,11 @@ test("isLoopbackHost: localhost, 127.0.0.0/8 and ::1 only", () => {
   }
 });
 
-test("allowedOriginHosts: per-host names, tailnet IPv4 only inside 100.64.0.0/10", () => {
-  assert.deepStrictEqual(allowedOriginHosts(LOCAL_HOSTS), [
-    "rc-host",
-    "rc-host.example-tailnet.ts.net",
-    "100.64.0.7",
-    "192.0.2.10",
-    "rc-alias",
-  ]);
-  // mirrors core/local_hosts.py tailnet_ipv4: outside the CGNAT range is ignored
-  assert.deepStrictEqual(allowedOriginHosts({ tailnet_ipv4: "100.128.0.1" }), []);
-  assert.deepStrictEqual(allowedOriginHosts({ tailnet_ipv4: "100.127.255.254" }), ["100.127.255.254"]);
-  // a leading-zero octet (octal under WHATWG URL) is not a valid address here
-  assert.deepStrictEqual(allowedOriginHosts({ lan_ipv4: "010.0.0.1" }), []);
-});
-
-test("allowedOriginHosts: absent / malformed per-host config is loopback-only", () => {
-  for (const v of [undefined, null, {}, [], "x", 42, { cert_sans: "rc-host" }]) {
-    assert.deepStrictEqual(allowedOriginHosts(v), [], JSON.stringify(v));
+test("loopback-only: the per-host allow-list API is gone", () => {
+  assert.strictEqual(configModule.allowedOriginHosts, undefined);
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "src", "config.js"), "utf8");
+  for (const key of ["tailnet_name", "tailnet_fqdn", "tailnet_ipv4", "lan_ipv4", "cert_sans"]) {
+    assert.ok(!src.includes(key), key);
   }
 });
 
@@ -339,7 +327,7 @@ test("validateOrigin: a non-loopback host is refused without the per-host config
   }
 });
 
-test("validateOrigin: https on a host named in local_hosts.json is accepted", () => {
+test("validateOrigin: a host a stale local_hosts.json names is still refused (positive control)", () => {
   const opts = { localHosts: LOCAL_HOSTS };
   for (const o of [
     "https://rc-host:8888",
@@ -348,17 +336,13 @@ test("validateOrigin: https on a host named in local_hosts.json is accepted", ()
     "https://100.64.0.7:8888",
     "https://192.0.2.10:8888",
     "https://rc-alias:8888",
+    "http://rc-host:8888",
+    "https://x.example-tailnet.ts.net:8888",
   ]) {
-    assert.strictEqual(validateOrigin(o, opts).ok, true, o);
+    assert.deepStrictEqual(validateOrigin(o, opts), { ok: false, origin: null, reason: "host-not-allowed" }, o);
   }
-  // wildcard SANs never widen the allow-list
-  assert.strictEqual(validateOrigin("https://x.example-tailnet.ts.net:8888", opts).reason, "host-not-allowed");
-  assert.strictEqual(validateOrigin("https://example.com", opts).reason, "host-not-allowed");
-});
-
-test("validateOrigin: plain http to a non-loopback host is refused (TLS required off-box)", () => {
-  const v = validateOrigin("http://rc-host:8888", { localHosts: LOCAL_HOSTS });
-  assert.deepStrictEqual(v, { ok: false, origin: null, reason: "insecure-remote" });
+  // loopback still passes with the stale config present
+  assert.strictEqual(validateOrigin("https://127.0.0.1:8888", opts).ok, true);
 });
 
 test("validateOrigin: garbage never throws", () => {
@@ -389,10 +373,13 @@ test("resolveConfig: rejection records never echo the refused value", () => {
   assert.strictEqual(c.originRejected.length, 2);
 });
 
-test("resolveConfig: a tailnet RC_ORIGIN works when local_hosts names it", () => {
+test("resolveConfig: a tailnet RC_ORIGIN is refused even when a stale local_hosts names it", () => {
   const c = resolveConfig({}, { RC_ORIGIN: "https://rc-host:8888" }, { localHosts: LOCAL_HOSTS });
-  assert.strictEqual(c.origin, "https://rc-host:8888");
-  assert.strictEqual(c.originSource, "env");
+  assert.strictEqual(c.origin, DEFAULT_ORIGIN);
+  assert.strictEqual(c.originSource, "default");
+  assert.deepStrictEqual(c.originRejected, [{ source: "env", reason: "host-not-allowed" }]);
+  const s = resolveConfig({ origin: "https://100.64.0.7:8888" }, {}, { localHosts: LOCAL_HOSTS });
+  assert.strictEqual(s.origin, DEFAULT_ORIGIN);
 });
 
 test("resolveConfig: the host-served origin beats saved + default, env still wins", () => {

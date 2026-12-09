@@ -3,25 +3,25 @@
 // PURE config module. NO electron import - this is the testable core.
 //
 // First principle (docs/ELECTRON_OVERLAY.md section 1): origin is config, not
-// code. The shell is a thin client that just points a window at RC_ORIGIN. The
-// single value RC_ORIGIN is the ONLY thing that changes if the game host moves -
-// https://127.0.0.1:8888 (default, local on Legion) or the machine's tailnet
-// name (per-host config, never a tracked literal). No JS, no panel, no
-// Electron code change.
+// code. The shell is a thin client that just points a window at RC_ORIGIN
+// (default https://127.0.0.1:8888, local on Legion). RC is single-machine and
+// loopback-only (OPERATOR ORDER 2026-12-08, "remove tailscale as a thing"), so
+// every origin must name loopback: localhost, 127.0.0.0/8 or [::1].
 //
 // Precedence for resolveConfig: env RC_ORIGIN  >  host-served origin  >  saved
 // state  >  defaults - and every origin candidate is VALIDATED first (PKG-3,
-// docs/PACKAGING_PLAN.md S2): http(s) on loopback, or https on a host named in
-// the per-host ops/local_hosts.json. An invalid candidate is skipped and
-// reported as {source, reason}; the next one is tried. The preload bridge and
-// the scoped cert trust follow the origin, so it must never be "any URL".
+// docs/PACKAGING_PLAN.md S2): http(s) on loopback only. No per-host config
+// (a stale ops/local_hosts.json with tailnet / LAN keys) widens that. An
+// invalid candidate is skipped and reported as {source, reason}; the next one
+// is tried. The preload bridge and the scoped cert trust follow the origin, so
+// it must never be "any URL".
 
 "use strict";
 
 // Default origin: the Legion dashboard over loopback (1-PC, ADR-011; the
-// mkcert leaf carries 127.0.0.1). An operator can point RC_ORIGIN at the
-// machine's tailnet name with zero code change. See docs/ELECTRON_OVERLAY.md
-// section 1.
+// mkcert leaf carries 127.0.0.1). RC_ORIGIN may pick another loopback origin
+// (port, localhost, [::1]) but never a non-loopback host. See
+// docs/ELECTRON_OVERLAY.md section 1.
 const DEFAULT_ORIGIN = "https://127.0.0.1:8888";
 
 // Size presets (docs/ELECTRON_OVERLAY.md section 3.7). standard is the
@@ -91,9 +91,6 @@ function posNum(v, fallback) {
 
 const ORIGIN_SCHEMES = Object.freeze(["http:", "https:"]);
 
-// Cap on the per-host allow-list so a bloated local_hosts.json cannot grow it.
-const MAX_ALLOWED_HOSTS = 64;
-
 // Dotted-quad IPv4 with no leading-zero octet (WHATWG URL reads "010" as
 // octal, so such a value would not mean what it says).
 function ipv4Octets(s) {
@@ -122,66 +119,13 @@ function isLoopbackHost(hostname) {
   return !!o && o[0] === 127;
 }
 
-// One per-host entry -> the lower-case hostname URL parsing would give it, or
-// null for anything that is not a bare host (port, path, wildcard, space).
-function normalizeHostEntry(entry) {
-  if (typeof entry !== "string") {
-    return null;
-  }
-  const e = entry.trim();
-  if (!e || e.length > 253 || /[\s/\\@*?#%]/.test(e)) {
-    return null;
-  }
-  const wrapped = e.includes(":") && !e.startsWith("[") ? "[" + e + "]" : e;
-  try {
-    const u = new URL("https://" + wrapped + "/");
-    if (u.port !== "" || u.username || u.password || u.pathname !== "/") {
-      return null;
-    }
-    return u.hostname.toLowerCase();
-  } catch (_e) {
-    return null;
-  }
-}
-
-// The non-loopback hosts an origin may name, from the per-host config
-// (ops/local_hosts.json shape, core/local_hosts.py): tailnet_name,
-// tailnet_fqdn, tailnet_ipv4 (only inside 100.64.0.0/10, as
-// core/local_hosts.py tailnet_ipv4 does), lan_ipv4, cert_sans. Absent or
-// malformed config -> [] (loopback only).
-function allowedOriginHosts(localHosts) {
-  const lh = localHosts && typeof localHosts === "object" && !Array.isArray(localHosts) ? localHosts : {};
-  const out = [];
-  const add = (v) => {
-    const h = normalizeHostEntry(v);
-    if (h && !out.includes(h) && out.length < MAX_ALLOWED_HOSTS) {
-      out.push(h);
-    }
-  };
-  add(lh.tailnet_name);
-  add(lh.tailnet_fqdn);
-  const t = ipv4Octets(lh.tailnet_ipv4);
-  if (t && t[0] === 100 && t[1] >= 64 && t[1] <= 127) {
-    add(lh.tailnet_ipv4);
-  }
-  if (ipv4Octets(lh.lan_ipv4)) {
-    add(lh.lan_ipv4);
-  }
-  if (Array.isArray(lh.cert_sans)) {
-    for (const san of lh.cert_sans) {
-      add(san);
-    }
-  }
-  return out;
-}
-
-// Validate one origin string. opts.localHosts = the per-host config object.
+// Validate one origin string. Loopback only: there is no per-host allow-list
+// any more, so a second argument (the old {localHosts}) is ignored.
 // Returns {ok, origin, reason}: origin is the normalised URL.origin when ok,
 // else null. reason: "ok", "empty", "malformed", "bad-scheme", "credentials",
-// "not-an-origin" (a path / query / fragment), "host-not-allowed",
-// "insecure-remote" (plain http off loopback). Never throws.
-function validateOrigin(origin, opts) {
-  const o = opts && typeof opts === "object" ? opts : {};
+// "not-an-origin" (a path / query / fragment), "host-not-allowed" (any
+// non-loopback host). Never throws.
+function validateOrigin(origin) {
   const fail = (reason) => ({ ok: false, origin: null, reason });
   if (typeof origin !== "string" || !origin.trim()) {
     return fail("empty");
@@ -201,14 +145,8 @@ function validateOrigin(origin, opts) {
   if (u.pathname !== "/" || u.search || u.hash) {
     return fail("not-an-origin");
   }
-  const host = u.hostname.toLowerCase();
-  if (!isLoopbackHost(host)) {
-    if (!allowedOriginHosts(o.localHosts).includes(host)) {
-      return fail("host-not-allowed");
-    }
-    if (u.protocol !== "https:") {
-      return fail("insecure-remote");
-    }
+  if (!isLoopbackHost(u.hostname)) {
+    return fail("host-not-allowed");
   }
   return { ok: true, origin: u.origin, reason: "ok" };
 }
@@ -221,9 +159,8 @@ function validateOrigin(origin, opts) {
 //
 // - saved is whatever store.js loaded (may be {} / null / partial / garbage).
 // - env is a plain object (e.g. process.env); only RC_ORIGIN is consulted.
-// - opts (optional): {localHosts, servedOrigin}. localHosts widens the origin
-//   allow-list (rc_root.readLocalHosts); servedOrigin is the origin the
-//   launcher reports it actually serves (section 3.6, fixes M4).
+// - opts (optional): {servedOrigin} - the origin the launcher reports it
+//   actually serves (section 3.6, fixes M4). Every candidate must be loopback.
 // - width/height fall back through saved -> preset -> default-preset.
 // - sizePreset is validated against SIZE_PRESETS; unknown -> DEFAULT_PRESET.
 // - originSource names the winning candidate ("env" | "served" | "saved" |
@@ -259,7 +196,7 @@ function resolveConfig(saved, env, opts) {
   let originSource = "default";
   const originRejected = [];
   for (const c of candidates) {
-    const v = validateOrigin(c.value, { localHosts: op.localHosts });
+    const v = validateOrigin(c.value);
     if (v.ok) {
       origin = v.origin;
       originSource = c.source;
@@ -347,6 +284,5 @@ module.exports = {
   originHost,
   ORIGIN_SCHEMES,
   isLoopbackHost,
-  allowedOriginHosts,
   validateOrigin,
 };

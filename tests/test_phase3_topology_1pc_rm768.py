@@ -9,9 +9,9 @@ retired Game-PC SMB share in ``cross_machine`` / ``bypass_mode``, so any
 re-run wrote the retired Game-PC straight back. These guards pin the seed
 itself and the tracked file as a re-run of it.
 
-Placeholders only (CLAUDE.md topology): ``rc-host`` = the node name,
-``100.64.0.x`` = a tailnet address; the real ones are per-host config in the
-gitignored ops/local_hosts.json.
+OPERATOR ORDER 2026-12-08 ("remove tailscale as a thing"): RC is
+loopback-only, so the seed names Legion by loopback and records no tailnet
+name, tailnet address or LAN identity at all.
 """
 from __future__ import annotations
 
@@ -58,9 +58,17 @@ def test_seed_topology_has_no_game_pc_role() -> None:
 def test_seed_topology_names_legion_as_only_runtime_host() -> None:
     topo = RESOLVED_DECISIONS["topology"]
     assert topo["runtime_hosts"] == ["legion_pc"]
-    assert topo["legion_pc"] == "rc-host"
-    assert topo["legion_tailnet_address"] == "100.64.0.x"
+    assert topo["legion_pc"] == "localhost"
     assert topo["install_root"] == "<repo>\\"
+
+
+def test_seed_topology_is_loopback_only() -> None:
+    topo = RESOLVED_DECISIONS["topology"]
+    assert "legion_tailnet_address" not in topo
+    assert "loopback-only" in topo["network"]
+    blob = json.dumps(topo).lower()
+    for stale in ("tailnet", "tailscale", "rc-host", "100.64", "192.0.2"):
+        assert stale not in blob, stale
 
 
 def test_seed_static_blocks_carry_no_address() -> None:

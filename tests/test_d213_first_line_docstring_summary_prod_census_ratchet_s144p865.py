@@ -64,7 +64,7 @@ _CENSUS = {
     'agents/agent2_backend/migration_rewind.py': 1,
     'agents/agent2_backend/pipeline/orchestrator.py': 9,
     'agents/agent2_backend/win_reconcile.py': 5,
-    'agents/agent2_backend/ws_server.py': 9,
+    'agents/agent2_backend/ws_server.py': 10,
     'agents/agent4_coach_mentor/advisory_sweeper.py': 4,
     'agents/agent4_coach_mentor/analyzer.py': 6,
     'agents/agent4_coach_mentor/cold_streak_detector.py': 6,
@@ -341,7 +341,7 @@ _CENSUS = {
     'core/highlight_reel.py': 6,
     'core/hot_reload.py': 10,
     'core/http_head_deadline.py': 3,
-    'core/http_host_gate.py': 11,
+    'core/http_host_gate.py': 12,
     'core/hud_settings.py': 7,
     'core/hz_build_shadow.py': 7,
     'core/hz_choice_shadow.py': 6,
@@ -366,7 +366,6 @@ _CENSUS = {
     'core/live_session_recorder.py': 5,
     'core/liveclient_cache.py': 14,
     'core/liveclient_coerce.py': 1,
-    'core/local_hosts.py': 3,
     'core/log_retention.py': 9,
     'core/log_rotation.py': 13,
     'core/log_scrub.py': 6,
@@ -1081,9 +1080,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 924, 'FunctionDef': 6105, 'ClassDef': 333, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7304, 'r"""': 81}
-_COLUMNS = {0: 924, 4: 6029, 8: 432}
+_OWNERS = {'Module': 924, 'FunctionDef': 6104, 'ClassDef': 333, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7303, 'r"""': 81}
+_COLUMNS = {0: 924, 4: 6028, 8: 432}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1154,15 +1153,15 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7385
-    assert len(_CENSUS) == 1025
+    assert sum(_CENSUS.values()) == 7384
+    assert len(_CENSUS) == 1024
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 268
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1787
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 253
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2097
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 252
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2095
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1218,7 +1217,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7385
+    assert total == 7384
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

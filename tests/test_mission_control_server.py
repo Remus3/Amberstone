@@ -397,15 +397,15 @@ def test_live_static_traversal_is_refused(live_mc):
 
 # --------------------------------------------------------------------------- task 5 (bind, TLS, process entry)
 
-def test_bind_scope_is_loopback_and_tailnet_only():
+def test_bind_scope_is_loopback_only():
     """A wildcard bind would silently expose the control plane on the LAN.
-    Operator decision 2026-07-31: tailnet + loopback only."""
+    Operator decision 2026-07-31 was tailnet + loopback; OPERATOR ORDER
+    2026-12-08 ("remove tailscale as a thing") made it loopback only."""
     from mc import server
     assert server.PORT == 8895
-    # The tailnet address is per-host config (gitignored ops/local_hosts.json),
-    # so the scope is pinned through bind_addresses() with explicit configs.
+    # A stale per-host config's tailnet address widens nothing.
     assert server.bind_addresses({}) == ["127.0.0.1"]
-    assert server.bind_addresses({"tailnet_ipv4": "100.64.0.1"}) == ["127.0.0.1", "100.64.0.1"]
+    assert server.bind_addresses({"tailnet_ipv4": "100.64.0.1"}) == ["127.0.0.1"]
     assert server.bind_addresses({"tailnet_ipv4": "192.0.2.10"}) == ["127.0.0.1"], "LAN bind"
     assert server.BIND_ADDRESSES[0] == "127.0.0.1"
     assert len(server.BIND_ADDRESSES) <= 2
