@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import re
 import time
 from http.server import BaseHTTPRequestHandler
@@ -61,6 +62,8 @@ _WIN_DEVICE_STEMS = frozenset(
     | {f"com{i}" for i in range(1, 10)}
     | {f"lpt{i}" for i in range(1, 10)})
 _BAD_NAME = "bad file name"
+# s185 C31b: the ValueError _inbox_file raises for a name outside the inbox.
+_BAD_INBOX_NAME = "name escapes the inbox"
 
 # s144 true-audit (S144-T-1115): RFC 9110 Content-Length is 1*DIGIT. int()
 # also took "+5" and "1_0" (read as 10 bytes). Surrounding header
@@ -144,6 +147,32 @@ def _put_file_name(path: str) -> str | None:
     if name.split(".", 1)[0].lower() in _WIN_DEVICE_STEMS:
         return None
     return name
+
+
+def _inbox_file(inbox: Path, name: str) -> Path:
+    # The real path of ``name`` inside ``inbox``; a name that escapes it
+    # raises ValueError (a comment, not a docstring: the DOC501 census).
+    # s185 C31b, CodeQL py/path-injection 118 / 119 / 120-125: the sanitiser
+    # CodeQL models is a normalised path (os.path.realpath) checked with
+    # startswith against the normalised root plus a separator. The old
+    # resolve() + relative_to() was correct but is not modelled, so the
+    # request path reached the read (GET /sync/get) and the polled_json
+    # writer (PUT) as tainted.
+    # A rooted, drive-qualified or UNC name is refused LEXICALLY first,
+    # before any filesystem call: realpath() of a UNC name opens it, which
+    # would make an SMB connection (and an NTLM handshake) to a host the
+    # request names. A NUL is refused too. Symlinks resolve, so a link out
+    # of the inbox is refused like "..".
+    if not name or "\x00" in name or name[0] in "/\\" or os.path.isabs(name):
+        raise ValueError(_BAD_INBOX_NAME)
+    if os.path.splitdrive(name)[0]:
+        raise ValueError(_BAD_INBOX_NAME)
+    root = os.path.realpath(inbox)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    real = os.path.realpath(os.path.join(root, name))
+    if not real.startswith(prefix):
+        raise ValueError(_BAD_INBOX_NAME)
+    return Path(real)
 
 
 def _query_id(path: str) -> int | None:
@@ -257,7 +286,9 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Content-Length", str(len(html)))
-                    self._cors()
+                    # s185 C31b: the CORS grant that stood here is gone (see
+                    # do_OPTIONS); the page is served typed and unsniffed.
+                    self.send_header("X-Content-Type-Options", "nosniff")
                     self.end_headers()
                     self.wfile.write(html)
                 else:
@@ -358,15 +389,18 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
             # normalized and RETAINED alongside as defense in depth.
             # A refusal is a plain 404 so the route is not a file-existence
             # oracle for paths outside the inbox.
+            # s185 C31b (CodeQL 118 / 119): the containment is now
+            # _inbox_file (realpath + startswith on root + sep), the form
+            # CodeQL models as a sanitiser; same verdicts as relative_to.
             rel = self.path[len("/sync/get/"):].split("?", 1)[0]
             if "\x00" in rel:
                 self._j(400, {"error": "bad path"})
                 return
             try:
-                root = SYNC_DIR.resolve()
-                fp = (root / rel).resolve()
-                fp.relative_to(root)
-            except (ValueError, OSError):
+                root = SYNC_DIR
+                fp = _inbox_file(root, rel)
+            except (ValueError, OSError) as err:
+                log.debug("GET /sync/get refused: %s", type(err).__name__)
                 self._j(404, {"error": "not found"})
                 return
             # S144-T-1114: a file that vanished or is locked between the
@@ -444,6 +478,16 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
             log.warning("PUT refused: bad file name in %s", scrub_log(self.path))
             self._j(400, {"error": _BAD_NAME})
             return
+        # s185 C31b (CodeQL 120-125): the name is already one plain segment
+        # (_put_file_name), but the polled_json writer is reached from this
+        # request, so the inbox containment guard is applied here too.
+        try:
+            dest = _inbox_file(SYNC_DIR, fname)
+        except (ValueError, OSError):
+            log.warning("PUT refused: name escapes the inbox in %s",
+                        scrub_log(self.path))
+            self._j(400, {"error": _BAD_NAME})
+            return
         try:
             # Write monitor files beside the server AND into the sync inbox for
             # discoverability. This was Path.cwd(), which is the repo root only
@@ -453,7 +497,7 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
             # page and the inbox reader reads notes, both mid-write otherwise.
             if fname in ("moon_monitor.html", "monitor.html"):
                 atomic_write_bytes(MONITOR_HTML_PATH, data)
-            atomic_write_bytes(SYNC_DIR / fname, data)
+            atomic_write_bytes(dest, data)
             self._j(200, {"ok": True})
         except OSError as e:
             # This site had no log call at all before RM-150, so a failed PUT
@@ -509,15 +553,19 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
         self.close_connection = True
         self._j(code, {"error": error})
 
-    def _cors(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-RC-Token")
-
     def do_OPTIONS(self) -> None:
-        """Preflight CORS requests from browser."""
+        """Answer OPTIONS with the method list and NO CORS grant (s185 C31b)."""
+        # Every reply used to send Access-Control-Allow-Origin: * (and allow
+        # the X-RC-Token header). RC is loopback-only (operator order
+        # 2026-12-08) and no browser page calls :8889 cross-origin: its
+        # callers are Python (the relay, the LCU agent, the screen agent, the
+        # coaches) and /monitor, which is served from :8889 itself, so every
+        # browser read is same-origin. Measured s185: no web/ or rc-shell/
+        # script names :8889. With no caller the grant is dropped rather than
+        # narrowed, so no other origin can read a :8889 reply.
         self.send_response(204)
-        self._cors()
+        self.send_header("Allow", "GET, POST, PUT, OPTIONS")
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     # -- Helpers ------------------------------------------------------------
@@ -555,7 +603,6 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))
-            self._cors()
             self.end_headers()
             self.wfile.write(b)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):

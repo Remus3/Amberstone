@@ -25,6 +25,33 @@ import { renderTeamContext } from "./team_context.js";
 
 // ---------------------------------------------------------------- fake DOM
 
+// Tag strip for the fake textContent (CodeQL alert 116). The old
+// .replace(/<[^>]*>/g, "") left an UNTERMINATED tag in place ("x<script"
+// stayed "x<script"). A one-pass scanner drops everything from a "<" to the
+// next ">" - or to the end when no ">" follows - so no "<" survives. On the
+// well-formed markup the panel renders it yields exactly what the regex did.
+function stripTags(html) {
+  let out = "";
+  let inTag = false;
+  for (const ch of String(html)) {
+    if (inTag) {
+      if (ch === ">") inTag = false;
+    } else if (ch === "<") {
+      inTag = true;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+test("fake DOM stripTags leaves no tag opener behind", () => {
+  assert.strictEqual(stripTags("<p>x</p>"), "x");
+  assert.strictEqual(stripTags("<<b>b>"), "b>");
+  assert.strictEqual(stripTags("x<script"), "x");
+  assert.strictEqual(stripTags("a<scr<b>ipt>b"), "aipt>b");
+});
+
 class FakeClassList {
   constructor(el) { this.el = el; }
   _list() { return String(this.el.className || "").split(/\s+/).filter(Boolean); }
@@ -61,7 +88,7 @@ class FakeEl {
   }
   set textContent(v) { this.children = []; this._html = ""; this._text = String(v); }
   get textContent() {
-    const own = this._html ? this._html.replace(/<[^>]*>/g, "") : this._text;
+    const own = this._html ? stripTags(this._html) : this._text;
     return own + this.children.map((c) => c.textContent).join("");
   }
   set innerHTML(v) { this.children = []; this._text = ""; this._html = String(v); }

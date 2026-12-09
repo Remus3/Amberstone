@@ -25,6 +25,33 @@ async function freshModule() {
 
 // ---------------------------------------------------------------- fake DOM
 
+// Tag strip for the fake textContent (CodeQL alert 115). The old
+// .replace(/<[^>]*>/g, "") left an UNTERMINATED tag in place ("x<script"
+// stayed "x<script"). A one-pass scanner drops everything from a "<" to the
+// next ">" - or to the end when no ">" follows - so no "<" survives. On the
+// well-formed markup the panel renders it yields exactly what the regex did.
+function stripTags(html) {
+  let out = "";
+  let inTag = false;
+  for (const ch of String(html)) {
+    if (inTag) {
+      if (ch === ">") inTag = false;
+    } else if (ch === "<") {
+      inTag = true;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+test("fake DOM stripTags leaves no tag opener behind", () => {
+  assert.strictEqual(stripTags("<p>x</p>"), "x");
+  assert.strictEqual(stripTags("<<b>b>"), "b>");
+  assert.strictEqual(stripTags("x<script"), "x");
+  assert.strictEqual(stripTags("a<scr<b>ipt>b"), "aipt>b");
+});
+
 class FakeEl {
   constructor(id) {
     this.id = id;
@@ -44,7 +71,7 @@ class FakeEl {
   }
   get innerHTML() { return this._html; }
   set textContent(v) { this._html = ""; this._text = String(v); }
-  get textContent() { return this._html ? this._html.replace(/<[^>]*>/g, "") : this._text; }
+  get textContent() { return this._html ? stripTags(this._html) : this._text; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
 }
