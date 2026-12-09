@@ -122,6 +122,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
 
 HERE = Path(__file__).resolve().parent
@@ -177,6 +178,15 @@ COMMAND_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 WATCHDOG_PORTS = {"vision": 8889, "ds": 8860}
 # Names the updater reports that only the shell can act on.
 SHELL_ACTIONS = {"app": "refused:respawn-host", "shell": "refused:relaunch-shell"}
+# REL-3 secure access (ADR-021 D4, s185 C43): the shell hands its
+# safeStorage-held secret to this host in the environment
+# (rc-shell/src/launcher.js SHELL_TOKEN_ENV, a test pins the pair). With the
+# profile's dash_token_gate on it is exported to every service as
+# RC_DASH_TOKEN (dashboard/_handler.py do_POST compares X-RC-Token to it);
+# RC_SHELL_TOKEN itself is removed from every service's environment.
+HANDOFF_ENV = "RC_SHELL_TOKEN"
+GATE_ENV = "RC_DASH_TOKEN"
+MAX_HANDOFF_CHARS = 512
 _PROCESS_TERMINATE = 0x0001
 _ERROR_INSUFFICIENT_BUFFER = 122
 _TCP_TABLE_OWNER_PID_LISTENER = 3
@@ -638,6 +648,26 @@ def parse_command(line: Any) -> Command:
 
 
 # ------------------------------------------------------------ first run
+
+
+def _env_has(environ: dict[str, str], key: str) -> bool:
+    """Report whether `key` is set in `environ` (case-insensitively on Windows)."""
+    if key in environ:
+        return True
+    return os.name == "nt" and any(k.upper() == key.upper() for k in environ)
+
+
+# Only a legal header value counts: printable ASCII with no whitespace
+# (0x21-0x7E, first_run.valid_token's rule), at most MAX_HANDOFF_CHARS.
+def shell_token_from(environ: dict[str, str]) -> str | None:
+    """Return the shell's secret from RC_SHELL_TOKEN, or None; never logged."""
+    value = environ.get(HANDOFF_ENV)
+    if value is None and os.name == "nt":
+        value = next((v for k, v in environ.items() if k.upper() == HANDOFF_ENV), None)
+    if not isinstance(value, str) or not value or len(value) > MAX_HANDOFF_CHARS:
+        return None
+    legal = value.isascii() and value.isprintable() and not any(c.isspace() for c in value)
+    return value if legal else None
 
 
 def _first_run_module() -> Any:
@@ -1378,11 +1408,20 @@ class ServiceHost:
         fault never blocks the launch: it is logged by type (no message, so
         no value can leak) and the services start on what exists."""
         environ = self._env if self._env is not None else dict(os.environ)
+        shell_token = shell_token_from(environ)
+        handed_off = _env_has(environ, HANDOFF_ENV)
         try:
-            overrides = self._provision(self.root, self.config, environ, self._log)
+            overrides = dict(self._provision(self.root, self.config, environ, self._log) or {})
         except Exception as exc:   # noqa: BLE001 - logged, launch continues
             self._log(f"first run: provisioning failed ({type(exc).__name__})")
-            return
+            overrides = {}
+        # REL-3 (s185 C43): the shell's secret wins over the stored file
+        # token, and gates the services even when provisioning failed.
+        if self.config.dash_token_gate and shell_token:
+            overrides[GATE_ENV] = shell_token
+            self._log("token gate: on, keyed by the shell secret")
+        if handed_off:
+            overrides[HANDOFF_ENV] = None   # never inherited by a service
         if overrides:
             merged = self.config.env_map()
             merged.update(overrides)
@@ -1777,15 +1816,55 @@ class ServiceHost:
 # ------------------------------------------------------------ CLI
 
 
+# Under the shell's `-I` launch the backend root is not on sys.path, so
+# core/log_scrub.py (stdlib only) is loaded from its file like first_run.
+# None when it cannot be loaded (then HostLog redacts the known values only).
+def _log_scrub_module() -> ModuleType | None:
+    """Load core/log_scrub.py from its file, or return None."""
+    name = "rc_launcher_log_scrub"
+    mod = sys.modules.get(name)
+    spec = None if mod is not None else importlib.util.spec_from_file_location(
+        name, DEFAULT_ROOT / "core" / "log_scrub.py")
+    if mod is None and spec is not None and spec.loader is not None:
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except (ImportError, OSError, SyntaxError):
+            sys.modules.pop(name, None)
+            mod = None
+    return mod
+
+
+# REL-3 (s185 C43): every HostLog line is redacted before it is written -
+# the shell and dashboard token VALUES (`secrets`, plus RC_SHELL_TOKEN /
+# RC_DASH_TOKEN / RC_VISION_TOKEN from this process's environment, at least
+# MIN_SECRET_CHARS long) and core/log_scrub.redact_secrets' shapes (keys,
+# X-RC-Token, Authorization, Bearer).
+MIN_SECRET_CHARS = 16
+
+
 class HostLog:
     """Append-only host log, rolled to `.1` past LOG_MAX_BYTES. Never raises."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, secrets: list[str] | None = None) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
+        env_values = [os.environ.get(n) for n in (HANDOFF_ENV, GATE_ENV, "RC_VISION_TOKEN")]
+        known = {s for s in list(secrets or []) + env_values
+                 if isinstance(s, str) and len(s) >= MIN_SECRET_CHARS}
+        self._secrets = sorted(known, key=len, reverse=True)
+        self._scrub = _log_scrub_module()
+
+    def redact(self, msg: str) -> str:
+        """Return `msg` with the known secret values and secret shapes redacted."""
+        text = str(msg)
+        for value in self._secrets:
+            text = text.replace(value, "[redacted]")
+        return text if self._scrub is None else self._scrub.redact_secrets(text)
 
     def write(self, msg: str) -> None:
-        line = f"{utc_now()} pid={os.getpid()} {msg}\n"
+        line = f"{utc_now()} pid={os.getpid()} {self.redact(msg)}\n"
         with self._lock:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)

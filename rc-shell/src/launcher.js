@@ -78,6 +78,9 @@ const BUNDLED_BACKEND_DIR = "backend";
 // The per-install dashboard token (ops/launcher/first_run.py DASH_TOKEN_REL).
 const DASH_TOKEN_FILE = Object.freeze(["ops", "runtime", "dash_token.txt"]);
 const TOKEN_HEADER = "X-RC-Token";
+// REL-3 (s185 C43): the shell secret reaches the service host in this
+// environment variable (ops/launcher/service_host.py SHELL_TOKEN_ENV).
+const SHELL_TOKEN_ENV = "RC_SHELL_TOKEN";
 const MAX_TOKEN_CHARS = 512;
 const MAX_TOKEN_FILE_BYTES = 4096;
 
@@ -391,6 +394,41 @@ function withTokenHeader(headers, url, origin, token) {
   return { headers: out, added: true, stripped: false };
 }
 
+// ---- shell-to-service token hand-off (REL-3, ADR-021 D4, s185 C43) ----------
+
+// The service host's environment: a copy of `env` with every case spelling
+// of RC_SHELL_TOKEN removed and, when `token` is a legal header value, set to
+// the shell's secret. The token travels in the child's environment block
+// only - never on the command line (hostLaunchPlan args) and never in a log.
+function hostEnvironment(env, token) {
+  const e = env && typeof env === "object" ? env : {};
+  const out = {};
+  for (const k of Object.keys(e)) {
+    if (k.toUpperCase() !== SHELL_TOKEN_ENV) {
+      out[k] = e[k];
+    }
+  }
+  const valid = readToken(token);
+  if (valid !== null && valid === token) {
+    out[SHELL_TOKEN_ENV] = token;
+  }
+  return out;
+}
+
+// The X-RC-Token value the shell sends: its own secret when THIS shell
+// launched the host with it (the host exported it as RC_DASH_TOKEN), else the
+// per-install file token (a host the shell attached to, or one started
+// without a shell secret). Null when neither is a legal value.
+function pickDashToken(opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const shell = readToken(o.shellToken);
+  if (o.hostLaunched === true && shell !== null && shell === o.shellToken) {
+    return shell;
+  }
+  const file = readToken(o.fileToken);
+  return file !== null && file === o.fileToken ? file : null;
+}
+
 // ---- IPC sender (PACKAGING_PLAN S3) ------------------------------------------
 
 // A bridge message counts only from one of the shell's own bridge windows
@@ -681,6 +719,7 @@ module.exports = {
   BUNDLED_BACKEND_DIR,
   DASH_TOKEN_FILE,
   TOKEN_HEADER,
+  SHELL_TOKEN_ENV,
   MAX_TOKEN_CHARS,
   HOST_STOP_GRACE_MS,
   SECRET_REFRESH_MS,
@@ -702,6 +741,8 @@ module.exports = {
   readToken,
   stripTokenHeader,
   withTokenHeader,
+  hostEnvironment,
+  pickDashToken,
   senderAllowed,
   healthOk,
   statusHostPid,

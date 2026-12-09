@@ -71,6 +71,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # resolve the real key file.
 _KEY_ROOT = REPO_ROOT
 
+# REL-3 (ADR-021 D4, s185 C43): a distribution build reads no local key.
+# core.distribution is importable in every process that runs RC; under the
+# launchers' by-path ``python -I`` check it is not, and _distribution() reads
+# the same marker file and env flag itself.
+try:
+    from core.distribution import is_distribution as _is_distribution
+except ImportError:
+    _is_distribution = None
+_DIST_MARKER = "DISTRIBUTION_BUILD"
+_DIST_ENV = "RC_DISTRIBUTION"
+_DIST_REFUSAL = "refused: a distribution build reads no local Anthropic key (ADR-021 D4)"
+
 _log = logging.getLogger(__name__)
 _log.addHandler(logging.NullHandler())
 
@@ -142,6 +154,17 @@ def _read_key_file(root: Path | str | None) -> tuple[str, str | None]:
     return ("", problem) if problem else (key, None)
 
 
+# When this file runs by path under ``python -I`` (the launchers' runpy
+# check) the ``core`` package is not importable, so the same two signals are
+# read here directly (a test pins the names to core.distribution's).
+def _distribution() -> bool:
+    """Report whether this is a distribution build (core/distribution.py)."""
+    if _is_distribution is not None:
+        return bool(_is_distribution())
+    flag = os.environ.get(_DIST_ENV, "").strip().lower()
+    return (REPO_ROOT / _DIST_MARKER).is_file() or flag in {"1", "true", "yes", "on"}
+
+
 def _report(problems: list[str]) -> None:
     """Warn once per streak of the same rejection; a clean read ends it."""
     global _last_warning
@@ -159,7 +182,16 @@ def read_anthropic_key(root: Path | str | None = None) -> str:
 
     ``root`` defaults to the RC repo root; callers that already hold the repo
     root (``SCRIPT_DIR`` / ``APP_DIR``) may pass it.
+
+    REL-3 (ADR-021 D4, s185 C43): a DISTRIBUTION build (core/distribution.py
+    is_distribution) reads no local key at all - not the key file and not
+    the environment, because frozen main.py copies the key file into
+    ANTHROPIC_API_KEY at startup. It returns "" (the friendly no-coaching
+    state) and warns once, naming the reason only.
     """
+    if _distribution():
+        _report([_DIST_REFUSAL])
+        return ""
     problems: list[str] = []
     env = os.environ.get(ENV_VAR, "").strip()
     if env:

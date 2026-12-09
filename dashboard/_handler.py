@@ -112,8 +112,10 @@ log = logging.getLogger("rc.web_dashboard")
 # docs/rulings/2026-12-08-remote-lcu-control.md): a control POST is served
 # only to a loopback or same-machine peer (dashboard/server.py
 # control_peer_allowed) and every other peer gets 403, token or not. (2)
-# X-RC-Token == RC_DASH_TOKEN when that env var is set (set NOWHERE in this
-# deployment today). The listener itself binds 127.0.0.1 only, so (1) is
+# X-RC-Token == RC_DASH_TOKEN when that env var is set (REL-3, s185 C43: the
+# service host sets it in the `packaged` profile, keyed by the shell's
+# safeStorage secret; the dev profile leaves it unset, so the operator's own
+# checkout stays open). The listener itself binds 127.0.0.1 only, so (1) is
 # defense in depth behind the bind.
 #
 # RM-296c (2026-10-03), decided deliberately rather than by omission: every
@@ -755,9 +757,9 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
             dash_token = os.environ.get("RC_DASH_TOKEN", "").strip()
             if dash_token:
                 req_token = (self.headers.get("X-RC-Token") or "").strip()
-                # Constant-time compare. Graded honestly: RC_DASH_TOKEN is set
-                # NOWHERE in this deployment, so this gate does not run today
-                # and the change is inert defense-in-depth, not a live fix.
+                # Constant-time compare. RC_DASH_TOKEN is set in the packaged
+                # profile only (REL-3, s185 C43); in the dev profile this gate
+                # does not run.
                 # Both operands are encoded because compare_digest rejects a
                 # str containing any non-ASCII, and the header is caller-set.
                 # `surrogatepass` is not decoration: os.environ round-trips

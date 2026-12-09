@@ -16,6 +16,7 @@ tests/test_log_scrub_residuals_rm811b.py, so a module that adds a new
 logger name fails that guard until it is listed.
 """
 from agents.daemon_slayer._log_names import LOGGER_NAMES as _DS_LOGGER_NAMES
+from core.log_scrub import install_root_redaction as _install_root_redaction
 from core.log_scrub import install_scrub_filter as _install_scrub_filter
 
 LOGGER_NAMES = (
@@ -36,3 +37,8 @@ _install_scrub_filter(*LOGGER_NAMES)
 # RM-1280: the dashboard routes call the DS engine in-process, and the
 # engine stays core-free, so its loggers get the backstop here as well.
 _install_scrub_filter(*_DS_LOGGER_NAMES)
+# REL-3 (ADR-021 D4, s185 C43): secret redaction on every ROOT handler, so a
+# record from ANY logger (core.*, coaches.*, tft.*) is redacted on its way to
+# the log file core/log_setup.py (frozen) opened. Same call in
+# coach_integration/__init__.py; idempotent.
+_install_root_redaction()

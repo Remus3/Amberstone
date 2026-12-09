@@ -67,6 +67,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
+from core.distribution import is_distribution
 from core.prom_metrics import Counter, Gauge
 from core.riot_api_cache import get_cache
 
@@ -109,6 +110,21 @@ def _warn_key_once(file_tag: str, kind: str, msg: str, *args: object) -> None:
     log.warning(msg, *args)
 
 
+# REL-3 (ADR-021 D4, s185 C43): a distribution build reads no Riot key file
+# (core/distribution.py is_distribution). True = refuse; the caller returns
+# None, the same no-key state as a missing file (API calls disabled, never a
+# raise). Warned once per file, naming no value.
+def _distribution_refuses(file_tag: str) -> bool:
+    """Report whether a distribution build refuses the `file_tag` key file."""
+    if not is_distribution():
+        return False
+    with _KEY_LOCK:
+        _warn_key_once(file_tag, "distribution",
+                       "riot_api: a distribution build reads no Riot key file "
+                       "(ADR-021 D4); Riot API calls disabled")
+    return True
+
+
 # Per-THREAD key override set by `tft_key_scope()`. Thread-local for the same
 # reason `OutcomeScope` is: this module has concurrent callers (the team-context
 # fan-out, party mains, request handlers), and a module-global switch would
@@ -142,9 +158,11 @@ def _get_api_key() -> Optional[str]:
     tests/test_riot_api_key_precedence_rm512.py.
     """
     global _KEY_CACHE, _KEY_WARNED_MISSING
-    override = getattr(_KEY_OVERRIDE_TLS, "key", None)
-    if override:
-        # s134: inside `tft_key_scope()` on THIS thread only.
+    refused = _distribution_refuses("main")
+    override = None if refused else getattr(_KEY_OVERRIDE_TLS, "key", None)
+    if override or refused:
+        # s134: inside `tft_key_scope()` on THIS thread only. REL-3: a
+        # refused (distribution) read returns None here, before any file.
         return override
     with _KEY_LOCK:
         if _KEY_CACHE is not None:
@@ -222,6 +240,8 @@ def _get_tft_api_key() -> Optional[str]:
     unprefixed file warns once per change of failure kind (S144-Q-231).
     """
     global _TFT_KEY_CACHE
+    if _distribution_refuses("tft"):
+        return None
     with _KEY_LOCK:
         if _TFT_KEY_CACHE is not None:
             return _TFT_KEY_CACHE
