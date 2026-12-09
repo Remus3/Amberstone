@@ -528,6 +528,72 @@ from game state. A non-directive rewrite is not part of the first submission;
 it may be filed as a post-approval portal change. Hand-off Q8 ("advertise League
 live coaching?") is recorded as ANSWERED NO (compliance, not taste).
 
+League post-game recorder (s185 C33): `rc-gep/src/lol_recorder.js`, wired by
+`wireLolGep` in `rc-gep/src/main.js`, enables only in-game League 5426 (never
+the launcher id, never a champ-select / lobby / queue feature) with
+`LOL_FEATURES` = `live_client_data` + `matchState` (`rc-gep/src/features.js`).
+During a game the main process only buffers, in memory, the user's own
+active-player names and runes, the own `all_players` row (other rows dropped
+at ingest), the own events (other names stripped) and own-row snapshots; the
+window's `amberstone:league-last-review` IPC answers `record: null` while a
+game is active. On GameEnd (or the matchEnd event) the record is written to
+`<userData>/league-reviews/` (last 20 kept) and only then is the window told.
+A game closed without an end signal is dropped. Gold, damage and the "At a
+glance" facts come from the launcher `end_game` feature (the s185 C36 decision
+below); if it never arrives they stay omitted. Unproven until a real League
+game runs under ow-electron.
+
+GEP handler arguments (s185 C36): the ow-electron API reference documents
+every GEP handler as `(event, gameId, data)` - "on(eventName:
+"new-info-update", listener: (event: Event, gameId: number, data: InfoUpdate)
+=> void): this;" (https://dev.overwolf.com/ow-electron/reference/Overwolf-electron-APIs/gep/interfaces/OverwolfGameEventPackage/),
+the same for `new-game-event` with `GameEvent`, and `game-detected` as
+`(event: GepGameLaunchEvent, gameId: number, name: string, ...args)`, where
+`GepGameLaunchEvent` has only `enable()`. Before C36 the TFT `wireGep` read only
+its first argument, so under that signature no TFT game was enabled and no TFT
+update was forwarded: real TFT data would never have reached RC. TFT and League
+now read every handler through one normaliser,
+`rc-gep/src/gep_args.js` `normalizeGepArgs` (documented form plus the older
+single-payload form), and the TFT path forwards TFT ids only.
+
+League launcher `end_game` (s185 C36 decision). DECISION (main session, s185,
+recorded here): register the League LAUNCHER game id 10902 with EXACTLY one
+feature, `end_game`, and nothing else.
+- WHY: `end_game.lol_end_game_stats` is the only GEP source of gold, gold per
+  minute, damage dealt and taken and the "At a glance" facts, and it exists only
+  on the launcher id. It is post-game data about the user's own finished match,
+  so it sits inside rulings A-E (own data, post-game, no live League surface).
+- STAYS BARRED: the forbidden set is champ select, lobby, queue control and
+  live in-game display. `champ_select`, `lobby_info`, `game_flow`, `lcu_info`,
+  `summoner_info`, `game_info`, `clash`, `chat` and every other launcher
+  feature stay unregistered; of `end_game` only the `lol_end_game_stats` key is
+  read (`league_points`, a rank value, and the TFT / Arena end-game keys are
+  dropped at ingest).
+- ALTERNATIVES REJECTED: (1) leave the fields empty - a weaker product with no
+  compliance gain, since the data is the user's own finished match; (2) the
+  Riot Match-V5 API - it needs a key, and keys never ship (ADR-021 D4).
+- IMPLEMENTATION: `rc-gep/src/features.js` `LOL_LAUNCHER_GAME_ID`,
+  `LOL_LAUNCHER_FEATURES = ["end_game"]` and `assertLolRegistrationSafe`, run at
+  module load and again inside `wireLolGep` before every `setRequiredFeatures`:
+  10902 may register only `["end_game"]`; any other 10902 feature, an empty
+  list, or `end_game` on any other id throws; 5426 keeps the
+  `LOL_FORBIDDEN_FEATURES` list. The launcher being detected never opens or
+  closes a recorded game. `rc-gep/src/lol_recorder.js` `scrubEndGame` keeps
+  only the user's own player row (found by the recorded own names or the
+  payload's own `summonerName`, else the player team's own `championId`), the
+  own team's win flags, the game length and match id, and an allowlist of the
+  stats `renderer/lol_model.js` reads; other players' rows and `eloChange` are
+  dropped at ingest. The merge is by match id (trailing digits agree) or, when
+  either id is missing, by end time (record saved at most 15 minutes earlier).
+  Mid-game for the same match it is held and written with the record; after the
+  save it updates the same stored file and re-sends the data-free "review
+  ready" signal (refused while a game is active). If it never arrives the
+  fields stay omitted, never blank or NaN.
+- Reverses if: Riot or Overwolf names launcher end-of-game data as a
+  disallowed use, or the in-game id gains a GEP source for these fields (then
+  drop the launcher registration). Unproven until a real League game ends
+  under ow-electron with the launcher running.
+
 ## 4. External state as of 2026-12-06 (updated 2026-12-08)
 
 - Domain amberstone.lol registered; DNS + hosting on Cloudflare; Cloudflare Pages

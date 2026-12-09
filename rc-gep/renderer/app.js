@@ -548,6 +548,35 @@ function selectComp(compId) {
   document.getElementById("cb-detail").innerHTML = compDetail(selected);
 }
 
+// s185 C33: the League review reads the last FINISHED game from the main
+// process (src/lol_recorder.js over the preload bridge). The main process
+// answers record: null while a League game is running, so this page never
+// shows anything from a game in progress. No bridge (a plain browser preview)
+// means the bundled preview data. Never throws; any failure is the empty state.
+export async function loadLeagueRecord(bridge, previewRecord) {
+  if (!bridge || typeof bridge.lastReview !== "function") return previewRecord == null ? null : previewRecord;
+  try {
+    const res = await bridge.lastReview();
+    return res && res.record && typeof res.record === "object" ? res.record : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function paintLeagueReview(main) {
+  const bridge = window.amberstoneLeague;
+  if (!bridge) {
+    main.innerHTML = renderLolReview(MOCK.lol_post_game);
+    return;
+  }
+  // Empty state first; the recorded game replaces it if one is stored.
+  main.innerHTML = renderLolReview(null);
+  loadLeagueRecord(bridge, null).then((record) => {
+    if (state.page !== "league-review" || !record) return;
+    main.innerHTML = renderLolReview(record);
+  });
+}
+
 function render() {
   const route = parseRoute(window.location.hash);
   const main = document.getElementById("main");
@@ -564,7 +593,7 @@ function render() {
   } else if (route.page === "review") {
     main.innerHTML = renderReview();
   } else if (route.page === "league-review") {
-    main.innerHTML = renderLolReview(MOCK.lol_post_game);
+    paintLeagueReview(main);
   } else if (route.page === "about") {
     main.innerHTML = renderAbout();
   } else {
@@ -641,6 +670,12 @@ export function init() {
   document.addEventListener("click", onClick);
   document.addEventListener("input", onInput);
   window.addEventListener("hashchange", render);
+  // A League game just ended: repaint the League review if it is open.
+  if (window.amberstoneLeague && typeof window.amberstoneLeague.onReviewReady === "function") {
+    window.amberstoneLeague.onReviewReady(() => {
+      if (state.page === "league-review") paintLeagueReview(document.getElementById("main"));
+    });
+  }
   if (!window.location.hash) window.location.replace("#/home");
   render();
 }
