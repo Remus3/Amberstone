@@ -59,7 +59,7 @@ What exists today (measured s185 at the worktree base `0f87be47ca`):
   (`ops/launcher/service_host.py:14`-`:21`, `WinJob` at `:808`) creates every child
   SUSPENDED inside one job object with KILL_ON_JOB_CLOSE and no breakaway. No login
   item exists, and two guards ban one: `rc-shell/test/launcher_wiring.test.js:662`
-  and the bundle boot scan `tools/build_portable.py:340` `BOOT_SIGNATURES`
+  and the bundle boot scan `tools/build_portable.py` `BOOT_SIGNATURES` (cited by symbol)
   (PACKAGING_PLAN operator intent 3, 2026-10-25: "NEVER starts at boot").
 - Session 185 rulings in force: RC is loopback-only and Tailscale is removed (operator
   order); distribution builds refuse every League-client write verb

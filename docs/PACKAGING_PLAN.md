@@ -1217,7 +1217,7 @@ they inherit the job (static read, not yet proven live). FLAG: `spawn_ds`
 RC-DaemonSlayer` first (`:352`), and a task-started DS sits OUTSIDE the job;
 the packaged profile must skip that route. No login item; two guards ban
 one (`rc-shell/test/launcher_wiring.test.js:662`,
-`tools/build_portable.py:340` `BOOT_SIGNATURES`). Runtime state lives in the
+`tools/build_portable.py` `BOOT_SIGNATURES`, cited by symbol). Runtime state lives in the
 backend root today (WA9).
 
 - Files: `rc-shell/src/main.js`, a new pure `rc-shell/src/tray.js` (menu
