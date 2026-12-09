@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from core import operator_notify as on
+from tests._module_view import this_thread_only
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,11 +39,19 @@ def _deny(*_a, **_k):
 
 @pytest.fixture
 def no_network(monkeypatch):
-    """Every network entry point fails the test if it is called."""
-    monkeypatch.setattr(socket, "socket", _deny)
-    monkeypatch.setattr(socket, "create_connection", _deny)
-    monkeypatch.setattr(socket, "getaddrinfo", _deny)
-    monkeypatch.setattr(urllib.request, "urlopen", _deny)
+    """Every network entry point fails the test if it is called.
+
+    The module-level entry points are scoped to this test's thread (and the
+    threads it starts) with this_thread_only (RM-801): core/operator_notify
+    imports neither socket nor urllib, so no module-local name exists to bind.
+    """
+    for mod, name in (
+        (socket, "socket"),
+        (socket, "create_connection"),
+        (socket, "getaddrinfo"),
+        (urllib.request, "urlopen"),
+    ):
+        monkeypatch.setattr(mod, name, this_thread_only(_deny, getattr(mod, name)))
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", _deny)
     monkeypatch.setattr(http.client.HTTPConnection, "connect", _deny)
     monkeypatch.setattr(http.client.HTTPSConnection, "connect", _deny)
