@@ -83,6 +83,7 @@ class ShellBuild:
     embed: str = "none"
     embed_dir: Path | None = None
     nsis: bool = False
+    skip_lfs_pointers: bool = False
 
 
 def _fail(msg: str) -> NoReturn:
@@ -298,7 +299,8 @@ def _preflight(job: ShellBuild) -> dict:
 def _backend(job: ShellBuild, stage: Path, pkg: Path) -> dict:
     backend = stage / "dist" / "portable_staging"
     rc = bp.build(job.root, backend, embed=job.embed, embed_dir=job.embed_dir,
-                  distribution=True, shell_package=pkg)
+                  distribution=True, shell_package=pkg,
+                  skip_lfs_pointers=job.skip_lfs_pointers)
     if rc != 0:
         _fail(f"backend build refused (build_portable exit {rc})")
     bad = sv.pin_drift(backend, pkg)
@@ -383,6 +385,8 @@ def main(argv: list | None = None) -> int:
     ap.add_argument("--node-modules", default=None,
                     help="an existing rc-shell node_modules to copy (read-only source)")
     ap.add_argument("--nsis", action="store_true", help="also build the NSIS installer")
+    ap.add_argument("--skip-lfs-pointers", action="store_true",
+                    help="omit git-lfs pointer files from the backend (build_portable)")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--no-embed", action="store_true",
                        help="backend without the embedded runtime (cannot start alone)")
@@ -399,7 +403,7 @@ def main(argv: list | None = None) -> int:
         root=_PROJECT_ROOT, out=Path(args.out), tools_dir=tools,
         node_modules=Path(args.node_modules) if args.node_modules else None,
         embed=embed, embed_dir=Path(args.python_embed) if args.python_embed else None,
-        nsis=args.nsis))
+        nsis=args.nsis, skip_lfs_pointers=args.skip_lfs_pointers))
 
 
 if __name__ == "__main__":

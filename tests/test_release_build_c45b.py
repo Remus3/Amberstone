@@ -459,3 +459,19 @@ def test_e_packaged_problems_flag_default_app_and_a_missing_asar(tmp_path):
 
 def test_e_build_shell_is_a_dev_only_build_tool():
     assert bp.exclusion_reason("tools/build_shell.py") == bp.R_BUILD
+
+
+def test_e_backend_step_forwards_skip_lfs_pointers(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_build(root, out, **kw):
+        seen.update(kw)
+        return 1
+
+    monkeypatch.setattr(bs.bp, "build", fake_build)
+    job = bs.ShellBuild(root=tmp_path, out=tmp_path / "o", tools_dir=tmp_path,
+                        skip_lfs_pointers=True)
+    with pytest.raises(bs.ShellBuildError):
+        bs._backend(job, tmp_path / "stage", tmp_path / "package.json")
+    assert seen["skip_lfs_pointers"] is True
+    assert seen["distribution"] is True
