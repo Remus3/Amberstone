@@ -262,8 +262,11 @@ _FROZEN_ROWS = {
 # s185 C49: Import +1 / +1 row, `import importlib.util` joined ops/rc_transactional_deploy.py's block
 # (state_key_path loads core/runtime_paths.py by path).
 # s185 C8b merge: re-derived by this file's own measure on the merged C48 + C49 tree.
-_STATEMENTS = {"ImportFrom": 962, "Import": 454, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2551
+# s185 C55 merge: +2 ImportFrom / +2 rows - C56 added an import to the already-unsorted
+# module blocks of dashboard/_handler.py (http.HTTPStatus) and tools/lcu_agent.py
+# (core.dashboard_origin); re-derived by this file's own measure, no row moved.
+_STATEMENTS = {"ImportFrom": 964, "Import": 454, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2553
 _MODULE_LEVEL = 178
 _NESTED = 101
 

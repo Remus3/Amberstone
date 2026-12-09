@@ -133,7 +133,7 @@ LEGION = os.environ.get("RC_VISION_BASE", "http://127.0.0.1:8889")
 
 
 def _dashboard_base() -> str:
-    """The dashboard origin for this call (dashboard_origin never raises)."""
+    """Return the dashboard origin for this call (dashboard_origin never raises)."""
     return dashboard_origin()
 # Token resolver: env -> config file -> "" (never a hardcoded token).
 def _token_candidates() -> list:

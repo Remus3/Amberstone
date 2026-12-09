@@ -94,7 +94,7 @@ _ORIGIN_CACHE: dict[str, float | str] = {}
 
 
 def dashboard_base(now: Callable[[], float] = time.monotonic) -> str:
-    """The dashboard origin, cached for ORIGIN_TTL_S (dashboard_origin never raises)."""
+    """Return the dashboard origin, cached for ORIGIN_TTL_S (dashboard_origin never raises)."""
     t = now()
     cached = _ORIGIN_CACHE.get("origin")
     if isinstance(cached, str) and t - float(_ORIGIN_CACHE.get("at", 0.0)) < ORIGIN_TTL_S:
@@ -115,6 +115,7 @@ def _dash_headers() -> dict[str, str]:
     """
     tok = os.environ.get("RC_DASH_TOKEN", "").strip()
     return {"X-RC-Token": tok} if tok else {}
+
 
 # Overlay ACTIVE-toggle signal file. Ctrl+Shift+A (id 3) stamps this with the
 # current epoch time on each press; rc-shell's main process polls it and flips

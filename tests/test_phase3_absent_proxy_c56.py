@@ -1,6 +1,6 @@
 """s185 C56: the packaged profile runs no Phase 3, so its proxy paths answered 502.
 
-Measured by C53 on an installed cb7fe9e5a4 build (E:/Sidecars/RC/Walk/c53): five
+Measured by C53 on an installed cb7fe9e5a4 build (<sidecar>/RC/Walk/c53): five
 dashboard pollers (``/api/activity``, ``/api/locked-champion``, ``/api/trending``,
 ``/api/env``, ``/api/advisories``) got 502 ``supervisor_unreachable`` on every
 tick. Root cause: those GETs are in ``SUPERVISOR_PROXY_PATHS``

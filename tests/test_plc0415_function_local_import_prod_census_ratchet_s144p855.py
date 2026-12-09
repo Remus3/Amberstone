@@ -194,6 +194,7 @@ _CENSUS = {
     'dashboard/_lcu_inprocess.py': 2,
     'dashboard/_liveclient.py': 3,
     'dashboard/_party_mains.py': 3,
+    'dashboard/_phase3_local.py': 1,
     'dashboard/_screen_read.py': 2,
     'dashboard/_state_builder.py': 16,
     'dashboard/_vision_watchdog.py': 2,
@@ -238,7 +239,7 @@ _CENSUS = {
     'dashboard/routes_team_context.py': 6,
     'dashboard/routes_tft.py': 25,
     'dashboard/routes_vision_calibrator.py': 1,
-    'dashboard/server.py': 9,
+    'dashboard/server.py': 10,
     'game_reader/poller.py': 3,
     'game_reader/snapshot_normalizer.py': 6,
     'item_advisor.py': 1,
@@ -394,8 +395,8 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1270  # s185 C48: -1 dashboard/builders.py (_build_diagnostics datetime import moved to module scope)
-_FILES = 324
+_TOTAL = 1272  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
+_FILES = 325
 _TOP_DIRS = {
     '<root>': 21,
     'agents': 118,
@@ -403,7 +404,7 @@ _TOP_DIRS = {
     'coach_integration': 27,
     'coaches': 102,
     'core': 240,
-    'dashboard': 276,
+    'dashboard': 278,
     'game_reader': 9,
     'lcu': 20,
     'lib': 8,
@@ -415,7 +416,7 @@ _TOP_DIRS = {
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 253, "from": 1017, "relative": 60, "star": 0, "in_function": 1270, "method": 286, "nested": 5,
+    "import": 253, "from": 1019, "relative": 60, "star": 0, "in_function": 1272, "method": 286, "nested": 5,
     "async": 15, "under_try": 636, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 

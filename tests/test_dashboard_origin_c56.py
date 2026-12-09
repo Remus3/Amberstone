@@ -114,7 +114,12 @@ def test_the_dashboard_and_the_resolver_share_one_cert_rule(tmp_path):
 
 # -- the hotkey listener -----------------------------------------------------------
 
-hk = pytest.importorskip("tools.hotkey_listener") if sys.platform == "win32" else None
+# A first-party module: a failed import must FAIL, never skip
+# (tests/test_skip_condition_hygiene.py). It is Windows-only, so it loads there.
+if sys.platform == "win32":
+    from tools import hotkey_listener as hk
+else:
+    hk = None
 
 
 class _Resp:

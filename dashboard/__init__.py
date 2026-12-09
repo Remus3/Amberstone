@@ -31,6 +31,7 @@ LOGGER_NAMES = (
     "dashboard.routes_player_snapshot",
     "dashboard._deterministic_coaching",
     "dashboard._cs_retention",
+    "dashboard._phase3_local",
 )
 
 _install_scrub_filter(*LOGGER_NAMES)

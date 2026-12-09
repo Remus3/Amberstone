@@ -39,7 +39,7 @@ _SCHEMES = frozenset({"http", "https"})
 
 
 def tls_pair_paths(app_root: Path) -> tuple[Path, Path]:
-    """The mkcert pair the dashboard looks for under ``app_root``."""
+    """Return the mkcert pair the dashboard looks for under ``app_root``."""
     tls = Path(app_root) / "ops" / "tls"
     return tls / "rc.pem", tls / "rc-key.pem"
 
@@ -69,7 +69,7 @@ def valid_origin(text: object, port: int = DASHBOARD) -> str | None:
 
 
 def status_file_origin(path: Path, port: int = DASHBOARD) -> str | None:
-    """The validated ``origin`` from a launcher status file, else None."""
+    """Return the validated ``origin`` from a launcher status file, else None."""
     try:
         with Path(path).open("rb") as fh:
             raw = fh.read(MAX_STATUS_BYTES + 1)
@@ -85,7 +85,7 @@ def dashboard_origin(*, environ: Mapping[str, str] | None = None,
                      status_path: Path | None = None,
                      app_root: Path | None = None,
                      port: int = DASHBOARD) -> str:
-    """The origin RC's local clients should use for the dashboard (see the module doc)."""
+    """Return the origin RC's local clients should use for the dashboard (see the module doc)."""
     env = os.environ if environ is None else environ
     override = (env.get(OVERRIDE_ENV) or "").strip()
     if override:

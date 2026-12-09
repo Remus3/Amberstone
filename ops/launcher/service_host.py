@@ -1274,7 +1274,7 @@ def fetch_health_origin(port: int, host: str = "127.0.0.1",
         except Exception:   # noqa: BLE001 - http.client raises a wide family
             continue
         if isinstance(doc, dict) and doc.get("alive"):
-            _HEALTH_SCHEME[(host, port)] = scheme
+            _HEALTH_SCHEME[host, port] = scheme
             return f"{scheme}://{host}:{port}"
     return None
 

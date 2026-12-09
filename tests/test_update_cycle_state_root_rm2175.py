@@ -102,7 +102,7 @@ def test_spawned_as_the_packaged_shell_does_nothing_lands_in_the_install(tmp_pat
         [sys.executable, "-X", f"pycache_prefix={state / 'pycache'}", "-I",
          str(bundle / "update_cycle.py"), "--root", str(root), "--state-root", str(state),
          "run", "--source", f"local:{empty}", "--parent-pid", str(os.getpid())],
-        capture_output=True, text=True, timeout=120, creationflags=NO_WINDOW)
+        capture_output=True, text=True, timeout=120, creationflags=NO_WINDOW, check=False)
     assert proc.returncode == 0, proc.stderr[-400:]
     assert json.loads(proc.stdout.strip().splitlines()[-1])["status"] == "up-to-date"
     added = sorted(_tree(root) - before)

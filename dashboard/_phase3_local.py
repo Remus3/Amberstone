@@ -51,14 +51,14 @@ INTERNAL_ERROR = {"error": "internal_error"}
 
 
 def phase3_absent(environ: Mapping[str, str] | None = None) -> bool:
-    """True when this profile runs no Phase 3 supervisor (``RC_PHASE3_SERVICE=off``)."""
+    """Report whether this profile runs no Phase 3 supervisor (``RC_PHASE3_SERVICE=off``)."""
     env = os.environ if environ is None else environ
     return (env.get(PHASE3_SERVICE_ENV) or "").strip().lower() == "off"
 
 
 def _int_arg(qs: Mapping[str, list[str]], key: str, default: int,
              lo: int, hi: int) -> int:
-    """The ``:8890`` clamp: ``max(lo, min(hi, int(v)))``, ``default`` on junk."""
+    """Clamp as ``:8890`` does: ``max(lo, min(hi, int(v)))``, ``default`` on junk."""
     try:
         return max(lo, min(hi, int((qs.get(key) or [str(default)])[0])))
     except ValueError:

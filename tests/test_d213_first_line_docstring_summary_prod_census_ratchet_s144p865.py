@@ -298,6 +298,7 @@ _CENSUS = {
     'core/daemon_slayer_client.py': 46,
     'core/daemon_slayer_resolver.py': 10,
     'core/damage_mix.py': 8,
+    'core/dashboard_origin.py': 1,
     'core/data_retention.py': 10,
     'core/death_patterns_loader.py': 8,
     'core/death_recap.py': 9,
@@ -503,6 +504,7 @@ _CENSUS = {
     'dashboard/_liveclient.py': 10,
     'dashboard/_matchers.py': 1,
     'dashboard/_party_mains.py': 10,
+    'dashboard/_phase3_local.py': 1,
     'dashboard/_screen_read.py': 6,
     'dashboard/_state_builder.py': 18,
     'dashboard/_static.py': 5,
@@ -965,7 +967,7 @@ _CENSUS = {
     'tools/hotfix_thin_aram_adc_item275.py': 2,
     'tools/hotfix_thin_aram_pollution_item276.py': 2,
     'tools/hotfix_zaahen_loadout_item277.py': 2,
-    'tools/hotkey_listener.py': 14,
+    'tools/hotkey_listener.py': 15,
     'tools/hz_mismatch_diagnose.py': 19,
     'tools/hz_shadow_arena_contamination.py': 6,
     'tools/hz_shadow_report.py': 19,
@@ -1087,9 +1089,12 @@ _FROZEN_ROWS = {
 # s185 C45a: +10 (WA9 resolver core/runtime_paths.py 3, service_host.py 4,
 # liveclient_relay.py 2, log_scrub.py 1); merged with C45b / C46 / C47 2a in C47
 # and re-derived by this file's measure on the merged tree.
-_OWNERS = {'Module': 928, 'FunctionDef': 6118, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7322, 'r"""': 82}
-_COLUMNS = {0: 928, 4: 6044, 8: 432}
+# s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
+# module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
+# C54 + C56 tree by this file's measure.
+_OWNERS = {'Module': 930, 'FunctionDef': 6119, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7325, 'r"""': 82}
+_COLUMNS = {0: 930, 4: 6045, 8: 432}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1163,15 +1168,16 @@ def test_census_totals():
     # s185 C47 merge: C45b +1 tools/build_shell.py; C46 +7 tools/perf (fake_game_loop 2,
     # release_qa 4, process_inventory +1); C47 2a +1 tools/build_installer_license.py;
     # C45a +10 (WA9); C47 2c +1 tools/build_portable.py backend_pin; re-derived on the merged tree.
-    assert sum(_CENSUS.values()) == 7404
-    assert len(_CENSUS) == 1028
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 145
+    # s185 C55 merge: C56 +3 (two new module docstrings, one hotkey_listener function).
+    assert sum(_CENSUS.values()) == 7407
+    assert len(_CENSUS) == 1030
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 147
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 272
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1807
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 252
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2092
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1808
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 253
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2093
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1227,7 +1233,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7404
+    assert total == 7407
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS
