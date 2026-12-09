@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from types import ModuleType
 
-REPO =Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent
 BRAND = Path("assets") / "brand"
 MASTER_SVG = BRAND / "amberstone-icon.svg"
 SMALL_SVG = BRAND / "amberstone-icon-small.svg"
