@@ -66,6 +66,14 @@
     color: var(--muted);
     font-size: 13px;
   }
+  /* RM-2165: the Riot Games legal disclaimer (src/legal.js, verbatim from
+     docs/AMBERSTONE_PUBLIC_APP.md section 5), one tier under the note. */
+  #riot-disclaimer {
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
 </style>
 </head>
 <body>
@@ -74,6 +82,7 @@
   <p id="detail">Starting the local services...</p>
   <ul id="rows"></ul>
   <p id="note">Closing this window stops Amberstone. Nothing here starts with Windows.</p>
+  <p id="riot-disclaimer">Amberstone isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
 </main>
 <script src="starting_page.js"></script>
 </body>

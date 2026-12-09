@@ -140,7 +140,7 @@ the packaging and game-id gaps ride RM-2159 and RM-2166.
   only; not re-measured here); `web/js/main.js:1373` renders an own-ult
   cooldown pill from `r_cooldown_s` (no producer found, dead consumer) against
   the ultimate-timer ban; neither `web/` nor `rc-shell/src/` renders the Riot
-  disclaimer (only `README.md` carries it).
+  disclaimer (only `README.md` carries it) (CLOSED by RM-2165, s185).
 - PASS champ select: `lcu/champ_select_shape.py:260` `_obfuscated_name` gives
   every non-local slot a positional "Ally <n>" name and
   `web/js/panels/team_context.js:17-36` gates ranked queues 420 / 440.
@@ -326,11 +326,16 @@ a partly rendered page, not verbatim. Ground truth re-read at HEAD `b2bbb214a3`.
   `web/js/panels/spike_markers.js`, the level-pill spike at
   `web/js/main.js:1361`); the personal dashboard is otherwise unchanged; the
   UI-audit ritual runs on the touched page.
-- RM-2165 (AUTONOMOUS) the Riot disclaimer is PRESENT on all 8 site pages and
-  in the rc-gep window but ABSENT from the RC dashboard (`web/`) and
-  `rc-shell/src/`. Acceptance: the verbatim section 5 text renders in the RC
-  dashboard footer and the shell about surface, guarded by a test reading
-  section 5.
+- RM-2165 (AUTONOMOUS) BUILT s185: the verbatim section 5 text now renders in
+  the RC dashboard Settings ABOUT card (`web/index.html` `#riot-disclaimer`;
+  not the footer, a single nowrap --hit-min row that four lines of legal text
+  would grow on every view), on the rc-shell starting page
+  (`rc-shell/src/starting.html` `#riot-disclaimer`) and in the shell's "About
+  Amberstone" menu dialog (`rc-shell/src/legal.js`), beside the 8 site pages
+  and the rc-gep window. `tests/test_riot_disclaimer_surfaces_rm2165.py` pins
+  every surface to section 5 and section 5 to Riot's published template
+  (developer.riotgames.com/policies/general). Open: `README.md` carries a
+  paraphrase, not the section 5 text, and is not pinned.
 - RM-2166 (AUTONOMOUS, research) verify the TFT GEP game id
   (`rc-gep/src/features.js:20` hard-codes 21570 / 28164 / 28162; only LoL 5426
   is confirmed) and whether ow-electron GEP currently supports LoL and TFT.

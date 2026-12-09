@@ -3616,6 +3616,23 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   cursor: pointer;
 }
 .settings-row-static { cursor: default; }
+/* RM-2165: the ABOUT card sits under every other card at full width. It
+ * precedes the PANEL VISIBILITY card in the DOM (panel_visibility.js appends
+ * that one to #settings-body at runtime), and in DOM order it pushed that card
+ * to the other column (audit: right column ended at 1176, left ran to 1928).
+ * order: 1 places it last; it holds no control, so focus order is unchanged. */
+.settings-about { grid-column: 1 / -1; order: 1; }
+/* RM-2165: the ABOUT card's Riot legal paragraph - plain text one tier under
+ * the --fs-md settings rows, in the dim row color, wrapping to the card. */
+.settings-legal {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-dim);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 /* Overlay item 4A: sub-groups inside the consolidated CLIENT SETTINGS card.
    Each moved-in group (Champ Select / Pre-Game Lobby / Post Game Review /
    Voice) carries a lighter secondary sub-head - the gold .settings-card-head

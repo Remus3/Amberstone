@@ -78,6 +78,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  dialog,
   screen,
   shell,
   globalShortcut,
@@ -98,6 +99,7 @@ const cg = require("./crash_guard");
 const tog = require("./overlay_toggle");
 const nav = require("./nav_guard");
 const rcRoot = require("./rc_root");
+const legal = require("./legal");
 const tls = require("./tls_pin");
 const svc = require("./service_status");
 const lch = require("./launcher");
@@ -469,6 +471,18 @@ function buildMenu() {
             if (mainWindow && !mainWindow.isDestroyed()) {
               mainWindow.reload();
             }
+          },
+        },
+        { type: "separator" },
+        {
+          // RM-2165: the Riot Games legal disclaimer (src/legal.js), shown
+          // in a native message box; the dashboard's Settings ABOUT card and
+          // the starting page carry the same text.
+          label: "About Amberstone",
+          click: () => {
+            const opts = legal.aboutDialogOptions(app.getVersion());
+            const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+            (owner ? dialog.showMessageBox(owner, opts) : dialog.showMessageBox(opts)).catch(() => {});
           },
         },
         { type: "separator" },
@@ -2189,7 +2203,10 @@ function createStartingWindow() {
   }
   startingWindow = new BrowserWindow({
     width: 560,
-    height: 380,
+    // RM-2165: 380 -> 460 for the Riot disclaimer under the note (measured,
+    // headless Chromium at the ~544x341 content box of the 380 frame: five
+    // service rows plus the error detail ran to 401px; 460 leaves ~421).
+    height: 460,
     show: false,
     resizable: false,
     minimizable: true,
