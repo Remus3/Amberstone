@@ -32,7 +32,8 @@
 "use strict";
 
 import { scrub, scrubInfoUpdate } from "./scrub.js";
-import { Forwarder, loadToken, defaultSpoolPath } from "./forward.js";
+import { Forwarder, loadToken } from "./forward.js";
+import { assertDataDir, defaultUserDataDir } from "./data_dir.js";
 import {
   FEATURES,
   LOL_FEATURES,
@@ -55,6 +56,18 @@ const defaultLogger = {
   warn: (...a) => console.warn("[rc-gep]", ...a),
   error: (...a) => console.error("[rc-gep]", ...a),
 };
+
+// resolveDataDir: the ONE directory rc-gep writes under (s185 C42). Under
+// (ow-)electron it is app.getPath("userData"); the packaged app bundle is a
+// read-only asar, so nothing is ever written beside src/. The plain-node
+// --replay drain has no app object and uses Electron's default userData path
+// for this app (data_dir.js defaultUserDataDir; RC_GEP_USER_DATA overrides).
+// Throws if the directory is missing or inside the app bundle.
+export function resolveDataDir(opts = {}) {
+  const app = opts.app || null;
+  const dir = app && typeof app.getPath === "function" ? app.getPath("userData") : defaultUserDataDir({ env: opts.env });
+  return assertDataDir(dir, "rc-gep userData");
+}
 
 // setRequiredFeatures(gameId, FEATURES) with bounded retry + linear backoff.
 // setFn must return a promise (ow-electron GEP setRequiredFeatures does).
@@ -262,7 +275,20 @@ async function bootstrap() {
     tokenFile: process.env.RC_GEP_TOKEN_FILE || undefined,
     rcTokenFiles: process.env.RC_TOKEN_FILE ? [process.env.RC_TOKEN_FILE] : [],
   });
-  const forwarder = new Forwarder({ token, spoolPath: defaultSpoolPath() });
+
+  // s185 C41: the runtime API is the built-in "electron" module (ow-electron
+  // declares its API on module 'electron'; Overwolf's own sample imports from
+  // 'electron'). The @overwolf/ow-electron npm package is only the dev-time
+  // binary wrapper: its main export is the executable PATH, and it is a
+  // devDependency the packaged asar never carries. A plain-node --replay has
+  // no electron module and no app object.
+  const electron = underElectron ? await import("electron") : null;
+  const app = electron ? electron.app : null;
+
+  // s185 C42: every runtime write goes under userData (getPath works before
+  // ready), never into the read-only app bundle.
+  const dataDir = resolveDataDir({ app });
+  const forwarder = new Forwarder({ token, dataDir });
 
   // --replay drains the spool to RC and exits.
   if (process.argv.includes("--replay")) {
@@ -270,14 +296,6 @@ async function bootstrap() {
     logger.info("replay drained " + res.drained + ", remaining " + res.remaining);
     return;
   }
-
-  // s185 C41: the runtime API is the built-in "electron" module (ow-electron
-  // declares its API on module 'electron'; Overwolf's own sample imports from
-  // 'electron'). The @overwolf/ow-electron npm package is only the dev-time
-  // binary wrapper: its main export is the executable PATH, and it is a
-  // devDependency the packaged asar never carries.
-  const electron = await import("electron");
-  const app = electron.app;
 
   await app.whenReady();
   // Privacy: disable Overwolf anonymous analytics on EVERY launch.
@@ -311,7 +329,7 @@ async function bootstrap() {
   // s185 C33: the League post-game recorder. Reviews live in userData only;
   // the window hears of one only after the match ends (lol_recorder.js).
   try {
-    const lolStore = createLolStore({ userDataDir: app.getPath("userData"), logger });
+    const lolStore = createLolStore({ userDataDir: dataDir, logger });
     let lolIpc = null;
     const lolRecorder = createLolRecorder({
       store: lolStore,

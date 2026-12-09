@@ -756,11 +756,33 @@ field; `rc-gep/test/packaging.test.mjs` pins it against the code.
   and an installer of about 117 MB. The asar held only package.json, src/ and
   renderer/. Not yet proven: the packaged app was not launched, and GEP
   loading needs the signed build.
-- Open: the installer Terms of Use and Privacy Policy acceptance page
-  (section 2c (d)) is not wired yet; the `Forwarder` spool default
-  (`src/forward.js` `defaultSpoolPath`) sits beside the module, which is
-  inside the read-only asar in a packaged build, so it needs a userData path
-  before release.
+- Runtime writes (s185 C42): every file the app writes lives under
+  `app.getPath("userData")`, never in the read-only asar. `src/data_dir.js`
+  `assertDataDir` is the one guard (it refuses the source tree, the
+  install / resources dir and the executable's dir); `src/main.js`
+  `resolveDataDir` passes the dir to the `Forwarder` (spool at
+  `<userData>/spool/events.jsonl`; the old bundle-relative `defaultSpoolPath`
+  is gone) and to the League store (`<userData>/league-reviews/`). The
+  plain-node `npm run replay` uses Electron's default userData path for
+  Amberstone (or `RC_GEP_USER_DATA`). Nothing is migrated: no packaged build
+  ever shipped. `rc-gep/test/data_dir.test.mjs` pins it, including a static
+  sweep that fails on any shipped writer that derives a path from its own
+  location.
+- Installer license page (s185 C42, section 2c (d)): `build.nsis.license` =
+  `legal/installer-license.txt`, a plain-text file that
+  `tools/gen_gep_installer_license.py` derives from `site/terms.html` then
+  `site/privacy.html` (the text of each page's main element; the page chrome
+  and the in-page contents list are dropped, an absolute link gets its URL in
+  parentheses). Plain text, not HTML: the builder shows a .txt license in the
+  stock MUI license page, while an .html license takes one file, needs the
+  EmbedHTML plugin and would carry the site's navigation, stylesheet and
+  relative links. `tests/test_gep_installer_license_c42.py` fails when the
+  file drifts from the generator or when its words differ from the pages'
+  words (an independent regex extraction). Measured 2026-12-09 in the
+  staging copy: the rebuilt unsigned NSIS installer's decompressed header
+  holds the whole license text, and the generated script carries
+  `MUI_PAGE_LICENSE` on that file. Not yet proven: the page was not seen on
+  screen (the installer was not run).
 - Sources (read 2026-12-09):
   https://dev.overwolf.com/ow-electron/guides/dev-tools/app-signing/ ,
   https://dev.overwolf.com/ow-electron/getting-started/onboarding-resources/first-app ,

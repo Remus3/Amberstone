@@ -80,7 +80,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Amberstone"
+      "shortcutName": "Amberstone",
+      "license": "legal/installer-license.txt"
     }
   },
   "engines": {

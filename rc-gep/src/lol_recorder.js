@@ -39,8 +39,8 @@
 
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { assertDataDir } from "./data_dir.js";
 import {
   LOL_FEATURES,
   LOL_INFO_KEYS,
@@ -50,10 +50,6 @@ import {
   isLolLauncherGameId,
 } from "./features.js";
 import { normalizeGepArgs } from "./gep_args.js";
-
-const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
-// rc-gep/ in a checkout, <resources>/app(.asar) in an installed build.
-const APP_ROOT = path.resolve(MODULE_DIR, "..");
 
 // IPC channels shared with src/preload.cjs (CommonJS, so it repeats these two
 // literals; test/lol_recorder.test.mjs pins that they match).
@@ -688,20 +684,9 @@ export function createLolRecorder(deps = {}) {
 // ---------------------------------------------------------------------------
 // Store: <userData>/league-reviews/lol-<recorded_at>[-<match id>].json, written
 // atomically (tmp + rename, as forward.js does for its spool); keeps the last
-// `max` games and prunes the rest after every save.
+// `max` games and prunes the rest after every save. The install directory and
+// the source tree are never written: data_dir.js assertDataDir is the guard.
 // ---------------------------------------------------------------------------
-function isInside(child, parent) {
-  const norm = (p) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
-  const rel = path.relative(norm(parent), norm(child));
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
-// The install directory and the source tree are never written. APP_ROOT's
-// parent is the repo root in a checkout and the resources dir in a build.
-function forbiddenRoots() {
-  return [path.resolve(APP_ROOT, ".."), path.dirname(process.execPath)];
-}
-
 function stampOf(iso) {
   return String(iso).replace(/[^0-9A-Za-z]/g, "-");
 }
@@ -709,11 +694,7 @@ function stampOf(iso) {
 const FILE_RE = /^lol-[0-9A-Za-z-]+\.json$/;
 
 export function createLolStore(opts = {}) {
-  const userDataDir = typeof opts.userDataDir === "string" ? opts.userDataDir.trim() : "";
-  if (!userDataDir) throw new Error("rc-gep: League store needs the app userData directory");
-  if (forbiddenRoots().some((root) => isInside(userDataDir, root))) {
-    throw new Error("rc-gep: League store must live in userData, not the install or source directory");
-  }
+  const userDataDir = assertDataDir(opts.userDataDir, "League store");
   const dir = path.join(userDataDir, STORE_SUBDIR);
   const max = Number.isInteger(opts.max) && opts.max > 0 ? opts.max : DEFAULT_KEEP;
   const logger = opts.logger || silentLogger;
