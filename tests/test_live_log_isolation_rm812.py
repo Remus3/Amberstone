@@ -47,6 +47,7 @@ from pathlib import Path
 
 import pytest
 
+from core import runtime_paths
 from tests import _fleet_guard_config
 from tests import conftest as rc_conftest
 
@@ -106,8 +107,12 @@ def test_the_conftest_moves_the_supervisor_log_root_at_import():
 def test_relay_log_file_honours_the_env_then_falls_back(monkeypatch, tmp_path):
     import tools.liveclient_relay as relay
     assert relay.LOG_FILE_ENV == "RC_LIVECLIENT_RELAY_LOG"
-    default = REPO / "logs" / "liveclient_relay.log"
-    assert default == relay._DEFAULT_LOG_FILE
+    # WA9 (s185 C47): the default sits under the runtime-state root - the
+    # checkout in dev, the conftest RC_STATE_ROOT pin in this suite.
+    default = runtime_paths.state_root() / "logs" / "liveclient_relay.log"
+    # `_DEFAULT_LOG_FILE` is the DEV default: the state root with no override.
+    dev = runtime_paths.state_root(environ={}) / "logs" / "liveclient_relay.log"
+    assert dev == relay._DEFAULT_LOG_FILE
     monkeypatch.setenv(relay.LOG_FILE_ENV, str(tmp_path / "relay.log"))
     assert relay._log_file() == tmp_path / "relay.log"
     for blank in ("", "   "):
@@ -152,7 +157,7 @@ def test_a_vision_config_child_logs_into_the_redirect_not_the_repo_root(tmp_path
     env_name, default, files = json.loads(_last_line(out))
     assert env_name == "RC_VISION_SERVER_LOG"
     # `_LOG_PATH` stays the anchored DEFAULT (tests/test_p2w1_app_a.py pins it).
-    assert Path(default) == REPO / "moon_vision_server.log"
+    assert Path(default) == runtime_paths.state_root() / "moon_vision_server.log"
     target = tmp_path / RM812_ENV_ROOTS["RC_VISION_SERVER_LOG"]
     assert [Path(f) for f in files] == [target], files
     assert marker in target.read_text(encoding="utf-8", errors="replace")

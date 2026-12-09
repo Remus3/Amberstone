@@ -1281,8 +1281,11 @@ def test_real_isolated_host_provisions_a_fresh_root(tmp_path):
     parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(4)"],
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    # RC_STATE_ROOT is stripped too (tests/conftest.py pins it suite-wide): this
+    # test asserts the unset case, and `root` is no installed bundle, so the
+    # host falls back to `root`, never to %APPDATA% (s185 C47).
     env = {k: v for k, v in os.environ.items()
-           if k.upper() not in ("RC_VISION_TOKEN", "RC_DASH_TOKEN")}
+           if k.upper() not in ("RC_VISION_TOKEN", "RC_DASH_TOKEN", "RC_STATE_ROOT")}
     host = subprocess.Popen(
         [sys.executable, "-I", str(HOST_PY), "--root", str(root), "--services", str(svc),
          "--parent-pid", str(parent.pid), "--no-stdin"],

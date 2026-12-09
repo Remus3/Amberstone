@@ -1314,16 +1314,20 @@ def test_host_lock_is_single_instance(tmp_path):
     b.release()
 
 
-def test_main_rejects_a_bad_manifest_with_exit_2(tmp_path):
+def test_main_rejects_a_bad_manifest_with_exit_2(tmp_path, monkeypatch):
     root = make_root(tmp_path)
+    monkeypatch.setenv("RC_STATE_ROOT", str(root))   # s185 C47: this test's own state root
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({"schema": 1, "services": []}), encoding="utf-8")
     assert sh.main(["--root", str(root), "--services", str(bad), "--no-stdin"]) == 2
     assert not (root / "ops" / "runtime" / "launcher_status.json").exists()
 
 
-def test_main_refuses_a_second_host_with_exit_3(tmp_path):
+def test_main_refuses_a_second_host_with_exit_3(tmp_path, monkeypatch):
     root = make_root(tmp_path)
+    # s185 C47: the lock below must be the one main() takes - under THIS root,
+    # not the suite-wide RC_STATE_ROOT pin (else main() runs a real host).
+    monkeypatch.setenv("RC_STATE_ROOT", str(root))
     lock = sh.HostLock(root / "ops" / "runtime" / "service_host.pid")
     assert lock.acquire()
     try:
@@ -1461,7 +1465,17 @@ def _start_real_host(root, svc, parent_pid, *, stdin_control):
     return subprocess.Popen(
         argv, stdin=subprocess.PIPE if stdin_control else subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        creationflags=NO_WINDOW)
+        env=_state_env(root), creationflags=NO_WINDOW)
+
+
+def _state_env(root) -> dict:
+    """os.environ with RC_STATE_ROOT = `root` (s185 C47).
+
+    tests/conftest.py pins RC_STATE_ROOT suite-wide; these hosts read and
+    write their status and lock under their OWN root, and every test gets
+    its own state root, never a shared one and never %APPDATA%.
+    """
+    return {**os.environ, "RC_STATE_ROOT": str(root)}
 
 
 def _all_up(root: Path) -> bool:

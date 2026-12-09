@@ -163,6 +163,20 @@ os.environ["FLEET_ROLLOUT_CLAIMS_DIR"] = str(_SUITE_LOG_DIR / "fleet_rollout_cla
 os.environ["FLEET_QUIET_WINDOW"] = ""
 os.environ["FLEET_SESSION_ROOTS"] = ""
 
+# WA9 (s185 C45a / C47): core/runtime_paths.py routes every runtime write to
+# RC_STATE_ROOT, and the packaged profile falls back to the REAL per-user
+# folder %APPDATA%\Amberstone\backend for an installed bundle when it is
+# unset. C45a's early runs (a staged bundle in tmp carries the marker) wrote
+# into the operator's real profile, a test config\vision_token.txt included.
+# Pinned at IMPORT to a suite-private dir, before any RC module computes a
+# state path, so in-process resolves AND every child that inherits the
+# environment stay out of %APPDATA% (APPDATA itself is left alone: child
+# interpreters read their user site-packages through it). A test that needs
+# another root passes its own `environ`. Guarded by
+# tests/test_state_root_isolation_s185c47.py.
+_SUITE_STATE_ROOT = _SUITE_LOG_DIR / "rc_state_root"
+os.environ["RC_STATE_ROOT"] = str(_SUITE_STATE_ROOT)
+
 # s182 S1 (rulings R5): tft/tft_set.py reads a gitignored runtime set-data dir
 # (default <repo>/data/tft/setdata) beside the tracked data/meta files. A real
 # Set 19 file on the operator's box would otherwise change ingested_sets() and
@@ -181,7 +195,9 @@ os.environ["RC_TFT_SETDATA_DIR"] = str(_SUITE_LOG_DIR / "tft_setdata_absent")
 # itself is untouched, so the real runtime path still fails loud.
 # Guarded by tests/test_conftest_vision_token_default.py.
 _VISION_TOKEN_TEST_DEFAULT = "pytest-dummy-not-a-real-token-loopback-only"
-_VISION_TOKEN_CONFIG_PATH = _REPO_ROOT / "config" / "vision_token.txt"
+# WA9 (s185 C47): core/vision_token.py reads <state root>/config/vision_token.txt,
+# and the state root is pinned above, so that (absent) file is the one checked.
+_VISION_TOKEN_CONFIG_PATH = _SUITE_STATE_ROOT / "config" / "vision_token.txt"
 
 
 def _apply_vision_token_test_default(environ, config_path) -> bool:

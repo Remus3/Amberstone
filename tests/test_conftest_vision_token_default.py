@@ -100,7 +100,10 @@ def test_conftest_checks_the_same_file_the_resolver_reads():
     """Anchor: a typo in the conftest path would apply the default in main."""
     import core.vision_token as vt
 
-    expected = (_REPO / "config" / "vision_token.txt").resolve()
+    # WA9 (s185 C47): the resolver reads <state root>/config, and the suite
+    # pins the state root (RC_STATE_ROOT) to a private dir in conftest.
+    expected = (Path(os.environ["RC_STATE_ROOT"]) / "config" / "vision_token.txt").resolve()
+    assert not expected.is_relative_to(_REPO.resolve()), "never the operator's real token file"
     assert rc_conftest._VISION_TOKEN_CONFIG_PATH.resolve() == vt._CONFIG_PATH.resolve()
     assert rc_conftest._VISION_TOKEN_CONFIG_PATH.resolve() == expected
 

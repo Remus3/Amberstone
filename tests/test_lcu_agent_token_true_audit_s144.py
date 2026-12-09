@@ -140,7 +140,9 @@ class TestResolutionOrder:
 
 def test_default_candidates_are_canonical_then_legacy():
     repo_tools = agent.Path(agent.__file__).resolve().parent
+    # WA9 (s185 C47): the canonical file is runtime state (core/runtime_paths.py).
+    from core import runtime_paths
     assert agent._token_candidates() == [
-        repo_tools.parent / "config" / "vision_token.txt",
+        runtime_paths.state_root() / "config" / "vision_token.txt",
         repo_tools / "vision_token.txt",
     ]

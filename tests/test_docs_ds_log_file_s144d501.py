@@ -55,7 +55,7 @@ import textwrap
 from pathlib import Path
 
 from agents.daemon_slayer import server
-from core import log_retention, log_rotation
+from core import log_retention, log_rotation, runtime_paths
 from tests._timing_budget import fleet_test_guard
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -74,8 +74,10 @@ def _doc() -> str:
 
 def _default_rel() -> str:
     # The module-level default, independent of any RC_DS_LOG_FILE the suite sets.
+    # WA9 (s185 C47): it sits under the runtime-state root (core/runtime_paths.py),
+    # the checkout in dev and the conftest RC_STATE_ROOT pin in this suite.
     default = server._LOG_FILE
-    return default.relative_to(Path(server.__file__).resolve().parents[2]).as_posix()
+    return default.relative_to(runtime_paths.state_root()).as_posix()
 
 
 def _table_rows() -> list[str]:
@@ -1216,7 +1218,10 @@ def test_engine_row_reaper_policy_is_the_one_rc_starts() -> None:
     assert len(app_dirs) == 1, "APP_DIR is not set by a top-level plain assign"
     assert ast.unparse(app_dirs[0]) == "Path(__file__).parent.resolve()"
     assert Path(_default_rel()).parent == Path("logs")
-    assert server._LOG_FILE.parent == (_ROOT / "logs").resolve()
+    # WA9 (s185 C47): in dev (no RC_STATE_ROOT) the DS log's state root is the
+    # checkout, so it sits in the logs/ dir the reaper sweeps.
+    dev_log = runtime_paths.state_path("logs", "daemon_slayer.log", environ={})
+    assert dev_log.parent == (_ROOT / "logs").resolve()
     row = _ds_row()
     assert "RC's hourly reaper (`core/log_retention.py`)" in row
     assert f"the {log_retention._DEFAULT_MAX_AGE_DAYS}-day age pass" in row

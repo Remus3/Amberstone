@@ -26,7 +26,7 @@ import pytest
 
 from agents.daemon_slayer import server
 from agents.daemon_slayer.data_loader import SnapshotNotFound
-from core import log_rotation
+from core import log_rotation, runtime_paths
 from tests import _fleet_guard_config
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -125,10 +125,13 @@ def test_unwritable_path_returns_none_and_warns_once(tmp_path, clean_root, caplo
 
 
 def test_target_is_the_repo_logs_dir_unless_the_env_names_a_file(tmp_path, monkeypatch):
+    # WA9 (s185 C47): the default sits under the runtime-state root - the
+    # checkout in dev, the conftest RC_STATE_ROOT pin in this suite.
+    default = runtime_paths.state_root() / "logs" / "daemon_slayer.log"
     monkeypatch.delenv(server.LOG_FILE_ENV, raising=False)
-    assert server.log_file_target() == _REPO / "logs" / "daemon_slayer.log"
+    assert server.log_file_target() == default
     monkeypatch.setenv(server.LOG_FILE_ENV, "   ")
-    assert server.log_file_target() == _REPO / "logs" / "daemon_slayer.log"
+    assert server.log_file_target() == default
     monkeypatch.setenv(server.LOG_FILE_ENV, str(tmp_path / "env.log"))
     assert server.log_file_target() == tmp_path / "env.log"
     assert server.log_file_target(tmp_path / "arg.log") == tmp_path / "arg.log"

@@ -218,7 +218,10 @@ def test_config_log_path_is_absolute(monkeypatch):
     import vision_server._config as cfg
     assert cfg._LOG_PATH.is_absolute()
     assert cfg._LOG_PATH.name == "moon_vision_server.log"
-    assert cfg._LOG_PATH.parent == _REPO_ROOT
+    # WA9 (s185 C47): anchored to the runtime-state root - the checkout in dev,
+    # the conftest RC_STATE_ROOT pin in this suite - never to the CWD.
+    from core import runtime_paths
+    assert cfg._LOG_PATH.parent == runtime_paths.state_root()
 
 
 # -- 4. KIWI (ARAM Mayhem) mode-string guard ---------------------------------
