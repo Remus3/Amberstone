@@ -1256,6 +1256,23 @@ earlier, against the dev profile).
     No junction fallback: a junction inside the install dir needs a writable
     install (the case WA9 exists for), and an uninstaller that recurses into
     it could delete the user data it points at.
+  - Applied s185 C48 (ruling 2026-12-09-frozen-file-edits-wa9.md): main.py
+    logs and log retention, rc_dev_runtime monitor state, Phase 3 task route
+    off in packaged. Deferred to WA9 part B: main.py:93/:124,
+    app/__init__.py:42, _game_lifecycle.py:236/:237/:241; they move together
+    with the supervisor/deploy channel, the dashboard root and the coach data
+    folder. (main.py:93/:124 are the pre-C48 sites; on the merged tree they
+    are main.py:97 and :128. The other four sites are unchanged.)
+  - Still frozen-coupled after C48 + C49 (re-grepped on the merged tree,
+    s185 C8b; the pre-C48 numbering of the supervisor block was :691-716):
+    `ops/rc_supervisor.py:713-737` (runtime_dir from `resolve_config_paths`,
+    then `status.json`, `health.json`, `logs/supervisor.log` and
+    `supervisor_requests` under it) and `:781` (the `supervisor.pid` lock);
+    `ops/rc_dev_runtime.py:619-621` (`_do_controlled_restart` writes
+    `supervisor_requests`). The supervisor's pid / log / status writes into
+    the install dir wait on an operator approval; the WA9 census after C49
+    is 586 lines in 188 files (`CENSUS_SITES_PIN` / `CENSUS_FILES_PIN`,
+    unchanged by C48).
   - Shell side (owned by the rc-shell main.js slice): pass
     `RC_STATE_ROOT=<userData>\backend` in the host environment
     (`rc-shell/src/launcher.js` `hostEnvironment`, called at
