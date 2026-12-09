@@ -305,6 +305,24 @@ def test_no_profile_sets_a_removed_bind_variable():
             assert name not in env, (profile, name)
 
 
+def test_packaged_profile_keeps_ds_off_the_scheduled_task_route() -> None:
+    """Keep DS a job child in the packaged profile (REL-7, ADR-021 D7).
+
+    Quit must stop DS. The task route would start DS outside the host's job
+    (core/daemon_slayer_client.py spawn_ds); the packaged env turns it off.
+    The dev profile is unchanged (no variable).
+    """
+    import core.daemon_slayer_client as dsc
+
+    packaged = sh.child_environment(sh.load_config(SERVICES_JSON, "packaged").env_map(), base={})
+    # None = no overrides at all (the services inherit the host env as is).
+    dev = sh.child_environment(sh.load_config(SERVICES_JSON, "dev").env_map(), base={}) or {}
+    assert packaged.get(dsc.DS_TASK_ROUTE_ENV) == "off"
+    assert dsc.task_route_allowed(packaged) is False
+    assert dsc.DS_TASK_ROUTE_ENV not in dev
+    assert dsc.task_route_allowed(dev) is True
+
+
 def test_services_json_names_no_host_or_tailnet_address():
     text = SERVICES_JSON.read_text(encoding="utf-8")
     ips = re.findall(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])", text)

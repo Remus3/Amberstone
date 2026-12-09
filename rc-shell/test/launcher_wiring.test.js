@@ -660,14 +660,30 @@ test("main.js + builder: the app user model id equals the builder appId (N3)", (
 
 // ---- never at login (intent 3) ----------------------------------------------------
 
+// REL-7 (ADR-021 D7) narrowed this guard, never deleted it: a login item is
+// allowed ONLY in src/login_item.js (the opt-in tray options), and only with
+// both options default OFF (asserted in the REL-7 section below). Every other
+// boot route stays banned in every file, login_item.js included.
+const LOGIN_ITEM_MODULE = "login_item.js";
+
 test("no shell code or builder option starts the app at login or boot", () => {
-  const banned = [/setLoginItemSettings/, /openAtLogin/, /CurrentVersion\\\\Run/i, /Startup\\\\/i, /schtasks/i];
+  const loginItem = [/setLoginItemSettings/, /openAtLogin/];
+  const banned = [/CurrentVersion\\\\Run/i, /Startup\\\\/i, /schtasks/i];
+  let allowedSeen = 0;
   for (const f of fs.readdirSync(SRC)) {
     const text = fs.readFileSync(path.join(SRC, f), "utf8");
     for (const re of banned) {
       assert.ok(!re.test(text), f + " must not match " + re);
     }
+    for (const re of loginItem) {
+      if (f === LOGIN_ITEM_MODULE) {
+        allowedSeen += re.test(text) ? 1 : 0;
+      } else {
+        assert.ok(!re.test(text), f + " must not match " + re + " (only " + LOGIN_ITEM_MODULE + " may)");
+      }
+    }
   }
+  assert.strictEqual(allowedSeen, loginItem.length, "the allow-listed module is the one that registers it");
   for (const re of [/runAtStartup/i, /openAtLogin/i, /^\s*include:/m, /^\s*script:/m, /CurrentVersion/i]) {
     assert.ok(!re.test(BUILDER_YML), "electron-builder.yml must not match " + re);
   }
@@ -691,4 +707,408 @@ test("builder + package: productName aligned (S6) and an RC-own icon declared (S
   assert.ok(fs.existsSync(iconPath), "the icon file is tracked");
   const head = fs.readFileSync(iconPath).subarray(0, 4);
   assert.deepStrictEqual([...head], [0, 0, 1, 0], "a Windows .ico");
+});
+
+// ---- REL-7 app lifecycle: tray, Quit, login item, Riot-Client trigger (ADR-021 D7) --
+//
+// Pure decisions in src/tray.js, src/login_item.js and src/riot_watcher.js are
+// asserted directly; the main.js wiring is pinned by its text (as above).
+
+const tr = require("../src/tray");
+const li = require("../src/login_item");
+const rw = require("../src/riot_watcher");
+const upd = require("../src/update_channel");
+const bu = require("../src/backend_update");
+
+// -- close to tray vs quit
+
+test("REL-7 close: X hides to the tray; a quit, a missing tray or the setting off really close", () => {
+  assert.strictEqual(tr.closeDecision({ quitting: false, closeToTray: true, trayAlive: true }), "hide");
+  assert.strictEqual(tr.closeDecision({ quitting: true, closeToTray: true, trayAlive: true }), "close");
+  assert.strictEqual(tr.closeDecision({ quitting: false, closeToTray: true, trayAlive: false }), "close");
+  assert.strictEqual(tr.closeDecision({ quitting: false, closeToTray: false, trayAlive: true }), "close");
+  assert.strictEqual(tr.closeDecision({}), "close", "no tray known = close");
+  assert.strictEqual(tr.LIFECYCLE_DEFAULTS.closeToTray, true, "close to tray defaults ON (D7)");
+});
+
+test("REL-7 close: the one-time notice shows on the first hide only", () => {
+  assert.strictEqual(tr.closeNoticeDue({ decision: "hide", noticeShown: false }), true);
+  assert.strictEqual(tr.closeNoticeDue({ decision: "hide", noticeShown: true }), false);
+  assert.strictEqual(tr.closeNoticeDue({ decision: "close", noticeShown: false }), false);
+  const s1 = tr.mergeLifecyclePatch({ window: { x: 1 } }, { closeNoticeShown: true });
+  assert.strictEqual(tr.prefsFrom(s1).closeNoticeShown, true, "persisted");
+  assert.deepStrictEqual(s1.window, { x: 1 }, "other saved keys survive the merge");
+  assert.ok(/still running in the tray/.test(tr.CLOSE_NOTICE.message));
+  assert.ok(/Quit Amberstone/.test(tr.CLOSE_NOTICE.detail), "the notice names the way out");
+});
+
+test("REL-7 close: window-all-closed quits only without a tray (or while quitting)", () => {
+  assert.strictEqual(tr.quitOnAllClosed({ quitting: false, trayAlive: true }), false);
+  assert.strictEqual(tr.quitOnAllClosed({ quitting: false, trayAlive: false }), true);
+  assert.strictEqual(tr.quitOnAllClosed({ quitting: true, trayAlive: true }), true);
+});
+
+test("REL-7 close: a tray-resident companion stays hidden; overlay and icon untouched", () => {
+  const a = { companion: "show", overlay: "show", toggle: "show" };
+  assert.deepStrictEqual(tr.applyTrayHide(a, true), { companion: "hide", overlay: "show", toggle: "show" });
+  assert.strictEqual(tr.applyTrayHide(a, false), a);
+  assert.ok(fnBody("applySurface").includes("tr.applyTrayHide("), "the surface machine applies it");
+});
+
+test("main.js REL-7: the companion X goes through closeDecision, hides, and keeps the services", () => {
+  assert.ok(MAIN_SRC.includes('mainWindow.on("close", onCompanionClose)'), "the close hook");
+  const fn = fnBody("onCompanionClose");
+  assert.ok(fn.includes("persistWindowStateNow()"), "window state still flushed on close");
+  assert.ok(fn.includes("tr.closeDecision(") && fn.includes("quitting: shellQuitting"), "a quit always closes");
+  assert.ok(fn.indexOf("event.preventDefault()") < fn.indexOf("mainWindow.hide()"), "prevent, then hide");
+  assert.ok(fn.includes("tr.closeNoticeDue("), "the one-time notice");
+  assert.ok(!fn.includes("stopServiceHost") && !fn.includes("app.quit"), "close to tray never stops a service");
+  assert.ok(fnBody("showCloseNotice").includes("closeNoticeShown: true"), "the notice is persisted as shown");
+  const all = MAIN_SRC.slice(MAIN_SRC.indexOf('app.on("window-all-closed"'));
+  assert.ok(all.slice(0, 400).includes("tr.quitOnAllClosed("), "window-all-closed asks the pure rule");
+});
+
+// -- single instance
+
+test("main.js REL-7: single instance - a second launch opens the running app", () => {
+  assert.ok(/const gotLock = app\.requestSingleInstanceLock\(\);\s*if \(!gotLock\) \{\s*app\.quit\(\);/.test(MAIN_SRC),
+    "a second process quits at once");
+  const si = MAIN_SRC.slice(MAIN_SRC.indexOf('app.on("second-instance"'));
+  assert.ok(si.slice(0, 500).includes("openApp();"), "and the first one opens");
+  const open = fnBody("openApp");
+  assert.ok(open.includes("mainWindow.show()") && open.includes("mainWindow.focus()"), "un-hide + focus");
+  assert.ok(open.includes("mainWindow.restore()"), "a minimized window is restored");
+  assert.ok(open.includes("companionTrayed = false"), "it leaves the tray");
+  assert.ok(open.includes('appMode === "dormant"') && open.includes("activateServices("), "a DORMANT app goes ACTIVE");
+});
+
+// -- tray menu
+
+test("REL-7 tray menu: the five items in order, both options unchecked by default", () => {
+  const m = tr.trayMenuModel({ prefs: {} });
+  const real = m.filter((i) => i.type !== "separator");
+  assert.deepStrictEqual(real.map((i) => i.label), [
+    "Open Amberstone", "Check for updates", "Launch at Windows startup",
+    "Launch when Riot Client opens", "Quit Amberstone",
+  ]);
+  const byId = Object.fromEntries(m.map((i) => [i.id, i]));
+  assert.strictEqual(byId["launch-at-startup"].type, "checkbox");
+  assert.strictEqual(byId["launch-at-startup"].checked, false);
+  assert.strictEqual(byId["launch-with-riot"].checked, false);
+  assert.strictEqual(m[m.length - 1].id, "quit", "Quit is last");
+});
+
+test("REL-7 tray menu: the checkboxes follow the saved prefs", () => {
+  for (const [a, b] of [[true, false], [false, true], [true, true]]) {
+    const byId = Object.fromEntries(
+      tr.trayMenuModel({ prefs: { launchAtStartup: a, launchWithRiot: b } }).map((i) => [i.id, i]));
+    assert.strictEqual(byId["launch-at-startup"].checked, a);
+    assert.strictEqual(byId["launch-with-riot"].checked, b);
+  }
+  // Junk never reads as ON.
+  const junk = tr.prefsFrom({ lifecycle: { launchAtStartup: "yes", launchWithRiot: 1 } });
+  assert.strictEqual(junk.launchAtStartup, false);
+  assert.strictEqual(junk.launchWithRiot, false);
+});
+
+test("main.js REL-7: every tray item is wired, the toggles persist and re-register the login item", () => {
+  const fn = fnBody("refreshTrayMenu");
+  assert.ok(fn.includes("tr.trayMenuModel({ prefs: lifecycle })"), "built from the pure model");
+  for (const item of tr.trayMenuModel({ prefs: {} }).filter((i) => i.type !== "separator")) {
+    assert.ok(fn.includes('"' + item.id + '"') || fn.includes(" " + item.id + ":"), "click bound: " + item.id);
+  }
+  assert.ok(fn.includes("checkForShellUpdates()"), "Check for updates = the existing updater call");
+  assert.ok(fnBody("checkForShellUpdates").includes("autoUpdater.checkForUpdates()"));
+  assert.ok(fn.includes("quitApp()"), "Quit");
+  const set = fnBody("setLaunchOption");
+  assert.ok(set.indexOf("saveLifecycle(") < set.indexOf("syncLoginItem()"), "persist, then register");
+  assert.ok(set.includes("refreshTrayMenu()"), "the checkbox redraws");
+  assert.ok(fnBody("saveLifecycle").includes("tr.mergeLifecyclePatch(store.load(statePath()"), "a merge into userData state");
+  assert.ok(MAIN_SRC.includes("createTray();"), "the tray is created at launch");
+});
+
+// -- login item
+
+test("REL-7 login item: both options default OFF = no login item", () => {
+  assert.strictEqual(tr.LIFECYCLE_DEFAULTS.launchAtStartup, false);
+  assert.strictEqual(tr.LIFECYCLE_DEFAULTS.launchWithRiot, false);
+  const plan = li.loginItemPlan({ prefs: tr.prefsFrom({}), isPackaged: true, exePath: "A.exe" });
+  assert.deepStrictEqual(plan, { openAtLogin: false, path: "A.exe", args: [] });
+});
+
+test("REL-7 login item: startup = --hidden; Riot = --hidden --dormant; both = startup wins", () => {
+  const plan = (prefs) => li.loginItemPlan({ prefs, isPackaged: true, exePath: "A.exe" });
+  assert.deepStrictEqual(plan({ launchAtStartup: true }), { openAtLogin: true, path: "A.exe", args: ["--hidden"] });
+  assert.deepStrictEqual(plan({ launchWithRiot: true }),
+    { openAtLogin: true, path: "A.exe", args: ["--hidden", "--dormant"] });
+  assert.deepStrictEqual(plan({ launchAtStartup: true, launchWithRiot: true }).args, ["--hidden"]);
+  // A checkout launch runs electron.exe, which needs the app dir first.
+  const dev = li.loginItemPlan({ prefs: { launchAtStartup: true }, isPackaged: false, exePath: "electron.exe", appPath: "APP" });
+  assert.deepStrictEqual(dev.args, ["APP", "--hidden"]);
+});
+
+test("REL-7 login item: apply sets and unsets through the app object, never throws", () => {
+  const calls = [];
+  const app = { setLoginItemSettings: (s) => calls.push(s) };
+  assert.strictEqual(li.applyLoginItem(app, li.loginItemPlan({ prefs: { launchAtStartup: true }, isPackaged: true, exePath: "A.exe" })), true);
+  assert.strictEqual(li.applyLoginItem(app, li.loginItemPlan({ prefs: {}, isPackaged: true, exePath: "A.exe" })), true);
+  assert.deepStrictEqual(calls, [
+    { openAtLogin: true, args: ["--hidden"], path: "A.exe" },
+    { openAtLogin: false, args: [], path: "A.exe" },
+  ]);
+  const boom = { setLoginItemSettings: () => { throw new Error("x"); } };
+  assert.strictEqual(li.applyLoginItem(boom, { openAtLogin: true, args: [] }), false);
+  assert.strictEqual(li.applyLoginItem(null, {}), false);
+});
+
+test("REL-7 launch flags and start mode: DORMANT only for --dormant with the Riot option on", () => {
+  assert.deepStrictEqual(li.parseLaunchArgs(["x.exe", "--hidden", "--dormant"]), { hidden: true, dormant: true });
+  assert.deepStrictEqual(li.parseLaunchArgs(["x.exe"]), { hidden: false, dormant: false });
+  const mode = (flags, prefs) => tr.startMode({ flags, prefs });
+  assert.strictEqual(mode({ dormant: true }, { launchWithRiot: true }), "dormant");
+  assert.strictEqual(mode({ dormant: true }, { launchWithRiot: false }), "active", "a stale login item starts ACTIVE");
+  assert.strictEqual(mode({ dormant: true }, { launchWithRiot: true, launchAtStartup: true }), "active");
+  assert.strictEqual(mode({}, { launchWithRiot: true }), "active", "a manual launch is always ACTIVE");
+});
+
+test("main.js REL-7: the login item is synced from the saved prefs through login_item.js only", () => {
+  const sync = fnBody("syncLoginItem");
+  assert.ok(sync.includes("li.loginItemPlan(") && sync.includes("li.applyLoginItem(app, plan)"));
+  assert.ok(sync.includes("prefs: lifecycle"));
+  assert.ok(MAIN_SRC.includes("syncLoginItem(); // the login item always matches the saved prefs"));
+  const ready = MAIN_SRC.slice(MAIN_SRC.indexOf("app.whenReady()"));
+  assert.ok(ready.includes("li.parseLaunchArgs(process.argv)") && ready.includes("startHidden = launchFlags.hidden"));
+  assert.ok(fnBody("startBootWatch").includes("!startHidden"), "a --hidden start shows no starting view");
+});
+
+// -- the DORMANT watcher
+
+function fakeClock() {
+  const q = [];
+  return {
+    schedule: (fn, ms) => { const h = { fn, ms }; q.push(h); return h; },
+    cancel: (h) => { const i = q.indexOf(h); if (i >= 0) q.splice(i, 1); },
+    pending: () => q.length,
+    fire: () => { const h = q.shift(); assert.ok(h, "a tick was scheduled"); h.fn(); },
+  };
+}
+
+function riotHarness(opts) {
+  const o = opts || {};
+  const clock = fakeClock();
+  const seen = { active: 0, dormant: 0, listed: 0 };
+  let answer = [];
+  const w = rw.createRiotWatcher({
+    listProcesses: (cb) => {
+      seen.listed += 1;
+      if (answer instanceof Error) cb(answer, null);
+      else cb(null, new Set(answer));
+    },
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+    onActive: () => { seen.active += 1; return true; },
+    onDormant: () => { seen.dormant += 1; return o.dormantRefused ? false : true; },
+  });
+  return { w, clock, seen, set: (a) => { answer = a; } };
+}
+
+test("REL-7 watcher: Riot appears -> ACTIVE; disappears (2 polls) -> DORMANT", () => {
+  const h = riotHarness();
+  h.w.start("dormant");
+  assert.strictEqual(h.seen.listed, 1, "the first listing runs at once");
+  assert.strictEqual(h.w.state(), "dormant");
+  h.set(["explorer.exe", "riotclientservices.exe"]);
+  h.clock.fire();
+  assert.strictEqual(h.w.state(), "active");
+  assert.strictEqual(h.seen.active, 1, "services started once");
+  h.clock.fire();
+  assert.strictEqual(h.seen.active, 1, "no second start while present");
+  h.set(["explorer.exe"]);
+  h.clock.fire();
+  assert.strictEqual(h.w.state(), "active", "one absent poll is a blink, not a close");
+  h.clock.fire();
+  assert.strictEqual(h.w.state(), "dormant");
+  assert.strictEqual(h.seen.dormant, 1, "services stopped once");
+  h.set(["riot client.exe"]);
+  h.clock.fire();
+  assert.strictEqual(h.w.state(), "active", "the Riot Client UI image counts too");
+});
+
+test("REL-7 watcher: a live game keeps it ACTIVE after the client closes", () => {
+  const h = riotHarness();
+  h.set(["leagueclient.exe"]);
+  h.w.start("dormant");
+  assert.strictEqual(h.w.state(), "active");
+  h.set(["league of legends.exe"]);
+  h.clock.fire();
+  h.clock.fire();
+  assert.strictEqual(h.w.state(), "active");
+  assert.strictEqual(h.seen.dormant, 0);
+});
+
+test("REL-7 watcher: a failed listing never flips the state", () => {
+  const h = riotHarness();
+  h.set(["riotclientservices.exe"]);
+  h.w.start("dormant");
+  h.set(new Error("tasklist failed"));
+  for (let i = 0; i < 5; i += 1) h.clock.fire();
+  assert.strictEqual(h.w.state(), "active");
+  assert.strictEqual(h.seen.dormant, 0);
+});
+
+test("REL-7 watcher: a refused stop (busy) keeps ACTIVE and retries next poll", () => {
+  const h = riotHarness({ dormantRefused: true });
+  h.set(["riotclientservices.exe"]);
+  h.w.start("dormant");
+  h.set([]);
+  h.clock.fire();
+  h.clock.fire();
+  assert.strictEqual(h.w.state(), "active");
+  h.clock.fire();
+  assert.strictEqual(h.seen.dormant, 2, "asked again");
+});
+
+test("REL-7 watcher: Quit stops it - no tick pending, no listing after stop", () => {
+  const h = riotHarness();
+  h.w.start("dormant");
+  assert.strictEqual(h.clock.pending(), 1);
+  h.w.stop();
+  assert.strictEqual(h.clock.pending(), 0, "the pending tick is cancelled");
+  assert.strictEqual(h.w.running(), false);
+  const before = h.seen.listed;
+  h.w.stop(); // idempotent
+  assert.strictEqual(h.seen.listed, before);
+});
+
+test("REL-7 watcher: a listing that has not answered is never stacked", () => {
+  const clock = fakeClock();
+  let calls = 0;
+  const w = rw.createRiotWatcher({
+    listProcesses: () => { calls += 1; }, // never answers
+    schedule: clock.schedule, cancel: clock.cancel,
+    onActive: () => true, onDormant: () => true,
+  });
+  w.start("dormant");
+  clock.fire();
+  clock.fire();
+  assert.strictEqual(calls, 1);
+  w.stop();
+});
+
+test("REL-7 watcher: the poll interval is 5 s (ADR-021 D7: at most once every 5 s)", () => {
+  assert.strictEqual(rw.POLL_MS, 5000);
+  const clock = fakeClock();
+  const w = rw.createRiotWatcher({
+    listProcesses: (cb) => cb(null, new Set()), schedule: clock.schedule, cancel: clock.cancel,
+    onActive: () => true, onDormant: () => true,
+  });
+  w.start("dormant");
+  w.stop();
+  const w2 = rw.createRiotWatcher({
+    listProcesses: (cb) => cb(null, new Set()), schedule: (fn, ms) => { assert.ok(ms >= 5000, "interval " + ms); return 1; },
+    cancel: () => {}, onActive: () => true, onDormant: () => true,
+  });
+  w2.start("dormant");
+  w2.stop();
+});
+
+test("REL-7 watcher: tasklist CSV parsing and the image lists", () => {
+  const text = '"System Idle Process","0","Services","0","8 K"\r\n' +
+    '"Riot Client.exe","4242","Console","1","90,000 K"\r\n' +
+    '"RiotClientServices.exe","4243","Console","1","50,000 K"\r\n' +
+    "garbage line\r\n";
+  const set = rw.imagesFromTasklist(text);
+  assert.ok(set.has("riot client.exe") && set.has("riotclientservices.exe"));
+  assert.ok(!set.has("garbage line"));
+  assert.strictEqual(rw.riotPresent(set), true);
+  assert.strictEqual(rw.riotPresent(new Set(["vgtray.exe", "vgc.exe"])), false, "Vanguard is never a trigger");
+  assert.deepStrictEqual([...rw.GAME_IMAGES], [...bu.GAME_PROCESS_NAMES], "one game list");
+  assert.ok(rw.RIOT_CLIENT_IMAGES.includes("riotclientservices.exe"));
+  assert.ok(rw.RIOT_CLIENT_IMAGES.includes("leagueclient.exe"));
+});
+
+test("REL-7 watcher guard: it touches nothing but the injected lister and timer", () => {
+  const src = fs.readFileSync(path.join(SRC, "riot_watcher.js"), "utf8");
+  const code = src.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  for (const re of [/\brequire\s*\(/, /\bprocess\./, /\bglobalThis\b/, /\bchild_process\b/, /(?<![.\w])exec(File|Sync)?\s*\(/,
+    /\bspawn\s*\(/, /\bkill\s*\(/, /OpenProcess/i, /\bffi\b/i]) {
+    assert.ok(!re.test(code), "riot_watcher.js must not match " + re);
+  }
+  // A run reads only the documented deps - nothing else is reachable.
+  const touched = new Set();
+  const clock = fakeClock();
+  const real = {
+    listProcesses: (cb) => cb(null, new Set(["riotclientservices.exe"])),
+    schedule: clock.schedule, cancel: clock.cancel,
+    onActive: () => true, onDormant: () => true,
+  };
+  const deps = new Proxy(real, { get(t, k) { touched.add(String(k)); return t[k]; } });
+  const w = rw.createRiotWatcher(deps);
+  w.start("dormant");
+  clock.fire();
+  w.stop();
+  const allowed = new Set(["listProcesses", "schedule", "cancel", "onActive", "onDormant", "intervalMs", "absentPolls"]);
+  for (const k of touched) {
+    assert.ok(allowed.has(k), "the watcher reached for " + k);
+  }
+  assert.ok(touched.has("listProcesses"));
+});
+
+test("main.js REL-7: the watcher's lister is one read-only tasklist snapshot", () => {
+  const fn = fnBody("listProcessImages");
+  assert.ok(fn.includes('execFile("tasklist", ["/FO", "CSV", "/NH"]'), "image names only");
+  assert.ok(!/\/V\b/.test(fn), "no /V (owner / window title)");
+  assert.ok(fn.includes("windowsHide: true"), "no console flash");
+  assert.ok(!/kill|taskkill|OpenProcess|spawn\(/.test(fn), "reads, never acts");
+  const start = fnBody("startRiotWatcher");
+  assert.ok(start.includes("listProcesses: listProcessImages"));
+  assert.ok(start.includes("activateServices(") && start.includes("deactivateServices("));
+  const ready = MAIN_SRC.slice(MAIN_SRC.indexOf("app.whenReady()"));
+  assert.ok(ready.slice(0, 2500).includes('tr.startMode({ flags: launchFlags, prefs: lifecycle }) === "dormant"'));
+  const dormantBranch = ready.slice(ready.indexOf('=== "dormant"'), ready.indexOf("} else {", ready.indexOf('=== "dormant"')));
+  assert.ok(dormantBranch.includes("startRiotWatcher()"), "DORMANT starts the watcher");
+  assert.ok(!dormantBranch.includes("startServiceHost") && !dormantBranch.includes("activateServices"), "and no service");
+});
+
+// -- Quit stops everything
+
+test("main.js REL-7: Quit ends the watcher and holds until the service host stopped", () => {
+  const quit = fnBody("quitApp");
+  assert.ok(quit.indexOf("stopRiotWatcher()") < quit.indexOf("app.quit()"));
+  const hook = MAIN_SRC.slice(MAIN_SRC.indexOf('app.on("before-quit"'));
+  const body = hook.slice(0, hook.indexOf("\n  });\n"));
+  assert.ok(body.indexOf("shellQuitting = true") < body.indexOf("lch.quitNeedsHostStop("), "closes stop hiding first");
+  assert.ok(body.includes("stopRiotWatcher()"), "the app-menu quit ends the watcher too");
+  assert.ok(body.includes('stopServiceHost("quit").then(() => app.quit())'), "the host (its job: every service) stops first");
+  const wq = MAIN_SRC.slice(MAIN_SRC.indexOf('app.on("will-quit"'));
+  assert.ok(wq.slice(0, wq.indexOf("\n  });\n")).includes("tray.destroy()"), "no stale tray icon");
+});
+
+test("main.js REL-7: DORMANT again = the host stops and every window goes", () => {
+  const fn = fnBody("deactivateServices");
+  assert.ok(fn.includes("stopServiceHost(reason)"), "the host stops (KILL_ON_JOB_CLOSE takes the rest)");
+  assert.ok(fn.includes("stopBackendCycles()"), "no backend cycle left scheduled");
+  assert.ok(fn.includes("hostRespawning") && fn.includes("shellQuitting"), "refused mid-respawn / mid-quit");
+  assert.ok(fn.includes("pollTimer"), "the state poll stops");
+  const act = fnBody("activateServices");
+  assert.ok(act.includes("startServiceHost()") && act.includes("hostStopPromise = null"), "a fresh host each time");
+});
+
+// -- update channel (REL-1 leftover)
+
+test("REL-7 channel menu: stable and beta only, the resolved channel checked", () => {
+  const items = tr.channelMenuModel("beta", upd.CHANNELS);
+  assert.deepStrictEqual(items.map((i) => i.channel), ["stable", "beta"]);
+  assert.deepStrictEqual(items.map((i) => i.checked), [false, true]);
+  assert.deepStrictEqual(items.map((i) => i.label), ["Update channel: Stable", "Update channel: Beta"]);
+  const legacy = upd.resolveChannel({ updateChannel: "dev" }, {});
+  assert.deepStrictEqual(tr.channelMenuModel(legacy, upd.CHANNELS).map((i) => i.checked), [false, true],
+    "a saved legacy dev reads as beta");
+  assert.deepStrictEqual(tr.channelMenuModel("nonsense", upd.CHANNELS).map((i) => i.checked), [true, false]);
+});
+
+test("main.js REL-7: no dev channel menu item is left", () => {
+  assert.ok(!/Update channel: Dev/.test(MAIN_SRC));
+  assert.ok(!/setUpdateChannel\("dev"\)/.test(MAIN_SRC));
+  assert.ok(MAIN_SRC.includes("tr.channelMenuModel(updateChannel, upd.CHANNELS)"));
 });

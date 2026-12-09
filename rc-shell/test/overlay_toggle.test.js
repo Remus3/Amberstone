@@ -578,8 +578,14 @@ test("a relaunch tap keeps an operator OFF and raises the icon instead", () => {
   const i = MAIN_SRC.indexOf('app.on("second-instance"');
   assert.ok(i > 0, "precondition: second-instance handler");
   const handler = MAIN_SRC.slice(i, MAIN_SRC.indexOf("app.whenReady()", i));
-  assert.match(handler, /if \(overlayContentOn && overlayWindow/);
-  assert.match(handler, /raiseToggle\(\);/);
+  // REL-7: the handler delegates to openApp() (shared with the tray Open), so
+  // the surface logic is pinned there.
+  assert.match(handler, /openApp\(\);/);
+  const at = MAIN_SRC.indexOf("function openApp(");
+  assert.ok(at > 0, "precondition: openApp");
+  const open = MAIN_SRC.slice(at, MAIN_SRC.indexOf("\n}\n", at));
+  assert.match(open, /if \(overlayContentOn && overlayWindow/);
+  assert.match(open, /raiseToggle\(\);/);
 });
 
 test("the state read channel follows the same sender rule as the action channel", () => {

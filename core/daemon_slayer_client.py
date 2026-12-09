@@ -326,6 +326,20 @@ def find_ds_process() -> Optional[int]:
 DS_TASK_NAME = "RC-DaemonSlayer"
 _USE_TASK = os.name == "nt"
 _SCHTASKS_TIMEOUT_S = 15.0
+# REL-7 (ADR-021 D7): the app's service host runs every service in ONE
+# KILL_ON_JOB_CLOSE job, so Quit stops DS with the rest. A task-started DS is
+# started by Task Scheduler OUTSIDE that job and would outlive Quit, so the
+# packaged profile (ops/launcher/services.json profiles.packaged.env) turns
+# the task route off with this variable and DS is always a job child there.
+DS_TASK_ROUTE_ENV = "RC_DS_TASK_ROUTE"
+_TASK_ROUTE_OFF = frozenset({"off", "0", "false", "no"})
+
+
+def task_route_allowed(environ: dict[str, str] | None = None) -> bool:
+    """Return True unless ``RC_DS_TASK_ROUTE`` reads off (the packaged profile)."""
+    env = os.environ if environ is None else environ
+    value = str(env.get(DS_TASK_ROUTE_ENV, "") or "").strip().lower()
+    return value not in _TASK_ROUTE_OFF
 
 
 def _schtasks(*args: str) -> int:
@@ -346,8 +360,12 @@ def spawn_ds() -> str:
     exiting after a kill, a disabled task) or a schtasks timeout RAISES:
     ``DsWatchdog._respawn`` logs it and retries after the grace, and no second
     engine is started beside the task. Returns the route taken, for the log.
+
+    REL-7: with ``RC_DS_TASK_ROUTE=off`` (the packaged profile's service
+    host) no schtasks runs at all and DS is always the windowless child, so
+    it stays inside the host's job and stops with the app.
     """
-    if _USE_TASK:
+    if _USE_TASK and task_route_allowed():
         try:
             rc = _schtasks("/Run", "/TN", DS_TASK_NAME)
         except OSError:
