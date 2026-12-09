@@ -207,16 +207,6 @@ def test_pre_push_dry_run_halts_on_a_main_name_leak(leaked_push, monkeypatch, tm
     assert _MAIN_LEAF not in err.out + err.err
 
 
-def test_the_operator_push_gate_refuses_a_main_name_leak(tmp_path):
-    """Sibling consumer of the same `load_config` name list (core/operator_push)."""
-    from core import operator_push  # noqa: PLC0415
-
-    assert operator_push.sweep_refusal(_BARE_LEAK, root=_root(tmp_path, _BASE)) is None
-    refusal = operator_push.sweep_refusal(
-        _BARE_LEAK, root=_root(tmp_path, _with_main(_D + _MAIN_LEAF), name="armed"))
-    assert refusal and "refused" in refusal
-    assert _MAIN_LEAF not in refusal
-
 
 # --------------------------------------------------------------------------
 # 3. No other reader of the file acts on the new key

@@ -230,7 +230,6 @@ _CENSUS = {
     'core/obs_recorder.py': 20,
     'core/opening_tendency.py': 1,
     'core/operator_notify.py': 2,
-    'core/operator_push.py': 2,
     'core/ops_panels.py': 1,
     'core/patch_impact.py': 2,
     'core/player_gpi.py': 2,
@@ -663,7 +662,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1882,
+    "BLE001": 1881,
     "D401": 1,
     "E402": 407,
     "E501": 1,
@@ -671,7 +670,7 @@ _CODES = {
     "F401": 31,
     "N802": 2,
     "N813": 1,
-    "PLC0415": 88,
+    "PLC0415": 87,
     "PLW0603": 4,
     "PTH123": 1,
     "S110": 7,
@@ -751,9 +750,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2424
-    assert len(_CENSUS) == 601
-    assert sum(_CODES.values()) == 2424 + _TWO_CODE_DIRECTIVES
+    assert sum(_CENSUS.values()) == 2422
+    assert len(_CENSUS) == 600
+    assert sum(_CODES.values()) == 2422 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

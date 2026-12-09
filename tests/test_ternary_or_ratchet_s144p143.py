@@ -60,7 +60,6 @@ _FIXED = (
     "core/ds_capability_gap.py",
     "core/ds_scaling_hint.py",
     "core/operator_notify.py",
-    "core/operator_push.py",
     "core/precomputed_laning_coach.py",
     "core/vision_server_argv.py",
     "dashboard/routes_lobby_aux.py",

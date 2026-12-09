@@ -23,7 +23,8 @@ THE FIX
 ``structural_findings(..., slot_names=cfg.names)``: a drive-rooted first
 segment that starts with a loaded slot name (any S4 spelling, right-edged) is
 never subtracted by the allowlist. Every ARMED gate path passes the loaded
-names (``_run_scan``, ``core/operator_push.sweep_refusal``). The allowlist
+names (``_run_scan``; the retired phone push's ``sweep_refusal`` left in
+s185 C40). The allowlist
 itself is unchanged, so the arm is no wider for any word that is not a loaded
 slot, and the config-free call (DEGRADED, CI) is unchanged.
 
@@ -166,16 +167,3 @@ def test_the_gate_scan_runs_the_structural_arm_with_the_loaded_names(
             if not any(f.shape == sweep.SHAPE_STRUCTURAL for f in found):
                 missed.append(f"slot {slot} {label}")
     assert missed == [], missed
-
-
-def test_the_operator_push_gate_runs_the_structural_arm_with_the_loaded_names(
-    tmp_path, monkeypatch
-):
-    from core import operator_push  # noqa: PLC0415
-
-    _cfg(tmp_path, narrowed=True)
-    monkeypatch.setattr(sweep, "scan_text", lambda *a, **k: [])
-    text = _spellings("rc-forge")[0][1]
-    refusal = operator_push.sweep_refusal(text, root=tmp_path / "cfgroot")
-    assert refusal and "refused" in refusal
-    assert "rc-forge" not in refusal

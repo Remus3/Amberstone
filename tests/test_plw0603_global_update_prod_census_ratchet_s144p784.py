@@ -117,7 +117,6 @@ _CENSUS = {
     "core/obs_frame_source.py": 2,
     "core/obs_publisher.py": 1,
     "core/obs_recorder.py": 3,
-    "core/operator_push.py": 1,
     "core/personal_build_wr.py": 2,
     "core/rank_tier_bench.py": 10,
     "core/riot_api.py": 11,
@@ -263,8 +262,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 547
-    assert len(_CENSUS) == 149
+    assert sum(_CENSUS.values()) == 546
+    assert len(_CENSUS) == 148
 
 
 def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_holds():
@@ -283,9 +282,9 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 544, "method": 3}
-    assert len(positions) == 494
-    assert len(statements) == 324
+    assert scope == {"function": 543, "method": 3}
+    assert len(positions) == 493
+    assert len(statements) == 323
 
 
 def test_probe_is_live():
