@@ -10,8 +10,8 @@ plan before the game, learn after it.**
 Amberstone gives you a Teamfight Tactics plan you pick before you queue, keeps
 that plan one glance away while you play, and reviews your own match when it
 ends. It is built to stay inside Riot Games' and Overwolf's rules for
-third-party apps: no live coaching, no opponent scouting, no augment statistics
-and no win rates.
+third-party apps; [Fair play and Riot policy](#fair-play-and-riot-policy) lists
+what it never does.
 
 Amberstone is in development and has not had its first packaged release yet.
 The website is [amberstone.lol](https://amberstone.lol).
@@ -53,8 +53,7 @@ what happens in the game.
 
 **Post-game review of your own matches.** When a match ends, Amberstone
 summarizes how your own game went and tracks your results over time, so you can
-pick one thing to work on next. It covers your matches only and shows them
-only to you.
+pick one thing to work on next. It covers your own matches only.
 
 ![A post-game review of one match, shown with sample data](site/assets/screenshots/post-game-review.png)
 
@@ -64,8 +63,10 @@ data, so the reference follows each new set and patch.
 **League of Legends.** Static reference data to read before a game, and a
 review of your own match after it.
 
+<!-- LOL-SCREENSHOT SLOT: a League of Legends capture (site/assets/screenshots/lol-*.png, added by the screenshots slice) goes here. Do not link the file before it is tracked. -->
+
 **Free.** Amberstone is supported by Overwolf Ads shown in its desktop window
-only, never inside the game. There is no other monetization.
+only. There is no other monetization.
 
 ---
 
@@ -95,8 +96,8 @@ release:
   Windows SmartScreen may warn about the installer. Each release lists the
   SHA-256 of every file so you can check your download.
 
-The Overwolf part of Amberstone, which reads Teamfight Tactics game events, is
-distributed separately through the Overwolf App Store (see [Overwolf](#overwolf)).
+The Overwolf part of Amberstone, which reads Teamfight Tactics game events,
+ships separately; see [Overwolf](#overwolf).
 
 ---
 
@@ -144,8 +145,8 @@ back:
 - No power-spike alerts and nothing that dictates a decision from game state.
 - No ads inside the game.
 
-Amberstone has been submitted to Riot Games for production review and follows
-Riot's developer policies and Overwolf's Riot game compliance rules. The full
+Amberstone follows Riot's developer policies and Overwolf's Riot game
+compliance rules. The full
 compliance envelope, with the policy line each rule answers to, is in
 [`docs/AMBERSTONE_PUBLIC_APP.md`](./docs/AMBERSTONE_PUBLIC_APP.md).
 
@@ -157,9 +158,7 @@ The part of Amberstone that reads live Teamfight Tactics game events is built
 on Overwolf's ow-electron platform. It receives events through the Overwolf
 Game Events Provider, Overwolf's own signed integration; Amberstone ships no
 injector or DLL of its own. That part is distributed through the Overwolf App
-Store, and the free app is supported by Overwolf Ads in its desktop window
-only. Overwolf approved the app idea; the store listing goes live after Riot's
-review.
+Store.
 
 Amberstone is an independent project. It is not made by Overwolf, and Overwolf
 is not responsible for it. Overwolf's handling of data is governed by
@@ -280,8 +279,8 @@ path, not the way to install the app (see [Install](#install)).
    serves plain HTTP until a local certificate exists
    (`tools/regen_rc_cert.ps1` makes one), then HTTPS.
 
-Contributors: run `python scripts/install_hooks.py` first. The git hooks are
-the authoritative commit and push gates, and a fresh clone has none.
+Contributors: run `python scripts/install_hooks.py` first (a fresh clone has
+no git hooks; [How this repo is built](#how-this-repo-is-built) explains them).
 Day-to-day procedures - restart, health checks - are in
 [`docs/OPERATIONS.md`](./docs/OPERATIONS.md).
 
@@ -363,11 +362,8 @@ For readers:
 - [`ROADMAP.md`](./ROADMAP.md) - open work
 - [`atlas.html`](./atlas.html) - the repository drawn as an interactive map, served at [remus3.github.io/Amberstone/atlas.html](https://remus3.github.io/Amberstone/atlas.html). One self-contained page; too large for GitHub's file view to render, so use the served link or open the file locally
 
-For anyone reporting or contributing:
-
-- [`.github/CONTRIBUTING.md`](./.github/CONTRIBUTING.md) - issues and pull requests
-- [`.github/SECURITY.md`](./.github/SECURITY.md) - private vulnerability reports
-- [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md) - conduct
+For anyone reporting or contributing: the three files listed under
+[Contributing](#contributing).
 
 For maintenance and coding agents:
 
