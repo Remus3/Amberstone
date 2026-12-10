@@ -23,7 +23,7 @@ b0b7e248cc944591554110640541d19572fa71e414dcf6e4d8eaff75a0c4afea  web/js/lib/hel
 
 30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
-0065525d989bf9d7efef67b8a24f7e880283291780867d688f309ca25d57e3e5  web/js/lib/items_index.js
+94052a26478b4518a2b9d9a9792e88628fdc1e5b46c63e2227832710cb61f1ec  web/js/lib/items_index.js
 
 cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
 

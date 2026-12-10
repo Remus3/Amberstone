@@ -87,7 +87,7 @@ _STRIP = frozenset(_WALL_CLOCK + _PROSE + _STAMP)
 # drop this row and its KNOWN_STATIC_BODY row.
 KNOWN_STAMP_LAG: dict[str, str] = {
     "ability_staleness.json": (
-        "declares _patch 16.21.1 in the 16.23.1 dir: wiki consent absent "
+        "declares _patch 16.21.1 in the 16.24.1 dir: wiki consent absent "
         "(RM-1227), carried forward unregenerated, regen pending"
     ),
 }
@@ -226,9 +226,21 @@ KNOWN_STATIC_BODY: dict[str, tuple[str, str]] = {
     # CONSENT-BLOCKED copy-forwards (RM-1227); ability_staleness keeps its true
     # 16.21.1 vintage. enchanter_items.json stays: restamped only - DDragon
     # 16.23.1 changed no item beyond the version string.
+    #
+    # Re-measured 2026-12-09 for the 16.23.1 -> 16.24.1 pair (s186).
+    # cdragon_spell_stats.json is DROPPED: a FRESH run (cdragon=16.24, 171
+    # champs, errors 0) MOVED its body (Milio Q gained the immobilizing CC
+    # tag), so it reads 'body-moved' and needs no exemption. scenarios.json is
+    # RE-ADDED: a FRESH daemon_slayer_extract run (scenarios 173, the damage
+    # and skill-order chunks re-discovered by content after a rename) returned
+    # a content-identical body. wiki_stats.json, wiki_ability_stats.json and
+    # ability_staleness.json stay as the same CONSENT-BLOCKED copy-forwards
+    # (RM-1227); ability_staleness keeps its true 16.21.1 vintage.
+    # enchanter_items.json stays: restamped only - DDragon 16.24.1 changed
+    # Iceborn Gauntlet's ability haste, not one of its 34 rows.
     "ability_staleness.json": ("upstream-static", "none"),
-    "cdragon_spell_stats.json": ("pending-vintage", "tools/daemon_slayer_cdragon_spell_extract.py"),
     "enchanter_items.json": ("authored", "none"),
+    "scenarios.json": ("pending-vintage", "tools/daemon_slayer_extract.py"),
     "wiki_ability_stats.json": ("pending-vintage", "tools/daemon_slayer_wiki_ability_extract.py"),
     "wiki_stats.json": ("pending-vintage", "tools/daemon_slayer_wiki_stats_extract.py"),
 }

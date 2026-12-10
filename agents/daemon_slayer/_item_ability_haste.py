@@ -136,7 +136,7 @@ _ITEM_ABILITY_HASTE: dict[str, float] = {
     "6655":  10.0,  # Luden's Echo
     "6656":  20.0,  # Everfrost
     "6660":   5.0,  # Bami's Cinder
-    "6662":  15.0,  # Iceborn Gauntlet
+    "6662":  20.0,  # Iceborn Gauntlet (16.24.1: 15->20)
     "6664":  10.0,  # Hollow Radiance
     "6667":  10.0,  # Radiant Virtue
     "6691":  15.0,  # Duskblade of Draktharr
@@ -215,7 +215,7 @@ _ITEM_ABILITY_HASTE: dict[str, float] = {
     "226655":  25.0,  # Luden's Echo
     "226656":  20.0,  # Everfrost
     "226660":   5.0,  # Bami's Cinder (live name blank; base 6660 name)
-    "226662":  15.0,  # Iceborn Gauntlet (16.12.1: Arena mirror 10->15)
+    "226662":  20.0,  # Iceborn Gauntlet (16.12.1: Arena mirror 10->15; 16.24.1: 15->20)
     "226664":  10.0,  # Hollow Radiance
     "226667":  10.0,  # Radiant Virtue
     "226668":  25.0,  # Ultra Hydra (NEW at 16.17.1, in DS snapshot from 16.18.1; map 12 only, ARAM Mayhem augment reward, no 6668 base id)

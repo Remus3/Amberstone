@@ -61,7 +61,7 @@ class PatchPointer(unittest.TestCase):
         self.assertEqual(_current_patch(), max(vendored, key=_patch_key))
 
     def test_engine_version(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.292.0")
+        self.assertEqual(ENGINE_VERSION, "1.293.0")
 
     def test_feed_watch_high_water_acked(self) -> None:
         doc = json.loads((_DS_DATA / "ds_feed_watch.json").read_text(encoding="utf-8"))

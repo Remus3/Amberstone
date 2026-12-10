@@ -83,9 +83,11 @@ class RegistryShapeTests(unittest.TestCase):
         # canonical (data/meta_build/ddragon/16.12.1/item.json stats blocks;
         # 16.11.1 -> 16.12.1: Imperial Mandate 35->15, Iceborn 10->15,
         # Serylda's 10->15). The SR canonicals were already 15 at both patches.
-        self.assertEqual(_ITEM_ABILITY_HASTE["226662"], 15.0)  # Iceborn Gauntlet (Arena)
+        # 16.24.1 then raised Iceborn (SR and Arena mirror together) 15 -> 20
+        # (data/meta_build/ddragon/16.24.1/item.json stats blocks, the s186 DS patch batch).
+        self.assertEqual(_ITEM_ABILITY_HASTE["226662"], 20.0)  # Iceborn Gauntlet (Arena)
         self.assertEqual(_ITEM_ABILITY_HASTE["226694"], 15.0)  # Serylda's Grudge (Arena)
-        self.assertEqual(_ITEM_ABILITY_HASTE["6662"], 15.0)    # Iceborn Gauntlet (SR)
+        self.assertEqual(_ITEM_ABILITY_HASTE["6662"], 20.0)    # Iceborn Gauntlet (SR)
         self.assertEqual(_ITEM_ABILITY_HASTE["6694"], 15.0)    # Serylda's Grudge (SR)
 
     def test_eclipse_arena_mirror_matches_base(self) -> None:

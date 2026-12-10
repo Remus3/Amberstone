@@ -25,7 +25,7 @@ def _mf_r_damage_block(snap):
 
 
 def test_engine_version_pinned():
-    assert ENGINE_VERSION == "1.292.0"
+    assert ENGINE_VERSION == "1.293.0"
 
 
 def test_guard_off_is_current_live_per_wave():

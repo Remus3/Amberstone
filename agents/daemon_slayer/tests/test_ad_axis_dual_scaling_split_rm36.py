@@ -155,7 +155,9 @@ class AdPctSumFieldTests(unittest.TestCase):
     def test_vayne_q_carries_its_ad_scaling(self):
         row = _row("Vayne", "Q")
         self.assertAlmostEqual(row.ad_pct_sum, _raw_ad_pct_sum("Vayne", "Q"))
-        self.assertAlmostEqual(row.ad_pct_sum, 475.0)
+        # 16.24.1: CommunityDragon 16.24 raised Tumble's total AD ratio from
+        # 75..115 to 85..125 percent over ranks 1-5, so the sum 475 -> 525.
+        self.assertAlmostEqual(row.ad_pct_sum, 525.0)
 
     def test_pure_ap_row_carries_zero_ad_scaling(self):
         self.assertEqual(_row("Chogath", "R").ad_pct_sum, 0.0)
@@ -203,7 +205,9 @@ class DualScalingSplitTermTests(unittest.TestCase):
         q = _row("Vayne", "Q")
         share = q.ad_pct_sum / (q.ad_pct_sum + q.ap_pct_sum)
         self.assertAlmostEqual(on - off, q.dps * share, places=9)
-        self.assertAlmostEqual(share, 0.6552, places=4)
+        # 525 / (525 + 250) at 16.24.1 (was 475 / 725 = 0.6552 before the
+        # CommunityDragon 16.24 Tumble AD-ratio raise).
+        self.assertAlmostEqual(share, 0.6774, places=4)
         # W Silver Bolts is TRUE with zero AP scaling - already fully credited
         # OFF, so it is inside ``off`` and the split adds nothing for it.
         w = _row("Vayne", "W")

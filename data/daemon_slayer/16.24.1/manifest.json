@@ -1,0 +1,89 @@
+{
+  "engine": "daemon_slayer",
+  "phase": 1.5,
+  "extracted_at": "2026-12-09T17:44:06-0600",
+  "ddragon_version": "16.24.1",
+  "ddragon_champion_count": 173,
+  "ddragon_item_count": 699,
+  "sources": {
+    "ddragon_versions": "https://ddragon.leagueoflegends.com/api/versions.json",
+    "ddragon_champions": "https://ddragon.leagueoflegends.com/cdn/16.24.1/data/en_US/champion.json",
+    "ddragon_items": "https://ddragon.leagueoflegends.com/cdn/16.24.1/data/en_US/item.json",
+    "lolmath_scenarios_chunk": "https://lolmath.net/_next/static/chunks/3-i1chbk0o4zw.js",
+    "lolmath_scenarios_chunk_bytes": 672159,
+    "lolmath_data_chunk": "https://lolmath.net/_next/static/chunks/39xx4k2jvnlh3.js",
+    "lolmath_data_chunk_bytes": 302664,
+    "lolmath_data_blocks": {
+      "aram_modifiers": "https://lolmath.net/_next/static/chunks/39xx4k2jvnlh3.js",
+      "damage_distribution": "https://lolmath.net/_next/static/chunks/2li_herj92aqi.js",
+      "skill_orders": "https://lolmath.net/_next/static/chunks/43uwqkkef6944.js"
+    },
+    "lolmath_scenario_pieces": {
+      "cooldowns": "https://lolmath.net/_next/static/chunks/43uwqkkef6944.js",
+      "roles": "https://lolmath.net/_next/static/chunks/2li_herj92aqi.js",
+      "scenarios": [
+        "https://lolmath.net/_next/static/chunks/3-i1chbk0o4zw.js",
+        "https://lolmath.net/_next/static/chunks/43uwqkkef6944.js"
+      ],
+      "ratings": "https://lolmath.net/_next/static/chunks/2li_herj92aqi.js",
+      "lane_positions": "https://lolmath.net/_next/static/chunks/2li_herj92aqi.js"
+    },
+    "meraki_perlevel": "https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/champions/<champion>.json",
+    "meraki_items": "https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/items.json",
+    "data_block_body_md5": {
+      "aram_modifiers": {
+        "url": "https://lolmath.net/_next/static/chunks/39xx4k2jvnlh3.js",
+        "status": 200,
+        "body_md5": "28b9daa2",
+        "fetched_at": "2026-12-09T23:47:50Z"
+      },
+      "damage_distribution": {
+        "url": "https://lolmath.net/_next/static/chunks/2li_herj92aqi.js",
+        "status": 200,
+        "body_md5": "7820ff11",
+        "fetched_at": "2026-12-09T23:47:50Z"
+      },
+      "skill_orders": {
+        "url": "https://lolmath.net/_next/static/chunks/43uwqkkef6944.js",
+        "status": 200,
+        "body_md5": "873b43c2",
+        "fetched_at": "2026-12-09T23:47:50Z"
+      }
+    }
+  },
+  "lolmath_counts": {
+    "cooldowns": 173,
+    "roles": 173,
+    "ratings": 173,
+    "lane_positions": 5,
+    "scenarios": 173,
+    "aram_modifiers": 173,
+    "damage_distribution": 173,
+    "skill_orders": 173
+  },
+  "meraki_perlevel_backfill": {
+    "champions_filled": 170,
+    "fields_filled": 170,
+    "fields_targeted": [
+      "attackdamageperlevel"
+    ]
+  },
+  "arena_augments": {
+    "count": 225,
+    "fetched_at": "2026-12-09T17:44:04-0600",
+    "source": "https://raw.communitydragon.org/latest/cdragon/arena/en_us.json"
+  },
+  "meraki_items": {
+    "count": 320,
+    "fetched_at": "2026-12-09T17:44:05-0600",
+    "source": "https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/items.json",
+    "content_patch": "25.15"
+  },
+  "outputs": {
+    "champions": "data\\daemon_slayer\\16.24.1\\champions.json",
+    "items": "data\\daemon_slayer\\16.24.1\\items.json",
+    "scenarios": "data\\daemon_slayer\\16.24.1\\scenarios.json",
+    "arena_augments": "data\\daemon_slayer\\16.24.1\\arena_augments.json",
+    "items_meraki": "data\\daemon_slayer\\16.24.1\\items_meraki.json"
+  }
+}

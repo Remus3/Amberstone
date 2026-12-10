@@ -1331,6 +1331,31 @@ ENGINE_VERSION 1.10.0):
 
 ## ENGINE version changelog (former __init__ comment block)
 
+1.293.0 (2026-12-09) - s186 patch 16.23.1 -> 16.24.1 + lolmath changelog
+(2026-11-19 .. 2026-12-09: two automated JSON updates, nothing DS shares).
+- data: fresh extract at 16.24.1 (DDragon 173 champions / 699 items, Meraki
+  not forced, 25.15; abilities byte-equal to 16.23.1); lolmath damage and
+  skill-order chunks renamed (re-discovered by content, all blocks 173,
+  lanes 5); CDragon 16.24 spell stats + ability ratios re-extracted;
+  cherry augments refetched (600, unchanged) and Mayhem augments refetched
+  from CDragon 16.24 kiwi.bin; wiki_stats / wiki_ability_stats /
+  enchanter_items copied forward and restamped, ability_staleness copied
+  at its 16.21.1 vintage.
+- deltas: Ekko hpregen 9 -> 8, mpperlevel 70 -> 60; Leona armor 43 -> 38;
+  Nocturne armorperlevel 4.2 -> 4.6, spellblockperlevel 1.55 -> 2.05;
+  Ziggs mp 480 -> 420, mpperlevel 23.5 -> 40 (DDragon); MonkeyKing R
+  cooldown 130/110/90 -> 130/120/110 (lolmath); skill orders 16
+  champions; damage_distribution drift 173; scenarios content-identical;
+  CDragon ratios moved for 10 (Akshan, Briar, Ivern, Kaisa, Kennen,
+  Neeko, Rumble, Shaco, Vayne, Ziggs); Milio Q gains the immobilizing CC
+  tag.
+- items: 699 -> 699, no <stats> dict change; Iceborn Gauntlet 6662 /
+  226662 ability haste 15 -> 20 (DDragon <stats> prose), applied to the
+  hand-pinned _item_ability_haste registry (item_ah_drift_check IN SYNC).
+- Mayhem: 243 -> 244 rows (+2134 SurgeField); ImTheJuggernaut Stacks_Max
+  7 -> 8, BigShot gains FlatAD 40, HandsOffTheTalent IncreasedDamage
+  0.15 -> 0.22, 2062 renamed EchoCast.
+
 1.292.0 (2026-11-26) - RM-2126 patch 16.22.1 -> 16.23.1 + lolmath changelog
 (2026-11-08 .. 2026-11-19).
 - data: fresh extract at 16.23.1 (DDragon 173 champions / 699 items, Meraki
