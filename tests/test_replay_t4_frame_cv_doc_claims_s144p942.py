@@ -128,7 +128,13 @@ def test_the_numbering_and_attendance_claims_match_the_body():
     assert re.search(r"^### Experiment 5 - capture geometry", _TEXT, re.M)
     assert re.search(r"^### Experiment 6 - unattended operation: NEGATIVE by construction", _TEXT, re.M)
     assert "UNMEASURED and the only plausible escape" in _TEXT
-    assert "T4 is attended and EXCLUSIVE" in _read("ROADMAP.md")
+    # s186 C7 moved the row body to docs/ROADMAP_DETAIL.md (anchor d10); the claim must live in THAT section, and
+    # the ROADMAP.md stub must still point at it, so an empty or reshuffled detail file cannot pass.
+    assert "[long form: docs/ROADMAP_DETAIL.md#d10]" in _read("ROADMAP.md"), "the stub lost its d10 pointer"
+    detail = _read("docs/ROADMAP_DETAIL.md")
+    d10 = re.search(r'<a id="d10"></a>\n(.*?)(?=<a id="d\d+"></a>|\Z)', detail, re.S)
+    assert d10, "docs/ROADMAP_DETAIL.md lost its d10 section"
+    assert "T4 is attended and EXCLUSIVE" in d10.group(1)
     assert "Full-screen `PIL.ImageGrab`" in _TEXT and "def grab" in _read("core/screen_grab.py")
 
 
