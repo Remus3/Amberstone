@@ -323,6 +323,17 @@ class TftVisionReader:
         return base64.b64encode(buf.getvalue()).decode("utf-8")
 
     def _extract(self, img_b64: str):
+        # RM-1159: the vision and tft spend switches gate BOTH paid paths
+        # (moon_proxy remote and the direct fallback); an unreadable gate
+        # stays open.
+        try:
+            from core.cost_tracker import get_tracker as _gt
+            _t = _gt()
+            if _t.gate_disabled("vision") or _t.gate_disabled("tft"):
+                logger.debug("TFT vision: spend gate off - extract skipped")
+                return None
+        except Exception:  # noqa: BLE001
+            pass
         # Try Moon-PC remote first - falls back to local automatically
         try:
             from core.moon_proxy import moon_proxy
