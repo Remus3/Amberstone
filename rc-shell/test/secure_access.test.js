@@ -244,7 +244,12 @@ test("main.js: the secret is loaded before the host spawn and the header hook", 
   const ready = MAIN.slice(MAIN.indexOf("app.whenReady().then("));
   const load = ready.indexOf("loadShellSecret();");
   assert.ok(load > 0);
-  assert.ok(load < ready.indexOf("installTokenHeader();"));
+  // RM-2181: the header hook goes in lazily with the first window
+  // (ensureSessionSetup); every window path starts after the secret is loaded.
+  assert.ok(!ready.slice(0, load).includes("ensureSessionSetup()"));
+  assert.ok(load < ready.indexOf("createTray();"));
+  assert.ok(load < ready.indexOf('activateServices("app launch")'));
+  assert.ok(load < ready.indexOf("startRiotWatcher();"));
   assert.ok(/safeStorage: require\("electron"\)\.safeStorage/.test(MAIN), "electron safeStorage, DPAPI on Windows");
 });
 

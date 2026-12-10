@@ -110,6 +110,7 @@ const lch = require("./launcher");
 const tr = require("./tray");
 const li = require("./login_item");
 const rw = require("./riot_watcher");
+const qx = require("./quiet_exec"); // RM-2181: the watcher's tasklist with no console host.
 const hd = require("./hardening"); // REL-3 lockdown policy (s185 C38).
 // REL-8 (ADR-021 D8, s185 C46): the release-QA workflow's control hooks,
 // --quit and --qa-ready-file=<abs .json>. Inert unless passed; never in a menu.
@@ -426,6 +427,7 @@ function aimUpdaterFeed() {
 }
 
 function createUpdatePromptWindow(bounds) {
+  ensureSessionSetup(); // RM-2181: the session hooks before any window.
   const promptWin = new BrowserWindow(Object.assign({}, bounds, {
     frame: false,
     resizable: false,
@@ -989,6 +991,7 @@ function qaMark(name) {
 function activateServices(reason) {
   appMode = "active";
   console.log("[rc-shell] services on (" + reason + ")");
+  ensureSessionSetup(); // RM-2181: the session hooks go in on the way to ACTIVE.
   hostStopPromise = null;
   hostStopped = false;
   hostExitCode = null;
@@ -1071,19 +1074,15 @@ function stopRiotWatcher() {
 // The watcher's ONLY view of the machine: one read-only process snapshot of
 // image names (tasklist /FO CSV /NH - no /V, so no owner or window-title read).
 // It opens nothing on, and sends nothing to, a Riot or Vanguard process.
+// RM-2181: run with no console (./quiet_exec), so a poll every 5 s no longer
+// brings a conhost.exe with it.
 function listProcessImages(cb) {
-  try {
-    execFile("tasklist", ["/FO", "CSV", "/NH"], {
-      windowsHide: true,
-      timeout: 15000,
-      maxBuffer: 4 * 1024 * 1024,
-      encoding: "utf8",
-    }, (err, stdout) => {
-      cb(err || null, err ? null : rw.imagesFromTasklist(stdout));
-    });
-  } catch (e) {
-    cb(e, null);
-  }
+  qx.execNoConsole(spawn, "tasklist", ["/FO", "CSV", "/NH"], {
+    timeout: 15000,
+    maxBuffer: 4 * 1024 * 1024,
+  }, (err, stdout) => {
+    cb(err || null, err ? null : rw.imagesFromTasklist(stdout));
+  });
 }
 
 // The origin config: env RC_ORIGIN > the host-served origin (PKG-6, M4) >
@@ -1105,6 +1104,7 @@ function createWindow(resolved) {
     console.log("[rc-shell] origin candidates refused: " + JSON.stringify(cfg.originRejected));
   }
   resolvedOrigin = cfg.origin;
+  ensureSessionSetup(); // RM-2181: the session hooks before any window.
 
   // Resolve the on-screen position. If saved coords exist, clamp them to the
   // display nearest those coords; if not, leave x/y unset so Electron centers.
@@ -1204,6 +1204,7 @@ function createOverlayWindow() {
   if (overlayWindow && !overlayWindow.isDestroyed()) {
     return overlayWindow;
   }
+  ensureSessionSetup(); // RM-2181: the session hooks before any window.
   const primary = screen.getPrimaryDisplay();
   // RC2 4.1: DPI + resolution-aware sizing. Grow the box by the work area scale
   // (no-op at the 1920/100% baseline) and hand the same scale to the renderer so
@@ -1469,6 +1470,7 @@ function createToggleWindow() {
   if (toggleWindow && !toggleWindow.isDestroyed()) {
     return toggleWindow;
   }
+  ensureSessionSetup(); // RM-2181: the session hooks before any window.
   const b = resolveToggleBoundsNow();
   toggleWindow = new BrowserWindow({
     width: b.width,
@@ -2572,6 +2574,24 @@ function migrateProductRename() {
   console.log("[rc-shell] product-rename migration: copied " + r.copied + ", skipped " + r.skipped + ", failed " + r.failed);
 }
 
+// RM-2181 (s186): the default-session hooks (permission deny-by-default and the
+// X-RC-Token header) go in lazily, once, before the first window. The first
+// touch of session.defaultSession starts a renderer process even with no
+// window (measured on Electron 45: an empty app 3 processes / 169 MB working
+// set, the same app touching defaultSession 4 / 233 MB; a non-default
+// partition such as electron-updater's does not), so a DORMANT start - tray +
+// watcher only - must never touch it. Every window creator and
+// activateServices call this first.
+let sessionReady = false;
+function ensureSessionSetup() {
+  if (sessionReady) {
+    return;
+  }
+  sessionReady = true;
+  installSessionHardening();
+  installTokenHeader();
+}
+
 // REL-3 (ADR-021 D4): deny every permission request / check but the
 // allow-listed one for the loopback RC origin (./hardening).
 function installSessionHardening() {
@@ -2711,6 +2731,7 @@ function createStartingWindow() {
   if (startingWindow && !startingWindow.isDestroyed()) {
     return startingWindow;
   }
+  ensureSessionSetup(); // RM-2181: the session hooks before any window.
   startingWindow = new BrowserWindow({
     width: 560,
     // RM-2165: 380 -> 460 for the Riot disclaimer under the note (measured,
@@ -3293,11 +3314,12 @@ if (!gotLock) {
     app.setAppUserModelId("com.amberstone.shell"); // N3: = electron-builder.yml appId.
     migrateUserData(); // S6: before the first state read.
     loadShellSecret(); // REL-3 C43: before the host spawn and the token hook.
-    installSessionHardening(); // REL-3: permission deny-by-default before any window.
+    // REL-3 permission deny-by-default and the token header: ensureSessionSetup,
+    // lazily before the first window (RM-2181: a DORMANT start never touches
+    // the default session, which would start a renderer).
     resolveBackend(); // PKG-6: backend root, per-host config.
     loadShellState();
     registerIpc();
-    installTokenHeader();
     setupAutoUpdater();
     registerHotkeys();
     watchDisplayChanges(); // RM-145: overlay must track a display-mode change.
