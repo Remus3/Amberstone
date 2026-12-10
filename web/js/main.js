@@ -5028,8 +5028,17 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       } else {
         _renderMainChamps(null);  // shows placeholder
       }
-      // Always fire a hydrate - re-renders on land.
-      _mainsFetch("", (data) => { if (_mainsTabState() === "you") _renderMainChamps(data); });
+      // Always fire a hydrate - re-renders on land. RM-2045: the reply can land
+      // AFTER a state envelope carrying lcu.main_champs drew its own rows (state
+      // wins, see above), so a late reply re-reads the state and stands down
+      // rather than paint its (possibly empty) list over them.
+      _mainsFetch("", (data) => {
+        if (_mainsTabState() !== "you") return;
+        const now = (state.latest && state.latest.lcu) || {};
+        if (Array.isArray(now.main_champs)
+            || (now.main_champs && now.main_champs.champions)) return;
+        _renderMainChamps(data);
+      });
     } else {
       _renderPartyMains(lcu.lobby || null);
     }
