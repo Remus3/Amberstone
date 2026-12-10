@@ -178,12 +178,11 @@ def test_augment_reco_panel(fixture_name, mock_server, pw_browser):
     page.on("pageerror", lambda err: errors.append(str(err)))
 
     try:
-        url = mock_server.url + "/#last-match"
+        # s189-S4: the block lives in the Active Match MAP pane; it used to
+        # sit in the top-level <main>, which every view hides, and this test
+        # forced <main> visible to see it.
+        url = mock_server.url + "/#active-match"
         page.goto(url, wait_until="domcontentloaded", timeout=15_000)
-        page.add_style_tag(content="""
-          body[data-view="last-match"] main { display: block !important; }
-          body[data-view="last-match"] #view-last-match { display: none !important; }
-        """)
         # Wait for the recommender block to un-hide (renderAugmentReco
         # flips [hidden] off once it sees a non-empty aug_reco).
         page.wait_for_function(

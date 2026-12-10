@@ -342,7 +342,9 @@ const INDEX = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
 function block() {
   const at = INDEX.indexOf('id="ib-aug-reco-block"');
   const start = INDEX.lastIndexOf("<div", at);
-  const end = INDEX.indexOf("</section>", at);
+  // The block ends with the meta line's </div> and then its own </div>.
+  const meta = INDEX.indexOf('id="ib-aug-reco-meta"', at);
+  const end = INDEX.indexOf("</div>", INDEX.indexOf("</div>", meta) + 6) + 6;
   return INDEX.slice(start, end);
 }
 

@@ -1,9 +1,10 @@
 /* Augment recommendation block (CLAUDE #88 foregrounding, 2026-05-18).
  *
- * Lives inside #item-build as a self-contained toggled .build-section
- * (mirrors #ib-ds-block) so it never reflows the static info panels -
- * the reason augments were moved off item-build to the header pill in
- * the first place. Hidden until the arena coach stamps p.aug_reco;
+ * s189-S4: mounted at the head of the Active Match MAP pane
+ * (#view-active-match .am-pane-map). It used to sit in #item-build inside
+ * the top-level <main>, which every view hides, so it rendered nowhere.
+ * It toggles as a whole (the [hidden] rule below), so the grid never
+ * reflows when there is no reco. Hidden until the arena coach stamps p.aug_reco;
  * `.is-active` adds a draw-the-eye accent while the in-game augment
  * panel is genuinely open (p.augment_select === true).
  *
@@ -17,6 +18,21 @@
 .ib-aug-reco-block {
   border-left: 3px solid transparent;
   transition: border-color 160ms ease, background 160ms ease;
+}
+
+/* In the MAP pane (a flex column, overflow hidden): a fixed-height strip
+ * above the ward-heat strip and the map body, on the pane body's 14px
+ * gutter. flex none so the map body below takes the shrink, never this. */
+#view-active-match .am-pane-map > .ib-aug-reco-block {
+  flex: none;
+  padding: 10px 14px 10px 11px;
+  border-bottom: 1px solid var(--border-soft);
+}
+/* The MAP column is ~975 px at 1920; full width left a ~450 px gap between
+ * a name and its numbers, too far for the eye to track a row. Cap the
+ * content so each row reads as one line. */
+#view-active-match .am-pane-map > .ib-aug-reco-block > * {
+  max-width: 760px;
 }
 
 /* Augment panel is open right now - this is the single most actionable
