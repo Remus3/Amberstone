@@ -12,6 +12,7 @@ import math
 import os
 import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -396,7 +397,7 @@ _PROGRAM_FILES = r"C:\Program Files" if os.name == "nt" else "/opt/Program Files
 
 
 def _pf(*parts):
-    return os.path.join(_PROGRAM_FILES, *parts)
+    return str(Path(_PROGRAM_FILES).joinpath(*parts))
 
 
 def _tree():
