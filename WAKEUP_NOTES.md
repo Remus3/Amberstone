@@ -6,44 +6,14 @@
 
 ---
 
-# 2026-12-07 - session 183: RM-2154 app look + RM-2155 site built (operator Q/A), s182 CI reds fixed, worktree land, Dependabot #37 (LEDGER 2127)
+# 2026-12-09 - session 186: DS patch 16.24.1 (ENGINE 1.293.0), dormant RAM cut, Google Fonts removed, ROADMAP relocation (LEDGER 2130)
 
-- Shipped: RM-2154 desktop window prototype `01bad06445`, RM-2155 site flesh-out `5060237dab` (verifier PASS each; screenshots in the sidecar Walk dir s183-rm2154 / s183-rm2155); s182 CI reds fixed `78b14d7f95`; census reconcile `04ff43eb69`; suite red fixes `b71d710871`; P2/P9 worktree land, P7 `e932d3da9a`, P11 stale rows; Dependabot #37 `f24df0f25e`.
-- Decisions: push-sweep halt on a file:// fixture literal solved by rebuilding the unpushed range (no bypass); gitlock check-then-commit race reported to MAIN (FIX note); every commit now pathspec-limited.
-- What's next: read the push CI on `b71d710871` + the 2c dispatch run 47994072447 (fix forward any red in an s183 file); then the operator Q/A on RM-2154 and RM-2155 (12 questions in RC-NEXT-SESSION.txt); site deploy is manual and not done.
-- Do NOT redo: the s183 landings, the push-range rebuild (never cite 0bd7d3fad1 / 69f593fceb), the P2/P9/P11 closures.
-
----
-
-# 2026-12-07 - session 182: Amberstone PUBLIC ow-electron reframe, TFT Comp Book, amberstone.lol live (LEDGER 2126)
-
-- Shipped: TFT Comp Book (engine, overlay card, dashboard panel, routes, Set 19 partial data); site/ live at amberstone.lol on Cloudflare Pages; both Riot PRODUCTION apps (LoL 918925, TFT 918930) domain-verified, Pending Review; ADR-020 Overwolf GEP injection ruling; docs/AMBERSTONE_PUBLIC_APP.md; rc-gep/; desktop E2E harness (ADR-019); census reconciliation 81 -> 0 (e9f1c8cacf). ONE operator-approved public push at /done.
-- Decisions: Overwolf Ads desktop-window-only; Riot PRODUCTION keys; GEP via ow-electron only (self-authored injector stays forbidden; B4 / RM-892 bars in-game live-board advice). Cloudflare token outside the repo (never commit).
-- What's next: operator-gated Q/A RM-2154 (ow-electron app look) and RM-2155 (website flesh-out + UI/UX audit + competitor skim). Parked external gate: Riot approval emails (~3 weeks), then Overwolf API key, rc-gep wiring, GEP -> vision cutover.
-- Do NOT redo: the Comp Book build, the domain / Pages deploy, the Riot app registrations, the census reconciliation.
-
----
-
-# 2026-12-06 - session 181: kit v36, RM-2132 leak fix, RM-2131 relands, row sweep, gated suite green, ONE push (LEDGER 2125)
-
-- Kit v36 adopted (`dab64212a4`); `ops/fleet_kit/` excluded from the whole-tree ruff ratchets (`466e140af7`); the RM-2137 kit-defect FIX note delivered to MAIN (archive copy in docs/_archive/2026-12/).
-- RM-2132: suite class state + snapshot-panel asyncio waiters released (`8fe1e20c32`, merge `b829403926`); worker peak 4.3-5.2 GB -> 3.1 GB; ~17 percent of snapshot growth still unexplained.
-- migration_rewind open leak fixed (`8036c0c26e`, `20e3a00d12`); CLAUDE.md Settled SHA-map line corrected (`7309678184`, RM-2134); s180 CI reds fixed (merge `c545e529ed`).
-- Rows: RM-2131 relands merged (`684e216979`, `6c986c57d4`), RM-2133, RM-2136, RM-2122, RM-2065, RM-2078, RM-2096, RM-2100; triage RM-2038..2127 started (`358c37a48c`, `dde1a1bb5c`).
-- Gated whole dual suite exit 0 on `422197b748`: 115015 passed, 113 skipped, 6 xfailed (C13a/C13b/C15 fixed the earlier reds; CLI repin 2.1.337).
-- What's next: read the Linux CI on the pushed sha; MAIN's reply to the RM-2137 note; the carried list in RC-NEXT-SESSION.txt.
-- Do NOT redo: kit v36 adoption, the RM-2132 fix (only the residual 17 percent is open), the RM-2131 relands.
-
----
-
-# 2026-12-08 - session 184: Overwolf approval, compliance rulings, kit v37, RM-2160..2164 built, CI reds fixed (LEDGER 2128)
-
-- Operator pasted the Overwolf Developer Relations approval (2026-12-08) for the ow-electron app; research + gap audit in docs/AMBERSTONE_PUBLIC_APP.md section 4a, rows RM-2159..RM-2169.
-- Rulings A-E (`cbbe5c5a44`): public app ships no live League coaching, rc-gep roster dropped, "Your lobbies" out of the first submission (B2 = operator Q3).
-- Built and merged: RM-2161, RM-2162 B1, RM-2160 (`3982d48ff5`); RM-2163, RM-2164 (`47730effbc`). Kit v37 adopted (`85386c2864`).
-- CI reds: `84cee4429d`, `6060fac062`, `f57920af36` (real launcher fix; `bae41f2e56` was inert). Gated suite on `c234d6fbe3`: 115375 passed; the one digest red fixed by `e36c238630`.
-- What's next: read the first push CI run (proves f57920af36 on Linux), fix forward, then RM-2166, RM-2168, RM-2169, RM-2165.
-- Do NOT redo: kit v37 adoption, the compliance rulings A-E, the launcher-test fix (use f57920af36, not bae41f2e56).
+- Shipped locally (NO push, operator has not approved): RM-2183 DS patch 16.23.1 -> 16.24.1, ENGINE 1.293.0, drift acked (`3617283640`); RM-2181 FIXED dev-measured, DORMANT 248.1 -> 190.7 MB, budget 150 -> 215 MB (`c59b4d232a`, `43de84e191`, `70db4d5461`); RM-2182 Google Fonts -> system stack (`91731ea8d7`).
+- RM-2180 PARTIAL: dormant shell-main growth 45.4 -> 4.3 MB/h; active-mode slopes need the packaged 35-min soak or the RM-2173 4 h soak.
+- ROADMAP.md 98.3 -> 78.1 percent (`58fcb65d70`, `52c104647a`: new docs/ROADMAP_DETAIL.md); CLAUDE.md still 93 percent (P6).
+- Gate: gated dual suite -n 4 178 failed / 115931 passed, exit 1 -> fix-forward `cf4a99426b` -> re-run 1 failed (pre-existing sweep gate, the hand-off drive-root paths, fixed at /done) 1448 passed. NO whole suite after `cf4a99426b` / C7 / C8: the first push CI is the whole-suite read.
+- What's next: operator approves the push; DS :8860 /health live verify and packaged soak --state dormant read-back at the next app launch; docs-sync LIVE_GAME_GATED_SYNC.md read-at rows (ENGINE 1.292.0 / 16.23.1).
+- Do NOT redo: RM-2183, RM-2181 dormant fix, RM-2182, the ROADMAP relocation, the C8 runtime page-load test `95ccf0554c`.
 
 ---
 
@@ -55,3 +25,14 @@
 - Gate: graded run c55_full_suite 19 failed / 115927 passed; 18 fixed in `f290f6c7ad`, verifier C57 CONFIRMED; the 172 DS errors come from the UNCOMMITTED ddragon 16.24.1 pull (clean clone passes 194/194).
 - What's next: operator approves the push (release-qa CI never ran), then RM-2180 memory slopes, RM-2181 dormant RAM, RM-2182 Google Fonts, DS patch batch to 16.24.1.
 - Do NOT redo: REL-1..REL-8, the handle-leak and TLS fixes, Tailscale removal, the site deploy.
+
+---
+
+# 2026-12-08 - session 184: Overwolf approval, compliance rulings, kit v37, RM-2160..2164 built, CI reds fixed (LEDGER 2128)
+
+- Operator pasted the Overwolf Developer Relations approval (2026-12-08) for the ow-electron app; research + gap audit in docs/AMBERSTONE_PUBLIC_APP.md section 4a, rows RM-2159..RM-2169.
+- Rulings A-E (`cbbe5c5a44`): public app ships no live League coaching, rc-gep roster dropped, "Your lobbies" out of the first submission (B2 = operator Q3).
+- Built and merged: RM-2161, RM-2162 B1, RM-2160 (`3982d48ff5`); RM-2163, RM-2164 (`47730effbc`). Kit v37 adopted (`85386c2864`).
+- CI reds: `84cee4429d`, `6060fac062`, `f57920af36` (real launcher fix; `bae41f2e56` was inert). Gated suite on `c234d6fbe3`: 115375 passed; the one digest red fixed by `e36c238630`.
+- What's next: read the first push CI run (proves f57920af36 on Linux), fix forward, then RM-2166, RM-2168, RM-2169, RM-2165.
+- Do NOT redo: kit v37 adoption, the compliance rulings A-E, the launcher-test fix (use f57920af36, not bae41f2e56).

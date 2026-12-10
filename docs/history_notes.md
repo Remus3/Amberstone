@@ -41,6 +41,36 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-07 - session 183: RM-2154 app look + RM-2155 site built (operator Q/A), s182 CI reds fixed, worktree land, Dependabot #37 (LEDGER 2127)
+
+- Shipped: RM-2154 desktop window prototype `01bad06445`, RM-2155 site flesh-out `5060237dab` (verifier PASS each; screenshots in the sidecar Walk dir s183-rm2154 / s183-rm2155); s182 CI reds fixed `78b14d7f95`; census reconcile `04ff43eb69`; suite red fixes `b71d710871`; P2/P9 worktree land, P7 `e932d3da9a`, P11 stale rows; Dependabot #37 `f24df0f25e`.
+- Decisions: push-sweep halt on a file:// fixture literal solved by rebuilding the unpushed range (no bypass); gitlock check-then-commit race reported to MAIN (FIX note); every commit now pathspec-limited.
+- What's next: read the push CI on `b71d710871` + the 2c dispatch run 47994072447 (fix forward any red in an s183 file); then the operator Q/A on RM-2154 and RM-2155 (12 questions in RC-NEXT-SESSION.txt); site deploy is manual and not done.
+- Do NOT redo: the s183 landings, the push-range rebuild (never cite 0bd7d3fad1 / 69f593fceb), the P2/P9/P11 closures.
+
+---
+
+# 2026-12-07 - session 182: Amberstone PUBLIC ow-electron reframe, TFT Comp Book, amberstone.lol live (LEDGER 2126)
+
+- Shipped: TFT Comp Book (engine, overlay card, dashboard panel, routes, Set 19 partial data); site/ live at amberstone.lol on Cloudflare Pages; both Riot PRODUCTION apps (LoL 918925, TFT 918930) domain-verified, Pending Review; ADR-020 Overwolf GEP injection ruling; docs/AMBERSTONE_PUBLIC_APP.md; rc-gep/; desktop E2E harness (ADR-019); census reconciliation 81 -> 0 (e9f1c8cacf). ONE operator-approved public push at /done.
+- Decisions: Overwolf Ads desktop-window-only; Riot PRODUCTION keys; GEP via ow-electron only (self-authored injector stays forbidden; B4 / RM-892 bars in-game live-board advice). Cloudflare token outside the repo (never commit).
+- What's next: operator-gated Q/A RM-2154 (ow-electron app look) and RM-2155 (website flesh-out + UI/UX audit + competitor skim). Parked external gate: Riot approval emails (~3 weeks), then Overwolf API key, rc-gep wiring, GEP -> vision cutover.
+- Do NOT redo: the Comp Book build, the domain / Pages deploy, the Riot app registrations, the census reconciliation.
+
+---
+
+# 2026-12-06 - session 181: kit v36, RM-2132 leak fix, RM-2131 relands, row sweep, gated suite green, ONE push (LEDGER 2125)
+
+- Kit v36 adopted (`dab64212a4`); `ops/fleet_kit/` excluded from the whole-tree ruff ratchets (`466e140af7`); the RM-2137 kit-defect FIX note delivered to MAIN (archive copy in docs/_archive/2026-12/).
+- RM-2132: suite class state + snapshot-panel asyncio waiters released (`8fe1e20c32`, merge `b829403926`); worker peak 4.3-5.2 GB -> 3.1 GB; ~17 percent of snapshot growth still unexplained.
+- migration_rewind open leak fixed (`8036c0c26e`, `20e3a00d12`); CLAUDE.md Settled SHA-map line corrected (`7309678184`, RM-2134); s180 CI reds fixed (merge `c545e529ed`).
+- Rows: RM-2131 relands merged (`684e216979`, `6c986c57d4`), RM-2133, RM-2136, RM-2122, RM-2065, RM-2078, RM-2096, RM-2100; triage RM-2038..2127 started (`358c37a48c`, `dde1a1bb5c`).
+- Gated whole dual suite exit 0 on `422197b748`: 115015 passed, 113 skipped, 6 xfailed (C13a/C13b/C15 fixed the earlier reds; CLI repin 2.1.337).
+- What's next: read the Linux CI on the pushed sha; MAIN's reply to the RM-2137 note; the carried list in RC-NEXT-SESSION.txt.
+- Do NOT redo: kit v36 adoption, the RM-2132 fix (only the residual 17 percent is open), the RM-2131 relands.
+
+---
+
 # 2026-12-03 - session 180: all 7 lanes landed on main, landing reds fixed, unpushed range rewritten, ONE push (LEDGER 2124)
 
 - Operator chat order: bundle the lane-branch commits onto main and push. Landed by cherry-pick: gated 25/25, research 115/115, queue 182/182, true-audit 222/230 (8 conflict-held), uiux 247/247, repo 266/266, ds 55/57 (2 held). Held tails preserved on LOCAL branches `s180-held-true-audit` (20 by patch) and `s180-held-ds` (3); list in LEDGER 2124 (RM-2131).
