@@ -173,7 +173,11 @@ def _long_lived_copy(app_dir):
         argv = [dst, "-n", "120", "127.0.0.1"]
     else:
         src = Path(shutil.which("sleep") or "/bin/sleep")
-        dst = app_dir / "qa_orphan"
+        # Keep the stock name: a multicall sleep (uutils coreutils, the
+        # ubuntu-26.04 default) picks its applet from argv[0], so a copy under
+        # another name exits at once and the "orphan" is never running
+        # (s187 CI: process_count 0, zero violations).
+        dst = app_dir / "sleep"
         argv = [dst, "120"]
     shutil.copy2(src, dst)
     return argv
@@ -189,6 +193,9 @@ def test_positive_control_an_orphaned_child_fails_expect_empty(tmp_path):
     parent.wait(30)  # the parent is gone: the child is an orphan
     try:
         assert psutil.pid_exists(child_pid)
+        # pid_exists is also true for a zombie: the orphan must be RUNNING, or
+        # the exe-dir selection below can only come back empty.
+        assert psutil.Process(child_pid).status() != psutil.STATUS_ZOMBIE
         r = _run_tool(
             "process_inventory.py", "--exe-dir", app, "--expect-empty",
             "--out", tmp_path / "inv.json",

@@ -17,6 +17,7 @@ socket, and an IPv6 literal (a test's ``::1``) still gets IPV6_V6ONLY cleared.
 from __future__ import annotations
 
 import socket
+import sys
 import unittest
 from http.server import BaseHTTPRequestHandler
 
@@ -46,6 +47,20 @@ class LoopbackBindTests(unittest.TestCase):
 
     def test_an_ipv6_literal_still_clears_v6only(self) -> None:
         s = srv._DualStackHTTPServer(("::1", 0), _Noop)
+        try:
+            self.assertEqual(s.socket.family, socket.AF_INET6)
+            got = s.socket.getsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY)
+            # Windows keeps the cleared option on a specific address. Linux
+            # (inet6_bind) forces IPV6_V6ONLY=1 for any non-wildcard IPv6
+            # address, whatever was set before bind (measured on the s187 CI
+            # runner and WSL), so ::1 cannot show the clear there; the
+            # wildcard test below proves it on every platform.
+            self.assertEqual(got, 1 if sys.platform.startswith("linux") else 0)
+        finally:
+            s.server_close()
+
+    def test_the_ipv6_wildcard_bind_is_dual_stack(self) -> None:
+        s = srv._DualStackHTTPServer(("::", 0), _Noop)
         try:
             self.assertEqual(s.socket.family, socket.AF_INET6)
             self.assertEqual(

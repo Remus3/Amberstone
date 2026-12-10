@@ -389,14 +389,24 @@ class _FakePs:
         return self.conns
 
 
+# The sampler resolves exe paths with the host's pathlib, so the fixture roots
+# are authored for the host OS: a Windows drive path never matches under a
+# POSIX Path (s187 CI: the exe_dir assertion selected nothing on Linux).
+_PROGRAM_FILES = r"C:\Program Files" if os.name == "nt" else "/opt/Program Files"
+
+
+def _pf(*parts):
+    return os.path.join(_PROGRAM_FILES, *parts)
+
+
 def _tree():
     return [
         _FakeProc(1, 0, "System"),
         _FakeProc(10, 1, "explorer.exe"),
-        _FakeProc(20, 10, "Amberstone.exe", exe=r"C:\Program Files\Amberstone\Amberstone.exe"),
-        _FakeProc(21, 20, "Amberstone.exe", exe=r"C:\Program Files\Amberstone\Amberstone.exe"),
-        _FakeProc(22, 20, "python.exe", exe=r"C:\Program Files\Python\python.exe"),
-        _FakeProc(23, 22, "pythonw.exe", exe=r"C:\Program Files\Python\pythonw.exe"),
+        _FakeProc(20, 10, "Amberstone.exe", exe=_pf("Amberstone", "Amberstone.exe")),
+        _FakeProc(21, 20, "Amberstone.exe", exe=_pf("Amberstone", "Amberstone.exe")),
+        _FakeProc(22, 20, "python.exe", exe=_pf("Python", "python.exe")),
+        _FakeProc(23, 22, "pythonw.exe", exe=_pf("Python", "pythonw.exe")),
         _FakeProc(30, 10, "notepad.exe"),
     ]
 
@@ -405,8 +415,8 @@ def test_select_pids_roots_matches_exe_dir_and_descendants():
     table = smp.process_table(_FakePs(_tree()))
     assert smp.select_pids(table, root_pid=22) == {22, 23}
     assert smp.select_pids(table, match=("amberSTONE",)) == {20, 21, 22, 23}
-    assert smp.select_pids(table, exe_dir=r"C:\Program Files\Amberstone") == {20, 21, 22, 23}
-    assert smp.select_pids(table, exe_dir=r"C:\Program Files\Amber") == set()
+    assert smp.select_pids(table, exe_dir=_pf("Amberstone")) == {20, 21, 22, 23}
+    assert smp.select_pids(table, exe_dir=_pf("Amber")) == set()
     assert smp.select_pids(table) == set()
 
 

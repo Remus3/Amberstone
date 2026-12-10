@@ -410,24 +410,37 @@ def _probe(code: str, state: Path) -> dict:
 
 def test_routed_paths_resolve_under_the_state_root(tmp_path):
     state = tmp_path / "state"
+    # tools.hotkey_listener binds user32 (ctypes.WinDLL) at import, so it only
+    # loads on Windows (s187 CI: AttributeError on the Linux runner). Its
+    # routed paths are probed there; every other service is probed on both.
+    on_windows = os.name == "nt"
+    hk_import = "import tools.hotkey_listener as hk\n" if on_windows else ""
+    hk_rows = (
+        " 'toggle': hk.TOGGLE_SIGNAL_FILE, 'panel': hk.PANEL_CYCLE_SIGNAL_FILE,\n"
+        " 'visible': hk.VISIBLE_TOGGLE_SIGNAL_FILE, 'hk_log': str(hk._log_path()),\n"
+        if on_windows else ""
+    )
     code = (
         "import json, sys\n"
         "sys.path.insert(0, '.')\n"
         "from core import vision_token\n"
-        "import tools.hotkey_listener as hk\n"
+        + hk_import +
         "from tools import liveclient_relay as relay\n"
         "from vision_server import _config as vc\n"
         "from agents.daemon_slayer import server as ds\n"
         "import tools.start_daemon_slayer as sds\n"
         "print(json.dumps({\n"
         " 'vision_token': str(vision_token._CONFIG_PATH),\n"
-        " 'toggle': hk.TOGGLE_SIGNAL_FILE, 'panel': hk.PANEL_CYCLE_SIGNAL_FILE,\n"
-        " 'visible': hk.VISIBLE_TOGGLE_SIGNAL_FILE, 'hk_log': str(hk._log_path()),\n"
+        + hk_rows +
         " 'relay_log': str(relay._log_file()),\n"
         " 'relay_token': str(relay._token_candidates()[0]),\n"
         " 'vision_log': str(vc._log_target()), 'ds_log': str(ds.log_file_target()),\n"
         " 'ds_startup': str(sds._LOG_FILE)}))\n")
     got = _probe(code, state)
+    # Anchor: a probe that lost its rows would pass the loop below vacuously.
+    assert {"vision_token", "relay_log", "vision_log", "ds_log", "ds_startup"} <= set(got)
+    if on_windows:
+        assert {"toggle", "panel", "visible", "hk_log"} <= set(got)
     for key, value in got.items():
         assert Path(value).is_relative_to(state), f"{key} -> {value} is not under the state root"
     # lcu_agent opens its log at import and starts no work: probe it alone.
