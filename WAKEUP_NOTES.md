@@ -6,6 +6,17 @@
 
 ---
 
+# 2026-12-09 - session 187: s185 + s186 work PUSHED (one-push sweep bypass), first Linux CI read, fix-forwards (LEDGER 2131)
+
+- Pushed origin `0f87be47ca`..`b681649124` (146 commits) on the operator's chat word "push with bypass" (21 history-only STRUCT_DRIVE_ROOT sweep findings, all fixtures; bypass row read back in ops/runtime/sibling_sweep_bypass.log). GitHub also printed a branch-protection bypass notice for fleet-identity-guard (operator account has bypass rights): decide whether intended.
+- Gate: whole dual suite -n 4 on `790aa1dcc8`: 3 failed (s186 C7 ROADMAP relocation, fixed `b681649124`), 116108 passed, 4 teardown errors (probable flakes, listed in the hand-off).
+- First CI on `b681649124`: ci red (15 Linux-only failures), docs-guards cancelled at its 15 min timeout. Fixed forward: `a3debf9428` (path guards on every OS), `ce13671ec5` (4 tests OS-correct), `896245cf89` (2 snapshot reds + docs-guards timeout 30), `9fba7156c6` (PTH118). Merged-tree verifier 646 passed.
+- C1 docs-sync of LIVE_GAME_GATED_SYNC read-at rows CLOSED as a no-op (dated measurement records; do not bump them).
+- What's next: read the /done push CI (ci check + docs-guards); watch tests/snapshot_panels/test_footer_status_items.py on Linux; DS :8860 /health 1.293.0 / 16.24.1 live verify; soak read-backs.
+- Do NOT redo: the push, the sweep bypass (one push only; never again without a fresh operator word), the C1 docs-sync, the four fix-forwards.
+
+---
+
 # 2026-12-09 - session 186: DS patch 16.24.1 (ENGINE 1.293.0), dormant RAM cut, Google Fonts removed, ROADMAP relocation (LEDGER 2130)
 
 - Shipped locally (NO push, operator has not approved): RM-2183 DS patch 16.23.1 -> 16.24.1, ENGINE 1.293.0, drift acked (`3617283640`); RM-2181 FIXED dev-measured, DORMANT 248.1 -> 190.7 MB, budget 150 -> 215 MB (`c59b4d232a`, `43de84e191`, `70db4d5461`); RM-2182 Google Fonts -> system stack (`91731ea8d7`).
@@ -25,14 +36,3 @@
 - Gate: graded run c55_full_suite 19 failed / 115927 passed; 18 fixed in `f290f6c7ad`, verifier C57 CONFIRMED; the 172 DS errors come from the UNCOMMITTED ddragon 16.24.1 pull (clean clone passes 194/194).
 - What's next: operator approves the push (release-qa CI never ran), then RM-2180 memory slopes, RM-2181 dormant RAM, RM-2182 Google Fonts, DS patch batch to 16.24.1.
 - Do NOT redo: REL-1..REL-8, the handle-leak and TLS fixes, Tailscale removal, the site deploy.
-
----
-
-# 2026-12-08 - session 184: Overwolf approval, compliance rulings, kit v37, RM-2160..2164 built, CI reds fixed (LEDGER 2128)
-
-- Operator pasted the Overwolf Developer Relations approval (2026-12-08) for the ow-electron app; research + gap audit in docs/AMBERSTONE_PUBLIC_APP.md section 4a, rows RM-2159..RM-2169.
-- Rulings A-E (`cbbe5c5a44`): public app ships no live League coaching, rc-gep roster dropped, "Your lobbies" out of the first submission (B2 = operator Q3).
-- Built and merged: RM-2161, RM-2162 B1, RM-2160 (`3982d48ff5`); RM-2163, RM-2164 (`47730effbc`). Kit v37 adopted (`85386c2864`).
-- CI reds: `84cee4429d`, `6060fac062`, `f57920af36` (real launcher fix; `bae41f2e56` was inert). Gated suite on `c234d6fbe3`: 115375 passed; the one digest red fixed by `e36c238630`.
-- What's next: read the first push CI run (proves f57920af36 on Linux), fix forward, then RM-2166, RM-2168, RM-2169, RM-2165.
-- Do NOT redo: kit v37 adoption, the compliance rulings A-E, the launcher-test fix (use f57920af36, not bae41f2e56).

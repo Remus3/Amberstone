@@ -41,6 +41,17 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-08 - session 184: Overwolf approval, compliance rulings, kit v37, RM-2160..2164 built, CI reds fixed (LEDGER 2128)
+
+- Operator pasted the Overwolf Developer Relations approval (2026-12-08) for the ow-electron app; research + gap audit in docs/AMBERSTONE_PUBLIC_APP.md section 4a, rows RM-2159..RM-2169.
+- Rulings A-E (`cbbe5c5a44`): public app ships no live League coaching, rc-gep roster dropped, "Your lobbies" out of the first submission (B2 = operator Q3).
+- Built and merged: RM-2161, RM-2162 B1, RM-2160 (`3982d48ff5`); RM-2163, RM-2164 (`47730effbc`). Kit v37 adopted (`85386c2864`).
+- CI reds: `84cee4429d`, `6060fac062`, `f57920af36` (real launcher fix; `bae41f2e56` was inert). Gated suite on `c234d6fbe3`: 115375 passed; the one digest red fixed by `e36c238630`.
+- What's next: read the first push CI run (proves f57920af36 on Linux), fix forward, then RM-2166, RM-2168, RM-2169, RM-2165.
+- Do NOT redo: kit v37 adoption, the compliance rulings A-E, the launcher-test fix (use f57920af36, not bae41f2e56).
+
+---
+
 # 2026-12-07 - session 183: RM-2154 app look + RM-2155 site built (operator Q/A), s182 CI reds fixed, worktree land, Dependabot #37 (LEDGER 2127)
 
 - Shipped: RM-2154 desktop window prototype `01bad06445`, RM-2155 site flesh-out `5060237dab` (verifier PASS each; screenshots in the sidecar Walk dir s183-rm2154 / s183-rm2155); s182 CI reds fixed `78b14d7f95`; census reconcile `04ff43eb69`; suite red fixes `b71d710871`; P2/P9 worktree land, P7 `e932d3da9a`, P11 stale rows; Dependabot #37 `f24df0f25e`.
