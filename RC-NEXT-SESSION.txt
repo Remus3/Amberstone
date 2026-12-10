@@ -3,8 +3,10 @@ NEXT SESSION
 SESSION: 188
 Mode: carried unchanged - docs/rulings/2026-12-05-operator-autonomy-grant.md, the ops/loop/control/backlog.md queue and the operator's verbatim continue
    order (act, do not ask; operator-gated items below wait for chat).
-NEXT ACTION (1): read the CI for the s187 /done push (origin b681649124..HEAD; `gh run list --branch main --limit 8`): the ci check job (full dual suite
-   on the Linux runner, ubuntu-26.04 / Python 3.12) and docs-guards (timeout raised 15 -> 30 in 896245cf89, measured). Acceptance: ci green and docs-guards
+NEXT ACTION (1): read the CI for the s187 /done push (origin b681649124..4fb6711b06, pushed; runs on 4fb6711b06: ci push 48472033897 (slice),
+   section-2c full-suite DISPATCH ci 48472057470 (the ONLY full run covering the fix-forwards; no other candidate covered HEAD), docs-guards 48472033870,
+   codeql 48472034109, fleet-identity-guard 48472033873; all pending at /done, none read; `gh run view <id>`; local main is 1 docs-only commit ahead of
+   origin with this line): the ci check job (full dual suite on the Linux runner, ubuntu-26.04 / Python 3.12) and docs-guards (timeout raised 15 -> 30 in 896245cf89, measured). Acceptance: ci green and docs-guards
    success. Watch tests/snapshot_panels/test_footer_status_items.py::test_restored_status_items_keep_the_footer_one_row[1920-920] (unverified on Linux; 1 px
    tolerance, the message prints px per item). Fix forward any red; re-run a red module locally under Python 3.12 before any re-dispatch. Never push
    with a sweep bypass again without a fresh operator word. `python tools/bot_merge_check.py` after the landing.
