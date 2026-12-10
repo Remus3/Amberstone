@@ -698,7 +698,11 @@ jobs:
       - name: "push impact slice: run the selected modules"
         if: github.event_name == 'push' && steps.impact.outputs.mode == 'slice'
         # Fires before the job ceiling on purpose: failure, not cancelled.
-        timeout-minutes: 45
+        # s188: 45 -> 75. A 645-module slice hit 45 min at 98 pct, 0 F/E
+        # (push ci 48472033897); 75 holds a MAX_SELECTED_MODULES=800 slice at
+        # the measured ~14 modules/min with headroom
+        # (tests/test_ci_push_impact_slice_shape.py).
+        timeout-minutes: 75
         run: |
           python -m pytest "@$RUNNER_TEMP/impact_tests.txt" -q --tb=short --timeout=300 \
             -n auto --dist loadfile --max-worker-restart=0

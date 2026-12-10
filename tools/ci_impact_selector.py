@@ -314,7 +314,7 @@ def select_impacted(changed: Iterable[str], tracked: Iterable[str],
     if len(selected) > MAX_SELECTED_MODULES:
         return Selection(MODE_FULL, detail=(
             f"{len(selected)} selected test modules is over MAX_SELECTED_MODULES="
-            f"{MAX_SELECTED_MODULES} - a slice that wide outruns the 45 min slice step (RM-1386)"))
+            f"{MAX_SELECTED_MODULES} - a slice that wide outruns the 75 min slice step (RM-1386)"))
     detail = f"{len(relevant)} changed path(s) -> {len(selected)} test module(s)"
     return Selection(MODE_SLICE if selected else MODE_NONE, selected,
                      {m: reasons[m] for m in selected}, detail)

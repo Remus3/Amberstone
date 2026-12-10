@@ -241,6 +241,26 @@ def test_the_slice_step_fires_its_own_timeout_before_the_job_ceiling():
     assert job_ceiling >= step["timeout-minutes"] + _SETUP_HEADROOM_MIN
 
 
+# s188 C1, MEASURED: push ci 48472033897 on 4fb6711b06 ran a 645-module slice
+# to 98 pct in 45 min (04:31:42 -> 05:16:36, 0 F/E) and was killed by the old
+# 45 min slice step, so the hosted rate is about 645 / 46 = 14 modules/min.
+# The slice step must hold a MAX_SELECTED_MODULES slice at that rate with
+# 15 pct headroom, or every slice near the escalation threshold reds by
+# timeout instead of reading a verdict.
+_MEASURED_SLICE_MODULES_PER_MIN = 14.0
+_SLICE_HEADROOM = 1.15
+
+
+def test_the_slice_step_holds_a_threshold_sized_slice():
+    src = (Path(__file__).resolve().parents[1] / "tools" / "ci_impact_selector.py").read_text(
+        encoding="utf-8")
+    cap = re.search(r"^MAX_SELECTED_MODULES = (\d+)$", src, re.MULTILINE)
+    assert cap, "MAX_SELECTED_MODULES not found in tools/ci_impact_selector.py"
+    need = int(cap.group(1)) / _MEASURED_SLICE_MODULES_PER_MIN * _SLICE_HEADROOM
+    got = _slice_step()["timeout-minutes"]
+    assert got >= need, f"slice step {got} min < {need:.1f} min needed for {cap.group(1)} modules"
+
+
 def test_the_selector_step_precedes_the_steps_that_read_it():
     names = [s.get("id") or s.get("name") for s in _check_steps()]
     impact = names.index("impact")
