@@ -541,27 +541,18 @@
              reflowing the static info panels. (The header #augments-pill
              owned-augments glance was dropped with header row 2 2026-07-04.) -->
         <div class="build-section ib-aug-reco-block" id="ib-aug-reco-block" hidden>
-          <div class="build-label">
-            <span>Augment pick &middot; ranked by score</span>
-          </div>
+          <div class="build-label"><span>Augment pick &middot; ranked by score</span></div>
           <div class="ar-top" id="ib-aug-reco-top"></div>
-          <!-- s189-S4: an ARIA table with a visible column header row, so
-               score / win-rate / sample meanings are on screen and read by
-               a screen reader, not only in hover tooltips. Rows come from
-               augment_reco.js _rowHtml (role=row, one role=cell per header). -->
           <div class="ar-table" role="table" aria-label="Augment picks, ranked by score" aria-describedby="ib-aug-reco-meta">
-            <div role="rowgroup">
-              <div class="ar-head" role="row">
-                <span class="ar-rank" role="columnheader" aria-label="Rank">#</span>
-                <span class="ar-name" role="columnheader">Augment</span>
-                <span class="ar-score" role="columnheader">Score</span>
-                <span class="ar-wr" role="columnheader" aria-label="Win rate, you / Mayhem prior">You / prior</span>
-                <span class="ar-n" role="columnheader" aria-label="Your games with this augment">Games</span>
-                <span class="ar-syn" role="columnheader" aria-label="Synergy with your picked augments, win-rate points">Synergy</span>
-              </div>
+            <div class="ar-head" role="row">
+              <span class="ar-rank" role="columnheader" aria-label="Rank">#</span>
+              <span class="ar-name" role="columnheader">Augment</span>
+              <span class="ar-score" role="columnheader">Score</span>
+              <span class="ar-wr" role="columnheader" aria-label="Win rate, you / Mayhem prior">You / prior</span>
+              <span class="ar-n" role="columnheader" aria-label="Your games with this augment">Games</span>
+              <span class="ar-syn" role="columnheader" aria-label="Synergy with your picked augments, win-rate points">Synergy</span>
             </div>
-            <div class="ar-list" id="ib-aug-reco-list" role="rowgroup"></div>
-          </div>
+            <div class="ar-list" id="ib-aug-reco-list" role="rowgroup"></div></div>
           <div class="ar-meta" id="ib-aug-reco-meta"></div>
         </div>
       </div>
