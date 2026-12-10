@@ -477,8 +477,14 @@ class Analyzer:
         # plus a separator). abspath keeps the path equal to
         # ``DB_DIR / f"{mode}.db"`` for every allowed mode and an absolute
         # DB_DIR (no 8.3 or symlink expansion).
+        # s187: a backslash or a colon is refused LEXICALLY on every OS. On
+        # POSIX neither is a separator or a drive, so "..\\x" and "C:\\x"
+        # read as plain relative names (Linux CI run 48458353952); on
+        # Windows "C:aram" joins onto the DB dir's own drive. No real mode
+        # carries either character.
         db_path = None
-        if mode in SUPPORTED_MODES and isinstance(mode, str) and "\x00" not in mode:
+        if (mode in SUPPORTED_MODES and isinstance(mode, str)
+                and not any(c in mode for c in "\x00\\:")):
             root = os.path.abspath(DB_DIR)
             prefix = root if root.endswith(os.sep) else root + os.sep
             candidate = os.path.abspath(os.path.join(root, f"{mode}.db"))

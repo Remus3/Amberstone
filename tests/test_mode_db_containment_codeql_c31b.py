@@ -87,3 +87,45 @@ def test_analyzer_guard_refuses_even_if_allow_list_widened(dbdir, monkeypatch, m
                         tuple(an.SUPPORTED_MODES) + (mode,))
     with pytest.raises(ValueError, match="unsupported mode"):
         an.Analyzer(mode)
+
+
+# -- s187: one lexical rule on every OS ---------------------------------------
+# Linux CI (run 48458353952) admitted "..\\escape", "C:/fake-escape",
+# "C:\\fake-escape" and "\\\\server\\share\\escape" through the Analyzer
+# guard: on POSIX a backslash is not a separator and "C:" is not a drive, so
+# they read as harmless relative names. Both guards now refuse a backslash
+# or a colon in ``mode`` on EVERY OS (no real mode carries either). The
+# names below stay INSIDE the DB dir on Windows too, so these cases were red
+# on Windows before the rule landed - they pin the rule, not the OS parser.
+
+_LEXICAL = ["sub\\aram", "aram:stream", "C:aram"]
+
+
+@pytest.mark.parametrize("mode", _LEXICAL)
+def test_analyzer_refuses_backslash_and_colon_on_every_os(dbdir, monkeypatch, mode):
+    monkeypatch.setattr(an, "SUPPORTED_MODES",
+                        tuple(an.SUPPORTED_MODES) + (mode,))
+    with pytest.raises(ValueError, match="unsupported mode"):
+        an.Analyzer(mode)
+
+
+def test_db_refuses_a_backslash_even_when_the_file_exists(dbdir, monkeypatch):
+    # The DB file the name points at EXISTS (as sub/aram.db on Windows, as a
+    # file literally named "sub\aram.db" on POSIX), so only the lexical rule
+    # can refuse it - _db's own exists() check cannot.
+    mode = "sub\\aram"
+    (dbdir / "sub").mkdir()
+    (dbdir / "sub" / "aram.db").write_bytes(b"")
+    target = dbdir / f"{mode}.db"
+    if not target.exists():
+        target.write_bytes(b"")
+    monkeypatch.setattr(common, "SUPPORTED_MODES",
+                        tuple(common.SUPPORTED_MODES) + (mode,))
+    assert common._db(mode) is None
+
+
+@pytest.mark.parametrize("mode", _LEXICAL)
+def test_db_refuses_backslash_and_colon_on_every_os(dbdir, monkeypatch, mode):
+    monkeypatch.setattr(common, "SUPPORTED_MODES",
+                        tuple(common.SUPPORTED_MODES) + (mode,))
+    assert common._db(mode) is None

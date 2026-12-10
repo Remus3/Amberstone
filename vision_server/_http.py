@@ -167,6 +167,13 @@ def _inbox_file(inbox: Path, name: str) -> Path:
         raise ValueError(_BAD_INBOX_NAME)
     if os.path.splitdrive(name)[0]:
         raise ValueError(_BAD_INBOX_NAME)
+    # s187: a backslash or a colon anywhere is refused on EVERY OS. On POSIX
+    # neither is a separator or a drive, so "..\\x" and "C:\\x" read as plain
+    # relative names (Linux CI run 48458353952); on Windows a colon is also
+    # an NTFS alternate-data-stream selector. Windows forbids both in a file
+    # name and _PUT_NAME_RE never admits them, so no real inbox name has one.
+    if "\\" in name or ":" in name:
+        raise ValueError(_BAD_INBOX_NAME)
     root = os.path.realpath(inbox)
     prefix = root if root.endswith(os.sep) else root + os.sep
     real = os.path.realpath(os.path.join(root, name))

@@ -62,7 +62,11 @@ def _db(mode: str) -> Path | None:
     # the normalised root plus a separator. abspath (not realpath) keeps
     # the returned path equal to ``base / f"{mode}.db"`` for every allowed
     # mode and an absolute base (no 8.3 or symlink expansion).
-    if not isinstance(mode, str) or "\x00" in mode:
+    # s187: a backslash or a colon is refused LEXICALLY on every OS. On
+    # POSIX neither is a separator or a drive, so "..\\x" and "C:\\x" read
+    # as plain relative names (Linux CI run 48458353952); on Windows
+    # "C:aram" joins onto the DB dir's own drive. No real mode carries either.
+    if not isinstance(mode, str) or any(c in mode for c in "\x00\\:"):
         return None
     root = os.path.abspath(base)
     prefix = root if root.endswith(os.sep) else root + os.sep

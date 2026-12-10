@@ -118,6 +118,21 @@ def test_inbox_file_refuses_every_escape(inbox, name):
         _http._inbox_file(inbox, name)
 
 
+# s187: Linux CI (run 48458353952) admitted "..\\secret.txt",
+# "C:/Windows/win.ini", "C:\\Windows\\win.ini" and "C:secret.txt": on POSIX a
+# backslash is not a separator and "C:" is not a drive. _inbox_file now
+# refuses a backslash or a colon anywhere in the name on EVERY OS (PUT names
+# already match _PUT_NAME_RE; Windows forbids both in a file name; a colon
+# is also an NTFS alternate-data-stream selector). These names stay INSIDE
+# the inbox on Windows, so they were red on Windows before the rule landed.
+@pytest.mark.parametrize("name", ["sub\\note.txt", "note.txt:ads", "x:note.txt"])
+def test_inbox_file_refuses_backslash_and_colon_on_every_os(inbox, name):
+    (inbox / "sub").mkdir(exist_ok=True)
+    (inbox / "sub" / "note.txt").write_bytes(b"inside")
+    with pytest.raises(ValueError, match="escapes the inbox"):
+        _http._inbox_file(inbox, name)
+
+
 def test_inbox_file_refuses_an_absolute_path_into_the_parent(inbox, tmp_path):
     with pytest.raises(ValueError, match="escapes the inbox"):
         _http._inbox_file(inbox, str(tmp_path / "secret.txt"))
