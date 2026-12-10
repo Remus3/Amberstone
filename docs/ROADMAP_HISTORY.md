@@ -4379,3 +4379,59 @@ drift_guard flagged ROADMAP.md at 92% of its 81920-byte budget. The five rows be
 Its SHIPPED id list is the record; the row in ROADMAP NOW now carries the open ids only (LEDGER 2038).
 
 - **[ ] RM-985..RM-1383 (s144 lane ids, L4-L9 + s150, LEDGER 1953-2029; crosswalks `BACKLOG.md` "Session 144 L4 / L5 / L6", "Session 145 L7", "Session 147 L8", "L9" and "S150 landing filings"; RM-999 skipped; 1339-1343, 1346-1363 reserved (held)):** SHIPPED 985-998, 1000-1004, 1006-1014, 1016-1030 (1024 read), 1032-1046, 1049-1052, 1054-1055, 1060-1109, 1111-1113, 1116, 1121-1144, 1146-1147, 1152-1157, 1172-1178, 1180-1188, 1190, 1192, 1194-1202, 1204-1211, 1213-1219, 1161, 1222 (s145), 1223 (s146), 1150, 1227, 1233, 1234-1242, 1246-1249, 1251-1253, 1256 (s147), 1229, 1257, 1260, 1262, 1274-1290, 1294-1303, 1305, 1307-1329, 1332, 1334 (L9), 1330, 1337, 1345, 1364-1373, 1375-1376, 1381 (s150); OPEN 1005, 1015, 1031, 1056-1059, 1110, 1114, 1118-1120, 1148-1149, 1151, 1158-1160, 1162-1171, 1189, 1191, 1193, 1203, 1212, 1220-1221, 1224-1225, 1243-1245, 1250, 1254, 1258-1259, 1261, 1291-1293, 1304, 1306, 1333, 1335-1336, 1338, 1344, 1374, 1377-1380, 1383; PARTIAL 1053, 1115, 1117, 1145, 1179, 1255, 1331, 1382. Review: RM-826 (c)+(e), RM-721 (e), RM-722 (a)+(b), RM-724, RM-725 (b)+(c), the RM-258 `lib/` step, RM-726 (a)+(c)+(d).
+
+## 2026-12-09 - size-budget relocation pass (s186 C4), closed fragments of mixed rows moved verbatim from ROADMAP NOW
+
+Each fragment below was cut byte-for-byte from the named row; the row keeps its open content. Separators left at the cut are the only edit.
+
+Row: RM-842..RM-848 row (844/845/846 shipped s133 batch B)
+
+844 focus-board live adapter (the "per-enemy level missing" block re-measured: `allPlayers` carries level), then the Arena shadow `target_priority` wiring (`core/arena_coach_shadow.py:52`) and a 2v2 variant; 845 the TFT coach system prompts still describe Set 17 - rewrite from Set 18 CommunityDragon data (`tft/tft_coach_engine.py`, `tft/tft_pbe_engine.py`, `coaches/tft_coach.py`, `coaches/tft_pbe_coach.py`); 846 the Set 17 TFT meta came from third-party guide sites NOTICE does not name - audit and remove or attribute; 
+
+Row: RM-2058..RM-2081 row (2074 closed s162)
+
+2074 CLOSED s162 (kit v30 route write log `headless_route_writes.jsonl` names the writer of any later route write; the two 2026-11-08 writes stay unattributed), 
+
+Row: RM-2058..RM-2081 row (2081 closed s163)
+
+, 2081 CLOSED s163 (Kled's 16.22.1 move traced: DDragon 16.22.1 Overlord's Bloodmail 2501 AD 30 -> 40 alone flips the near-tie slot; correct engine reaction, no defect)
+
+Row: RM-2045..RM-2057 row (2053 closed s162)
+
+2053 CLOSED s162 (kit v30 IGNORE carries `inbox_pending_orders.json`; local EXTRA_IGNORE line dropped); 
+
+Row: RM-2094..RM-2100 row (2094 closed s163)
+
+2094 CLOSED s163 (all 9 read-backs PASS, LEDGER 2107; residue RM-2106); 
+
+Row: RM-2094..RM-2100 row (2096 shipped s181)
+
+2096 SHIPPED s181 `88185e66aa` (the `fetch_one` comment corrected); 
+
+Row: RM-2094..RM-2100 row (2100 shipped s181)
+
+; 2100 SHIPPED s181 `507b8138c7` (the `.gitignore` comment).
+
+Row: RM-910..RM-953 row (shipped id list)
+
+SHIPPED 910-922, 924, 927 (a), 928 (a) + (c), 930-934, 936-953; 
+
+Row: RM-2104..RM-2115 row (2106, 2107 done s165)
+
+2106 [x] s165 (`0f44a392d8`, DS log WARNING-and-up); 2107 [x] s165 (`cbfcccb45f`, rc_facts alive needs a live pid + heartbeat); 
+
+Row: RM-2119..RM-2123 row (2119 shipped s171)
+
+2119 stream-json last-tool for `tools/headless_run.ps1`, `tools/weekly_hygiene_run.ps1`, `ops/loop/executor.py`; 
+
+Row: RM-705..RM-731 row (704 closed s133 c6)
+
+704 worktree sweep (CLOSED s133 c6 into RM-822 / RM-703); 
+
+Row: RM-705..RM-731 row (728 shipped s126)
+
+; 728 SHIPPED s126 (LEDGER 1756)
+
+Row: EXTERNAL-LIFT INTAKE row (Band 1 list, landed 2026-10-04)
+
+Band 1 in build order: RM-601 Live Client shape audit (HordeKill / Stolen), RM-602 object-shaped list + string-bool tolerance, RM-603 skill-point nag + held latency, RM-604 resumable event SSE, RM-605 session recorder + replay, RM-606 self cast log, RM-607 live inventory tape, RM-608 estimated death recap, RM-609 champ-select draft log, RM-610 resolved-WR helper + guard, RM-611 raw documents + versioned extractors, RM-612 replay-scrubber minimap, RM-613 opening tendency (annotation on two BACKLOG rows). 
