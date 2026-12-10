@@ -596,6 +596,13 @@ class TftLiveAnalysis:
         # helpers) was removed - TftAiStatusBar is defined nowhere in the repo
         # and nothing ever wired one. The lock is still released on every exit.
         try:
+            # RM-1159: the paid vision scan is gated on the tft spend switch
+            # BEFORE the call (the check in _run_analysis ran after it). An
+            # unreadable gate stays open, matching every other gate caller.
+            try:
+                from core.cost_tracker import get_tracker as _gt0
+                if _gt0().gate_disabled("tft"): return
+            except Exception: pass  # noqa: BLE001
             vs=self._vision.read()
             if not vs: return
             if vs.get("augments"): vs["augments"]=[a for a in vs["augments"] if a and not _FAKE_AUGMENT_RE.match(str(a))]
