@@ -82,10 +82,22 @@ body[data-shell="overlay"] .tft-compbook-host {
   font-size: var(--fs-sm);
   color: var(--text);
 }
+/* s189 S3: no reflow on absence - the status slot keeps one line's box while
+ * hidden, so a notice landing (a failed refresh over a good list) never pushes
+ * the list down. A notice longer than the line ends in an ellipsis; the JS
+ * mirrors the whole text into the title. */
 .tft-compbook .tcb-status {
   color: var(--warn);
+  line-height: 1.2;
+  min-height: 1.2em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.tft-compbook .tcb-status[hidden],
+.tft-compbook .tcb-status[hidden] {
+  display: block;
+  visibility: hidden;
+}
 .tft-compbook .tcb-fit[hidden],
 .tft-compbook .tcb-chips[hidden],
 .tft-compbook .tcb-empty[hidden],
@@ -190,6 +202,8 @@ body[data-shell="overlay"] .tft-compbook-host {
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+  /* s189 S3: the row head lays out by the row's own width (container query below) */
+  container-type: inline-size;
   padding: var(--space-3);
   background: var(--surface-2);
   border: 1px solid var(--border-soft);
@@ -329,9 +343,27 @@ body[data-shell="overlay"] .tft-compbook-host {
   overflow-wrap: anywhere;
 }
 
+/* s189 S3 audit MUST-FIX: in the two-column collapsed grid (a ~447 px row at
+ * the 1920 baseline) badge + toggle + pick left the label ~60 px, so a comp
+ * name broke mid-word ("Arcan / ist 2"). A row narrower than 600 px gives the
+ * label its own full line under the badge and the two buttons. */
+@container (max-width: 600px) {
+  .tft-compbook .tcb-top {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "badge  toggle pick"
+      "label  label  label"
+      "sample sample sample";
+  }
+  .tft-compbook .tcb-top > .tcb-badge {
+    justify-self: start;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tft-compbook .tcb-pick,
   .tft-compbook .tcb-clear,
+  .tft-compbook .tcb-toggle,
   .tft-compbook .tcb-chip {
     transition: none;
   }
@@ -340,15 +372,21 @@ body[data-shell="overlay"] .tft-compbook-host {
 /* s182 C7b: at the 320 px reflow floor (WCAG 1.4.10) the badge + label +
  * toggle + pick row is wider than the single-column pane, so the PICK button
  * (and with it the sample row) ran past the view. Drop pick to its own full
- * width row under 346 px; 360 px and up keep the single-line header. */
-@media (max-width: 345px) {
+ * width row under 346 px; 360 px and up keep the single-line header.
+ * s189 S3 audit: measured at 320 px the row content is ~145 px, so even badge +
+ * toggle overlapped (17 px). Keyed to the row's own width now, not the
+ * viewport: under 360 px every head part takes its own full-width line. */
+@container (max-width: 360px) {
   .tft-compbook .tcb-top {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "badge  label  toggle"
-      "pick   pick   pick"
-      "sample sample sample";
+      "badge"
+      "label"
+      "toggle"
+      "pick"
+      "sample";
   }
+  .tft-compbook .tcb-top > .tcb-toggle,
   .tft-compbook .tcb-top > .tcb-pick {
     justify-self: stretch;
   }

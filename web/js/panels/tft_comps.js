@@ -19,6 +19,9 @@
 //   - Focus survival: every row is built once (keyed by comp_id) and its text
 //     is updated in place when it differs, so a repaint with an unchanged book
 //     leaves every node - including the focused button - untouched.
+//   - Keyboard (s189 S3): the rows are one roving tab stop; ArrowUp / Down,
+//     Home and End move between rows. A refresh that drops the focused comp
+//     hands focus to the row taking its place, never to the page body.
 //   - Errors never reach the panel raw: a friendly line is drawn, the raw
 //     error goes to the console only.
 //
@@ -64,6 +67,9 @@ const BASIS_TEXT = Object.freeze({
 });
 const STAGES = Object.freeze([["early", "Early"], ["mid", "Mid"], ["late", "Late"]]);
 const DASH = "-";
+// s189 S3: keyboard row navigation (roving tabindex over the rows).
+const ROW_KEYS = "ArrowUp ArrowDown Home End";
+const LIST_HINT = "Use the arrow keys, Home and End to move between comps";
 
 // ------------------------------------------------------------ pure model
 
@@ -297,6 +303,12 @@ function _buildRow(doc, comp_id) {
   const pick = _el(doc, "button", "tcb-pick");
   pick.type = "button";
   pick.dataset.compId = comp_id;
+  // s189 S3: roving tabindex - _applyRoving puts one row's pair in the tab
+  // order; the arrows, Home and End move between rows.
+  for (const b of [toggle, pick]) {
+    b.setAttribute("tabindex", "-1");
+    b.setAttribute("aria-keyshortcuts", ROW_KEYS);
+  }
   top.append(badge, label, sub, toggle, pick);
 
   // the carry snippet rides the header so a collapsed row still names the carry
@@ -412,6 +424,7 @@ function _buildShell(doc) {
   const empty = _el(doc, "p", "tcb-empty");
   const list = _el(doc, "ul", "tcb-list");
   list.setAttribute("aria-label", "Comp Book list");
+  list.setAttribute("aria-description", LIST_HINT);
   sec.append(head, status, fit, chips, empty, list);
   return { sec, meta, clear, status, fit, chips, empty, list };
 }
@@ -435,14 +448,76 @@ function _chipFor(ctl, label) {
   return chip;
 }
 
+// s189 S3: the row ids in list order, skipping rows a source filter hides.
+function _visibleIds(ctl) {
+  return ctl.shell.list.children
+    ? [...ctl.shell.list.children]
+      .filter((li) => !li.hidden && li.dataset && ctl.rows.has(li.dataset.compId))
+      .map((li) => li.dataset.compId)
+    : [];
+}
+
+// The row control (pick or toggle) a node is, or null. The li carries a
+// compId too, but it is never focusable, so only buttons answer here.
+function _rowControl(ctl, node) {
+  if (!node || !node.dataset) return null;
+  const tid = node.dataset.toggleId;
+  if (tid && ctl.rows.has(tid) && ctl.rows.get(tid).toggle === node) return { id: tid, kind: "toggle" };
+  const cid = node.dataset.compId;
+  if (cid && ctl.rows.has(cid) && ctl.rows.get(cid).pick === node) return { id: cid, kind: "pick" };
+  return null;
+}
+
+// Roving tabindex: exactly one visible row's toggle + pick are tabbable. A
+// focused row control wins; else the last row moved to; else the first.
+function _applyRoving(ctl) {
+  const ids = _visibleIds(ctl);
+  const here = _rowControl(ctl, ctl.doc.activeElement);
+  if (here && ids.includes(here.id)) ctl.activeId = here.id;
+  if (!ids.includes(ctl.activeId)) ctl.activeId = ids.length ? ids[0] : null;
+  for (const [id, parts] of ctl.rows) {
+    const v = id === ctl.activeId ? "0" : "-1";
+    _setAttr(parts.pick, "tabindex", v);
+    _setAttr(parts.toggle, "tabindex", v);
+  }
+}
+
+function _onListKey(ctl, ev) {
+  const key = ev && ev.key;
+  if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
+  const here = _rowControl(ctl, ev.target);
+  if (!here) return;
+  const ids = _visibleIds(ctl);
+  const i = ids.indexOf(here.id);
+  if (i < 0) return;
+  ev.preventDefault(); // the arrows never scroll the page from a row
+  let j = i;
+  if (key === "ArrowDown") j = Math.min(ids.length - 1, i + 1);
+  else if (key === "ArrowUp") j = Math.max(0, i - 1);
+  else if (key === "Home") j = 0;
+  else j = ids.length - 1;
+  if (j === i) return;
+  ctl.activeId = ids[j];
+  const target = ctl.rows.get(ids[j])[here.kind];
+  // focus first: _applyRoving lets the focused control name the roving row
+  if (target && typeof target.focus === "function") target.focus();
+  _applyRoving(ctl);
+}
+
 function _focusKey(ctl) {
   const a = ctl.doc.activeElement;
   if (!a || !ctl.shell.sec.contains || !ctl.shell.sec.contains(a)) return null;
   if (a === ctl.shell.clear) return { clear: true };
-  if (a.dataset && a.dataset.toggleId) return { toggleId: a.dataset.toggleId };
-  if (a.dataset && a.dataset.compId) return { compId: a.dataset.compId };
+  const here = _rowControl(ctl, a);
+  // the visible index lets a dropped row hand focus to the one taking its place
+  if (here) return { row: here, index: _visibleIds(ctl).indexOf(here.id) };
   if (a.dataset && a.dataset.filter) return { filter: a.dataset.filter };
   return null;
+}
+
+function _hiddenWithin(ctl, node) {
+  for (let n = node; n && n !== ctl.shell.sec; n = n.parentNode) if (n.hidden) return true;
+  return false;
 }
 
 function _restoreFocus(ctl, key) {
@@ -451,9 +526,21 @@ function _restoreFocus(ctl, key) {
   if (a && ctl.shell.sec.contains(a)) return; // focus survived
   let target = null;
   if (key.clear) target = ctl.shell.clear;
-  else if (key.toggleId && ctl.rows.has(key.toggleId)) target = ctl.rows.get(key.toggleId).toggle;
-  else if (key.compId && ctl.rows.has(key.compId)) target = ctl.rows.get(key.compId).pick;
-  else if (key.filter) target = ctl.chips.get(key.filter);
+  else if (key.row) {
+    const ids = _visibleIds(ctl);
+    let id = ids.includes(key.row.id) ? key.row.id : null;
+    // the focused comp left the book (or the view): its neighbour takes focus
+    if (id === null && ids.length) id = ids[Math.max(0, Math.min(key.index, ids.length - 1))];
+    if (id !== null) {
+      target = ctl.rows.get(id)[key.row.kind];
+      ctl.activeId = id;
+    }
+  } else if (key.filter) target = ctl.chips.get(key.filter);
+  // a control that is now hidden cannot hold focus: fall back to the roving row
+  if (!target || _hiddenWithin(ctl, target)) {
+    const row = ctl.activeId !== null && ctl.rows.get(ctl.activeId);
+    target = row && !_hiddenWithin(ctl, row.pick) ? row.pick : ctl.shell.clear;
+  }
   if (target && typeof target.focus === "function") target.focus();
 }
 
@@ -482,9 +569,13 @@ function _render(ctl) {
   _setAttr(sh.clear, "data-active", selectedRow ? "1" : "0");
 
   // With no rows the status text lives in the reserved list region instead.
+  // s189 S3: the status slot keeps its one-line box while hidden (css), so a
+  // notice landing never pushes the list; a notice too long for the line is
+  // cut with an ellipsis and read whole from the title.
   const status = msg || (count === 0 ? "" : vm.status_text);
   _setText(sh.status, status);
   _setHidden(sh.status, status === "");
+  _setAttr(sh.status, "title", status);
   _setAttr(sh.sec, "aria-busy", ctl.busy ? "true" : "false");
   _setHidden(sh.fit, !vm.show_fit);
   _setText(sh.fit, vm.fit_text);
@@ -534,6 +625,7 @@ function _render(ctl) {
   _setText(sh.empty, emptyText);
   _setHidden(sh.empty, emptyText === "");
   _restoreFocus(ctl, focus);
+  _applyRoving(ctl);
 }
 
 function _fetchJson(ctl, url, init) {
@@ -646,7 +738,7 @@ export function mountTftCompBook(containerEl, state, opts) {
     ctl = {
       el: containerEl, doc, shell, phase, payload: { status: "warming" }, filter: "ALL",
       pickFailed: false, stale: false, busy: false, sig: "", inflight: null, destroyed: false,
-      rows: new Map(), chips: new Map(), open: new Set(), timers, timer: null,
+      rows: new Map(), chips: new Map(), open: new Set(), timers, timer: null, activeId: null,
       mock: opts && opts.mock !== undefined ? Boolean(opts.mock) : _isMockPage(doc),
       fetchImpl: (opts && opts.fetchImpl) || ((u, i) => fetch(u, i)),
       onPick: null, onToggle: null,
@@ -657,6 +749,9 @@ export function mountTftCompBook(containerEl, state, opts) {
       else ctl.open.add(id);
       _render(ctl);
     };
+    shell.list.addEventListener("keydown", (ev) => _onListKey(ctl, ev));
+    // a click or Tab into a row makes it the roving row
+    shell.list.addEventListener("focusin", () => _applyRoving(ctl));
     shell.clear.addEventListener("click", () => {
       if (shell.clear.getAttribute("aria-disabled") === "true") return;
       _pick(ctl, null);

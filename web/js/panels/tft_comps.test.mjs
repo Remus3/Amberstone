@@ -920,3 +920,197 @@ test("css: the INFERRED tag is styled and is not colour alone (the word carries 
   assert.ok(/\.tft-compbook \.tcb-sub\s*\{/.test(CSS));
   assert.ok(/^[\x00-\x7f]*$/.test(INFERRED_TEXT + COMPUTED_MARK));
 });
+
+// --- s189 S3: keyboard row navigation, focus across the refresh, no reflow ---
+
+// Dispatch a keydown at the focused node and bubble it up the shim tree.
+function press(doc, key) {
+  const target = doc.activeElement;
+  const ev = {
+    key, target, defaultPrevented: false,
+    preventDefault() { this.defaultPrevented = true; },
+  };
+  for (let n = target; n; n = n.parentNode) {
+    for (const fn of (n._listeners && n._listeners.keydown) || []) fn(ev);
+  }
+  return ev;
+}
+
+const tabStops = (sec, cls) => sec.byClass(cls).map((b) => b.getAttribute("tabindex"));
+
+// Identity check WITHOUT assert.strictEqual: its failure diff walks the shim's
+// circular node graph (ownerDocument / parentNode) and runs node out of heap.
+function focused(doc, el, msg) {
+  const a = doc.activeElement;
+  const name = (n) => (n ? n.className + "[" + (n.dataset.compId || n.dataset.toggleId || "") + "]" : "null");
+  assert.ok(a === el, (msg ? msg + ": " : "") + "focus is on " + name(a) + ", want " + name(el));
+}
+
+test("s189 S3: rows use a roving tabindex - one row's controls are in the tab order", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: payload() } }), "match");
+  await flush();
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-pick"), ["0", "-1", "-1", "-1"]);
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-toggle"), ["0", "-1", "-1", "-1"]);
+  for (const b of m.sec.byClass("tcb-pick")) {
+    assert.strictEqual(b.getAttribute("aria-keyshortcuts"), "ArrowUp ArrowDown Home End");
+  }
+  const list = m.sec.byClass("tcb-list")[0];
+  assert.ok(/arrow keys/i.test(list.getAttribute("aria-description") || ""), "list names the keys");
+});
+
+test("s189 S3: ArrowDown / ArrowUp / Home / End move focus between row pick buttons", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: payload() } }), "match");
+  await flush();
+  const picks = m.sec.byClass("tcb-pick");
+  picks[0].focus();
+  let ev = press(m.doc, "ArrowDown");
+  focused(m.doc, picks[1]);
+  assert.strictEqual(ev.defaultPrevented, true, "the page must not scroll on an arrow");
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-pick"), ["-1", "0", "-1", "-1"]);
+  press(m.doc, "End");
+  focused(m.doc, picks[3]);
+  press(m.doc, "ArrowDown"); // the last row stays put (no wrap)
+  focused(m.doc, picks[3]);
+  press(m.doc, "ArrowUp");
+  focused(m.doc, picks[2]);
+  press(m.doc, "Home");
+  focused(m.doc, picks[0]);
+  press(m.doc, "ArrowUp"); // the first row stays put
+  focused(m.doc, picks[0]);
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-pick"), ["0", "-1", "-1", "-1"]);
+  ev = press(m.doc, "a");
+  assert.strictEqual(ev.defaultPrevented, false, "other keys pass through");
+});
+
+test("s189 S3: from a Details toggle the arrows keep to the toggle column", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: payload() } }), "match");
+  await flush();
+  const toggles = m.sec.byClass("tcb-toggle");
+  toggles[1].focus();
+  press(m.doc, "ArrowDown");
+  focused(m.doc, toggles[2]);
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-toggle"), ["-1", "-1", "0", "-1"]);
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-pick"), ["-1", "-1", "0", "-1"]);
+});
+
+test("s189 S3: rows hidden by a source filter are skipped by the arrows", async () => {
+  const body = payload();
+  body.book.comps.push(comp("s-second", "solver", { label: "Second untested" }));
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "post");
+  await flush();
+  const chip = m.sec.byClass("tcb-chip").find((c) => c.dataset.filter === "UNTESTED");
+  chip.click();
+  const picks = m.sec.byClass("tcb-pick");
+  assert.deepStrictEqual(m.sec.byClass("tcb-row").map((r) => r.hidden), [true, true, true, false, false]);
+  // the roving stop moved onto the first visible row
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-pick"), ["-1", "-1", "-1", "0", "-1"]);
+  picks[3].focus();
+  press(m.doc, "Home");
+  focused(m.doc, picks[3]);
+  press(m.doc, "End");
+  focused(m.doc, picks[4]);
+});
+
+test("s189 S3: keyboard focus and the roving stop survive the 60 s refresh", async () => {
+  const f = fakeFetch({ [COMPBOOK_URL]: () => ({ body: payload() }) });
+  const m = mount(f, "match");
+  await flush();
+  const picks = m.sec.byClass("tcb-pick");
+  picks[0].focus();
+  press(m.doc, "ArrowDown");
+  press(m.doc, "ArrowDown");
+  focused(m.doc, picks[2]);
+  m.timers.handlers[0].fn(); // the 60 s schedule, same book
+  await flush();
+  focused(m.doc, picks[2]);
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-pick"), ["-1", "-1", "0", "-1"]);
+});
+
+test("s189 S3: a refresh that drops the focused comp moves focus to its neighbour, never to body", async () => {
+  let body = payload();
+  const f = fakeFetch({ [COMPBOOK_URL]: () => ({ body }) });
+  const m = mount(f, "match");
+  await flush();
+  const picks = m.sec.byClass("tcb-pick");
+  picks[1].focus(); // c-own1
+  body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.comp_id !== "c-own1");
+  m.timers.handlers[0].fn();
+  await flush();
+  const now = m.sec.byClass("tcb-pick");
+  assert.strictEqual(now.length, 3);
+  assert.ok(m.doc.activeElement, "focus fell out of the card");
+  focused(m.doc, now[1], "focus lands on the row that took its place");
+  assert.deepStrictEqual(tabStops(m.sec, "tcb-pick"), ["-1", "0", "-1"]);
+});
+
+test("s189 S3: a refresh that re-orders rows (selection made elsewhere) keeps the focused node", async () => {
+  let body = payload();
+  const f = fakeFetch({ [COMPBOOK_URL]: () => ({ body }) });
+  const m = mount(f, "match");
+  await flush();
+  const target = m.sec.byClass("tcb-pick")[2]; // l-1a2b3c4d5e
+  target.focus();
+  body = payload();
+  body.book.selected_comp_id = "s-9f8e7d6c5b"; // moves to the lead, shifts the rest
+  m.timers.handlers[0].fn();
+  await flush();
+  focused(m.doc, target);
+  const ids = m.sec.byClass("tcb-row").map((r) => r.dataset.compId);
+  assert.strictEqual(ids[0], "s-9f8e7d6c5b");
+  assert.strictEqual(target.getAttribute("tabindex"), "0");
+});
+
+test("s189 S3: empty, loading and error keep one shell - the status slot stays reserved", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  const release = [];
+  try {
+    const cases = [
+      ["loading", null],
+      ["error", new Error("boom")],
+      ["empty", { body: { status: "empty", set_id: 18, book: { version: "v", selected_comp_id: null, comps: [] } } }],
+      ["missing", { body: { status: "set_not_ingested", live_set: 19, set_id: null, book: null } }],
+    ];
+    const shapes = {};
+    for (const [name, route] of cases) {
+      // loading: a reply that is still in flight when the shell is read
+      const routes = route === null
+        ? { [COMPBOOK_URL]: () => new Promise((resolve) => { release.push(() => resolve({ body: payload() })); }) }
+        : { [COMPBOOK_URL]: route };
+      const m = mount(fakeFetch(routes), "match");
+      await flush();
+      // in flow: every shell child the CSS keeps a box for
+      shapes[name] = m.sec.children.map((c) => {
+        const cls = c.className;
+        const reserved = cls === "tcb-status"; // [hidden] keeps its box (css below)
+        return cls + ":" + (c.hidden && !reserved ? "out" : "in");
+      }).join(" ");
+      assert.strictEqual(m.sec.byClass("tcb-empty")[0].hidden, false, name);
+      assert.strictEqual(m.sec.byClass("tcb-row").length, 0, name);
+    }
+    const want = shapes.loading;
+    for (const k of Object.keys(shapes)) assert.strictEqual(shapes[k], want, k);
+  } finally {
+    console.warn = warn;
+    for (const r of release) r();
+  }
+  // The css half: the status line keeps its one-line box while hidden, so a
+  // notice landing (a failed refresh over a good list) never pushes the list.
+  const hiddenGroup = CSS.match(/((?:\.tft-compbook \.tcb-[a-z]+\[hidden\][,\s]*)+)\{\s*display:\s*none/);
+  assert.ok(hiddenGroup, "no [hidden] group");
+  assert.ok(!hiddenGroup[1].includes("tcb-status"), "a hidden status line must keep its box");
+  const rule = CSS.match(/\.tft-compbook \.tcb-status\[hidden\]\s*\{([^}]*)\}/);
+  assert.ok(rule, "no reserved-status rule");
+  assert.ok(/visibility:\s*hidden/.test(rule[1]), rule[1]);
+  const base = CSS.match(/\.tft-compbook \.tcb-status\s*\{([^}]*)\}/);
+  assert.ok(base && /min-height:/.test(base[1]), "the status slot needs a fixed min-height");
+  assert.ok(/\.tft-compbook \.tcb-empty\s*\{[^}]*min-height:\s*168px/.test(CSS), "list region floor");
+});
+
+test("s189 S3: a collapsed row gives its label its own line (no mid-word wrap beside the buttons)", () => {
+  const rule = CSS.match(/@container[^{]*\{([\s\S]*?)\n\}/);
+  assert.ok(rule, "no container rule for the narrow row head");
+  assert.ok(/"label\s+label\s+label"/.test(rule[1]), rule[1]);
+  assert.ok(/\.tft-compbook \.tcb-row\s*\{[^}]*container-type:\s*inline-size/.test(CSS));
+});
