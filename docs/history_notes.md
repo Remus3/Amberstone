@@ -41,6 +41,17 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-09 - session 185: public-app release program REL-1..REL-8 shipped locally, Tailscale removed, site live, first perf baseline (LEDGER 2129)
+
+- Built and merged locally (NO push, operator has not approved): TFT game ids RM-2166, spike keys RM-2168, guard RM-2169, Riot disclaimer RM-2165; Overwolf CMP/privacy + consent gate in rc-gep; Tailscale removal parts 1-4 (RC is loopback-only); packaging research, icon, ADR-021; legal pages + site deploy (amberstone.lol); REL-1..REL-8 slices; installer 191.6 MB; first DORMANT baseline `89b6afd2cf` (tools/perf/budgets.json).
+- Fixes: renderer handle leak (unread non-2xx bodies, releaseBody), service-host TLS-context growth, update cycle files under the state root (RM-2175), packaged Phase 3 served locally, 126 body-release sites.
+- Frozen edits (main.py, ops/rc_dev_runtime.py, ops/rc_supervisor.py) operator-approved 2026-12-09 (ruling docs/rulings/2026-12-09-frozen-file-edits-wa9.md); part B deferred (RM-2170, RM-2171).
+- Gate: graded run c55_full_suite 19 failed / 115927 passed; 18 fixed in `f290f6c7ad`, verifier C57 CONFIRMED; the 172 DS errors come from the UNCOMMITTED ddragon 16.24.1 pull (clean clone passes 194/194).
+- What's next: operator approves the push (release-qa CI never ran), then RM-2180 memory slopes, RM-2181 dormant RAM, RM-2182 Google Fonts, DS patch batch to 16.24.1.
+- Do NOT redo: REL-1..REL-8, the handle-leak and TLS fixes, Tailscale removal, the site deploy.
+
+---
+
 # 2026-12-08 - session 184: Overwolf approval, compliance rulings, kit v37, RM-2160..2164 built, CI reds fixed (LEDGER 2128)
 
 - Operator pasted the Overwolf Developer Relations approval (2026-12-08) for the ow-electron app; research + gap audit in docs/AMBERSTONE_PUBLIC_APP.md section 4a, rows RM-2159..RM-2169.

@@ -6,6 +6,17 @@
 
 ---
 
+# 2026-12-10 - session 188: s187 push CI read, push-slice timeout fixed, four flakes root-caused (LEDGER 2132)
+
+- s187 push CI on `4fb6711b06`: full dispatch, docs-guards, codeql, fleet-identity-guard, nightly all green; the push slice failed on its 45-min step timeout (645 modules), not a test. Fixed `b6b000a087` (45 -> 75 min).
+- The four local teardown flakes were one defect: fleet_test_guard saw ops/loop/control/bot_merge_check.json change mid-suite. Fixed `d4107b964a` (EXTRA_IGNORE + pin test). Item CLOSED.
+- N2 closed (v33 superseded by v37); P5 refined and a narrower FIX sent to MAIN (claims deny log lacks the command; bare-whole-suite shapes). Awaiting MAIN.
+- Filed RM-2184..RM-2187 (CI read of this push, mypy 528 errors advisory, no pytest in local 3.12, footer px on Linux).
+- What's next: read the s188 /done push CI (first test of the 75-min slice step); DS :8860 /health verify; soak read-backs.
+- Do NOT redo: the slice-timeout fix, the guard ignore fix, the P5 FIX note (sent 1/1), the four flakes diagnosis.
+
+---
+
 # 2026-12-09 - session 187: s185 + s186 work PUSHED (one-push sweep bypass), first Linux CI read, fix-forwards (LEDGER 2131)
 
 - Pushed origin `0f87be47ca`..`b681649124` (146 commits) on the operator's chat word "push with bypass" (21 history-only STRUCT_DRIVE_ROOT sweep findings, all fixtures; bypass row read back in ops/runtime/sibling_sweep_bypass.log). GitHub also printed a branch-protection bypass notice for fleet-identity-guard (operator account has bypass rights): decide whether intended.
@@ -25,14 +36,3 @@
 - Gate: gated dual suite -n 4 178 failed / 115931 passed, exit 1 -> fix-forward `cf4a99426b` -> re-run 1 failed (pre-existing sweep gate, the hand-off drive-root paths, fixed at /done) 1448 passed. NO whole suite after `cf4a99426b` / C7 / C8: the first push CI is the whole-suite read.
 - What's next: operator approves the push; DS :8860 /health live verify and packaged soak --state dormant read-back at the next app launch; docs-sync LIVE_GAME_GATED_SYNC.md read-at rows (ENGINE 1.292.0 / 16.23.1).
 - Do NOT redo: RM-2183, RM-2181 dormant fix, RM-2182, the ROADMAP relocation, the C8 runtime page-load test `95ccf0554c`.
-
----
-
-# 2026-12-09 - session 185: public-app release program REL-1..REL-8 shipped locally, Tailscale removed, site live, first perf baseline (LEDGER 2129)
-
-- Built and merged locally (NO push, operator has not approved): TFT game ids RM-2166, spike keys RM-2168, guard RM-2169, Riot disclaimer RM-2165; Overwolf CMP/privacy + consent gate in rc-gep; Tailscale removal parts 1-4 (RC is loopback-only); packaging research, icon, ADR-021; legal pages + site deploy (amberstone.lol); REL-1..REL-8 slices; installer 191.6 MB; first DORMANT baseline `89b6afd2cf` (tools/perf/budgets.json).
-- Fixes: renderer handle leak (unread non-2xx bodies, releaseBody), service-host TLS-context growth, update cycle files under the state root (RM-2175), packaged Phase 3 served locally, 126 body-release sites.
-- Frozen edits (main.py, ops/rc_dev_runtime.py, ops/rc_supervisor.py) operator-approved 2026-12-09 (ruling docs/rulings/2026-12-09-frozen-file-edits-wa9.md); part B deferred (RM-2170, RM-2171).
-- Gate: graded run c55_full_suite 19 failed / 115927 passed; 18 fixed in `f290f6c7ad`, verifier C57 CONFIRMED; the 172 DS errors come from the UNCOMMITTED ddragon 16.24.1 pull (clean clone passes 194/194).
-- What's next: operator approves the push (release-qa CI never ran), then RM-2180 memory slopes, RM-2181 dormant RAM, RM-2182 Google Fonts, DS patch batch to 16.24.1.
-- Do NOT redo: REL-1..REL-8, the handle-leak and TLS fixes, Tailscale removal, the site deploy.

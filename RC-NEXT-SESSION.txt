@@ -1,15 +1,12 @@
 NEXT SESSION
 ------------
-SESSION: 188
+SESSION: 189
 Mode: carried unchanged - docs/rulings/2026-12-05-operator-autonomy-grant.md, the ops/loop/control/backlog.md queue and the operator's verbatim continue
    order (act, do not ask; operator-gated items below wait for chat).
-NEXT ACTION (1): read the CI for the s187 /done push (origin b681649124..4fb6711b06, pushed; runs on 4fb6711b06: ci push 48472033897 (slice),
-   section-2c full-suite DISPATCH ci 48472057470 (the ONLY full run covering the fix-forwards; no other candidate covered HEAD), docs-guards 48472033870,
-   codeql 48472034109, fleet-identity-guard 48472033873; all pending at /done, none read; `gh run view <id>`; local main is 1 docs-only commit ahead of
-   origin with this line): the ci check job (full dual suite on the Linux runner, ubuntu-26.04 / Python 3.12) and docs-guards (timeout raised 15 -> 30 in 896245cf89, measured). Acceptance: ci green and docs-guards
-   success. Watch tests/snapshot_panels/test_footer_status_items.py::test_restored_status_items_keep_the_footer_one_row[1920-920] (unverified on Linux; 1 px
-   tolerance, the message prints px per item). Fix forward any red; re-run a red module locally under Python 3.12 before any re-dispatch. Never push
-   with a sweep bypass again without a fresh operator word. `python tools/bot_merge_check.py` after the landing.
+NEXT ACTION (1): read the CI for the s188 /done push (origin/main was 4fb6711b06 before it; find the runs with `gh run list --branch main --limit 8`).
+   The push changes .github/workflows/ci.yml, so tools/ci_impact_selector.py says mode=full: the push runs the FULL dual suite, the FIRST real test of the
+   75-min slice step (b6b000a087, RM-2184) and of the docs-guards 30-min ceiling. Acceptance: ci green and docs-guards success. Fix forward any red; no
+   local Python 3.12 pytest exists (RM-2186). `python tools/bot_merge_check.py` after the landing. Never push with a sweep bypass without a fresh operator word.
 NEXT ACTION (2), autonomous (owed read-backs): DS :8860 `/health` live verify of ENGINE 1.293.0 / patch 16.24.1 at the next app launch (RM-2183); packaged
    `soak.py --state dormant` read-back (RM-2181 dev-measured 190.7 MB vs budget 215); RM-2180 active-mode slopes (packaged 35-min soak or the RM-2173 4 h
    soak). The LIVE_GAME_GATED_SYNC read-at rows and BACKLOG.md:38 docs-sync is CLOSED (s187 C1): they are dated measurement records, never bump them.
@@ -18,23 +15,14 @@ S187 FACTS (LEDGER 2131): PUSHED origin 0f87be47ca..b681649124 (146 commits) on 
    printed "Bypassed rule violations ... fleet-identity-guard expected": the operator account bypasses main protection (ask (l)). Whole dual suite -n 4 on
    790aa1dcc8: 3 failed (C7 relocation, fixed b681649124) 116108 passed. First CI on b681649124: ci red 15 Linux-only, docs-guards cancelled at 15 min;
    fixed forward a3debf9428 (path guards, every OS), ce13671ec5 (4 tests OS-correct), 896245cf89 (2 snapshot reds + docs-guards timeout 30), 9fba7156c6
-   (PTH118); merged-tree verifier 646 passed. FOUR LOCAL TEARDOWN FLAKES (ConnectionResetError / CancelledError; not reproduced alone):
-   tests/test_orphan_sim_fixtures_script_s144p26.py::test_rebuild_sim_fixtures_stays_deleted, tests/test_mc_s10_spec_doc_rm152.py::
-   test_mission_control_plan_does_not_ship_the_defect, tests/snapshot_panels/test_replay_pending_pick_main_pane.py::
-   test_a_pending_pick_drops_the_previous_match_from_the_main_pane, tests/snapshot_panels/test_pgr_wpa_lane_mode_champ_text.py::
-   test_pgr_build_wpa_and_lane_compare_read_only_honest_text. Authored text must carry NO drive-root path (the sweep scans every commit and message).
-S186 FACTS (condensed; LEDGER 2130): DS 16.24.1 / ENGINE 1.293.0 RM-2183 (3617283640); RM-2181 dormant 248.1 -> 190.7 MB, budget 215 (RM-2180 dormant
-   slope 4.3 MB/h); RM-2182 system fonts (the gitignored rc-shell/dist backend still cites Google fonts until the next package build); ROADMAP relocation
-   to docs/ROADMAP_HISTORY.md + docs/ROADMAP_DETAIL.md; C8 95ccf0554c runtime page-load test. scripts/wakeup_prune.py keeps the FIRST N blocks: append
-   WAKEUP blocks directly under the header (newest-first), or fix the tool to sort by date (no RM id).
-S185 FACTS (LEDGER 2129): REL-1..REL-8 shipped LOCALLY. Baseline in tools/perf/budgets.json (first DORMANT baseline 89b6afd2cf). Installer 191.6 MB.
-   Window up 0.2 s, quit about 1 s, no leftovers. Site deployed (deploy 764c9c0d-bcf1-4dd1-95eb-627d678513a2); legal text approved 2026-12-08. Tailscale
-   removed, RC loopback-only. Packaged Phase 3 is off and the dashboard serves those paths locally. Graded local suite <sidecar>\RC\Scratch\
-   c55_full_suite.txt: 19 failed, 115927 passed, 204 skipped, 6 xfailed, 172 errors, exit 1; 18 fixed in f290f6c7ad (verifier C57: 1242 passed, exit 0,
-   all 5 claims CONFIRMED); the 172 DS errors were the ddragon pull (owned and landed by s186 C1). Frozen edits (main.py, ops/rc_dev_runtime.py,
-   ops/rc_supervisor.py) operator-approved 2026-12-09, committed C48 d4e81981e4 (merge f1d0411786), ruling docs/rulings/2026-12-09-frozen-file-edits-wa9.md.
-   R1 lapses backed by commits: C47 3297f51a47, a15f856613, 18a9567718; C48 d4e81981e4. Reusable clean clone <sidecar>\RC\Tools\c47-src; staging dirs
-   there c45b/c47/c49/c50/c55-staging; walk evidence <sidecar>\RC\Walk\c47..c56.
+   (PTH118); merged-tree verifier 646 passed. FOUR LOCAL TEARDOWN FLAKES: ONE defect, fixed s188 d4107b964a (bot_merge_check.json in fleet_test_guard; CLOSED). Authored text must carry NO drive-root path
+   (the sweep scans every commit and message).
+S186 FACTS (condensed; LEDGER 2130): DS 16.24.1 / ENGINE 1.293.0 RM-2183; RM-2181 dormant 190.7 MB, budget 215 (RM-2180 dormant slope 4.3 MB/h); RM-2182
+   system fonts (gitignored rc-shell/dist backend still cites Google fonts until the next package build); ROADMAP relocated to docs/ROADMAP_HISTORY.md +
+   docs/ROADMAP_DETAIL.md. scripts/wakeup_prune.py keeps the FIRST N blocks: append WAKEUP blocks directly under the header (newest-first).
+S185 FACTS (LEDGER 2129): REL-1..REL-8 shipped; baseline tools/perf/budgets.json; installer 191.6 MB; site deployed; legal text approved 2026-12-08;
+   Tailscale removed, RC loopback-only. Frozen edits C48 d4e81981e4 operator-approved 2026-12-09 (docs/rulings/2026-12-09-frozen-file-edits-wa9.md).
+   Reusable clean clone and staging dirs under <sidecar>\RC\Tools\ (c47-src, c45b/c47/c49/c50/c55-staging); walk evidence <sidecar>\RC\Walk\c47..c56.
 S185 OPEN ENGINEERING (bodies in BACKLOG / ROADMAP NOW / docs/ROADMAP_DETAIL.md):
    RM-2180 memory slopes PARTIAL (s186: dormant shell main 4.3 MB/h); window-open soak (35 min) was shell main +13.2, main.py +8.2, renderer +3.8 MB/h,
    GPU about +9.7 MB/h in-game, budget 1 MB/h: re-measure packaged. RM-2181 FIXED dev-measured (packaged read-back owed). RM-2182 SHIPPED.
@@ -80,7 +68,7 @@ S184 FACTS (condensed; LEDGER 2128): Overwolf DevRel approved the ow-electron ap
    own-data rule and site/faq.html:73 reworded). Kit v37 adopted 85386c2864; defect to MAIN: fleet_headless.py:3129 trips RUF021 (kit scope-out kept).
    s184 Ruling items still open: Q6 rc-gep packaging, Q7 ow-electron install location.
 The s185 hand-off is VERBATIM at the commit before the s186 /done commit (`git log -- RC-NEXT-SESSION.txt`); SESSION 182 = `git show 406612e831:RC-NEXT-SESSION.txt`; s181 = `git show e9f1c8cacf:RC-NEXT-SESSION.txt`; s180 = `git show 4f6101565c:RC-NEXT-SESSION.txt`; older: ARCHIVES below.
-SESSION NUMBER: s187 = LEDGER 2131; s186 = LEDGER 2130; s185 = 2129; s184 = 2128; s183 = 2127; s182 = 2126; s181 = 2125; s180 = 2124; older = LEDGER 2112-2123.
+SESSION NUMBER: s188 = LEDGER 2132; s187 = LEDGER 2131; s186 = LEDGER 2130; s185 = 2129; s184 = 2128; s183 = 2127; s182 = 2126; s181 = 2125; s180 = 2124; older = LEDGER 2112-2123.
 OPERATOR SCOPE (chat s150, VERBATIM; stands until the operator changes it): "continue headlessly - all driver lanes -
 operator away ; full access approved".
 OPERATOR WORDS: s159 "-n 4 standing" (over MAIN 2045's -n 8); s161 "self-adjudicate"; s169: status board only when asked (SKIP the render); s174
@@ -122,15 +110,16 @@ STANDING RULES
    every older block), A1107, A1129, A1201, A1203; the s154 hand-off = `git show 47075c685:RC-NEXT-SESSION.txt`.
 
 CARRIED OPEN ITEMS (s183 status; full older text at `git show e9f1c8cacf:RC-NEXT-SESSION.txt`)
-P1. INBOX (`python ops/loop/inbox_tick.py --pending`): ONLY v33 is pending and MAIN decides (N2). MAIN has NOT replied to the RM-2137 FIX note nor the
-   s183 gitlock FIX note: re-check; never answer an answer.
+P1. INBOX (`python ops/loop/inbox_tick.py --pending`): s188: no new MAIN note since 12-08; MAIN has NOT replied to the RM-2137 FIX, the s183 gitlock FIX
+   nor the s188 claims-log FIX: re-check; never answer an answer. Self-note in RC's own inbox left per precedent (fleet_inbox.py:301-302).
 P2. RM-2132 RESIDUAL: about 17 percent of snapshot-panel memory growth still unexplained.
 P3. LEAK: an unidentified test leaks an HTTPError 404 ResourceWarning into a shared xdist worker (test_db_schema_true_audit_s144t172 narrowed in
    422197b748; the leaker is unknown).
 P4. q271: tests/test_stop_claim_gate_flag_only_in_body_s144q271.py skips silently when only the WSL bash launcher is on PATH.
-P5. SUITE GATE / CLAIMS: check whether a loop of single-file pytest calls is misread as a whole suite (kit defect -> MAIN note, never a local kit edit).
-   s187 finding: the PreToolUse hook denied ONE multi-file named pytest call (a long named file list read as a whole suite); the verifier ran it through
-   fleet_suite_gate. Same defect family; report to MAIN with the P5 evidence.
+P5. SUITE GATE / CLAIMS: s188 RESOLVED as a hypothesis: a plain multi-file named pytest list does NOT misfire on kit v37 (fleet_claims.py bare_whole_suite()
+   :880-897 denies only @argsfile, $(...) and variable shapes; claims.jsonl rows lack the argv). A narrower FIX (deny log lacks the command; bare-whole-
+   suite shapes) was delivered 1/1 2026-12-10 08:50:55, sha256 74541729...09701; awaiting MAIN's reply. inbox_tick --send refuses `_outbound_` names, so the
+   unprefixed copy stays in the gitignored moon_sync_inbox/ (19 earlier RC notes too).
 P6. DRIFT GUARD (s186 /done: 1 warn breach): CLAUDE.md 93 percent of its 61440 B budget (264 test files read it; no safe relocation found in s186).
    ROADMAP.md DONE in s186 (78.1 percent). Relocate CLAUDE.md rule long forms to docs/FLEET_KIT_ADOPTION.md / docs/claude-md-history.md, then run
    every test that reads CLAUDE.md.
@@ -142,7 +131,7 @@ P10. Untracked agents/agent6_auditor/ items (4: reports 20261206-002925 and 2026
    gated; NOT committed, NOT deleted (decide track / gitignore / drop); never stage them.
 C4. CLI pin 2.1.337 (6b4b0f4cbf); the CLI AUTO-UPDATES: re-run `python tools/repin_subagent_cli.py` ONCE only when test_cli_version_still_matches_the_pin
    reds. OPERATOR ASK below.
-N2. v33 ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER stays PENDING (do NOT mark_work_done; MAIN decides).
+N2. CLOSED s188 (v33 ORDER done row inbox_work.jsonl:197, superseded by v37).
 N3. G3 protection: enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion blocked. Rollback
    snapshot in the sidecar Scratch s175 dir (outside the repo, never commit). Re-read `gh api repos/Remus3/Amberstone/branches/main/protection` if a push
    is refused (GH006).
@@ -175,7 +164,7 @@ ITEMS 1-14 (the s166 list) + SESSION 144 ITEMS + s133-s143 CARRIED ITEMS + the s
 FIRST (each session): CPU / FREE RAM glance; `python ops/loop/inbox_tick.py --pending`; `gh pr list`; `gh run list --branch main --limit 6`; git fetch
    + origin/main still an ancestor of main; lane progress files; vgtray.exe / Riot Client absent (s186 /done: vgtray.exe pid 11484 running, no League).
 
-IN-FLIGHT (s187 /done): NONE (no agents, commands or monitors). Lanes STOPPED. RC app + dashboard :8888 DOWN at /done (expected, no game); restart_trigger.txt
+IN-FLIGHT (s188 /done): NONE (no agents, commands or monitors). Lanes STOPPED. RC app + dashboard :8888 DOWN at /done (expected, no game); restart_trigger.txt
    empty.
 
 ====================
@@ -188,7 +177,8 @@ OPEN - WORK ITEMS / OPERATOR ASKS / WATCH (bodies in BACKLOG; VERBATIM in the s1
 - Suites and box: RM-737 + RM-755 memory headroom (WinError 1455 / MemoryError = VOID, re-run once); RM-2132 residual (P2).
 - Lanes and loop: global ops/loop/control/STOP (2026-09-11) untouched; RC-CIWatchdog / RC-WeeklyHygiene disarmed; RM-2120.
 - Worktrees: 66+ `worktree-agent-*` branches (cherry-picked, `-d` refuses): delete each only after a patch check; the KEEP / NEVER PUSH set stays
-  unmerged on purpose (LEDGER 2064). Next free RM-2184 (verify against ROADMAP, ids provisional); next LEDGER 2131 (2130 = s186).
+  unmerged on purpose (LEDGER 2064). Next free RM-2188 (verify against ROADMAP, ids provisional); next LEDGER 2133 (2132 = s188). Open s188 rows: RM-2184 (CI read), RM-2185 (CI mypy 528
+  errors, advisory triage), RM-2186 (no pytest in local Python 3.12: tools venv or amend rule), RM-2187 (footer px on Linux, needs -rA / -s run).
 - BLOCKED-OPERATOR: ASKS 24, ASKS 53, RM-603, RM-681 attended calls, RM-2110 bundles, the RM-2154 / RM-2155 Q/A items (NEXT ACTION 3), the s185 asks
   (a-k), P10. BLOCKED-LIVE-GAME: S6, RM-752 follow-up, Y-01, the s133 live list, RM-292 (c), LT-02r, TFT-15, TFT-HUD live slices, the gated lane's READY
   rows (docs/LIVE_GAME_GATED_SYNC.md), L9-t100, DS live verify of the landed ds lane + RM-2131 reland + RM-2183 (16.24.1). BLOCKED-BOUNDARY: RM-800
@@ -206,6 +196,8 @@ OPEN - WORK ITEMS / OPERATOR ASKS / WATCH (bodies in BACKLOG; VERBATIM in the s1
 ====================
 DO NOT RE-LITIGATE (each with Reverses if:)
 ====================
+- s188 (LEDGER 2132): the 75-min slice step b6b000a087, the fleet-guard ignore d4107b964a, the narrower P5 FIX (Reverses if: the /done push CI times out the slice
+  again, a guard trips on another live control file, or MAIN rules the deny-log gap not a defect).
 - s187 (LEDGER 2131): the one-push sweep bypass on the operator's word, the C1 docs-sync no-op (dated measurement rows), the four Linux CI fix-forwards
   (Reverses if: the /done push CI reds a file s187 touched, or the operator rules the bypass wrong; a second bypass needs a new word).
 - s186 (LEDGER 2130): RM-2183 DS 16.24.1 / ENGINE 1.293.0, RM-2181 dormant fix and the 215 MB budget, RM-2182 system font stack, the ROADMAP relocation
@@ -234,15 +226,13 @@ PROCEDURE: docs/OPERATIONS.md "Session procedure" + A25 blocks 3 and 6 - READ be
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s187 /done): two pushes this session: origin 0f87be47ca..b681649124 (146 commits, sweep bypass, operator word) and the /done push
-   b681649124..HEAD (4 CI fix-forwards + docs; range and CI result below under "s187 /done push"). Gate: whole dual suite -n 4 on 790aa1dcc8 exit 1 (3 failed,
-   116108 passed, 4 teardown errors); fixes verified by a merged-tree verifier (646 passed) NOT a second whole suite. First CI on b681649124: ci red, docs-guards
-   cancelled (fixed forward). /done: ruff clean; hygiene trio 14 passed; drift_guard 1 warn breach (CLAUDE.md 93 percent, P6); reap removed 4 worktrees (E);
-   restart_trigger.txt empty; board skipped (RC opt-out). No memories added in s187.
+Status (s188 /done): fix-forwards b6b000a087 + d4107b964a verified (verifiers CONFIRMED) + docs; ONE push at /done, range and CI read next session. s187 CI all green
+   except the push slice (45-min timeout, fixed); full dispatch 48472057470 115571 passed. /done: ruff clean; hygiene trio 14 passed; drift_guard 1 warn breach
+   (CLAUDE.md 93 percent, P6); reap kept the lane worktrees; restart_trigger.txt empty; board skipped (RC opt-out). No memories added in s188.
 Context: docs/AMBERSTONE_PUBLIC_APP.md; docs/PACKAGING_PLAN.md section 7; tools/perf/budgets.json; ROADMAP RM-2148..RM-2183 + docs/ROADMAP_DETAIL.md;
    BACKLOG S185 filings; ADR-019 / ADR-020 / ADR-021 (docs/adr/); site/; rc-gep/; tools/desktop_e2e/; tools/done.md TIER TABLE; .github/workflows/ci.yml;
    ops/loop/inbox_tick.py.
-Acceptance: the operator decides the push and the push CI is read (green, or a red fixed forward); DS :8860 /health shows 1.293.0 / 16.24.1; packaged
+Acceptance: the s188 push CI is read (green, or a red fixed forward); DS :8860 /health shows 1.293.0 / 16.24.1; packaged
    dormant soak read back; RM-2180 active slopes measured; LIVE_GAME_GATED_SYNC read-at rows synced; the operator has answered the asks (a)-(k) and the
    RM-2154 / RM-2155 Q/A; P1 v33 only on MAIN's word; RM-2129 closed; the Riot approval + Overwolf key chain tracked; MAIN's gitlock kit fix adopted
    when it ships; INBOX-AGREE renewed by 2026-12-31.
