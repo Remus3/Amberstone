@@ -1144,6 +1144,22 @@ function _setMenu(open) {
   if (!_menuEl) return;
   _menuEl.classList.toggle("ovx-menu-open", !!open);
   if (open) _renderMenu(_menuEl);
+  else _dropMenuFocus(_menuEl);
+}
+
+// RM-2103: closing hides the menu (display:none), so focus that sat on one of its
+// buttons (a pointer click on "Done" focuses it) would otherwise stay on a hidden
+// element until the browser's fixup at a later frame, and a Space in that window
+// would go to the hidden button. The launcher is a plain div (not focusable), so
+// there is no opener to hand focus to: drop it now, in the same task. Focus that
+// is outside the menu is never touched (same law as _viewMenuClose in main.js).
+function _dropMenuFocus(menu) {
+  try {
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && menu.contains(ae) && typeof ae.blur === "function") ae.blur();
+  } catch (_e) {
+    // additive polish; never break the close over it.
+  }
 }
 
 // --- Menu focus preservation across the _renderMenu rebuild -------------------
