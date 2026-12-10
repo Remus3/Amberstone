@@ -110,6 +110,14 @@ main, main.py and the renderer still grow faster than 1 MB/h (RM-2180);
 DORMANT CPU passes but DORMANT RAM is 267 MB against 150 (RM-2181); the
 4 h soak is RM-2173.
 
+s186 (RM-2181): a DORMANT start no longer touches the default session (its
+first touch starts a renderer with no window) and the Riot Client watcher's
+tasklist runs with no console host. Dev DORMANT 5 min: 248.1 -> 190.7 MB
+working set. The DORMANT RAM budget was re-set 150 -> 215 MB under ADR-021
+D8 Reverses-if: a bare Electron 45 app is 169 MB working set on this PC, so
+150 was unreachable. The measurement and the ruling sit in `budgets.json`
+`budget_resets`; the first packaged and CI VM DORMANT runs re-check it.
+
 ## Driving DORMANT locally
 
 DORMANT needs both the `--dormant` flag and the saved "Launch when Riot
