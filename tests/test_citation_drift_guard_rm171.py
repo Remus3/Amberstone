@@ -885,6 +885,18 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         ("BACKLOG.md", "_game_window.py:188"),
         ("BACKLOG.md", "_game_window.py:292"),
     )
+) + tuple(
+    # RM-2182 (s186, 91731ea8d7) retired the Lato webfont-swap guards with the
+    # Google Fonts @import they guarded. The BACKLOG RM-2182 research block is
+    # a dated read of tests/snapshot_panels/test_view_head_font_swap.py as it
+    # stood; the research lane owns that prose, so it is not re-worded.
+    (doc, raw, "DELETED",
+     "A dated BACKLOG research read of the Lato font-swap test that RM-2182 "
+     "deleted along with the remote font host it guarded.")
+    for doc, raw in (
+        ("BACKLOG.md", "test_view_head_font_swap.py:117-118"),
+        ("BACKLOG.md", "tests/snapshot_panels/test_view_head_font_swap.py:117-118"),
+    )
 )
 
 _REASON_FAMILIES = frozenset({"EXTERNAL", "DELETED", "HISTORICAL", "ROT"})

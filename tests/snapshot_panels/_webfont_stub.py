@@ -42,6 +42,26 @@ FACE_HOST = "fonts.gstatic.com"
 
 STUB_FONT_URL = "https://fonts.gstatic.com/s/rc-stub/lato-stub.ttf"
 
+# RM-2182 (s186 C5): web/ no longer @imports Lato; the body stack starts at
+# "Segoe UI" (web/css/panels/base.css). With no font request left to answer,
+# every snapshot page fell through to the HOST's own Segoe UI and 170
+# geometry tests calibrated on this stub went red. So the stub now registers
+# itself under the stack's first family, from an init script, before any
+# page script runs: an author face beats an installed face of the same name,
+# so every host draws the same deterministic stub again (RM-1079's intent).
+STUB_FAMILY = "Segoe UI"
+
+STUB_FACE_INIT_SCRIPT = (
+    "(() => {\n"
+    "  try {\n"
+    f"    const face = new FontFace({STUB_FAMILY!r}, 'url({STUB_FONT_URL})',\n"
+    "      {style: 'normal', weight: '100 900', display: 'swap'});\n"
+    "    document.fonts.add(face);\n"
+    "    face.load().catch(() => {});\n"
+    "  } catch (e) {}\n"
+    "})();\n"
+)
+
 
 def url_has_host(url, host):
     """True only when the hostname of `url` IS `host` (case-insensitive,
@@ -54,7 +74,7 @@ def url_has_host(url, host):
 
 STUB_CSS = (
     "@font-face {\n"
-    "  font-family: 'Lato';\n"
+    f"  font-family: '{STUB_FAMILY}';\n"
     "  font-style: normal;\n"
     "  font-weight: 100 900;\n"
     "  font-display: swap;\n"
@@ -78,7 +98,7 @@ _FIRST, _LAST = 0x20, 0x7E
 # share one advance; every sans or serif fallback draws i far narrower.
 STUB_APPLIED = """() => {
   const s = document.createElement('span');
-  s.style.cssText = "font: 400 40px 'Lato'; position: absolute; white-space: pre";
+  s.style.cssText = "font: 400 40px 'Segoe UI'; position: absolute; white-space: pre";
   document.body.appendChild(s);
   s.textContent = 'iiiiiiii';
   const narrow = s.getBoundingClientRect().width;
@@ -208,6 +228,8 @@ def route_offline_webfont(ctx):
     if getattr(ctx, "_rc_offline_webfont", False):
         return
     ctx._rc_offline_webfont = True
+    # RM-2182: no @import remains to fetch the face, so register it.
+    ctx.add_init_script(STUB_FACE_INIT_SCRIPT)
     ctx.route(on_host(CSS_HOST),
               lambda route: route.fulfill(
                   status=200, body=STUB_CSS, content_type="text/css",

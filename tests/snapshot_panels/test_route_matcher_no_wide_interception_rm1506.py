@@ -32,7 +32,6 @@ import pytest
 
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_check
 from tests.snapshot_panels import _route_match, _webfont_stub
-from tests.snapshot_panels.conftest import _WS_STUB
 
 _WIDE = {"glob": "**/*"}
 
