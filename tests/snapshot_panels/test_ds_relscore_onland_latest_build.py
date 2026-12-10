@@ -73,15 +73,33 @@ _RENDER = """async ([id, items]) => {
   return window.__u443.map((r) => r.url);
 }"""
 
-_RELEASE = """async ([i, name, id]) => {
+# s187 CI fix (Linux runner, first push): the page's OWN ds-relscore card
+# (the mock state owns items 3006,3087,3085) keeps rendering on its poll and
+# asks /api/ds-relscore for its own build at some moment after _SETUP. The
+# wrapper queues that request into window.__u443 too, so on a slow runner it
+# landed between this test's renders and shifted every index (release [1]
+# then settled the wrong request and the card stayed on "resolving relative
+# power..."). Every settle below therefore picks its request by the build it
+# asked for (the `items` query value, "" = no owned items), never by queue
+# position; a stray request from the real card is simply never settled.
+_PICK = """(want) => window.__u443.findIndex((r) => !r.done
+  && (new URL(r.url, location.origin).searchParams.get('items') || '') === want)"""
+
+_RELEASE = """async ([want, name, id]) => {
   const make = """ + _ROWS + """;
   const body = make(name, id);
+  const i = (""" + _PICK + """)(want);
+  if (i < 0) throw new Error('no open request for items=' + want);
+  window.__u443[i].done = true;
   window.__u443[i].resolve({ ok: true, status: 200,
                              json: async () => body });
   for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0));
 }"""
 
-_FAIL = """async (i) => {
+_FAIL = """async (want) => {
+  const i = (""" + _PICK + """)(want);
+  if (i < 0) throw new Error('no open request for items=' + want);
+  window.__u443[i].done = true;
   window.__u443[i].resolve({ ok: false, status: 503,
                              json: async () => ({ ok: false }) });
   for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0));
@@ -146,15 +164,18 @@ def test_an_older_build_answer_never_paints_over_the_current_build(
         page.evaluate(_RENDER, ["u443-a", []])
         urls = page.evaluate(_RENDER, ["u443-a", [3031]])
         # The current build's answer lands first, the older build's after.
-        page.evaluate(_RELEASE, [1, "Mortal Reminder", "3033"])
+        page.evaluate(_RELEASE, ["3031", "Mortal Reminder", "3033"])
         mid = page.evaluate(_READ, "u443-a")
-        page.evaluate(_RELEASE, [0, "Infinity Edge", "3031"])
+        page.evaluate(_RELEASE, ["", "Infinity Edge", "3031"])
         got = page.evaluate(_READ, "u443-a")
     finally:
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    assert len(urls) == 2 and "items=3031" in urls[1], urls
+    # the test's own two builds asked once each (a stray request from the
+    # page's real card may sit beside them, see _PICK).
+    assert sum("items=3031" in u for u in urls) == 1, urls
+    assert sum("items=" not in u for u in urls) == 1, urls
     assert mid["first"] == "Mortal Reminder", mid
     # HIERARCHY: the current build's best item, not the older build's.
     assert got["first"] == "Mortal Reminder", got
@@ -167,8 +188,8 @@ def test_an_older_build_failure_never_paints_over_the_current_build(
     try:
         page.evaluate(_RENDER, ["u443-a", []])
         page.evaluate(_RENDER, ["u443-a", [3031]])
-        page.evaluate(_RELEASE, [1, "Mortal Reminder", "3033"])
-        page.evaluate(_FAIL, 0)
+        page.evaluate(_RELEASE, ["3031", "Mortal Reminder", "3033"])
+        page.evaluate(_FAIL, "")
         got = page.evaluate(_READ, "u443-a")
     finally:
         page.close()
@@ -186,14 +207,16 @@ def test_two_cards_on_one_open_key_both_paint_the_landed_rows(
         page.evaluate(_RENDER, ["u443-a", []])
         urls = page.evaluate(_RENDER, ["u443-b", []])
         before = page.evaluate(_READ, "u443-b")
-        page.evaluate(_RELEASE, [0, "Bloodthirster", "3072"])
+        page.evaluate(_RELEASE, ["", "Bloodthirster", "3072"])
         a = page.evaluate(_READ, "u443-a")
         b = page.evaluate(_READ, "u443-b")
     finally:
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    assert len(urls) == 1, urls
+    # one request for the open key; both cards ride it (a stray request from
+    # the page's real card carries its own items=, see _PICK).
+    assert sum("items=" not in u for u in urls) == 1, urls
     assert before["empty"] == "resolving relative power...", before
     for got in (a, b):
         assert got["first"] == "Bloodthirster", got

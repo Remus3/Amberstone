@@ -67,7 +67,22 @@ jobs:
   md-guards:
     name: guards that read docs
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # s187 (first CI after the 145-commit push), MEASURED 2026-12-10 over the
+    # last 30 runs: wall clock crept to the old 15m ceiling (success runs
+    # 8.9m .. 14.9m, five of them at 14.9m; three runs killed at 15.3m,
+    # run 48458354016 among them, mid "The docs-guard contract itself"). That
+    # run's own steps: setup ~1.8m, "Guards that read tracked .md" 12.3m
+    # (6939 tests, 350 modules, ONE serial pytest process; 9.3m on 343
+    # modules on 2026-12-08, +32 percent in two days), contract step ~1.3m
+    # (59s before) - about 15.5m of real work against a 15m ceiling. Nothing
+    # duplicated or mis-scoped: the selection is the md-reading guard set the
+    # selector derives, the time is spread over thousands of fast tests plus
+    # ~20 repo-walkers of 5-35s each, and xdist is not in the hash-pinned
+    # install set. So the ceiling is raised to about 2x the slowest observed
+    # job (~16m). A job-level kill reads `cancelled` (same as a superseded
+    # run, tests/test_ci_job_timeout_headroom_rm156.py), so each long step
+    # carries its own lower ceiling and a slow run reads `failure`.
+    timeout-minutes: 30
     # The agent6 audit reports are written by CLOUD SCHEDULED ROUTINES that
     # commit from a fresh clone, where core.hooksPath is unset and
     # tools/precommit_gate.py never fires, so CI is the only gate that sees
@@ -157,6 +172,7 @@ jobs:
           echo "selected $(wc -l < /tmp/md_guard_modules.txt) module(s)"
 
       - name: Guards that read tracked .md
+        timeout-minutes: 22  # measured 12.3m worst; ~1.8x
         run: |
           # The selector exits 1 on an empty selection, so xargs can never be
           # handed an empty argv and quietly pass.
@@ -164,6 +180,7 @@ jobs:
             python -m pytest -q --tb=short --timeout=300 -p no:randomly
 
       - name: The docs-guard contract itself
+        timeout-minutes: 5  # measured 1.0m .. 1.3m
         run: |
           # Not selected by the selector (it reads workflow YAML, not .md), so
           # it is named explicitly: it is this workflow's own guard.

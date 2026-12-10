@@ -156,7 +156,7 @@ _ROW = """
     const r = el.getBoundingClientRect();
     return {id, display: cs.display, fontSize: parseFloat(cs.fontSize),
             ws: cs.whiteSpace, w: r.width, h: r.height,
-            clipped: el.scrollWidth > el.clientWidth,
+            over: el.scrollWidth - el.clientWidth,
             left: r.left, right: r.right, top: r.top, bottom: r.bottom};
   });
   const fsXs = parseFloat(getComputedStyle(document.documentElement)
@@ -200,9 +200,18 @@ def test_restored_status_items_keep_the_footer_one_row(
             f"{width}x{height}: {i['id']} runs past the footer edge: {i}"
         )
     # at the design baseline the row has room: the restored text shows whole.
+    # scrollWidth and clientWidth are each rounded to a whole pixel, so a box
+    # sized to fractional text can read 1 px apart with nothing clipped. s187
+    # CI (Linux runner, first push): #input-latency-footer carries U+00B7,
+    # which the stub face (U+0020..U+007E only, _webfont_stub.build_stub_ttf)
+    # does not map, so that one glyph is drawn by the HOST's fallback font and
+    # its fractional advance differs per host; the same row read exactly equal
+    # on Windows and 1 px apart on Linux. A real ellipsis truncation is the
+    # width of whole glyphs (the squeezed 923 items clip by tens of px), so a 1 px
+    # quantum keeps the contract and drops only the rounding artifact.
     if width >= 1920:
-        clipped = [i["id"] for i in m["items"] if i["clipped"]]
-        assert not clipped, f"{width}x{height}: status text truncated: {clipped}"
+        clipped = {i["id"]: i["over"] for i in m["items"] if i["over"] > 1}
+        assert not clipped, f"{width}x{height}: status text truncated (px over): {clipped}"
     assert m["footerOverflow"] <= 0, f"{width}x{height}: footer overflows by {m['footerOverflow']}px"
     assert m["docOverflow"] <= 0, f"{width}x{height}: page overflows by {m['docOverflow']}px"
     assert not errors, f"JS errors: {errors[:3]}"
