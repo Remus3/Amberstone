@@ -2985,19 +2985,15 @@ function maybeResumeBackend() {
 
 // B3: a League / TFT game process running? (the updater's process check,
 // before a host respawn; cb(true | false), true on any failure).
+// RM-2181 sibling: no console host (./quiet_exec), same as the watcher.
+// execNoConsole reports a spawn throw through cb, never throws.
 function checkGameProcess(cb) {
-  try {
-    execFile("tasklist", ["/FO", "CSV", "/NH"], {
-      windowsHide: true,
-      timeout: 15000,
-      maxBuffer: 4 * 1024 * 1024,
-      encoding: "utf8",
-    }, (err, stdout) => {
-      cb(err ? true : bu.gameInTasklist(stdout).running);
-    });
-  } catch (_e) {
-    cb(true);
-  }
+  qx.execNoConsole(spawn, "tasklist", ["/FO", "CSV", "/NH"], {
+    timeout: 15000,
+    maxBuffer: 4 * 1024 * 1024,
+  }, (err, stdout) => {
+    cb(err ? true : bu.gameInTasklist(stdout).running);
+  });
 }
 
 function maybeRunBackendCycle(manual) {

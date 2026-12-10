@@ -1410,7 +1410,10 @@ backend root today (WA9).
   suite-only.
 - Budgets (initial; tuned after the first measurement, baselines recorded
   beside them in `tools/perf/budgets.json`): cold start to window < 4 s;
-  DORMANT CPU < 0.5 percent average and RAM < 150 MB total; ACTIVE idle CPU
+  DORMANT CPU < 0.5 percent average and RAM < 215 MB total (re-set from 150
+  in s186, commit 43de84e191: a bare Electron 45 app is 169 MB working set on
+  the operator PC, so 150 was unreachable; the fixed DORMANT shell measured
+  190.7 MB, 248.1 before the RM-2181 fix; ADR-021 D8 amendment); ACTIVE idle CPU
   < 3 percent average; Quit to zero processes < 5 s; installer < 200 MB; a
   background update apply with no UI freeze. A breach fails the workflow.
 - Acceptance: the workflow runs green on a tag-like dispatch against a REL-5

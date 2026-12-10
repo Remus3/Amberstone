@@ -1459,6 +1459,18 @@ test("RM-2181 execNoConsole: a timeout or an over-cap output ends the child and 
   assert.strictEqual(tm2.pending.length, 0);
 });
 
+test("RM-2181 sibling: the B3 game check lists with no console host; no execFile tasklist left in src", () => {
+  const fn = fnBody("checkGameProcess");
+  assert.ok(fn.includes('qx.execNoConsole(spawn, "tasklist", ["/FO", "CSV", "/NH"]'), "B3 uses the no-console helper");
+  assert.ok(!/execFile\(/.test(fn), "no execFile in B3");
+  assert.ok(fn.includes("cb(err ? true : bu.gameInTasklist(stdout).running)"), "a failed listing still reads as a game (fail safe)");
+  for (const name of fs.readdirSync(SRC).filter((f) => f.endsWith(".js"))) {
+    const code = fs.readFileSync(path.join(SRC, name), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+    assert.ok(!/execFile(Sync)?\(\s*["']tasklist/.test(code), name + ": no execFile tasklist (a conhost.exe per call)");
+    assert.ok(!/spawn(Sync)?\(\s*["']tasklist/.test(code), name + ": tasklist only through quiet_exec");
+  }
+});
+
 test("RM-2181 quiet_exec.js requires nothing (the spawn is injected); main.js wires it", () => {
   const src = fs.readFileSync(path.join(SRC, "quiet_exec.js"), "utf8");
   const code = src.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
