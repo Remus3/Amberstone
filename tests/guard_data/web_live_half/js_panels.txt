@@ -129,7 +129,7 @@ befca02df9b063fa0beea46aa70cc5dd0d006572f9526d24ecf0dba904176638  web/js/panels/
 
 dd9759bad1ae54830d0882c41c47e087ac2322e662dd72ead84e34e3be8482fe  web/js/panels/team_context.js
 
-9fb8e4a93f0fc8f783e9d2ce447f43edac9ee8eafa928391eb15bbc557628ed9  web/js/panels/tft_comps.js
+69d05bf3e29acef651e2a6d231a8cdf35d9abc7e1cf5b2e3629156eb88690292  web/js/panels/tft_comps.js
 
 2483b39f71aa294c53f47d7f6425ad5dddeb0391d6856053b15f74a498e42cb6  web/js/panels/threat_donut.js
 
