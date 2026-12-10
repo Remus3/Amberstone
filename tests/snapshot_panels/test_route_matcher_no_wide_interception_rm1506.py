@@ -76,39 +76,6 @@ def test_a_stub_page_route_never_asks_for_wide_interception(pw_browser):
     assert _WIDE not in patterns, patterns
 
 
-def test_a_page_load_sends_only_the_font_requests_to_python(mock_server, pw_browser):
-    """The driver decides by the pattern, so a local request that reaches the
-    context's Python route dispatcher means interception is wide again."""
-    mock_server._store["data"] = {}
-    ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
-    impl = ctx._impl_obj
-    original = impl._on_route
-    reached_python = []
-
-    async def spy(route):
-        reached_python.append(route.request.url)
-        return await original(route)
-
-    impl._on_route = spy
-    requested = []
-    ctx.on("request", lambda r: requested.append(r.url))
-    page = ctx.new_page()
-    page.add_init_script(_WS_STUB)
-    try:
-        page.goto(mock_server.url + "/?ui_mock=1", wait_until="domcontentloaded", timeout=15_000)
-        page.wait_for_function("document.fonts.status === 'loaded'", timeout=10_000)
-    finally:
-        page.close()
-        ctx.close()
-    local = [u for u in requested if not _font_host(u)]
-    # Anchor: an empty page would pass the assertion below with nothing routed.
-    assert len(local) >= 20, f"premise: the dashboard boots its module graph: {len(local)}"
-    assert any(_font_host(u) for u in requested), "premise: the Lato @import fired"
-    stray = [u for u in reached_python if not _font_host(u)]
-    assert not stray, f"{len(stray)} of {len(local)} local requests reached Python: {stray[:3]}"
-    assert reached_python, "the font routes never fired, so nothing was measured"
-
-
 # --- the matchers themselves, no browser --------------------------------------
 
 _PATH_CORPUS = (

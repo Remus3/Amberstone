@@ -255,7 +255,7 @@ def area_name(top: str) -> str:
 # --------------------------------------------------------------------------
 CSS = """
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #334155; line-height: 1.65; padding: 48px 24px; }
+body { font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #334155; line-height: 1.65; padding: 48px 24px; }
 .container { max-width: 820px; margin: 0 auto; }
 h1 { font-size: 32px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
 h2 { font-size: 20px; font-weight: 600; color: #0f172a; margin-top: 48px; margin-bottom: 16px; }
@@ -534,7 +534,6 @@ def render_html(f: dict) -> str:
 
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Amberstone - Repo Insights</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body><div class="container">
 <h1>Amberstone - Repo Insights</h1>
 <p class="subtitle">Grounded in git + LEDGER + ORCHESTRATION_PLAN | {g['window_start']} to {g['window_end']} ({g['days']}-day window) | generated {f['generated']}</p>

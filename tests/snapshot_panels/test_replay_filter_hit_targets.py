@@ -28,8 +28,8 @@ before Lato arrives (display=swap, web/css/dashboard.css), and the swap moves
 the filter labels up 7px at 1920x920 and 10px at 923x1280 within about 25ms,
 more than the 4px corner inset, so a point probed before the swap could land
 under the label by the time it was clicked. The shared load helper now waits
-for the fonts and the re-layout (_settle_layout); the last test below holds
-the font responses until the rows exist to make the swap happen every run.
+for the fonts and the re-layout (_settle_layout); the swap test that held
+the font responses is retired (RM-2182: no webfont, no swap).
 
 RM-1078: that last test skipped when Google Fonts was unreachable or the
 held face failed to load, two skips tests/test_skip_condition_hygiene.py
@@ -39,16 +39,9 @@ with no network, and both former skips are assertions.
 """
 import pytest
 
-from tests.snapshot_panels._webfont_stub import (
-    STUB_APPLIED,
-    fulfill_stub_font,
-    route_stub_webfont,
-)
 from tests.snapshot_panels.test_focus_ring_token_sites import VIEWPORTS, _new_page
 from tests.snapshot_panels.test_replay_timeline_rows_and_grid_reach import (
     _load_first_match,
-    _load_match_rows,
-    _settle_layout,
 )
 
 _IDS = ("replay-evt-items", "replay-evt-skills", "replay-evt-wards")
@@ -165,69 +158,3 @@ _STABLE_FRAMES = """async ([ids, n]) => {
   }
   return true;
 }"""
-
-
-_LATO_LOADED = """() => Array.from(document.fonts).some(
-  (f) => f.family.replace(/["']/g, "") === "Lato" && f.status === "loaded")"""
-
-
-@pytest.mark.parametrize("vp", VIEWPORTS, ids=lambda v: f"{v[0]}x{v[1]}")
-def test_a_late_webfont_swap_is_settled_before_the_label_click(
-        mock_server, pw_browser, vp):
-    """The flake made deterministic: every webfont response is held until the
-    timeline rows exist, then released. _settle_layout must return only once
-    the fonts are loaded and the labels have stopped moving, after which the
-    corner click toggles every filter. RM-1072: the swap moved the labels
-    7px (1920x920) / 10px (923x1280), past the 4px probe inset; the Replay
-    body's fixed line-height (web/css/panels/primitives.css .replay-body)
-    holds that move to 1px, under the inset, so a pre-swap point can no
-    longer miss its label (test_replay_font_swap.py pins the cause).
-    RM-1078: the face is the local stub (_webfont_stub.py), not the
-    network Lato, so the swap is exercised on every host."""
-    ctx, page, errors = _new_page(pw_browser, mock_server, vp)
-    held = []
-    route_stub_webfont(page, lambda route: held.append(route))
-    try:
-        _load_match_rows(page, mock_server)
-        assert held, (
-            "premise: the page requested the webfont face (the dashboard.css "
-            "Lato @import, answered by the stub CSS)"
-        )
-        assert page.evaluate("document.fonts.status") == "loading", (
-            "premise: the webfont is still pending when the rows exist"
-        )
-        pre = page.evaluate(_LABEL_RECTS, list(_IDS))
-        for route in held:
-            fulfill_stub_font(route)
-        status = _settle_layout(page)
-        post = page.evaluate(_LABEL_RECTS, list(_IDS))
-        # The reference settle is independent of the helper under test, so
-        # a helper that returns early is measured, not skipped.
-        page.wait_for_function("document.fonts.status === 'loaded'",
-                               timeout=10_000)
-        stable = page.evaluate(_STABLE_FRAMES, [list(_IDS), 10])
-        final = page.evaluate(_LABEL_RECTS, list(_IDS))
-        # A face that fails to load leaves the fallback in place: no swap,
-        # so `moved` below would pass on any CSS. STUB_APPLIED also proves
-        # the stub, not a fallback, draws 'Lato' text.
-        loaded = page.evaluate(_LATO_LOADED)
-        applied = page.evaluate(STUB_APPLIED)
-        moved = max(abs(b[1] - a[1]) for a, b in zip(pre, final))
-        failures = _click_each_label_corner(page)
-    finally:
-        page.close()
-        ctx.close()
-    assert loaded, "premise: the stub Lato face loaded once released"
-    assert applied, "premise: the stub face, not a fallback, draws Lato text"
-    assert status == "loaded", f"_settle_layout returned with fonts {status!r}"
-    assert moved <= 1.0, (
-        f"the webfont swap moved the filter labels {moved}px (RM-1072 "
-        f"holds it to 1px): {pre} then {final}"
-    )
-    assert post == final, (
-        f"_settle_layout returned before the swap re-laid the labels out: "
-        f"{post} then {final}"
-    )
-    assert stable, "labels still moving after the fonts loaded"
-    assert not failures, failures
-    assert not errors, f"JS errors: {errors[:3]}"

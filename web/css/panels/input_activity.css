@@ -382,7 +382,7 @@
   letter-spacing: 0.14em;
   font-weight: 700;
   font-size: 14px;
-  font-family: "Lato", -apple-system, sans-serif;
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
 }
 .activity-line {
   flex: 1;
@@ -396,7 +396,7 @@
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--surface);
-  font-family: "Lato", -apple-system, sans-serif;
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   font-size: 14px;
   letter-spacing: 0.1em;
   font-weight: 700;
@@ -412,7 +412,7 @@
   margin-right: 4px;
   color: var(--text-faint);
   font-weight: 900;
-  font-family: "Lato", -apple-system, sans-serif;
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
 }
 .activity-event.op-advisory .ev-glyph { color: var(--advisory); }
 .activity-event.event-completed   .ev-glyph { color: var(--good); }
