@@ -50,6 +50,10 @@ lane worker's report); the reports glob is the one sanctioned subdirectory.
 s165 C11: the s144 driver's O2 back-off adds s<NNN>_<lane>_backoff.json
 (lane_backoff.check state_path; teardown ERROR on s144_ds / s144_gated);
 pinned by tests/test_fleet_guard_lane_backoff_ignore_s165.py.
+s188 C2: tools/bot_merge_check.py write_state() advances
+ops/loop/control/bot_merge_check.json whenever the landing / /done read-back
+runs, and s187 ran one mid-suite (4 teardown ERRORs, one per xdist worker);
+pinned by tests/test_fleet_guard_bot_merge_check_ignore_s188.py.
 ASCII only.
 """
 
@@ -105,4 +109,9 @@ EXTRA_IGNORE = (
     "ops/loop/control/lane_prompts/s[0-9][0-9][0-9]_*_backoff.json",
     # ops/loop/control/inbox_pending_orders.json left this list at kit v30: the
     # kit IGNORE now carries it (RM-2053, closed).
+    # s188 C2: the bot-merge watermark, advanced by a live run of
+    # tools/bot_merge_check.py (the landing / /done read-back) mid-suite; four
+    # s187 teardown ERRORs, one per worker. Pinned by
+    # tests/test_fleet_guard_bot_merge_check_ignore_s188.py.
+    "ops/loop/control/bot_merge_check.json",
 )
