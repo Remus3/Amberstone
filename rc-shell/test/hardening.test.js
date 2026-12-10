@@ -198,8 +198,38 @@ test("main.js: session handlers deny every permission but the allow-listed one, 
   assert.strictEqual((body.match(/hd\.permissionAllowed\(/g) || []).length, 2, "both ask the pure rule");
   assert.ok(MAIN_SRC.includes('"will-attach-webview"'), "webviews are refused");
   assert.ok(MAIN_SRC.includes('app.on("web-contents-created"'), "for every webContents");
+});
+
+// RM-2181 (s186): the first touch of session.defaultSession starts a renderer
+// process even with no window (measured on Electron 45: an empty app 3
+// processes / 169 MB working set; the same app touching defaultSession 4 / 233
+// MB; a non-default partition does not do it). So the session hooks go in
+// lazily, once, before the first window - and a DORMANT start never touches it.
+test("main.js RM-2181: the default session is set up once, before every window, never by a DORMANT start", () => {
+  const code = MAIN_SRC.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  const ensure = fnBody("ensureSessionSetup");
+  assert.ok(/if \(sessionReady\) \{\s*return;\s*\}\s*sessionReady = true;/.test(ensure), "once");
+  assert.ok(ensure.includes("installSessionHardening();") && ensure.includes("installTokenHeader();"), "both hooks");
+  assert.strictEqual((code.match(/installSessionHardening\(\);/g) || []).length, 1, "hardening only via ensureSessionSetup");
+  assert.strictEqual((code.match(/installTokenHeader\(\);/g) || []).length, 1, "token header only via ensureSessionSetup");
+  assert.strictEqual((code.match(/session\.defaultSession/g) || []).length, 2, "the session is touched only by the two installers");
+  assert.ok(fnBody("installSessionHardening").includes("session.defaultSession"));
+  assert.ok(fnBody("installTokenHeader").includes("session.defaultSession"));
+  const creators = ["createWindow", "createOverlayWindow", "createToggleWindow", "createStartingWindow", "createUpdatePromptWindow"];
+  for (const name of creators) {
+    const body = fnBody(name);
+    const at = body.indexOf("ensureSessionSetup();");
+    assert.ok(at !== -1 && at < body.indexOf("new BrowserWindow("), name + " sets the session up before its window");
+  }
+  assert.strictEqual((code.match(/new BrowserWindow\(/g) || []).length, creators.length, "no other window creator");
   const ready = MAIN_SRC.slice(MAIN_SRC.indexOf("app.whenReady().then("));
-  assert.ok(ready.indexOf("installSessionHardening()") < ready.indexOf("loadShellState()"), "before any window");
+  const readyBody = ready.slice(0, ready.indexOf("\n  });\n"));
+  for (const call of ["ensureSessionSetup()", "installSessionHardening()", "installTokenHeader()", "session.defaultSession"]) {
+    assert.ok(!readyBody.includes(call), "the ready block never touches the session: " + call);
+  }
+  const act = fnBody("activateServices");
+  assert.ok(act.includes("ensureSessionSetup();") && act.indexOf("ensureSessionSetup();") < act.indexOf("startServiceHost();"),
+    "ACTIVE sets the session up first");
 });
 
 test("main.js: the companion and starting windows and the tray use the app icon (REL-2)", () => {

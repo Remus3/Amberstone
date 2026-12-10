@@ -326,6 +326,12 @@ install), or a measured baseline shows a budget is unreachable on the reference
 hardware (then the budget is re-set in `tools/perf/budgets.json` with the measurement,
 never silently widened).
 
+Amendment 2026-12-09 (s186, RM-2181, commit 43de84e191): DORMANT RAM budget 150 ->
+215 MB under the Reverses-if above. A bare Electron 45 app (no window, no session) is
+169 MB working set on the operator PC, so 150 was unreachable; the DORMANT shell
+measured 190.7 MB after the RM-2181 fix (c59b4d232a), 248.1 MB before. Distinct
+adjudicator ruling; measurement in `tools/perf/budgets.json` `budget_resets`.
+
 ## Alternatives
 
 - **Copy the reference project's packaging.** Rejected by the operator's own words

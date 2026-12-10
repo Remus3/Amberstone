@@ -92,7 +92,15 @@ def test_budgets_file_holds_the_initial_rel8_budgets():
     b = data["budgets"]
     assert b["cold_start_to_window_s_max"] == 4.0
     assert b["dormant_cpu_percent_avg_max"] == 0.5
-    assert b["dormant_ram_mb_total_max"] == 150.0
+    # s186 RM-2181: re-set 150 -> 215 under ADR-021 D8 Reverses-if (bare
+    # Electron 45 floor 169 MB working set; fixed DORMANT measured 190.7 MB);
+    # the re-set carries its measurement in the file.
+    assert b["dormant_ram_mb_total_max"] == 215.0
+    reset = data["budget_resets"]["dormant_ram_mb_total_max"]
+    for key in ("date", "from", "to", "floor_mb", "measured_mb", "pre_fix_mb", "ruling"):
+        assert key in reset, key
+    assert reset["from"] == 150.0 and reset["to"] == b["dormant_ram_mb_total_max"]
+    assert reset["floor_mb"] < reset["measured_mb"] < reset["to"] < reset["pre_fix_mb"]
     assert b["active_idle_cpu_percent_avg_max"] == 3.0
     assert b["quit_to_zero_processes_s_max"] == 5.0
     assert b["installer_mb_max"] == 200.0
@@ -231,7 +239,9 @@ def test_dormant_budget_pass_and_breach():
     assert ok["state"]["verdict"] == "pass" and ok["verdict"] == "pass"
     hot = soak.analyze(_state_rows(0.8, 100), BUDGETS, state="dormant")
     assert hot["verdict"] == "breach" and any("CPU" in b for b in hot["breaches"])
-    fat = soak.analyze(_state_rows(0.2, 200), BUDGETS, state="dormant")
+    fat = soak.analyze(
+        _state_rows(0.2, BUDGETS["dormant_ram_mb_total_max"] + 50), BUDGETS, state="dormant"
+    )
     assert fat["verdict"] == "breach" and any("RAM" in b for b in fat["breaches"])
 
 

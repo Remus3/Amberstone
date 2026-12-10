@@ -4,7 +4,7 @@
   "budgets": {
     "cold_start_to_window_s_max": 4.0,
     "dormant_cpu_percent_avg_max": 0.5,
-    "dormant_ram_mb_total_max": 150.0,
+    "dormant_ram_mb_total_max": 215.0,
     "active_idle_cpu_percent_avg_max": 3.0,
     "quit_to_zero_processes_s_max": 5.0,
     "installer_mb_max": 200.0,
@@ -15,6 +15,23 @@
     "leak_monotonic_min_steps": 3,
     "leak_allow_monotonic_handle_growth": false,
     "leak_allow_monotonic_thread_growth": false
+  },
+  "budget_resets": {
+    "dormant_ram_mb_total_max": {
+      "date": "2026-12-09",
+      "session": "s186 C2 (RM-2181)",
+      "from": 150.0,
+      "to": 215.0,
+      "basis": "working set MB summed (unit unchanged)",
+      "floor_mb": 169.0,
+      "floor_note": "bare Electron 45 app (whenReady only, no window, no session touch): main + gpu-process + network utility = 169 MB working set on this PC, so 150 is unreachable for any Electron shell",
+      "measured_mb": 190.7,
+      "pre_fix_mb": 248.1,
+      "measurement": "DORMANT 5 min, 2 s samples, dev Electron 45 with --disable-gpu-sandbox, HEAD vs fixed main.js in parallel; fixed = 3-4 processes (main 73.3, gpu 74.3, network 45.1 MB), private sum 108.0 MB",
+      "headroom_note": "215 sits about 13 percent over the measured 190.7 and below the pre-fix 248.1, so a returning renderer (50-63 MB) breaches",
+      "ruling": "distinct adjudicator s186 under FLEET item 1 and ADR-021 D8 Reverses-if: option B (re-set on the measured basis); rejected A keep 150 (unreachable), C switch to private bytes (changes the unit, hides the renderer regression), D defer (leaves a known-unreachable budget live)",
+      "recheck": "the first CI VM and packaged DORMANT results are a re-check point; no further widening without a new ruling"
+    }
   },
   "units": {
     "cpu_percent": "percent of the whole machine (psutil per-process percent divided by the logical CPU count), summed over the sampled processes",

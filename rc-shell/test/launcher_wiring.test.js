@@ -1134,9 +1134,11 @@ test("REL-7 watcher guard: it touches nothing but the injected lister and timer"
 
 test("main.js REL-7: the watcher's lister is one read-only tasklist snapshot", () => {
   const fn = fnBody("listProcessImages");
-  assert.ok(fn.includes('execFile("tasklist", ["/FO", "CSV", "/NH"]'), "image names only");
+  assert.ok(fn.includes('qx.execNoConsole(spawn, "tasklist", ["/FO", "CSV", "/NH"]'), "image names only");
   assert.ok(!/\/V\b/.test(fn), "no /V (owner / window title)");
-  assert.ok(fn.includes("windowsHide: true"), "no console flash");
+  // RM-2181: execFile's CREATE_NO_WINDOW child still gets a conhost.exe (measured
+  // s186: one per poll, every 5 s); execNoConsole runs it with no console at all.
+  assert.ok(!/execFile\(/.test(fn), "no execFile: a console host per poll");
   assert.ok(!/kill|taskkill|OpenProcess|spawn\(/.test(fn), "reads, never acts");
   const start = fnBody("startRiotWatcher");
   assert.ok(start.includes("listProcesses: listProcessImages"));
@@ -1345,4 +1347,133 @@ test("main.js REL-8: no menu or tray item exposes the QA hooks", () => {
   for (const item of tr.trayMenuModel({ prefs: {} })) {
     assert.ok(!/qa/i.test(String(item.id || "")), "tray item " + item.id);
   }
+});
+
+// -- RM-2181: the watcher's process list runs with no console host (src/quiet_exec.js)
+
+const qx = require("../src/quiet_exec");
+const { EventEmitter } = require("events");
+
+// A fake spawn: records its call, hands back a child whose stdout the test drives.
+function fakeSpawn(opts) {
+  const o = opts || {};
+  const seen = { calls: [], killed: 0, child: null };
+  const fn = (file, args, options) => {
+    seen.calls.push({ file, args, options });
+    if (o.throws) {
+      throw o.throws;
+    }
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stdout.setEncoding = (enc) => { seen.encoding = enc; };
+    child.kill = () => { seen.killed += 1; return true; };
+    seen.child = child;
+    return child;
+  };
+  return { fn, seen };
+}
+
+function fakeTimers() {
+  const t = { pending: [], cleared: 0 };
+  t.set = (fn, ms) => { const h = { fn, ms }; t.pending.push(h); return h; };
+  t.clear = (h) => { t.cleared += 1; t.pending = t.pending.filter((x) => x !== h); };
+  return t;
+}
+
+test("RM-2181 execNoConsole: detached + hidden, stdin and stderr ignored, no shell", () => {
+  const sp = fakeSpawn();
+  const tm = fakeTimers();
+  qx.execNoConsole(sp.fn, "tasklist", ["/FO", "CSV", "/NH"], { setTimer: tm.set, clearTimer: tm.clear }, () => {});
+  assert.strictEqual(sp.seen.calls.length, 1);
+  const c = sp.seen.calls[0];
+  assert.strictEqual(c.file, "tasklist");
+  assert.deepStrictEqual(c.args, ["/FO", "CSV", "/NH"]);
+  assert.strictEqual(c.options.detached, true, "DETACHED_PROCESS: no console, so no conhost.exe");
+  assert.strictEqual(c.options.windowsHide, true);
+  assert.deepStrictEqual(c.options.stdio, ["ignore", "pipe", "ignore"]);
+  assert.ok(!c.options.shell, "never a shell");
+  assert.strictEqual(sp.seen.encoding, "utf8");
+});
+
+test("RM-2181 execNoConsole: the whole stdout on a clean exit, exactly one callback", () => {
+  const sp = fakeSpawn();
+  const tm = fakeTimers();
+  const got = [];
+  qx.execNoConsole(sp.fn, "tasklist", [], { setTimer: tm.set, clearTimer: tm.clear }, (err, out) => got.push([err, out]));
+  sp.seen.child.stdout.emit("data", '"a.exe","1"\r\n');
+  sp.seen.child.stdout.emit("data", '"b.exe","2"\r\n');
+  sp.seen.child.emit("exit", 0, null);
+  sp.seen.child.emit("close", 0, null);
+  assert.strictEqual(got.length, 1);
+  assert.strictEqual(got[0][0], null);
+  assert.strictEqual(got[0][1], '"a.exe","1"\r\n"b.exe","2"\r\n');
+  assert.strictEqual(tm.pending.length, 0, "the timeout is cleared");
+  assert.strictEqual(sp.seen.killed, 0);
+});
+
+test("RM-2181 execNoConsole: a non-zero exit, a spawn error or a throw is an error, once", () => {
+  for (const drive of [
+    (child) => child.emit("close", 1, null),
+    (child) => { child.emit("error", Object.assign(new Error("x"), { code: "ENOENT" })); child.emit("close", -4058, null); },
+  ]) {
+    const sp = fakeSpawn();
+    const tm = fakeTimers();
+    const got = [];
+    qx.execNoConsole(sp.fn, "tasklist", [], { setTimer: tm.set, clearTimer: tm.clear }, (err, out) => got.push([err, out]));
+    drive(sp.seen.child);
+    assert.strictEqual(got.length, 1);
+    assert.ok(got[0][0] instanceof Error);
+    assert.strictEqual(got[0][1], null);
+    assert.strictEqual(tm.pending.length, 0, "the timeout is cleared");
+  }
+  const sp = fakeSpawn({ throws: Object.assign(new Error("boom"), { code: "EPERM" }) });
+  const got = [];
+  qx.execNoConsole(sp.fn, "tasklist", [], {}, (err, out) => got.push([err, out]));
+  assert.strictEqual(got.length, 1);
+  assert.strictEqual(got[0][0].code, "EPERM");
+});
+
+test("RM-2181 execNoConsole: a timeout or an over-cap output ends the child and errors once", () => {
+  const sp = fakeSpawn();
+  const tm = fakeTimers();
+  const got = [];
+  qx.execNoConsole(sp.fn, "tasklist", [], { timeout: 15000, setTimer: tm.set, clearTimer: tm.clear }, (err) => got.push(err));
+  assert.strictEqual(tm.pending.length, 1);
+  assert.strictEqual(tm.pending[0].ms, 15000);
+  tm.pending[0].fn();
+  sp.seen.child.emit("close", null, "SIGTERM");
+  assert.strictEqual(got.length, 1);
+  assert.strictEqual(got[0].code, "ETIMEDOUT");
+  assert.strictEqual(sp.seen.killed, 1, "only its own child");
+
+  const sp2 = fakeSpawn();
+  const tm2 = fakeTimers();
+  const got2 = [];
+  qx.execNoConsole(sp2.fn, "tasklist", [], { maxBuffer: 8, setTimer: tm2.set, clearTimer: tm2.clear }, (err) => got2.push(err));
+  sp2.seen.child.stdout.emit("data", "0123456789");
+  sp2.seen.child.stdout.emit("data", "more");
+  sp2.seen.child.emit("close", null, "SIGTERM");
+  assert.strictEqual(got2.length, 1);
+  assert.strictEqual(got2[0].code, "ERR_CHILD_PROCESS_STDIO_MAXBUFFER");
+  assert.strictEqual(sp2.seen.killed, 1);
+  assert.strictEqual(tm2.pending.length, 0);
+});
+
+test("RM-2181 sibling: the B3 game check lists with no console host; no execFile tasklist left in src", () => {
+  const fn = fnBody("checkGameProcess");
+  assert.ok(fn.includes('qx.execNoConsole(spawn, "tasklist", ["/FO", "CSV", "/NH"]'), "B3 uses the no-console helper");
+  assert.ok(!/execFile\(/.test(fn), "no execFile in B3");
+  assert.ok(fn.includes("cb(err ? true : bu.gameInTasklist(stdout).running)"), "a failed listing still reads as a game (fail safe)");
+  for (const name of fs.readdirSync(SRC).filter((f) => f.endsWith(".js"))) {
+    const code = fs.readFileSync(path.join(SRC, name), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+    assert.ok(!/execFile(Sync)?\(\s*["']tasklist/.test(code), name + ": no execFile tasklist (a conhost.exe per call)");
+    assert.ok(!/spawn(Sync)?\(\s*["']tasklist/.test(code), name + ": tasklist only through quiet_exec");
+  }
+});
+
+test("RM-2181 quiet_exec.js requires nothing (the spawn is injected); main.js wires it", () => {
+  const src = fs.readFileSync(path.join(SRC, "quiet_exec.js"), "utf8");
+  const code = src.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  assert.ok(!/\brequire\s*\(/.test(code), "no require");
+  assert.ok(MAIN_SRC.includes('const qx = require("./quiet_exec");'), "main.js wires it");
 });
