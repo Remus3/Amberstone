@@ -14,8 +14,9 @@ inspect.FrameInfo), against 381 KB and 811 with a regex; workers reached 1.5 GB 
 this directory alone, and the collector's pause grew with that heap while holding
 the GIL the mock server and the Playwright dispatcher both need.
 
-test_a_page_load_sends_only_the_font_requests_to_python pins the behaviour on a
-real browser, the pattern test pins Playwright's own decision, and the AST guard
+test_a_page_load_sends_no_local_request_to_python pins the behaviour on a
+real browser (restored s186 C8 after RM-2182 deleted it; its positive control
+installs a wide route and must see the local requests), the pattern test pins Playwright's own decision, and the AST guard
 stops a new callable matcher before it reaches a browser.
 
 s172: RouteHandler sat in playwright._impl._helper up to 1.64 and moved to
@@ -32,6 +33,7 @@ import pytest
 
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_check
 from tests.snapshot_panels import _route_match, _webfont_stub
+from tests.snapshot_panels.conftest import _WS_STUB
 
 _WIDE = {"glob": "**/*"}
 
@@ -73,6 +75,61 @@ def test_a_stub_page_route_never_asks_for_wide_interception(pw_browser):
         ctx.close()
     assert len(patterns) == 2, patterns
     assert _WIDE not in patterns, patterns
+
+
+def _load_dashboard(mock_server, pw_browser, wide_route=False):
+    """Load /?ui_mock=1 in a fresh context with the offline webfont routes
+    installed, spying on the context's Python route dispatcher
+    (playwright/_impl/_browser_context.py BrowserContext._on_route, the
+    coroutine the driver's route event reaches). Returns (local request
+    URLs, URLs that reached Python). WIDE_ROUTE adds a deliberately wide
+    glob route, the positive control."""
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
+    _webfont_stub.route_offline_webfont(ctx)
+    impl = ctx._impl_obj
+    original = impl._on_route
+    reached_python = []
+
+    async def spy(route):
+        reached_python.append(route.request.url)
+        return await original(route)
+
+    impl._on_route = spy
+    if wide_route:
+        ctx.route("**/*", lambda route: route.continue_())
+    requested = []
+    ctx.on("request", lambda r: requested.append(r.url))
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    try:
+        page.goto(mock_server.url + "/?ui_mock=1", wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function("document.fonts.status === 'loaded'", timeout=10_000)
+    finally:
+        page.close()
+        ctx.close()
+    local = [u for u in requested if not _font_host(u)]
+    # Anchor: an empty page would pass the assertions below with nothing routed.
+    assert len(local) >= 20, f"premise: the dashboard boots its module graph: {len(local)}"
+    return local, reached_python
+
+
+def test_a_page_load_sends_no_local_request_to_python(mock_server, pw_browser):
+    """The driver decides by the pattern, so a local request that reaches the
+    context's Python route dispatcher means interception is wide again. Since
+    RM-2182 the page fetches no font, so no request is expected to reach Python
+    at all; any font request that does is fine."""
+    local, reached_python = _load_dashboard(mock_server, pw_browser)
+    stray = [u for u in reached_python if not _font_host(u)]
+    assert not stray, f"{len(stray)} of {len(local)} local requests reached Python: {stray[:3]}"
+
+
+def test_the_page_load_probe_fires_on_a_wide_route(mock_server, pw_browser):
+    """Positive control: with a deliberately wide route the same probe sees
+    local requests reach Python, so a silent probe above means narrow routes."""
+    local, reached_python = _load_dashboard(mock_server, pw_browser, wide_route=True)
+    stray = [u for u in reached_python if not _font_host(u)]
+    assert len(stray) >= 20, f"control: a wide route must reach Python: {len(stray)} of {len(local)}"
 
 
 # --- the matchers themselves, no browser --------------------------------------
