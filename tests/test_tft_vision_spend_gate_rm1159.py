@@ -53,9 +53,16 @@ def _mk_reader(monkeypatch):
         return {"ok": True}
 
     r._extract_local = _local
-    mp = types.SimpleNamespace(extract_vision=lambda *a, **k: None)
+    proxy_calls = []
+
+    def _ev(*a, **k):
+        proxy_calls.append(a)
+        return None
+
+    mp = types.SimpleNamespace(extract_vision=_ev, is_available=lambda: True)
     import core.moon_proxy as mpmod
     monkeypatch.setattr(mpmod, "moon_proxy", mp)
+    r._proxy_calls = proxy_calls
     return r, calls
 
 
@@ -100,3 +107,33 @@ def test_unreadable_gate_stays_open_in_extract(monkeypatch):
     r, calls = _mk_reader(monkeypatch)
     assert r._extract("img") == {"ok": True}
     assert calls == ["img"]
+
+
+def test_vision_gate_off_skips_moon_proxy(monkeypatch):
+    _patch_tracker(monkeypatch, _Tracker({"vision"}))
+    r, calls = _mk_reader(monkeypatch)
+    assert r._extract("img") is None
+    assert r._proxy_calls == []
+    assert calls == []
+
+
+def test_tft_gate_off_skips_moon_proxy_and_fallback(monkeypatch):
+    _patch_tracker(monkeypatch, _Tracker({"tft"}))
+    r, calls = _mk_reader(monkeypatch)
+    assert r._extract("img") is None
+    assert r._proxy_calls == []
+    assert calls == []
+
+
+def test_gates_enabled_moon_proxy_still_called(monkeypatch):
+    _patch_tracker(monkeypatch, _Tracker())
+    r, calls = _mk_reader(monkeypatch)
+    r._extract("img")
+    assert len(r._proxy_calls) == 1
+
+
+def test_unreadable_gate_still_calls_moon_proxy(monkeypatch):
+    _patch_tracker(monkeypatch, _Tracker(boom=True))
+    r, calls = _mk_reader(monkeypatch)
+    r._extract("img")
+    assert len(r._proxy_calls) == 1
