@@ -69,16 +69,47 @@
 }
 
 /* -- Ranked rows -------------------------------------------------- */
+/* s189-S4: the rows sit in an ARIA table (index.html .ar-table, role=table)
+ * under a visible column header row (.ar-head), so what score, you / prior,
+ * games and syn mean is on screen, not only in hover tooltips. Header and
+ * rows share one column template (--ar-cols) so every cell lines up under
+ * its header. Columns: rank, augment, score, you / prior, games, synergy. */
+.ib-aug-reco-block .ar-table {
+  --ar-cols: 22px minmax(0, 1fr) 56px 96px 92px 72px;
+  margin-top: 8px;
+}
+
+.ib-aug-reco-block .ar-head {
+  display: grid;
+  grid-template-columns: var(--ar-cols);
+  align-items: end;
+  gap: 8px;
+  padding: 0 6px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+/* Header cells reuse the column classes for alignment; this pins their
+ * colour and weight over the per-column data rules below. */
+.ib-aug-reco-block .ar-head > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+  font-weight: 700;
+}
+
 .ib-aug-reco-block .ar-list {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .ib-aug-reco-block .ar-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 56px 96px 52px;
+  grid-template-columns: var(--ar-cols);
   align-items: center;
   gap: 8px;
   padding: 4px 6px;
@@ -111,6 +142,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The name text is its own box so the ellipsis applies to it (a flex
+ * container's bare text node never gets one). */
+.ib-aug-reco-block .ar-name-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The header cell is plain text, not a flex row. */
+.ib-aug-reco-block .ar-head .ar-name { display: block; font-weight: 700; }
 
 .ib-aug-reco-block .ar-rar {
   width: 8px;
@@ -157,6 +197,46 @@
 }
 .ib-aug-reco-block .ar-syn.pos { color: var(--good); }
 .ib-aug-reco-block .ar-syn.neg { color: var(--bad); }
+
+/* -- Sample size (s189-S4) ------------------------------------------ */
+.ib-aug-reco-block .ar-n {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.ib-aug-reco-block .ar-head .ar-n { display: block; color: var(--text-faint); }
+
+/* "low" is the marker itself (text, so it never rests on colour alone);
+ * the amber outline only repeats it. Below LOW_SAMPLE_N own games the
+ * external prior outweighs the player's own record (augment_reco.js). */
+.ib-aug-reco-block .ar-low {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--warn);
+  padding: 1px 4px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+}
+
+/* Visually hidden, still read by a screen reader ("low" + " sample"). */
+.ib-aug-reco-block .ar-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 /* -- Meta caption ------------------------------------------------- */
 .ib-aug-reco-block .ar-meta {
