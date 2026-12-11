@@ -18,11 +18,18 @@ state envelope):
     sideways overflow;
   - sr (no aug_reco): the block is hidden (display: none);
   - hiding the block (an empty payload) moves no Active Match pane: the
-    CALL / BUILD / MAP boxes are identical before and after.
+    CALL / BUILD / MAP boxes are identical before and after;
+  - aram and arena RESERVE the block's slot before any reco arrives (the
+    operator's no-reflow-on-data-absence rule): the block shows an
+    empty-state line at its populated height, so #am-map-body's top and
+    height are the same before and after the reco lands, and after it
+    clears again.
 """
+import json
+
 import pytest
 
-from tests.snapshot_panels.conftest import _WS_STUB
+from tests.snapshot_panels.conftest import _WS_STUB, FIXTURE_DIR
 
 _MEASURE = """() => {
   const q = (s) => document.querySelector(s);
@@ -46,6 +53,11 @@ _MEASURE = """() => {
     paneClass: pane ? pane.className : null,
     sideways: blk ? blk.scrollWidth - blk.clientWidth : null,
     rows: blk ? blk.querySelectorAll('#ib-aug-reco-list .ar-row').length : 0,
+    mapBody: (() => { const e = q('#am-map-body'); if (!e) return null;
+      const r = e.getBoundingClientRect(); return {t: r.top, h: r.height}; })(),
+    empty: (() => { const e = blk && blk.querySelector('.ar-empty');
+      return e && getComputedStyle(e).display !== 'none'
+        && e.getBoundingClientRect().height > 0 ? e.innerText.trim() : null; })(),
     panes,
   };
 }"""
@@ -106,9 +118,64 @@ def test_block_is_visible_in_the_active_match_view(fixture, mock_server,
     assert b["t"] >= p["t"] - 1 and b["b"] <= p["b"] + 1, ("clipped by its pane", m)
     assert b["l"] >= p["l"] - 1 and b["r"] <= p["r"] + 1, ("clipped by its pane", m)
     assert m["sideways"] <= 1, ("sideways overflow", m)
-    assert after["display"] == "none", after
+    assert m["empty"] is None, ("empty-state line shows beside rows", m)
+    # The reco cleared: aram / arena keep the slot with the empty-state line.
+    assert after["display"] != "none", after
+    assert after["empty"], ("no empty-state line in the reserved slot", after)
+    assert after["mapBody"] == m["mapBody"], ("map body moved when the reco cleared",
+                                              m["mapBody"], after["mapBody"])
     assert after["panes"] == m["panes"], ("a pane moved when the block hid",
                                           m["panes"], after["panes"])
+
+
+_AUG_KEYS = ("aug_reco", "aug_reco_top", "aug_reco_top_score", "aug_reco_conf",
+             "aug_reco_mode", "aug_reco_stage", "aug_reco_n_matches",
+             "aug_reco_external")
+
+
+@pytest.mark.parametrize("fixture", ["aram", "arena"])
+def test_slot_is_reserved_before_the_reco_arrives(fixture, mock_server,
+                                                  pw_browser):
+    # The mode is live but the coach has stamped no reco yet; then it lands.
+    data = json.loads((FIXTURE_DIR / f"{fixture}.json").read_text(encoding="utf-8"))
+    coach = dict(data["coach"])
+    reco = {k: coach.pop(k) for k in _AUG_KEYS if k in coach}
+    reco["augment_select"] = coach.get("augment_select", True)
+    assert reco.get("aug_reco"), "fixture lost its aug_reco rows"
+    ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.route("**/api/minimap-crop*", lambda r: r.fulfill(status=404, body=""))
+    page.route("**/api/vision-state*", lambda r: r.fulfill(
+        status=503, content_type="application/json", body="{}"))
+    mock_server._store["data"] = {**data, "coach": coach}
+    try:
+        page.goto(mock_server.url + "/#active-match",
+                  wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function(
+            "document.body.dataset.view === 'active-match'"
+            f" && document.body.dataset.mode === '{fixture}'", timeout=10_000)
+        _settle(page)
+        before = page.evaluate(_MEASURE)
+        page.evaluate("async (p) => { const mod = await import("
+                      "'/js/panels/augment_reco.js'); mod.renderAugmentReco(p); }",
+                      reco)
+        _settle(page)
+        landed = page.evaluate(_MEASURE)
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
+    assert before["hidden"], before
+    assert before["display"] != "none", ("slot not reserved before the reco", before)
+    assert before["empty"], ("reserved slot has no empty-state line", before)
+    assert landed["rows"] >= 1 and not landed["hidden"], landed
+    assert landed["empty"] is None, landed
+    assert landed["mapBody"] == before["mapBody"], (
+        "map body moved when the reco arrived", before["mapBody"], landed["mapBody"])
+    assert landed["box"]["h"] == before["box"]["h"], (before["box"], landed["box"])
 
 
 def test_block_stays_hidden_without_a_reco(mock_server, pw_browser):

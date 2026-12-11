@@ -5,7 +5,7 @@ ea0b7b57cce7e079b406751a7b0571ae5a26c23b800535682d02c83071b1792f  web/css/panels
 
 89be8265266738cf3e8278d837d52f31ea3f49fbd29ec0952a200264f3eec266  web/css/panels/aram_balance.css
 
-88de5d8c2feae1c262453b99f3937c605447e56dc170d6b1217eb2a6c7cfa436  web/css/panels/augment_reco.css
+b09b711216d0896ef78e9174717e3fd0dcdf469b396c0badda5ecf6b3bb99be3  web/css/panels/augment_reco.css
 
 9ee09fcd0dcdafb3d849c06bd7768c222e3da52e7a7b1a8403de0ecd2c320a0d  web/css/panels/base.css
 

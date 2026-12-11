@@ -35,6 +35,43 @@
   max-width: 760px;
 }
 
+/* Reserved slot (no reflow on data absence). In ARAM (incl. Mayhem) and
+ * Arena the block keeps one fixed height whether or not a reco has landed:
+ * before one arrives (or after it clears, augment_reco.js _hide sets
+ * [hidden]) it stays displayed with only its label and the empty-state
+ * line, so #am-map-body below keeps its top and height. 300px holds the
+ * populated block at its five-row cap (measured 290px at 1920x920) with
+ * headroom for webfont metrics; the top name is kept to one line so the
+ * content height cannot grow past it. Every other mode keeps the plain
+ * [hidden] rule above: display none, no slot. The stale rows _hide leaves
+ * in the DOM are hidden with the block's other children. */
+.ib-aug-reco-block .ar-empty { display: none; }
+body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
+  .am-pane-map > .ib-aug-reco-block {
+  box-sizing: border-box;
+  height: 300px;
+  overflow: hidden;
+}
+body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
+  .am-pane-map > .ib-aug-reco-block[hidden] {
+  display: block !important;
+}
+body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
+  .am-pane-map > .ib-aug-reco-block[hidden] > :not(.build-label):not(.ar-empty) {
+  display: none;
+}
+body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
+  .am-pane-map > .ib-aug-reco-block[hidden] > .ar-empty {
+  display: block;
+  text-align: left;
+}
+body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
+  .am-pane-map > .ib-aug-reco-block .ar-top-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Augment panel is open right now - this is the single most actionable
  * thing on the dashboard. Lavender = info/intent in the design system. */
 .ib-aug-reco-block.is-active {
