@@ -6,6 +6,17 @@
 
 ---
 
+# 2026-12-10 - session 189: s188 push CI green, TFT vision spend gate, Comp Book polish, augment reco remount (LEDGER 2133)
+
+- s188 push CI on `db4c788bc6` all green (ci 48575660419, docs-guards 48575660111, codeql, fleet-identity-guard). RM-2184 closed.
+- Shipped: RM-1159 TFT board-vision spend gate (`24a81c040a`, `3096f9def4`, `ba0c75d5b3`); RM-2103 / RM-2045 dashboard fixes (`0df4dc5e30`); TFT Comp Book keyboard rows + focus (`35060996de`); augment reco block redesign and remount into the Active Match MAP pane (`6ac6ae19dd`..`fbe5057b06`). The block was orphaned in hidden `<main>` before.
+- Gated suite on `9858448d58` at -n 2 (one-run departure; -n 4 reaped): 22 failed, 116129 passed; 21 fixed forward `d80ade0195`, 1 pre-existing (RM-2188 CLI pin). Whole suite NOT re-run after the fix-forward: the /done push is mode=full, read its CI.
+- Filed RM-2188..RM-2192 (CLI pin, orphan-panel audit, augment reco should-fix, main.js non-ASCII, read this push CI).
+- What's next: read the s189 /done push CI (RM-2192); then the carried list (DS :8860 /health, soak read-backs, operator asks).
+- Do NOT redo: the vision spend gate, the Comp Book polish, the augment reco remount, the 21 suite fix-forwards.
+
+---
+
 # 2026-12-10 - session 188: s187 push CI read, push-slice timeout fixed, four flakes root-caused (LEDGER 2132)
 
 - s187 push CI on `4fb6711b06`: full dispatch, docs-guards, codeql, fleet-identity-guard, nightly all green; the push slice failed on its 45-min step timeout (645 modules), not a test. Fixed `b6b000a087` (45 -> 75 min).
@@ -25,14 +36,3 @@
 - C1 docs-sync of LIVE_GAME_GATED_SYNC read-at rows CLOSED as a no-op (dated measurement records; do not bump them).
 - What's next: read the /done push CI (ci check + docs-guards); watch tests/snapshot_panels/test_footer_status_items.py on Linux; DS :8860 /health 1.293.0 / 16.24.1 live verify; soak read-backs.
 - Do NOT redo: the push, the sweep bypass (one push only; never again without a fresh operator word), the C1 docs-sync, the four fix-forwards.
-
----
-
-# 2026-12-09 - session 186: DS patch 16.24.1 (ENGINE 1.293.0), dormant RAM cut, Google Fonts removed, ROADMAP relocation (LEDGER 2130)
-
-- Shipped locally (NO push, operator has not approved): RM-2183 DS patch 16.23.1 -> 16.24.1, ENGINE 1.293.0, drift acked (`3617283640`); RM-2181 FIXED dev-measured, DORMANT 248.1 -> 190.7 MB, budget 150 -> 215 MB (`c59b4d232a`, `43de84e191`, `70db4d5461`); RM-2182 Google Fonts -> system stack (`91731ea8d7`).
-- RM-2180 PARTIAL: dormant shell-main growth 45.4 -> 4.3 MB/h; active-mode slopes need the packaged 35-min soak or the RM-2173 4 h soak.
-- ROADMAP.md 98.3 -> 78.1 percent (`58fcb65d70`, `52c104647a`: new docs/ROADMAP_DETAIL.md); CLAUDE.md still 93 percent (P6).
-- Gate: gated dual suite -n 4 178 failed / 115931 passed, exit 1 -> fix-forward `cf4a99426b` -> re-run 1 failed (pre-existing sweep gate, the hand-off drive-root paths, fixed at /done) 1448 passed. NO whole suite after `cf4a99426b` / C7 / C8: the first push CI is the whole-suite read.
-- What's next: operator approves the push; DS :8860 /health live verify and packaged soak --state dormant read-back at the next app launch; docs-sync LIVE_GAME_GATED_SYNC.md read-at rows (ENGINE 1.292.0 / 16.23.1).
-- Do NOT redo: RM-2183, RM-2181 dormant fix, RM-2182, the ROADMAP relocation, the C8 runtime page-load test `95ccf0554c`.

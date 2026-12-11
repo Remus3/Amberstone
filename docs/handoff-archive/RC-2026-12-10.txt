@@ -1,0 +1,21 @@
+s189 /done: lines moved VERBATIM from RC-NEXT-SESSION.txt (closed or superseded text; open items stay in the file).
+====================
+--- s189 /done: S187 / S186 / S185 FACTS blocks (VERBATIM) ---
+S187 FACTS (LEDGER 2131): PUSHED origin 0f87be47ca..b681649124 (146 commits) on the operator's chat word "push with bypass" (RC_SIBLING_SWEEP_BYPASS=1 for
+   that one command; 21 history-only STRUCT_DRIVE_ROOT findings, verifier 21 CLEAN / 0 LEAK; bypass log last written 2026-12-09 20:40 CST, read back). GitHub
+   printed "Bypassed rule violations ... fleet-identity-guard expected": the operator account bypasses main protection (ask (l)). Whole dual suite -n 4 on
+   790aa1dcc8: 3 failed (C7 relocation, fixed b681649124) 116108 passed. First CI on b681649124: ci red 15 Linux-only, docs-guards cancelled at 15 min;
+   fixed forward a3debf9428 (path guards, every OS), ce13671ec5 (4 tests OS-correct), 896245cf89 (2 snapshot reds + docs-guards timeout 30), 9fba7156c6
+   (PTH118); merged-tree verifier 646 passed. FOUR LOCAL TEARDOWN FLAKES: ONE defect, fixed s188 d4107b964a (bot_merge_check.json in fleet_test_guard; CLOSED). Authored text must carry NO drive-root path
+   (the sweep scans every commit and message).
+S186 FACTS (condensed; LEDGER 2130): DS 16.24.1 / ENGINE 1.293.0 RM-2183; RM-2181 dormant 190.7 MB, budget 215 (RM-2180 dormant slope 4.3 MB/h); RM-2182
+   system fonts (gitignored rc-shell/dist backend still cites Google fonts until the next package build); ROADMAP relocated to docs/ROADMAP_HISTORY.md +
+   docs/ROADMAP_DETAIL.md. scripts/wakeup_prune.py keeps the FIRST N blocks: append WAKEUP blocks directly under the header (newest-first).
+S185 FACTS (LEDGER 2129): REL-1..REL-8 shipped; baseline tools/perf/budgets.json; installer 191.6 MB; site deployed; legal text approved 2026-12-08;
+   Tailscale removed, RC loopback-only. Frozen edits C48 d4e81981e4 operator-approved 2026-12-09 (docs/rulings/2026-12-09-frozen-file-edits-wa9.md).
+   Reusable clean clone and staging dirs under <sidecar>\RC\Tools\ (c47-src, c45b/c47/c49/c50/c55-staging); walk evidence <sidecar>\RC\Walk\c47..c56.
+--- s189 /done: S184 FACTS block (VERBATIM) ---
+S184 FACTS (condensed; LEDGER 2128): Overwolf DevRel approved the ow-electron app idea 2026-12-08. Rulings A-E cbbe5c5a44: no live League coaching in the
+   public app, rc-gep roster dropped, "Your lobbies" OUT of the first submission (B2 = operator Q3, adjudicator recommends yes after Riot approval with the
+   own-data rule and site/faq.html:73 reworded). Kit v37 adopted 85386c2864; defect to MAIN: fleet_headless.py:3129 trips RUF021 (kit scope-out kept).
+   s184 Ruling items still open: Q6 rc-gep packaging, Q7 ow-electron install location.

@@ -41,6 +41,17 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-09 - session 186: DS patch 16.24.1 (ENGINE 1.293.0), dormant RAM cut, Google Fonts removed, ROADMAP relocation (LEDGER 2130)
+
+- Shipped locally (NO push, operator has not approved): RM-2183 DS patch 16.23.1 -> 16.24.1, ENGINE 1.293.0, drift acked (`3617283640`); RM-2181 FIXED dev-measured, DORMANT 248.1 -> 190.7 MB, budget 150 -> 215 MB (`c59b4d232a`, `43de84e191`, `70db4d5461`); RM-2182 Google Fonts -> system stack (`91731ea8d7`).
+- RM-2180 PARTIAL: dormant shell-main growth 45.4 -> 4.3 MB/h; active-mode slopes need the packaged 35-min soak or the RM-2173 4 h soak.
+- ROADMAP.md 98.3 -> 78.1 percent (`58fcb65d70`, `52c104647a`: new docs/ROADMAP_DETAIL.md); CLAUDE.md still 93 percent (P6).
+- Gate: gated dual suite -n 4 178 failed / 115931 passed, exit 1 -> fix-forward `cf4a99426b` -> re-run 1 failed (pre-existing sweep gate, the hand-off drive-root paths, fixed at /done) 1448 passed. NO whole suite after `cf4a99426b` / C7 / C8: the first push CI is the whole-suite read.
+- What's next: operator approves the push; DS :8860 /health live verify and packaged soak --state dormant read-back at the next app launch; docs-sync LIVE_GAME_GATED_SYNC.md read-at rows (ENGINE 1.292.0 / 16.23.1).
+- Do NOT redo: RM-2183, RM-2181 dormant fix, RM-2182, the ROADMAP relocation, the C8 runtime page-load test `95ccf0554c`.
+
+---
+
 # 2026-12-09 - session 185: public-app release program REL-1..REL-8 shipped locally, Tailscale removed, site live, first perf baseline (LEDGER 2129)
 
 - Built and merged locally (NO push, operator has not approved): TFT game ids RM-2166, spike keys RM-2168, guard RM-2169, Riot disclaimer RM-2165; Overwolf CMP/privacy + consent gate in rc-gep; Tailscale removal parts 1-4 (RC is loopback-only); packaging research, icon, ADR-021; legal pages + site deploy (amberstone.lol); REL-1..REL-8 slices; installer 191.6 MB; first DORMANT baseline `89b6afd2cf` (tools/perf/budgets.json).
