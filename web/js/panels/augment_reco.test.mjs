@@ -110,8 +110,8 @@ test("a well-formed payload renders the headline, rows and meta line", async () 
   assert.match(list.innerHTML, />0\.6123</);
   assert.match(list.innerHTML, /n=7/);
   assert.match(list.innerHTML, /57%<span class="ar-sep">\/<\/span>53%/);
-  assert.match(list.innerHTML, /class="ar-syn pos">\+1\.3</);
-  assert.match(list.innerHTML, /class="ar-syn neg">-1\.0</);
+  assert.match(list.innerHTML, /class="ar-syn pos" role="cell">\+1\.3</);
+  assert.match(list.innerHTML, /class="ar-syn neg" role="cell">-1\.0</);
   assert.strictEqual(meta.textContent,
     "mayhem \u00b7 stage 2 \u00b7 7 own games \u00b7 external prior");
 });
@@ -211,7 +211,7 @@ test("S144-T-1870: junk row numbers read '-', never NaN% / Infinity% / [object O
     aug_reco: [{ ...ROW, own_wr: "x", ext_wr: Infinity, score: {}, n_own: [1], syn: "abc" }],
   }));
   assert.doesNotMatch(list.innerHTML, JUNK, list.innerHTML);
-  assert.match(text(list.innerHTML), /^1 Pursuit of Haste - - \/ -$/);
+  assert.match(text(list.innerHTML), /^1 Pursuit of Haste - - \/ - n=\?$/);
   assert.match(list.innerHTML, /n=\?/);
 });
 
@@ -273,7 +273,7 @@ test("S144-T-1871: junk synergy renders blank, never NaN / +Infinity", async () 
     m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, syn }, { ...ROW, id: 7, syn: 0.02 }] }));
     assert.doesNotMatch(list.innerHTML, JUNK, String(syn));
     const first = list.innerHTML.split('class="ar-row')[1];
-    assert.match(first, /<span class="ar-syn"><\/span>/, `${String(syn)}: ${first}`);
+    assert.match(first, /<span class="ar-syn" role="cell"><\/span>/, `${String(syn)}: ${first}`);
   }
 });
 
@@ -333,6 +333,97 @@ test("S144-T-1873: an unknown rarity keeps the neutral pip, never a raw class to
     assert.match(list.innerHTML, /<i class="ar-rar"><\/i>/, `${String(rarity)}: ${list.innerHTML}`);
     assert.doesNotMatch(list.innerHTML, /ar-rar (is-top|hidden|kplatinum|3|\[object)/);
   }
+});
+
+// --- s189-S4: column header, table semantics, visible sample size ----------
+
+const INDEX = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+
+function block() {
+  const at = INDEX.indexOf('id="ib-aug-reco-block"');
+  const start = INDEX.lastIndexOf("<div", at);
+  // The block ends with the meta line's </div> and then its own </div>.
+  const meta = INDEX.indexOf('id="ib-aug-reco-meta"', at);
+  const end = INDEX.indexOf("</div>", INDEX.indexOf("</div>", meta) + 6) + 6;
+  return INDEX.slice(start, end);
+}
+
+function cells(rowHtml) {
+  return (rowHtml.match(/role="cell"/g) || []).length;
+}
+
+test("s189-S4: the block carries a visible column header row with table roles", () => {
+  const b = block();
+  assert.match(b, /role="table"[^>]*aria-label="[^"]+"/, b);
+  const head = b.match(/<div class="ar-head" role="row">([\s\S]*?)<\/div>/);
+  assert.ok(head, "no .ar-head role=row header");
+  const cols = [...head[1].matchAll(/role="columnheader"[^>]*>([^<]*)</g)].map((m) => m[1].trim());
+  assert.deepStrictEqual(cols, ["#", "Augment", "Score", "You / prior", "Games", "Synergy"]);
+  // Every header has a spoken name that says what the column means.
+  for (const m of head[1].matchAll(/<span [^>]*role="columnheader"[^>]*>/g)) {
+    if (!/aria-label="/.test(m[0])) {
+      assert.match(m[0], /class="ar-(name|score)"/, `unnamed abbreviated header: ${m[0]}`);
+    }
+  }
+  assert.match(b, /id="ib-aug-reco-list"[^>]*role="rowgroup"|role="rowgroup"[^>]*id="ib-aug-reco-list"/);
+});
+
+test("s189-S4: the augment block markup is 7-bit ASCII", () => {
+  const b = block();
+  const bad = [...b].findIndex((c) => c.charCodeAt(0) > 0x7e);
+  assert.strictEqual(bad, -1, `non-ASCII char in the block at ${bad}: ${b.slice(bad - 20, bad + 5)}`);
+});
+
+test("s189-S4: every row is role=row with one role=cell per header column", async () => {
+  const { m, list } = await setup();
+  m.renderAugmentReco(payload());
+  const parts = list.innerHTML.split('<div class="ar-row').slice(1);
+  assert.strictEqual(parts.length, 2);
+  for (const p of parts) {
+    assert.match(p, /^[^>]*role="row"/, p);
+    assert.strictEqual(cells(p), 6, p);
+  }
+});
+
+test("s189-S4: the own sample size is visible text on every row", async () => {
+  const { m, list } = await setup();
+  m.renderAugmentReco(payload({ aug_reco: [ROW, { ...ROW, id: 3, name: "B", n_own: 12 }] }));
+  const t = text(list.innerHTML);
+  assert.match(t, /^1 Pursuit of Haste 0\.6123 57% \/ 53% n=7 \+1\.3 /, t);
+  assert.match(t, / 2 B 0\.6123 57% \/ 53% n=12 \+1\.3$/, t);
+  // The sample size is cell text, not a hover-only title attribute.
+  assert.doesNotMatch(list.innerHTML, /title="[^"]*n=/);
+});
+
+test("s189-S4: a low-sample row is marked in text, not colour alone", async () => {
+  const { m, list } = await setup();
+  assert.strictEqual(m.LOW_SAMPLE_N, 5);
+  m.renderAugmentReco(payload({
+    aug_reco: [{ ...ROW, n_own: 0 }, { ...ROW, id: 2, n_own: 4 }, { ...ROW, id: 3, n_own: 5 }, { ...ROW, id: 4, n_own: [1] }],
+  }));
+  const parts = list.innerHTML.split('<div class="ar-row').slice(1).map(text);
+  assert.match(parts[0], /n=0 low sample/, parts[0]);
+  assert.match(parts[1], /n=4 low sample/, parts[1]);
+  assert.doesNotMatch(parts[2], /low/, parts[2]);
+  // An unknown sample size says so; it is not claimed low or high.
+  assert.match(parts[3], /n=\?/, parts[3]);
+  assert.doesNotMatch(parts[3], /low/, parts[3]);
+  const raw = list.innerHTML.split('<div class="ar-row').slice(1);
+  assert.match(raw[0], /^ is-top is-low"/);
+  assert.match(raw[1], /^ is-low"/);
+});
+
+test("s189-S4: a sample-size-only change repaints; an identical payload does not", async () => {
+  const { m, list } = await setup();
+  m.renderAugmentReco(payload());
+  const w0 = list.writes;
+  m.renderAugmentReco(payload());
+  assert.strictEqual(list.writes, w0, "identical payload rewrote the rows");
+  m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, n_own: 8 }, payload().aug_reco[1]] }));
+  assert.strictEqual(list.writes, w0 + 1, "n_own 7 -> 8 did not repaint");
+  assert.match(text(list.innerHTML), /n=8/);
+  m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, n_own: 8 }, payload().aug_reco[1]] }));
+  assert.strictEqual(list.writes, w0 + 1, "identical payload after the change rewrote the rows");
 });
 
 // --- S144-T-1874: the module source is 7-bit ASCII -------------------------

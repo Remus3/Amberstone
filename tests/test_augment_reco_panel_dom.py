@@ -8,7 +8,8 @@ foregrounds the ranking as a prominent in-game block instead of an
 invisible #augments-pill hover tooltip:
 
   - web/index.html declares #ib-aug-reco-block + its sub-elements inside
-    the #item-build panel
+    the Active Match MAP pane (s189-S4; it was in #item-build, inside the
+    top-level <main> that every view hides)
   - web/js/panels/augment_reco.js exports renderAugmentReco
   - web/js/main.js imports the panel + calls renderAugmentReco(p) on the
     state render path (right after renderItemBuild)
@@ -44,7 +45,7 @@ def _read(p: Path) -> str:
 
 
 class IndexHtmlTests(unittest.TestCase):
-    """The block + its sub-elements must live inside #item-build."""
+    """The block + its sub-elements must live in the Active Match MAP pane."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -67,16 +68,23 @@ class IndexHtmlTests(unittest.TestCase):
         ):
             self.assertIn(f'id="{el_id}"', self.text)
 
-    def test_block_is_inside_item_build(self) -> None:
-        # The block must sit between the #item-build section open tag and
-        # its close - that placement is what guarantees no reflow of the
-        # other info panels (it toggles as a whole, like #ib-ds-block).
-        ib_open = self.text.index('id="item-build"')
+    def test_block_is_in_the_active_match_map_pane(self) -> None:
+        # s189-S4: #item-build sits in the top-level <main>, which every
+        # view hides, so the block rendered nowhere there. It now heads the
+        # Active Match MAP pane, before #am-map-body (whose innerHTML the map
+        # render replaces). Visibility per mode is pinned by
+        # tests/snapshot_panels/test_augment_reco_active_match_mount.py.
+        view_at = self.text.index('id="view-active-match"')
+        pane_at = self.text.index('class="am-pane am-pane-map"')
         block_at = self.text.index('id="ib-aug-reco-block"')
-        # #adaptation is the panel that immediately follows #item-build.
-        adapt_at = self.text.index('id="adaptation"')
-        self.assertLess(ib_open, block_at)
-        self.assertLess(block_at, adapt_at)
+        body_at = self.text.index('id="am-map-body"')
+        self.assertLess(view_at, pane_at)
+        self.assertLess(pane_at, block_at)
+        self.assertLess(block_at, body_at)
+        main_at = self.text.index("<main")
+        main_end = self.text.index("</main>")
+        self.assertFalse(main_at < block_at < main_end,
+                         "the block is back inside the hidden <main>")
 
 
 class PanelJsTests(unittest.TestCase):
@@ -131,8 +139,9 @@ class MainJsWiringTests(unittest.TestCase):
         self.assertIn("renderAugmentReco(p)", self.text)
 
     def test_called_after_item_build(self) -> None:
-        # Render order: the augment block lives inside #item-build, so it
-        # must render after renderItemBuild(p) lays the panel out.
+        # Render order pinned since the block lived inside #item-build (it
+        # rendered after renderItemBuild(p) laid that panel out); kept so the
+        # state handler's order does not drift.
         ib = self.text.index("renderItemBuild(p);")
         ar = self.text.index("renderAugmentReco(p);")
         self.assertLess(ib, ar)

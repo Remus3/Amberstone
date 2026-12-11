@@ -162,22 +162,42 @@ function _row(r) {
   };
 }
 
+// s189-S4: a row whose own sample is below this many games is marked "low
+// sample" in text. The recommender shrinks own history by n/(n+K) with
+// K = core/smoothed_rates.py DEFAULT_K = 5, so below 5 games the external
+// prior outweighs the player's own record and the own win-rate is mostly
+// noise. An unknown count (junk n_own) is shown as "n=?" and not claimed
+// either way.
+export const LOW_SAMPLE_N = 5;
+
+// One row of the ARIA table in web/index.html (#ib-aug-reco-block): role=row
+// with one role=cell per .ar-head column header, in the same order (rank,
+// augment, score, you / prior, games, synergy). The column meanings live in
+// the visible header row, not in hover-only title tooltips (s189-S4).
 function _rowHtml(v, i) {
   const rk = i + 1;
   const name = _esc(v.name);
   const pip = v.rar == null ? "" : `<i class="ar-rar${v.rar ? ` ${_esc(v.rar)}` : ""}"></i>`;
+  const low = v.nOwn != null && v.nOwn < LOW_SAMPLE_N;
   const synCell = v.syn
-    ? `<span class="ar-syn ${v.synPos ? "pos" : "neg"}">${_esc(v.syn)}</span>`
-    : `<span class="ar-syn"></span>`;
+    ? `<span class="ar-syn ${v.synPos ? "pos" : "neg"}" role="cell">${_esc(v.syn)}</span>`
+    : `<span class="ar-syn" role="cell"></span>`;
+  // The low-sample marker is a word, so it does not rely on colour; the
+  // hidden " sample" completes it for a screen reader ("low sample").
+  const lowTag = low
+    ? `<span class="ar-low">low<span class="ar-vh"> sample</span></span>`
+    : "";
   return (
-    `<div class="ar-row${rk === 1 ? " is-top" : ""}">` +
-      `<span class="ar-rank">${rk}</span>` +
-      `<span class="ar-name" title="${name}">` + pip + name + `</span>` +
+    `<div class="ar-row${rk === 1 ? " is-top" : ""}${low ? " is-low" : ""}" role="row">` +
+      `<span class="ar-rank" role="cell">${rk}</span>` +
+      // The title stays only so a name cut by the ellipsis can be read in full.
+      `<span class="ar-name" role="cell" title="${name}">` + pip + `<span class="ar-name-txt">${name}</span></span>` +
       // Every interpolated value came off the WebSocket payload, so it is
       // escaped even though only finite numbers survive _row (CodeQL js/xss).
-      `<span class="ar-score" title="Blended marginal + synergy score">${_esc(v.score == null ? "-" : v.score)}</span>` +
-      `<span class="ar-wr" title="Your win-rate (n=${_esc(v.nOwn == null ? "?" : v.nOwn)}) / external Mayhem prior">` +
+      `<span class="ar-score" role="cell">${_esc(v.score == null ? "-" : v.score)}</span>` +
+      `<span class="ar-wr" role="cell">` +
         `${v.own}<span class="ar-sep">/</span>${v.ext}</span>` +
+      `<span class="ar-n" role="cell"><span class="ar-n-val">n=${_esc(v.nOwn == null ? "?" : v.nOwn)}</span>${lowTag}</span>` +
       synCell +
     `</div>`
   );
@@ -225,7 +245,8 @@ export function renderAugmentReco(p) {
       `<span class="ar-top-conf" title="Confidence = blend weight: how much your own history is trusted vs the external Mayhem prior. Low early by design.">conf ${conf}</span>`;
   }
 
-  // Ranked rows - rank, name, score, own/ext WR, synergy, sample size.
+  // Ranked rows - rank, name, score, own/ext WR, sample size, synergy. The
+  // low-sample flag derives from nOwn, which `shown` (and so the sig) holds.
   if (AR.list) AR.list.innerHTML = shown.map(_rowHtml).join("");
 
   // A junk stage or match count is dropped rather than printed as

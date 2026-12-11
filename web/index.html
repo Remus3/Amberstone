@@ -534,20 +534,6 @@
           </div>
           <div class="cs-build-list" id="ib-build-list"></div>
         </div>
-        <!-- The data-driven augment *recommendation* (CLAUDE #88) is
-             foregrounded here as a self-contained toggled block - it only
-             renders during Arena/Mayhem (presence of p.aug_reco is the
-             gate) so it shows/hides as a whole, like #ib-ds-block, without
-             reflowing the static info panels. (The header #augments-pill
-             owned-augments glance was dropped with header row 2 2026-07-04.) -->
-        <div class="build-section ib-aug-reco-block" id="ib-aug-reco-block" hidden>
-          <div class="build-label">
-            <span>Augment pick · win-rate ranked</span>
-          </div>
-          <div class="ar-top" id="ib-aug-reco-top"></div>
-          <div class="ar-list" id="ib-aug-reco-list"></div>
-          <div class="ar-meta" id="ib-aug-reco-meta"></div>
-        </div>
       </div>
     </section>
 
@@ -2364,6 +2350,39 @@
           <div class="am-pane-body" id="ovds-body"></div>
         </div>
         <div class="am-pane am-pane-map">
+          <!-- s189-S4: the ARAM Mayhem / Arena augment recommendation
+               (CLAUDE #88, augment_reco.js). It lived in #item-build inside
+               the top-level <main>, which every view and the overlay shell
+               hide, so it never rendered (same defect as S144-U-255 below).
+               Here it heads the MAP pane on the dashboard; it shows only
+               while p.aug_reco has rows and hides as a whole otherwise, so
+               the grid never reflows. overlay.css keeps this pane off the
+               HUD. Outside #am-map-body, whose innerHTML the map render
+               replaces. -->
+          <div class="build-section ib-aug-reco-block" id="ib-aug-reco-block" hidden>
+            <div class="build-label">
+              <span>Augment pick &middot; ranked by score</span>
+            </div>
+            <div class="ar-top" id="ib-aug-reco-top"></div>
+            <div class="ar-table" role="table" aria-label="Augment picks, ranked by score" aria-describedby="ib-aug-reco-meta">
+              <div role="rowgroup">
+                <div class="ar-head" role="row">
+                  <span class="ar-rank" role="columnheader" aria-label="Rank">#</span>
+                  <span class="ar-name" role="columnheader">Augment</span>
+                  <span class="ar-score" role="columnheader">Score</span>
+                  <span class="ar-wr" role="columnheader" aria-label="Win rate, you / Mayhem prior">You / prior</span>
+                  <span class="ar-n" role="columnheader" aria-label="Your games with this augment">Games</span>
+                  <span class="ar-syn" role="columnheader" aria-label="Synergy with your picked augments, win-rate points">Synergy</span>
+                </div>
+              </div>
+              <div class="ar-list" id="ib-aug-reco-list" role="rowgroup"></div>
+            </div>
+            <div class="ar-meta" id="ib-aug-reco-meta"></div>
+            <!-- Reserved-slot copy: in ARAM / Arena the block keeps its
+                 populated height before a reco lands (augment_reco.css),
+                 so the map body below never shifts. -->
+            <div class="am-empty ar-empty">Augment picks + win rates will render here when the coach ranks an offer.</div>
+          </div>
           <div class="ward-heat-container" id="am-ward-heat" data-wh-state="init"></div>
           <div class="am-pane-body" id="am-map-body">
             <div class="am-empty">Static mode map + ZOI/threat overlay will render here mid-game.</div>
