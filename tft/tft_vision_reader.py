@@ -20,6 +20,7 @@ coerces every known field to the shape tft/tft_live_analysis.py reads.
 """
 
 import base64
+import contextlib
 import io
 import json
 import logging
@@ -322,18 +323,23 @@ class TftVisionReader:
         logger.debug("TFT vision crop (relay): %dx%d px", total_w, total_h)
         return base64.b64encode(buf.getvalue()).decode("utf-8")
 
+    @staticmethod
+    def _spend_gate_off() -> bool:
+        # RM-1159: True when the vision or tft spend switch is off.
+        # Fail-open: any error reading a gate reads as 'on' (False).
+        with contextlib.suppress(Exception):
+            from core.cost_tracker import get_tracker as _gt
+            tracker = _gt()
+            return bool(tracker.gate_disabled("vision") or tracker.gate_disabled("tft"))
+        return False
+
     def _extract(self, img_b64: str):
         # RM-1159: the vision and tft spend switches gate BOTH paid paths
         # (moon_proxy remote and the direct fallback); an unreadable gate
         # stays open.
-        try:
-            from core.cost_tracker import get_tracker as _gt
-            _t = _gt()
-            if _t.gate_disabled("vision") or _t.gate_disabled("tft"):
-                logger.debug("TFT vision: spend gate off - extract skipped")
-                return None
-        except Exception:  # noqa: BLE001
-            pass
+        if self._spend_gate_off():
+            logger.debug("TFT vision: spend gate off - extract skipped")
+            return None
         # Try Moon-PC remote first - falls back to local automatically
         try:
             from core.moon_proxy import moon_proxy

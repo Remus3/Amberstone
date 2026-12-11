@@ -131,7 +131,7 @@ _CENSUS = {
     "scripts/data_pipeline.py": 1,
     "tft/tft_coach_engine.py": 77,
     "tft/tft_live_analysis.py": 28,
-    "tft/tft_vision_reader.py": 3,
+    "tft/tft_vision_reader.py": 2,
     "tools/calibrate_vision.py": 1,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/lcu_agent.py": 2,
@@ -147,10 +147,10 @@ _CENSUS = {
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 599, "except": 80}
-_POSITIONS = 639
-_MULTIPLICITY = {1: 599, 2: 40}
-_DISTINCT_NAMES = 560
+_KINDS = {"assign": 598, "except": 80}
+_POSITIONS = 638
+_MULTIPLICITY = {1: 598, 2: 40}
+_DISTINCT_NAMES = 559
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -238,7 +238,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 679
+    assert sum(_CENSUS.values()) == 678
     assert len(_CENSUS) == 86
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 

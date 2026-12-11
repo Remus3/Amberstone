@@ -3,6 +3,7 @@ tft/tft_live_analysis.py - Vision-based comp coaching with smart round-phase tim
 Scans at planning phase (~1.5s after round start) and mid-round (~12s).
 Skips combat. Force scan via right-click overrides all timing.
 """
+import contextlib
 import json
 import logging
 import math
@@ -569,6 +570,15 @@ class TftLiveAnalysis:
             return bool(tft_state_reader.round_schedule().fields(*sr)["is_god_round"])
         except Exception:  # noqa: BLE001
             return False
+
+    @staticmethod
+    def _tft_gate_off() -> bool:
+        # RM-1159: True when the tft spend switch is off. Fail-open: any
+        # error reading the gate reads as 'on' (False).
+        with contextlib.suppress(Exception):
+            from core.cost_tracker import get_tracker as _gt0
+            return bool(_gt0().gate_disabled("tft"))
+        return False
     def _loop(self):
         while self._running:
             try:
@@ -599,10 +609,8 @@ class TftLiveAnalysis:
             # RM-1159: the paid vision scan is gated on the tft spend switch
             # BEFORE the call (the check in _run_analysis ran after it). An
             # unreadable gate stays open, matching every other gate caller.
-            try:
-                from core.cost_tracker import get_tracker as _gt0
-                if _gt0().gate_disabled("tft"): return
-            except Exception: pass  # noqa: BLE001
+            if self._tft_gate_off():
+                return
             vs=self._vision.read()
             if not vs: return
             if vs.get("augments"): vs["augments"]=[a for a in vs["augments"] if a and not _FAKE_AUGMENT_RE.match(str(a))]

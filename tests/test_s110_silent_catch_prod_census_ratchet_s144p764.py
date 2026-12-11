@@ -147,8 +147,7 @@ _CENSUS = {
     "ops/rc_supervisor.py": 11,
     "scripts/data_pipeline.py": 5,
     "tft/tft_coach_engine.py": 3,
-    "tft/tft_live_analysis.py": 6,
-    "tft/tft_vision_reader.py": 1,
+    "tft/tft_live_analysis.py": 5,
     "tft/tft_state_reader.py": 2,
     "tools/caveman_default.py": 1,
     "tools/daemon_slayer_extract.py": 2,
@@ -229,8 +228,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 259
-    assert len(_CENSUS) == 124
+    assert sum(_CENSUS.values()) == 257
+    assert len(_CENSUS) == 123
 
 
 def test_every_site_is_except_exception_pass():
@@ -244,7 +243,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 259
+    assert checked == 257
 
 
 def test_probe_is_live():

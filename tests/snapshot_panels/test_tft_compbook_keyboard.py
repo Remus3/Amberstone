@@ -20,7 +20,6 @@ from pathlib import Path
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _CARD = "#view-active-match section.tft-compbook"
-_MOCK_GLOB = "**/data/ui_mock/tft_compbook.json"
 _MOCK = json.loads(
     (Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock" / "tft_compbook.json")
     .read_text(encoding="utf-8")

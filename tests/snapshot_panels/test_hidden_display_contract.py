@@ -83,7 +83,7 @@ _SWEEP = """
     // A no-reflow slot (display kept, visibility hidden) is exempt only when
     // its class is a named exception (tcb-status, s189 S3).
     const slot = cs.visibility === 'hidden'
-      && exClasses.some((c) => el.classList.contains(c));
+      && el.classList.contains('tcb-status');
     if (!was) el.hidden = false;
     if (d !== 'none' && !slot) {
       bad.push({id: el.id || null, cls: el.getAttribute('class') || '',

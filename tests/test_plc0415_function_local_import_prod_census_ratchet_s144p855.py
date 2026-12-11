@@ -417,7 +417,7 @@ _TOP_DIRS = {
 }
 _SPLITS = {
     "import": 253, "from": 1021, "relative": 60, "star": 0, "in_function": 1274, "method": 288, "nested": 5,
-    "async": 15, "under_try": 638, "under_if": 203, "main_guard": 0, "multiline": 38,
+    "async": 15, "under_try": 636, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).
