@@ -20,8 +20,9 @@ S189 FACTS (LEDGER 2133; operator ask "continue autonomously headlessly - expand
    fix-forward (21 failures). GATED SUITE on 9858448d58 at -n 2 (ONE-RUN SIZE DEPARTURE: -n 4 reaped at ~71 pct memory with 18.4 GB free at start): 22 failed,
    116129 passed, 204 skipped, 6 xfailed, 22993 subtests, 1:23:08, EXIT=1 (<sidecar>\RC\Scratch\s189-suite-n2.txt); 21 fixed forward and re-run per file;
    the 22nd is RM-2188. The whole suite was NOT re-run after d80ade0195 / ba0c75d5b3 (the /done push CI is that run). Every slice and the fix-forward were
-   verified by a separate verifier. PUSH: origin db4c788bc6..<the /done docs commit> (the commit that carries this file; the follow-up commit that records
-   the exact range and the CI run ids is LOCAL-ONLY, unpushed, and rides the next push). PUSH CI RUN IDS: see the line `S189 PUSH RECORD` below if present.
+   verified by a separate verifier. PUSH: origin db4c788bc6..775f5faa3b (17 commits, the sweep, identity and credential gates clean; GitHub printed the usual "Bypassed rule
+   violations ... fleet-identity-guard expected"). The follow-up commit that records this is LOCAL-ONLY and rides the next push. PUSH CI (pending at /done,
+   mode=full): ci 48697043634, docs-guards 48697043631, codeql 48697043559, fleet-identity-guard 48697043776; bot_merge_check clean (17 commits).
    s189 planner exclusions carried (not acted on): NEXT ACTION 2 and 3, asks (b)-(l), P10, RM-2170, RM-2171, TFT-HUD-00..12 (module tree absent; HUD-00 needs the
    s136 labelled corpus + HUD-02 live timing), RM-884 (ARAM item_extra consumable reco: product choice), RM-883 (operator decision), RM-204 (operator-gated),
    RM-125 / right_now.js glyphs (rendered residue, operator-present RM-122 lane), RM-2144 / RM-2145.
