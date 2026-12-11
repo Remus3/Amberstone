@@ -653,7 +653,7 @@ item binds the named slice.
     every gated POST in the still-served `web/legacy_index.html` (its
     `postJSON` at `web/legacy_index.html:2736` sends none). The other
     gated callers already send `localStorage.rc_dash_token`.
-  - The recording `<video>` (`web/index.html:1698`, served by
+  - The recording `<video>` (`web/index.html:1652`, served by
     `dashboard/routes_recordings.py` behind the same gate) cannot send a
     header (BACKLOG RM-679(a): short-lived signed URL vs cookie).
   - PKG-5 must name and handle each of these callers before a token is
