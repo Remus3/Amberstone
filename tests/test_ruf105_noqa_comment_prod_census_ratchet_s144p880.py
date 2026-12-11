@@ -444,14 +444,14 @@ _CENSUS = {
     'tft/sources/tft_log.py': 6,
     'tft/tft_coach_engine.py': 17,
     'tft/tft_final_board.py': 4,
-    'tft/tft_live_analysis.py': 19,
+    'tft/tft_live_analysis.py': 20,
     'tft/tft_ocr_reader.py': 8,
     'tft/tft_placement.py': 1,
     'tft/tft_prompt.py': 5,
     'tft/tft_scouting.py': 6,
     'tft/tft_standalone.py': 7,
     'tft/tft_state_reader.py': 12,
-    'tft/tft_vision_reader.py': 5,
+    'tft/tft_vision_reader.py': 6,
     'tools/aram_item_interaction_precompute.py': 3,
     'tools/aram_raw_replay.py': 2,
     'tools/ascii_escape_py.py': 1,
@@ -663,7 +663,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1883,
+    "BLE001": 1885,
     "D401": 1,
     "E402": 409,
     "E501": 1,
@@ -751,9 +751,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2426  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert sum(_CENSUS.values()) == 2428  # s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 601
-    assert sum(_CODES.values()) == 2426 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2428 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

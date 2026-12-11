@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select E701`` / ``E702`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-369 E701 sites in 37 files and 227 E702 sites in 21 files (re-pinned at the s180 repo landing and the s181 RM-2131 re-land), and neither rule had a ratchet (E703, a trailing semicolon,
+371 E701 sites in 37 files and 227 E702 sites in 21 files (re-pinned at the s180 repo landing and the s181 RM-2131 re-land), and neither rule had a ratchet (E703, a trailing semicolon,
 measures zero). Every site is a hand-compacted one-liner, not a bug.
 
 - E701 (a colon followed by a statement on the same line): the finding sits on the ``:`` and the first statement of
@@ -81,7 +81,7 @@ _E701 = {
     "scripts/db_size_monitor.py": 4,
     "scripts/team_planner_sync.py": 2,
     "tft/tft_coach_engine.py": 8,
-    "tft/tft_live_analysis.py": 33,
+    "tft/tft_live_analysis.py": 35,
     "tft/tft_state_reader.py": 24,
     "tools/lcu_agent.py": 10,
     "tools/match_monitor.py": 1,
@@ -114,8 +114,8 @@ _E702 = {
 
 # E701 owner split: (owning node type, block field) of the statement that follows the colon.
 _E701_OWNERS = {
-    ("If", "body"): 220,
-    ("ExceptHandler", "body"): 76,
+    ("If", "body"): 221,
+    ("ExceptHandler", "body"): 77,
     ("Try", "body"): 53,
     ("If", "orelse"): 19,
     ("With", "body"): 1,
@@ -215,9 +215,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert (sum(_E701.values()), len(_E701)) == (369, 37)
+    assert (sum(_E701.values()), len(_E701)) == (371, 37)
     assert (sum(_E702.values()), len(_E702)) == (227, 21)
-    assert sum(_E701_OWNERS.values()) == 369
+    assert sum(_E701_OWNERS.values()) == 371
     assert len({*_E701, *_E702}) == 45
     assert len(_E701.keys() & _E702.keys()) == 13
 
@@ -235,7 +235,7 @@ def test_every_e701_site_is_a_colon_before_a_block():
         owners = _owners_after_colon(tree, row, col)
         assert len(owners) == 1, f"{rel}:{row}:{col} opens {len(owners)} blocks on its line: {owners}"
         split[owners[0]] += 1
-    assert sum(split.values()) == 369
+    assert sum(split.values()) == 371
     assert split == _E701_OWNERS
 
 

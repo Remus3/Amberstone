@@ -58,8 +58,9 @@ test("augment_reco escapes the score and sample-size fields", () => {
   // Since S144-T-1870 a non-number score / sample size is junk and never
   // rendered at all (score "-", n=?), which is stricter than escaping it.
   assert.ok(!html.includes(XSS_ESC), html);
-  assert.ok(html.includes('synergy score">-</span>'), html);
-  assert.ok(html.includes("(n=?)"), html);
+  // s189-S4: the row is an ARIA table row; the cells carry no title tooltips.
+  assert.ok(html.includes('class="ar-score" role="cell">-</span>'), html);
+  assert.ok(html.includes('<span class="ar-n-val">n=?</span>'), html);
 });
 
 test("augment_reco renders well-formed numbers exactly as before", () => {
@@ -67,8 +68,8 @@ test("augment_reco renders well-formed numbers exactly as before", () => {
   renderAugmentReco({ aug_reco: [{ id: 2, name: "Ok", rarity: "gold", score: 0.731, n_own: 12,
     own_wr: 0.5, ext_wr: 0.4, syn: 0.02 }] });
   const html = document.getElementById("ib-aug-reco-list").innerHTML;
-  assert.ok(html.includes('title="Blended marginal + synergy score">0.731</span>'), html);
-  assert.ok(html.includes('title="Your win-rate (n=12) / external Mayhem prior"'), html);
+  assert.ok(html.includes('class="ar-score" role="cell">0.731</span>'), html);
+  assert.ok(html.includes('<span class="ar-n-val">n=12</span>'), html);
 });
 
 // ---------------------------------------------------------------------------

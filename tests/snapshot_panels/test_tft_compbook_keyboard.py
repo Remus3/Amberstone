@@ -50,7 +50,7 @@ def _open(pw_browser, mock_server, route=None, clock=False):
     hits: list[str] = []
     page.on("request", lambda req: hits.append(req.url) if "tft_compbook.json" in req.url else None)
     if route is not None:
-        page.route(_MOCK_GLOB, route)
+        page.route("**/data/ui_mock/tft_compbook.json", route)
     page.goto(
         mock_server.url + "/?ui_mock=1&mode=tft_round#active-match",
         wait_until="domcontentloaded",

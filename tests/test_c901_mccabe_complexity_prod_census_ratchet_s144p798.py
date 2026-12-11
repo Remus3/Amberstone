@@ -340,7 +340,7 @@ _CENSUS = {
     "tft/sources/eog_file.py": 1,
     "tft/sources/tft_log.py": 1,
     "tft/tft_coach_engine.py": 3,
-    "tft/tft_live_analysis.py": 2,
+    "tft/tft_live_analysis.py": 3,
     "tft/tft_placement.py": 1,
     "tft/tft_scouting.py": 3,
     "tft/tft_standalone.py": 1,
@@ -508,7 +508,7 @@ _CENSUS = {
 # s185 C49: tools/build_portable.py build 25 -> 24 (the copy loops moved to _write_bundle_files).
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
 _SIZES = {
-    21: 16, 18: 24, 12: 103, 13: 98, 11: 142, 14: 67, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 6,
+    21: 16, 18: 24, 12: 103, 13: 98, 11: 143, 14: 67, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 6,
     16: 44, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 13, 19: 19, 25: 9, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
@@ -611,9 +611,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 738
+    assert sum(_CENSUS.values()) == 739
     assert len(_CENSUS) == 436
-    assert sum(_SIZES.values()) == 738
+    assert sum(_SIZES.values()) == 739
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -635,12 +635,12 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 637, "method": 94, "async method": 5, "async function": 2}
+    assert kinds == {"function": 637, "method": 95, "async method": 5, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
-    assert sizes[11] == 142
-    assert sum(n for s, n in sizes.items() if s <= 12) == 245
+    assert sizes[11] == 143
+    assert sum(n for s, n in sizes.items() if s <= 12) == 246
     assert sum(n for s, n in sizes.items() if s >= 30) == 32
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 71

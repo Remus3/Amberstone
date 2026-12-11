@@ -57,7 +57,6 @@ def _mk_reader(monkeypatch):
 
     def _ev(*a, **k):
         proxy_calls.append(a)
-        return None
 
     mp = types.SimpleNamespace(extract_vision=_ev, is_available=lambda: True)
     import core.moon_proxy as mpmod

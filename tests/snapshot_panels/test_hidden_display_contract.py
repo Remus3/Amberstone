@@ -50,6 +50,9 @@ _EXCEPTIONS = {
     # home.css .home-hero-headline[hidden]: the no-reflow contract keeps
     # the line box (visibility: hidden) so hero heights match across tabs.
     "id:home-hero-headline": "no-reflow line box, visibility:hidden (home.css)",
+    # tft_comps.css .tcb-status[hidden]: the notice slot keeps one line's box
+    # (visibility: hidden) so a notice landing never pushes the list (s189 S3).
+    "class:tcb-status": "no-reflow status slot, visibility:hidden (tft_comps.css)",
 }
 
 # (mode, hash) pairs swept. Arena / ARAM champ select carry the hidden
@@ -75,9 +78,14 @@ _SWEEP = """
     seen.add(el);
     const was = el.hidden;
     if (!was) el.hidden = true;
-    const d = getComputedStyle(el).display;
+    const cs = getComputedStyle(el);
+    const d = cs.display;
+    // A no-reflow slot (display kept, visibility hidden) is exempt only when
+    // its class is a named exception (tcb-status, s189 S3).
+    const slot = cs.visibility === 'hidden'
+      && exClasses.some((c) => el.classList.contains(c));
     if (!was) el.hidden = false;
-    if (d !== 'none') {
+    if (d !== 'none' && !slot) {
       bad.push({id: el.id || null, cls: el.getAttribute('class') || '',
                 display: d, forced});
     }
@@ -251,4 +259,8 @@ def test_exceptions_are_still_real():
     assert re.search(r"\.home-hero-headline\[hidden\]\s*\{[^}]*visibility:\s*hidden",
                      home), \
         "home-hero-headline no-reflow rule gone; drop its exception"
-    assert set(_EXCEPTIONS) == {"class:view-section", "id:home-hero-headline"}
+    comps = (css / "tft_comps.css").read_text(encoding="utf-8")
+    assert re.search(r"\.tcb-status\[hidden\]\s*\{[^}]*visibility:\s*hidden", comps), \
+        "tcb-status no-reflow rule gone; drop its exception"
+    assert set(_EXCEPTIONS) == {"class:view-section", "id:home-hero-headline",
+                                "class:tcb-status"}

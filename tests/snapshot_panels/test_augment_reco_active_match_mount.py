@@ -1,4 +1,5 @@
-"""
+"""Active Match mount of the augment reco block.
+
 tests/snapshot_panels/test_augment_reco_active_match_mount.py
 
 s189-S4 follow-up: the ARAM Mayhem / Arena augment recommendation block

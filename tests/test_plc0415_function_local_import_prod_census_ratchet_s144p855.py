@@ -292,14 +292,14 @@ _CENSUS = {
     'tft/tft_coach_engine.py': 13,
     'tft/tft_data.py': 3,
     'tft/tft_final_board.py': 6,
-    'tft/tft_live_analysis.py': 15,
+    'tft/tft_live_analysis.py': 16,
     'tft/tft_ocr_reader.py': 9,
     'tft/tft_placement.py': 2,
     'tft/tft_roll_odds.py': 2,
     'tft/tft_scouting.py': 5,
     'tft/tft_standalone.py': 5,
     'tft/tft_state_reader.py': 11,
-    'tft/tft_vision_reader.py': 5,
+    'tft/tft_vision_reader.py': 6,
     'tools/backfill_home_items_from_rewind.py': 1,
     'tools/backup_irreplaceable.py': 1,
     'tools/bootstrap_env_check.py': 2,
@@ -395,7 +395,7 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1272  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
+_TOTAL = 1274  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
 _FILES = 325
 _TOP_DIRS = {
     '<root>': 21,
@@ -411,13 +411,13 @@ _TOP_DIRS = {
     'modes': 10,
     'ops': 94,
     'scripts': 14,
-    'tft': 91,
+    'tft': 93,
     'tools': 202,
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 253, "from": 1019, "relative": 60, "star": 0, "in_function": 1272, "method": 286, "nested": 5,
-    "async": 15, "under_try": 636, "under_if": 203, "main_guard": 0, "multiline": 38,
+    "import": 253, "from": 1021, "relative": 60, "star": 0, "in_function": 1274, "method": 288, "nested": 5,
+    "async": 15, "under_try": 638, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

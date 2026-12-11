@@ -196,7 +196,7 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 | 19 | Champ-pool per-champ trend arrow | NEW | SHIPPED | web/js/main.js:1849 `renderAdaptation` recent-vs-baseline arrow |
 | 20 | GPI single-match dot on radar | NEW | OPEN | longitudinal polygon only |
 | 21 | Last-session recap on lobby | NEW | OPEN | today-hero streak only |
-| 22 | Finish ready-check auto-accept | NEW | SHIPPED | E6 web/js/main.js:6931 `_syncAutoAcceptUI` |
+| 22 | Finish ready-check auto-accept | NEW | SHIPPED | E6 web/js/main.js:6940 `_syncAutoAcceptUI` |
 | 23 | Duo synergy at the lobby | NEW | OPEN | champ-select-only today |
 | 24 | Party/Top8 recent-form chips | NEW | OPEN | Top8 hue-highlight only |
 | 25 | Counter-picks vs live enemy comp | NEW | SHIPPED | E4 routes_pickban.py:1279 `_serve_counter_picks` |
