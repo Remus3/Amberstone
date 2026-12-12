@@ -177,6 +177,25 @@ skip, and `tests/test_ds_live_route_gate.py` additionally probes every route in
 `server._POST_ROUTES` and checks `/health` reports the ENGINE_VERSION this
 checkout declares. Unset, every gate behaves exactly as before.
 
+### Python 3.12 tools venv (RM-2186)
+
+CI runs pytest on Python 3.12; the default local interpreter is newer, so a
+3.12-only red cannot be reproduced there. A tools venv lives at
+`<sidecar>\RC\Tools\py312-ci` (sidecar root: `python ops/loop/scratch_root.py`,
+Tools is the sibling of Scratch; ADR-019 pre-answers venvs under it).
+
+- Create (uses an already-installed 3.12; never install Python elsewhere):
+  `py -3.12 -m venv <sidecar>\RC\Tools\py312-ci`
+- Install the CI set. The lock is a manylinux lock without colorama, so
+  `--require-hashes` refuses on Windows; use
+  `<venv>\Scripts\python.exe -m pip install --no-deps -r .github/ci/requirements-ci.txt`
+  then `pip install colorama`.
+- Use: no activation needed, call `<sidecar>\RC\Tools\py312-ci\Scripts\python.exe`
+  directly from the repo root.
+- One test file: `<venv python> -m pytest tests/test_fleet_kit_conformance.py -q`.
+- A WHOLE suite never runs from this venv by hand: only through
+  `fleet_suite_gate.py run --owner <id> -- <venv python> -m pytest ...`.
+
 Nothing sets it automatically - not CI, not `ops/`, not a scheduled task. That
 is the deliberate difference from its two siblings `RC_REQUIRE_HOOK_GATE` and
 `RC_REQUIRE_BUILD_ORDER_TABLES`, which CI DOES set: no GitHub runner has a
