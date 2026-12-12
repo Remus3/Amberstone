@@ -70,7 +70,7 @@ export function _resolveItemId(name) {
 // Split a comma-separated or arrow-separated item list string.
 export function _splitItemList(str, splitArrow) {
   if (!str) return [];
-  const sep = splitArrow ? /\s*(?:,|→|->)\s*/ : /\s*,\s*/;
+  const sep = splitArrow ? /\s*(?:,|\u2192|->)\s*/ : /\s*,\s*/;
   return String(str).split(sep).map(s => s.trim()).filter(Boolean);
 }
 

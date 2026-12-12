@@ -243,16 +243,16 @@ export function classifyAction(text) {
 // Activity-event glyph prefix for fast peripheral-vision pattern matching.
 export function _opGlyph(op) {
   const o = String(op || "").toLowerCase();
-  if (o.includes("advisory"))        return "⚠";
-  if (o.includes("analyze"))         return "⚗";
-  if (o.includes("summary"))         return "Σ";
-  if (o.includes("prime"))           return "✦";
-  if (o.includes("digest"))          return "≡";
-  if (o.includes("vision") || o.includes("screen")) return "◉";
-  if (o.includes("game"))            return "▶";
-  if (o.includes("file") || o.includes("ingest")) return "◧";
-  if (o.includes("champ") || o.includes("pick")) return "♛";
-  return "•";
+  if (o.includes("advisory"))        return "\u26a0";
+  if (o.includes("analyze"))         return "\u2697";
+  if (o.includes("summary"))         return "\u03a3";
+  if (o.includes("prime"))           return "\u2726";
+  if (o.includes("digest"))          return "\u2261";
+  if (o.includes("vision") || o.includes("screen")) return "\u25c9";
+  if (o.includes("game"))            return "\u25b6";
+  if (o.includes("file") || o.includes("ingest")) return "\u25e7";
+  if (o.includes("champ") || o.includes("pick")) return "\u265b";
+  return "\u2022";
 }
 
 // Human-readable relative age from a Unix timestamp (seconds). A number or a

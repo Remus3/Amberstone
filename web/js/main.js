@@ -325,7 +325,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             const o = document.createElement("span"); o.className = "ev-op";    o.textContent = op;
             const k = document.createElement("span"); k.className = "ev-kind";  k.textContent = e.event || "";
             span.append(g, t, o, k);
-            span.title = `agent${e.owner_agent || "?"} · ${e.task_id} · click for detail`;
+            span.title = `agent${e.owner_agent || "?"} \u00b7 ${e.task_id} \u00b7 click for detail`;
             span.dataset.taskId = e.task_id || "";
             // Round 41: expose op as data attr so CSS can pink-tag advisories.
             span.dataset.op = e.op || "";
@@ -410,7 +410,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             `<span class="tm-kind"></span>` +
             `<span class="tm-body"></span>`;
           row.children[1].textContent = ev.event || "";
-          row.children[2].textContent = `→ ${ev.status || ""}`;
+          row.children[2].textContent = `\u2192 ${ev.status || ""}`;
           TMODAL.events.appendChild(row);
         }
       }
@@ -603,7 +603,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const meta = e.meta
         ? " " + Object.entries(e.meta).map(([k, v]) => `${k}=${v}`).join(" ")
         : "";
-      return `${t} ${e.kind}: ${e.from || "-"} → ${e.to}${meta}`;
+      return `${t} ${e.kind}: ${e.from || "-"} \u2192 ${e.to}${meta}`;
     }).join("\n");
   }
   function _rcLogTransition(kind, from, to, meta) {
@@ -613,7 +613,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const metaStr = meta
       ? " " + Object.entries(meta).map(([k, v]) => `${k}=${v}`).join(" ")
       : "";
-    console.log(`[rc-${kind}] ${from || "-"} → ${to}${metaStr}`);
+    console.log(`[rc-${kind}] ${from || "-"} \u2192 ${to}${metaStr}`);
     _rcDbgPaint();
   }
 
@@ -650,7 +650,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // (renderHeader, which authors the enriched title, bails on
     // !driveNow for client/sr-without-coach-data). Coach ticks for
     // in-game modes overwrite this with "RC - <champ> - <MODE> - <t>".
-    try { document.title = "RC · " + (tag || "client").toUpperCase(); } catch (_) {}
+    try { document.title = "RC \u00b7 " + (tag || "client").toUpperCase(); } catch (_) {}
     // S144-U-264: the Map State panel's mode class hook is retired with the
     // never-rendered panel shell.
     // body[data-mode] drives mode-scoped layout rules (in-game Adaptation
@@ -1381,7 +1381,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         // CS/m suffix when we have a game clock. ~7-8 CS/m is solid mid-game.
         if (typeof p.game_time_s === "number" && p.game_time_s > 60) {
           const cspm = (cs / (p.game_time_s / 60));
-          csVal.textContent = cs + " · " + cspm.toFixed(1) + "/m";
+          csVal.textContent = cs + " \u00b7 " + cspm.toFixed(1) + "/m";
           // Color-code by benchmark.
           csPill.className = "cs-pill cs-" + (
             cspm >= 8 ? "excellent" :
@@ -1515,7 +1515,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (p.champion) parts.push(p.champion);
     if (modeTag) parts.push(modeTag);
     if (gt) parts.push(gt);
-    document.title = parts.join(" · ");
+    document.title = parts.join(" \u00b7 ");
   }
 
   // Round 45: champion-pill fallback. When live-client isn't populating
@@ -1559,7 +1559,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       .trim();
     champPill.appendChild(label);
     champPill.className = "champion-pill" + (source === "live" ? "" : " fallback");
-    champPill.title = `champion · via ${source}`;
+    champPill.title = `champion \u00b7 via ${source}`;
     championPillState = { name, source };
   }
   async function refreshChampionFallback() {
@@ -1737,7 +1737,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         && ["aram", "arena", "brawl", "sr", "tft"].includes(state.lastStateMode)
         && (Date.now() - (state.lastStateModeTs || 0)) < 8000) {
       logLine("health",
-        `pid=${p.pid} alive=${p.alive} mode=client(deferred→${state.lastStateMode}) reload_ok=${p.last_reload_ok}`);
+        `pid=${p.pid} alive=${p.alive} mode=client(deferred\u2192${state.lastStateMode}) reload_ok=${p.last_reload_ok}`);
       return;
     }
     // RM-897: a TFT ui_mock audit page has no game behind it, so every
@@ -1805,9 +1805,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       AD.streaksCold.textContent = "";
       return;
     }
-    AD.streaksHot.textContent = (data.hot || []).map(renderTrendEntry).join("  ·  ")
+    AD.streaksHot.textContent = (data.hot || []).map(renderTrendEntry).join("  \u00b7  ")
       || '(none)';
-    AD.streaksCold.textContent = (data.cold || []).map(renderTrendEntry).join("  ·  ")
+    AD.streaksCold.textContent = (data.cold || []).map(renderTrendEntry).join("  \u00b7  ")
       || '(none)';
   }
 
@@ -1841,7 +1841,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     let line = `vs ${c.opponent}  ${sign}${pct}%  (n=${c.sample}, observed ${(c.observed_wr*100).toFixed(0)}%)`;
     if (c.kda_ratio != null && c.kda_delta != null && Math.abs(c.kda_delta) >= 0.3) {
       const ksign = c.kda_delta >= 0 ? "+" : "";
-      line += `  ·  KDA ${c.kda_ratio.toFixed(2)} (${ksign}${c.kda_delta.toFixed(2)})`;
+      line += `  \u00b7  KDA ${c.kda_ratio.toFixed(2)} (${ksign}${c.kda_delta.toFixed(2)})`;
     }
     return line;
   }
@@ -1867,8 +1867,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     let arrow = "", cls = "";
     if (data.recent_win_rate != null && data.win_rate != null) {
       const delta = data.recent_win_rate - data.win_rate;
-      if (delta >=  0.08) { arrow = " ↑"; cls = "trend-up"; }
-      else if (delta <= -0.08) { arrow = " ↓"; cls = "trend-down"; }
+      if (delta >=  0.08) { arrow = " \u2191"; cls = "trend-up"; }
+      else if (delta <= -0.08) { arrow = " \u2193"; cls = "trend-down"; }
       else { arrow = " ~"; cls = "trend-flat"; }
     }
     const recentPart = data.recent_win_rate != null
@@ -1886,9 +1886,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         const rkda = data.recent_kda;
         if (rkda && (rkda.sample || 0) >= 5) {
           const dr = rkda.delta_ratio || 0;
-          const arrow = dr > 0.3 ? "↑" : (dr < -0.3 ? "↓" : "·");
+          const arrow = dr > 0.3 ? "\u2191" : (dr < -0.3 ? "\u2193" : "\u00b7");
           const sign = dr >= 0 ? "+" : "";
-          line += `  ·  recent ${rkda.ratio.toFixed(2)} ${arrow} (${sign}${dr.toFixed(2)})`;
+          line += `  \u00b7  recent ${rkda.ratio.toFixed(2)} ${arrow} (${sign}${dr.toFixed(2)})`;
         }
         AD.kda.textContent = line;
       } else {
@@ -2342,7 +2342,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
               _historyRenderMatches(s);
               const head = document.getElementById("history-detail-head");
               const wlLabel = _sessionWL(s).label;
-              if (head) head.textContent = `MATCHES · ${s.date} · ${s.games}g${wlLabel ? " · " + wlLabel : ""}`;
+              if (head) head.textContent = `MATCHES \u00b7 ${s.date} \u00b7 ${s.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
             };
             li.addEventListener("click", pick);
             li.addEventListener("keydown", (e) => {
@@ -2400,7 +2400,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             _historyRenderMatches(session);
             const head = document.getElementById("history-detail-head");
             const wlLabel = _sessionWL(session).label;
-            if (head) head.textContent = `MATCHES · ${session.date} · ${session.games}g${wlLabel ? " · " + wlLabel : ""} · ${focusChamp}`;
+            if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""} \u00b7 ${focusChamp}`;
             requestAnimationFrame(() => {
               const matchUl = document.getElementById("history-match-list");
               if (!matchUl) return;
@@ -2438,7 +2438,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             _historyRenderMatches(session);
             const head = document.getElementById("history-detail-head");
             const wlLabel = _sessionWL(session).label;
-            if (head) head.textContent = `MATCHES · ${session.date} · ${session.games}g${wlLabel ? " · " + wlLabel : ""}`;
+            if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
             requestAnimationFrame(() => {
               const matchUl = document.getElementById("history-match-list");
               if (!matchUl) return;
@@ -2637,7 +2637,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (sIdx != null && sessions[sIdx]) {
         _historyRenderMatches(sessions[sIdx]);
         const wlLabel = _sessionWL(sessions[sIdx]).label;
-        if (head) head.textContent = `MATCHES · ${sessions[sIdx].date} · ${sessions[sIdx].games}g${wlLabel ? " · " + wlLabel : ""}`;
+        if (head) head.textContent = `MATCHES \u00b7 ${sessions[sIdx].date} \u00b7 ${sessions[sIdx].games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
       } else {
         // R30 page-5: advertise that the filters above query GLOBALLY across
         // every match in the scope, not only within a clicked session.
@@ -2666,7 +2666,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     ul.innerHTML = "";
     subset.forEach((m) => { ul.appendChild(_historyMatchRowEl(m)); });
     if (!ul.children.length) ul.innerHTML = '<li class="home-empty">no matches match these filters</li>';
-    if (head) head.textContent = `FILTERED · ${subset.length} matches`;
+    if (head) head.textContent = `FILTERED \u00b7 ${subset.length} matches`;
     if (cnt) cnt.textContent = `${subset.length} match${subset.length === 1 ? "" : "es"}`;
     // R30 page-5: turn the filter into matchup analysis - SEASON STATS now
     // reflects the filtered subset (games / win-rate / avg-KDA / most-played),
@@ -2803,7 +2803,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (b.runes && b.runes.keystone) parts.push(b.runes.keystone);
     parts.push(_ubFormatSpells(b.summoner_spells));
     parts.push(`${(b.items || []).length} item${(b.items || []).length === 1 ? "" : "s"}`);
-    return parts.join(" · ");
+    return parts.join(" \u00b7 ");
   }
   // R30 page-7: resolve a build item (a curated NAME, or already a ddragon
   // id) to its numeric item id for the row icon. Returns null when a name
@@ -2889,7 +2889,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (!list) return;
     const uiMockOn = (document.body && document.body.dataset.uiMock === "1");
     if (!champ && !uiMockOn) {
-      list.innerHTML = '<li class="home-empty">pick a champion above ↑</li>';
+      list.innerHTML = '<li class="home-empty">pick a champion above \u2191</li>';
       if (lbl) lbl.textContent = "No champion selected";
       if (cnt) cnt.textContent = "-";
       if (hint) hint.textContent = "Pick a champion to view their saved builds.";
@@ -3477,7 +3477,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           _ubFormStatus(`Save failed: ${msg}`, "error");
           return;
         }
-        _ubFormStatus("Saved ✓", "ok");
+        _ubFormStatus("Saved \u2713", "ok");
         _UB.editingId = null;
         const pane = _ubEl("ub-form-pane");
         if (pane) pane.hidden = true;
@@ -3655,7 +3655,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
                       && Number.isFinite(rate) && rate > 0)
         ? `${rate.toFixed(1)}/min`
         : "";
-      const metaParts = [modeLabel, dur, csChip].filter(Boolean).join(" · ");
+      const metaParts = [modeLabel, dur, csChip].filter(Boolean).join(" \u00b7 ");
       // Full meta string (adds time-of-day + total CS) rides the card
       // tooltip so the compact row loses no information.
       const fullMeta = [modeLabel, tsShort, dur,
@@ -3823,7 +3823,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       cs.className = "home-week-bar-cs";
       if (r.cs_total != null && r.cs_total > 0 && r.games > 0) {
         const csAvg = Math.round(r.cs_total / r.games);
-        cs.textContent = `${csAvg} CS · ${(r.cs_per_min || 0).toFixed(1)}/min`;
+        cs.textContent = `${csAvg} CS \u00b7 ${(r.cs_per_min || 0).toFixed(1)}/min`;
       } else {
         cs.textContent = "";
       }
@@ -3905,9 +3905,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     let sub;
     if (games > 0) {
       sub = `${games} game${games===1?"":"s"} today`;
-      if (streakParts.length) sub += " · " + streakParts.join(" · ");
+      if (streakParts.length) sub += " \u00b7 " + streakParts.join(" \u00b7 ");
     } else if (streakParts.length) {
-      sub = streakParts.join(" · ");
+      sub = streakParts.join(" \u00b7 ");
     } else {
       sub = "no games yet today";
     }
@@ -3937,7 +3937,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         headline.classList.add(verdict.dir);
       } else if (games >= 3) {
         const avgStr = avg != null ? avg.toFixed(2) : "-";
-        headline.textContent = `${games} game${games===1?"":"s"} · ${avgStr} avg KDA`;
+        headline.textContent = `${games} game${games===1?"":"s"} \u00b7 ${avgStr} avg KDA`;
         // s218 v7: always .flat. The prior absolute-threshold classifier
         // (>=2.5 up / <1.5 down) had no comparison baseline - a single
         // 1.27-KDA day rendered as "down/red" even though there was
@@ -7094,7 +7094,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         const lat = env.input_latency || {};
         if (LAT.footer) {
           if (lat.n && lat.avg_ms != null) {
-            LAT.footer.textContent = `latency avg ${Math.round(lat.avg_ms)}ms · p95 ${Math.round(lat.p95_ms)}ms · n=${lat.n}`;
+            LAT.footer.textContent = `latency avg ${Math.round(lat.avg_ms)}ms \u00b7 p95 ${Math.round(lat.p95_ms)}ms \u00b7 n=${lat.n}`;
             LAT.footer.classList.remove("slow", "severe");
             if (lat.avg_ms >= 2500) LAT.footer.classList.add("severe");
             else if (lat.avg_ms >= 1500) LAT.footer.classList.add("slow");
@@ -7126,8 +7126,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
               const summ = az.last_summary || {};
               const champs = summ.champion_buckets;
               ANLZ.footer.textContent = champs != null
-                ? `analyze idle · last ${mm}:${ss} ago · ${champs} buckets`
-                : `analyze idle · last ${mm}:${ss} ago`;
+                ? `analyze idle \u00b7 last ${mm}:${ss} ago \u00b7 ${champs} buckets`
+                : `analyze idle \u00b7 last ${mm}:${ss} ago`;
             } else {
               ANLZ.footer.textContent = "analyze idle";
             }
@@ -7143,7 +7143,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             const mm = Math.floor(r / 60);
             const ss = String(r % 60).padStart(2, "0");
             adaptNotice.classList.add("pending");
-            adaptNotice.textContent = `stats 1 match stale · refreshing in ${mm}:${ss}`;
+            adaptNotice.textContent = `stats 1 match stale \u00b7 refreshing in ${mm}:${ss}`;
           } else {
             adaptNotice.classList.add("hidden");
           }
@@ -7210,7 +7210,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         const head = document.createElement("div");
         head.className = "ui-proposal-head";
         head.textContent =
-          `${c.file}${c.summary ? "  ·  " + c.summary : ""}  ` +
+          `${c.file}${c.summary ? "  \u00b7  " + c.summary : ""}  ` +
           `(${(c.content || "").length} chars)`;
         const pre = document.createElement("pre");
         pre.className = "ui-proposal-snippet";
@@ -7218,7 +7218,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         const full = c.content || "";
         if (full.length > 900) {
           pre.textContent = full.slice(0, 600)
-            + "\n\n⋯ (" + (full.length - 800) + " chars elided) ⋯\n\n"
+            + "\n\n\u22ef (" + (full.length - 800) + " chars elided) \u22ef\n\n"
             + full.slice(-200);
         } else {
           pre.textContent = full;
@@ -7378,7 +7378,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         // 12hr AM/PM clock (user 2026-04-29). Wider than 24h compact
         // but matches the rest of the wall-clock displays in the app.
         const hbT = new Date((env.t || Date.now()/1000) * 1000);
-        hbEl.textContent = `♥ ${_to12(hbT)}`;
+        hbEl.textContent = `\u2665 ${_to12(hbT)}`;
         hbEl.classList.remove("hb-pulse");
         void hbEl.offsetWidth;
         hbEl.classList.add("hb-pulse");
@@ -7449,7 +7449,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         t.addEventListener("click", () => t.classList.remove("show"));
         document.body.appendChild(t);
       }
-      t.innerHTML = `<b>⚠ ${escapeHtml(a.champion || "")} · ${escapeHtml(a.mode || "")}</b><p>${escapeHtml(a.message || "")}</p><span class="toast-dismiss">tap to dismiss</span>`;
+      t.innerHTML = `<b>\u26a0 ${escapeHtml(a.champion || "")} \u00b7 ${escapeHtml(a.mode || "")}</b><p>${escapeHtml(a.message || "")}</p><span class="toast-dismiss">tap to dismiss</span>`;
       t.classList.add("show");
       clearTimeout(t._t);
       t._t = setTimeout(() => t.classList.remove("show"), 8000);
@@ -7573,7 +7573,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       });
       anchor.parentNode.insertBefore(chip, anchor);
     }
-    chip.textContent = flags.join(" · ");
+    chip.textContent = flags.join(" \u00b7 ");
   }
 
   // Post-auto-reload banner - lets user know the rebuild landed.
@@ -7808,7 +7808,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         <div><kbd>Shift</kbd>+<kbd>R</kbd> reset saved prefs</div>
         <div><kbd>Z</kbd> toggle Zen (hide side panels)</div>
         <div><kbd>1</kbd>-<kbd>9</kbd> switch sim fixture (dev mode only)</div>
-        <div><kbd>←</kbd> <kbd>→</kbd> cycle sim fixture (dev mode)</div>
+        <div><kbd>\u2190</kbd> <kbd>\u2192</kbd> cycle sim fixture (dev mode)</div>
         <div><kbd>?</kbd> or <kbd>H</kbd> show this</div>
       `;
       document.body.appendChild(toast);
@@ -8213,7 +8213,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       _voices.forEach(v => {
         const opt = document.createElement("option");
         opt.value = v.name;
-        opt.textContent = `${v.name} · ${v.lang}${v.default ? " ★" : ""}`;
+        opt.textContent = `${v.name} \u00b7 ${v.lang}${v.default ? " \u2605" : ""}`;
         if (v.name === chosenName) opt.selected = true;
         picker.appendChild(opt);
       });
@@ -8241,13 +8241,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     }
     function paint() {
       if (!supported) {
-        btn.textContent = "🔇 VOICE";
+        btn.textContent = "\ud83d\udd07 VOICE";
         btn.title = "Voice unsupported in this browser";
         btn.disabled = true;
         if (picker) picker.style.display = "none";
         return;
       }
-      btn.textContent = on ? "🔊 VOICE" : "🔇 VOICE";
+      btn.textContent = on ? "\ud83d\udd0a VOICE" : "\ud83d\udd07 VOICE";
       btn.title = on ? "Voice on - speaks Right Now headline changes" : "Voice off";
       btn.classList.toggle("active", on);
       if (picker) picker.style.display = on ? "" : "none";
@@ -8280,7 +8280,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const _DEDUP_MS = 60000;
     function maybeSpeak() {
       if (!on) return;
-      const txt = (actionEl.textContent || "").replace(/^[▶►⚠️\s]+/, "").trim();
+      const txt = (actionEl.textContent || "").replace(/^[\u25b6\u25ba\u26a0\ufe0f\s]+/, "").trim();
       if (!txt || txt === "-") return;
       if (/awaiting|loading|no advice/i.test(txt)) return;
       const now = Date.now();
@@ -8470,7 +8470,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       }
       const v = rcVer ? `RC ${rcVer}` : "";
       const u = uiHash ? `ui ${uiHash}` : "";
-      host.textContent = [v, u].filter(Boolean).join(" · ");
+      host.textContent = [v, u].filter(Boolean).join(" \u00b7 ");
       // RM-1013: the CSS ellipsizes a stamp too long for the footer row;
       // the title keeps the full stamp readable on hover.
       host.title = host.textContent;
@@ -8685,15 +8685,15 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
               const oslock = sup.oslock_present ? "lock" : "no-lock";
               const ds = j.daemon_slayer || {};
               const dsLine = ds.alive
-                ? `DS engine up · v${ds.engine_version || "?"} · ${ds.items ?? "?"}i/${ds.champions ?? "?"}c`
+                ? `DS engine up \u00b7 v${ds.engine_version || "?"} \u00b7 ${ds.items ?? "?"}i/${ds.champions ?? "?"}c`
                 : "DS engine DOWN";
               const lines = [
                 `RC ${rcVer} (pid ${j.rc?.pid ?? "?"})`,
-                `supervisor pid ${sup.pid ?? "?"} · run_id ${runId} · ${oslock}`,
+                `supervisor pid ${sup.pid ?? "?"} \u00b7 run_id ${runId} \u00b7 ${oslock}`,
                 `vision ${j.vision?.alive ? "up" : "down"}` +
-                  (j.vision?.uptime_s ? ` · uptime ${Math.round(j.vision.uptime_s/60)}m` : ""),
+                  (j.vision?.uptime_s ? ` \u00b7 uptime ${Math.round(j.vision.uptime_s/60)}m` : ""),
                 dsLine,
-                `cost $${(cost.today_usd || 0).toFixed(2)} · ${banner}`,
+                `cost $${(cost.today_usd || 0).toFixed(2)} \u00b7 ${banner}`,
               ];
               // Y-13: name the sub-probes that went unmeasured (status capped).
               if (Array.isArray(j.why) && j.why.length) {

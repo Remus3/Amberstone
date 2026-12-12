@@ -15,7 +15,7 @@ f0d9986a667148cd4d3ff1b54c89bea4679237950af82becb5d8df5ad2b3488b  web/js/lib/ded
 
 3dbd17f0c4665a465246edf648de99d2c64c637bd26ce8b4dff6c5ba1ffeccc8  web/js/lib/escape_layers.js
 
-b0b7e248cc944591554110640541d19572fa71e414dcf6e4d8eaff75a0c4afea  web/js/lib/helpers.js
+898d8b42d836609c33a7baab7695bb00cac19790ba3fb13e758600613f932792  web/js/lib/helpers.js
 
 9e891a159e740ac55b60bc5a6ab7be9c7c97b5e3ecb6cd0ddeb63e42ffbfdba4  web/js/lib/idempotent_render.js
 
@@ -23,7 +23,7 @@ b0b7e248cc944591554110640541d19572fa71e414dcf6e4d8eaff75a0c4afea  web/js/lib/hel
 
 30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
-94052a26478b4518a2b9d9a9792e88628fdc1e5b46c63e2227832710cb61f1ec  web/js/lib/items_index.js
+af83011a2a76b9dbcae26919b6aced75fac8c2a4806cb77667a6e483f86a4485  web/js/lib/items_index.js
 
 cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
 

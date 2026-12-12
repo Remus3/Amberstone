@@ -76,17 +76,9 @@ _BASELINE: dict[str, tuple[str, ...]] = {
     "web/index.html": (
         "U+00B7", "U+00D7", "U+0394", "U+1F507", "U+2191", "U+2192", "U+2193",
         "U+21BB", "U+25BE", "U+2665", "U+2795"),
-    "web/js/lib/helpers.js": (
-        "U+03A3", "U+2022", "U+2261", "U+25B6", "U+25C9", "U+25E7", "U+265B",
-        "U+2697", "U+26A0", "U+2726"),
-    "web/js/lib/items_index.js": ("U+2192",),
-    # web/js/main.js lost U+25B2, U+25BC, U+2715, U+2795 and U+2B06 when the
-    # lobby party / Top 8 row actions took entities (S144-U-352), and U+00D7
-    # when the Session grade tally took the \u00D7 escape (S144-U-463).
-    "web/js/main.js": (
-        "U+00B7", "U+1F507", "U+1F50A", "U+2190", "U+2191", "U+2192",
-        "U+2193", "U+22EF", "U+25B6", "U+25BA", "U+2605",
-        "U+2665", "U+26A0", "U+2713", "U+FE0F"),
+    # web/js/lib/helpers.js, lib/items_index.js and web/js/main.js left the
+    # baseline (RM-2191): every web/js glyph is a \uXXXX escape now (rendered
+    # text unchanged); tests/test_web_js_ascii_rm2191.py holds web/js flat.
     # web/js/panels/augment_reco.js left the baseline (S144-T-1874): its meta
     # separator is a U+00B7 escape now (rendered text unchanged).
     # web/js/panels/item_build.js left the baseline (S144-T-1880): its middle
@@ -97,9 +89,7 @@ _BASELINE: dict[str, tuple[str, ...]] = {
     # two middle dots went with the retired MAP STATE heartbeat line.
     # web/js/panels/next.js left the baseline (S144-U-265): the module was
     # deleted with the never-rendered NEXT panel.
-    "web/js/panels/right_now.js": (
-        "U+1F6A8", "U+2022", "U+2192", "U+2212", "U+25B6", "U+25BA",
-        "U+25C9", "U+26A0", "U+26A1", "U+26D4", "U+2713", "U+2733"),
+    # web/js/panels/right_now.js left the baseline (RM-2191), escapes now.
     # web/js/panels/team_context.js left the baseline (S144-T-856): its
     # status line separator is " | " now.
     "web/legacy_index.html": (

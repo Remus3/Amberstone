@@ -344,7 +344,7 @@ function renderStats(p) {
     const wg = safe(p.weakness_of_game) || "";
     const parts = [];
     if (sg && sg !== "-") parts.push(`+ ${sg}`);
-    if (wg && wg !== "-") parts.push(`− ${wg}`);
+    if (wg && wg !== "-") parts.push(`\u2212 ${wg}`);
     setv("st-strength", parts.join("   ") || "-");
   }
   setv("st-adjust",       p.adjustment_rate);
@@ -380,7 +380,7 @@ function renderRightNow(payload) {
   // game pattern (action = what to do, immediate = detail). Both kept to
   // 1 sentence so the panel reads without duplication.
   let overriddenImmediate = null;
-  if (p.is_dead && /^\s*[⚠✓►•⚡⛔🚨✳▶◉→⛔]?\s*DEAD\b/i.test(rawAction)) {
+  if (p.is_dead && /^\s*[\u26a0\u2713\u25ba\u2022\u26a1\u26d4\ud83d\udea8\u2733\u25b6\u25c9\u2192\u26d4]?\s*DEAD\b/i.test(rawAction)) {
     const immStr = safe(p.immediate) || "";
     const sentences = immStr.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
     if (sentences.length >= 2) {
@@ -475,10 +475,10 @@ function renderRightNow(payload) {
   // Skip the glyph when we have no action text to avoid a lonely ">".
   // Also skip if the fixture/coach already starts the string with a
   // matching glyph, to avoid double "! ! DEFEAT".
-  const glyph = klass === "urgent" ? "⚠ "
-              : klass === "good"   ? "✓ "
-              :                      "► ";
-  const alreadyGlyphed = hasAction && /^[⚠✓►•⚡⛔🚨✳▶◉→]/.test(rawAction);
+  const glyph = klass === "urgent" ? "\u26a0 "
+              : klass === "good"   ? "\u2713 "
+              :                      "\u25ba ";
+  const alreadyGlyphed = hasAction && /^[\u26a0\u2713\u25ba\u2022\u26a1\u26d4\ud83d\udea8\u2733\u25b6\u25c9\u2192]/.test(rawAction);
   // Fixed-height .action slot with CSS line-clamp (see .action in
   // dashboard.css). No fitText shrinking - font stays at the CSS-defined
   // 48-56px, long content ellipsizes at line 2. Short content sits at

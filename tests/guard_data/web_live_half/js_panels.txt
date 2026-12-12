@@ -113,7 +113,7 @@ cf4f3c22892a463a559036eb4f7c3d56c991e8d06feb7f5c727dd1bd4cc2db7f  web/js/panels/
 
 1d01e40c6df79378cc62131190d80e6cae53c52a7905eefaedfff670109a0ecb  web/js/panels/review_player_model.js
 
-fc1d7cd7bdfd0406fbb6b370c33627bf23d97cf1d8d2126b8ee39c2bcc003a81  web/js/panels/right_now.js
+a4047e054007e831e41123a1d542f13d79a018e7dcb5558ac27c120f4dec38ed  web/js/panels/right_now.js
 
 36090bbdbe1770602e0e3c8af8c090b2622cb8d8384b91e457f8b0ef074903df  web/js/panels/screen_read.js
 
