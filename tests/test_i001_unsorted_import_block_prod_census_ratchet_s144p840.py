@@ -265,8 +265,10 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +2 ImportFrom / +2 rows - C56 added an import to the already-unsorted
 # module blocks of dashboard/_handler.py (http.HTTPStatus) and tools/lcu_agent.py
 # (core.dashboard_origin); re-derived by this file's own measure, no row moved.
-_STATEMENTS = {"ImportFrom": 964, "Import": 454, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2553
+# s190 C1: Import +1 / +1 row, an s189 change added an import to an already-unsorted block (CI red read-back);
+# re-derived by this file's own measure, no census row moved.
+_STATEMENTS = {"ImportFrom": 964, "Import": 455, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2554
 _MODULE_LEVEL = 178
 _NESTED = 101
 
