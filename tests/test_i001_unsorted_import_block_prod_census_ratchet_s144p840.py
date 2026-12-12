@@ -181,7 +181,6 @@ _CENSUS = {
     "tft/engine/recommend.py": 1,
     "tft/rounds/ground_truth.py": 1,
     "tft/rounds/schema.py": 1,
-    "tft/tft_live_analysis.py": 2,
     "tft/tft_ocr_reader.py": 1,
     "tft/tft_state_reader.py": 1,
     "tools/bootstrap_env_check.py": 1,
@@ -265,12 +264,12 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +2 ImportFrom / +2 rows - C56 added an import to the already-unsorted
 # module blocks of dashboard/_handler.py (http.HTTPStatus) and tools/lcu_agent.py
 # (core.dashboard_origin); re-derived by this file's own measure, no row moved.
-# s190 C1: Import +1 / +1 row, an s189 change added an import to an already-unsorted block (CI red read-back);
-# re-derived by this file's own measure, no census row moved.
-_STATEMENTS = {"ImportFrom": 964, "Import": 455, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2554
-_MODULE_LEVEL = 178
-_NESTED = 101
+# s190 C1b: tft/tft_live_analysis.py (2 sites) sorted in code (ruff --select I001 --fix, that file only),
+# its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
+_STATEMENTS = {"ImportFrom": 959, "Import": 447, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2534
+_MODULE_LEVEL = 177
+_NESTED = 100
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -334,9 +333,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 279
-    assert len(_CENSUS) == 186
-    assert _MODULE_LEVEL + _NESTED == 279
+    assert sum(_CENSUS.values()) == 277
+    assert len(_CENSUS) == 185
+    assert _MODULE_LEVEL + _NESTED == 277
     assert max(_CENSUS.values()) == _CENSUS["agents/_supervisor_http.py"] == 24
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 46
     assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 23

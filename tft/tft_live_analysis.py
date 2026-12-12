@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import ClassVar, Optional
 
 from core.polled_json import atomic_write_json
+
 # RM-364: this module already runs a name-plausibility layer (_is_valid_unit,
 # _clean_units, _as_name_list) that augment DESCRIPTIONS and items_equipped
 # bypass entirely, so it needs a TARGETED patch and not a wrap. Applied at
@@ -420,6 +421,7 @@ class TftLiveAnalysis:
     _CAROUSEL_EVENTS: ClassVar[set] = {"carousel","opening_carousel","realm_of_gods"}
     def __init__(self, api_key: str, data_file, model: str = "claude-haiku-4-5-20251001") -> None:
         import anthropic
+
         from tft.tft_vision_reader import TftVisionReader
         self._client=anthropic.Anthropic(api_key=api_key, base_url="https://api.anthropic.com"); self._model=model; self._data_file=data_file
         self._vision=TftVisionReader(api_key,model)
