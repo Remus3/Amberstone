@@ -219,8 +219,8 @@ PROCEDURE: docs/OPERATIONS.md "Session procedure" + A25 blocks 3 and 6 - READ be
 STATUS, CONTEXT, ACCEPTANCE
 ====================
 Status (s190 /done): 6 s190 commits (0d1654b057, 93c5c86f96, 962ac79959, 01a4ba5b2e, edd32d064f, ca9d6f6372) + /done docs; ONE push at /done (origin 775f5faa3b..HEAD;
-   CI ids recorded below). Gate: ruff clean; hygiene trio 14 passed; drift_guard 1 warn breach (CLAUDE.md 93 percent, P6); verifier V1 confirmed; restart_trigger.txt
-   empty; RC app + :8888 DOWN (no game); board skipped (RC opt-out). Whole suite: s190 ran none; coverage per section 2c recorded below.
+   CI pending at /done: ci 48927212217, docs-guards 48927212108, codeql 48927212151, fleet-identity-guard 48927212176; pushed sha 4cbe57d9be; bot_merge_check clean (8 commits)). Gate: ruff clean; hygiene trio 14 passed; drift_guard 1 warn breach (CLAUDE.md 93 percent, P6); verifier V1 confirmed; restart_trigger.txt
+   empty; RC app + :8888 DOWN (no game); board skipped (RC opt-out). Whole suite: s190 ran none; 2c: the push is mode=full (1402 modules over 800), so its own ci is the whole-suite read; NO dispatch.
 Context: docs/AMBERSTONE_PUBLIC_APP.md; docs/PACKAGING_PLAN.md section 7; tools/perf/budgets.json; ROADMAP RM-2148..RM-2183 + docs/ROADMAP_DETAIL.md;
    BACKLOG S185 filings; ADR-019 / ADR-020 / ADR-021 (docs/adr/); site/; rc-gep/; tools/desktop_e2e/; tools/done.md TIER TABLE; .github/workflows/ci.yml;
    ops/loop/inbox_tick.py.
