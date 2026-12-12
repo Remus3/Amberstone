@@ -2,6 +2,17 @@
 
 ---
 
+# 2026-12-12 - session 191: s190 push CI read and fixed forward, upstream drift acked (LEDGER 2135)
+
+- s190 push CI on `4cbe57d9be`: ci 48927212217 failed 4 of 115,602, docs-guards 48927212108 failed 3 (subset); codeql and fleet-identity-guard green; nightly 48950952910 same 4. All 4 were s190 doc/test prose issues (bare py in OPERATIONS.md, gated-suite line flags, non-raw backslash docstring, bare lib/items_index.js cite). I001 pins (447 / 2534) HELD; RM-2193 flakes did not recur.
+- Fix forward `311515445f` (3 files), verifier confirmed (33 passed). Pushed at /done.
+- cdragon_content_version 16.24.8451217 -> 16.24.8469498 triaged informational (same-patch rebuild), `upstream_drift_check.py --ack` applied.
+- docs-guards post-pytest steps run locally clean; the 350-module md-guard pytest step first runs on the push.
+- What's next: read the s191 /done push CI (ci + docs-guards on `311515445f`'s tree); then DS :8860 /health, soak read-backs, operator asks.
+- Do NOT redo: the s190 CI fix, the drift triage.
+
+---
+
 # 2026-12-11 - session 190: s189 push CI read and fixed forward, CLI repin, py312 venv, mypy triage, web/js ASCII (LEDGER 2134)
 
 - s189 push CI ci 48697043634: 3 of 115,597 failed (I001 census pin + 2 playwright flakes); fixed forward by sorting the 2 I001 sites in tft/tft_live_analysis.py (`01a4ba5b2e`), pins lowered to 447 / 2534, not loosened.
@@ -28,14 +39,3 @@
 - Filed RM-2188..RM-2192 (CLI pin, orphan-panel audit, augment reco should-fix, main.js non-ASCII, read this push CI).
 - What's next: read the s189 /done push CI (RM-2192); then the carried list (DS :8860 /health, soak read-backs, operator asks).
 - Do NOT redo: the vision spend gate, the Comp Book polish, the augment reco remount, the 21 suite fix-forwards.
-
----
-
-# 2026-12-10 - session 188: s187 push CI read, push-slice timeout fixed, four flakes root-caused (LEDGER 2132)
-
-- s187 push CI on `4fb6711b06`: full dispatch, docs-guards, codeql, fleet-identity-guard, nightly all green; the push slice failed on its 45-min step timeout (645 modules), not a test. Fixed `b6b000a087` (45 -> 75 min).
-- The four local teardown flakes were one defect: fleet_test_guard saw ops/loop/control/bot_merge_check.json change mid-suite. Fixed `d4107b964a` (EXTRA_IGNORE + pin test). Item CLOSED.
-- N2 closed (v33 superseded by v37); P5 refined and a narrower FIX sent to MAIN (claims deny log lacks the command; bare-whole-suite shapes). Awaiting MAIN.
-- Filed RM-2184..RM-2187 (CI read of this push, mypy 528 errors advisory, no pytest in local 3.12, footer px on Linux).
-- What's next: read the s188 /done push CI (first test of the 75-min slice step); DS :8860 /health verify; soak read-backs.
-- Do NOT redo: the slice-timeout fix, the guard ignore fix, the P5 FIX note (sent 1/1), the four flakes diagnosis.

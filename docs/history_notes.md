@@ -41,6 +41,17 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-10 - session 188: s187 push CI read, push-slice timeout fixed, four flakes root-caused (LEDGER 2132)
+
+- s187 push CI on `4fb6711b06`: full dispatch, docs-guards, codeql, fleet-identity-guard, nightly all green; the push slice failed on its 45-min step timeout (645 modules), not a test. Fixed `b6b000a087` (45 -> 75 min).
+- The four local teardown flakes were one defect: fleet_test_guard saw ops/loop/control/bot_merge_check.json change mid-suite. Fixed `d4107b964a` (EXTRA_IGNORE + pin test). Item CLOSED.
+- N2 closed (v33 superseded by v37); P5 refined and a narrower FIX sent to MAIN (claims deny log lacks the command; bare-whole-suite shapes). Awaiting MAIN.
+- Filed RM-2184..RM-2187 (CI read of this push, mypy 528 errors advisory, no pytest in local 3.12, footer px on Linux).
+- What's next: read the s188 /done push CI (first test of the 75-min slice step); DS :8860 /health verify; soak read-backs.
+- Do NOT redo: the slice-timeout fix, the guard ignore fix, the P5 FIX note (sent 1/1), the four flakes diagnosis.
+
+---
+
 # 2026-12-09 - session 187: s185 + s186 work PUSHED (one-push sweep bypass), first Linux CI read, fix-forwards (LEDGER 2131)
 
 - Pushed origin `0f87be47ca`..`b681649124` (146 commits) on the operator's chat word "push with bypass" (21 history-only STRUCT_DRIVE_ROOT sweep findings, all fixtures; bypass row read back in ops/runtime/sibling_sweep_bypass.log). GitHub also printed a branch-protection bypass notice for fleet-identity-guard (operator account has bypass rights): decide whether intended.
