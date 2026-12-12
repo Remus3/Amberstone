@@ -76,7 +76,7 @@ _BASELINE: dict[str, tuple[str, ...]] = {
     "web/index.html": (
         "U+00B7", "U+00D7", "U+0394", "U+1F507", "U+2191", "U+2192", "U+2193",
         "U+21BB", "U+25BE", "U+2665", "U+2795"),
-    # web/js/lib/helpers.js, lib/items_index.js and web/js/main.js left the
+    # web/js/lib/helpers.js, web/js/lib/items_index.js and web/js/main.js left the
     # baseline (RM-2191): every web/js glyph is a \uXXXX escape now (rendered
     # text unchanged); tests/test_web_js_ascii_rm2191.py holds web/js flat.
     # web/js/panels/augment_reco.js left the baseline (S144-T-1874): its meta

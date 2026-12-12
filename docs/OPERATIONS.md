@@ -185,7 +185,7 @@ CI runs pytest on Python 3.12; the default local interpreter is newer, so a
 Tools is the sibling of Scratch; ADR-019 pre-answers venvs under it).
 
 - Create (uses an already-installed 3.12; never install Python elsewhere):
-  `py -3.12 -m venv <sidecar>\RC\Tools\py312-ci`
+  `<absolute path of an installed 3.12 python.exe> -m venv <sidecar>\RC\Tools\py312-ci`
 - Install the CI set. The lock is a manylinux lock without colorama, so
   `--require-hashes` refuses on Windows; use
   `<venv>\Scripts\python.exe -m pip install --no-deps -r .github/ci/requirements-ci.txt`
@@ -194,7 +194,7 @@ Tools is the sibling of Scratch; ADR-019 pre-answers venvs under it).
   directly from the repo root.
 - One test file: `<venv python> -m pytest tests/test_fleet_kit_conformance.py -q`.
 - A WHOLE suite never runs from this venv by hand: only through
-  `fleet_suite_gate.py run --owner <id> -- <venv python> -m pytest ...`.
+  `fleet_suite_gate.py run --owner <id> -- <venv python> -m pytest ... -n 4 --dist loadfile --max-worker-restart=0`.
 
 Nothing sets it automatically - not CI, not `ops/`, not a scheduled task. That
 is the deliberate difference from its two siblings `RC_REQUIRE_HOOK_GATE` and

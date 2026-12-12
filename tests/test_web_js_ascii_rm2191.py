@@ -1,10 +1,10 @@
-"""RM-2191: RC's own web/js sources are 7-bit ASCII.
+r"""RM-2191: RC's own web/js sources are 7-bit ASCII.
 
 CLAUDE.md hard rule: 7-bit ASCII in all authored text. web/js/main.js carried
 173 non-ASCII bytes (and four siblings more) because tests/test_ascii_source_sweep.py
 is a RATCHET with a frozen baseline: a file listed there may keep its glyphs, so
 the commit gate and the sweep both passed. This guard is flat for web/js: a glyph
-that must render is a JS \\uXXXX escape inside its literal, never a raw byte.
+that must render is a JS \uXXXX escape inside its literal, never a raw byte.
 """
 from __future__ import annotations
 
