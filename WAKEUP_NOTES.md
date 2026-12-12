@@ -1,3 +1,17 @@
+
+
+---
+
+# 2026-12-11 - session 190: s189 push CI read and fixed forward, CLI repin, py312 venv, mypy triage, web/js ASCII (LEDGER 2134)
+
+- s189 push CI ci 48697043634: 3 of 115,597 failed (I001 census pin + 2 playwright flakes); fixed forward by sorting the 2 I001 sites in tft/tft_live_analysis.py (`01a4ba5b2e`), pins lowered to 447 / 2534, not loosened.
+- RM-2188 repin 2.1.346 (`962ac79959`); RM-2186 py312-ci venv (`93c5c86f96`); RM-2185 mypy triage (`edd32d064f`); RM-2191 web/js ASCII (`ca9d6f6372`). Filed RM-2193..RM-2198.
+- Trap: precommit archmap gate reads the WORKING TREE; a marked-file line shift needs docs/ARCHITECTURE.md regenerated in the same commit.
+- What's next: read the s190 /done push CI; DS :8860 /health (RM-2183); soak read-backs; ack the upstream drift (cdragon 16.24.8451217 -> 16.24.8469498).
+- Do NOT redo: the pin lowering (loosening a ratchet is wrong), the venv, the web/js escapes.
+
+---
+
 # WAKEUP_NOTES - RC hand-off ledger
 
 
@@ -25,14 +39,3 @@
 - Filed RM-2184..RM-2187 (CI read of this push, mypy 528 errors advisory, no pytest in local 3.12, footer px on Linux).
 - What's next: read the s188 /done push CI (first test of the 75-min slice step); DS :8860 /health verify; soak read-backs.
 - Do NOT redo: the slice-timeout fix, the guard ignore fix, the P5 FIX note (sent 1/1), the four flakes diagnosis.
-
----
-
-# 2026-12-09 - session 187: s185 + s186 work PUSHED (one-push sweep bypass), first Linux CI read, fix-forwards (LEDGER 2131)
-
-- Pushed origin `0f87be47ca`..`b681649124` (146 commits) on the operator's chat word "push with bypass" (21 history-only STRUCT_DRIVE_ROOT sweep findings, all fixtures; bypass row read back in ops/runtime/sibling_sweep_bypass.log). GitHub also printed a branch-protection bypass notice for fleet-identity-guard (operator account has bypass rights): decide whether intended.
-- Gate: whole dual suite -n 4 on `790aa1dcc8`: 3 failed (s186 C7 ROADMAP relocation, fixed `b681649124`), 116108 passed, 4 teardown errors (probable flakes, listed in the hand-off).
-- First CI on `b681649124`: ci red (15 Linux-only failures), docs-guards cancelled at its 15 min timeout. Fixed forward: `a3debf9428` (path guards on every OS), `ce13671ec5` (4 tests OS-correct), `896245cf89` (2 snapshot reds + docs-guards timeout 30), `9fba7156c6` (PTH118). Merged-tree verifier 646 passed.
-- C1 docs-sync of LIVE_GAME_GATED_SYNC read-at rows CLOSED as a no-op (dated measurement records; do not bump them).
-- What's next: read the /done push CI (ci check + docs-guards); watch tests/snapshot_panels/test_footer_status_items.py on Linux; DS :8860 /health 1.293.0 / 16.24.1 live verify; soak read-backs.
-- Do NOT redo: the push, the sweep bypass (one push only; never again without a fresh operator word), the C1 docs-sync, the four fix-forwards.

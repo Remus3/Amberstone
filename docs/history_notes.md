@@ -41,6 +41,17 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-09 - session 187: s185 + s186 work PUSHED (one-push sweep bypass), first Linux CI read, fix-forwards (LEDGER 2131)
+
+- Pushed origin `0f87be47ca`..`b681649124` (146 commits) on the operator's chat word "push with bypass" (21 history-only STRUCT_DRIVE_ROOT sweep findings, all fixtures; bypass row read back in ops/runtime/sibling_sweep_bypass.log). GitHub also printed a branch-protection bypass notice for fleet-identity-guard (operator account has bypass rights): decide whether intended.
+- Gate: whole dual suite -n 4 on `790aa1dcc8`: 3 failed (s186 C7 ROADMAP relocation, fixed `b681649124`), 116108 passed, 4 teardown errors (probable flakes, listed in the hand-off).
+- First CI on `b681649124`: ci red (15 Linux-only failures), docs-guards cancelled at its 15 min timeout. Fixed forward: `a3debf9428` (path guards on every OS), `ce13671ec5` (4 tests OS-correct), `896245cf89` (2 snapshot reds + docs-guards timeout 30), `9fba7156c6` (PTH118). Merged-tree verifier 646 passed.
+- C1 docs-sync of LIVE_GAME_GATED_SYNC read-at rows CLOSED as a no-op (dated measurement records; do not bump them).
+- What's next: read the /done push CI (ci check + docs-guards); watch tests/snapshot_panels/test_footer_status_items.py on Linux; DS :8860 /health 1.293.0 / 16.24.1 live verify; soak read-backs.
+- Do NOT redo: the push, the sweep bypass (one push only; never again without a fresh operator word), the C1 docs-sync, the four fix-forwards.
+
+---
+
 # 2026-12-09 - session 186: DS patch 16.24.1 (ENGINE 1.293.0), dormant RAM cut, Google Fonts removed, ROADMAP relocation (LEDGER 2130)
 
 - Shipped locally (NO push, operator has not approved): RM-2183 DS patch 16.23.1 -> 16.24.1, ENGINE 1.293.0, drift acked (`3617283640`); RM-2181 FIXED dev-measured, DORMANT 248.1 -> 190.7 MB, budget 150 -> 215 MB (`c59b4d232a`, `43de84e191`, `70db4d5461`); RM-2182 Google Fonts -> system stack (`91731ea8d7`).
