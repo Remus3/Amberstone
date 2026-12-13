@@ -37,7 +37,8 @@ def _powershell_51():
 def test_config_carries_both_effort_keys():
     cfg = json.loads(CONFIG.read_text(encoding="ascii"))
     assert cfg["executor_effort"] == "high"
-    assert cfg["lane_effort"] == {"ds": "medium", "research": "medium"}
+    assert cfg["lane_effort"] == {"ds": "medium", "research": "medium",
+                                  "true-audit": "medium"}  # RM-2139 (MAIN ruling 2026-12-13)
 
 
 def test_config_trial_matches_the_ledger_trial():

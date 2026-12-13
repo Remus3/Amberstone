@@ -307,7 +307,8 @@ def test_effort_trial_measure_splits_before_and_during_on_the_trial_effort():
 
 
 def test_effort_trial_constants_name_ds_and_research_at_medium_from_today():
-    assert RL.EFFORT_TRIAL == {"ds": "medium", "research": "medium"}
+    assert RL.EFFORT_TRIAL == {"ds": "medium", "research": "medium", "true-audit": "medium"}
+    assert RL.EFFORT_TRIAL_RUNS == {"true-audit": 20}  # RM-2139: run-counted, not dated
     assert RL.EFFORT_TRIAL_START == "2026-11-14"
     assert RL.EFFORT_TRIAL_START < RL.EFFORT_TRIAL_END
 
