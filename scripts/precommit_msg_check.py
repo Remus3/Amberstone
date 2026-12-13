@@ -206,9 +206,9 @@ def _data_prefix_warn(subject: str) -> None:
     mod = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(mod)
-    except (OSError, SyntaxError, ImportError):
+        mod.warn(subject)
+    except Exception:  # noqa: BLE001 - optional warn-only module; any failure fails open, exit code unchanged
         return
-    mod.warn(subject)
 
 
 if __name__ == "__main__":

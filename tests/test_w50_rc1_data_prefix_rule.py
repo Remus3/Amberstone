@@ -147,6 +147,35 @@ def test_checker_warns_but_exits_zero_in_a_synthetic_repo(tmp_path):
     assert dcp.staged_rows(repo) == [("data/a.json", 3)]
 
 
+
+def _run_hook_copy(scripts: Path, msg: Path) -> subprocess.CompletedProcess:
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    return subprocess.run(
+        [sys.executable, str(scripts / "precommit_msg_check.py"), str(msg)],
+        cwd=scripts, capture_output=True, text=True, env=env, check=False,
+    )
+
+
+def test_a_module_raising_any_exception_keeps_the_no_module_exit_code(tmp_path):
+    """Verifier note 1 (s194): a RuntimeError from the optional module must not crash the hook."""
+    msg = tmp_path / "msg.txt"
+    msg.write_bytes(b"feat(tools): a valid subject\n")
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    shutil.copy2(ROOT / "scripts" / "precommit_msg_check.py", bare)
+    raising = tmp_path / "raising"
+    raising.mkdir()
+    shutil.copy2(ROOT / "scripts" / "precommit_msg_check.py", raising)
+    (raising / "data_commit_prefix.py").write_bytes(
+        b"def warn(subject, cwd=None):\n    raise RuntimeError('boom')\n"
+    )
+    no_module = _run_hook_copy(bare, msg)
+    with_raise = _run_hook_copy(raising, msg)
+    assert no_module.returncode == 0, no_module.stderr
+    assert with_raise.returncode == no_module.returncode, with_raise.stderr
+    assert "Traceback" not in with_raise.stderr
+
+
 # -- repo_insights prints both figures --------------------------------------------
 
 def test_split_added_from_numstat():

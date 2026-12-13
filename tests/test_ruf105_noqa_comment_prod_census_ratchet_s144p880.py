@@ -423,6 +423,7 @@ _CENSUS = {
     'scripts/merge_refresh_builds.py': 1,
     'scripts/patch_champion.py': 1,
     'scripts/postmortem_analyze.py': 5,
+    'scripts/precommit_msg_check.py': 1,
     'scripts/probe_missing_codes.py': 2,
     'scripts/prune_synthetic_matches.py': 2,
     'scripts/repair_match_db_column_types.py': 1,
@@ -663,7 +664,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1883,
+    "BLE001": 1884,
     "D401": 1,
     "E402": 409,
     "E501": 1,
@@ -751,9 +752,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2426  # s185 C45b: +2 tools/build_shell.py (re-derived)
-    assert len(_CENSUS) == 601
-    assert sum(_CODES.values()) == 2426 + _TWO_CODE_DIRECTIVES
+    # s194: +1 scripts/precommit_msg_check.py (optional warn-only module fails open, BLE001; re-derived).
+    assert sum(_CENSUS.values()) == 2427  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert len(_CENSUS) == 602
+    assert sum(_CODES.values()) == 2427 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

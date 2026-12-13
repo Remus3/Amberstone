@@ -734,6 +734,7 @@ _CENSUS = {
     'scripts/build_spell_cast_rates.py': 2,
     'scripts/cache_ddragon_assets.py': 5,
     'scripts/champion_drift_alerts.py': 5,
+    'scripts/data_commit_prefix.py': 1,
     'scripts/data_pipeline.py': 9,
     'scripts/discover_champion_codes.py': 7,
     'scripts/download_aram_icons.py': 1,
@@ -1092,9 +1093,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 930, 'FunctionDef': 6119, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7325, 'r"""': 82}
-_COLUMNS = {0: 930, 4: 6045, 8: 432}
+_OWNERS = {'Module': 931, 'FunctionDef': 6119, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7326, 'r"""': 82}
+_COLUMNS = {0: 931, 4: 6045, 8: 432}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1169,9 +1170,10 @@ def test_census_totals():
     # release_qa 4, process_inventory +1); C47 2a +1 tools/build_installer_license.py;
     # C45a +10 (WA9); C47 2c +1 tools/build_portable.py backend_pin; re-derived on the merged tree.
     # s185 C55 merge: C56 +3 (two new module docstrings, one hotkey_listener function).
-    assert sum(_CENSUS.values()) == 7407
-    assert len(_CENSUS) == 1030
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 147
+    # s194 merge: W50-RC-1 +1 scripts/data_commit_prefix.py (new module docstring, re-derived).
+    assert sum(_CENSUS.values()) == 7408
+    assert len(_CENSUS) == 1031
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 148
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 272
@@ -1233,7 +1235,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7407
+    assert total == 7408
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS
