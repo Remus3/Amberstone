@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import _git_bash as _gb
+
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
 TEMPLATE = ROOT / "ops" / "claude_settings.example.json"
@@ -83,26 +85,13 @@ def _kit_hooks(blob):
 
 
 def _git_bash():
-    """Git Bash (never System32's WSL bash.exe), as Claude Code runs hooks."""
-    if os.name != "nt":
-        return shutil.which("bash")
-    override = os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "").strip()
-    if override and Path(override).is_file():
-        return override
-    git = shutil.which("git")
-    if not git:
-        return None
-    for parent in list(Path(git).resolve().parents)[:3]:
-        for rel in ("bin/bash.exe", "usr/bin/bash.exe"):
-            if (parent / rel).is_file():
-                return str(parent / rel)
-    return None
+    return _gb.git_bash()
 
 
 def _launch(args, tmp_path, env_over=None):
     bash = _git_bash()
     if bash is None:
-        pytest.skip("no Git Bash to run the hook launcher in")
+        pytest.skip(_gb.skip_reason())
     env = dict(os.environ)
     env["CLAUDE_PROJECT_DIR"] = str(tmp_path).replace("\\", "/")
     env["FLEET_HOOK_PYTHON"] = sys.executable.replace("\\", "/")

@@ -36,6 +36,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _git_bash as _gb
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -216,28 +217,7 @@ def _no_window():
 
 
 def _git_bash():
-    """Git Bash, the bash Claude Code runs hook and Bash-tool commands in -
-    never System32's bash.exe, the WSL LAUNCHER, which does not hand its -c
-    argument through verbatim (measured s181: `bash.exe -c 'echo
-    $BASH_VERSION; uname -r'` answered a syntax error on an already
-    expanded `5.3.9(1)-release`, and the line below answered
-    `f: command not found` with 2 `-n` runs, not 3). A PATH with System32
-    ahead of Git (a PowerShell-launched suite) made shutil.which("bash")
-    pick the launcher. Same resolution as
-    tests/test_fleet_kit_v26.py's _git_bash."""
-    if os.name != "nt":
-        return shutil.which("bash")
-    override = os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "").strip()
-    if override and Path(override).is_file():
-        return override
-    git = shutil.which("git")
-    if not git:
-        return None
-    for parent in list(Path(git).resolve().parents)[:3]:
-        for rel in ("bin/bash.exe", "usr/bin/bash.exe"):
-            if (parent / rel).is_file():
-                return str(parent / rel)
-    return None
+    return _gb.git_bash()
 
 
 def test_git_bash_is_never_the_wsl_launcher():
@@ -248,7 +228,7 @@ def test_git_bash_is_never_the_wsl_launcher():
 def test_bash_runs_the_body_without_the_outer_words():
     bash = _git_bash()
     if bash is None:
-        pytest.skip("no bash on this box")
+        pytest.skip(_gb.skip_reason())
     # f prints its arguments; the outer `-n` runs as its own command (the
     # assignment is only that command's prefix, so r is not set after it).
     line = ('f(){ printf "<%s>" "$@"; }; r=$(f commit -m x) -n;'

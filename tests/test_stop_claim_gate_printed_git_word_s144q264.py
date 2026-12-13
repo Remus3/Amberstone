@@ -42,6 +42,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _git_bash as _gb
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -184,9 +185,13 @@ def _shells():
         if path:
             found.append(pytest.param(
                 [path, "-NoProfile", "-NonInteractive", "-Command"], id=name))
-    bash = shutil.which("bash")
-    if bash and "system32" not in bash.lower():  # never the WSL launcher
+    bash = _gb.git_bash()
+    if bash:
         found.append(pytest.param([bash, "-c"], id="bash"))
+    else:  # loud, never a silent drop (s192 P4)
+        found.append(pytest.param(
+            "nobash", id="bash-missing",
+            marks=pytest.mark.skip(reason=_gb.skip_reason())))
     return found or [pytest.param(None, id="none")]
 
 

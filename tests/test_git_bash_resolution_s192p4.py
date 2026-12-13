@@ -1,0 +1,34 @@
+"""P4 (s192): the Git Bash resolver never returns the WSL launcher, and a
+miss skips with a reason that names what was found."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from tests import _git_bash
+
+
+def test_never_the_wsl_launcher():
+    bash = _git_bash.git_bash()
+    assert bash is None or "system32" not in bash.lower(), bash
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PATH shape")
+def test_picks_git_bash_even_when_wsl_launcher_is_first_on_path(monkeypatch):
+    real = _git_bash.git_bash()
+    if real is None:
+        pytest.fail(_git_bash.skip_reason() + " - Git for Windows is expected here")
+    monkeypatch.delenv("CLAUDE_CODE_GIT_BASH_PATH", raising=False)
+    monkeypatch.setenv("PATH", r"C:\Windows\System32;" + os.environ["PATH"])
+    got = _git_bash.git_bash()
+    assert got and "system32" not in got.lower() and os.path.isfile(got), got
+
+
+def test_no_git_means_none_and_loud_reason(monkeypatch):
+    monkeypatch.delenv("CLAUDE_CODE_GIT_BASH_PATH", raising=False)
+    monkeypatch.setattr(_git_bash.shutil, "which", lambda n: None)
+    if os.name == "nt":
+        assert _git_bash.git_bash() is None
+    reason = _git_bash.skip_reason()
+    assert "no Git Bash found" in reason and "bash on PATH=None" in reason

@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _git_bash as _gb
 from tools import stop_claim_gate as gate
 
 # (cwd, shape, answer): run from <tmp>/<cwd>; ../rc is RC, ../other another
@@ -255,11 +256,7 @@ def test_without_is_a_multiset_difference():
 
 
 def _git_bash():
-    for name in ("bash",):
-        path = shutil.which(name)
-        if path and "system32" not in path.lower():
-            return path
-    return None
+    return _gb.git_bash()
 
 
 def _no_window():
@@ -272,7 +269,7 @@ def test_bash_does_not_hand_the_substitution_to_the_command():
     command's arguments."""
     exe = _git_bash()
     if exe is None:
-        pytest.skip("no bash on this box (the WSL launcher is not used)")
+        pytest.skip(_gb.skip_reason())
     done = subprocess.run(
         [exe, "-c", 'r=$(printf "%s" --no-verify) printf "[%s]" A B; echo;'
          ' r=`printf "%s" --no-verify` printf "[%s]" C'],
