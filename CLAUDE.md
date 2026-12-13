@@ -284,7 +284,7 @@ RC channel code: `RC`. Kit conformance: `tests/test_fleet_kit_conformance.py`. E
 
 **SCRATCH ROOT (MAIN ORDER 2026-11-16 2145).** Every scratch, temp, probe and tmpfile goes in `<sidecar>\RC\Scratch` (`python ops/loop/scratch_root.py`) or the session scratchpad - never a drive root, never `..` out of a cwd or worktree, never WSL `/mnt/<x>/`. Guard `tests/test_no_drive_root_scratch_e2145.py`.
 
-**Known overlaps with FLEET-COMMON, kept as RC gates until MAIN rules:** item 1 vs the RC operator gates (halt boundary, frozen files, smart-quote sweep, RM-501 repair, attended confirmation of a note-only act); item 2 vs the 500-token cap (tighter binds); item 5: every Settled line carries `Reverses if:` (RM-494); `/done` runs in ONE sub-agent (`tools/done.md`).
+**Known overlaps with FLEET-COMMON, kept as RC gates until MAIN rules:** item 1 vs the RC operator gates (halt boundary, frozen files, smart-quote sweep, RM-501 repair, attended confirmation of a note-only irreversible / out-of-tree act); item 2 vs the 500-token cap (tighter binds); item 5: every Settled line carries `Reverses if:` (RM-494); `/done` runs in ONE sub-agent (`tools/done.md`).
 
 ## Docs map
 
@@ -351,7 +351,7 @@ Before lifting ANYTHING external, check the license and say what it is.
 - Read every licence source (LICENSE vs `package.json`); whoever cleared it may not own it; a LICENSE can name NOBODY (read the copyright LINE).
 - BUSL-1.1 and GPL/copyleft = DO-NOT-VENDOR, even with verbal clearance. Always-legal path: re-implement from observed behaviour.
 - The WRAPPER does not clear the PAYLOAD: enumerate marks, icons, fonts, sample data and committed binaries. RC is Apache-2.0 and PUBLIC, so NC / SA assets cannot be absorbed.
-- A licence audit and a behaviour audit are DIFFERENT audits; enumerate EVERY top-level directory for both. An empty grep is a claim about your pattern. Do NOT write "audit the tarball, not the repo" (refuted).
+- A licence audit and a behaviour audit are DIFFERENT audits; enumerate EVERY top-level directory for both. An empty grep is a claim about your pattern. Do NOT write "audit the tarball, not the repo".
 
 ## Memory recall (Perseus Vault)
 
@@ -385,14 +385,14 @@ These govern HOW a step runs; the SHAPE of work is set by "Session Default" belo
 
 ## Session Default
 
-Every session is **orchestrated + multi-agent + self-adjudicating + self-adversarial** (operator 2026-07-30, restated 2026-09-09). Departing from it needs justification.
+Every session is **orchestrated + multi-agent + self-adjudicating + self-adversarial** (operator 2026-07-30, restated 2026-09-09).
 - The main window is the OPERATOR'S surface: main holds plan, merge, gate and report - never the doing. "It is faster inline" is not a reason.
 - Orchestrated: one merger, disjoint slices decided up front. Multi-agent: parallel, worktree-isolated where they write. Self-adjudicating: the producer never grades its own output. Self-adversarial: done-claims get a refutation pass defaulting to refuted; agreement is not evidence.
 - Only exception: a conversational answer (kit v10: even a one-line cosmetic is dispatched from the main thread).
 - Spec first, verified against ground truth (grep file:line, live state, git) before any code.
 - New session: get intent + acceptance criteria from the loop director or operator, re-probe live state, then build.
 - Act via worktree-isolated build agents + a read-only `verifier` gate before any merge or "done". Every `.claude/commands/*.md` carries the SUBAGENT-FIRST and kit v10 DISPATCH blocks.
-- Subagents that generate files (esp. tests) run ruff before reporting done.
+- Subagents that generate files run ruff before reporting done.
 
 ## Halt boundary and the headless-looping program (STRICTER than FLEET-COMMON item 1)
 
@@ -468,7 +468,7 @@ Shape (RM-494, FLEET item 5): every line is the RECORD of a measurement at a dat
 - **`web/js/dashboard.js` is GONE** (quarantined `90c54ef5`); the `dashboard.js:5055` `_replayQueueLabel` 920 bug died with it - closed fence. Reverses if: `web/js/dashboard.js` reappears in the git index.
 - **ADR-008 unified asset-hash:** `web/{js,css}/panels/*` edits auto-reload; no restart for asset-only changes. Reverses if: an asset-only edit is measured NOT reloading, or ADR-008 is superseded.
 - **No-em-dash retroactive purge is done; the `"-"` sentinel is operator-approved; the smart-quote retro-sweep is NOT done** (operator-gated). Reverses if: the operator lifts the smart-quote gate, or a glyph audit finds em/en dashes in a swept class.
-- **The all-173 DS_SWEEP is CLOSED (173/173).** Do not re-open the roster or re-scan for uncovered champions; further growth needs a schema lift, not another pass. Probe traps: `POST /rank` is the CARRY scorer (use `/rank-<archetype>`). Reverses if: Riot ships a champion beyond the 173 (sweep that one only) or a schema lift lands.
+- **The all-173 DS_SWEEP is CLOSED (173/173).** Do not re-open the roster or re-scan for uncovered champions; further growth needs a schema lift, not another pass. Probe traps: `POST /rank` is the CARRY scorer and ignores enemy shares (use `/rank-<archetype>`); `item_ids=[]` under-ranks amp items. Reverses if: Riot ships a champion beyond the 173 (sweep that one only) or a schema lift lands.
 - **The live-gated set is NOT synthetically drainable** (measured; dominant kill = substitution). See `docs/LIVE_GAME_GATED_SYNC.md`. Reverses if: a synthetic harness is MEASURED closing a gated row without substitution.
 - **Pre-2026-07 ledger commit citations are ~50% unresolvable, EXPECTED; most are the PARTIAL 2026-06-21 filter-repo rewrite and RECOVERABLE.** The work landed: verify by merge hash / file / test, never by a slice hash. The 06-21 map is NOT retained: `.git/filter-repo/commit-map` is the 2026-11-01 map; look a hash up in both, then `docs/SHA_CITATION_MAP.md` (RM-501, from the 06-21 map). Repair tool `tools/rewrite_sha_citations.py` (RM-501: never applied to the append-only history files). Reverses if: RM-501's repair is applied to a file - then re-derive that file's unresolvable count and restate it.
 - **Live DS truth = `data/daemon_slayer/current.txt` + `agents/daemon_slayer/__init__.py` + `/health`.** DS coverage prose is a DS-batch docs-sync job, never recomputed in a general sync. Reverses if: DS gains a different version authority (e.g. `/health` stops reporting `ENGINE_VERSION`).
