@@ -45,4 +45,3 @@ _install_anthropic_key_guard()
 # of living on in the worker for the rest of the session. Registered by name
 # (a rootdir conftest may declare pytest_plugins) rather than re-exported.
 pytest_plugins = ["tests._class_state_release", "tests._httperror_close"]
-
