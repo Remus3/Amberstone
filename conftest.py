@@ -11,8 +11,6 @@ import os
 import sys
 from pathlib import Path
 
-import pytest
-
 # MAIN ORDER 2026-10-25 2045 item 2 (RM-907): one BLAS thread per test
 # process. Measured on this 16-thread box: `import numpy` (OpenBLAS) commits
 # ~496 MB of private memory per process for per-thread buffers, 14 MB with
@@ -46,18 +44,5 @@ _install_anthropic_key_guard()
 # sites in the DS suite) is released when that class's tests are done, instead
 # of living on in the worker for the rest of the session. Registered by name
 # (a rootdir conftest may declare pytest_plugins) rather than re-exported.
-pytest_plugins = ["tests._class_state_release"]
+pytest_plugins = ["tests._class_state_release", "tests._httperror_close"]
 
-
-@pytest.fixture(autouse=True)
-def close_httperrors_between_tests():
-    """P3: close every HTTPError a test built (py3.14 tempfile-backed fp)."""
-    from tests._httperror_close import Tracker
-
-    tracker = Tracker()
-    tracker.install()
-    try:
-        yield
-    finally:
-        tracker.uninstall()
-        tracker.close_all()

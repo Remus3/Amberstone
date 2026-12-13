@@ -189,9 +189,7 @@ def _shells():
     if bash:
         found.append(pytest.param([bash, "-c"], id="bash"))
     else:  # loud, never a silent drop (s192 P4)
-        found.append(pytest.param(
-            "nobash", id="bash-missing",
-            marks=pytest.mark.skip(reason=_gb.skip_reason())))
+        found.append(pytest.param("nobash", id="bash-missing"))
     return found or [pytest.param(None, id="none")]
 
 
@@ -199,6 +197,8 @@ def _shells():
 def test_the_shell_prints_a_later_git_word(argv):
     if argv is None:
         pytest.skip("no PowerShell or bash on this box")
+    if argv == "nobash":
+        pytest.skip(_gb.skip_reason())
     if shutil.which("git") is None:
         pytest.skip("no git on PATH: the probe cannot tell a run")
 

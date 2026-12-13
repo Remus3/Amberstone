@@ -3,10 +3,12 @@ miss skips with a reason that names what was found."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
 from tests import _git_bash
+from tests._module_view import bind_which
 
 
 def test_never_the_wsl_launcher():
@@ -22,12 +24,12 @@ def test_picks_git_bash_even_when_wsl_launcher_is_first_on_path(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_GIT_BASH_PATH", raising=False)
     monkeypatch.setenv("PATH", r"C:\Windows\System32;" + os.environ["PATH"])
     got = _git_bash.git_bash()
-    assert got and "system32" not in got.lower() and os.path.isfile(got), got
+    assert got and "system32" not in got.lower() and Path(got).is_file(), got
 
 
 def test_no_git_means_none_and_loud_reason(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_GIT_BASH_PATH", raising=False)
-    monkeypatch.setattr(_git_bash.shutil, "which", lambda n: None)
+    bind_which(monkeypatch, _git_bash, lambda n: None)
     if os.name == "nt":
         assert _git_bash.git_bash() is None
     reason = _git_bash.skip_reason()

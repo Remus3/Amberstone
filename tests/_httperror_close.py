@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import urllib.error
 
+import pytest
+
 
 class Tracker:
     def __init__(self) -> None:
@@ -37,3 +39,15 @@ class Tracker:
                 err.close()
             except Exception:  # noqa: BLE001 - teardown must never raise
                 pass
+
+
+@pytest.fixture(autouse=True)
+def close_httperrors_between_tests():
+    """P3: close every HTTPError a test built (py3.14 tempfile-backed fp)."""
+    tracker = Tracker()
+    tracker.install()
+    try:
+        yield
+    finally:
+        tracker.uninstall()
+        tracker.close_all()
