@@ -106,7 +106,12 @@ MODEL_TRIAL_MEASURE = (
 # `executor_effort` as the fallback; this constant is what effort_trial_measure
 # judges and a test pins it equal to the config. MAIN reads the result 2026-11-22;
 # the end date matches the model trial's, and nothing flips back on it.
-EFFORT_TRIAL = {"ds": "medium", "research": "medium"}
+EFFORT_TRIAL = {"ds": "medium", "research": "medium", "true-audit": "medium"}
+# RM-2139 (MAIN ruling 2026-12-13 MF-5, docs/rulings/2026-12-13-mf5-lane-restart.md):
+# true-audit re-arms only at opus medium and its first 20 runs after the restart are the
+# trial. A lane named here is RUN-COUNTED (its first N kit rows at the trial effort,
+# measured by tools/rc_lane_cost.py --trial), not dated, so effort_trial_measure skips it.
+EFFORT_TRIAL_RUNS = {"true-audit": 20}
 EFFORT_TRIAL_START = "2026-11-14"
 EFFORT_TRIAL_END = "2026-12-08"
 EFFORT_TRIAL_MEASURE = (
@@ -489,7 +494,7 @@ def trial_measure(usage, cycles, *, start=MODEL_TRIAL_START, end=MODEL_TRIAL_END
 def effort_trial_measure(usage, cycles, *, start=EFFORT_TRIAL_START, end=EFFORT_TRIAL_END,
                          before_days: int = 7) -> dict:
     """The effort trial's twin of trial_measure: {lane: {"before", "during"}} for each
-    EFFORT_TRIAL lane (a lane with no rows still reports, all zero). "during" counts
+    dated EFFORT_TRIAL lane, not EFFORT_TRIAL_RUNS (a lane with no rows still reports). "during" counts
     only runs the kit logged at the trial effort, since the start day also holds that
     lane's earlier runs at the default. Figures per EFFORT_TRIAL_MEASURE; the
     verifier-rejected and reverted share is the merger's, not here."""
@@ -498,7 +503,8 @@ def effort_trial_measure(usage, cycles, *, start=EFFORT_TRIAL_START, end=EFFORT_
     return {lane: {"before": _window(usage, cycles, lane, before_from, start),
                    "during": _window(usage, cycles, lane, start, _day_after(end),
                                      want_effort=effort)}
-            for lane, effort in sorted(EFFORT_TRIAL.items())}
+            for lane, effort in sorted(EFFORT_TRIAL.items())
+            if lane not in EFFORT_TRIAL_RUNS}
 
 
 # ------------------------------------------------------------------ CLI
