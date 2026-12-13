@@ -49,6 +49,16 @@
 
 ---
 
+# 2026-12-11 - session 190: s189 push CI read and fixed forward, CLI repin, py312 venv, mypy triage, web/js ASCII (LEDGER 2134)
+
+- s189 push CI ci 48697043634: 3 of 115,597 failed (I001 census pin + 2 playwright flakes); fixed forward by sorting the 2 I001 sites in tft/tft_live_analysis.py (`01a4ba5b2e`), pins lowered to 447 / 2534, not loosened.
+- RM-2188 repin 2.1.346 (`962ac79959`); RM-2186 py312-ci venv (`93c5c86f96`); RM-2185 mypy triage (`edd32d064f`); RM-2191 web/js ASCII (`ca9d6f6372`). Filed RM-2193..RM-2198.
+- Trap: precommit archmap gate reads the WORKING TREE; a marked-file line shift needs docs/ARCHITECTURE.md regenerated in the same commit.
+- What's next: read the s190 /done push CI; DS :8860 /health (RM-2183); soak read-backs; ack the upstream drift (cdragon 16.24.8451217 -> 16.24.8469498).
+- Do NOT redo: the pin lowering (loosening a ratchet is wrong), the venv, the web/js escapes.
+
+---
+
 # 2026-12-10 - session 189: s188 push CI green, TFT vision spend gate, Comp Book polish, augment reco remount (LEDGER 2133)
 
 - s188 push CI on `db4c788bc6` all green (ci 48575660419, docs-guards 48575660111, codeql, fleet-identity-guard). RM-2184 closed.

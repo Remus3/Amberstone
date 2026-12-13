@@ -1,15 +1,21 @@
 NEXT SESSION
 ------------
-SESSION: 193
+SESSION: 194
 Mode: carried unchanged - docs/rulings/2026-12-05-operator-autonomy-grant.md, the ops/loop/control/backlog.md queue and the operator's verbatim continue
    order (act, do not ask; operator-gated items below wait for chat).
-NEXT ACTION (1): read the CI of the s192 /done push (origin 59cb4e4ec9..HEAD; mode=full because conftest.py changed; `gh run list --branch main --limit 8`).
-   Acceptance: ci + docs-guards + codeql + fleet-identity-guard green; I001 pins (Import 447, span rows 2534) hold; no "Implicitly cleaning up" regressions; fix
-   forward any red (3.12 venv `<sidecar>\RC\Tools\py312-ci`, recipe docs/OPERATIONS.md); `python tools/bot_merge_check.py` after. Then confirm the next scheduled
-   nightly ci is green (48950952910 failed on the PRE-fix head; RM-2201). Never push with a sweep bypass without a fresh operator word.
+NEXT ACTION (1): read the CI of the s193 /done push (docs-only push: expect docs-guards only, no ci; `gh run list --branch main --limit 8`). The s192 /done push head
+   8517d6d850 went RED (ci 49097003267 job check dual-suite step; docs-guards 49097003206: 2 failed, 6937 passed); s193 fixed forward the SAME two doc tests: pinned next-free RM id
+   moved to RM-2202 (docs/DS_SWEEP_TRACKER.md) and ROADMAP.md trimmed 232 -> 230 lines (RM-2199 row dropped as done, RM-2201 folded into RM-2200) so the
+   _KNOWN_BROKEN baseline entry ROADMAP.md:231 is broken again (never edit the baseline). Local read-back: 5 test files 51 passed exit 0. UNVERIFIED: whether ci
+   49097003267 had OTHER failures beyond those two (`gh run view 49097003267 --log-failed`); full suite: covered by ci 49097003267 (red, tree identical but .md). Then confirm the
+   next scheduled nightly ci is green (48950952910 failed on the PRE-fix head; RM-2201); `python tools/bot_merge_check.py` after (s193: clean).
+   Never push with a sweep bypass without a fresh operator word.
+NEXT ACTION (1b), docs-guards annotation: `non-ASCII in agents/agent6_auditor/reports/ - repair locally: python tools/sanitize_agent6_reports.py --apply, then an operator
+   commit` (NOT run in s193: it could touch the 4 untracked agent6_auditor paths, which are operator-gated P10; re-run docs-guards to see if it is a failing step).
 NEXT ACTION (2), autonomous (owed read-backs): DS :8860 `/health` live verify of ENGINE 1.293.0 / patch 16.24.1 at the next app launch (RM-2183); packaged
    `soak.py --state dormant` read-back (RM-2181 dev-measured 190.7 MB vs budget 215); RM-2180 active-mode slopes (packaged 35-min soak or the RM-2173 4 h
    soak). The LIVE_GAME_GATED_SYNC read-at rows and BACKLOG.md:38 docs-sync is CLOSED (s187 C1): they are dated measurement records, never bump them.
+S193 FACTS (LEDGER 2137): s192 /done push CI red on 2 doc-text tests, fixed forward as above; reap kept 7 lane worktrees, listed 6 agent-* (unmerged commits / dirty, left).
 S192 FACTS (LEDGER 2136; operator word "Continue"): C1 s191 push CI all green (ci 48984142738, docs-guards 48984142846); P4 (`9689b4cbbc`, tests/_git_bash.py
    resolver), P3 (HTTPError ResourceWarning: tests/_httperror_close.py autouse fixture via root conftest.py pytest_plugins), P6 (CLAUDE.md 52212 B = 85.0 percent) DONE,
    each verifier CONFIRMED. Gated -n 2 suite on e431afa616: 2 failed (conftest.py trailing blank line), fixed `6edd3223b6`, NOT re-run (push is mode=full). A

@@ -2,6 +2,14 @@
 
 ---
 
+# 2026-12-13 - session 193: fix-forward of the s192 /done push red (LEDGER 2137)
+
+- ci 49097003267 / docs-guards 49097003206 on 8517d6d850 red on 2 doc tests; fixed by doc text only (tracker pin moved, ROADMAP.md 230 lines).
+- What's next: read the s193 push CI; check ci 49097003267 for other failures; nightly; agent6 sanitizer annotation (operator-gated).
+- Do NOT redo: the pin/ROADMAP fix; never edit the _KNOWN_BROKEN baseline.
+
+---
+
 # 2026-12-13 - session 192: s191 push CI green, P4 silent skip, P3 HTTPError leak, P6 CLAUDE.md trim (LEDGER 2136)
 
 - s191 push CI all green (ci 48984142738, docs-guards 48984142846). Nightly 48950952910 failed on the pre-fix head: confirm the next nightly.
@@ -20,13 +28,3 @@
 - docs-guards post-pytest steps run locally clean; the 350-module md-guard pytest step first runs on the push.
 - What's next: read the s191 /done push CI (ci + docs-guards on `311515445f`'s tree); then DS :8860 /health, soak read-backs, operator asks.
 - Do NOT redo: the s190 CI fix, the drift triage.
-
----
-
-# 2026-12-11 - session 190: s189 push CI read and fixed forward, CLI repin, py312 venv, mypy triage, web/js ASCII (LEDGER 2134)
-
-- s189 push CI ci 48697043634: 3 of 115,597 failed (I001 census pin + 2 playwright flakes); fixed forward by sorting the 2 I001 sites in tft/tft_live_analysis.py (`01a4ba5b2e`), pins lowered to 447 / 2534, not loosened.
-- RM-2188 repin 2.1.346 (`962ac79959`); RM-2186 py312-ci venv (`93c5c86f96`); RM-2185 mypy triage (`edd32d064f`); RM-2191 web/js ASCII (`ca9d6f6372`). Filed RM-2193..RM-2198.
-- Trap: precommit archmap gate reads the WORKING TREE; a marked-file line shift needs docs/ARCHITECTURE.md regenerated in the same commit.
-- What's next: read the s190 /done push CI; DS :8860 /health (RM-2183); soak read-backs; ack the upstream drift (cdragon 16.24.8451217 -> 16.24.8469498).
-- Do NOT redo: the pin lowering (loosening a ratchet is wrong), the venv, the web/js escapes.
