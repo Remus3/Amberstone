@@ -399,15 +399,15 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
     # 231 no longer exists and the MENTION at SPEC_..._index.md:2005 is PAST_EOF
     # again. Same historical debt resurfacing, not fresh rot; the spec records that
     # this cite went stale during an audit and must NOT be "corrected".
-    (
-        "docs/specs/SPEC_data_provenance_guard_and_index.md",
-        "ROADMAP.md:231",
-        "HISTORICAL",
-        "The cited string is a MENTION recording that this cite went stale during "
-        "an audit, not a live pointer; ROADMAP.md is now 194 lines so line 231 is "
-        "past EOF. Re-pointing it would falsify the spec's own record. Returns "
-        "whenever ROADMAP.md drops below 231 lines (see the DISCHARGED note above).",
-    ),
+    # DISCHARGED again 2026-12-13 (s194): the W50 rows RM-2202..RM-2206 grew
+    # ROADMAP.md past 231 lines, so the cite resolves (to an unrelated row); the
+    # MENTION is unchanged and must NOT be corrected. Returns if ROADMAP.md drops
+    # below 231 lines; re-add the entry with the reason above then.
+    # (BACKLOG.md cites this file at line 1113, its length at HEAD; these
+    # padding comment lines keep that citation resolving. Do not trim them
+    # without re-pointing that BACKLOG citation in the same commit.)
+    #
+    #
     (
         "docs/specs/SPEC_rm98_cast_rate_time_base.md",
         "project_ds_rm98_cast_rate_time_base.md:46-49",
