@@ -492,6 +492,20 @@ _SHADOW_MODULES = (
 
 
 @pytest.fixture(autouse=True)
+def close_httperrors_between_tests():
+    """P3: close every HTTPError a test built (py3.14 tempfile-backed fp)."""
+    from tests._httperror_close import Tracker
+
+    tracker = Tracker()
+    tracker.install()
+    try:
+        yield
+    finally:
+        tracker.uninstall()
+        tracker.close_all()
+
+
+@pytest.fixture(autouse=True)
 def reset_cs_retention_between_tests():
     try:
         from dashboard._cs_retention import reset_cs_retention
