@@ -3,7 +3,8 @@ NEXT SESSION
 SESSION: 194
 Mode: carried unchanged - docs/rulings/2026-12-05-operator-autonomy-grant.md, the ops/loop/control/backlog.md queue and the operator's verbatim continue
    order (act, do not ask; operator-gated items below wait for chat).
-NEXT ACTION (1): read the CI of the s193 /done push (docs-only push: expect docs-guards only, no ci; `gh run list --branch main --limit 8`). The s192 /done push head
+LANES: off since 2026-12-05 (s181) by RC; S144_LANES_STOP gated-suite hold (kit-v36 adoption); re-arm due first session after push CI reads green, no later than 2026-12-16 (MAIN ruling 2026-12-13 W50 MF-5); slip: s194 plans a gated whole suite for its /done push (a planned whole suite moves the date to the first day both clear)
+NEXT ACTION (1): read the last push's CI (`gh run list --branch main`) and file each red as an RM row this session. Here: the CI of the s193 /done push (docs-only push: expect docs-guards only, no ci; `gh run list --branch main --limit 8`). The s192 /done push head
    8517d6d850 went RED (ci 49097003267 job check dual-suite step; docs-guards 49097003206: 2 failed, 6937 passed); s193 fixed forward the SAME two doc tests: pinned next-free RM id
    moved to RM-2202 (docs/DS_SWEEP_TRACKER.md) and ROADMAP.md trimmed 232 -> 230 lines (RM-2199 row dropped as done, RM-2201 folded into RM-2200) so the
    _KNOWN_BROKEN baseline entry ROADMAP.md:231 is broken again (never edit the baseline). Local read-back: 5 test files 51 passed exit 0. UNVERIFIED: whether ci

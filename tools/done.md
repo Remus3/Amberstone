@@ -382,11 +382,17 @@ block lost it) and read it back with `--current` - that read-back is the recorde
 The next session's SessionStart hook (`tools/rc_facts.py`) prints `Session <n+1> checklist`
 from it.
 
+**LANES LINE (W50-RC-2, RM-2203)** (MAIN ORDER 2026-12-13-1546 item 2, MAIN ruling 2026-12-13 W50 MF-5). Every hand-off carries exactly ONE `LANES:` line, under the `Mode:` line and above the first next action, ASCII, one physical line: `LANES: on since <YYYY-MM-DD> (s<n>) by <operator|MAIN|RC>[; <note>]` or `LANES: off since <YYYY-MM-DD> (s<n>) by <operator|MAIN|RC>; <why>; re-arm due <condition>, no later than <YYYY-MM-DD> (MAIN ruling 2026-12-13 W50 MF-5)[; slip: <reason>]`. Source the facts live: on/off = `ops/loop/control/lanes/S144_LANES_STOP` present or absent; since = that file's mtime (or the re-arm date); who = the order recorded in the stop file / LEDGER. MF-5 sets the due date 2026-12-16 (re-arm at the first session after the push CI reads green); a red CI or a planned whole suite moves it to the first day both clear, and then the line MUST carry `slip: <reason>`. Guard `tests/test_w50_rc2_handoff_lanes_line.py`.
+
+**CI-FIRST NEXT ACTION (W50-RC-3, RM-2204)** (MAIN ORDER 2026-12-13-1546 item 3). The hand-off's FIRST next action is always: read the last push's CI result (`gh run list --branch main`, then `gh run view <id> --log-failed` on each red) and file each red as an RM row within one session. Any other next action comes after it.
+
 ```
 NEXT SESSION
 ------------
 SESSION: <n+1>
-Next action: <the one thing "continue" should work on>
+Mode: <carried unchanged>
+LANES: <on|off> since <YYYY-MM-DD> (s<n>) by <operator|MAIN|RC>; ... (LANES LINE above)
+Next action: read the last push's CI (gh run list --branch main) and file each red as an RM row; then <the one thing "continue" should work on>
 Carried forward (not acted on yet): <every unacted item from the previous file>
 Context: <key files / endpoints / live-state to probe first>
 Acceptance: <how the next session knows it is done>
