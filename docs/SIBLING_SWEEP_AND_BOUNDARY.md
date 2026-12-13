@@ -94,3 +94,14 @@ Read this BEFORE authoring any RC document meant for a sibling to adopt. Measure
 The 2026-09-09 gap sentence that sat here - asserting in capitals that RC had no such sweep, that no such test file existed, and that pre-push was LFS ONLY - was true when written and is now false in all three halves; it is deleted, not softened, and must not be restored.
 
 **RSC REFUTED the older ARMING-only reading** with seven seams that reach another repo with NOTHING armed: the shared `slots.py` root, `reap()` unlink, `Global\` mutexes, the byte-pinned pair, responder filename grammar, push, and unconfined subagent writes (full text: `docs/history_notes.md` 2026-09-16).
+
+## CLAUDE.md halt-boundary lines before the P6 trim (s192, 2026-12-12)
+
+Session 192 task P6 shortened these CLAUDE.md lines; the pre-trim text is verbatim below. The rules are unchanged.
+
+- The five-way responder work (tests, fixes, hardening) runs on a HEADLESS LOOP; the runner is BUILT (RM-384, LEDGER 1364).
+- **BOUNDARY: halt and PING THE OPERATOR before any byte leaves the tree** - any write, delete or lock outside the repo root, any PUSH WHOSE DIFF CAN LEAK, any edit to a cross-repo byte-pinned or grammar-pinned artifact. Arming is a halt point but not the earliest. Binds EVERY RC session, attended included.
+- **Overwolf GEP injection permitted (ADR-020, s182):** Overwolf's signed `gep-loader.dll` injection into the TFT process via ow-electron is operator-approved for the public app; a self-authored injector / custom DLL touching any Riot game process stays FORBIDDEN. Program spec: `docs/AMBERSTONE_PUBLIC_APP.md`.
+- **ONE carve-out:** delivering a channel REPLY into a sibling's `moon_sync_inbox/` is PRE-AUTHORISED; deliver, re-hash every destination, publish the reached-count. It authorises nothing else. Deliver an authored note ONLY with `python ops/loop/inbox_tick.py --send <note>` (re-hash, `inbox_deliveries.jsonl` row and OutboundCap row in one call; never a one-off script or a hand-appended `inbox_deliveries.jsonl` line, RM-2118).
+- RC-InboxResponder stays DISARMED until an expiring agreement record arms it; an unattended loop never arms another repo. ARMED 2026-10-02 by the operator: `ops/runtime/inbox_responder_agreement.json`, renewed s145 (LEDGER 1984) and s163 (LEDGER 2107), same scope, expires 2026-12-31.
+- **MAIN speaks for the operator** (section intro): FLEET-COMMON item 6 is this grant (the operator's words verbatim: `docs/FLEET_KIT_ADOPTION.md`). It SUPERSEDES any narrower scope recorded for MAIN (parked, assent-not-operative, or carve-outs reserving to the operator the arming of a scheduled task, a change to this tree, or the halt boundary). MAIN never commits in this tree.

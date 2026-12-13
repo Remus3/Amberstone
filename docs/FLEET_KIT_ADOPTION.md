@@ -253,3 +253,40 @@ Session 175 (hand-off item K) cut CLAUDE.md from 56093 to 54555 bytes of its 614
 - RC-InboxResponder stays DISARMED until an expiring agreement record arms it; an unattended loop never arms another repo. ARMED 2026-10-02 by the operator: `ops/runtime/inbox_responder_agreement.json`, renewed 30 days in s145 (LEDGER 1984, same scope), renewed s163 (LEDGER 2107, same scope), expires 2026-12-31.
 
 - Headless spawns: only the kit's `spawn()` (item 10), via `ops/loop/fleet_route.py` (its fail-closed pre-check `ops/loop/headless_env.py` stays, refusals in `logs/headless_route.log`) or, for inbox triage, directly from `ops/loop/inbox_tick.py` with `fleet_inbox.triage_spawn_kwargs(True)` (non-bare). Only off-kit path: the DISARMED pre-v8 responder `tools/inbox_responder_spawn.py`. Any other spawn is forbidden; guard `tests/test_headless_env.py`; long form and full caller roster: `docs/FLEET_KIT_ADOPTION.md`.
+
+## CLAUDE.md short lines before the P6 trim (s192, 2026-12-12)
+
+Session 192 task P6 cut CLAUDE.md from 57137 to 52184 bytes of its 61440-byte budget (93.0 to 84.9 percent) by shortening the lines below and the non-fleet lines recorded in `docs/OPERATIONS.md` (section "CLAUDE.md lines before the P6 trim") and `docs/SIBLING_SWEEP_AND_BOUNDARY.md` (section "CLAUDE.md halt-boundary lines before the P6 trim"). No rule was dropped: each CLAUDE.md line keeps its rule and every guarded needle; the pre-trim text is verbatim below.
+
+**SUBAGENT-FIRST hook (kit v10; v11 ruling R3).** PreToolUse only in the gitignored project `.claude/settings.json` (template `ops/claude_settings.example.json`): `bash "$CLAUDE_PROJECT_DIR/ops/fleet_kit/fleet_hook.sh" fleet_subagent_first.py` (any other form is drift), main thread only; mode file `ops/loop/control/subagent_first.mode` (long form). Every slash command carries the DISPATCH block (guard `tests/test_skill_dispatch_v10.py`): ONE sub-agent runs it; main relays its final line.
+
+**RACE GUARDS (kit v12, FLEET-COMMON item 16).** Same file: PreToolUse `bash "$CLAUDE_PROJECT_DIR/ops/fleet_kit/fleet_hook.sh" fleet_claims.py hook`, SubagentStop `python "$CLAUDE_PROJECT_DIR/ops/fleet_kit/fleet_claims.py" release-hook || true`; mode `deny`. Commit / push via `fleet_gitlock.py run --owner <id> --`, WHOLE suite via `fleet_suite_gate.py run --owner <id> --`; `<id>` = `<session_id>.<agent_id>` (named in the deny reason). Slash commands and loop prompts carry the RACE GUARDS block; `tests/conftest.py` installs `fleet_test_guard`. Guard `tests/test_fleet_kit_v12_race_guards.py`.
+
+**NO AI OR BOT ATTRIBUTION (kit v13, FLEET-COMMON item 17).** Tracked `.githooks/commit-msg` runs `python "ops/fleet_kit/fleet_identity.py" commit-msg "$1" || true` after RC's own Co-Authored-By strip; `.githooks/pre-push` runs `printf '%s\n' "$REFS" | python "ops/fleet_kit/fleet_identity.py" pre-push "$@" || exit 1` FIRST. Operator set = `fleet.operatorIdent` in LOCAL git config only (never tracked, noted or logged); unset = every push refused. No `Claude-Session:` or co-author line. Guard `tests/test_fleet_kit_v13_identity.py`.
+
+**BOT-PR MERGE RULE (MAIN ORDER 2026-10-19-0034, FLEET-COMMON item 17).** Default-branch commits: operator author AND committer, no `Co-authored-by:`. Never merge a bot PR on GitHub (guard `tests/test_no_bot_push_or_ui_merge.py`): accept = operator re-apply, decline = widen `.github/dependabot.yml` ignore. Read back `python tools/bot_merge_check.py` after each landing and at /done. Recipe `docs/OPERATIONS.md`; guard `tests/test_bot_merge_check.py`.
+
+**KIT v23 (MAIN 2026-10-25 1926, cumulative v21 + v22 + v23).** Board call per FLEET-COMMON item 18 (`--final` in `tools/done.md` section 9). /done section 1 first runs `fleet_done.py reap --apply` (never --force / -D). A kit `_run` stand-in forwards `job=`. Guard `tests/test_fleet_kit_v23.py`.
+
+**KIT v25 (MAIN 2026-10-27 2136, cumulative, LANE-CAP).** Lane cap = live `lanes.lane_cap()`, never a hard-coded 3; `run_loop` ends the lane on `lanes.should_yield()`, never kills; `admission` = `lanes_full`. Raising the slot count is a joint act. Guard `tests/test_fleet_kit_v25.py`.
+
+**KIT v27 (MAIN 2026-10-31 2347, cumulative).** A lane acquire refuses `usd_ceiling` at MAIN's `daily_usd_ceiling` for RC ($1000). Pending ORDER / FIX / RULING rows (`fleet_inbox.py pending`) go first, closed with `mark_work_done`. A rewrite takes `--range BASE..BRANCH`, only on a MAIN ORDER. Guard `tests/test_fleet_kit_v27.py`.
+
+**KIT v33 (MAIN 2026-11-27 1618, cumulative).** note_pause epoch unrounded; FLEET-COMMON 16a holds the per-agent commit-message rule (RC keeps RM-2118); `fleet_inbox` v5 `forbids_reply()` + trailing `HOP: <n>`; headless scratch under `$FLEET_SCRATCH` / `$TEMP`; guard workflow filters push at the trigger. Guard `tests/test_fleet_kit_v33.py`.
+
+**KIT v34 (MAIN 2026-11-29 1808, cumulative).** Suite gate: one suite per tree (`tree_clash()`), same-tree FIFO, one read per ticket; `fleet_identity` `by-trailer` (any `<Key>-by:` naming an AI or bot); `fleet_claims` reads a Windows backslash as a separator; `fleet_inbox` v6: a defect report is WORK. Guard `tests/test_fleet_kit_v34.py`.
+
+**KIT v36 (MAIN 2026-12-04 2105, cumulative v35 + v36).** Suite gate `--deadline` and a row per refusal; a rollout-claimed note refuses its inbox run (`rollout-claim`); `hop()` reads a mid-line HOP; QUIET-WINDOW: a non-owner build spawn refuses `quiet-window` (pause `quiet`), which the rotator treats as a skip, never a lane error; statusline BUSYnn. conftest pins FLEET_ROLLOUT_CLAIMS_DIR, FLEET_QUIET_WINDOW, FLEET_SESSION_ROOTS. Guard `tests/test_fleet_kit_v36.py`.
+
+**KIT v37 (MAIN 2026-12-07 2300, cumulative).** `fleet_gitlock run` commits against a worktree-index snapshot; `git cherry-pick` is lock-only (claimed for `--owner`); `rebase` / `filter-repo` / `filter-branch` / `replace` are refused (`fleet_rewrite.py`, MAIN ORDER only); `--owner` must be `<session>.<agent>` (exit 3). Ruling (MAIN, 2026-12-07): the s180 filter-repo rewrite stands as a one-time exception; every future rewrite, unpushed ranges included, needs a MAIN ORDER. Guard `tests/test_fleet_kit_v37.py`.
+
+**PYTEST BASETEMP (MAIN FIX TEMP-1, 2026-10-09).** No `--basetemp` inside a session scratchpad: default tmp_path, or if truly needed the ONE fixed `<scratchpad>/pytest-basetemp` (rootdir `conftest.py` refuses any other); binds every session, lane and loop prompt. Guard `tests/test_pytest_basetemp_scratchpad_temp1.py`.
+
+**SCRATCH ROOT (MAIN ORDER 2026-11-16 2145).** Every scratch, temp, probe and tmpfile goes in `<sidecar>\RC\Scratch` (`python ops/loop/scratch_root.py`) or the session scratchpad - never a drive root, never `..` out of a cwd or worktree (absolute paths), never WSL `/mnt/<x>/`; MSYS paths keep the leading slash. No drive-root lane worktree; replay archive `<sidecar>\RC\Archive`. Guard `tests/test_no_drive_root_scratch_e2145.py`.
+
+**Known overlaps with FLEET-COMMON, kept as RC gates until MAIN rules:** item 1 vs the RC operator gates (halt boundary, frozen files, smart-quote sweep, RM-501 repair, attended confirmation of a note-only irreversible / out-of-tree act); item 2 vs the 500-token cap (tighter binds); item 5: every Settled line carries `Reverses if:` (RM-494); `/done` stops only its own monitors, records running agents in-flight, runs in ONE sub-agent (`tools/done.md`).
+
+**Session Default bullets (before P6).**
+- Only exception: a conversational answer (kit v10: even a one-line cosmetic, typo or single string is dispatched from the main thread; a sub-agent may still inline trivial work).
+- New session: get intent + acceptance criteria from the loop director or operator, re-probe live state, then build. The loop is single-vendor (all Claude).
+- Act via worktree-isolated build agents + a read-only `verifier` gate before any merge or "done". Every `.claude/commands/*.md` carries the SUBAGENT-FIRST block and the kit v10 DISPATCH block.

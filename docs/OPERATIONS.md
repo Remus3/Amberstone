@@ -1281,3 +1281,102 @@ Moved from `RC-NEXT-SESSION.txt` "Kit / gate procedure (carry)" on 2026-10-18 (s
 | `assets/wards/*.png` | Eight small minimap crops (ward spots), fixture art with no code loader; described only in `docs/qa/OVERLAY_LEGIBILITY_VARIANTS_2026-09-01.md` (RM-724) |
 | `ops/loop/config*.json` | The headless loop config and its variants; one index line each in `docs/LOOP_CONFIG_NOTES.md` (RM-724) |
 | `web/jsconfig.json` | Editor-only project file (VS Code import resolution over `js/**/*.js`, `checkJs` off); no build step, server or test reads it (RM-724) |
+
+## CLAUDE.md lines before the P6 trim (s192, 2026-12-12)
+
+Session 192 task P6 shortened the CLAUDE.md lines below (57137 to 52184 bytes of the 61440 budget). The pre-trim text is verbatim; the RC-rules / kit lines are in `docs/FLEET_KIT_ADOPTION.md` and the halt-boundary lines in `docs/SIBLING_SWEEP_AND_BOUNDARY.md`. CLAUDE.md keeps each rule and every guarded needle.
+
+Intro: Live League / TFT coaching dashboard. Reads Riot Live Client API, calls Claude Haiku for coaching and Sonnet for vision, writes JSON to `data/`, serves `:8888` HTTPS dashboard locally on Legion (1-PC, ADR-011). RC is tkinter-free (asyncio AppLoop; 3 residual .after() files, all frozen app-core). Daemon Slayer (`:8860`) computes real DPS math per champion.
+
+Rules-only note: **This file is RULES ONLY.** The long form of every rule - history, incidents, measurements, reasoning, dated evidence - is `docs/claude-md-history.md` (verbatim pre-condense snapshot). Read it when a short line below is ambiguous; never edit the snapshot to fix a fact, fix the rule here.
+
+Docs map:
+- **Deep references:** `docs/DAEMON_SLAYER.md` (DS engine; ENGINE_VERSION + patch live in its banner and `/health`, not here) - `docs/AGENTS.md` - `BACKLOG.md` (aspirational).
+- **DS seam route ownership (measured; guarded by `tests/test_claude_md_ds_route_attributions_rm336.py`):** `dps.py apply_rune_offense_grants` parsed by /dps + /hybrid + /rank-bruiser; `hybrid.py apply_ad_axis_ability_damage` parsed by /rank + /rank-bruiser, NOT /hybrid (credits PHYSICAL+TRUE; MIXED held; MAGIC permanently excluded); `ehp.py score_by=team_blended` parsed by /rank-tank only; `ult_rates.py apply_canonical_cast_rate_keys` - NO HTTP route parses it (RM-333). All DEFAULT-OFF.
+- **DS Arena mirrors:** credit their OWN DDragon stat line (R161 doctrine B), but DDragon carries no proc MAGNITUDE for burst mirrors, so the row's own `note` is the authority - doctrine B is NOT a licence to zero a mirror out (RM-323).
+- **ADRs:** `docs/adr/README.md` - check it before re-litigating a past choice.
+- **Dated artifacts** live in `docs/_archive/` (excluded from ripgrep).
+
+Topology:
+- Legion is the ONLY box (1-PC, ADR-011): League + Vanguard + RC + supervisor + vision + dashboard + OBS. Since the 2026-10-31 launcher cutover (PACKAGING_PLAN section 5) NO task starts RC: rc-shell launched with `--profile dev` spawns `ops/launcher/service_host.py`, which runs the supervisor, the LCU agent, the Live Client relay, the hotkey listener and Phase 3 in one job object. No autostart; quitting the app stops all of it.
+- LOOPBACK ONLY (operator order 2026-12-08, "remove tailscale as a thing"; ruling `docs/rulings/2026-12-08-remote-lcu-control.md`, ADR-005 superseded): every RC listener binds `127.0.0.1`, Host gates and cert SANs are loopback, no tailnet / LAN / phone access, no `RC_DASH_BIND` / `RC_DASH_CONTROL_NETS` / `TAILNET_NETS`. The Tailscale client stays installed; this is RC's posture only.
+- Host names never enter a tracked file, a note or a log (scrubbed 2026-10-09, MAIN 2246 sec 3-4); gitignored `ops/local_hosts.json` is no longer read for a live name. Placeholders `rc-host`, `example-tailnet`, `100.64.0.x`, `192.0.2.x` (RFC 5737) stay, because the history and leak guards still use them.
+- Peer machine row is history only (bridge decommissioned, ADR-012).
+- Vision `127.0.0.1:8889` is a SEPARATE `pythonw moon_vision_server.py` process, not in RC: RC's `dashboard/_vision_watchdog.py` respawns it, so an RC restart does not reload it. Game host is config: `core/game_host.py` `RC_GAME_HOST` (default `127.0.0.1`) for Live Client `:2999` + LCU.
+
+Cross-repo channel and byte pins:
+- Spelling traps: a checkout path may hold a REAL SPACE where its GitHub name uses a hyphen (on purpose); always QUOTE such paths (`-File C:\Some Sibling\x.ps1` unquoted fails silently).
+- A tracked copy of an outbound note, and any dated one-off report, goes to `docs/_archive/<yyyy-mm>/`; the `docs/` root holds living docs only, the repo root only entry points and standard files (MAIN 2246 sec 3).
+- `ops/loop/slots.py` + `ops/loop/winmutex.py` are BYTE-IDENTICAL-BY-CONTRACT, pinned by `SHARED_SHA256` in `tests/test_loop_concurrency.py`. Re-pin is a JOINT act: never regenerate digests from local disk; copy the sibling's file BYTE-level, never `write_text`.
+- Pin carriers: RC + Sibling-A + Sibling-B. Sibling-C is archived - never chase its digest. The newest participant vendors last.
+
+Paths:
+Machine paths are never written here (MAIN 2246 sec 3): `<repo>` = this checkout's root (`git rev-parse --show-toplevel`; code derives it from `Path(__file__)`, `$PSScriptRoot` or `%~dp0`).
+- Project root: `<repo>\`
+
+Hard rules:
+- **Hook findings are version-specific and expire - re-measure, never inherit.** Before concluding a hook did not fire, rule out an invalid `settings.json` and an untrusted workspace; presence is not proof, only end-to-end is (stage a banned glyph, commit, assert HEAD unchanged). Memory `reference_git_hooks_authoritative_and_traps`.
+- **No em-dashes or en-dashes, no smart quotes - ever.** 7-bit ASCII in all authored text incl. chat. Use ` - `. (Why: PS 5.1 ANSI-decodes no-BOM `.ps1`.) Em/en purge done (`tools/strip_em_dashes.py`; the `"-"` no-data sentinel is operator-approved); smart-quote retro-sweep NOT done (operator-gated). Not swept: `*.log*`, `docs/_archive/**`, `.jsonl`, binaries.
+
+Third-party lift: license gate:
+- A repo can contradict itself (LICENSE vs `package.json`): read both.
+- Whoever cleared it may not own it (credited prior authors = multiple holders).
+- A LICENSE can name NOBODY (unrendered template): read the copyright LINE. Also watch truncated licenses, commented-out manifest declarations, and `NOTICE` files naming adapted upstreams.
+- BUSL-1.1 = DO-NOT-VENDOR.
+- The WRAPPER does not clear the PAYLOAD: enumerate marks, icons, fonts, sample data and committed binaries. RC is Apache-2.0 and PUBLIC, so NC / SA assets cannot be absorbed. The trap is licence-family INDEPENDENT.
+- GPL/copyleft stays DO-NOT-VENDOR regardless of verbal clearance. Always-legal path: re-implement from observed behaviour.
+
+Memory recall (Perseus Vault):
+- Recall through that tool, not raw `perseus_vault_recall` (returns bodies twice).
+- Take a `key` from the listing and fetch that ONE entity when you need a body.
+- It is a MIRROR, never the source of truth: never fix a fact only in the vault. Re-sync after changing CLAUDE.md / Claude memory / LEDGER / ROADMAP / BACKLOG: `python tools/perseus_sync.py`; coverage: `--verify`.
+- `status: healthy` is NOT proof recall works; only `embedded == active` is.
+
+Session workflow and hand-off:
+- **Session-End Ritual** (`wrap` / `/done` / `end session`): procedure in `tools/done.md` (LEDGER entry in `docs/LEDGER.md`, never CLAUDE.md); independent steps in parallel. No banner, no review: the ONLY chat output is `Done ritual complete, safe to clear` (or `/done stopped: <reason>`).
+- **The hand-off (FLEET-COMMON item 5) is `RC-NEXT-SESSION.txt` in the REPO ROOT, TRACKED; the write is UNCONDITIONAL**, overwritten whole each /done (never appended, dated or duplicated). `Desktop\RC-NEXT-SESSION.lnk` is only a shortcut - do NOT write to the Desktop. `NEXT_SESSION_PROMPT.md` is RETIRED - do not recreate it or file its absence.
+- **Standing autonomy (operator 2026-12-05):** record `docs/rulings/2026-12-05-operator-autonomy-grant.md`, queue `ops/loop/control/backlog.md` (local, gitignored); the hand-off `Mode:` line carries both, work the queue until the operator halts; the halt boundary and frozen files still bind.
+- Do NOT probe the retired Peer bridge at wrap.
+
+Execution Efficiency and Session Default:
+- **R1** Files = Read / Edit / Write / Grep / Glob only. No Bash-mediated WRITES to tracked files (`tools/stop_claim_gate.py` reads them as unbacked claims); if you did, back the claim with `git show <sha> -- <path>`; never fabricate an Edit.
+- **R3** Visual tools only for rendered-pixel / layout checks and live-game capture; the UI-audit ritual + game-monitor are the sanctioned visual uses. Carve-out (ADR-019, operator s182): the desktop E2E harness `tools/desktop_e2e/` (tools venv, `--exclusive` gate) may screenshot and drive windows it launched; text comes from UIA, screenshots are evidence only (R2).
+- **Tiers:** Tier-0 cosmetic = `py_compile` (no suite, no restart); Tier-1 one module = `py_compile` + touched test files; Tier-2 schema / engine / scorer / item-effect / `ENGINE_VERSION` = full dual suite ONCE by merger via `fleet_suite_gate` `-n 4 --dist loadfile` + DS `:8860` restart; verifier = cited tests + `--collect-only` (table: `tools/done.md`). A whole suite runs only through the gate: never serial, never by a slice.
+- **R5** Classify every change into a tier; run only that tier. **R6** Run a suite ONCE; re-run only if edited since or the pipe glitched.
+- **R8** Never re-Read a file just Edited. **R9** Multi-agent is the default shape; substance decides, not file count. **R10** Batch independent reads. **R11** No screenshot ritual for backend / version / doc changes.
+- Hooks: PostToolUse `tools/pytest_guard.py` is py_compile-only and never runs a suite; PreToolUse `tools/text_first_guard.py` denies screen-text readers (escape hatch `ops/runtime/allow_visual.flag`).
+- Session Default opener: Every session is **orchestrated + multi-agent + self-adjudicating + self-adversarial** (operator 2026-07-30; restated 2026-09-09: "sub-agent first to keep main session quiet and clear, always"). Choosing it needs no justification; departing from it does.
+- Orchestrated: one merger, disjoint slices decided before work starts. Multi-agent: parallel, worktree-isolated where they write. Self-adjudicating: the producer never grades its own output. Self-adversarial: done-claims get a refutation pass defaulting to refuted; agreement between agents is not evidence.
+- Spec first, verified against ground truth (grep file:line, live `/api/state`, health.json, git) before any code.
+
+Testing Discipline, Verification, Other conventions:
+- **TDD first:** failing test, then fix, then the touched test files; the whole dual suite (`tests` + `agents/daemon_slayer/tests`) is the merger's ONE gated Tier-2 run. Every pytest runs from the repo root - never `pytest .`.
+- **Suite speed (MAIN ORDER 2026-10-25 2045):** in-session loops = touched modules or `--lf`; whole suite once at merge / /done, `-n 4` locally (never `-n auto`; operator 2026-11-10, "-n 4 standing": overrides MAIN 2045's `-n 8` for RC until the operator or MAIN changes it).
+- Do not restate suite counts anywhere; measure with `--collect-only -q` (doc counts are unguarded and go stale).
+- Before a mutation / fault-injection round, digest every durable store it could reach and attribute any change to a named writer before grading; an unattributed change voids the round.
+- Prefer assertions on computed quantities over data-fragile cross-item comparisons. Wrap class-accessed stubs with `@staticmethod`.
+- Before writing a probe or test, grep and cite file:line for every method, field and data shape it uses.
+- Verify external state live (API keys, account IDs, PIDs, "X is broken") before asserting it; never trust a stale doc or another agent's output.
+- Tier-2: the merger's gated suite run is fresh, on the final merged tree, before "green" (output to a FILE; assert the summary line AND the exit code); `ls` every cited test file, report counts observed THIS run. Never carry a subagent's count, CI claim or file claim forward unprobed: the `verifier` subagent re-runs only the cited test files + `--collect-only`, never a whole suite. When the pipe wedges, ground truth = `git status` + Edit result + pytest to a file + a DONE sentinel.
+- **Error handling:** never surface raw API errors (credit, 400, rate-limit, thinking-block) in any coach / dashboard panel; render a friendly degraded message and log the raw error to `logs/`.
+- **Engine / build:** validate champion-specific fixes per champion; grep sibling cases (champions, modes, duplicate build paths) and test each, root-cause first. Narrow a proc/effect fold from the tightest set, with a test that unrelated proc types are excluded, before widening.
+- **DS batch workflow:** next batch from ROADMAP, schema/engine change, tests green, bump engine version, commit + push, verify live, hand-off. Wait for the DS `:8860` restart to settle before launching a suite.
+- **Windows:** Claude Desktop may be an MSIX install (`%LOCALAPPDATA%\Packages`). Background daemons use `pythonw.exe`; every console-subsystem child of a windowless parent needs `creationflags=CREATE_NO_WINDOW`. Keep runtime records under the repo root (AppData is MSIX-virtualised).
+
+Runtime reference:
+- **Dashboard:** `web_dashboard.py` at `:8888` HTTPS; endpoints `/`, `/api/state`, `/api/health/all`, `/api/input`, `/api/command`, `/api/ds-preview`, `/metrics`. Viewed at `https://127.0.0.1:8888/` (loopback only); design baseline 1920x1080 WITH Chrome chrome (~1920x920 viewport); `main` flex-grows (no layout pinned to 1280). Cert: `tools/regen_rc_cert.ps1`. Per-host Anthropic key names are NOT recited here.
+- **Launch / scheduled tasks:** NO scheduled task (Topology; unregistered 2026-10-31); launcher state `ops/runtime/launcher_status.json`. Vision has NO task; `dashboard/server.py` self-heals `:8889`; DS `:8860` is a child of RC's DsWatchdog. Full list + restarts: `docs/OPERATIONS.md`.
+- **Vision:** the separate vision process self-grabs frames (`vision_server/_frame.py`; `screen_agent.py` has no task); coaches read `:8889/latest-frame`. `_run_vision()` gates on `_fetch_game_data() is not None`. Tiered: OCR first, Sonnet for misses; calibrate `data/vision_regions.json`. Its Live Client relay (`vision_server/_relay.py`) self-heals when stale and `GAME_HOST` is local.
+- **Mode detection:** `game_reader.py._process_game()` -> `core/game_snapshot.py`. ARAM Mayhem (`KIWI`) -> `MODE_ARAM`.
+- **Current state:** health/PID `ops/runtime/health.json`; game `data/{aram,arena,brawl,tft}_coaching_data.json`; activity `logs/YYYY-MM-DD.log`; commands `docs/OPERATIONS.md`.
+
+Active priorities and Settled (evidence prose only; every `Reverses if:` clause stays in CLAUDE.md):
+- Active priorities intro: Per-item completion ledger relocated to `docs/LEDGER.md` (append-only, newest-first). NEVER append item-ledger entries here (CLAUDE.md is CI size-budgeted < 60KB); touch CLAUDE.md only for rule / frozen-list / Settled changes. Open work: `ROADMAP.md` + `BACKLOG.md`. Recent sessions: `WAKEUP_NOTES.md`. Deep archive (items 1-324): `docs/history_notes.md`.
+- Shape: (RM-494, FLEET item 5): every line is the RECORD of a measurement at a date, not a live check - this block has itself carried three fences that were false when written (brawl-deadcode, "audit the tarball", the `KNOWN_EXCEPTIONS` fence). Each line therefore ends in `Reverses if:` naming the observation that re-opens it. Meeting a reversal condition re-opens the question for a measured re-check; it is NOT a licence to delete the fence, and a fence is never deleted for lacking a live defect.
+- Meraki: ... (measured 2026-10-24, RM-808: Hubris, Dawncore, Mirage Blade, Turbo Chemtank stale) ...
+- Research-list: ... LCU endpoint catalog reference-only (verbal clearance only, no LICENSE - not permission for any other repo) ...
+- Brawl: ... Reverses if: the router is measured at HEAD sending NONE of those modes to `MODE_BRAWL` (only then may removal be proposed).
+- DS_SWEEP: ... Probe traps: `POST /rank` is the CARRY scorer and ignores enemy shares (use `/rank-<archetype>`); `item_ids=[]` under-ranks amp items. ...
+- Pre-2026-07 citations: ... `.git/filter-repo/commit-map` is the 2026-11-01 map (`*.s180-rewrite` = s180's); look a hash up in both ... Repair tool `tools/rewrite_sha_citations.py` (RM-501: never applied to the append-only history files; the LEDGER repair is a merger-owned mapping list).
+- Biggest pending: the s220 Post Game Review reframe (UI; operator-decided scope = single-match richer layout; the 0-100 score is an RC heuristic over enriched stats, no Claude/Riot dependency; staged S2-S5, each with the UI-audit ritual). Legion 1-PC consolidation is DONE (ADR-011).
+- Also trimmed in short words (meaning unchanged): Third-party lift line "Whoever cleared it may not own it" lost its parenthetical above; Windows bullet; Docs-map ADR / dated-artifact bullets merged.
