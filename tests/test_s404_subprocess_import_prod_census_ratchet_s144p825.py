@@ -82,6 +82,7 @@ _CENSUS = {
     'ops/rc_dev_runtime.py': 1,
     'ops/rc_supervisor.py': 1,
     'scripts/audit_api_surface.py': 1,
+    'scripts/data_commit_prefix.py': 1,
     'scripts/install_hooks.py': 1,
     'scripts/precommit_pycompile.py': 1,
     'tft/cv/ocr_fields.py': 1,
@@ -221,8 +222,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 91  # s185 C47: C45b +1 build_shell, C46 +2 tools/perf (re-derived)
-    assert len(_CENSUS) == 90
+    assert sum(_CENSUS.values()) == 92  # s185 C47: C45b +1 build_shell, C46 +2 tools/perf; s194 W50-RC-1 +1
+    assert len(_CENSUS) == 91
     assert {rel for rel, n in _CENSUS.items() if n > 1} == {"tools/bootstrap_env_check.py"}
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 55
     assert {rel for rel in _CENSUS if rel in _FROZEN_ROWS} == _FROZEN_ROWS
@@ -236,7 +237,7 @@ def test_every_site_is_a_subprocess_import():
     kinds: Counter = Counter()
     for rel, row, start, end in _prod_findings():
         kinds[_classify((REPO_ROOT / rel).read_text(encoding="utf-8"), row, start, end)] += 1
-    assert dict(kinds) == {("plain", "module"): 87,("plain", "nested"): 2, ("alias", "nested"): 2}
+    assert dict(kinds) == {("plain", "module"): 88,("plain", "nested"): 2, ("alias", "nested"): 2}
 
 
 def test_rule_is_preview_only():

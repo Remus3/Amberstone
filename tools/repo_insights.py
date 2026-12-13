@@ -27,11 +27,13 @@ import html
 import json
 import re
 import subprocess
+import sys
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+_NUMSTAT_FIELDS = 3
 
 
 # --------------------------------------------------------------------------
@@ -61,6 +63,31 @@ def _numstat_churn(since: str, pathspec: list[str] | None = None) -> tuple[int, 
             add += int(parts[0])
             dele += int(parts[1])
     return add, dele
+
+
+def split_added(numstat_text: str) -> tuple[int, int, int]:
+    """Return (added, added excluding data/, deleted) from `git log --numstat` text (W50-RC-1)."""
+    added = added_ex_data = deleted = 0
+    for line in numstat_text.splitlines():
+        parts = line.split("\t")
+        if len(parts) != _NUMSTAT_FIELDS or not (parts[0].isdigit() and parts[1].isdigit()):
+            continue
+        added += int(parts[0])
+        deleted += int(parts[1])
+        if not parts[2].startswith("data/"):
+            added_ex_data += int(parts[0])
+    return added, added_ex_data, deleted
+
+
+def lines_added_split(since: str) -> tuple[int, int, int]:
+    """Return (added, added excluding data/, deleted) over every commit since `since`."""
+    text = _git("log", f"--since={since}", "--numstat", "--no-renames", "--pretty=tformat:")
+    return split_added(text)
+
+
+def format_added_lines(added: int, added_ex_data: int, deleted: int) -> str:
+    """Format the both-figures line main() prints (W50-RC-1, MAIN's both-ways rule)."""
+    return f"lines:  added {added:,} ({added_ex_data:,} excluding data/), deleted {deleted:,}"
 
 
 def gather_git(days: int, author: str | None) -> dict:
@@ -605,7 +632,14 @@ def main() -> int:
     ap.add_argument("--days", type=int, default=30, help="window size in days (default 30)")
     ap.add_argument("--author", default=None, help="restrict commits to one author")
     ap.add_argument("--out", default=None, help="output HTML path")
+    ap.add_argument("--lines", action="store_true",
+                    help="print only the added-lines line (with and without data/); write nothing")
     args = ap.parse_args()
+
+    split = lines_added_split(f"{args.days} days ago")
+    if args.lines:
+        sys.stdout.write(format_added_lines(*split) + "\n")
+        return 0
 
     facts = build_facts(args.days, args.author)
 
@@ -622,6 +656,7 @@ def main() -> int:
     print(f"facts:  {json_path}")
     print(f"window: {facts['git']['window_start']} .. {facts['git']['window_end']} "
           f"({facts['git']['commits']} commits, {facts['ledger']['count_in_window']} ledger items)")
+    sys.stdout.write(format_added_lines(*split) + "\n")
     return 0
 
 
