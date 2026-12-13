@@ -69,6 +69,7 @@ _CENSUS = {
     ('S603', 'ops/rc_dev_runtime.py'): 2,
     ('S603', 'ops/rc_supervisor.py'): 5,
     ('S603', 'scripts/audit_api_surface.py'): 1,
+    ('S603', 'scripts/data_commit_prefix.py'): 1,
     ('S603', 'scripts/install_hooks.py'): 2,
     ('S603', 'scripts/precommit_pycompile.py'): 1,
     ('S603', 'tft/cv/ocr_fields.py'): 1,
@@ -241,8 +242,8 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 111, "S607": 73}
-    assert len(_CENSUS) == 121
+    assert dict(per_rule) == {"S603": 112, "S607": 73}
+    assert len(_CENSUS) == 122
 
 
 def test_s603_sites_never_ask_for_a_shell():
@@ -261,7 +262,7 @@ def test_s603_sites_never_ask_for_a_shell():
                         f"{rel}:{row} passes shell= other than a literal False"
                     )
         checked += 1
-    assert checked == 111
+    assert checked == 112
 
 
 def test_s607_executable_vocabulary_is_closed():

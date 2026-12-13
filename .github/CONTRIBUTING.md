@@ -79,6 +79,12 @@ enforce most of them:
    item id may sit in the scope (`fix(RM-123): close the parse cap gap`);
    session detail goes in the body, not the subject.
 
+   **Data refreshes (W50-RC-1).** Generated data under `data/` commits alone,
+   one commit per patch, as `chore(data): <patch> <description>` (e.g.
+   `chore(data): 16.24.1 DS build tables`); the code half of a patch step is a
+   separate commit. `scripts/data_commit_prefix.py` warns (never blocks) from
+   the commit-msg hook when a commit breaks this.
+
    **Merge template.** A merge commit's subject reads `merge: <topic>` (or
    `merge(RM-123): <topic>`) and never names an agent worktree branch: the hook
    refuses a merge subject - the `merge:` form or git's own `Merge branch '...'`

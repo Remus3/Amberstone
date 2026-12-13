@@ -9,6 +9,8 @@ convention by hand (see `git log` - every commit since s125 matches);
 this hook prevents drift.
 
 The hook only inspects the SUBJECT. Body and trailers are unrestricted.
+After the subject passes, scripts/data_commit_prefix.py (W50-RC-1, RM-2202)
+prints warn-only data-prefix notes; it never changes the exit code.
 Auto-generated subjects (Merge / Revert / fixup! / squash! / Reapply / amend!)
 are skipped, with one exception below.
 
@@ -39,6 +41,7 @@ of it.
 """
 from __future__ import annotations
 
+import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -190,7 +193,22 @@ def main() -> int:
             file=sys.stderr,
         )
 
+    _data_prefix_warn(subject)
     return 0
+
+
+def _data_prefix_warn(subject: str) -> None:
+    """W50-RC-1 (RM-2202): warn-only data-prefix rule; fails open, never changes the exit code."""
+    path = Path(__file__).resolve().parent / "data_commit_prefix.py"
+    spec = importlib.util.spec_from_file_location("data_commit_prefix", path)
+    if spec is None or spec.loader is None or not path.is_file():
+        return  # an older lane tree may lack the module
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except (OSError, SyntaxError, ImportError):
+        return
+    mod.warn(subject)
 
 
 if __name__ == "__main__":
