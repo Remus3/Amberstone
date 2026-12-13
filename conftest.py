@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
-from pathlib import Path
 
 # MAIN ORDER 2026-10-25 2045 item 2 (RM-907): one BLAS thread per test
 # process. Measured on this 16-thread box: `import numpy` (OpenBLAS) commits

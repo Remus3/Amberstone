@@ -33,3 +33,9 @@ def test_uninstall_restores_original_init():
     assert urllib.error.HTTPError.__init__ is not orig
     tracker.uninstall()
     assert urllib.error.HTTPError.__init__ is orig
+
+
+def test_autouse_fixture_patch_is_live_inside_a_test():
+    """Anchor: root conftest's close_httperrors_between_tests must be active."""
+    assert urllib.error.HTTPError.__init__.__name__ == "_init"
+    assert urllib.error.HTTPError.__module__ == "urllib.error"

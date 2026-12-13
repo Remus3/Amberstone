@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import urllib.error
 
+
 class Tracker:
     def __init__(self) -> None:
         self.errors: list = []
