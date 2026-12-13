@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import sys
+
+import pytest
 from pathlib import Path
 
 # MAIN ORDER 2026-10-25 2045 item 2 (RM-907): one BLAS thread per test
@@ -45,3 +47,17 @@ _install_anthropic_key_guard()
 # of living on in the worker for the rest of the session. Registered by name
 # (a rootdir conftest may declare pytest_plugins) rather than re-exported.
 pytest_plugins = ["tests._class_state_release"]
+
+
+@pytest.fixture(autouse=True)
+def close_httperrors_between_tests():
+    """P3: close every HTTPError a test built (py3.14 tempfile-backed fp)."""
+    from tests._httperror_close import Tracker
+
+    tracker = Tracker()
+    tracker.install()
+    try:
+        yield
+    finally:
+        tracker.uninstall()
+        tracker.close_all()
