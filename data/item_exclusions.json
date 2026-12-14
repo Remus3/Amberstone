@@ -222,12 +222,6 @@
     ]
   },
 
-  "tear_to_archangel_paths": {
-    "kind": "functional",
-    "rule": "Archangel's and Seraph's are AP path; Manamune/Muramana are AD path. Owning either AP variant makes AD variant redundant and vice versa (and Tear is a component of all four).",
-    "items": ["Archangel's Staff", "Seraph's Embrace", "Manamune", "Muramana"]
-  },
-
   "lethality_collector": {
     "kind": "functional",
     "rule": "The Collector and Edge of Night both build from Serrated Dirk; their lethality + base AD overlap is partly redundant. Most assassins pick one as the lethality core.",
