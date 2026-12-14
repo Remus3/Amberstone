@@ -355,7 +355,7 @@ def shadowed_roots(rel_paths: list[str]) -> frozenset[str]:
     out: set[str] = set()
     for rel in rel_paths:
         for part in rel.split("/"):
-            stem = part[:-3] if part.endswith(".py") else part
+            stem = part.removesuffix(".py")
             if stem in sys.stdlib_module_names:
                 out.add(stem)
     return frozenset(out)
