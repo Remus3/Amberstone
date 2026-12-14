@@ -2058,6 +2058,33 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `tests/` that names any of the twelve. So a game today still shows none of them on any surface;
   the READY predicate, EVIDENCE and SUBSTITUTION check above are unchanged and are graded only after
   a producer flips a group-(b) flag. The PROPOSAL above is unchanged.
+
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 267, S144-G-195, read at `59a0255059`;
+  NOT a tick; a TFT game was up, mode TFT, which proves nothing on this SR / ARAM item battery).**
+  The cycle-251 block above was read at ENGINE `1.292.0` / patch `16.23.1`; DS is now `16.24.1`,
+  ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The
+  verdict HOLDS; only the `server.py` (+2) and client (+18) cites drifted. (1) DEFAULTS: all twelve
+  still default False (`inspect.signature`); `ehp.py` and `burst.py` cites are unchanged (`compute_ehp`
+  `:1391`, kaenic `:1427` through bonus_hp_amp `:1535`; `compute_burst_damage` `:510`, flag `:545`,
+  use `:856`). (2) STILL A BODY KEY: `_opt_bool` is `server.py:549`; the one `os.environ` read
+  (`:3753`) is the log-file override and names none of the twelve. (3) TRANSPORT, same split. (a)
+  `/ehp` ONLY (6): `_route_ehp` (`:913`) parses revive / stasis at `:1060-1061` and kaenic / eclipse
+  / seraphs / fimbulwinter at `:1126-1130`; `rank_items_by_ehp` (`ehp.py:3207`), `compute_hybrid`
+  (`hybrid.py:383`) and `rank_items_by_hybrid` (`:938`) take none of the six. (b) RANKER-REACHABLE
+  (5): parsed by `_route_ehp` `:993-1004`, `_route_rank_tank` (`:1209`) `:1279-1290`,
+  `_route_hybrid` (`:1519`) `:1570-1581`, `_route_rank_bruiser` (`:1658`) `:1723-1734`; omnivamp by
+  `_route_ehp` `:1018` and `_route_rank_tank` `:1301`, sustain-only comment `:1297-1300`, `/rank-tank`
+  score_by set `:1257-1258`, `/rank-bruiser` blended / cc_blended only at `:1705-1707`; `ehp.py`
+  `:2624-2625` and `hybrid.py:1377-1388` / `:638-640` unchanged. (c) NO ROUTE (1):
+  `assume_item_lowhp_magic_crit` still has zero hits in `server.py` and under `core/` (git grep);
+  `ability_dps.py:1588-1598` still documented-inert. (4) STILL NO LIVE SENDER: `ehp_for`
+  (`core/daemon_slayer_client.py:1151`) and `hybrid_for` (`:2209`) have zero non-test callers;
+  `rank_for_primary_archetype` (`:3066`) takes none of the twelve, its tank call (`rank_tank_for`,
+  `:3239-3252`) and bruiser call (`rank_bruiser_for`, `:3283-3301`; its `_bruiser_hp_kwargs` spread
+  `:3279-3282` carries only `target_current_hp_pct`) forward none; `recommend_defensive_items_via_ehp`
+  (`core/defensive_picks.py:507`, call `:565`) is unchanged with no production caller. The client is
+  still the only tracked non-doc file outside `agents/daemon_slayer/` and `tests/` naming any of the
+  twelve. The READY predicate, EVIDENCE, SUBSTITUTION check and PROPOSAL above are unchanged.
 - **G2-24** (was B47b) R108 `assume_item_general_dr` - item UNTARGETED GENERAL %DR (Celestial
   Opposition 3869 "Blessing" 35% melee / 25% ranged + Crown of the Shattered Queen 664644 "Safeguard"
   40%), the ONLY item DR lane that touches the TRUE denominator. **PARTIAL 2026-07-18.**
