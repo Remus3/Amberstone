@@ -335,9 +335,9 @@ def _bound_by(node: ast.AST) -> int:
 
 
 def _unconditional_bindings(tree: ast.Module) -> set[int]:
-    """ids of the import, def and class statements of the module body itself or of a module-level ``try`` body, at
-    any depth of ``try`` nesting: the ones that run on import. An ``if`` / ``with`` / ``for`` body, a handler, a def
-    or a class is never entered."""
+    """Return the ids of the import, def and class statements of the module body itself or of a module-level
+    ``try`` body, at any depth of ``try`` nesting: the ones that run on import. An ``if`` / ``with`` / ``for``
+    body, a handler, a def or a class is never entered."""
     out: set[int] = set()
     stack: list[ast.stmt] = list(tree.body)
     while stack:
