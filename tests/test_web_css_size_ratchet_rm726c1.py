@@ -62,6 +62,10 @@ S144-U-797 raised header.css 400 bytes (186605): two YOUR MAINS rules
 (row padding-block 2px, OVERALL gap 0) so four real rows fit #view-lobby
 at 1920x920 instead of scrolling it 21 px, and a .lv-mc-copy
 :focus-visible ring (the UA ring read 1.46:1 on the arcane row).
+S144-U-801 raised header.css 1863 bytes (188468): an above-840px block
+that brings a filled My Top 8 row from 39 to 30 px (chevrons side by
+side, 20 px row buttons) so eight filled rows stop scrolling #view-lobby
+70 px at 1920x920, with full-pitch, 42 px wide, non-overlapping hit bands.
 """
 import re
 import subprocess
@@ -77,7 +81,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 186605,
+    "web/css/panels/header.css": 188468,
     "web/css/panels/last_match.css": 70130,
 }
 

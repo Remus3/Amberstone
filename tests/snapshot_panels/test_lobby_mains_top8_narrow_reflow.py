@@ -497,7 +497,10 @@ def test_desktop_templates_are_unchanged_above_the_line(wide):
         assert row["display"] == "grid", row
         tracks = row["tracks"].split()
         assert len(tracks) == 9, row
-        assert tracks[5:] == ["14px", "26px", "26px", "26px"], row
+        # S144-U-801: the desktop control tracks are dot 14, invite 34,
+        # chevron pair 76, remove 34 (was 26 / 26 / 26), so a full Top 8
+        # fits 1920x920; the narrow block must still not leak up here.
+        assert tracks[5:] == ["14px", "34px", "76px", "34px"], row
     for row in wide["mainsRows"]:
         tracks = row["tracks"].split()
         assert len(tracks) == 4 and tracks[0] == "76px", row

@@ -1515,7 +1515,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * The overlay lifts the effective target to var(--hit-min) without
  * growing the row: centred on a 39px row at a 43px pitch it reaches
  * 1.5px into each 4px list gap and stops short of the neighbour's. Full
- * width only - the rank cell and online dot sit beside it. */
+ * width only - the rank cell and online dot sit beside it.
+ * S144-U-801: above 840px the band is the 34px row pitch (block below). */
 .lv-top8-tag {
   appearance: none; -webkit-appearance: none;
   position: relative;
@@ -1611,7 +1612,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * unavoidably so: two 14px controls stacked 1px apart cannot BOTH clear
  * 42px without one eating the other, which is the defect being fixed.
  * Widening the visible chevrons is a layout change, not a hit-target
- * one, and belongs to its own row. */
+ * one, and belongs to its own row.
+ * S144-U-801: this stacked geometry now holds only at 840px and under. */
 .lv-top8-reorder-btn::before {
   content: "";
   position: absolute;
@@ -1630,6 +1632,44 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-top8-spacer-reorder { width: 26px; }
 .lv-top8-spacer-remove  { width: 26px; }
 .lv-top8-spacer-dot     { width: 14px; }   /* s162 v10: replaces removed online dot in search row */
+/* S144-U-801: a FULL Top 8 fits the 1920x920 baseline. A filled row was
+ * 39px (the stacked chevrons) against the 30px empty slot, so 8 filled
+ * rows scrolled the Lobby 70px, with 0px of slack in any card. Above
+ * the 840px line a filled row now holds 20px of content like the empty
+ * slot: chevrons side by side, 20px row buttons and rank pill.
+ * Ruling (UI_UX_PROGRAM_QA): a 42px TALL band per row cannot exist at a
+ * 34px pitch without covering the next row, so each row control's band
+ * is the pitch tall and --hit-min wide. Controls sit at a 42px centre
+ * pitch (34px tracks + the 8px gap), so the bands tile with no overlap.
+ * Was: invite / remove 30x43, up 41x21, down 41x22.
+ * Pin: tests/snapshot_panels/test_lobby_top8_full_fits_baseline_s144u801.py */
+@media not all and (max-width: 840px) {
+  .lv-top8-row,
+  .lv-top8-search {
+    grid-template-columns: 1.4fr 0.6fr 0.5fr 1.2fr 0.9fr 14px 34px 76px 34px;
+  }
+  .lv-top8-row > .lv-member-action,
+  .lv-top8-search > .lv-member-action { justify-self: center; }
+  .lv-top8-row > .lv-member-action,
+  .lv-top8-reorder-btn { height: 20px; }
+  .lv-top8-reorder {
+    display: grid; grid-template-columns: 34px 34px;
+    column-gap: var(--space-2);
+    justify-items: center; align-items: center;
+    width: auto;
+  }
+  .lv-top8-row > .lv-member-action::before,
+  .lv-top8-reorder-btn::before,
+  .lv-top8-reorder-btn:first-child::before,
+  .lv-top8-reorder-btn:last-child::before {
+    top: 50%; bottom: auto; left: 50%;
+    width: calc(34px + var(--space-2));
+    height: calc(30px + var(--space-1));
+    transform: translate(-50%, -50%);
+  }
+  .lv-top8-tag::before { height: calc(30px + var(--space-1)); }
+  .lv-top8-rank-pip { line-height: 18px; }
+}
 
 /* ---- s162 v4: Party panel ---- */
 .lv-party-title {

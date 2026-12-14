@@ -7006,3 +7006,37 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Ruling (mock precedence on MY TOP 8, for S144-U-800): envelope `lcu.top8` > `lobby.json` `top8` > the `/api/top8` store; a `lobby.json` without a `top8` key keeps the live path, which is the seam the store-seeding pins should use.
 - 5-phase audit: no rendered change this cycle (the page does not read the list), so no render audit was owed; ASCII 0 non-ASCII / 0 CR bytes.
 - Reverses if: the operator wants the mock page's Top 8 to show the real stored list, or the S144-U-801 measurement finds filled rows at 39 px.
+
+### S144-U-801 - a full My Top 8 fits the 1920x920 Lobby, with full-pitch hit bands (s144 uiux cycle 747)
+
+- Measured at HEAD (headless Chromium, `/?ui_mock=1#lobby`, 1920x920, `/api/top8` store seeded):
+  - A filled `.lv-top8-row` is 39 px tall: the stacked up / down chevrons (2 x 14 + 1 = 29 px) sit inside 4 px padding and a 1 px border. An empty slot is the 30 px min-height.
+  - `#view-lobby` scrolls 0 px with 0 filled rows, 25 with 3, 61 with 7 and 70 with 8.
+  - With 0 filled rows, all four Lobby cards measure 0 px between their last in-flow child and their content box, so no other card has slack to give. The rows themselves had to shrink.
+  - The 44 px wide chevron bands also reached 1 px into the invite button's own box.
+- Fix: an above-840px block in `web/css/panels/header.css`. The 840 px and under two-line reflow keeps its own geometry. The block:
+  - sets the control tracks to dot 14, invite 34, chevron pair 76 (two 34 px slots, 8 px gap), remove 34 (they were 14 / 26 / 26 / 26);
+  - puts the chevrons side by side;
+  - makes the row buttons 20 px tall (26 px wide, as before);
+  - gives the rank pill an 18 px line-height.
+  - Result: filled row = empty slot = 30 px, and 8 filled rows end the search row inside the viewport.
+- Ruling (hit bands in a stacked list): a row control's band is the full row pitch tall (30 px row + the 4 px list gap, so two rows' bands meet at the middle of the gap) and at least `--hit-min` wide.
+  - Why: 8 rows of 42 px pitch (336 px) cannot fit the 268 px the card has.
+  - A 42 px TALL band at a 34 px pitch would cover the next row's control: a click on the bottom of one tag would edit the next member's tag.
+  - The controls sit at a 42 px centre pitch, so the four 42 px bands tile with no gap and no overlap.
+  - Measured after: invite, up, down and remove are each 42x34 (before: 30x43, 41x21, 41x22, 30x43). The tag is 126x34 on the 3-entry seed at 1920x1080.
+  - The search row's add button keeps its 30x44 band (no row below it).
+- Pins:
+  - New: `tests/snapshot_panels/test_lobby_top8_full_fits_baseline_s144u801.py` (9 tests: row height, the no-scroll fit, no cut value, a band per control on all 8 rows, every own-box pixel owned). Red at HEAD: 8 failed, 1 passed. Green after: 9 passed.
+  - Re-seated, intent kept:
+    - `test_lobby_top8_tag_control` hit-min test: height >= the row pitch less 1, width >= `--hit-min`, rows <= 30 (was <= 39).
+    - `test_lobby_mains_top8_narrow_reflow` desktop template: the new control tracks. It still guards against the narrow block leaking above the line.
+- 5-phase audit (headless, 8 filled rows, 1920x920):
+  - STRUCTURE: the view and document do not scroll; there is no horizontal overflow; the add button's left edge (1701) matches the invite column's.
+  - TYPOGRAPHY: no font-size changed. The rank pills are 20 px tall (unranked lines 19) and none is cut, the widest being GRANDMASTER 412 LP.
+  - HIT-TARGETS: as above. Focus rings are unchanged (`test_lobby_champ_select_control_focus_ring` green).
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: the row order and tints are unchanged. A clipped capture of the card (not committed) shows each glyph inside its 20 px box.
+- FUTURE (pre-existing, not taken): `.lv-member-action` glyphs are 14 px, under the 16 px floor, on every Lobby row action.
+- Unblocks S144-U-800 (the mock MY TOP 8 read), whose 7-row fixture no longer scrolls the Lobby.
+- Reverses if: the operator wants a 42 px tall band per Top 8 row, which means fewer visible rows or a scrolling list.
