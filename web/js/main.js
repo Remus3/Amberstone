@@ -39,6 +39,7 @@ import { renderMinimap, _fmtMMSS } from './panels/map_state.js';
 import { _spellKey } from './panels/map_state.js';
 import { renderAugmentReco } from './panels/augment_reco.js';
 import { healthDotView } from './lib/health_dot_text.js';
+import { wrapTooltipText } from './lib/tooltip_wrap.js';
 import { handleChampSelect, renderChampSelectView, csMockFixtureUrl } from './panels/champ_select.js';
 import { csAdaptationRequest } from './lib/cs_adaptation.js';
 import { renderTeamContext } from './panels/team_context.js';
@@ -9309,22 +9310,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     // Word-wrap content at 6 words per line. Keeps the tooltip visually
     // narrow + predictable instead of relying on CSS max-width which
-    // produced awkward wrap points near screen edges.
+    // produced awkward wrap points near screen edges. s218: explicit
+    // "\n" boundaries stay rows. S144-U-833: the wrap lives in
+    // lib/tooltip_wrap.js and never splits a parenthetical group, so a
+    // "(455 player games)." count stays with its words.
     function wrapSixWords(text) {
-      // s218: preserve explicit "\n" boundaries so multi-section
-      // tooltips (e.g. the health-dot's RC / supervisor / vision /
-      // DS / cost lines) render each section on its own row
-      // instead of running them all together. Each source line wraps
-      // independently at 6 words.
-      const out = [];
-      for (const line of String(text).split("\n")) {
-        const words = line.split(/\s+/).filter(Boolean);
-        if (!words.length) { out.push(""); continue; }
-        for (let i = 0; i < words.length; i += 6) {
-          out.push(words.slice(i, i + 6).join(" "));
-        }
-      }
-      return out.join("\n");
+      return wrapTooltipText(text);
     }
     // Placement (2026-04-24 rewrite): tooltip always sits immediately
     // below-right of the cursor, with viewport-edge clamping that pulls
