@@ -7720,6 +7720,31 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   verdict (15K-27K comparable rows already), so the residual is an offline decision plus the
   S144-G-144 tool fix, not a game wait: filed as a "Not actually live-gated" CANDIDATE only;
   moving the row is a human doc edit.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 280, 2026-12-14, source read at `8f0b13b21`;
+  S144-G-208; NOT a tick).** The cycle-152 block was read at `ecef3bcbc`; all four findings, the
+  predicate and the substitution check HOLD, every number identical. (1) DISK UNCHANGED (the three
+  report tools re-run read-only with `--path <main>/data/<file>.jsonl --json`; sha256 of all three
+  files identical before and after: prefixes `9ff0f90023a66dc1` det, `ea01be315dcfd036` objective,
+  `fedd5b3cacb737ef` macro): det 60,721 rows (18,689 both-present), objective 46,474 (27,345;
+  2,482 test-leak excluded), macro 45,578 (15,171; 2,480 excluded); last `ts` still
+  2026-08-02T22:34:15Z (det) and 22:29:50Z (objective, macro); mtimes still 2026-08-02 (det) and the
+  2026-10-25 RM-872 split (WS pair). Newest engine version in any row 1.270.0 against HEAD 1.293.0.
+  (2) VERDICTS IDENTICAL: det HOLD (294/18,689 = 0.0157; within-trade 5/256 = 0.0195; det domain
+  still `trade` x18,689); objective HOLD (11,072/27,345 = 0.4049); macro REVIEW (11,075/15,171 =
+  0.73, `_MIN_ALIGN` `tools/macro_response_shadow_report.py:78`, the REVIEW return `:379`-`:382`).
+  (3) DEGENERATE BASELINE STILL BEATS EVERY HEADLINE: macro native ACTIVE 14,097/15,171 = 0.9292,
+  BEHIND bucket 225/3,496 = 0.0644 (ahead 9,284 and even 2,391 det ACTIVE, behind det PASSIVE,
+  docstring still `:27`-`:28`); objective constant "dragon" 11,306/27,345 = 0.4135 > 0.4049.
+  S144-G-144 is still open: the three `_flip_hint`s are unmoved (`tools/det_coach_shadow_report.py:514`,
+  `tools/objective_playbook_shadow_report.py:334`, `tools/macro_response_shadow_report.py:359`) and
+  `baseline|majority` still hits only classifier prose (`objective_playbook_shadow_report.py:41`,
+  `macro_response_shadow_report.py:43`). The only edits to the three tools since `ecef3bcbc` are in
+  `det_coach_shadow_report.py` (a `Path.open` swap `bfa0bcbf1` and a D400 docstring split
+  `d801b1038`; the first is one-for-one at `:92`, the second sits below `:514`, so neither shifts
+  it); no lane branch carries a baseline change. (4) The
+  PREP probe, the ACCRUAL predicate, the substitution check and the "Not actually live-gated"
+  CANDIDATE above stand unchanged. Live at this read (2026-12-14T04:36-06:00): no game (`:8888` and
+  `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-11** (was G11) A3 tail: surface the DS-coach hints (anti-tank + scaling power-curve, SHADOW-only
   per item 328) only after `data/ds_coach_hints_shadow.jsonl` accrues + validates. SOURCE: RM-10.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 153, S144-G-145, source read at `8aa74df1b`; no game
