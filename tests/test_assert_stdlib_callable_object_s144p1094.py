@@ -76,6 +76,11 @@ attribute or string (``sys._getframe().f_globals['os'] = None``, ``helper.__glob
 rule is import-gated because ``patch`` is also a game-patch word here (``meta.patch``). Measured 2026-12-13 over the
 files holding a name or attribute assertion subject: the hardening took the resolvable count from 1371 to 1316, 54
 of the 55 on the ``getattr`` rule, accepted because any object's ``__setattr__`` is one ``getattr`` away.
+S144-P-1097 adds a patcher read as a value through a module alias of ``unittest.mock`` or ``mock`` (``import
+unittest.mock as um; p = um.patch``, ``from unittest import mock as m; po = m.patch.object``), settled once the whole
+file is read so an alias imported below the read or inside a function counts; ``<x>.patch`` on any other name stays
+resolvable. Measured 2026-12-13: the resolvable count stays 1316 (one tree file aliases ``unittest.mock`` and reads
+no patcher through it).
 
 A subject is also left alone when its root or any link of its chain is stored or deleted as an attribute anywhere in the file (``os.path.exists = None``, ``builtins.callable = None``,
 ``del os.path``), is any keyword argument's name (``mock.patch.multiple(os.path, exists=None)``), or is named by any
@@ -127,6 +132,8 @@ _SETTERS = frozenset({"setattr", "delattr", "__setattr__", "__delattr__", "setit
 # mock.patch / patch(...) by any receiver; patch.object / patch.multiple by attribute only (object() is a builtin).
 _PATCHERS = frozenset({"patch"})
 _PATCHER_ATTRS = frozenset({"object", "multiple"})
+# Modules whose alias reaches a patcher as <alias>.patch (import unittest.mock as um; from unittest import mock as m).
+_MOCK_MODULES = frozenset({"mock", "unittest.mock"})
 
 
 def _terminal(node: ast.AST) -> str:
@@ -151,6 +158,8 @@ class _Bindings(ast.NodeVisitor):
         self._receivers: set[int] = set()  # the value of an attribute read: patch in patch.object(...)
         self._bare_patch_value = False  # a bare patch name read as a value (p = patch / po = patch.object)
         self._imports_patch = False  # from unittest.mock import patch (any module)
+        self._mock_aliases: set[str] = set()  # um in import unittest.mock as um / from unittest import mock as um
+        self._alias_patch_values: set[str] = set()  # um in p = um.patch / po = um.patch.object, any name um
 
     def _add(self, name: str, node: ast.AST) -> None:
         self.by_name.setdefault(name, []).append(node)
@@ -173,10 +182,21 @@ class _Bindings(ast.NodeVisitor):
         return self._patcher(node) or (isinstance(node, ast.Attribute) and node.attr in _PATCHER_ATTRS
                                        and self._patcher(node.value))
 
+    @staticmethod
+    def _patch_receiver(node: ast.Attribute) -> str:
+        """``um`` for ``um.patch`` / ``um.patch.object`` / ``um.patch.multiple`` on a bare name ``um``, else ''."""
+        if node.attr in _PATCHER_ATTRS and isinstance(node.value, ast.Attribute):
+            node = node.value
+        if node.attr in _PATCHERS and isinstance(node.value, ast.Name):
+            return node.value.id
+        return ""
+
     def visit_Module(self, node: ast.Module) -> None:
         self.generic_visit(node)
         if self._bare_patch_value and self._imports_patch:
             self.dynamic = True  # p = patch, with patch imported from unittest.mock (or any module)
+        if self._alias_patch_values & self._mock_aliases:
+            self.dynamic = True  # p = um.patch, with um a module alias of unittest.mock or mock
 
     def visit_Name(self, node: ast.Name) -> None:
         if node.id == "__builtins__" or node.id in _NAMESPACE_DICTS:
@@ -198,6 +218,11 @@ class _Bindings(ast.NodeVisitor):
                 self._bare_patch_value = True  # po = patch.object - a patcher only when the file imports patch
             else:
                 self.dynamic = True  # p = mock.patch / po = mock.patch.object
+        elif (isinstance(node.ctx, ast.Load) and id(node) not in self._call_funcs
+              and id(node) not in self._receivers and self._patch_receiver(node)):
+            # p = um.patch - a patcher only when um is a module alias of unittest.mock or mock, which an import
+            # anywhere in the file can make it, so it is settled once the whole module is read
+            self._alias_patch_values.add(self._patch_receiver(node))
         if isinstance(node.ctx, (ast.Store, ast.Del)):
             self.attr_names.add(node.attr)
         self._receivers.add(id(node.value))
@@ -252,6 +277,8 @@ class _Bindings(ast.NodeVisitor):
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
+            if alias.name in _MOCK_MODULES and alias.asname:
+                self._mock_aliases.add(alias.asname)  # import unittest.mock as um
             self._add(alias.asname or alias.name.split(".")[0], node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
@@ -262,6 +289,8 @@ class _Bindings(ast.NodeVisitor):
                 self._imports_patch = True
             if alias.name in _PATCHERS and alias.asname not in (None, alias.name):
                 self.dynamic = True  # from unittest.mock import patch as p - p(...) is a patcher call
+            if node.module == "unittest" and alias.name == "mock" and alias.asname:
+                self._mock_aliases.add(alias.asname)  # from unittest import mock as m
             self._add(alias.asname or alias.name, node)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
@@ -635,6 +664,21 @@ def test_scanner_is_live():
         "getattr naming a plain attribute": "import os\ndef t():\n    v = getattr(os, 'sep')\n    assert os.path.exists\n",
         "string naming a game patch": "import os\ndef t(d):\n    v = d['patch']\n    assert os.path.exists\n",
         "globals-like local name read": "import os\ndef t(frame):\n    v = frame.f_lineno\n    assert os.path.exists\n",
+        # S144-P-1097 near-misses: a patch attribute read on a name that is no mock module alias, or a mock alias
+        # whose patcher is only called with a named target or whose non-patcher attribute is bound
+        "non-mock module alias, patch read": "import meta as m\nimport os\np = m.patch\ndef t():\n"
+                                             "    assert os.path.exists\n",
+        "unittest alias, patch read": "import unittest as u\nimport os\np = u.patch\ndef t():\n"
+                                      "    assert os.path.exists\n",
+        "mock alias, patch only called": "import unittest.mock as um\nimport os\ndef t():\n"
+                                         "    with um.patch('json.loads', None):\n        assert os.path.exists\n",
+        "mock alias, patch.object only called": "import unittest.mock as um\nimport os\ndef t():\n"
+                                                "    with um.patch.object(os, 'getcwd'):\n"
+                                                "        assert os.path.exists\n",
+        "mock alias, non-patcher attribute bound": "import unittest.mock as um\nimport os\nmm = um.MagicMock\n"
+                                                   "def t():\n    assert os.path.exists\n",
+        "mock alias, patch read on another name": "from unittest import mock as m\nimport os\ndef t(n):\n"
+                                                  "    p = n.patch\n    assert os.path.exists\n",
     }
     for label, src in flagged.items():
         assert scan_source(src), f"scanner missed {label!r}"
@@ -857,6 +901,32 @@ def test_scanner_is_live():
         "getattr naming f_globals": "import sys\ndef t():\n    getattr(sys._getframe(), 'f_globals')['call' + 'able'] = None\n"
                                     "    assert callable\n",
         "__globals__": "def helper():\n    return 0\ndef t():\n    t.__globals__['hel' + 'per'] = None\n    assert helper\n",
+        # S144-P-1097: a patcher read as a value through a module alias of unittest.mock or mock, wherever the
+        # alias import sits in the file
+        "unittest.mock alias, patch bound": "import unittest.mock as um\nimport os\np = um.patch\ndef t():\n"
+                                            "    with p('os.path.' + 'ex' + 'ists', None):\n"
+                                            "        assert os.path.exists\n",
+        "unittest.mock alias, patch.object bound": "import unittest.mock as um\nimport os\npo = um.patch.object\n"
+                                                   "def t():\n    with po(os.path, 'ex' + 'ists', None):\n"
+                                                   "        assert os.path.exists\n",
+        "mock from-import alias, patch bound": "from unittest import mock as m\nimport os\np = m.patch\ndef t():\n"
+                                               "    with p('os.path.' + 'ex' + 'ists', None):\n"
+                                               "        assert os.path.exists\n",
+        "mock from-import alias, patch.object bound": "from unittest import mock as m\nimport os\n"
+                                                      "po = m.patch.object\ndef t():\n"
+                                                      "    with po(os.path, 'ex' + 'ists', None):\n"
+                                                      "        assert os.path.exists\n",
+        "third-party mock alias, patch bound": "import mock as m\nimport os\np = m.patch\ndef t():\n"
+                                               "    with p('os.path.' + 'ex' + 'ists', None):\n"
+                                               "        assert os.path.exists\n",
+        "mock alias, patch.multiple bound": "import unittest.mock as um\nimport os\npm = um.patch.multiple\n"
+                                            "def t(kw):\n    with pm(os.path, **kw):\n        assert os.path.exists\n",
+        "mock alias imported below the read": "import os\ndef t():\n    p = um.patch\n"
+                                              "    with p('os.path.' + 'ex' + 'ists', None):\n"
+                                              "        assert os.path.exists\nimport unittest.mock as um\n",
+        "mock alias imported in a function": "import os\ndef t():\n    import unittest.mock as um\n    p = um.patch\n"
+                                             "    with p('os.path.' + 'ex' + 'ists', None):\n"
+                                             "        assert os.path.exists\n",
     }
     for label, src in quiet.items():
         assert not scan_source(src), f"scanner flagged legal {label!r}: {scan_source(src)}"
