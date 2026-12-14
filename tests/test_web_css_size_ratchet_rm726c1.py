@@ -35,6 +35,9 @@ on that branch before the ratchet reached it (the s180 case again).
 S144-U-755 raised it again: S144-U-742 / -744 / -748 had grown it on
 lane/uiux past the S144-U-701 row without raising it (70381 at the lane
 tip), and the U-755 buff / nerf triangle ink adds 452 bytes.
+S144-U-760 raised header.css: S144-U-758 / -759 had grown it on lane/uiux
+past its row without raising it (185466 at the lane tip), and the U-760
+operator-hidden-pill rule adds 522 bytes.
 """
 import re
 import subprocess
@@ -50,7 +53,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 70833,
     "web/css/panels/champ_select_view.css": 116942,
-    "web/css/panels/header.css": 184436,
+    "web/css/panels/header.css": 185988,
     "web/css/panels/last_match.css": 69766,
 }
 

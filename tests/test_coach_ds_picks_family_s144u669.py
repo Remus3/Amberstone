@@ -85,4 +85,3 @@ def test_legacy_fields_are_unchanged():
     assert row["delta"] == 130.59
     assert row["gold"] == 3000
     assert row["scorer"] == "dps"
-

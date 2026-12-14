@@ -91,6 +91,17 @@ header .cs-pill.hidden {
   box-shadow: none;
 }
 header .cs-pill.hidden b { color: var(--text-faint); }
+/* S144-U-760: an operator-hidden pill (KDA + spells 2026-04-25 below, CS +
+ * vision 2026-04-29 in map_state.css) stays hidden in every state. Those
+ * hides miss the no-value .hidden form, which the static-pill rule (0,2,1)
+ * showed as a faded "CS -" / "-" (a KDA "-" in TFT), so the row reflowed
+ * when a CS value arrived. To un-hide a pill, drop its line here too. */
+body header .kda.hidden,
+body header .self-spells.hidden,
+body header .cs-pill.hidden,
+body header .vis-pill.hidden {
+  display: none !important;
+}
 /* (2026-04-26) Hide the WIN pill in CLIENT mode per user - "client panel
  * does not need the hp,mana, win% pills". Visual-only hide; JS still
  * populates #win-pct-val so any future ALT-tab indicator or aftergame

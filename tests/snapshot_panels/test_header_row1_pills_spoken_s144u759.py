@@ -33,6 +33,11 @@ from tests.snapshot_panels.conftest import _WS_STUB
 
 _FIX = Path(__file__).parent / "fixtures"
 _PILLS = ("win-pill", "zone-pill", "game-time", "cs-pill", "vis-pill")
+# S144-U-760: CS and vision are operator-hidden in every state (header.css),
+# so a reader hears them nowhere; their .pill-sr line is still written, so a
+# CSS un-hide brings the spoken value back with the paint.
+_SHOWN = ("win-pill", "zone-pill", "game-time")
+_SR_LINE = "(id) => document.querySelector('#' + id + ' .pill-sr').textContent"
 # header.css desktop widths (the static-pill slot map).
 _DESKTOP_W = {"win-pill": 125, "zone-pill": 142, "game-time": 107,
               "cs-pill": 185, "vis-pill": 72}
@@ -144,14 +149,14 @@ def test_sr_pills_say_their_name_and_value(open_page):
     pg = open_page(_data("sr"), "sr")
     assert pg.say("win-pill") == "Win chance 58 percent"
     assert pg.say("game-time") == "Game clock 5:30"
-    assert pg.say("vis-pill") == "Vision score, no data"
+    assert pg.say("vis-pill") is None
     assert pg.say("zone-pill") == "Map zone, no data"
     # The painted pills are what they were: same text, same desktop boxes.
     assert pg.paint("win-pill")["text"] == "58%WIN"
     assert pg.paint("game-time")["text"] == "5:30"
-    assert pg.paint("vis-pill")["text"] == "-"
+    assert not pg.paint("vis-pill")["shown"]
     assert pg.paint("zone-pill")["text"] == "-"
-    for pid in ("win-pill", "zone-pill", "game-time", "vis-pill"):
+    for pid in _SHOWN:
         p = pg.paint(pid)
         assert p["w"] == _DESKTOP_W[pid], (pid, p)
         assert p["h"] == 43, (pid, p)
@@ -161,14 +166,17 @@ def test_placeholders_say_no_data_never_a_dash(open_page):
     pg = open_page(_data("aram"), "aram")
     assert pg.say("win-pill") == "Win chance, no data"
     assert pg.say("zone-pill") == "Map zone, no data"
-    assert pg.say("cs-pill") == "Creep score, no data"
-    assert pg.say("vis-pill") == "Vision score, no data"
+    assert pg.say("cs-pill") is None
+    assert pg.say("vis-pill") is None
+    assert pg.page.evaluate(_SR_LINE, "cs-pill") == "Creep score, no data"
+    assert pg.page.evaluate(_SR_LINE, "vis-pill") == "Vision score, no data"
     assert pg.say("game-time") == "Game clock 8:12"
-    # The painted placeholders stay on screen (static-pill rule).
+    # The painted placeholders of shown pills stay on screen (static-pill
+    # rule); the operator-hidden CS and vision placeholders do not.
     assert pg.paint("win-pill")["text"] == "-WIN"
-    assert pg.paint("cs-pill")["text"] == "CS -"
-    assert pg.paint("vis-pill")["text"] == "-"
-    for pid in _PILLS:
+    assert not pg.paint("cs-pill")["shown"]
+    assert not pg.paint("vis-pill")["shown"]
+    for pid in _SHOWN:
         p = pg.paint(pid)
         assert p["shown"], (pid, p)
         assert p["w"] == _DESKTOP_W[pid], (pid, p)
@@ -207,9 +215,9 @@ def test_the_spoken_line_follows_every_writer(open_page):
                     Jinx: {x: 0.81, y: 0.20}},
         },
       });
-      // Written straight to the value nodes while the pills keep .hidden:
-      // map_state.css display:none's a CS / vision pill without .hidden
-      // (S144-U-760), so only the static-pill form is on screen to read.
+      // Written straight to the value nodes. The CS / vision pills are
+      // operator-hidden in every state (S144-U-760): the reader hears
+      // nothing, but the spoken line still follows for a future un-hide.
       document.getElementById('cs-val').textContent = '72 \\u00b7 13.1/m';
       document.getElementById('vis-val').textContent = '18';
       return document.getElementById('zone-label').textContent;
@@ -217,9 +225,10 @@ def test_the_spoken_line_follows_every_writer(open_page):
     assert out == "\u26d4 DEEP ENEMY"
     pg.page.wait_for_timeout(50)
     assert pg.say("zone-pill") == "Map zone deep enemy"
-    assert pg.say("cs-pill") == "Creep score 72, 13.1 per minute"
-    assert pg.say("vis-pill") == "Vision score 18"
-    assert pg.paint("vis-pill")["text"] == "18"
+    assert pg.page.evaluate(_SR_LINE, "cs-pill") == "Creep score 72, 13.1 per minute"
+    assert pg.page.evaluate(_SR_LINE, "vis-pill") == "Vision score 18"
+    assert pg.say("cs-pill") is None
+    assert pg.say("vis-pill") is None
     pg.page.evaluate("""async () => {
       const url = performance.getEntriesByType('resource')
         .map((e) => e.name).find((n) => n.includes('/panels/map_state.js'));
