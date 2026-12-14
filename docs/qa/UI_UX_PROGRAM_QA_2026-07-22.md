@@ -7239,3 +7239,26 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: unchanged (same status row and classes).
 - Also seen, already fixed: before the S136 T11 engine fix, the overlay BOARD painted a unit named "unavailable" from the reader's no-read `board_str`. `tft/tft_coach_engine.py` now blanks it. The recorded rows predate that fix.
 - Reverses if: `tft_live_status` changes its `live_api` / `eog` / `source` contract, or the dashboard gains a real per-field provenance tag for the strip.
+
+### S144-U-809 - the overlay TFT Vitals source tag never calls a screen read "ROUND FEED" (s144 uiux cycle 756)
+
+- The overlay twin of S144-U-808.
+- Defect (measured headless, the live TFT overlay route `?overlay=1` at 1920x1080 and 2560x1440 ovscale 1.33): the recorded s136 run 20261025-162857 rows 0-4 (game clock 0:03 to 1:28) carry `liveclient.source tft_standalone` with no as_of, hp or standing, and the served `coach.tft_live` reads `live_api false, eog false` ("live data unavailable - vision only").
+  - The Vitals head painted "ROUND FEED" beside HP 100 / STAGE 1-3 / LEVEL 1 / GOLD 0. Those values are screen reads; there is no round file yet.
+  - Cause: `web/js/lib/overlay_tft.js` `tftOverlayModel` keyed the tag on `liveclient.source` alone.
+- Fix: `overlay_tft.js` `_visionOnly` reads the same served block as the dashboard's `_amTftVisionOnly`. Vision-only with no as-of clock reads "SCREEN READ".
+  - An as-of clock (liveclient or coach copy) still wins: "ROUND FEED".
+  - `eog true` without an as-of keeps "ROUND FEED" (pre-RM-953 servers).
+  - A missing, malformed or non-standalone block keeps "ROUND FEED"; a Live Client feed keeps "LIVE"; no standalone `liveclient.source` keeps "".
+  - The three real-payload fixtures `tft_overlay_{sentinel,live,feed}.json` all serve `eog true`, so every existing "ROUND FEED" pin (including the excluded `rc-shell/test/overlay_tft.test.js`, 41/41 green, read-only) is unchanged.
+- Pins:
+  - `web/js/lib/overlay_tft_source.test.mjs`: 8 node tests (gated by `tests/test_web_lib_node_suite.py`'s glob). Red before the fix: 3 of 8.
+  - `tests/snapshot_panels/test_overlay_tft_screen_read_source_s144u809.py`: 2 tests over recorded rows 4 and 5, identifiers dropped, at both overlay sizes. Red before the fix: 1 of 2.
+  - `tests/guard_data/web_live_half/js_lib.txt`: the overlay_tft.js row re-captured.
+- 5-phase audit, on the headless overlay render:
+  - STRUCTURE: the tag box grows 62.7 -> 69.0 px and ends at x 230.4, 70 px before the clock (x 300.4); head scrollWidth == clientWidth (278 at 1920, 279 at 2560); the widget box is the same for both tags (70, 10, 296 x 120.9 at 1920); no page horizontal scroll.
+  - TYPOGRAPHY: unchanged class `.ovt-src`, computed 11 px / 400 uppercase on `--fs-ov-head`, as before.
+  - HIT-TARGETS: not applicable (no control added; the widget body stays click-through).
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: unchanged (same cyan tag colour rgba(10, 200, 185, 0.9); its contrast pins in `test_overlay_tft_text_contrast.py` pass).
+- Reverses if: `tft_live_status` changes its `live_api` / `eog` / `source` contract, or the overlay gains a per-field provenance tag.

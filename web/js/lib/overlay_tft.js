@@ -192,6 +192,19 @@ function _asOf(lc, c, source) {
   return "";
 }
 
+// S144-U-809: true when the served provenance block (coach.tft_live, stamped
+// on every TFT envelope by dashboard/_state_builder.py from
+// tft/tft_standalone.py tft_live_status) says the standalone client with no
+// Live Client API AND no per-round file yet (eog false) - its own line then
+// reads "live data unavailable - vision only", so the vitals are screen
+// reads. The dashboard twin is active_match.js _amTftVisionOnly (S144-U-808).
+// A missing or malformed block is not provenance (false).
+function _visionOnly(c) {
+  const t = c.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return false;
+  return t.live_api === false && t.eog === false && t.source === "tft_standalone";
+}
+
 // "Akali_AD" -> "Akali AD". Names are already cleaned server-side
 // (tft_standalone.clean_unit_name); this only makes them readable and keeps
 // them ASCII-safe for the glyph rule.
@@ -318,9 +331,13 @@ export function tftOverlayModel(st) {
   let time = typeof lc.game_time === "string" && CLOCK_RE.test(lc.game_time) ? lc.game_time : null;
   if (time === null) time = fmtClock(typeof lc.game_time_s === "number" ? lc.game_time_s : c.game_time_s);
 
+  // S144-U-809: the standalone client with no per-round file yet is a screen
+  // read, never a "ROUND FEED"; an as-of clock (the round file's) still wins.
   let source = "";
   if (lc.live_api === true) source = "LIVE";
-  else if (lc.source === "tft_standalone") source = "ROUND FEED";
+  else if (lc.source === "tft_standalone") {
+    source = _visionOnly(c) && !_asOf(lc, c, "") ? "SCREEN READ" : "ROUND FEED";
+  }
 
   const d = (v) => (v === null || v === undefined ? DASH : String(v));
   const band = tftHpBand(hp);
