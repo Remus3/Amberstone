@@ -269,12 +269,13 @@ class _Bindings(ast.NodeVisitor):
         self._add(node.name, node)  # type: ignore[attr-defined]
         self.generic_visit(node)
 
-    visit_FunctionDef = _visit_named
-    visit_AsyncFunctionDef = _visit_named
-    visit_ClassDef = _visit_named
-    visit_TypeVar = _visit_named
-    visit_ParamSpec = _visit_named
-    visit_TypeVarTuple = _visit_named
+    # ast.NodeVisitor dispatches on visit_<NodeClass>, so the mixedCase name is the stdlib contract (S144-P-640).
+    visit_FunctionDef = _visit_named  # noqa: N815
+    visit_AsyncFunctionDef = _visit_named  # noqa: N815
+    visit_ClassDef = _visit_named  # noqa: N815
+    visit_TypeVar = _visit_named  # noqa: N815
+    visit_ParamSpec = _visit_named  # noqa: N815
+    visit_TypeVarTuple = _visit_named  # noqa: N815
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
@@ -303,7 +304,8 @@ class _Bindings(ast.NodeVisitor):
         for name in node.names:
             self._add(name, node)
 
-    visit_Nonlocal = visit_Global
+    # The NodeVisitor dispatch name again (S144-P-640).
+    visit_Nonlocal = visit_Global  # noqa: N815
 
     def visit_MatchAs(self, node: ast.MatchAs) -> None:
         if node.name:
