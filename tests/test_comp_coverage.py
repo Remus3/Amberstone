@@ -95,7 +95,8 @@ class PropertyTests(unittest.TestCase):
             for mode in ("sr", "aram", "arena"):
                 res = cc.compute_team_coverage(team, mode_key=mode)
                 sv = res["shared_vulns"]
-                self.assertGreaterEqual(len(sv), 0)
+                self.assertIsInstance(sv, list)
+                self.assertEqual(len({row["axis"] for row in sv}), len(sv), sv)
                 self.assertLessEqual(len(sv), len(cc.VULN_AXES))
                 for row in sv:
                     self.assertIn(row["axis"], cc.VULN_AXES)
