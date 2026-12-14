@@ -81,7 +81,7 @@ _CENSUS = {
     "tools/gated_g714_hp_curve.py": 1,
     "tools/sibling_name_sweep.py": 2,
     "tools/stop_claim_gate.py": 3,
-    "tools/unresolved_token_scan.py": 2,
+    "tools/unresolved_token_scan.py": 1,  # S144-P-1104: a dead generator def dropped
     "vision_server/_reap.py": 1,
 }
 
@@ -119,7 +119,7 @@ _KINDS = {
     "tools/gated_g714_hp_curve.py": {"gen": 1},
     "tools/sibling_name_sweep.py": {"gen": 2},
     "tools/stop_claim_gate.py": {"gen": 3},
-    "tools/unresolved_token_scan.py": {"gen": 2},
+    "tools/unresolved_token_scan.py": {"gen": 1},
     "vision_server/_reap.py": {"gen": 1},
 }
 
@@ -210,12 +210,12 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 40
+    assert sum(_CENSUS.values()) == 39
     assert len(_CENSUS) == 34
     assert sorted(set(_CENSUS.values())) == [1, 2, 3]
     assert set(_KINDS) == set(_CENSUS)
     assert all(sum(kinds.values()) == _CENSUS[rel] for rel, kinds in _KINDS.items())
-    assert sum(k.get("gen", 0) for k in _KINDS.values()) == 31
+    assert sum(k.get("gen", 0) for k in _KINDS.values()) == 30
     assert sum(k.get("cm", 0) for k in _KINDS.values()) == 9
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                 "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
@@ -231,7 +231,7 @@ def test_every_site_is_a_documented_generator():
         kind = _site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)
         kinds.setdefault(rel, Counter())[kind] += 1
         checked += 1
-    assert checked == 40
+    assert checked == 39
     assert {rel: dict(c) for rel, c in kinds.items()} == _KINDS
 
 

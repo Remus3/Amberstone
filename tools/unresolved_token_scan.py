@@ -197,27 +197,6 @@ def value_at(doc: object, json_path: str) -> object | None:
     return node
 
 
-def iter_vendored_json(
-    roots: Iterable[str] | None = None, *, root: Path | None = None
-) -> Iterator[tuple[str, object]]:
-    """Yield ``(normalized_path, parsed_doc)`` for every vendored JSON file.
-
-    Exposed separately from :func:`scan` on purpose: the provenance feed index
-    can share this single ``json.load`` pass instead of walking the same 874
-    files twice. Unparseable files are skipped fail-soft.
-    """
-    base = Path(root) if root is not None else ROOT
-    for rel_root in roots if roots is not None else DEFAULT_ROOTS:
-        for path in sorted((base / rel_root).glob("**/*.json")):
-            doc = load_json(path)
-            if doc is None:
-                continue
-            normalized, _patch = normalize_feed_path(
-                path.relative_to(base).as_posix()
-            )
-            yield normalized, doc
-
-
 def _walk(node: object, path: str, leaf: str) -> Iterator[tuple[str, str, str]]:
     """Yield ``(json_path, leaf_key, token)`` for every token in ``node``."""
     if isinstance(node, dict):
