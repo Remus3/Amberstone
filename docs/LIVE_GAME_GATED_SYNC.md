@@ -7673,6 +7673,30 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   something a game answers. VERDICT: NOT ACTUALLY LIVE-GATED - a `Not actually live-gated` candidate
   for a HUMAN to move. The retrain is headless (`train_from_db` reads the DB and writes the model
   file) and is filed as S144-G-137 with its map-scope decision; no game state moves this row.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 283, 2026-12-14, source read at `0e6810c2d`;
+  S144-G-211; NOT a tick).** The cycle-147 block was read at `cf4681e61`; all four findings and the
+  verdict HOLD with every number identical, and two line cites drifted by docstring-only commits.
+  (1) N STILL MET: the same read-only (`mode=ro&immutable=1`) query over the main checkout's
+  `data/rewind_history.db` with the `build_training_samples` predicate (`has_timeline=1 AND map_id
+  IN (11, 12)`, a team 100 or team 0 label row) gives **2797** labelled timelines - **716** on map 11
+  (queue 420 x516, 400 x141, 900 x28, 1400 x11, 740 x5, 830 x4, 430 x3, 440 x2, 1020 x2, and 480 /
+  700 / 1900 / 3140 x1 each) and **2081** on map 12 (450 x2073, 720 x7, 0 x1). Every matching row
+  has a label row. Newest `fetched_at` is still 2026-07-21T04:07:55Z and 2712 were fetched before
+  2026-05-20; db mtime 2026-09-20 (the same ingest stall G7-06 records). (2) THE TRAINED MODEL
+  STILL SHIPS UNCHANGED: `data/post_game_wpa_model.json` was last touched by `515248bad`, is
+  byte-identical in the main checkout (sha256 prefix `b6bb4aa5170f12f8`), and holds `n_samples` 800
+  and 13 weights. `dashboard/routes_post_game_wpa.py:93` `_MODEL_PATH` loads it through
+  `_load_usable_model` (`:149`), and `:321` labels the answer `"trained"` when a model loads. (3)
+  CITE DRIFT: the "Fallback estimator" banner is now `core/post_game_score.py:222` (was `:220`), and
+  the TODO sits in the `_fallback_prob` docstring at `:233` (was `:232`); the shifts come from the
+  ruff D-rule docstring slices (`5edfe40be`, `6d08888fa`), which are behaviour-neutral. (4) A NAIVE
+  RETRAIN IS STILL NOT THE SHIPPED ONE: `train_from_db` (`:811`) still calls
+  `build_training_samples` (`:706`) without `match_ids`, and that query (`:722`) still has no LIMIT,
+  so it would fit all 2797 (74 percent map 12) against the shipped SR-only 200. No lane branch
+  carries an unlanded edit to `core/post_game_score.py`, the route or the model file. S144-G-137 is
+  still unbuilt (no commit cites it beyond the cycle-147 filing `4704d777b`). VERDICT unchanged: NOT ACTUALLY LIVE-GATED, a `Not actually
+  live-gated` candidate for a HUMAN to move. Live at this read (2026-12-14T06:15-06:00): no game
+  (`:8888` and `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-08** (was G8) hz_mismatch ground-truth cross-ref - **DENSITY MEASURED 2026-07-18; this is NOT a
   drain-session row.** SETTLED HEADLESS over `rewind_history.db`: **2,139 distinct
   (lane, champ, champ) matchups, of which only 62 (2.9%) reach n>=5 and just 4 reach n>=10. Median
