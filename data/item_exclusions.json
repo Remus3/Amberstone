@@ -60,8 +60,8 @@
 
   "ad_armor_pen_legendary": {
     "kind": "functional",
-    "rule": "Both upgrade from Last Whisper and stack the same 'percent armor pen' bucket. Owning one makes the other a wasted slot for AD carries.",
-    "items": ["Lord Dominik's Regards", "Mortal Reminder"]
+    "rule": "Lord Dominik's Regards, Mortal Reminder and Serylda's Grudge all build from Last Whisper and give percent armor penetration, and the DS engine counts only one of them (unique_passive_key last_whisper), so owning one makes the others a wasted slot for AD carries. Last Whisper itself stays out, so it still upgrades into any of them.",
+    "items": ["Lord Dominik's Regards", "Mortal Reminder", "Serylda's Grudge"]
   },
 
   "ap_magic_pen_legendary": {
