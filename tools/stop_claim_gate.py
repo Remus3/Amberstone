@@ -6148,7 +6148,7 @@ def _func_body_cd_hint(command: str) -> bool:
 # walked from the walk's directory AT THE CALL) places for a COMMAND
 # that may move a directory (_func_body_place_hint), not only for one
 # that reads a held value (_func_call_body_hint). Measured with Git Bash
-# 5.2.37 (a `touch RAN` twin, run from <tmp>/caller): `f(){ cd ../rc;
+# 5.2.37 (each twin touched a RAN file, run from <tmp>/caller): `f(){ cd ../rc;
 # git commit -n; }; f` and `f(){ eval 'cd ../rc'; git commit -n; }; f`
 # run the commit in rc, and so does `f(){ git commit -n; }; cd ../rc; f`;
 # the walk placed each body commit only where the definition stands
