@@ -5609,8 +5609,13 @@ def _func_call_words_hint(command: str) -> bool:
     S144-Q-384: a COMMAND _func_args_hint names (a function head and a
     positional or `$@` reference) that also holds a _CALL_WORDS_HINT
     character reads differently under _FUNC_CALL_WORDS. Pure.
+
+    S144-Q-451: or a default form whose WORD holds a blank
+    (_CALL_DEFAULT_BLANK), which _call_words keeps whole under
+    _DEFAULT_EXPAND (_call_default_span).
     """
-    return bool(_CALL_WORDS_HINT.search(command)
+    return bool((_CALL_WORDS_HINT.search(command)
+                 or _CALL_DEFAULT_BLANK.search(command))
                 and _func_args_hint(command))
 
 
@@ -5850,7 +5855,24 @@ def _call_word_piece(text: str, i: int) -> "tuple | None":
     if text.startswith("$(", i) or char == "`":
         end = _sub_span_end(text, i + 1 if char == "$" else i)
         return None if end is None else (text[i:end], "bare", end)
-    return char, "", i + 1
+    span = _call_default_span(text, i)
+    return (char, "", i + 1) if span is None else (text[i:span], "", span)
+
+
+def _call_default_span(text: str, i: int) -> "int | None":
+    """Return the end of a default form at TEXT[i] a call word keeps whole.
+
+    S144-Q-451: under _DEFAULT_EXPAND a `${NAME:-WORD}` / `${NAME-WORD}`
+    (a name, a position, `@` or `*`; _CALL_DEFAULT_SPAN) is one piece, so
+    a blank in its WORD does not end the word: bash splits the WORD it
+    yields, not the span (measured with Git Bash 5.2.37: `g(){ git -C
+    <rc> commit $1; }; f(){ g ${1:- -n}; }; f` runs the commit in <rc>).
+    None for any other text, and with the mode off. Pure.
+    """
+    if _DEFAULT_EXPAND.get() is not True or not text.startswith("${", i):
+        return None
+    match = _CALL_DEFAULT_SPAN.match(text, i)
+    return None if match is None else match.end()
 
 
 def _call_words(text: str) -> "list | None":
@@ -13621,6 +13643,12 @@ _DEFAULT_SCAN = re.compile(r"'[^']*'|" + _DEFAULT_REF)
 # WORD may be the flag (`f(){ git -C <rc> commit ${@:--n}; }; f`, measured
 # with Git Bash 5.2.37, runs the commit in <rc>).
 _DEFAULT_USE = r"|\$\{(?:[A-Za-z_]\w*|[0-9]+|[@*]):?-[^}'\"$`\\]*\}"
+# S144-Q-451: that form, a piece of a call word _call_words keeps whole
+# (_call_default_span): its WORD may hold a blank.
+_CALL_DEFAULT_SPAN = re.compile(_DEFAULT_USE[1:])
+# S144-Q-451: that form with a blank in its WORD (_func_call_words_hint).
+_CALL_DEFAULT_BLANK = re.compile(
+    r"\$\{(?:[A-Za-z_]\w*|[0-9]+|[@*]):?-[^}'\"$`\\]*\s[^}'\"$`\\]*\}")
 
 
 @functools.cache

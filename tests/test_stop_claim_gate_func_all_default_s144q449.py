@@ -91,15 +91,13 @@ UNCHANGED_AT_RC = [
 ]
 # Bash runs the commit in rc; not counted. A default form in a body a
 # `shift` moved is kept unread (filed S144-Q-450); a WORD holding a `$` is
-# no WORD _DEFAULT_REF reads (as `${1:-$X}` under S144-Q-429); and a call
-# word whose braces hold a blank is split at it (_call_words), as S144-Q-
-# 429's `g ${1:- -n}` is too (filed S144-Q-451).
+# no WORD _DEFAULT_REF reads (as `${1:-$X}` under S144-Q-429). A call
+# word whose braces hold a blank (`g ${@:- -n}`, `g ${1:- -n}`) was split
+# at it; S144-Q-451 reads it (its own test file pins those shapes).
 STILL_MISSED = [
     "g(){ git -C ../rc commit $1; }; f(){ shift; g ${@:--n}; }; f a",
     "g(){ git -C ../rc commit $1; }; f(){ shift; g ${@:-x}; }; f a -n",
     "g(){ git -C ../rc commit $1; }; f(){ g ${@:-$X}; }; X=-n; f",
-    "g(){ git -C ../rc commit $1; }; f(){ g ${@:- -n}; }; f",
-    "g(){ git -C ../rc commit $1; }; f(){ g ${1:- -n}; }; f",
 ]
 
 
