@@ -6804,3 +6804,27 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit: test-only change, no page, stylesheet or script changed. STRUCTURE / TYPOGRAPHY / HIT-TARGETS / HIERARCHY - nothing rendered changed. ASCII - 0 non-ASCII and 0 CR bytes in the touched files.
 - FUTURE: a guard over the clicked states (tabs, expanders, popups) if a cheaper walk is found; the first-render pin does not see a control that exists only after a click.
 - Reverses if: Chromium stops exposing name sources in getFullAXTree (then the placeholder half needs a DOM-side check), or a view's control count changes by design past its floor (then re-measure that floor, never drop it).
+
+### S144-U-792 - the live TFT board names an item the way the game does (s144 uiux cycle 739, run s144u739-240019)
+
+- Source: target order 1 (TFT dashboard surfaces from fixtures), the cycle 738 NEXT CANDIDATE. Recall: no CLOSED hit; no lane branch or s144 report had taken it. A headless sweep of `?ui_mock=1&mode=tft|tft_live|tft_round#active-match` and `mode=tft|tft_merged#last-match` (1920x920, snapshot harness mock server) found no sub-16 px text, no page overflow, no page error and no new sub-42 px control (only the ruled `#voice-toggle` chip). Its one finding was a text defect.
+- Measured before the fix: on the recorded round row the Active Match BOARD chip read "B.F." as "BF Sword" and "Guinsoo's" as "Guinsoos Rageblade", and the chip's accessible name said the same. A Post Game Review from the same set read "Guinsoo's Rageblade". The live name is `tft/tft_standalone.py` `clean_item_name`, a camel split of the client id (`DA_GuinsoosRageblade`). Its docstring said "Apostrophes are not restored", and `tests/test_tft_board_panel_s134.py` said that needed "the set's item-name data". The post-game name is the client's EOG display string.
+- Ground truth: the tracked set data `data/meta/tft_set18_cdragon.json` (776 items, the CDragon extract the TFT engine already reads) names every id. It agrees with the recorded EOG strings (`ops/runtime/tft_qa` evidence, read-only: 22 x "Hand Of Justice", 13 x "Tear Of The Goddess").
+- RULING: the live board shows the game's own item name when it spells the same letters and digits as the id's split. That restores only punctuation, spacing and case, and never renames an item. Order of precedence:
+  - The id's own entry wins. `DA_Component_TearOfTheGoddess` reads "Tear Of The Goddess", though `TFT_Item_TearOfTheGoddess` is "Tear of the Goddess".
+  - An id the data names otherwise keeps its split. The data calls `TFT_Item_RapidFireCannon` "Red Buff", so it shows "Rapid Fire Cannon", never "Rapid Firecannon" borrowed from `DA_Artifact_`.
+  - An id the data lacks takes the name of its split only when every id with that split agrees. `DA_KrakensFury_Radiant` reads "Radiant Kraken's Fury".
+  - Otherwise the id keeps its split. Ornn artifacts and the set-renamed `DA_18_EmblemSlayer` ("Ravager Emblem" in the data) keep the split, and so does an id no set file names.
+  - The maps are built once per process from every `tft_set*_cdragon.json`, under a lock, and never raise.
+- Fix: `clean_item_name` looks the name up (`_item_display_names`); the old string rule is `_split_item_name`. Both fixtures whose item names are this producer's output were re-derived: `web/data/ui_mock/active_match_tft_round.json` (its note names the re-derivation) and `tests/snapshot_panels/fixtures/tft.json`. "B.F. Sword" and "Guinsoo's Rageblade" replace "BF Sword" and "Guinsoos Rageblade". The coach advice strings stay verbatim.
+- Pins:
+  - New `tests/test_tft_item_display_names_s144u792.py` (26 cases). It covers restored names, never-renamed ids, non-ids, and a sweep over all 776 data ids: ASCII, at most 40 chars, the same letters as the split, and at least 60 restored. It also covers a missing set file, two set files that disagree, and both fixtures.
+  - Updated: `tests/test_tft_board_panel_s134.py`, `tests/test_active_match_mock_fixtures.py`, `tests/snapshot_panels/test_tft_board_item_lines.py` and `tests/snapshot_panels/test_tft_ui_mock_active_match.py`.
+- 5-phase audit (headless Chromium, snapshot harness, scratch probe deleted after the run) on `?ui_mock=1&mode=tft_round#active-match` at 1920x920 and `&overlay=1` at 1920x1080:
+  - STRUCTURE: 0 page errors, no horizontal overflow. Every chip's items line is whole (scrollWidth <= clientWidth). `test_tft_board_item_lines.py` is green at 1920x920, 1440x900 and 923x1280.
+  - TYPOGRAPHY: item lines compute 16 px.
+  - HIT-TARGETS: nothing interactive added.
+  - ASCII: 0 non-ASCII and 0 CR bytes in every touched file. The apostrophe is U+0027, and a U+2019 in the set data folds to it.
+  - HIERARCHY: unchanged. The overlay board paints no item names, so only the dashboard chip text and its accessible name ("Yunara, 1 star, B.F. Sword, Guinsoo's Rageblade") changed.
+- FUTURE: the split still names `DA_18_EmblemSlayer` "Slayer Emblem" where the set data says "Ravager Emblem" (a set rename, not punctuation). Taking a renamed name needs its own rule and evidence, so it is not taken here.
+- Reverses if: a recorded EOG string for a Set 18 id disagrees with the set data's name (then the EOG string wins for that id), or the set data stops carrying `items[].name`.

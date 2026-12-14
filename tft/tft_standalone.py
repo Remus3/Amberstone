@@ -53,6 +53,7 @@ import time
 from pathlib import Path
 
 from tft import local_player as _lp
+from tft import tft_set as _tft_set
 
 _log = logging.getLogger("rc.tft.standalone")
 
@@ -394,12 +395,96 @@ _ITEM_SMALL_WORDS = frozenset({"Of", "The", "And"})
 
 
 def clean_item_name(raw) -> str:
+    # DA_GuinsoosRageblade -> "Guinsoo's Rageblade": the game's own item name
+    # from the ingested set data (_item_display_names) where it spells the
+    # id's split, else the split (_split_item_name). ASCII, at most 40 chars.
+    """Return the board name of a TFT item id ("" for a non-id)."""
+    split = _split_item_name(raw)
+    if not split:
+        return ""
+    names = _item_display_names()
+    if raw in names["id"]:
+        return names["id"][raw] or split
+    return names["split"].get(split, split)
+
+
+# S144-U-792: the split cannot know the punctuation or case an id drops, so
+# the live board read "Guinsoos Rageblade" / "BF Sword" beside a Post Game
+# Review (EOG display names) reading "Guinsoo's Rageblade" / "B.F. Sword".
+# The set data's name is taken only when it folds to the split's letters and
+# digits: it restores what the id dropped and never renames an item (an Ornn
+# artifact or a set-renamed emblem keeps the split). The id's own entry wins
+# (DA_Component_TearOfTheGoddess is "Tear Of The Goddess", the recorded EOG
+# string, though TFT_Item_TearOfTheGoddess is "Tear of the Goddess"), and an
+# id the data names otherwise keeps its split (TFT_Item_RapidFireCannon is
+# "Red Buff" there, so never "Rapid Firecannon" off DA_Artifact_'s split); an
+# id the data lacks (DA_KrakensFury_Radiant spelled another way) takes the
+# name of its split only when every id with that split agrees. Built once
+# per process, under a lock.
+_ITEM_NAMES: dict = {"map": None}
+_item_names_lock = threading.Lock()
+_FOLD_DROP = re.compile(r"[^0-9a-z]")
+_ITEM_NAME_MAX = 40
+
+
+def _fold_name(s: str) -> str:
+    """Return the letters and digits of ``s``, case-folded."""
+    return _FOLD_DROP.sub("", s.casefold())
+
+
+def _item_display_names() -> dict:
+    """Return the id and split -> game item name maps, built on first use."""
+    with _item_names_lock:
+        if _ITEM_NAMES["map"] is None:
+            _ITEM_NAMES["map"] = _build_item_display_names()
+        return _ITEM_NAMES["map"]
+
+
+def _build_item_display_names() -> dict:
+    """Read every ingested CDragon set file; never raises."""
+    by_id: dict = {}
+    named: dict = {}
+    try:
+        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
+    except OSError:
+        paths = []
+    for path in paths:
+        items = _tft_set.load_json_file(path).get("items")
+        for it in items if isinstance(items, list) else []:
+            if isinstance(it, dict):
+                _add_item_display_name(by_id, named, it.get("apiName"),
+                                       it.get("name"))
+    # an id whose entries do not agree on one name keeps its split ("")
+    return {"id": {k: next(iter(v)) if len(v) == 1 else ""
+                   for k, v in by_id.items()},
+            "split": {k: next(iter(v)) for k, v in named.items() if len(v) == 1}}
+
+
+def _add_item_display_name(by_id: dict, named: dict, api: object,
+                           name: object) -> None:
+    """Record ``name`` for ``api``'s split when it spells the same letters."""
+    split = _split_item_name(api)
+    if not split:
+        return
+    name = name if isinstance(name, str) else ""
+    name = name.replace(chr(0x2019), "'").encode("ascii", "ignore").decode("ascii")
+    name = " ".join(name.split())
+    if not (name and len(name) <= _ITEM_NAME_MAX
+            and _fold_name(name) == _fold_name(split)):
+        name = ""
+    by_id.setdefault(api, set()).add(name)
+    if name:
+        named.setdefault(split, set()).add(name)
+
+
+def _split_item_name(raw: object) -> str:
     """``DA_18_EmblemFloraFatalis`` -> ``Flora Fatalis Emblem`` (the repo's
     "<Trait> Emblem" form, tft_placement.display_from_id);
     ``DA_Component_TearOfTheGoddess`` -> ``Tear of the Goddess``;
     ``DA_GiantSlayer_Radiant`` -> ``Radiant Giant Slayer``;
     ``DA_SteadfastHeart`` -> ``Steadfast Heart``. ASCII, at most 40 chars.
-    Apostrophes are not restored (``Guinsoos Rageblade``)."""
+    Apostrophes are not restored here (``Guinsoos Rageblade``); the set
+    data restores them in ``clean_item_name``."""
     if not isinstance(raw, str) or not raw:
         return ""
     s = _ITEM_CATEGORY.sub("", _ITEM_PREFIX.sub("", raw))
