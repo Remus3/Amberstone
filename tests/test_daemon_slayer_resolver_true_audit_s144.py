@@ -47,12 +47,6 @@ HEARTSTEEL = {
     "maps": {"11": True, "12": True, "30": False},
     "tags": ["Health"],
 }
-RIFTMAKER = {
-    "name": "Riftmaker",
-    "stats": {"FlatHPPoolMod": 350},
-    "maps": {"11": True},
-    "tags": ["Health"],
-}
 
 
 @pytest.fixture

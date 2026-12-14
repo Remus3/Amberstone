@@ -30,7 +30,6 @@ LETH = {"6697": "Hubris", "6676": "The Collector", "3142": "Youmuu's Ghostblade"
         "6696": "Axiom Arc", "226676": "The Collector"}
 # preview: IE, Hubris, Collector, BT, Youmuu's, LDR, Axiom Arc, Runaan's
 LIVE = ["3031", "6697", "6676", "3072", "3142", "3036", "6696", "3085"]
-LIVE_LETH = ["6697", "6676", "3142", "6696"]
 
 
 def _pl(name, team, champ, items=()):

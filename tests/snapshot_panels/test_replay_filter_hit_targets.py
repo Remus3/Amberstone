@@ -23,19 +23,17 @@ the checkbox. This one fails if a filter loses its label wrapper, a label
 drops under --hit-min, or a click outside the box stops toggling the filter.
 
 RM-1071: the click test flaked about 1 in 6 runs ("checked False->False,
-0 change events"), mostly at 923x1280. Cause, measured: the rows can render
-before Lato arrives (display=swap, web/css/dashboard.css), and the swap moves
+0 change events"), mostly at 923x1280. Cause, measured then: the rows could
+render before the Lato webfont arrived (display=swap), and the swap moved
 the filter labels up 7px at 1920x920 and 10px at 923x1280 within about 25ms,
 more than the 4px corner inset, so a point probed before the swap could land
-under the label by the time it was clicked. The shared load helper now waits
-for the fonts and the re-layout (_settle_layout); the swap test that held
-the font responses is retired (RM-2182: no webfont, no swap).
+under the label by the time it was clicked. The shared load helper waits
+for the fonts and the re-layout (_settle_layout).
 
-RM-1078: that last test skipped when Google Fonts was unreachable or the
-held face failed to load, two skips tests/test_skip_condition_hygiene.py
-cannot resolve to an environment capability. It now serves a local stub
-Lato (_webfont_stub.py) for both requests, so the swap runs on every host
-with no network, and both former skips are assertions.
+RM-1078 gave the swap test that held the font responses a local stub Lato
+(_webfont_stub.py) so it ran with no network. RM-2182 dropped the webfont
+for a system font stack (no webfont, no swap) and retired that test; its
+two label-geometry probes went with it in S144-P-1133.
 """
 import pytest
 
@@ -141,20 +139,3 @@ def test_click_on_filter_label_outside_the_box_toggles(mock_server, pw_browser, 
         ctx.close()
     assert not failures, failures
     assert not errors, f"JS errors: {errors[:3]}"
-
-
-_LABEL_RECTS = """(ids) => ids.map(id => {
-  const r = document.getElementById(id).closest('label').getBoundingClientRect();
-  return [r.left, r.top, r.right, r.bottom];
-})"""
-
-_STABLE_FRAMES = """async ([ids, n]) => {
-  const rects = () => JSON.stringify(ids.map(id =>
-    document.getElementById(id).closest('label').getBoundingClientRect()));
-  const first = rects();
-  for (let i = 0; i < n; i++) {
-    await new Promise((ok) => requestAnimationFrame(ok));
-    if (rects() !== first) return false;
-  }
-  return true;
-}"""
