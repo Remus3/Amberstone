@@ -7,8 +7,9 @@
        body: {"champion": "Tristana", "build": {label, items, runes, ...}}
        -> 200 {"ok": true, "id": "<8hex>"}
        -> 400 if champion or build.label missing, or if action /
-          champion / id is sent as a non-string ("<field>: must be a string")
-       -> 422 if engine rejects shape
+          champion / id is sent as a non-string ("<field>: must be a string");
+          a store rejection is the store's own RC-authored 400 text
+       -> 404 if an update / delete names an id the champion does not hold
 
   DELETE /api/sr-draft/user-builds?champion=Tristana&id=abc123ef
        (sent as POST with cmd:"delete" since the dashboard handler
@@ -27,6 +28,10 @@ is present (any value but JSON null) - keeps the simplest case ergonomic.
 A champion name longer than the store's MAX_CHAMPION_LEN is the store's own
 fixed 400 on every path (no such name can be stored), and a list reply is
 strict JSON: a non-finite float in a hand-edited store is served as null.
+
+An `update` takes its fields from `patch`; `build` is read only when `patch`
+is absent or JSON null. A present `patch` that is not a non-empty object is
+the `id + patch required` 400 - it never falls back to `build`.
 """
 import json
 import logging
@@ -130,6 +135,18 @@ def _finite(value: object) -> object:
     return value
 
 
+# S144-T-2663: `update` chose its patch by TRUTHINESS
+# (`payload.get("patch") or payload.get("build")`), the class S144-T-2255
+# closed for the default action. A present but falsy patch ({} / [] / 0 /
+# "" / false) was replaced by `build`, so `{"patch": {}, "build": {...}}`
+# rewrote the stored build from `build` and answered 200. Presence decides
+# now; `build` stays the fallback when `patch` is absent or JSON null.
+def _update_patch(payload: dict) -> object:
+    """Return the `patch` value when sent (not JSON null), else `build`."""
+    patch = payload.get("patch")
+    return payload.get("build") if patch is None else patch
+
+
 def _send_builds(h: Any, champion: str, builds: list) -> None:
     """Send the 200 list reply as strict JSON (allow_nan=False)."""
     body = {"champion": champion, "builds": _finite(builds)}
@@ -222,8 +239,8 @@ def _serve_user_builds_post(h, payload) -> None:
             if build_id is None:
                 _send_not_a_string(h, "id")
                 return
-            patch    = payload.get("patch") or payload.get("build")
-            if not build_id or not isinstance(patch, dict):
+            patch    = _update_patch(payload)
+            if not build_id or not isinstance(patch, dict) or not patch:
                 h._send(400, b'{"error":"id + patch required"}', "application/json")
                 return
             try:
