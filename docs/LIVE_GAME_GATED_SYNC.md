@@ -7749,6 +7749,33 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   row's later code step and is never read off the log. The residual is an offline validator plus
   S144-G-146, not a game wait: filed as a "Not actually live-gated" CANDIDATE only; moving the row
   is a human doc edit.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 279, 2026-12-14, source read at `8fe639f15`;
+  S144-G-207; NOT a tick).** The cycle-153 block was read at `8aa74df1b` (ENGINE 1.291.0); all five
+  findings, the predicate and the substitution check HOLD. (1) DISK UNCHANGED (read-only over the
+  main checkout): sha256 prefix `d7046113ed97d2e7`, mtime still 2026-08-02; 7,542 rows, 0
+  unparseable, `ts` 2026-06-17T02:38:17 .. 2026-08-02T22:34:09; ARAM 6,827 rows / 112 groups, Arena
+  715 / 5 (last Arena row 2026-07-21); 20 engine versions 1.127.0 .. 1.270.0 against HEAD 1.293.0.
+  ARAM spread identical (antitank applies 3,893 / not 2,934, lean_in 426; scaling even 4,157 /
+  outscale 1,545 / falloff 1,125). PRECISION: "0 of 117 groups carry more than one hint" holds on
+  the two `hint` strings; on the full payloads 84 groups differ, and only in `scaling.stage` (the
+  game-time stage), so the about-117-matchups effective sample stands. (2) ARENA DEFECT STILL OPEN
+  (S144-G-146): all 715 Arena rows still `enemy_champions` []; cites drifted, logic unchanged:
+  `_shadow_log_hints` `coaches/_base_coach.py:788`, its `state.get("enemies")` loop now `:814` (was
+  `:811`, D400 slice `1348b6665`); the Arena state's `"teams"` key now `coaches/arena_coach.py:1352`
+  (was `:1351`), and `arena_coach.py` still writes no `"enemies"` key; the no-enemy "even" branch
+  is now `core/ds_scaling_hint.py:149`-`:150` (was `:148`, D413 blank line `e6c395237`). (3) WRITER
+  HARDENED, VERDICT UNCHANGED: `6b7f0a5dc` (2026-11-14) made `core/ds_coach_shadow.py`
+  `log_coach_hints` (`:96`, `SHADOW_PATH` `:33`) strict JSON, null-safe and lock-guarded, and a
+  junk champion now logs nothing; an empty Arena enemy list still logs a row with [] (`_clean_enemies`
+  `:66`), so the Arena half stays matchup-less. (4) STILL NO VALIDATOR: no `tools/*.py` or
+  `dashboard/*.py` names `ds_coach_hints_shadow` or `ds_coach_shadow`; `git grep -l
+  ds_coach_hints_shadow -- '*.py'` (the file-name literal only; the module name also hits ratchet
+  path lists) lists exactly six files: the writer, `_base_coach.py`, `tests/conftest.py` and three
+  tests (`test_ds_coach_shadow.py`, `test_ds_coach_shadow_true_audit_s144t464.py`,
+  `test_shadow_appenders_lf_s144p190.py`). The PREP
+  probe, the ACCRUAL / Arena predicates, the substitution check and the "Not actually live-gated"
+  CANDIDATE above stand unchanged. Live at this read (2026-12-14T04:06-06:00): no game (`:8888`
+  and `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-12** (was G12) ADR-007 phase 3 prose-coach deprecation - after phase-1 detectors prove out in
   real games. SOURCE: RM-31.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 154, S144-G-148, source read at `79f73eaf7`; no game
