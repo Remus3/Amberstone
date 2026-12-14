@@ -5014,6 +5014,25 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   `agents/daemon_slayer/tests/test_stranded_hsp_seam_r197.py` `STRANDED_TODAY` (:281) still records
   it operator-CLOSED s232 with the "caster-state lifeline" label slip (S144-G-133 unchanged). No live
   residual; nothing ticked; no count moved.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 269, S144-G-197, read at `f82eef3d99`;
+  NOT a tick; no game, RC :8888 and :2999 curl 000 at 2026-12-13T22:58-06:00, DS :8860 up).** The
+  cycle-253 block above was read at ENGINE `1.292.0` / patch `16.23.1`; DS has since moved to
+  `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`,
+  `:8860/health`). The CLOSED verdict HOLDS, every number reproduces to the cent and NO cite drifted.
+  (1) REPRODUCES (in-process, `DataSnapshot.load()` reads patch `16.24.1`): Yone target `compute_ehp`
+  lvl18 hp 2405.00 / armor 141.20 / mr 66.85; Fizz burst with that target 3330.26 -> 2630.26, delta
+  -700.00; no target 4488.00 -> 3788.00. `target_lifeline_shield` 700.00 at lvl18, 400.00 at lvl9;
+  Sterak 3053 0.00 at `target_bonus_hp=0`, 1200.00 at 2000; Maw 3156 200.00, 425.00 at 150 bonus AD.
+  The 6673 / 3053 / 3156 records are parsed-dict equal across the `16.23.1` and `16.24.1` copies of
+  both `items.json` and `items_meraki.json`. (2) CONSUMER SET AND CITES UNCHANGED: still exactly two
+  engine consumers, both default `False` by `inspect.signature` - `compute_burst_damage` (parameter
+  `burst.py:539`, branch `:1394`) and `compute_dps` (parameter `dps.py:813`, branch `:2001`);
+  `rank_items_by_burst` (`burst.py:1956`), `rank_at_level` (`ability_dps.py:339`) and
+  `compute_rune_proc_damage` (`rune_procs.py:934`) still lack the parameter; `git grep` over tracked
+  non-test `.py` still names it only in `burst.py`, `dps.py` and `_lifeline_target_shield.py`.
+  (3) STILL NOT PENDING: `tests/test_ds_parity_map.py` `_UNREACHABLE_OK` :88 (`/burst`) and :89
+  (`/dps`), and `test_stranded_hsp_seam_r197.py` `STRANDED_TODAY` :281 (operator-CLOSED s232, label
+  slip S144-G-133 unchanged). No live residual; nothing ticked; no count moved.
 - **G4-09** (was B43) R60 `assume_hsp_amp` (wielder Heal/Shield Power) - **PARTIAL 2026-07-18, and
   CORPUS-CLOSABLE more strongly than first filed.** SETTLED HEADLESS on REAL builds, both halves the
   row names:
