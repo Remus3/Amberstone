@@ -5442,7 +5442,7 @@ def _ansi_c_escape(text: str, i: int) -> tuple:
         return _ANSI_C_SIMPLE[char], i + 1
     if char == "c":
         return _ansi_c_ctrl(text, i + 1)
-    if char in "01234567":
+    if char in string.octdigits:
         digits = re.match(r"[0-7]{1,3}", text[i:]).group(0)
         return chr(int(digits, 8) & 0xFF), i + len(digits)
     for letter, width, base in _ANSI_C_NUMERIC:
@@ -6375,9 +6375,10 @@ def _func_cd_step(place: dict, statement: str, variables: dict, *,
                                 for reading in readings):
         return
     place["moved"] = True
-    if (not flat or prefixed or readings != [words]
-            or words[0].lower() not in _CD_WORDS
-            or "`" in raw or _paren_marks(raw)):
+    # S144-Q-434: a plain cd, split out so the test stays under PLR0916.
+    plain_cd = (flat and not prefixed and readings == [words]
+                and words[0].lower() in _CD_WORDS)
+    if not plain_cd or "`" in raw or _paren_marks(raw):
         place["here"] = None
         return
     path = next((w for w in words[1:] if not w.startswith("-")), None)
