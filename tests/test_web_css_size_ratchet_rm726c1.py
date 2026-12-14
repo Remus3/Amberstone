@@ -43,6 +43,12 @@ rows and sliders draw the inset system focus ring, 364 bytes.
 S144-U-764 raised it again: the launcher icon becomes the menu's keyboard
 button (it fills the square, and draws an opaque field and the inset system
 ring when focused), 395 bytes.
+S144-U-783 raised header.css and last_match.css to the lane tip, the s180
+case again: S144-U-775 grew header.css 326 bytes (the display: contents
+rule for the Lobby Mains tabpanel wrapper) and S144-U-780 took 229 back
+(the Replay main un-hide retired), 186085 net; S144-U-771 grew
+last_match.css 364 bytes (the display: contents rule for the Post Game
+Review tablist wrapper). None of the three raised its row.
 """
 import re
 import subprocess
@@ -58,8 +64,8 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71592,
     "web/css/panels/champ_select_view.css": 116942,
-    "web/css/panels/header.css": 185988,
-    "web/css/panels/last_match.css": 69766,
+    "web/css/panels/header.css": 186085,
+    "web/css/panels/last_match.css": 70130,
 }
 
 MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass

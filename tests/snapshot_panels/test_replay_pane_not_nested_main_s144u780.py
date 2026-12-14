@@ -33,6 +33,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _css_split
 from tests.snapshot_panels.conftest import _WS_STUB
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -143,6 +144,8 @@ def test_pane_still_flex_and_fills_the_second_grid_column(replay):
 
 
 def test_header_css_carries_no_main_un_hide_for_the_pane():
-    css = (ROOT / "web" / "css" / "panels" / "header.css").read_text(
-        encoding="utf-8")
+    # Read through the split helper (docs/WEB_CSS_SPLIT_PLAN.md rule 5):
+    # once a header.css slice lands, an absence check on header.css alone
+    # would pass while the rule came back in a landed piece.
+    css = _css_split.family_text("web/css/panels/header.css")
     assert "main.replay-main-pane" not in css
