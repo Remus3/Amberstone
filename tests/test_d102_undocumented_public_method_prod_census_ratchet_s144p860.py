@@ -152,7 +152,6 @@ _CENSUS = {
     'core/replay_seek.py': 1,
     'core/riot_api.py': 2,
     'core/riot_api_cache.py': 4,
-    'core/rofl_archive.py': 1,
     'core/self_cast_log.py': 2,
     'core/tft_stage_gate.py': 5,
     'core/vision_tracker.py': 2,
@@ -230,13 +229,13 @@ _CENSUS = {
     'tools/sibling_name_sweep.py': 1,
 }
 
-_TOTAL = 537
-_FILES = 168
+_TOTAL = 536
+_FILES = 167
 _TOP_DIRS = {
     'agents': 122,
     'app': 8,
     'coaches': 2,
-    'core': 158,
+    'core': 157,
     'docs': 1,
     'lcu': 16,
     'lib': 22,
@@ -249,8 +248,8 @@ _TOP_DIRS = {
     'tools': 60,
 }
 _SPLITS = {
-    "name_token": 537, "method": 537, "async": 9, "decorated": 94, "property": 72, "static_or_class": 22,
-    "dunder": 2, "yield": 0, "annotated_return": 492,
+    "name_token": 536, "method": 536, "async": 9, "decorated": 93, "property": 71, "static_or_class": 22,
+    "dunder": 2, "yield": 0, "annotated_return": 491,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.
