@@ -1696,6 +1696,27 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   at SR, not the drained +6.00, and a producer's recorded body graded under the predicate above
   should expect the 10 pct ceiling (up to +10.00 pct at 70 pct missing HP). Precondition, predicate
   and substitution check above are unchanged (S144-G-186, PREP, not a tick).
+  **AGE RE-CHECK 2026-12-14 at DS 16.24.1 (lane 9 s144 cycle 271, S144-G-199, read at `7292cc480`;
+  NOT a tick; no game: RC :8888 answered curl 000 and :2999 refused at 2026-12-14T00:02-06:00).**
+  The cycle-256 block above was read at DS `16.23.1`, ENGINE `1.292.0`; DS now reads `16.24.1`,
+  ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`, and
+  `/health` on :8860). The verdict HOLDS (blocked on wiring). (1) Still zero hits for
+  `assume_caster_lowhp` in `agents/daemon_slayer/server.py` and in `core/daemon_slayer_client.py`,
+  and no `.js` / `.mjs` / `.json` file names it. (2) The non-test `.py` hits are the same set at the
+  same lines: `burst.py` :533 / :729 / :832 (plus the :821 comment), `dps.py` :807 / :1131 (plus the
+  :126 / :128 / :1121 comments), and comment-only hits in `_effects_data.py`, `_effects_types.py`
+  and `_rune_offense_grants.py`. (3) `total_missing_hp_bonus_ad` is still at `dps.py` :743 with
+  signature `(item_ids, total_ad, assume_caster_lowhp=False, caster_ctx=None)`, so still no caster
+  HP input; the constants are still 0.70 / 0.35 at :129-130, used at :781. (4)
+  `caster_missing_hp_pct` is still the third entry of `dashboard/routes_state.py`
+  `_DS_PREVIEW_SEAM_FLOATS` (:992-996). No commit touched `dps.py`, `burst.py`, `_effects_data.py`
+  or `routes_state.py` since `c3cd83a59`, so every cite above stands. (5) Retribution did not move:
+  the tracked `16.24.1` `items.json` entry for 2501 is parsed-equal to the `16.23.1` one ("Gain up
+  to 10% increased Attack Damage based on your percent missing Health", 3300 gold), 447111 is
+  parsed-equal too, and `_effects_data.py` still carries 0.10 (:1959) and 0.175 (:3139). The
+  in-process numbers (COMPUTES only) reproduce exactly: 5.0 for 2501 ON, 0.0 OFF, 8.75 for 447111
+  ON, 0.0 for 3071 ON, on 100.0 total AD. Precondition, predicate and substitution check above are
+  unchanged (S144-G-199, PREP, not a tick).
 - **G2-19** `[BLOCKED ON WIRING 2026-11-06]` (was B3) DSV2/3/4 `assume_takedown` / `assume_squishy_target` / `assume_ability_amp` on the
   BURST scorer `burst.py rank_items_by_burst` (NOT rank.py). Transport WIRED (OQ17). R70 added the
   Hollow Radiance Desolate takedown eruption (6664/226664) to the `assume_takedown` stream - confirm an
