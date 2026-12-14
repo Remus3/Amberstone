@@ -72,7 +72,8 @@ def test_the_dropped_doran_groups_stay_gone():
 def test_every_kind_is_one_the_meta_documents():
     raw = _raw()
     cats = raw["_meta"]["categories"]
-    assert set(cats) == {"hard_riot_rules", "functional_overlap"}
+    # S144-P-1173 keyed _meta.categories by the kind values themselves.
+    assert set(cats) == _KINDS
     kinds = {g.get("kind") for g in _groups().values()}
     assert kinds <= _KINDS, kinds - _KINDS
 

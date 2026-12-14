@@ -1,9 +1,15 @@
 {
   "_meta": {
-    "purpose": "Item exclusion / redundancy groups. Owning any item in a group makes the others redundant (or, in some cases, hard-blocked by Riot's inventory rules). Used by item_advisor.is_redundant() and the SR build renderer to prevent suggesting a 2nd item that adds zero functional value.",
+    "purpose": "Item exclusion / redundancy groups. item_advisor._load_exclusions is the only reader and item_advisor.is_redundant() the only consumer, called by item_advisor.resolve_build (the suggested-path cleaner) and dashboard._liveclient.liveclient_summary (the SR next-items view) to drop a suggestion that adds zero functional value. A candidate is redundant when another item of one of its groups is owned, unless that owned item is a recipe part of the candidate in item_advisor's ITEMS table or, in an upgrade_chain group, is listed before the candidate.",
+    "fields": {
+      "kind": "One of the categories below. Documentation only: is_redundant never reads it.",
+      "rule": "Why the group exists. Documentation only: is_redundant never reads it.",
+      "items": "Item display names, matched case-insensitively.",
+      "upgrade_chain": "Optional, default false. true = items are listed component -> finished, and a candidate listed after an owned item is an upgrade, never redundant against it."
+    },
     "categories": {
-      "hard_riot_rules": "Riot's engine refuses to let you carry both (e.g. lifeline passives, multiple boots, multiple Tear-built items)",
-      "functional_overlap": "Allowed by engine but provides no gain (e.g. two armor-pen legendaries, two anti-heal sources)"
+      "hard": "Riot's engine refuses to let you carry both (e.g. lifeline passives, multiple boots, multiple Tear-built items)",
+      "functional": "Allowed by engine but provides no gain (e.g. two armor-pen legendaries, two anti-heal sources)"
     }
   },
 
