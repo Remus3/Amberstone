@@ -247,9 +247,15 @@ _READ = """() => {
 }"""
 
 
-def _bench_text(metric):
+def _bench_text(metric, share=False):
     band = metric["band"] if metric["band"] in ("high", "low") else "avg"
-    return f"{band.upper()} - p50 {int(metric['p50'] + 0.5)}"
+    p50 = int(metric["p50"] + 0.5)
+    if share:
+        # S144-U-824: the Damage cell paints raw damage, so its line names
+        # the share of team damage it rates, and the unit.
+        return (f"{band.upper()} - {int(metric['value'] + 0.5)}% share, "
+                f"p50 {p50}%")
+    return f"{band.upper()} - p50 {p50}"
 
 
 @pytest.mark.parametrize("height", [1080, 920])
@@ -287,7 +293,8 @@ def test_the_sr_mock_shows_the_benchmarks_and_producer_text(
                         ("dmgBench", "dmg_share_pct")):
         assert r[key]["hidden"] is False, (key, r[key])
         assert r[key]["display"] != "none", (key, r[key])
-        assert r[key]["text"] == _bench_text(cn[metric]), (key, r[key])
+        assert r[key]["text"] == _bench_text(
+            cn[metric], share=metric == "dmg_share_pct"), (key, r[key])
     qr = fx["quick_review"]
     assert r["qrRight"] == [i["text"] for i in qr["right"]], r
     assert r["qrWrong"] == [i["text"] for i in qr["wrong_team"]], r

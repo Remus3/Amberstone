@@ -242,14 +242,36 @@ function _setHero(m, enriched) {
 // carry_normalized.{kp_pct,dmg_share_pct}: {value,p25,p50,p75,n,band}.
 // Old payloads LACK carry_normalized - any null value/p50 keeps the
 // sub-line hidden. Idempotent (re-render safe).
-function _setBenchSub(elId, metricObj) {
+// S144-U-824: `share` marks the Damage cell, whose value line is raw damage
+// dealt while the band rates the share of team damage, so the line names
+// the share and its unit ("HIGH - 28% share, p50 23%"; a share that is not
+// a finite number reads "HIGH - share p50 23%"), as last_match.js does.
+function _setBenchSub(elId, metricObj, share = false) {
   const el = document.getElementById(elId);
   if (!el) return;
   el.classList.remove("lm-bench-high", "lm-bench-low");
   if (metricObj && metricObj.value != null && metricObj.p50 != null) {
     const band = (metricObj.band === "high" || metricObj.band === "low")
                   ? metricObj.band : "avg";
-    el.textContent = `${band.toUpperCase()} - p50 ${Math.round(metricObj.p50)}`;
+    const tag = band.toUpperCase();
+    const p50 = Math.round(metricObj.p50);
+    const v = metricObj.value;
+    if (!share) {
+      el.textContent = `${tag} - p50 ${p50}`;
+    } else {
+      // Two unbreakable groups (.lm-bench-part): a narrow column breaks
+      // the line once, before "p50", never mid-phrase.
+      const head = (typeof v === "number" && Number.isFinite(v))
+        ? `${tag} - ${Math.round(v)}% share,` : `${tag} - share`;
+      el.textContent = "";
+      [head, `p50 ${p50}%`].forEach((t, i) => {
+        if (i) el.appendChild(document.createTextNode(" "));
+        const part = document.createElement("span");
+        part.className = "lm-bench-part";
+        part.textContent = t;
+        el.appendChild(part);
+      });
+    }
     if (band === "high") el.classList.add("lm-bench-high");
     else if (band === "low") el.classList.add("lm-bench-low");
     el.hidden = false;
@@ -289,7 +311,7 @@ function _setStatsGrid(m, enriched) {
   // has no Gold% cell - the gold bench stays FUTURE).
   const cn = m.carry_normalized || null;
   _setBenchSub("hpgr-kp-bench",  cn ? cn.kp_pct        : null);
-  _setBenchSub("hpgr-dmg-bench", cn ? cn.dmg_share_pct : null);
+  _setBenchSub("hpgr-dmg-bench", cn ? cn.dmg_share_pct : null, true);
 }
 
 function _scoreTier(score) {

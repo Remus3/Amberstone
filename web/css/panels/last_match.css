@@ -642,6 +642,9 @@
 /* S144-U-207: bare --signal-bad was 4.44:1 arcane, 4.48 moonlit on
  * --surface; LOW takes the RM-1550 red-text lift. */
 .lm-bench-low  { color: color-mix(in oklab, var(--signal-bad) 70%, var(--text)); }
+/* S144-U-824: the Damage line "HIGH - 28% share, p50 23%" is two groups;
+ * a narrow stats column breaks it once between them, never mid-phrase. */
+.lm-bench-part { white-space: nowrap; }
 
 /* s219 v6: rank-tier comparison panel on the right end of the hero row.
  * 2 rows x 4 columns mirror section 2's stats grid:

@@ -1479,14 +1479,41 @@ function _rosterScores(roster) {
 // is neither). Old payloads LACK carry_normalized entirely - any null
 // value/p50 keeps the sub-line hidden. Idempotent (re-render safe):
 // band classes are stripped up front, hidden+text reset on the null arm.
-function _setBenchSub(elId, metricObj) {
+// S144-U-824: `share` marks a cell whose value line is NOT the benchmarked
+// percent (Damage paints raw damage dealt, the band rates the share of
+// team damage), so the line names the share and its unit: "HIGH - 28%
+// share, p50 23%"; a share that is not a finite number keeps the band and
+// median, "HIGH - share p50 23%". The share line is painted as two
+// unbreakable groups (.lm-bench-part), so a narrow column (1280 to 1440
+// wide windows) breaks it once, before "p50", never mid-phrase.
+function _paintBench(el, band, metricObj, share) {
+  const tag = band.toUpperCase();
+  const p50 = Math.round(metricObj.p50);
+  if (!share) {
+    el.textContent = `${tag} - p50 ${p50}`;
+    return;
+  }
+  const v = metricObj.value;
+  const head = (typeof v === "number" && Number.isFinite(v))
+    ? `${tag} - ${Math.round(v)}% share,` : `${tag} - share`;
+  el.textContent = "";
+  [head, `p50 ${p50}%`].forEach((t, i) => {
+    if (i) el.appendChild(document.createTextNode(" "));
+    const part = document.createElement("span");
+    part.className = "lm-bench-part";
+    part.textContent = t;
+    el.appendChild(part);
+  });
+}
+
+function _setBenchSub(elId, metricObj, share = false) {
   const el = document.getElementById(elId);
   if (!el) return;
   el.classList.remove("lm-bench-high", "lm-bench-low");
   if (metricObj && metricObj.value != null && metricObj.p50 != null) {
     const band = (metricObj.band === "high" || metricObj.band === "low")
                   ? metricObj.band : "avg";
-    el.textContent = `${band.toUpperCase()} - p50 ${Math.round(metricObj.p50)}`;
+    _paintBench(el, band, metricObj, share);
     if (band === "high") el.classList.add("lm-bench-high");
     else if (band === "low") el.classList.add("lm-bench-low");
     el.hidden = false;
@@ -1554,7 +1581,7 @@ function _setStatsGrid(m, enriched) {
   const cn = m.carry_normalized || null;
   _setBenchSub("lm-kp-bench",         cn ? cn.kp_pct         : null);
   _setBenchSub("lm-gold-share-bench", cn ? cn.gold_share_pct : null);
-  _setBenchSub("lm-dmg-bench",        cn ? cn.dmg_share_pct  : null);
+  _setBenchSub("lm-dmg-bench",        cn ? cn.dmg_share_pct  : null, true);
   _extendBenchTooltips(cn,
     ["lm-kp-bench", "lm-gold-share-bench", "lm-dmg-bench"]);
 }
