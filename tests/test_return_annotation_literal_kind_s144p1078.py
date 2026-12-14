@@ -88,10 +88,10 @@ def scan_source(src: str) -> tuple[list[str], list[str]]:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         ann = node.returns
-        if _own_nodes(node, (ast.Yield, ast.YieldFrom)):
-            if (isinstance(ann, ast.Constant) and ann.value is None) or (
-                    isinstance(ann, ast.Name) and ann.id in _PLAIN_TYPES):
-                generator_hits.append(node.name)
+        if _own_nodes(node, (ast.Yield, ast.YieldFrom)) and (
+                (isinstance(ann, ast.Constant) and ann.value is None)
+                or (isinstance(ann, ast.Name) and ann.id in _PLAIN_TYPES)):
+            generator_hits.append(node.name)
         if isinstance(ann, ast.Name) and ann.id in _ACCEPTS:
             for ret in _own_nodes(node, (ast.Return,)):
                 kind = _literal_kind(ret.value)

@@ -127,7 +127,7 @@ def test_position_cite_patterns_match_the_old_shapes():
         "team-context (:1624), last-match ingest (:1631)",
         "(``_log_degrade``, ``dashboard/_lcu_inprocess.py:168``) and RM-405",
         "(``dashboard/_state_builder.py:177``), so the degrade",
-        "``RC_LCU_INPROCESS == \"1\"`` (``_state_builder.py:173``) and landed DARK",
+        '``RC_LCU_INPROCESS == "1"`` (``_state_builder.py:173``) and landed DARK',
         "one (tools/lcu_agent.py:222, lcu/lcu_client.py:197).",
         "the segment (see the note):24-177 here",
         "see the schedule at line 164 of the reader",

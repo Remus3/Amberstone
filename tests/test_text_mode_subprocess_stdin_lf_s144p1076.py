@@ -175,7 +175,7 @@ def test_rewrite_sha_citations_sends_lf_bytes_to_cat_file(monkeypatch):
 
     rec = _Recorder(b"aaa^{commit} missing\nbbb^{commit} 0123 commit 5\r\n")
     monkeypatch.setattr(mod.subprocess, "run", rec)
-    assert mod.resolvable_in_repo({"bbb", "aaa"}, Path(".")) == {"bbb"}
+    assert mod.resolvable_in_repo({"bbb", "aaa"}, Path()) == {"bbb"}
     _assert_bytes_in(rec, b"aaa^{commit}\nbbb^{commit}\n")
 
 
@@ -185,7 +185,7 @@ def test_ratchet_rules_union_run_sends_lf_bytes_and_returns_str(monkeypatch):
     accent = chr(0xE9)
     rec = _Recorder(f"caf{accent}\r\nok\n".encode())
     monkeypatch.setattr(mod.subprocess, "run", rec)
-    proc = mod._run(["ruff"], Path("."), stdin="x = 1\ny = 2\n")
+    proc = mod._run(["ruff"], Path(), stdin="x = 1\ny = 2\n")
     _assert_bytes_in(rec, b"x = 1\ny = 2\n")
     assert proc.stdout == f"caf{accent}\nok\n"  # decoded, universal newlines, like text=True gave
     assert proc.stderr == ""
@@ -197,7 +197,7 @@ def test_ratchet_rules_union_run_without_stdin_sends_nothing(monkeypatch):
 
     rec = _Recorder(b"x")
     monkeypatch.setattr(mod.subprocess, "run", rec)
-    mod._run(["git", "status"], Path("."))
+    mod._run(["git", "status"], Path())
     assert rec.kwargs.get("input") is None
 
 

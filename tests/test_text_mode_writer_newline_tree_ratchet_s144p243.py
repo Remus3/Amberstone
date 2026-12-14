@@ -125,11 +125,11 @@ def _has_computed_mode(node: ast.Call, fn: ast.AST, name: str, kws: dict) -> boo
     computed-mode text opens in the tree, so this widening moves no baseline)."""
     if name in _MODE_FIRST:
         pos = 0
-    elif name == "fdopen" and isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "os":
-        pos = 1
-    elif name == "open" and (isinstance(fn, ast.Name)
-                             or (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
-                                 and fn.value.id == "io")):
+    elif ((name == "fdopen" and isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
+           and fn.value.id == "os")
+          or (name == "open" and (isinstance(fn, ast.Name)
+                                  or (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
+                                      and fn.value.id == "io")))):
         pos = 1
     else:
         return False

@@ -123,10 +123,10 @@ def test_target_carries_no_position_cite():
 def test_position_cite_patterns_match_the_old_shapes():
     """Positive control: the patterns must catch every shape that was there."""
     for old in (
-        "(tft/tft_live_analysis.py:477 -> vs.get(\"hp\"))",
+        '(tft/tft_live_analysis.py:477 -> vs.get("hp"))',
         "(rc_self_monitor.py:331 try/except pass) AND _last_run",
         "ocr_enabled=)  -> rc_state_validator.py:38-45",
-        "reads project_root/\"data\" -> rc_state_validator.py:53",
+        'reads project_root/"data" -> rc_state_validator.py:53',
         "float(hp) at -> rc_state_validator.py:107-108",
         "action=, result=, detail=) -> rc_state_validator.py:170-177",
         "the writer (:336-337) caches",
@@ -152,9 +152,9 @@ def _self_attrs(rel: str, cls: str, root: Path = ROOT) -> set[str]:
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == cls:
             for sub in ast.walk(node):
-                if isinstance(sub, ast.Attribute) and isinstance(sub.ctx, ast.Store):
-                    if isinstance(sub.value, ast.Name) and sub.value.id == "self":
-                        out.add(sub.attr)
+                if (isinstance(sub, ast.Attribute) and isinstance(sub.ctx, ast.Store)
+                        and isinstance(sub.value, ast.Name) and sub.value.id == "self"):
+                    out.add(sub.attr)
     return out
 
 

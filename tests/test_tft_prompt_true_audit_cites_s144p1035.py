@@ -120,7 +120,7 @@ def test_target_carries_no_position_cite():
 def test_position_cite_patterns_match_the_old_shapes():
     """Positive control: the patterns must catch every shape that was there."""
     for old in (
-        "F1 tft/tft_prompt.py:210 `for b in row.get(\"breakpoints\") or []` iterates a",
+        'F1 tft/tft_prompt.py:210 `for b in row.get("breakpoints") or []` iterates a',
         "build_system_prompt (:469-475) dropped",
         "the degraded profile (:473) is built for tft_set.FALLBACK_SET (17) when",
         "a build failure is never cached (:319-357), so every coach call re-read",

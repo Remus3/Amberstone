@@ -131,8 +131,8 @@ def test_targets_carry_no_position_cite():
 def test_position_cite_patterns_match_the_old_shapes():
     """Positive control: the patterns must catch every shape that was there."""
     for old in (
-        "- dashboard/_liveclient.py:97 lc[\"game_time_s\"]",
-        "- dashboard/_liveclient.py:176-185 lc[\"players\"] rows",
+        '- dashboard/_liveclient.py:97 lc["game_time_s"]',
+        '- dashboard/_liveclient.py:176-185 lc["players"] rows',
         "core/event_callouts.py:104 lane tokens L/C/R -> top/mid/bot; :441-454",
         "- core/mode_capabilities.py:80-95 has_capability fail-CLOSED",
         "  - core/minimap_blob_detect.py:269 current_minimap_dots(minimap_rect)",

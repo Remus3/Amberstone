@@ -41,9 +41,8 @@ def _attr_or_name_uses(tree: ast.AST, symbol: str) -> int:
     """Count ``x.symbol`` attribute uses and bare ``symbol`` name uses (a def is neither)."""
     n = 0
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == symbol:
-            n += 1
-        elif isinstance(node, ast.Name) and node.id == symbol:
+        if ((isinstance(node, ast.Attribute) and node.attr == symbol)
+                or (isinstance(node, ast.Name) and node.id == symbol)):
             n += 1
         elif isinstance(node, ast.ImportFrom):
             n += sum(1 for a in node.names if a.name == symbol)
@@ -98,16 +97,16 @@ def _production_callers(trees: dict[str, ast.AST], defining: str, kind: str, arg
         elif kind == "importers":
             if rel != defining and _imports_module(tree, arg):
                 hits.append(rel)
-        elif kind == "stats_on_cache_module":
-            # ``.stats`` alone is a common method name (warm sessions, round stores); only a file that also
-            # imports the cache module can be calling THIS one.
-            if _imports_module(tree, "core.riot_api_cache") or rel == defining:
-                if _attr_or_name_uses(tree, arg):
-                    hits.append(rel)
+        # ``.stats`` alone is a common method name (warm sessions, round stores); only a file that also
+        # imports the cache module can be calling THIS one.
+        elif (kind == "stats_on_cache_module"
+              and (_imports_module(tree, "core.riot_api_cache") or rel == defining)
+              and _attr_or_name_uses(tree, arg)):
+            hits.append(rel)
     return hits
 
 
-@pytest.mark.parametrize("cid,defining,phrase,kind,arg", _CLAIMS, ids=[c[0] for c in _CLAIMS])
+@pytest.mark.parametrize(("cid", "defining", "phrase", "kind", "arg"), _CLAIMS, ids=[c[0] for c in _CLAIMS])
 def test_the_no_production_caller_claim_matches_the_call_graph(cid, defining, phrase, kind, arg):
     trees = _trees()
     assert defining in trees, f"{defining} is not in the walk"

@@ -114,7 +114,7 @@ def test_position_cite_patterns_match_the_old_shapes():
     for old in (
         "empty for an UNKNOWN champion (:336-337)",
         "or exclusion-redundant (:373-380). ``get_purchase_advice`` (:602-604) then",
-        "its \"BUILD COMPLETE\" branch (:615-616) is dead",
+        'its "BUILD COMPLETE" branch (:615-616) is dead',
         "``app/_game_lifecycle.py:482-488`` always passes",
         "``_load_exclusions`` (:394-403) caches",
         "sentinel ``is not None`` at :397",

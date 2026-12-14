@@ -66,9 +66,9 @@ def scan_source(src: str) -> tuple[list[str], list[str]]:
             if any(not _is_none(r.value) and not isinstance(r.value, (ast.Call, ast.Await))
                    for r in returns):
                 none_hits.append(node.name)
-        elif isinstance(ann, ast.Name) and ann.id in _SIMPLE_RETURN_TYPES:
-            if any(_is_none(r.value) for r in returns):
-                simple_hits.append(node.name)
+        elif (isinstance(ann, ast.Name) and ann.id in _SIMPLE_RETURN_TYPES
+              and any(_is_none(r.value) for r in returns)):
+            simple_hits.append(node.name)
     return sorted(none_hits), sorted(simple_hits)
 
 

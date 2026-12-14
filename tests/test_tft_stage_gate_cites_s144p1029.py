@@ -111,9 +111,9 @@ def _cites(text: str) -> list[str]:
 def _module_constant(rel: str, name: str):
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     for node in tree.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            if node.target.id == name:
-                return ast.literal_eval(node.value)
+        if (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                and node.target.id == name):
+            return ast.literal_eval(node.value)
         if isinstance(node, ast.Assign):
             for t in node.targets:
                 if isinstance(t, ast.Name) and t.id == name:

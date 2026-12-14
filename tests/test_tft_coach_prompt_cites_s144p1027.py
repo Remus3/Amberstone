@@ -41,7 +41,7 @@ _REPLACEMENT_PROSE = (
     "tft/tft_coach_engine.py `TFT_SYSTEM_PROMPT` - 3471 chars",
     "tft/tft_set.py `resolve_set` defaults to the newest ingested set,",
     "`TFT_PBE_SYSTEM_PROMPT` - 9821",
-    "`_parse_response` rewrote every \"carousel\"",
+    '`_parse_response` rewrote every "carousel"',
     "tft/tft_set.py `ROOT`, `ENV_PIN`, `note_live_set`, `clear_live_set`,",
     "`resolve_set`, `comp_state` (patched so the gitignored live",
     "`FIELD_MAP`, `_parse_response`, `TftCoachEngine`,",
