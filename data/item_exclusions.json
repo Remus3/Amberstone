@@ -66,8 +66,8 @@
 
   "ap_magic_pen_legendary": {
     "kind": "functional",
-    "rule": "All three give magic pen with diminishing returns. Most champs only need one.",
-    "items": ["Void Staff", "Cryptbloom", "Shadowflame"]
+    "rule": "Void Staff and Cryptbloom both give percent magic penetration, and the DS engine counts only one of them (unique_passive_key void_pen), so owning one makes the other a wasted slot. Flat magic pen (Shadowflame, Stormsurge, Sorcerer's Shoes) applies after percent pen and stacks with either, so it stays out of this group.",
+    "items": ["Void Staff", "Cryptbloom"]
   },
 
   "antiheal_finished": {
