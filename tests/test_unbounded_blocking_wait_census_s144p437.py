@@ -15,10 +15,13 @@ own timeouts or already complete.
 Detector, a call is a site when it is none of: awaited, a ``wait`` passed to another call (``asyncio.wait_for(ev.wait(), t)``
 hands a coroutine over, it does not block), or given any argument or ``timeout=`` keyword. Kinds: ``join`` (no arguments, so never ``str.join``), ``result``, ``wait``
 (not awaited), and ``get`` only when the receiver's last name ends in ``q`` or ``queue`` (so ``cache.get()`` is ignored).
+S144-P-1141 added ``communicate``: S144-P-347 counts any ``Popen.communicate(`` as a WAITED reap, so an untimed one passed
+both censuses. Its first positional parameter is ``input``, so only ``timeout=``, a second positional argument or a
+``**kwargs`` splat bounds it; awaited or handed to another call it is skipped like ``wait``.
 The row key is ``(file, kind, receiver source)``; the set is exact, so a site that goes away must be dropped.
 
 Out of scope: ``tests/`` and ``*/tests/``, the vendored ``ops/fleet_kit/`` and the ``agents/agent3_testing/suite/`` test
-harness (its two ``communicate()`` calls). Named blind spots: a wait reached through an alias or ``getattr``, and
+harness (its two untimed ``communicate()`` calls). Named blind spots: a wait reached through an alias or ``getattr``, and
 ``asyncio`` waits (an awaited wait is cancellable, which is why it is skipped).
 """
 from __future__ import annotations
@@ -80,10 +83,14 @@ def _scan(source: str) -> list[tuple[int, str, str]]:
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
             continue
         kind = node.func.attr
-        if kind not in {"join", "result", "wait", "get"} or node.args or node.keywords:
+        if kind == "communicate":
+            # input comes first, timeout second; a ``**kw`` splat is trusted, as in S144-P-302.
+            if len(node.args) >= 2 or any(k.arg in ("timeout", None) for k in node.keywords):
+                continue
+        elif kind not in {"join", "result", "wait", "get"} or node.args or node.keywords:
             continue
         parent = parents.get(node)
-        if isinstance(parent, ast.Await) or (kind == "wait" and isinstance(parent, ast.Call)):
+        if isinstance(parent, ast.Await) or (kind in ("wait", "communicate") and isinstance(parent, ast.Call)):
             continue
         recv = node.func.value
         if kind == "get" and not _last_name(recv).lower().endswith(("q", "queue")):
@@ -149,6 +156,53 @@ def test_the_detector_ignores_bounded_awaited_and_unrelated_shapes():
     assert _scan(clean) == []
 
 
+def test_the_detector_flags_an_untimed_communicate():
+    """S144-P-1141: ``Popen.communicate()`` with no timeout blocks until the child exits and its pipes close.
+
+    S144-P-347 accepts any ``.communicate(`` as a WAITED reap, and this census had no ``communicate`` kind, so an
+    untimed one in production passed both. Its first positional parameter is ``input``, not ``timeout``, so an
+    argument alone does not bound it: only ``timeout=`` or a second positional argument does.
+    """
+    cases = {
+        "out, err = proc.communicate()\n": [(1, "communicate", "proc")],
+        "out, _ = self._proc.communicate(b'x')\n": [(1, "communicate", "self._proc")],
+        "p.communicate(input=data)\n": [(1, "communicate", "p")],
+    }
+    for src, want in cases.items():
+        assert _scan(src) == want, src
+
+
+def test_the_detector_ignores_a_bounded_or_awaited_communicate():
+    clean = (
+        "proc.communicate(timeout=5)\n"
+        "proc.communicate(data, 5)\n"
+        "proc.communicate(input=data, timeout=t)\n"
+        "proc.communicate(**kw)\n"
+        "async def f():\n"
+        "    await proc.communicate()\n"
+        "    await asyncio.wait_for(proc.communicate(), timeout=2)\n"
+    )
+    assert _scan(clean) == []
+
+
+def test_the_production_communicate_sites_are_seen_and_bounded():
+    """Non-vacuity for the communicate kind: the walk reaches at least one real call, and none is a site."""
+    seen = 0
+    for p in _production_files():
+        try:
+            src = p.read_text(encoding="utf-8")
+            tree = ast.parse(src)
+        except (OSError, UnicodeDecodeError, SyntaxError):
+            continue
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute) and n.func.attr == "communicate"]
+        seen += len(calls)
+        if calls:
+            sites = [s for s in _scan(src) if s[1] == "communicate"]
+            assert not sites, f"{relative_posix(p)}: untimed communicate() {sites}"
+    assert seen >= 1, "the walk saw no communicate() call, so the kind is untested on the real tree"
+
+
 def test_liveclient_summary_does_no_blocking_io():
     """The row for dashboard/_state_builder.py `_lc_future.result()` rests on this.
 
@@ -171,7 +225,7 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
 
     The prose said "15 sites in 13 files": the size of ``_ROWS`` and the number of files its keys name, so a lane that
     adds or drops a wait edits the dict and not the prose and the count goes stale (the S144-Q-140 / S144-Q-180 shape).
-    No count is kept. "its two ``communicate()`` calls" stays: it describes the out-of-scope test harness, which no row
+    No count is kept. "its two untimed ``communicate()`` calls" stays: it describes the out-of-scope test harness, which no row
     and no scan reaches, and the shared detector does not read a count with a code span before its noun. "<count>
     [named] rows" and "<count> [blocking] waits" are not phrases ``stale_counts`` reads, so they are pinned here
     through ``local_counts`` (S144-Q-191: "Two NAMED rows", "fifteen blocking waits", "15 waits" and "6 bare calls"
