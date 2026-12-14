@@ -2286,7 +2286,10 @@
                herald). Overlay-only (objective_chips.js); hidden until an
                objective has been taken and a respawn is pending. -->
           <div class="obj-chips" id="am-obj-chips" hidden></div>
-          <div class="am-pane-body" id="am-call-body">
+          <!-- S144-U-769: the call body is one group "Coach call" on both
+               surfaces (no hidden pane heading: WP-A6 removed the CALL head
+               on purpose, so the outline stays at the view title). -->
+          <div class="am-pane-body" id="am-call-body" role="group" aria-label="Coach call">
             <div class="am-empty">Awaiting coach. Folded RIGHT NOW + NEXT will render here mid-game.</div>
           </div>
         </div>
@@ -2369,7 +2372,9 @@
         <div class="am-pane am-pane-ovds" id="am-pane-ovds" hidden>
           <div class="am-pane-body" id="ovds-body"></div>
         </div>
-        <div class="am-pane am-pane-map">
+        <!-- S144-U-769: the map pane is one group "Map", the WP-A6 head word,
+             so it says what it is without painting a head. -->
+        <div class="am-pane am-pane-map" role="group" aria-label="Map">
           <!-- s189-S4: the ARAM Mayhem / Arena augment recommendation
                (CLAUDE #88, augment_reco.js). It lived in #item-build inside
                the top-level <main>, which every view and the overlay shell

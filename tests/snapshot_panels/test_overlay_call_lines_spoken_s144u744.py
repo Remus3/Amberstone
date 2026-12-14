@@ -181,17 +181,20 @@ def test_overlay_call_lines_say_their_kind(mock_server, pw_browser, case):
 
 def test_dashboard_call_pane_is_untouched(mock_server, pw_browser):
     """Control: the dashboard paints its eyebrow labels, so it keeps its own
-    DOM - no group role, no prefix - and still shows label then value."""
+    rows - no prefix - and still shows label then value. Since S144-U-769 the
+    call body is the same "Coach call" group on both surfaces (static in
+    web/index.html; tests/snapshot_panels/test_active_match_pane_names_s144u769.py)."""
     ctx, page, errors = _open(pw_browser, mock_server, {}, overlay=False)
     try:
-        role = page.evaluate(
-            "document.getElementById('am-call-body').getAttribute('role')")
+        group = page.evaluate(
+            "[document.getElementById('am-call-body').getAttribute('role'),"
+            " document.getElementById('am-call-body').getAttribute('aria-label')]")
         sr = page.evaluate(
             "document.querySelectorAll('#am-call-body .am-call-sr').length")
         painted = page.evaluate(_PAINTED)
     finally:
         ctx.close()
-    assert role is None, role
+    assert group == ["group", "Coach call"], group
     assert sr == 0, sr
     assert [r["label"] for r in painted] == [
         "RIGHT NOW", "ACTION", "OBJECTIVE", "NEXT"], painted

@@ -563,6 +563,13 @@ export function renderOverlayDsControls(p, ctx) {
   const body = document.getElementById("ovds-body");
   if (!body) return;
 
+  // S144-U-769: the widget is one group named by its overlay layout label
+  // (w-ovds "DS Controls", sentence case), the way the Build pane is "Build",
+  // so its OVERLAY and Fight model groups read as the DS controls'. Set here,
+  // not in index.html, because the pane only ever shows on the overlay.
+  pane.setAttribute("role", "group");
+  pane.setAttribute("aria-label", "DS controls");
+
   // OVL1: the overlay-settings strip mounts once and shows on the overlay shell
   // regardless of a resolved champion - the pane is visible for it. The
   // fight-model knob strip + rows only populate once a champion resolves.

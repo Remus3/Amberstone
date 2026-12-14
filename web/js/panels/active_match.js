@@ -3758,17 +3758,16 @@ const _AM_CALL_BAND_SPOKEN = { urgent: "urgent", fight: "caution", good: "opport
 // eyebrow label for data-ink (display:none, so it leaves the accessibility tree
 // too) and carries the ACTION band only on an aria-hidden glyph and a bar, so
 // a screen reader heard bare lines with no kind and no band. On the overlay
-// shell only (the dashboard paints its labels and keeps its DOM byte-identical):
-// the call body is one group "Coach call", and each row gains a visually hidden
-// .am-call-sr prefix, "<Kind>:" or "Action, <band>:", read just before the
-// painted text, which stays the one accessible copy of the line (nothing is
-// said twice, and no painted text is aria-hidden). The prefix is a div between
-// the label and the value, so the `> span:first-child` / `> span:last-child`
-// tier rules keep their spans. A row the overlay hides (NEXT) hides it too.
+// shell only (the dashboard paints its labels and keeps its rows as they are):
+// each row gains a visually hidden .am-call-sr prefix, "<Kind>:" or
+// "Action, <band>:", read just before the painted text, which stays the one
+// accessible copy of the line (nothing is said twice, and no painted text is
+// aria-hidden). The prefix is a div between the label and the value, so the
+// `> span:first-child` / `> span:last-child` tier rules keep their spans. A
+// row the overlay hides (NEXT) hides it too. The call body's group name,
+// "Coach call", is static in web/index.html on both surfaces (S144-U-769).
 function _amCallSpeak(call) {
   if (!call || !(document.body && document.body.dataset.shell === "overlay")) return;
-  call.setAttribute("role", "group");
-  call.setAttribute("aria-label", "Coach call");
   call.querySelectorAll(":scope > div[data-call-line]").forEach((row) => {
     const lbl = row.firstElementChild;
     if (!lbl || row.querySelector(":scope > .am-call-sr")) return;
