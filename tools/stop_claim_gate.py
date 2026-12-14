@@ -12156,6 +12156,19 @@ _EVAL_KEYWORDS = frozenset(("if", "then", "else", "elif", "do", "while",
 # rest of the word or, when that is empty, the next word); a here-document
 # is not read.
 _EVAL_REDIRECT = re.compile(r"\d*(?:&>>?|[<>]&|>>|>\||<<<|<>|[<>])(?![<>])")
+# S144-Q-388: the redirection characters an `&` or `|` of a redirection
+# operator follows (_eval_lead_stop).
+_EVAL_ANGLE = frozenset("<>")
+# S144-Q-388: whether _eval_head_start reads every lead bash runs eval
+# behind in the current shell (`!` words, `time [-p] [--]`, prefix
+# assignments, redirections, `builtin` / `command [-p]` chains:
+# _eval_leads_end), so `time eval 'F=-n'; git -C <rc> commit $F` counts.
+# True reads them; False reads one `builtin` / `command` word only (the
+# heads before S144-Q-388). It changes only the _EVAL_TEXT readings, so it
+# is folded into that layer; no layer sets it inside a walk, so the walk
+# memo is not keyed by it.
+_EVAL_FULL_HEADS = contextvars.ContextVar("stop_claim_gate_eval_full_heads",
+                                          default=True)
 # S144-Q-362: how often _eval_reading rereads its own result (an eval in
 # eval's text is read on the next pass).
 _EVAL_PASSES = 3
@@ -12193,6 +12206,90 @@ def _eval_text_hint(command: str) -> bool:
     return bool(_EVAL_WORD.search(command) or _IEX_WORD.search(command))
 
 
+def _eval_lead_stop(masked: str, at: int) -> bool:
+    """Return whether MASKED[AT] ends the words in front of an eval.
+
+    S144-Q-388: a separator or a paren; an `&` or `|` that is part of a
+    redirection operator (`2>&1`, `<&0`, `&>x`, `>|x`) is its word's.
+    Pure.
+    """
+    ch = masked[at]
+    after = masked[at + 1:at + 2]
+    before = masked[at - 1:at] if at else ""
+    if ch == "&":
+        return not (before in _EVAL_ANGLE or after == ">")
+    if ch == "|":
+        return before != ">"
+    return ch in ";()\n"
+
+
+def _eval_lead_words(masked: str, at: int) -> tuple:
+    """Return (WORDS, STARTS) of the words in front of the eval at AT.
+
+    S144-Q-388: read back from AT over blank-split words of MASKED to the
+    text's start, a separator or paren (_eval_lead_stop), a `{` word or a
+    keyword (_EVAL_KEYWORDS), neither of which is taken. STARTS are the
+    words' indexes in MASKED. Pure.
+    """
+    words = []
+    starts = []
+    i = at
+    while True:
+        j = len(masked[:i].rstrip(" \t"))
+        k = j
+        while (k > 0 and masked[k - 1] not in _IEX_BLANK
+               and not _eval_lead_stop(masked, k - 1)):
+            k -= 1
+        word = masked[k:j]
+        if not word or word == "{" or word in _EVAL_KEYWORDS:
+            return words, starts
+        words.insert(0, word)
+        starts.insert(0, k)
+        i = k
+
+
+def _eval_redirect_width(words: list, i: int) -> int:
+    """Return how many of WORDS the redirection at I takes, or 0.
+
+    S144-Q-388: 1 with its operand glued on, 2 with the operand in the
+    next word (_EVAL_REDIRECT; a here-document is none). A width past the
+    words' end leaves _eval_leads_end short of it (the eval is the
+    operand: `command > eval x` runs no eval). Pure.
+    """
+    redirect = _EVAL_REDIRECT.match(words[i])
+    if redirect is None:
+        return 0
+    return 1 if redirect.end() < len(words[i]) else 2
+
+
+def _eval_leads_end(words: list) -> int:
+    """Return the index in WORDS just past the leads bash runs eval behind.
+
+    S144-Q-388: any `!` words, then the `time` keyword heads
+    (_time_heads_end, S144-Q-310), then prefix assignments
+    (_prefix_assign) and redirections in any order, then the `builtin` /
+    `command` heads (_builtin_heads_end, redirections between them). The
+    eval runs in the current shell only when this is len(WORDS)
+    (measured in Git Bash 5.2: `time -p -- command -p -- eval`, `X=1
+    >/dev/null command eval`, `! time eval` run it; `command -v eval`,
+    `X=1 time eval`, `builtin time eval`, `time -v eval` do not). Pure.
+    """
+    full = [*words, "eval"]
+    i = 0
+    while i < len(words) and words[i] == "!":
+        i += 1
+    i += _time_heads_end(full[i:])
+    while i < len(words):
+        if _prefix_assign(words[i]):
+            i += 1
+            continue
+        width = _eval_redirect_width(words, i)
+        if not width:
+            break
+        i += width
+    return _builtin_heads_end(full, i, _eval_redirect_width)
+
+
 def _eval_head_start(masked: str, at: int) -> "int | None":
     """Return where the command whose `eval` word starts at AT begins.
 
@@ -12200,7 +12297,23 @@ def _eval_head_start(masked: str, at: int) -> "int | None":
     at AT, or at a `builtin` / `command` word right before it; it must
     follow the text's start, a separator or group opener (not a `${`, not
     the `|` of a pipeline) or a keyword. None otherwise. Pure.
+    S144-Q-388 (under _EVAL_FULL_HEADS): the words in front of it
+    (_eval_lead_words) may be any leads bash runs eval behind in the
+    current shell (_eval_leads_end); it starts at the first that is not a
+    `!` word (at AT when all are), and what they follow is checked as
+    above. Behind a `|&` (a pipeline: eval runs in a child) the heads
+    are read as before S144-Q-388, so `x |& time eval` is not read.
     """
+    if _EVAL_FULL_HEADS.get() is True:
+        words, starts = _eval_lead_words(masked, at)
+        if words and _eval_leads_end(words) == len(words):
+            bangs = 0
+            while bangs < len(words) and words[bangs] == "!":
+                bangs += 1
+            start = starts[bangs] if bangs < len(words) else at
+            before = masked[:starts[0]].rstrip(" \t")
+            if not before.endswith("|&"):
+                return _eval_head_follows(before, start)
     start = at
     before = masked[:at].rstrip(" \t")
     for lead in ("builtin", "command"):
@@ -12210,6 +12323,17 @@ def _eval_head_start(masked: str, at: int) -> "int | None":
             start = len(before) - len(lead)
             before = before[:start].rstrip(" \t")
             break
+    return _eval_head_follows(before, start)
+
+
+def _eval_head_follows(before: str, start: int) -> "int | None":
+    """Return START when an eval command may follow BEFORE, else None.
+
+    S144-Q-362: BEFORE is the masked text in front of the command, blanks
+    stripped: the text's start, a separator or group opener (not a `${`,
+    not the `|` of a pipeline) or a keyword (split out of _eval_head_start
+    by S144-Q-388). Pure.
+    """
     if not before:
         return start
     last = before[-1]
