@@ -66,8 +66,18 @@ call; an ``exec`` / ``eval`` call; any ``__dict__`` or ``modules`` name or attri
 ``__setattr__`` / ``__delattr__`` / ``setitem`` / ``delitem`` / ``__setitem__`` / ``__delitem__`` / ``patch`` /
 ``<x>.object`` / ``<x>.multiple``) that names no string constant among its first two positional arguments or takes
 ``**`` keywords; or a setter name used as a value (``sa = setattr``, ``partial(setattr, ...)``). Each can bind a name
-or an attribute no AST shows. A subject is also left alone when its root or any link of its chain is stored or
-deleted as an attribute anywhere in the file (``os.path.exists = None``, ``builtins.callable = None``,
+or an attribute no AST shows, and so can each shape S144-P-1095 adds:
+a patcher reached through a name no call site shows (``from unittest.mock import patch as p``; ``p = patch`` or
+``po = patch.object`` in a file that imports ``patch``; ``p = mock.patch``, ``po = mock.patch.object``); a
+``getattr`` whose attribute is computed or names a patcher (``getattr(builtins, 'set' + 'attr')``,
+``getattr(mock, 'patch')``); any string constant naming a setter (``getattr(builtins, 'setattr')``,
+``methodcaller('__setattr__', ...)``); and any ``__globals__`` / ``f_globals`` / ``f_locals`` / ``f_builtins`` name,
+attribute or string (``sys._getframe().f_globals['os'] = None``, ``helper.__globals__[...]``). The ``patch`` value
+rule is import-gated because ``patch`` is also a game-patch word here (``meta.patch``). Measured 2026-12-13 over the
+files holding a name or attribute assertion subject: the hardening took the resolvable count from 1371 to 1316, 54
+of the 55 on the ``getattr`` rule, accepted because any object's ``__setattr__`` is one ``getattr`` away.
+
+A subject is also left alone when its root or any link of its chain is stored or deleted as an attribute anywhere in the file (``os.path.exists = None``, ``builtins.callable = None``,
 ``del os.path``), is any keyword argument's name (``mock.patch.multiple(os.path, exists=None)``), or is named by any
 string constant in the file, read as a dotted path's last part (``setattr(os.path, 'exists', None)``,
 ``monkeypatch.setattr('os.path.exists', None)``, ``mock.patch('os.path.exists', None)``,
@@ -107,8 +117,9 @@ _CALLABLE_KINDS = (types.FunctionType, types.BuiltinFunctionType, types.MethodDe
 
 _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[.:][A-Za-z_][A-Za-z0-9_]*)*")
 
-# A name or attribute that reaches a namespace through a dict: the module table, any object's __dict__.
-_NAMESPACE_DICTS = frozenset({"__dict__", "modules"})
+# A name or attribute that reaches a namespace through a dict: the module table, any object's __dict__, a
+# function's module globals and a frame's globals, locals and builtins (sys._getframe().f_globals['os'] = None).
+_NAMESPACE_DICTS = frozenset({"__dict__", "modules", "__globals__", "f_globals", "f_locals", "f_builtins"})
 
 # Calls that store or delete an attribute or a key by a name given as an argument.
 _SETTERS = frozenset({"setattr", "delattr", "__setattr__", "__delattr__", "setitem", "delitem", "__setitem__",
@@ -116,6 +127,11 @@ _SETTERS = frozenset({"setattr", "delattr", "__setattr__", "__delattr__", "setit
 # mock.patch / patch(...) by any receiver; patch.object / patch.multiple by attribute only (object() is a builtin).
 _PATCHERS = frozenset({"patch"})
 _PATCHER_ATTRS = frozenset({"object", "multiple"})
+
+
+def _terminal(node: ast.AST) -> str:
+    """The last name of a Name or Attribute node, else ''."""
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
 
 
 def _always_true_object(obj: object) -> bool:
@@ -132,15 +148,43 @@ class _Bindings(ast.NodeVisitor):
         self.attr_names: set[str] = set()  # attributes stored / deleted, or named by a string constant
         self.dynamic = False  # something binds a name or an attribute that no AST shows
         self._call_funcs: set[int] = set()
+        self._receivers: set[int] = set()  # the value of an attribute read: patch in patch.object(...)
+        self._bare_patch_value = False  # a bare patch name read as a value (p = patch / po = patch.object)
+        self._imports_patch = False  # from unittest.mock import patch (any module)
 
     def _add(self, name: str, node: ast.AST) -> None:
         self.by_name.setdefault(name, []).append(node)
+
+    @staticmethod
+    def _patcher(node: ast.AST) -> bool:
+        """``patch`` (a bare name, a patcher once the file imports it) or ``<x>.mock.patch`` / ``mock.patch``. A game
+        patch read as ``meta.patch`` or a local ``patch`` in a file that imports no patcher is not one."""
+        if isinstance(node, ast.Name):
+            return node.id in _PATCHERS
+        return (isinstance(node, ast.Attribute) and node.attr in _PATCHERS
+                and _terminal(node.value) == "mock")
+
+    def _patcher_value(self, node: ast.Name | ast.Attribute) -> bool:
+        """``patch`` / ``mock.patch`` / ``mock.patch.object`` read as a value, neither called nor the receiver of an
+        attribute read: ``p = patch``, ``po = mock.patch.object``, ``partial(patch, ...)``. A call through the new
+        name passes a target no call site shows."""
+        if id(node) in self._call_funcs or id(node) in self._receivers:
+            return False
+        return self._patcher(node) or (isinstance(node, ast.Attribute) and node.attr in _PATCHER_ATTRS
+                                       and self._patcher(node.value))
+
+    def visit_Module(self, node: ast.Module) -> None:
+        self.generic_visit(node)
+        if self._bare_patch_value and self._imports_patch:
+            self.dynamic = True  # p = patch, with patch imported from unittest.mock (or any module)
 
     def visit_Name(self, node: ast.Name) -> None:
         if node.id == "__builtins__" or node.id in _NAMESPACE_DICTS:
             self.dynamic = True  # __builtins__['callable'] = None rebinds a builtin through a dict
         if node.id in _SETTERS and id(node) not in self._call_funcs:
             self.dynamic = True  # sa = setattr / partial(setattr, ...) - a setter no call site names
+        if isinstance(node.ctx, ast.Load) and self._patcher_value(node):
+            self._bare_patch_value = True  # p = patch - a patcher only when the file imports one
         if isinstance(node.ctx, (ast.Store, ast.Del)):
             self._add(node.id, node)
 
@@ -149,22 +193,36 @@ class _Bindings(ast.NodeVisitor):
             self.dynamic = True  # os.__dict__['path'] = None / sys.modules['json'] = stub write a namespace
         if node.attr in _SETTERS and id(node) not in self._call_funcs:
             self.dynamic = True  # sa = object.__setattr__ - a setter no call site names
+        if isinstance(node.ctx, ast.Load) and self._patcher_value(node):
+            if isinstance(node.value, ast.Name) and node.attr in _PATCHER_ATTRS:
+                self._bare_patch_value = True  # po = patch.object - a patcher only when the file imports patch
+            else:
+                self.dynamic = True  # p = mock.patch / po = mock.patch.object
         if isinstance(node.ctx, (ast.Store, ast.Del)):
             self.attr_names.add(node.attr)
+        self._receivers.add(id(node.value))
         self.generic_visit(node)
 
     def visit_Constant(self, node: ast.Constant) -> None:
         # 'exists' / 'os.path.exists' as a setattr, monkeypatch.setattr, mock.patch or patch.object target
         if isinstance(node.value, str) and _DOTTED.fullmatch(node.value):
             last = re.split(r"[.:]", node.value)[-1]
-            if last in _NAMESPACE_DICTS:
-                self.dynamic = True  # patch.dict('sys.modules', ...)
+            if last in _NAMESPACE_DICTS or last in _SETTERS:
+                # patch.dict('sys.modules', ...); getattr(builtins, 'setattr') / methodcaller('__setattr__', ...)
+                # fetch a setter no call site names
+                self.dynamic = True
             self.attr_names.add(last)
 
     def visit_Call(self, node: ast.Call) -> None:
         func = node.func
         self._call_funcs.add(id(func))
-        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        name = _terminal(func)
+        if name == "getattr" and len(node.args) >= 2:
+            attr = node.args[1]
+            if (not isinstance(attr, ast.Constant) or not isinstance(attr.value, str)
+                    or attr.value in _PATCHERS or attr.value in _PATCHER_ATTRS):
+                # getattr(builtins, 'set' + 'attr') / getattr(mock, 'patch') can return a setter or a patcher
+                self.dynamic = True
         for kw in node.keywords:
             if kw.arg is not None:
                 self.attr_names.add(kw.arg)  # mock.patch.multiple(os.path, exists=None)
@@ -200,6 +258,10 @@ class _Bindings(ast.NodeVisitor):
         for alias in node.names:
             if alias.name == "*" or alias.name in _NAMESPACE_DICTS or alias.name in _SETTERS:
                 self.dynamic = True  # a star import binds names no AST shows; from sys import modules
+            if alias.name in _PATCHERS:
+                self._imports_patch = True
+            if alias.name in _PATCHERS and alias.asname not in (None, alias.name):
+                self.dynamic = True  # from unittest.mock import patch as p - p(...) is a patcher call
             self._add(alias.asname or alias.name, node)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
@@ -561,6 +623,18 @@ def test_scanner_is_live():
         "class-qualified method": "class Box:\n    def m(self):\n        return 0\ndef t():\n    assert Box.m\n",
         "class-qualified method assertTrue": "class Box:\n    def m(self):\n        return 0\nclass T:\n"
                                              "    def test(self):\n        self.assertTrue(Box.m)\n",
+        # S144-P-1095 near-misses: each stays flagged, so the hardening below quiets only a real patcher or setter
+        "game patch read as an attribute": "import os\ndef t(meta):\n    v = meta.patch\n    assert os.path.exists\n",
+        "local named patch, no patcher import": "import os\ndef t(patch):\n    v = patch\n    assert os.path.exists\n",
+        "patch imported, only called": "import os\nfrom unittest.mock import patch\ndef t():\n"
+                                       "    with patch('json.loads'):\n        assert os.path.exists\n",
+        "patch.object called": "import os\nfrom unittest import mock\ndef t():\n"
+                               "    with mock.patch.object(os, 'getcwd'):\n        assert os.path.exists\n",
+        "patch import aliased to its own name": "import os\nfrom unittest.mock import patch as patch\ndef t():\n"
+                                                "    with patch('json.loads'):\n        assert os.path.exists\n",
+        "getattr naming a plain attribute": "import os\ndef t():\n    v = getattr(os, 'sep')\n    assert os.path.exists\n",
+        "string naming a game patch": "import os\ndef t(d):\n    v = d['patch']\n    assert os.path.exists\n",
+        "globals-like local name read": "import os\ndef t(frame):\n    v = frame.f_lineno\n    assert os.path.exists\n",
     }
     for label, src in flagged.items():
         assert scan_source(src), f"scanner missed {label!r}"
@@ -756,6 +830,33 @@ def test_scanner_is_live():
         "__bases__ store": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\nclass D(C):\n    pass\nD.__bases__ = (object,)\n",
         "__class__ store, class-qualified": "class Box:\n    def m(self):\n        return 0\ndef t(b, o):\n    b.__class__ = o\n    assert Box.m\n",
         "class-qualified method with __getattr__": "class Box:\n    def m(self):\n        return 0\n    def __getattr__(self, name):\n        return None\ndef t():\n    assert Box.m\n",
+        # S144-P-1095: a patcher or setter reached through a name no call site shows, or a namespace written
+        # through a frame or a function's globals; each target is computed so no string constant names it
+        "aliased patch import": "from unittest.mock import patch as p\nimport os\ndef t():\n"
+                                "    with p('os.path.' + 'ex' + 'ists', None):\n        assert os.path.exists\n",
+        "patch bound to a name": "from unittest.mock import patch\nimport os\np = patch\ndef t():\n"
+                                 "    with p('os.path.' + 'ex' + 'ists', None):\n        assert os.path.exists\n",
+        "patch.object bound to a name": "from unittest.mock import patch\nimport os\npo = patch.object\ndef t():\n"
+                                        "    with po(os.path, 'ex' + 'ists', None):\n        assert os.path.exists\n",
+        "mock.patch bound to a name": "from unittest import mock\nimport os\np = mock.patch\ndef t():\n"
+                                      "    with p('os.path.' + 'ex' + 'ists', None):\n        assert os.path.exists\n",
+        "mock.patch.object bound to a name": "from unittest import mock\nimport os\npo = mock.patch.object\ndef t():\n"
+                                             "    with po(os.path, 'ex' + 'ists', None):\n        assert os.path.exists\n",
+        "getattr naming a setter": "import builtins\nimport os\ndef t():\n"
+                                   "    getattr(builtins, 'setattr')(os.path, 'ex' + 'ists', None)\n    assert os.path.exists\n",
+        "getattr with a computed name": "import builtins\nimport os\ndef t():\n"
+                                        "    getattr(builtins, 'set' + 'attr')(os.path, 'ex' + 'ists', None)\n"
+                                        "    assert os.path.exists\n",
+        "getattr naming a patcher": "from unittest import mock\nimport os\ndef t():\n"
+                                    "    with getattr(mock, 'patch')('os.path.' + 'ex' + 'ists', None):\n"
+                                    "        assert os.path.exists\n",
+        "f_globals": "import sys\ndef t():\n    sys._getframe().f_globals['call' + 'able'] = None\n    assert callable\n",
+        "f_locals": "import inspect\ndef t():\n    inspect.currentframe().f_back.f_locals['call' + 'able'] = None\n"
+                    "    assert callable\n",
+        "f_builtins": "import sys\ndef t():\n    sys._getframe().f_builtins['call' + 'able'] = None\n    assert callable\n",
+        "getattr naming f_globals": "import sys\ndef t():\n    getattr(sys._getframe(), 'f_globals')['call' + 'able'] = None\n"
+                                    "    assert callable\n",
+        "__globals__": "def helper():\n    return 0\ndef t():\n    t.__globals__['hel' + 'per'] = None\n    assert helper\n",
     }
     for label, src in quiet.items():
         assert not scan_source(src), f"scanner flagged legal {label!r}: {scan_source(src)}"
