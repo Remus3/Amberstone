@@ -45,9 +45,12 @@ Cadence rules:
 
 Input contract (the payload is coach-built from feeds RC does not
 control): a game clock or level that is not a non-negative finite number
-(None, bool, str, NaN, infinity, negative) is UNKNOWN - never raised on,
-never recorded as 0:00; an unknown clock fires no time mark and no
-periodic sample and the row's clock is stored NULL. `events` is a list /
+(None, bool, str, NaN, infinity, negative) or is past its ceiling
+(MAX_GAME_TIME_S / MAX_LEVEL, far above any real game) is UNKNOWN - never
+raised on, never recorded as 0:00; an unknown clock fires no time mark and
+no periodic sample and the row's clock is stored NULL (the recorder is
+handed a NULL clock, never the junk payload value), and an unknown level
+moves no level watermark. `events` is a list /
 tuple / set of event names or one bare name; anything else, and any
 non-str item, is ignored.
 
@@ -94,6 +97,14 @@ _TIME_MILESTONES = [
     (1500, "25min_mark"),
     (1800, "30min_mark"),
 ]
+# Readings above these ceilings are junk, not game state. A clock past the
+# SQLite INTEGER range, once buffered, made every later flush of the
+# process-wide recorder raise OverflowError for every match; a huge clock or
+# level that was merely implausible latched the periodic / level watermarks
+# for the rest of the match. 24 h and level 100 are far above any real
+# League / TFT / Arena game, so no real reading is refused.
+MAX_GAME_TIME_S = 24 * 3600
+MAX_LEVEL = 100
 # Periodic sampling every N seconds of game time.
 _PERIODIC_INTERVAL_S = 60
 # Canonical event names the coach passes via `events` list.
@@ -117,17 +128,17 @@ _EVENT_TAGS = {
 _SINGLE_FIRE_TAGS = frozenset({"first_blood", "first_tower", "laning_end"})
 
 
-def _whole_number(value: Any) -> Optional[int]:
-    """A game clock or level as a non-negative whole number, else None.
+def _whole_number(value: Any, ceiling: int) -> Optional[int]:
+    """A game clock or level as a whole number in [0, ceiling], else None.
 
-    bool, str, NaN, infinity and negatives are not readings (int() raised
-    on NaN / infinity, and a bool or a missing clock used to read as 0).
-    Floats truncate."""
+    bool, str, NaN, infinity, negatives and anything above `ceiling` are
+    not readings (int() raised on NaN / infinity, and a bool or a missing
+    clock used to read as 0). Floats truncate."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if isinstance(value, float) and not math.isfinite(value):
         return None
-    if value < 0:
+    if value < 0 or value > ceiling:
         return None
     return int(value)
 
@@ -176,9 +187,14 @@ class MetricStreamer:
         cadence state is kept, so core.live_metrics.stream() contains it."""
         if not isinstance(payload, dict):
             return 0
-        gt = _whole_number(payload.get("game_time_s"))
-        level = _whole_number(payload.get("level"))
+        gt = _whole_number(payload.get("game_time_s"), MAX_GAME_TIME_S)
+        level = _whole_number(payload.get("level"), MAX_LEVEL)
         names = _event_names(events)
+        if gt is None and payload.get("game_time_s") is not None:
+            # The recorder reads the payload clock when handed None; give it
+            # a copy whose clock is NULL so it cannot re-read the junk. The
+            # caller's dict is not mutated.
+            payload = {**payload, "game_time_s": None}
 
         rows = 0
         with self._lock:
