@@ -1,4 +1,4 @@
-r"""No assertion in the tree tests a stdlib or builtin function, class or module object (S144-P-1094 (a)).
+r"""No assertion in the tree tests a stdlib, builtin or module-level function, class or module object (S144-P-1094).
 
 A function, a class or a module is always true, so an assertion whose subject resolves to one of them cannot fail:
 the call was dropped (``assert os.path.exists`` for ``assert os.path.exists(p)``, ``assert callable`` for
@@ -8,9 +8,10 @@ binding to resolve. Measured 2026-12-13 with ruff 0.17.3, ``ruff check --isolate
 probe module holding every shape below: only S101 (a bare ``assert`` exists) and PT009 (a unittest spelling) fire,
 so nothing names the truthy subject and a new one lands unseen.
 
-This is slice (a) of the split row S144-P-1094 (cut from S144-P-1093, which did not converge): stdlib and builtin
-subjects ONLY. A module-level def or class (slice b) and a ``self.m`` / ``cls.m`` / ``C.m`` method (slice c) are not
-resolved here at all.
+This holds slices (a) and (b) of the split row S144-P-1094 (cut from S144-P-1093, which did not converge): stdlib
+and builtin subjects (a), and a bare name bound to a module-level def or class of the same file (b). A
+``self.m`` / ``cls.m`` / ``C.m`` method or any attribute chain on a def or class (slice c) is not resolved here at
+all.
 
 The subject is read off ``assert X``, ``assert X, msg``, ``assert X is not None``, ``<any>.assertTrue(X)`` and
 ``<any>.assertIsNotNone(X)``. ``X`` is a name or an attribute chain on a name, and it is flagged when it RESOLVES,
@@ -25,6 +26,20 @@ flagged):
   itself or of a module-level ``try`` body (never under an ``if``, so ``if TYPE_CHECKING:`` is out), above the
   assertion's line, and EVERY binding of the root name anywhere in the file must be that same import.
 - a builtin the file binds nowhere, in any scope: ``assert callable`` / ``assert len`` / ``assert str.startswith``.
+- (b) a bare name whose ONLY binding anywhere in the file, in any scope, is one module-level ``def`` / ``async def``
+  or ``class`` statement: ``def helper(): ...`` then ``assert helper``; ``class Box: ...`` then ``assert Box`` (the
+  call, or the instance, was dropped). The statement obeys the import's rule above: the module body or a
+  module-level ``try`` body, above the assertion's line. It carries no decorator (a decorator can return anything,
+  so a ``@pytest.fixture`` def is never flagged), and a class takes no keyword (a metaclass can define
+  ``__bool__`` / ``__len__``) and no base but ``object`` while the file binds no ``object`` (a base brings its
+  metaclass: an ``enum.Enum`` subclass is false when empty). A class's own ``__bool__`` makes its INSTANCES falsy,
+  never the class, so it is flagged. A parameter, loop name, ``global`` rebind, ``del``, second ``def`` or import of
+  the same name anywhere in the file leaves it alone: the scope is the whole file, not the assertion's scope, so a
+  local that shadows a module-level def silences it (measured 2026-12-13: 13 bare-name assertion subjects in the
+  tree share a name with some def or class, and every one of them is bound at least twice in its file). The one
+  blind spot this slice accepts: ANOTHER module that rebinds this module's def to a falsy value
+  (``mod.helper = None``) before the assertion runs is not seen; the tree has no hit, so no tree assertion leans
+  on it, and a new one would still read as a dropped call.
 
 Every link of a chain before the last must be a module or a class, so a chain through an instance
 (``sys.stdout.write``, which ``contextlib.redirect_stdout(None)`` or pythonw makes fail) is never resolved.
@@ -43,8 +58,8 @@ string constant in the file, read as a dotted path's last part (``setattr(os.pat
 ``monkeypatch.setattr('os.path.exists', None)``, ``mock.patch('os.path.exists', None)``,
 ``patch.object(os.path, 'exists', None)``). The scan under-reports by design.
 
-Measured 2026-12-13: no hit across the tree (``tests/_repo_walk``, the vendored ``ops/fleet_kit/`` left out as
-MAIN's), so the baseline is EMPTY and stays empty. ``test_scanner_is_live`` proves each shape is reported and each
+Measured 2026-12-13, for slices (a) and (b) alike: no hit across the tree (``tests/_repo_walk``, the vendored
+``ops/fleet_kit/`` left out as MAIN's), so the baseline is EMPTY and stays empty. ``test_scanner_is_live`` proves each shape is reported and each
 near-miss legal spelling is quiet - every shape the S144-P-1093 verifier rounds R1-R3 and the S144-P-1094 (a)
 verifier reproduced as a false positive is one of them - so an empty tree result is a claim about the tree and not
 about the pattern.
@@ -60,7 +75,8 @@ import types
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
-# file -> ((line, reason), ...). Empty: no assertion in the tree tests a stdlib or builtin callable object.
+# file -> ((line, reason), ...). Empty: no assertion in the tree tests a stdlib, builtin or module-level
+# def / class object.
 _BASELINE: dict[str, tuple[tuple[int, str], ...]] = {}
 
 _VENDORED_PREFIX = "ops/fleet_kit/"
@@ -195,15 +211,18 @@ class _Bindings(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def _unconditional_imports(tree: ast.Module) -> set[int]:
-    """ids of the import statements of the module body itself or of a module-level ``try`` body, at any depth of
-    ``try`` nesting: the ones that run on import. An ``if`` / ``with`` / ``for`` body, a handler, a def or a class
-    is never entered."""
+_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
+
+def _unconditional_bindings(tree: ast.Module) -> set[int]:
+    """ids of the import, def and class statements of the module body itself or of a module-level ``try`` body, at
+    any depth of ``try`` nesting: the ones that run on import. An ``if`` / ``with`` / ``for`` body, a handler, a def
+    or a class is never entered."""
     out: set[int] = set()
     stack: list[ast.stmt] = list(tree.body)
     while stack:
         node = stack.pop()
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
+        if isinstance(node, (ast.Import, ast.ImportFrom, *_DEFS)):
             out.add(id(node))
         elif isinstance(node, (ast.Try, ast.TryStar)):
             stack.extend(node.body)
@@ -268,8 +287,21 @@ class _Resolver:
     def __init__(self, tree: ast.Module, shadowed: frozenset[str]) -> None:
         self.bindings = _Bindings()
         self.bindings.visit(tree)
-        self.run_on_import = _unconditional_imports(tree)
+        self.run_on_import = _unconditional_bindings(tree)
         self.shadowed = shadowed
+
+    def _plain_def(self, node: ast.AST, text: str) -> str | None:
+        """Why the module-level def or class ``node`` is always true, or None unless it is undecorated and (for a
+        class) takes no keyword and no base but an unrebound ``object``, so its metaclass is ``type``."""
+        if not isinstance(node, _DEFS) or node.decorator_list:
+            return None
+        if isinstance(node, ast.ClassDef):
+            if node.keywords or "object" in self.bindings.by_name:
+                return None
+            if not all(isinstance(base, ast.Name) and base.id == "object" for base in node.bases):
+                return None
+            return f"class {text} is a class object, always true - the call or the instance was dropped"
+        return f"def {text} is a function object, always true - the call was dropped"
 
     def resolve(self, subject: ast.AST, line: int) -> str | None:
         """Why ``subject`` is always true, or None when it cannot be proven from the module alone."""
@@ -295,6 +327,9 @@ class _Resolver:
             return None
         if not all(id(b) in self.run_on_import and b.lineno < line for b in binds):  # type: ignore[attr-defined]
             return None
+        if any(isinstance(b, _DEFS) for b in binds):
+            # slice (b): the one binding of a bare name is a module-level def or class; a chain is slice (c)
+            return self._plain_def(binds[0], text) if len(binds) == 1 and not chain else None
         targets = {_import_target(b, root) for b in binds}
         if len(targets) != 1 or None in targets:
             return None
@@ -323,7 +358,8 @@ def _subject(node: ast.AST) -> ast.AST | None:
 
 
 def scan_tree(tree: ast.Module, shadowed: frozenset[str] = frozenset()) -> list[tuple[int, str]]:
-    """(line, reason) for every assertion in ``tree`` whose subject is a stdlib or builtin callable object."""
+    """(line, reason) for every assertion in ``tree`` whose subject is a stdlib, builtin or module-level def / class
+    object."""
     resolver: _Resolver | None = None
     hits: list[tuple[int, str]] = []
     for node in ast.walk(tree):
@@ -398,6 +434,20 @@ def test_scanner_is_live():
         "assertTrue": "import os\nclass T:\n    def test(self):\n        self.assertTrue(os.path.exists)\n",
         "assertIsNotNone": "import os\nclass T:\n    def test(self):\n        self.assertIsNotNone(os.getcwd)\n",
         "production assert": "import shutil\ndef run():\n    assert shutil.which, 'no tool'\n    return 1\n",
+        # slice (b): a module-level undecorated def or plain class
+        "module-level def": "def helper():\n    return 0\ndef t():\n    assert helper\n",
+        "module-level async def": "async def helper():\n    return 0\ndef t():\n    assert helper\n",
+        "plain class": "class Box:\n    pass\ndef t():\n    assert Box\n",
+        "class with an object base": "class Box(object):\n    pass\ndef t():\n    assert Box\n",
+        "generic class": "class Box[T]:\n    pass\ndef t():\n    assert Box\n",
+        "class whose instances are falsy": "class Box:\n    def __bool__(self):\n        return False\n"
+                                           "def t():\n    assert Box\n",
+        "def is not None": "def helper():\n    return 0\ndef t():\n    assert helper is not None\n",
+        "def assertTrue": "def helper():\n    return 0\nclass T:\n    def test(self):\n        self.assertTrue(helper)\n",
+        "def in a module-level try": "try:\n    def helper():\n        return 0\nexcept ImportError:\n    raise\n"
+                                     "def t():\n    assert helper\n",
+        "module-level assert below the def": "def helper():\n    return 0\nassert helper\n",
+        "class with a msg": "class Box:\n    pass\ndef t():\n    assert Box, 'msg'\n",
     }
     for label, src in flagged.items():
         assert scan_source(src), f"scanner missed {label!r}"
@@ -416,8 +466,6 @@ def test_scanner_is_live():
         "builtin rebound by a type param": "def t[callable]():\n    assert callable\n",
         "builtin constant": "def t():\n    assert __debug__\n",
         "a name": "def t(x):\n    assert x\n",
-        "module-level def (slice b)": "def helper():\n    return 0\ndef t():\n    assert helper\n",
-        "plain class (slice b)": "class Box:\n    pass\ndef t():\n    assert Box\n",
         "self method (slice c)": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n"
                                  "        assert self.ready\n",
         "import only inside a def": "def f():\n    import os\ndef t():\n    assert os.path.exists\n",
@@ -493,6 +541,58 @@ def test_scanner_is_live():
         "assert above the import": "assert json.loads\nimport json\n",
         "attribute store named like the root": "import os\nimport sys\ndef t():\n"
                                                  "    sys.modules[__name__].os = None\n    assert os.path\n",
+        # slice (b) near-misses: each leaves a def or class subject alone
+        "def called": "def helper():\n    return 0\ndef t():\n    assert helper()\n",
+        "not def": "def helper():\n    return 0\ndef t():\n    assert not helper\n",
+        "def is None": "def helper():\n    return 0\ndef t():\n    assert helper is None\n",
+        "decorated def": "import functools\n@functools.lru_cache\ndef helper():\n    return 0\ndef t():\n"
+                         "    assert helper\n",
+        "decorated class": "import dataclasses\n@dataclasses.dataclass\nclass Box:\n    pass\ndef t():\n    assert Box\n",
+        "class with a base": "from mylib import Base\nclass Box(Base):\n    pass\ndef t():\n    assert Box\n",
+        "class with an enum base": "import enum\nclass Box(enum.Enum):\n    pass\ndef t():\n    assert Box\n",
+        "class with a metaclass": "class Box(metaclass=Meta):\n    pass\ndef t():\n    assert Box\n",
+        "class with a keyword": "class Box(flag=True):\n    pass\ndef t():\n    assert Box\n",
+        "class with a starred base": "class Box(*bases):\n    pass\ndef t():\n    assert Box\n",
+        "object rebound in the file": "object = list\nclass Box(object):\n    pass\ndef t():\n    assert Box\n",
+        "def rebound below": "def helper():\n    return 0\nhelper = None\ndef t():\n    assert helper\n",
+        "def defined twice": "def helper():\n    return 0\ndef helper():\n    return 1\ndef t():\n    assert helper\n",
+        "def deleted": "def helper():\n    return 0\ndel helper\ndef t():\n    assert helper\n",
+        "def global rebind": "def helper():\n    return 0\ndef f():\n    global helper\n    helper = None\n"
+                             "def t():\n    assert helper\n",
+        "def shadowed by a parameter": "def helper():\n    return 0\ndef t(helper):\n    assert helper\n",
+        "def shadowed by a loop name": "def helper():\n    return 0\nfor helper in ():\n    pass\n"
+                                       "def t():\n    assert helper\n",
+        "def under if": "import sys\nif sys.platform:\n    def helper():\n        return 0\ndef t():\n    assert helper\n",
+        "def under TYPE_CHECKING": "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    def helper():\n"
+                                   "        return 0\ndef t():\n    assert helper\n",
+        "def in an except handler": "try:\n    pass\nexcept ImportError:\n    def helper():\n        return 0\n"
+                                    "def t():\n    assert helper\n",
+        "def under with": "import contextlib\nwith contextlib.suppress(ImportError):\n    def helper():\n"
+                          "        return 0\ndef t():\n    assert helper\n",
+        "def only in a class body": "class C:\n    def helper(self):\n        return 0\n    def t(self):\n"
+                                    "        assert helper\n",
+        "def nested in a def": "def outer():\n    def helper():\n        return 0\n    assert helper\n",
+        "assert above the def": "assert helper\ndef helper():\n    return 0\n",
+        "def monkeypatched by name": "def helper():\n    return 0\ndef t(monkeypatch, mod):\n"
+                                     "    monkeypatch.setattr(mod, 'helper', None)\n    assert helper\n",
+        "def patched by dotted string": "from unittest import mock\ndef helper():\n    return 0\n"
+                                        "@mock.patch('pkg.mod.helper', None)\ndef t():\n    assert helper\n",
+        "def stored as a module attribute": "import sys\ndef helper():\n    return 0\ndef t():\n"
+                                            "    sys.modules[__name__].helper = None\n    assert helper\n",
+        "def rebound via the module dict": "import sys\ndef helper():\n    return 0\ndef t():\n"
+                                           "    sys.modules[__name__].__dict__['helper'] = None\n    assert helper\n",
+        "def rebound via globals()": "def helper():\n    return 0\ndef t():\n    globals()['helper'] = None\n"
+                                     "    assert helper\n",
+        "def rebound by exec": "def helper():\n    return 0\ndef t():\n    exec('helper = None')\n    assert helper\n",
+        "def under a star import": "def helper():\n    return 0\nfrom mylib import *\ndef t():\n    assert helper\n",
+        "def attribute chain (slice c)": "def helper():\n    return 0\ndef t():\n    assert helper.__wrapped__\n",
+        "class attribute chain (slice c)": "class Box:\n    def m(self):\n        return 0\ndef t():\n"
+                                           "    assert Box.m\n",
+        "def rebound by walrus": "def helper():\n    return 0\ndef t():\n    (helper := None)\n    assert helper\n",
+        "pytest fixture taken as a parameter": "import pytest\n@pytest.fixture\ndef calls():\n    return []\n"
+                                                 "def t(calls):\n    assert calls\n",
+        "def and an import of one name":"from mylib import helper\ndef helper():\n    return 0\ndef t():\n"
+                                         "    assert helper\n",
     }
     for label, src in quiet.items():
         assert not scan_source(src), f"scanner flagged legal {label!r}: {scan_source(src)}"
