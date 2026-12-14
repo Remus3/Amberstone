@@ -26,7 +26,8 @@ DECISIONS (recorded in the commit):
   _func_all_text reads `${@:N}` (_func_all_ref); with that mode off the
   slice keeps its `{`, so its count stays unknown, as before this row.
 - Only the form _FUNC_ALL_FROM_REF reads (`:N`, N from 1 to 99, then
-  `}`); `${@:0}`, `${@:2:1}`, `${@: -1}` keep their `{`.
+  `}`); `${@:0}`, `${@:2:1}`, `${@: -1}` keep their `{`. (S144-Q-448
+  later reads the length form `${@:2:1}` too; its own test file.)
 """
 from __future__ import annotations
 
@@ -77,12 +78,11 @@ UNCHANGED_AT_RC = [
 ]
 # Bash runs the commit in rc; not counted, other root causes. A `set --`
 # in a body binds no position (S144-Q-361 reads it as a move and binds
-# none; filed S144-Q-447), and a `${@:N:L}` length form is no form
-# _func_all_text reads (filed S144-Q-448).
+# none; filed S144-Q-447). S144-Q-448 reads the `${@:N:L}` length form
+# this list held (its own test file).
 STILL_MISSED = [
     "g(){ git -C ../rc commit $1; }; f(){ set -- -n; g ${@}; }; f a",
     "g(){ git -C ../rc commit $1; }; f(){ set -- -n; g $@; }; f a",
-    "g(){ git -C ../rc commit $1; }; f(){ g ${@:2:1}; }; f a -n",
 ]
 
 
@@ -188,7 +188,7 @@ def test_a_slice_is_no_glob_under_a_bound_count(raw):
 
 
 @pytest.mark.parametrize("raw", [
-    "\\${@:2}", "${@:0}", "${@:2:1}", "${@: -1}", "${@:=x}", "${@:100}",
+    "\\${@:2}", "${@:0}", "${@:2:01}", "${@: -1}", "${@:=x}", "${@:100}",
     "${@:2}*", "${@:2}{a,b}", "${@:x}", "${@:02}", "${#@}",
 ])
 def test_every_other_slice_form_keeps_its_glob(raw):

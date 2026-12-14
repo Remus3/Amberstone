@@ -5121,8 +5121,10 @@ _FUNC_ARGS_ALL_REF = re.compile(r"(?<!\\)\$(?:\{[@*]\}|[@*])")
 # Measured with Git Bash 5.2.37: `g(){ git -C <rc> commit $1; }; f(){ g
 # ${@:2}; }; f a -n` and `g(){ git -C <rc> commit $1; }; f(){ shift; g
 # ${@}; }; f a -n` run the commit in <rc>.
+# S144-Q-448: a `${@:N:L}` / `${*:N:L}` too (its length L from 0 to 99,
+# no leading zero), which _func_all_text reads under the same mode.
 _FUNC_ARGS_FROM_REF = re.compile(
-    r"(?<!\\)\$(?:\{[@*](?::[1-9]\d?)?\}|[@*])")
+    r"(?<!\\)\$(?:\{[@*](?::[1-9]\d?(?::(?:0|[1-9]\d?))?)?\}|[@*])")
 # S144-Q-449: a default form on `$@` / `$*` (`${@:-WORD}`, `${@-WORD}`,
 # `${*:-WORD}`, `${*-WORD}`), its WORD of the plain characters
 # _DEFAULT_REF reads; groups: the sign, the colon (or ""), WORD. Measured
@@ -5217,17 +5219,29 @@ _FUNC_CALL_SHIFT = contextvars.ContextVar("stop_claim_gate_func_call_shift",
 # S144-Q-382: a statement (past its heads) that is a plain `shift [N]`.
 _FUNC_SHIFT_WORD = re.compile(r"shift(?:[ \t]+(\d{1,2}))?[ \t]*")
 # S144-Q-382: `$@` / `$*` read from position N on (`${@:N}`), past
-# single-quoted spans; groups: the braced sign, its start, the bare sign.
+# single-quoted spans; groups: the braced sign, its start, (S144-Q-448)
+# its length, the bare sign. S144-Q-448: `${@:N:L}` / `${*:N:L}` reads at
+# most L positions from N on (measured with Git Bash 5.2.37: `g(){ git -C
+# <rc> commit $1; }; f(){ g ${@:2:1}; }; f a -n` and `f(){ git -C <rc>
+# commit ${@:2:1}; }; f a -n` run the commit in <rc>, and `${@:2:0}`
+# passes no word); L from 0 to 99 with no leading zero (bash reads `01`
+# as octal), so `${@:2:01}`, `${@:2:1+0}` and `${@:2:-1}` (a bash error)
+# stay unread, as before.
+_FUNC_ALL_LENGTH = r"(?::(0|[1-9]\d?))?"
 _FUNC_ALL_FROM_REF = re.compile(
-    r"'[^']*'|\$(?:\{([@*])(?::([1-9]\d?))?\}|([@*]))")
+    r"'[^']*'|\$(?:\{([@*])(?::([1-9]\d?)" + _FUNC_ALL_LENGTH
+    + r")?\}|([@*]))")
 # S144-Q-382: a position reference _func_shift_text moves, past
 # single-quoted spans; groups: `${N}` (S144-Q-453: past 9 too; measured
 # with Git Bash 5.2.37: `f(){ shift; git -C <rc> commit ${10}; }; f 0 1
 # 2 3 4 5 6 7 8 -n x` runs no `-n`), `$N`, the `$@` / `$*` sign braced,
-# its start, the bare sign.
+# its start, (S144-Q-448) its length, the bare sign. Measured with Git
+# Bash 5.2.37: `g(){ git -C <rc> commit $1; }; f(){ shift; g ${@:2:1};
+# }; f a b -n` runs the commit in <rc> (the slice reads the moved
+# positions).
 _FUNC_SHIFT_REF = re.compile(
     r"'[^']*'|\$\{([1-9][0-9]*)\}|\$([1-9])(?!\w)"
-    r"|\$\{([@*])(?::([1-9]\d?))?\}|\$([@*])")
+    r"|\$\{([@*])(?::([1-9]\d?)" + _FUNC_ALL_LENGTH + r")?\}|\$([@*])")
 # S144-Q-382: the hint's word: a `shift`, or a `${@:N}` / `${*:N}`.
 _FUNC_SHIFT_HINT = re.compile(r"(?<![\w-])shift(?![\w-])|\$\{[@*]:")
 
@@ -5260,7 +5274,8 @@ def _func_shift_text(text: str, offset: int) -> str:
     past 9 moves too, and a position past 9 the call passed is bound,
     _func_positions), and each `$@` /
     `$*` / `${@}` / `${*}` / `${@:N}` / `${*:N}` reads from OFFSET
-    positions later (`${@:N+OFFSET}`). TEXT itself for OFFSET 0.
+    positions later (`${@:N+OFFSET}`; S144-Q-448: a `${@:N:L}` keeps its
+    length, `${@:N+OFFSET:L}`). TEXT itself for OFFSET 0.
     S144-Q-449: under _DEFAULT_EXPAND a `${@:-WORD}` / `${@-WORD}` (`*`
     too) is `${@:1+OFFSET<mark>:-WORD}` / `${@:1+OFFSET<mark>-WORD}`
     (S144-Q-450: the mark _FUNC_SHIFT_FROM_MARK, so no user-written
@@ -5275,10 +5290,12 @@ def _func_shift_text(text: str, offset: int) -> str:
         position = match.group(1) or match.group(2)
         if position:
             return "${" + str(int(position) + offset) + "}"
-        sign = match.group(3) or match.group(5)
+        sign = match.group(3) or match.group(6)
         if sign:
+            # S144-Q-448: a `${@:N:L}` keeps its length.
+            length = ":" + match.group(5) if match.group(5) else ""
             return ("${" + sign + ":" + str(int(match.group(4) or 1) + offset)
-                    + "}")
+                    + length + "}")
         return match.group(0)
 
     text = _FUNC_SHIFT_REF.sub(moved, text)
@@ -5404,7 +5421,8 @@ def _func_all_span(text: str, ref: re.Match, out: list) -> bool:
     return bool(out) and out[-1] == '"' and text[ref.end():ref.end() + 1] == '"'
 
 
-def _func_all_piece(variables: dict, *, quoted: bool, start: int = 1) -> str:
+def _func_all_piece(variables: dict, *, quoted: bool, start: int = 1,
+                    length: "int | None" = None) -> str:
     """Return the references one `$@` / `$*` reads (S144-Q-368).
 
     `${1}` .. `${n}` for the count bound (_FUNC_ALL_COUNT), joined by
@@ -5413,12 +5431,20 @@ def _func_all_piece(variables: dict, *, quoted: bool, start: int = 1) -> str:
     The count may be tagged (_tagged_values): the unknown word is then
     the tagged value itself, so it reads as a value's word. S144-Q-382:
     from `${START}` on (a `${@:START}`). S144-Q-453: past `${9}` too.
+    S144-Q-448: at most LENGTH of them (a `${@:START:LENGTH}`), so up to
+    `${START+LENGTH-1}`; with an unknown count a slice ending at `${9}`
+    or before reads just its positions (each bound, or _UNSET past the
+    last known word), and one running past 9 reads as `${@:START}`.
     """
     count = variables[_FUNC_ALL_COUNT]
     unknown = _UNSET in count
     total = (len(_FUNC_POSITIONS) if unknown
              else int(count.replace(_OWN_MARK, "")))
-    pieces = ["${" + str(n) + "}" for n in range(start, total + 1)]
+    end = total if length is None else start + length - 1
+    if unknown and length is not None and end <= total:
+        unknown = False
+    pieces = ["${" + str(n) + "}"
+              for n in range(start, min(total, end) + 1)]
     if unknown:
         pieces.append(count)
     return ('" "' if quoted else " ").join(pieces)
@@ -5520,10 +5546,14 @@ def _func_all_text(text: str, variables: dict) -> str:
         if ref is not None and ref.group(0)[0] == "$":
             split = (quoted and "@" in ref.group(0)
                      and not _FUNC_ALL_ASSIGN.match(text, word))
-            # S144-Q-382: a `${@:N}` reads from position N on.
-            start = (int(ref.group(2)) if pattern is _FUNC_ALL_FROM_REF
-                     and ref.group(2) else 1)
-            piece = _func_all_piece(variables, quoted=split, start=start)
+            # S144-Q-382: a `${@:N}` reads from position N on;
+            # S144-Q-448: a `${@:N:L}` at most L of them.
+            sliced = pattern is _FUNC_ALL_FROM_REF
+            start = int(ref.group(2)) if sliced and ref.group(2) else 1
+            length = (int(ref.group(3)) if sliced and ref.group(3)
+                      else None)
+            piece = _func_all_piece(variables, quoted=split, start=start,
+                                    length=length)
             if split and not piece and _func_all_span(text, ref, out):
                 out.pop()
                 i = ref.end() + 1
@@ -6145,7 +6175,8 @@ def _func_args_glob(raw: str, variables: "dict | None" = None) -> bool:
     `$@` / `$*` / `${@}` / `${*}` (_FUNC_ARGS_ALL_REF) where VARIABLES
     hold a bound count _func_all_text reads them with. S144-Q-446: and,
     under _FUNC_CALL_SHIFT, a sliced `${@:N}` / `${*:N}`
-    (_FUNC_ARGS_FROM_REF), which _func_all_text then reads too.
+    (_FUNC_ARGS_FROM_REF), which _func_all_text then reads too
+    (S144-Q-448: a `${@:N:L}` length slice as well).
     S144-Q-449: and, under _DEFAULT_EXPAND, a `${@:-WORD}` / `${@-WORD}`
     (`*` too, _FUNC_ARGS_DEFAULT_REF), read as its WORD where bash reads
     WORD for the count (_func_all_default_word: bash globs the word),
