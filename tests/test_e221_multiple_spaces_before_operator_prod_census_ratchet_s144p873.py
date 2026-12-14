@@ -1,15 +1,17 @@
 """S144-P-873 - ruff E221 (multiple spaces before an operator, a preview rule) is pinned as an exact production census.
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select E221`` over every tracked ``.py`` that
-is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1310
+is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1309
 findings in 84 files (re-pinned at the s180 repo landing), and no test named the rule (its siblings E222, E241, E251, E272 and E226 each have a pin). It is
 preview-only: the stable rule set reports nothing, so this is the only place the sites are watched. Ruff anchors a
 finding on the run of spaces itself, all on one line. Every site is a column-alignment run of two or more spaces
-directly before an operator, with a non-space character before the run: the operator split is ``=`` (1297), ``+=`` (6),
+directly before an operator, with a non-space character before the run: the operator split is ``=`` (1296), ``+=`` (6),
 ``*`` (4) and ``/`` (3). They are the ``NAME   = value`` blocks lined up on the equals sign. Eleven of the
 files are frozen (app/__init__.py, app/_game_lifecycle.py, app/_health_monitor.py, app/_state_authority.py,
 core/game_snapshot.py, core/log_setup.py, core/moon_proxy.py, lcu/lcu_client.py, main.py, ops/rc_dev_runtime.py and
 ops/rc_supervisor.py, 367 rows): counted, never edited, pinned by name.
+S144-P-1128 re-pinned 1310 -> 1309 (``=`` 1297 -> 1296): an aligned spell-id constant nothing read
+left lcu/lcu_rune_writer.py (7 -> 6 rows; pinned gone by tests/test_dead_module_constants_s144p1101.py).
 
 The sites are counted, not rewritten, on purpose: ``a   = 1`` and ``a = 1`` parse identically, so the rewrite gains no
 behaviour, it would undo deliberate alignment in 84 files, and 11 of them are frozen. A NEW finding is a new aligned
@@ -100,7 +102,7 @@ _CENSUS = {
     "lcu/lcu_client.py": 6,
     "lcu/lcu_postgame_collector.py": 45,
     "lcu/lcu_pregame.py": 1,
-    "lcu/lcu_rune_writer.py": 7,
+    "lcu/lcu_rune_writer.py": 6,
     "lcu/snapshot_shape.py": 2,
     "main.py": 5,
     "modes/shared_vision.py": 8,
@@ -147,7 +149,7 @@ _FROZEN_ROWS = {
     "ops/rc_supervisor.py": 69,
 }
 
-_OPERATORS = {"=": 1297, "+=": 6, "*": 4, "/": 3}
+_OPERATORS = {"=": 1296, "+=": 6, "*": 4, "/": 3}
 _OPERATOR_AFTER = re.compile(r"[^\sA-Za-z0-9_(\[{\"']+")
 
 
@@ -217,9 +219,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1310
+    assert sum(_CENSUS.values()) == 1309
     assert len(_CENSUS) == 84
-    assert sum(_OPERATORS.values()) == 1310
+    assert sum(_OPERATORS.values()) == 1309
     assert max(_CENSUS.values()) == _CENSUS["core/game_snapshot.py"] == 179
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 8
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 10

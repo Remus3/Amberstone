@@ -94,7 +94,6 @@ TOOL = "gated_g413_pulse_ration"
 CUE_TIER = {"lethal": "emergency", "objective_steal": "emergency",
             "urgent_headline": "emergency", "choices": "urgent", "spike": "urgent",
             "fight": "urgent", "good": "ambient", "none": "empty"}
-ONE_SHOT = ("spike", "choices")
 # Mirrors PRIORITY in web/js/lib/overlay_priority.js (shouldPulse ranks by it;
 # tests/test_overlay_priority_true_audit_s144.py pins expected_pulse to the
 # shipped shouldPulse over every cue pair).

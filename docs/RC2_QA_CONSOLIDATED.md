@@ -204,7 +204,7 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 | 27 | Enemy/ally scouting table | GATED | SHIPPED | E9 routes_scouting.py:378 `_serve_scouting` |
 | 28 | Arena augment tier ratings | GATED | SHIPPED | augment_recommender.py (live OCR still gated) |
 | 29 | Live per-pick draft win-% | GATED | SHIPPED | draft_elo.py + routes_draft_elo.py |
-| 30 | RuneWriter game-2 fix + auto-toggle | NEW | SHIPPED | lcu_rune_writer.py:884 `_last_applied_champion` re-arm |
+| 30 | RuneWriter game-2 fix + auto-toggle | NEW | SHIPPED | lcu_rune_writer.py:883 `_last_applied_champion` re-arm |
 | 31 | Normalized carry-metrics bundle | NEW | OPEN | raw team-sum bars only |
 | 32 | aggregator-G-style PGR reframe (s220) | GATED | GATED-LIVE | LIVE_GAME_GATED_SYNC PGR S3/4/5 |
 | 33 | Timeline OP-Score trajectory | NEW | SHIPPED | op_score.js GET /api/op-score-curve |

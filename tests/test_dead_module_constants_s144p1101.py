@@ -1,4 +1,4 @@
-"""Module constants nothing read are gone (S144-P-1101, S144-P-1102).
+"""Module constants nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -22,6 +22,19 @@ it (its only occurrence in that commit's diff was the assignment):
   itself, so the snapshot only cost a config read at import.
 - lib/game_data/fetch.py ``USER_AGENT_NOTE``: added in c0a8032ec4 and never
   sent; the header the pipeline sends is lib/http/client.py ``USER_AGENT``.
+
+Three more joined in S144-P-1128, found by the same scan:
+
+- lcu/lcu_rune_writer.py ``_SPELL_HEAL``: in the summoner-spell id table
+  since the initial commit, where it was already its only occurrence; the
+  spell picker returns Flash with Exhaust / Mark / Ignite / Teleport only.
+- tools/gated_g413_pulse_ration.py ``ONE_SHOT``: ``expected_pulse`` read it
+  until 72ec2d98d0 rewrote the rule as explicit ``spike`` / ``choices``
+  branches and left the tuple behind.
+- tools/gated_g601_shell_fresh.py ``INCOMPLETE_VERDICTS``: added in
+  1218c2ad05 as its only occurrence; ``exit_code`` returns 1 for every
+  verdict that is neither ``PASS`` nor in ``FAIL_VERDICTS``, and the module
+  docstring names the incomplete set.
 
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
@@ -48,6 +61,12 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ops/loop/drain_waves_2_3.py": (("RUNS_NEEDED",), ("runs_needed", "RUNS_RESERVE")),
     "lib/game_data/fetch.py": (("USER_AGENT_NOTE",), ("fetch", "live_client")),
     "lib/http/client.py": ((), ("USER_AGENT",)),
+    "lcu/lcu_rune_writer.py": (
+        ("_SPELL_HEAL",),
+        ("_SPELL_FLASH", "_SPELL_SNOWBALL", "_SPELL_EXHAUST", "_SPELL_TELEPORT", "_SPELL_IGNITE"),
+    ),
+    "tools/gated_g413_pulse_ration.py": (("ONE_SHOT",), ("CUE_TIER", "PRIORITY", "expected_pulse")),
+    "tools/gated_g601_shell_fresh.py": (("INCOMPLETE_VERDICTS",), ("PASS", "FAIL_VERDICTS", "exit_code")),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -111,3 +130,9 @@ def test_token_scanner_controls():
     assert _token_hits('getattr(fetch, "USER_AGENT_NOTE")') == ["USER_AGENT_NOTE"]
     assert _token_hits('{"User-Agent": USER_AGENT}') == []
     assert _token_hits("DEFAULT_PARTICIPANTS_V2 = {}") == []
+    assert _token_hits("_SPELL_HEAL     = 7") == ["_SPELL_HEAL"]
+    assert _token_hits("cue in ONE_SHOT") == ["ONE_SHOT"]
+    assert _token_hits("v in INCOMPLETE_VERDICTS") == ["INCOMPLETE_VERDICTS"]
+    assert _token_hits("_SPELL_HEALTH = 1") == []
+    assert _token_hits("ONE_SHOT_CUES = ()") == []
+    assert _token_hits("v in FAIL_VERDICTS") == []
