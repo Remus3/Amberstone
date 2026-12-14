@@ -253,13 +253,25 @@ def test_recorded_over_counts(shape, tmp_path):
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q354)
 def test_the_filed_misses_are_closed_by_their_own_mode(shape):
-    """S144-Q-354 closed them; this row's reading alone does not."""
-    assert gate._has_bypass(shape) is True
-    token = gate._FUNC_PAREN.set(False)
+    """S144-Q-354 closed them; this row's reading alone does not.
+
+    S144-Q-441: S144-Q-383 (a later row, _FUNC_CALL_LOCAL) reads a
+    called body's text in local scope, so a call of the `{` body
+    `f(){ ( local C=<git>; $C ); }; f` counts by that route too, with
+    _FUNC_PAREN off. That route is held off across BOTH answers (as the
+    S144-Q-354 and S144-Q-373 _old helpers do), so the one mode that
+    differs between them is _FUNC_PAREN.
+    """
+    later = gate._FUNC_CALL_LOCAL.set(False)
     try:
-        assert gate._has_bypass(shape) is False
+        assert gate._has_bypass(shape) is True
+        token = gate._FUNC_PAREN.set(False)
+        try:
+            assert gate._has_bypass(shape) is False
+        finally:
+            gate._FUNC_PAREN.reset(token)
     finally:
-        gate._FUNC_PAREN.reset(token)
+        gate._FUNC_CALL_LOCAL.reset(later)
 
 
 @pytest.mark.parametrize("on", [True, False])
@@ -395,7 +407,14 @@ def test_the_hint_skips_other_forms(text):
 
 def test_the_memo_key_carries_the_mode():
     """A run with the reading off must not reuse an entry a run with it on
-    made (one top-level call walks both)."""
+    made (one top-level call walks both).
+
+    S144-Q-441: S144-Q-383's called-body reading (_FUNC_CALL_LOCAL)
+    counts this shape on its own, so with it on the `off` run is True
+    whatever the key holds. It is held off across BOTH runs, so the one
+    mode that differs between them is _FUNC_SUBSHELL and the pair still
+    proves that mode is in the memo key.
+    """
     shape = f"f() ( local C={_GIT}; $C ); f"
 
     def both():
@@ -407,4 +426,8 @@ def test_the_memo_key_carries_the_mode():
             gate._FUNC_SUBSHELL.reset(token)
         return on, off
 
-    assert gate._memo_scope(both) == (True, False)
+    later = gate._FUNC_CALL_LOCAL.set(False)
+    try:
+        assert gate._memo_scope(both) == (True, False)
+    finally:
+        gate._FUNC_CALL_LOCAL.reset(later)
