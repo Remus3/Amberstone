@@ -73,8 +73,10 @@ def _ax(ctx, page, expr):
     """Chromium's node for the element expr evaluates to: (role, name,
     listitem children, row children), or None when the accessibility tree
     ignores it. A row is a listitem or a role=button row (the History
-    session and match rows are role=button <li>s, S144-U-342 / HIST1; that
-    they are not listitems is S144-U-778, filed, not this slice)."""
+    match rows are role=button <li>s, HIST1; that they are not listitems is
+    S144-U-778 slice 2, filed. The session rows are list items since
+    S144-U-778 slice 1, pinned by
+    test_history_session_rows_listitems_s144u778.py)."""
     cdp = ctx.new_cdp_session(page)
     obj = cdp.send("Runtime.evaluate", {"expression": expr})["result"]
     assert obj.get("objectId"), f"no element for {expr}"
@@ -154,7 +156,8 @@ def test_history_session_list_is_named_by_its_head_not_its_count(history):
     assert role == "list", got
     # The count chip (#history-session-count) stays out of the name.
     assert name.casefold() == "sessions", got
-    assert rows == _SESSIONS, got
+    # S144-U-778: every session row is a list item holding its control.
+    assert _items == rows == _SESSIONS, got
 
 
 def test_history_match_list_name_follows_the_picked_session(history):

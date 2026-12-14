@@ -2516,12 +2516,22 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           // stable key - the session date, else the position - and re-focus
           // the rebuilt row; focus outside the list is never taken.
           const ae = document.activeElement;
-          const refocus = (ae && ae.parentElement === ul && ae.classList.contains("history-session-row"))
+          const refocus = (ae && ae.parentElement && ae.parentElement.parentElement === ul
+            && ae.classList.contains("history-session-row"))
             ? { date: ae.dataset.sessionDate || "", idx: ae.dataset.sessionIdx }
             : null;
           ul.innerHTML = "";
           (d.sessions || []).forEach((s, idx) => {
-            const li = document.createElement("li");
+            // S144-U-778: the <li> stays a plain list item and holds the
+            // control. role=button on the <li> itself replaced its listitem
+            // role, so the SESSIONS list owned no item (Chromium AX: 5
+            // buttons, 0 listitems; axe `list`). The row class, data-*,
+            // .active, role, tabindex, aria-pressed and the name all live on
+            // the inner div, so every .history-session-row rule paints the
+            // same box. Guard:
+            // tests/snapshot_panels/test_history_session_rows_listitems_s144u778.py.
+            const item = document.createElement("li");
+            const li = document.createElement("div");
             li.className = "history-session-row";
             li.dataset.sessionIdx = idx;
             li.dataset.sessionDate = String(s.date || "");
@@ -2560,7 +2570,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             li.addEventListener("keydown", (e) => {
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
             });
-            ul.appendChild(li);
+            item.appendChild(li);
+            ul.appendChild(item);
           });
           if (!ul.children.length) ul.innerHTML = '<li class="home-empty">no sessions in scope</li>';
           // The session the MATCHES card goes on showing (_historyApplyFilters

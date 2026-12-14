@@ -38,6 +38,14 @@ from tests.snapshot_panels.test_home_history_nav_focus_ring import (
 )
 
 ROWS = "#history-session-list .history-session-row"
+
+
+# S144-U-778: each control is the only child of its own <li>, so a row is
+# picked by its item's position.
+def _nth(n):
+    return f"#history-session-list > li:nth-child({n}) > .history-session-row"
+
+
 # web/data/ui_mock/history.json scopes["14d"]: date -> (games, played time
 # the row names from time_played_s, S144-U-467).
 SESSIONS = [
@@ -143,14 +151,14 @@ def test_enter_and_space_pick_the_session(key, mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     try:
         page.evaluate("() => document.addEventListener('keydown', (e) => { window.__dp = e.defaultPrevented; })")
-        page.focus(f"{ROWS}:nth-child(3)")
+        page.focus(_nth(3))
         page.keyboard.press(key)
         _expect_picked(page, 2)
         assert page.evaluate("() => window.__dp") is True
         rows = page.evaluate(_ROWS_JS, ROWS)
         assert rows[2]["focused"], rows
         # A second key pick moves the pressed state.
-        page.focus(f"{ROWS}:nth-child(1)")
+        page.focus(_nth(1))
         page.keyboard.press(key)
         _expect_picked(page, 0)
     finally:
@@ -160,7 +168,7 @@ def test_enter_and_space_pick_the_session(key, mock_server, pw_browser):
 def test_a_click_still_picks_and_presses_the_session(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     try:
-        page.click(f"{ROWS}:nth-child(2)")
+        page.click(_nth(2))
         _expect_picked(page, 1)
     finally:
         _close(ctx, page, errors)
@@ -199,7 +207,7 @@ def test_the_session_rows_draw_the_accent_ring(mock_server, pw_browser):
         page.keyboard.press("Shift")  # keyboard modality for :focus-visible
         rows = page.evaluate(_RING_JS, ROWS)
         # The picked (active, --info) row keeps the ring too.
-        page.click(f"{ROWS}:nth-child(2)")
+        page.click(_nth(2))
         page.keyboard.press("Shift")
         rows_picked = page.evaluate(_RING_JS, ROWS)
     finally:
@@ -212,7 +220,7 @@ def test_the_session_rows_draw_the_accent_ring(mock_server, pw_browser):
 def test_focus_and_the_pick_survive_the_session_list_repaint(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     try:
-        page.focus(f"{ROWS}:nth-child(4)")
+        page.focus(_nth(4))
         page.keyboard.press("Enter")
         _expect_picked(page, 3)
         # A scope reply repaints the list while focus is in it (the 14d tab
