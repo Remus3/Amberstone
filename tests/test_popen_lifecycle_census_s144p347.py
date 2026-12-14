@@ -15,7 +15,10 @@ the declaration against the enclosing function's AST:
 - TERMINATED: the enclosing function calls ``.terminate(`` or ``.kill(`` on the handle (stop, no
   reap: the caller is a short-lived CLI that exits next).
 - DETACHED: fire-and-forget by design; none of stdin / stdout / stderr is ``PIPE`` (a piped
-  stream with no reader is the hang), so the child can only outlive the caller harmlessly.
+  stream with no reader is the hang), so the child can only outlive the caller harmlessly. A
+  stream is read by keyword or by position, and it is piped when ``PIPE`` or its value ``-1``
+  appears anywhere in the argument (a conditional included); a ``**`` or ``*`` splat is unread, so
+  it refuses DETACHED (S144-P-1145).
 - OWNED: the handle is stored on an attribute (``self.proc = Popen(...)``) for another method
   to stop, and some method of the class the spawn sits in (the module when there is no class)
   calls ``.wait(`` / ``.communicate(`` / ``.terminate(`` / ``.kill(`` on that same attribute
@@ -40,7 +43,8 @@ called, and a subclass or another object stopping it does not count); the
 handle match is by expression, so a name rebound to another object before its ``.wait(`` still
 counts, a handle passed to a helper that reaps it does not, nor does one bound by tuple unpacking,
 into a subscript or through a second name (``q = p``), and a reap made on only one branch
-counts as if it ran on every path (the read is not path-sensitive).
+counts as if it ran on every path (the read is not path-sensitive); a stream argument that is a
+name (``stdout=fh``) is read as not ``PIPE``, the name is not followed to its binding.
 """
 from __future__ import annotations
 
@@ -150,14 +154,35 @@ def _method_calls(scope: ast.AST, handles: set[str]) -> set[str]:
             and _load(ast.dump(n.func.value)) in handles}
 
 
-def _pipes_a_stream(call: ast.Call) -> bool:
-    for kw in call.keywords:
-        if kw.arg in ("stdin", "stdout", "stderr"):
-            v = kw.value
-            if (isinstance(v, ast.Attribute) and v.attr == "PIPE") or (
-                    isinstance(v, ast.Name) and v.id == "PIPE"):
-                return True
+_STREAM_SLOTS = (3, 4, 5)  # Popen(args, bufsize, executable, stdin, stdout, stderr, ...)
+
+
+def _names_a_pipe(value: ast.expr) -> bool:
+    """``PIPE`` (an attribute or an imported name) or its value ``-1`` anywhere in ``value``."""
+    for n in ast.walk(value):
+        if (isinstance(n, ast.Attribute) and n.attr == "PIPE") or (
+                isinstance(n, ast.Name) and n.id == "PIPE"):
+            return True
+        if (isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub)
+                and isinstance(n.operand, ast.Constant) and n.operand.value == 1):
+            return True
+        if isinstance(n, ast.Constant) and n.value == -1:
+            return True
     return False
+
+
+def _pipes_a_stream(call: ast.Call) -> bool:
+    """True unless every stream argument is proven not ``PIPE`` (S144-P-1145).
+
+    A ``**`` or ``*`` splat carries streams the AST cannot read, so it counts as piped; a stream
+    passed by position (stdin / stdout / stderr slots) is read like the keyword.
+    """
+    if any(kw.arg is None for kw in call.keywords) or any(
+            isinstance(a, ast.Starred) for a in call.args):
+        return True
+    values = [kw.value for kw in call.keywords if kw.arg in ("stdin", "stdout", "stderr")]
+    values += [a for i, a in enumerate(call.args) if i in _STREAM_SLOTS]
+    return any(_names_a_pipe(v) for v in values)
 
 
 def _stored_on_attribute(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> set[str]:
@@ -341,6 +366,39 @@ def test_detector_flags_a_handle_with_no_lifecycle_at_all():
     # a different module's Popen, and a non-call mention, are not spawns
     assert _facts("import os\nos.Popen(['x'])\n") == []
     assert _facts("import subprocess\nx = subprocess.Popen\n") == []
+
+
+def test_detached_reads_every_spelling_of_a_pipe():
+    """S144-P-1145: DETACHED is refused for a stream the detector cannot prove unpiped.
+
+    DETACHED read only a ``stdin`` / ``stdout`` / ``stderr`` keyword whose value WAS ``PIPE``, so the
+    pipe's own value ``-1`` (``subprocess.PIPE == -1``), a ``PIPE`` inside a conditional, a stream
+    passed positionally and a ``**`` / ``*`` splat all passed as fire-and-forget: a piped child with
+    no reader, the hang the class exists to rule out.
+    """
+    head = "import subprocess\nfrom subprocess import PIPE\ndef f(cond, kw, a, fh):\n    "
+    piped = (
+        "subprocess.Popen(['x'], stdin=-1)",
+        "subprocess.Popen(['x'], stdout=subprocess.PIPE if cond else None)",
+        "subprocess.Popen(['x'], stderr=cond and PIPE)",
+        "subprocess.Popen(['x'], **kw)",
+        "subprocess.Popen(['x'], *a)",
+        "subprocess.Popen(['x'], -1, None, subprocess.PIPE)",
+        "subprocess.Popen(['x'], -1, None, None, -1)",
+        "subprocess.Popen(['x'], -1, None, None, None, PIPE)",
+    )
+    for spawn in piped:
+        assert "DETACHED" not in _facts(head + spawn + "\n")[0], spawn
+    # the unpiped shapes stay DETACHED; bufsize=-1 (the default, second positional) is not a pipe
+    unpiped = (
+        "subprocess.Popen(['x'])",
+        "subprocess.Popen(['x'], -1)",
+        "subprocess.Popen(['x'], -1, None, subprocess.DEVNULL, fh, subprocess.STDOUT)",
+        "subprocess.Popen(['x'], bufsize=-1, stdout=fh, stderr=subprocess.STDOUT)",
+        "subprocess.Popen(['x'], stdin=None, stdout=subprocess.DEVNULL)",
+    )
+    for spawn in unpiped:
+        assert "DETACHED" in _facts(head + spawn + "\n")[0], spawn
 
 
 def test_a_reap_or_stop_counts_only_on_the_spawned_handle():
