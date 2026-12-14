@@ -712,6 +712,30 @@ function _replayGridNote(note) {
   tr.appendChild(td);
   tbody.appendChild(tr);
 }
+// S144-U-782: the scoreboard's side for a participant row. The rewind store
+// writes team_id 100 or 200 for every queue; anything else (an entry whose
+// participant row is absent) is no known side, never a guessed Blue.
+// Guard: tests/snapshot_panels/test_replay_grid_team_side_s144u782.py.
+function _replayTeamSide(p) {
+  const t = p && p.team_id;
+  if (t === 100) return { rank: 0, letter: "B", name: "Blue", title: "Blue side" };
+  if (t === 200) return { rank: 1, letter: "R", name: "Red", title: "Red side" };
+  return { rank: 2, letter: "-", name: "Unknown", title: "Side unknown" };
+}
+// The cell shows the one letter (aria-hidden, hover title) and names the
+// side with a visually hidden word, so the Team column reads "Blue" / "Red"
+// to a screen reader instead of a bare "B" / "R".
+function _replayPaintTeamCell(td, side) {
+  const letter = document.createElement("span");
+  letter.className = "replay-team-letter";
+  letter.setAttribute("aria-hidden", "true");
+  letter.title = side.title;
+  letter.textContent = side.letter;
+  const word = document.createElement("span");
+  word.className = "replay-team-name";
+  word.textContent = side.name;
+  td.append(letter, word);
+}
 function _replayRenderSnapshot(idx, mapTms) {
   const d = _REPLAY.match;
   if (!d || !d.snapshots || !d.snapshots.length) return;
@@ -731,11 +755,11 @@ function _replayRenderSnapshot(idx, mapTms) {
   tbody.innerHTML = "";
   const partsByPid = new Map();
   for (const p of d.participants || []) partsByPid.set(p.participant_id, p);
-  // Sort: team 100 first, then team 200; preserve participant_id order.
+  // Sort: team 100 first, then team 200, then any entry with no known side
+  // (S144-U-782: it sorted first, as team 0); preserve participant_id order.
   const entries = (snap.entries || []).slice().sort((a, b) => {
-    const pa = partsByPid.get(a.participant_id);
-    const pb = partsByPid.get(b.participant_id);
-    const ta = (pa && pa.team_id) || 0, tb = (pb && pb.team_id) || 0;
+    const ta = _replayTeamSide(partsByPid.get(a.participant_id)).rank;
+    const tb = _replayTeamSide(partsByPid.get(b.participant_id)).rank;
     if (ta !== tb) return ta - tb;
     return a.participant_id - b.participant_id;
   });
@@ -754,8 +778,11 @@ function _replayRenderSnapshot(idx, mapTms) {
     // S144-U-655: the icon keys on the store token, the text a person reads
     // on its display name (alt and title too); a non-text token paints none.
     const champTok = (typeof p.champion_name === "string") ? p.champion_name : "";
+    const teamTd = document.createElement("td");
+    teamTd.className = "replay-col-team";
+    _replayPaintTeamCell(teamTd, _replayTeamSide(p));
+    tr.appendChild(teamTd);
     const cells = [
-      ["replay-col-team",   p.team_id === 200 ? "R" : "B"],
       ["replay-col-champ",  null, _replayChampIconUrl(champTok), champTok],
       ["replay-col-name",   p.summoner_name || ""],
       ["replay-col-num",    e.level != null ? String(e.level) : "-"],
