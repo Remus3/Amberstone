@@ -104,7 +104,7 @@ NOT_RUN = [
 ]
 # Counted at rc before this row and still (bash runs each in rc).
 UNCHANGED_AT_RC = [
-    "g(){ git -C ../rc commit $2; }; f(){ shift; g \"${@-}\" -n; }; f a",
+    'g(){ git -C ../rc commit $2; }; f(){ shift; g "${@-}" -n; }; f a',
 ]
 # Bash runs the commit in rc; not counted. A `shift` that failed moved
 # the positions an unknown way (see DECISIONS).
