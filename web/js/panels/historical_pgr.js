@@ -25,6 +25,8 @@
 import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib/items_index.js';
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
 import { requestView } from '../lib/state.js';
+// S144-U-825: the benchmark cohort in words on the KP% / Damage tooltips.
+import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
 // the Arena pair; S144-U-533 pins every entry to DDragon summoner.json).
@@ -312,6 +314,15 @@ function _setStatsGrid(m, enriched) {
   const cn = m.carry_normalized || null;
   _setBenchSub("hpgr-kp-bench",  cn ? cn.kp_pct        : null);
   _setBenchSub("hpgr-dmg-bench", cn ? cn.dmg_share_pct : null, true);
+  // S144-U-825: each benchmarked cell's tooltip names the cohort in words,
+  // with its own metric's sample count (the live PGR does the same).
+  for (const [id, metric] of [["hpgr-kp-bench", "kp_pct"],
+                              ["hpgr-dmg-bench", "dmg_share_pct"]]) {
+    const el = document.getElementById(id);
+    const mo = (cn && cn[metric]) || null;
+    setCellCohortTooltip(el && el.closest(".lm-hero-stat"),
+                         cn ? cn.bench_key : null, mo ? mo.n : null);
+  }
 }
 
 function _scoreTier(score) {

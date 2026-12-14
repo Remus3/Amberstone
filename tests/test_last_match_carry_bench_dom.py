@@ -24,6 +24,7 @@ PANEL_JS   = ROOT / "web" / "js" / "panels" / "last_match.js"
 HPGR_JS    = ROOT / "web" / "js" / "panels" / "historical_pgr.js"
 PANEL_CSS  = ROOT / "web" / "css" / "panels" / "last_match.css"
 INDEX_HTML = ROOT / "web" / "index.html"
+COHORT_JS  = ROOT / "web" / "js" / "lib" / "bench_cohort.js"
 
 # (anchor value-span id, bench span id) pairs. The bench span must sit
 # INSIDE the same .lm-hero-stat cell div, after the value span.
@@ -111,9 +112,16 @@ class LastMatchJsTests(unittest.TestCase):
             self.assertIn(f'"{bench}"', js, f"{bench} not wired in JS")
 
     def test_tooltip_extended_with_bench_key(self):
+        # S144-U-825: the cohort tooltip (and its data-tt-base idempotency
+        # stash) lives in the shared lib/bench_cohort.js, which both PGR
+        # panels import; the rendered text is pinned by
+        # tests/snapshot_panels/test_pgr_bench_cohort_words_s144u825.py.
         js = _read(PANEL_JS)
         self.assertIn("bench_key", js)
-        self.assertIn("ttBase", js)
+        imp = "import { setCellCohortTooltip } from '../lib/bench_cohort.js';"
+        self.assertIn(imp, js)
+        self.assertIn(imp, _read(HPGR_JS))
+        self.assertIn("ttBase", _read(COHORT_JS))
 
 
 class HistoricalPgrJsTests(unittest.TestCase):

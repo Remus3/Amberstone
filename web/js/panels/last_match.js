@@ -55,6 +55,8 @@ import { renderPgrLoadout } from './pgr_loadout.js';
 // payload already fetched by _setHeroRoleGrade - no new fetch.
 import { renderPlayerSnapshot } from './player_snapshot.js';
 import { releaseBody } from '../lib/helpers.js';
+// S144-U-825: the benchmark cohort in words on the Gold% / KP% / Damage tooltips.
+import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 
 // Numeric summoner-spell id -> DDragon filename. Covers SR + ARAM common
 // set and the Arena (CHERRY) pair. Source: DDragon summoner.json
@@ -1523,21 +1525,21 @@ function _setBenchSub(elId, metricObj, share = false) {
   }
 }
 
-// OQ12: append " vs <bench_key> (n=<kp n>)" to each bench-carrying stat
-// cell's data-tt tooltip. The pristine tooltip is stashed in
-// data-tt-base on first touch so repeated renders re-compose instead of
-// accreting (renderer-idempotency rule).
-function _extendBenchTooltips(cn, benchIds) {
+// OQ12: add the benchmark cohort to each bench-carrying stat cell's data-tt
+// tooltip. S144-U-825: the cohort is a row in words ("Compared with mid
+// laners in games of 30 min or longer (455 player games).", lib/
+// bench_cohort.js), never the raw "MIDDLE|long" key, and each cell counts
+// its OWN metric's samples (an Arena bench holds 108 KP samples but 216
+// gold / damage ones). The pristine tooltip is stashed in data-tt-base on
+// first touch so repeated renders re-compose instead of accreting
+// (renderer-idempotency rule).
+function _extendBenchTooltips(cn, cells) {
   const benchKey = cn ? cn.bench_key : null;
-  const n = (cn && cn.kp_pct && cn.kp_pct.n != null) ? cn.kp_pct.n : null;
-  for (const id of benchIds) {
+  for (const [id, metric] of cells) {
     const el = document.getElementById(id);
-    const cell = el && el.closest(".lm-hero-stat");
-    if (!cell) continue;
-    if (cell.dataset.ttBase == null) cell.dataset.ttBase = cell.dataset.tt || "";
-    cell.dataset.tt = (benchKey != null)
-      ? `${cell.dataset.ttBase} vs ${benchKey} (n=${n != null ? n : "?"})`
-      : cell.dataset.ttBase;
+    const m = (cn && cn[metric]) || null;
+    setCellCohortTooltip(el && el.closest(".lm-hero-stat"), benchKey,
+                         m ? m.n : null);
   }
 }
 
@@ -1582,8 +1584,9 @@ function _setStatsGrid(m, enriched) {
   _setBenchSub("lm-kp-bench",         cn ? cn.kp_pct         : null);
   _setBenchSub("lm-gold-share-bench", cn ? cn.gold_share_pct : null);
   _setBenchSub("lm-dmg-bench",        cn ? cn.dmg_share_pct  : null, true);
-  _extendBenchTooltips(cn,
-    ["lm-kp-bench", "lm-gold-share-bench", "lm-dmg-bench"]);
+  _extendBenchTooltips(cn, [["lm-kp-bench", "kp_pct"],
+                            ["lm-gold-share-bench", "gold_share_pct"],
+                            ["lm-dmg-bench", "dmg_share_pct"]]);
 }
 
 // s219 v5: Chart tab - team-aggregate ally vs enemy bars.
