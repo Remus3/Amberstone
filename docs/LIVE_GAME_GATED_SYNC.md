@@ -8093,6 +8093,40 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   what a %-current-HP proc saw on hit (proc timing within the fight, survived fights). It is the
   best corpus proxy, never a live observation. Moving the constant stays operator-gated: with the
   flag armed it re-ranks every SUSTAINED build holding one of the three procs.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 277, 2026-12-14, source read at `7ea8e997b`;
+  S144-G-205; NOT a tick and NOT a calibration: no constant moved).** The cycle-160 block was read
+  at `fc50eb5c6`; all four findings, the predicate and the substitution check HOLD. (1) Still no
+  live consumer: `core/ds_archetype_hp_pct.py` changed since (`43b6ec116`, S144-T-1453: any non-str
+  argument now resolves to 1.0 instead of raising, a str subclass is read by value, and the
+  docstring names "dps" among the sustained labels), but the value side is identical - `_SUSTAINED`
+  is still carry / dps / adc / marksman / bruiser / fighter / juggernaut / skirmisher -> 0.5, else
+  1.0, and the docstring (`:33-36`) still calls 0.5 a DESIGN value. Its one caller is still
+  `core/daemon_slayer_client.py` `rank_for_primary_archetype` (def `:3066`, flag
+  `assume_archetype_hp_pct: bool = False` `:3115`, resolver call `:3231`). `git grep -n
+  assume_archetype_hp_pct` over non-test `*.py` hits only that file, the resolver's docstring and
+  `tools/gated_g714_hp_curve.py:38`; `/api/ds-preview` cannot reach it either (absent from
+  `dashboard/routes_state.py` `_DS_PREVIEW_SEAM_BOOLS` `:978`, the only body-to-kwarg table that
+  forwards bools). So the flip is still the operator-gated G2-15 arm. (2) Still undrainable by a
+  game: the RM-601 fixture's `allPlayers[]` keys are unchanged (championName, isDead, items, level,
+  position, rawChampionName, respawnTimer, riotId, riotIdGameName, riotIdTagLine, scores,
+  summonerName, team; no HP field), and only `activePlayer.championStats` carries
+  `currentHealth`. Still a CANDIDATE for "Not actually live-gated" (a human moves it). (3)
+  `scripts/rewind_scraper.py` `parse_frame` (`:546`) still keeps no `championStats` field (its only
+  change since is the `7ef6f6c43` raw-docstring D301 slice), and `core/riot_api.py` still keys the
+  raw timeline as `match:v5:timeline:<id>` (`:1000`). (4) Tool re-run (2026-12-14 ~09:10Z,
+  read-only, `tools/gated_g714_hp_curve.py --fight-length <L> --json`, every run exit 0 and
+  `ready` READY): 3124 cached timelines (bad_json 0, every `frameInterval` 60000), 172,709 kills,
+  358 before frame 1, 7,434 dead at T, snapshot baseline mean 0.7388 over 863,854 frames; W 5 s n
+  13,601 mean 0.4253; W 8 s n 22,159 mean 0.5250 p50 0.5036; W 10 s n 27,865 mean 0.5710; W 20 s n
+  57,436 mean 0.6883; W 30 s n 85,609 mean 0.7413; W 60 s n 164,917 mean 0.7994 - every value
+  identical to cycle 160, because the cache is frozen: newest `match:v5:timeline:%` `fetched_at`
+  is 1789966156 = 2026-09-21T04:49:16Z (the block's "2026-09-20" is the local date), so no
+  timeline has been fetched in the 12 weeks since. READING unchanged: 0.5 is the corpus value for a
+  7-8 s fight to the kill, and choosing L is still the policy value the data cannot supply
+  (`core/ds_champion_fight_length.py` byte-unchanged since `fc50eb5c6`). PREDICATE addendum, stated
+  before any retune: a proposal quotes the newest `fetched_at` it read; if that is still
+  2026-09-21T04:49:16Z it must say the cache has not grown since this re-check. Live at this read:
+  no game (`:8888` and `:2999` curl 000; launcher `halted`); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-15** `[MERGED 2026-07-18 - was the B45/B46/B47 tails]` The two shared incoming-share midpoints.
   **All three engine flips are now default-ON and live** (`assume_item_crit_dr` ehp.py:1184,
   `assume_item_aa_dr` :1185, `assume_item_enemy_as_slow` :1190) - do NOT re-pitch any of those flips.
