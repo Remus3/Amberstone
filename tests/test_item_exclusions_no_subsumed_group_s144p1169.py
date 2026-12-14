@@ -17,9 +17,10 @@ other multi-item group blocked at least one pair of its own.
 
 Decision (S144-P-1169, adjudicated in the lane, alternatives in the cycle
 report): the group goes, and this guard keeps any future group from being a
-no-op. One-item groups (the three Doran's groups) block no pair by
-construction - ``is_redundant`` answers "already owned" before reading any
-group - so they are outside this guard and filed separately.
+no-op. One-item groups block no pair by construction - ``is_redundant``
+answers "already owned" before reading any group - so they are outside this
+guard; S144-P-1170 dropped the three Doran's groups and
+tests/test_item_exclusions_single_item_s144p1170.py refuses any new one.
 """
 from __future__ import annotations
 

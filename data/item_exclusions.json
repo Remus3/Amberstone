@@ -184,24 +184,6 @@
     "items": ["Verdant Barrier", "Edge of Night"]
   },
 
-  "doran_blade": {
-    "kind": "soft",
-    "rule": "Stacking 2x Doran's Blade is rare - typically only 1 starter.",
-    "items": ["Doran's Blade"]
-  },
-
-  "doran_ring": {
-    "kind": "soft",
-    "rule": "Stacking 2x Doran's Ring is rare.",
-    "items": ["Doran's Ring"]
-  },
-
-  "doran_shield": {
-    "kind": "soft",
-    "rule": "Stacking 2x Doran's Shield is rare.",
-    "items": ["Doran's Shield"]
-  },
-
   "support_quest": {
     "kind": "hard",
     "rule": "Riot rule: only 1 support quest item per inventory. These are the finished items Bounty of Worlds upgrades into.",
