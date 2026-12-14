@@ -360,9 +360,11 @@ _CENSUS = {
 # s185 C45a: tools/run_packaged_smoke.py check_launcher_from_unpacked 18 -> 16 (WA9 file checks moved to a helper).
 # s185 C49: tools/build_portable.py build 25 -> 24 (the copy loops moved to _write_bundle_files).
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
+# s144 S144-P-1109: lane/repo 5c42a9201f (S144-P-1106) dropped the dead overlay status-bar reads from
+# coaches/aram_coach.py, so Coach._run_vision 18 -> 14 and Coach._run_coach 29 -> 25.
 _SIZES = {
-    13: 80, 14: 63, 15: 51, 16: 42, 17: 36, 18: 17, 19: 25, 20: 16, 21: 11, 22: 15, 23: 9, 24: 13, 25: 5, 26: 5,
-    27: 4, 28: 5, 29: 3, 30: 5, 31: 2, 32: 2, 33: 1, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
+    13: 80, 14: 64, 15: 51, 16: 42, 17: 36, 18: 16, 19: 25, 20: 16, 21: 11, 22: 15, 23: 9, 24: 13, 25: 6, 26: 5,
+    27: 4, 28: 5, 29: 2, 30: 5, 31: 2, 32: 2, 33: 1, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
     50: 1, 51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
 
@@ -496,7 +498,7 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
     assert dict(sizes) == _SIZES
     assert len(positions) == 432
     assert mains == 51
-    assert sum(1 for n in sizes.elements() if n < 15) == 143
+    assert sum(1 for n in sizes.elements() if n < 15) == 144  # S144-P-1109: Coach._run_vision 18 -> 14
     assert sum(1 for n in sizes.elements() if n >= 50) == 6
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 18
 
