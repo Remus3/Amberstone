@@ -2252,6 +2252,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * Guard: tests/snapshot_panels/test_lobby_mains_recent_cell.py. */
 .lv-mc-result-win  { color: var(--good); }
 .lv-mc-result-loss { color: color-mix(in oklab, var(--bad) 70%, var(--text)); }
+/* S144-U-814: a row with no last match reads its "-" dim, like its KDA. */
+.lv-mc-result.is-empty { color: var(--text-dim); }
 .lv-mc-kda {
   /* UI scale v2.1: 13 -> --fs-xs (16). */
   font-size: var(--fs-xs); color: var(--text-dim);

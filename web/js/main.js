@@ -5086,6 +5086,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _lvKdaHtml(kda) {
     return escapeHtml(kda || "-").replace(/\//g, "/<wbr>");
   }
+  // S144-U-814: the RECENT result word. A row with no last match (every
+  // served PARTY MAINS card - dashboard/_party_mains.py sends none - and a
+  // YOUR MAINS champion with no stored game, last_match {}) reads "-"
+  // under .is-empty, which header.css paints --text-dim like the "-" KDA
+  // beside it. Before, the class was "lv-mc-result-" with an empty suffix,
+  // no rule matched, and the "-" was the brightest text in its row.
+  function _lvResultHtml(result) {
+    const word = String(result || "").trim();
+    if (!word) return '<span class="lv-mc-result is-empty">-</span>';
+    return '<span class="lv-mc-result lv-mc-result-' +
+      escapeHtml(word.toLowerCase()) + '">' + escapeHtml(word) + '</span>';
+  }
   // s162 v2: full uppercase per operator spec ("TOP | JUNGLE | MIDDLE
   // | BOTTOM | SUPPORT | FILL"). UTILITY is the LCU's enum value for
   // the support role; "SUPPORT" is the operator-facing label.
@@ -5647,7 +5659,6 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const iconUrl = c.icon || ("/icons/champions/" + champKey + ".png");
       const lm = c.last_match || {};
       const result = (lm.result || "").trim();
-      const resultLow = result.toLowerCase();
       const ov = c.overall || {};
       const av = c.averaged || {};
       const overallHtml = _mcOverallHtml(ov);
@@ -5669,7 +5680,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                   'title="Copy summary for League chat" aria-label="Copy">' + _LV_ICON_COPY + '</button>' +
         '</span>' +
         '<span class="lv-mc-recent">' +
-          '<span class="lv-mc-result lv-mc-result-' + resultLow + '">' + escapeHtml(result || "-") + '</span>' +
+          _lvResultHtml(result) +
           '<span class="lv-mc-kda">' + _lvKdaHtml(lm.kda) + '</span>' +
         '</span>' +
         overallHtml +
@@ -6281,7 +6292,6 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const iconUrl = c.icon || ("/icons/champions/" + champKey + ".png");
         const lm = c.last_match || {};
         const result = (lm.result || "").trim();
-        const resultLow = result.toLowerCase();
         li.className = "lv-mc-row";
         li.dataset.rank = String(rank);
         li.dataset.memberIdx = String(i);  // for click-to-select sync with party panel
@@ -6307,7 +6317,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             `<span class="lv-mc-mastery-points">${_fmtMasteryPoints(c.mastery_points)}</span>` +
           '</span>' +
           '<span class="lv-mc-recent">' +
-            `<span class="lv-mc-result lv-mc-result-${resultLow}">${escapeHtml(result || "-")}</span>` +
+            _lvResultHtml(result) +
             `<span class="lv-mc-kda">${_lvKdaHtml(lm.kda)}</span>` +
           '</span>'
         );

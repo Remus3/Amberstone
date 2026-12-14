@@ -80,6 +80,9 @@ S144-U-806 raised header.css 1109 bytes (191341): at 840 px and under a
 MY TOP 8 row's invite, up, down and remove bands tile the line (26 px box
 plus half the 8 px gap) and the chevrons sit 2 px apart, so no band or
 glyph takes a pixel of a neighbour's visible box.
+S144-U-814 raised header.css 127 bytes (191468): a Lobby MAINS row with no
+last match (every served PARTY MAINS card) reads its "-" RECENT result in
+--text-dim, like the "-" KDA beside it, not the inherited --text.
 """
 import re
 import subprocess
@@ -95,7 +98,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 191341,
+    "web/css/panels/header.css": 191468,
     "web/css/panels/last_match.css": 70130,
 }
 
