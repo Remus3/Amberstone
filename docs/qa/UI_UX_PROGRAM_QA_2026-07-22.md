@@ -7149,3 +7149,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: the name leads line 1 at every size. Values are now whole where they were clipped.
 - FUTURE (pre-existing, not taken; identical at HEAD with HEAD's header.css): at 640x900, in the RM-1776 row, part of each invite button's visible box belongs to the up chevron's band. The chevron band reaches over the invite button.
 - Reverses if: the operator prefers a one-line row with ellipsised values plus titles over a taller row. Then drop the container block and keep the `max-content` tracks.
+
+### S144-U-805 - the lane's rewritten pollers and guarded fetches release a non-2xx body again after the rebase onto main (RM-2174 parity)
+
+- Cause: lane/uiux was rebased onto local main 57d4b0148b (200 lane commits replayed; cycle s144u752). Main's RM-2174 (s185 C53 / C56) piped every poller through `releaseUnlessOk` / `releaseBody`. The lane had already rewritten those pollers (S144-U-627..U-654: timeout, AbortController, guarded back-off), so each conflict took the lane's shape and lost main's release. On the rebased tree `web/js/lib/helpers.test.mjs` went red: 2 of 17 failed, the sibling sweep (old call shapes found 0 times) and the C56 sweep (10 sites).
+- Fix, behaviour only, no rendered change:
+  - `web/js/main.js`: activity, locked-champion, env, advisories, asset-stamp, the pollIfStale state + health pair, `_fetchStatePoll` and `_getJsonBounded` take `.then(releaseUnlessOk)`; the health/all footer poll releases on its non-ok branch.
+  - `web/js/panels/active_match.js`: the two guarded fetch settles release.
+  - `web/js/panels/branch_review.js`: its fetch releases (new `releaseBody` import).
+  - `web/js/lib/guarded_fetch.js`: releases via an inline `_releaseBody`, because the module imports nothing and node harnesses load it standalone. This covers every panel guard, plus trending and adaptation.
+- Pins:
+  - `web/js/lib/helpers.test.mjs` sibling sweep re-keyed to the new call heads (release within the call's first 3 lines). It also asserts health/all, guarded_fetch.js and branch_review.js.
+  - New `web/js/lib/guarded_fetch.test.mjs` case: a 502 Response's body is released, and it still settles as a failure and backs off. Red on the pre-fix module (12 / 13).
+- 5-phase audit: STRUCTURE / TYPOGRAPHY / HIT-TARGETS / HIERARCHY are not applicable (no markup, CSS or painted text change; the poller snapshot tests repaint identically). ASCII: 0 non-ASCII and 0 CR bytes added.
+- Reverses if: main retires RM-2174's release contract, or Chromium frees an unread body on GC.

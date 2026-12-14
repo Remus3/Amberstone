@@ -211,29 +211,38 @@ test("releaseBody never throws on null, a read body or a body-less fake", async 
 test("every polled fetch releases its non-ok body (RM-2174 sibling sweep)", async () => {
   const fs = await import("node:fs");
   const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
-  // [a literal on the main.js poller's fetch line, how many such lines]. The
-  // release rides on that same line, so no line below it moves (the RC2 QA
-  // doc cites main.js by line number).
+  // [the main.js poller's fetch call head, how many such calls]. The s144
+  // uiux lane (S144-U-645..U-652) rewrote these pollers with a timeout and
+  // an AbortController, so a call can span lines; the release rides on the
+  // call itself, within its first three lines. The trending and adaptation
+  // panels ask through lib/guarded_fetch.js (asserted below), and the
+  // health / ui-version reads through _getJsonBounded's one fetch(url, init).
   const sites = [
-    ['fetch("/api/activity?limit=6")', 1],
-    ['fetch("/api/locked-champion")', 1],
-    ["fetch(`/api/trending?mode=${mode}&n=3`)", 1],
-    ['fetch("/api/env")', 1],
-    ['fetch("/api/advisories", { cache: "no-store" })', 1],
-    ['fetch("/api/ui-version", { cache: "no-store" })', 1],
-    ['fetch("/api/asset-stamp", { cache: "no-store" })', 1],
-    ['fetch("/api/health/all")', 1],
-    ['fetch("/api/state", { cache: "no-store" })', 3],   // pollIfStale, pollLcu, pollMinimap
-    ['fetch("/api/health", { cache: "no-store" })', 2],  // pollIfStale, fetchRcVersion
+    ['fetch("/api/activity?limit=6",', 1],
+    ['fetch("/api/locked-champion",', 1],
+    ['fetch("/api/env",', 1],
+    ['fetch("/api/advisories",', 1],
+    ['fetch("/api/asset-stamp",', 1],
+    ['fetch("/api/state",', 2],    // pollIfStale, _fetchStatePoll (pollLcu, pollMinimap)
+    ['fetch("/api/health",', 1],   // pollIfStale
+    ["fetch(url, init)", 1],       // _getJsonBounded (fetchRcVersion, ui-version)
   ];
   const lines = read("../main.js").split("\n");
   for (const [needle, want] of sites) {
     const hits = lines.map((l, i) => [l, i]).filter(([l]) => l.includes(needle));
     assert.strictEqual(hits.length, want, `main.js: ${needle} sites`);
-    for (const [l, i] of hits) {
-      assert.ok(l.includes(".then(releaseUnlessOk)"), `main.js:${i + 1} drops a non-ok body unread: ${needle}`);
+    for (const [, i] of hits) {
+      assert.ok(lines.slice(i, i + 3).join("\n").includes(".then(releaseUnlessOk)"),
+        `main.js:${i + 1} drops a non-ok body unread: ${needle}`);
     }
   }
+  const all = lines.findIndex((l) => l.includes('fetch("/api/health/all",'));
+  assert.ok(all > 0 && lines[all + 1].includes("r.ok ? r.json() : releaseBody(r)"),
+    "health/all footer poll");
+  assert.ok(read("./guarded_fetch.js").includes("(r && r.ok) ? r.json() : _releaseBody(r)"),
+    "guarded_fetch.js (trending, adaptation and the panel guards)");
+  assert.ok(read("../panels/branch_review.js").includes("(r && r.ok) ? r.json() : releaseBody(r)"),
+    "branch_review fetch");
   const home = lines.findIndex((l) => l.includes('fetch("/api/home/summary"'));
   assert.ok(home > 0 && lines[home + 2].includes(".then(releaseUnlessOk)"), "home summary poll");
   assert.ok(read("../panels/coach_decisions.js").includes("if (!r || !r.ok) { releaseBody(r); return; }"),

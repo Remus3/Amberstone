@@ -289,3 +289,21 @@ test("S144-U-634: an onFail that throws neither escapes nor stops the retry nudg
     f.restore();
   }
 });
+
+test("a non-2xx answer's body is released, not dropped unread (RM-2174)", async () => {
+  const bad = new Response('{"ok":false}', { status: 502 });
+  const f = stubFetch(() => Promise.resolve(bad));
+  try {
+    const g = createGuardedFetch();
+    const fails = [];
+    assert.strictEqual(g.get("k", "/api/x", () => true, () => {}, null,
+      () => fails.push(1)), true);
+    await flush();
+    await new Promise((res) => setTimeout(res, 0));
+    assert.strictEqual(bad.bodyUsed, true, "the 502 body is still held unread");
+    assert.deepStrictEqual(fails, [1], "the 502 still settles as a failure");
+    assert.strictEqual(g.busy("k"), true, "and still backs off");
+  } finally {
+    f.restore();
+  }
+});

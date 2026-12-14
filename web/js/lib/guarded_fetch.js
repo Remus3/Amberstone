@@ -29,6 +29,20 @@ export const GUARDED_TIMEOUT_MS = 15 * 1000;
 export const GUARDED_FAIL_TTL_MS = 15 * 1000;
 export const GUARDED_RETRY_MAX = 3;
 
+// RM-2174: a non-2xx answer is dropped unread, and in Chromium an unread
+// body keeps its loader and data pipe alive, so release it. Same contract as
+// helpers.js releaseBody (returns null, never throws), kept inline because
+// this module imports nothing (the standalone node harnesses load it alone).
+function _releaseBody(resp) {
+  try {
+    if (resp && resp.body && !resp.bodyUsed && typeof resp.body.cancel === "function") {
+      const p = resp.body.cancel();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    }
+  } catch (_e) { /* locked or already released */ }
+  return null;
+}
+
 // A JSON body counts only when it is a plain object (an array, null, a
 // scalar or an unparseable body is a failure).
 function _isObj(v) {
@@ -104,7 +118,7 @@ export function createGuardedFetch(opts) {
       return true;
     }
     Promise.resolve(p)
-      .then((r) => (r && r.ok) ? r.json() : null)
+      .then((r) => (r && r.ok) ? r.json() : _releaseBody(r))
       .then((j) => settle(_isObj(j) ? j : null))
       .catch(() => settle(null));
     return true;

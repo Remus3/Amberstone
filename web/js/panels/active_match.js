@@ -230,7 +230,7 @@ function _amBuildFetch(store, start, onAnswer) {
   } catch (_) {
     p = Promise.reject(_);
   }
-  p.then((r) => (r && r.ok ? r.json() : null))
+  p.then((r) => (r && r.ok ? r.json() : releaseBody(r)))  // RM-2174
     .then((j) => settle(true, j))
     .catch(() => settle(false, null));
 }
@@ -2509,7 +2509,7 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
         signal,
       });
   start
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))  // RM-2174
     .then(settle)
     .catch(() => settle(null));
 }

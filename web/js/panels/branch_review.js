@@ -32,6 +32,7 @@
 // branch and choice lists are skipped, never thrown on.
 
 import { directivesAllowed } from '../lib/live_directive_gate.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const WRAP_ID = 'lm-branch-review';
 const LIST_ID = 'lm-br-list';
@@ -252,7 +253,7 @@ export function refreshBranchReview(state, runId) {
     req = Promise.reject(err);
   }
   return req
-    .then((r) => ((r && r.ok) ? r.json() : null))
+    .then((r) => ((r && r.ok) ? r.json() : releaseBody(r)))  // RM-2174
     .then((data) => paint(data))
     .catch(() => paint(null))
     .finally(() => {

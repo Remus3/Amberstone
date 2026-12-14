@@ -331,7 +331,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                       : null;
     try {
       const resp = await fetch("/api/activity?limit=6",
-                               ctl ? { signal: ctl.signal } : undefined);
+                               ctl ? { signal: ctl.signal } : undefined)
+        .then(releaseUnlessOk);  // RM-2174
       if (!resp.ok) { paintActivityUnavailable(); return; }
       const data = await resp.json();
       const events = (data && typeof data === "object")
@@ -1706,7 +1707,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                 : null;
     try {
       const resp = await fetch("/api/locked-champion",
-                               ctl ? { signal: ctl.signal } : undefined);
+                               ctl ? { signal: ctl.signal } : undefined)
+        .then(releaseUnlessOk);  // RM-2174
       if (!resp.ok) { markChampionFallbackUnavailable(); return; }
       const data = await resp.json();
       // A live read that landed while this ask was out wins.
@@ -7652,7 +7654,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                       : null;
     let env;
     try {
-      const resp = await fetch("/api/env", ctl ? { signal: ctl.signal } : undefined);
+      const resp = await fetch("/api/env", ctl ? { signal: ctl.signal } : undefined)
+        .then(releaseUnlessOk);  // RM-2174
       if (!resp.ok) { paintEnvUnavailable(); return; }
       env = await resp.json();
     } catch (_e) {
@@ -8026,7 +8029,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       try {
         const r = await fetch("/api/advisories", ctl
           ? { cache: "no-store", signal: ctl.signal }
-          : { cache: "no-store" });
+          : { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
         if (!r.ok) { _markStale(); return; }
         const j = await r.json();
         const ads = (j && typeof j === "object") ? j.advisories : undefined;
@@ -8540,8 +8543,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                        : { cache: "no-store" };
       try {
         const [stResp, hlResp] = await Promise.all([
-          fetch("/api/state", init),
-          fetch("/api/health", init),
+          fetch("/api/state", init).then(releaseUnlessOk),  // RM-2174
+          fetch("/api/health", init).then(releaseUnlessOk),
         ]);
         if (hlResp.ok) {
           const hp = await hlResp.json();
@@ -8680,7 +8683,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     try {
       const init = ctl ? { cache: "no-store", signal: ctl.signal }
                        : { cache: "no-store" };
-      const r = await fetch("/api/state", init);
+      const r = await fetch("/api/state", init).then(releaseUnlessOk);  // RM-2174
       return r.ok ? await r.json() : null;
     } finally {
       if (timer !== null) clearTimeout(timer);
@@ -9171,7 +9174,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       try {
         const init = ctl ? { cache: "no-store", signal: ctl.signal }
                          : { cache: "no-store" };
-        const r = await fetch(url, init);
+        const r = await fetch(url, init).then(releaseUnlessOk);  // RM-2174
         return r.ok ? await r.json() : null;
       } finally {
         if (timer !== null) clearTimeout(timer);
@@ -9408,7 +9411,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
                             : null;
           fetch("/api/health/all", ctl ? { signal: ctl.signal } : undefined)
-            .then(r => r.ok ? r.json() : null)
+            .then(r => r.ok ? r.json() : releaseBody(r))  // RM-2174
             .then(j => {
               if (!j || typeof j !== "object") { paintHealthUnknown(); return; }
               // Y-13: "unknown" is a real status; drop it like the others.
@@ -9473,7 +9476,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                           : null;
         try {
           const r = await fetch("/api/asset-stamp", ctl
-            ? { cache: "no-store", signal: ctl.signal } : { cache: "no-store" });
+            ? { cache: "no-store", signal: ctl.signal } : { cache: "no-store" })
+            .then(releaseUnlessOk);  // RM-2174
           if (!r.ok) return;
           const j = await r.json();
           const m = +j.mtime || 0;
