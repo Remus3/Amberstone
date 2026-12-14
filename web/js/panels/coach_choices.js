@@ -13,7 +13,8 @@
 // - source-tag pill (synth / archetype_sim / winrate_hist / etc)
 // On click OR Alt+1/Alt+2/Alt+3 hotkey: POST /api/coach-choice with the
 // selection + a tiny game context snapshot, log-only on the server; chip
-// visually marks selected with a green ring + a brief "PICKED" toast once
+// visually marks selected with a green ring (and aria-pressed "true",
+// S144-U-765) + a brief "PICKED" toast once
 // the server took it. A pick the server did not take (non-2xx, network
 // error, no answer within POST_TIMEOUT_MS) shows "NOT SAVED" instead and
 // drops the selection, so the same key can be sent again.
@@ -160,7 +161,7 @@ function _chipHtml(raw) {
     : "";
   return `
     <button type="button" class="rc-chip" data-key="${_esc(k)}" data-label="${_esc(label)}"
-            data-confidence="${_esc(confidence)}" data-source="${_esc(src)}"
+            aria-pressed="false" data-confidence="${_esc(confidence)}" data-source="${_esc(src)}"
             title="${_esc(outcome)}">
       <span class="rc-key">${_esc(k)}</span>
       <span class="rc-labelcol">
@@ -263,10 +264,23 @@ async function _postSelection(chip, state, timeoutMs = POST_TIMEOUT_MS) {
   }
 }
 
+// An attribute write that never throws: this module runs inside main.js's
+// envelope handler, so a host without setAttribute costs the attribute only.
+function _setAttr(el, name, value) {
+  if (el && typeof el.setAttribute === "function") el.setAttribute(name, value);
+}
+
+// S144-U-765: the pick is said the way it is drawn - aria-pressed "true"
+// exactly on the chip that draws the .rc-selected ring, "false" on the rest
+// (an unsaved pick drops both together), so a screen reader hears which
+// chip is picked and hears an unsaved pick undo itself.
 function _markSelected(mount) {
   if (!mount || typeof mount.querySelectorAll !== "function") return;
-  mount.querySelectorAll(".rc-chip").forEach((c) => c.classList.toggle(
-    "rc-selected", c.dataset.key === _lastSelectedKey));
+  mount.querySelectorAll(".rc-chip").forEach((c) => {
+    const on = c.dataset.key === _lastSelectedKey;
+    c.classList.toggle("rc-selected", on);
+    _setAttr(c, "aria-pressed", on ? "true" : "false");
+  });
 }
 
 // Brief bubble over the chip so a hotkey-driven pick (no mouse cursor near
@@ -364,6 +378,10 @@ export function renderCoachChoices(state) {
   _lastSelectedKey = null;
   _pickSeq += 1;
   mount.hidden = false;
+  // S144-U-765: the 2-3 chips are one choice, so the mount is one group
+  // named for it (each chip starts aria-pressed "false" in _chipHtml).
+  _setAttr(mount, "role", "group");
+  _setAttr(mount, "aria-label", "Coach choices");
   mount.innerHTML = choices.map(_chipHtml).join("");
   _chipByKey = {};
   mount.querySelectorAll(".rc-chip").forEach((chip) => {
