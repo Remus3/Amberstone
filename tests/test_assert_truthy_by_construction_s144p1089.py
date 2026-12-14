@@ -15,6 +15,22 @@ probe module: NO rule fires on any shape below, so a new one lands unseen.
 - The unittest spellings of the same: ``self.assertTrue(<any shape above>)`` and
   ``self.assertGreaterEqual(len(xs), 0)``.
 
+S144-P-1092 added the shapes below, each measured unflagged by the same ruff run (``--select ALL --preview``; an
+f-string with a literal part is PLW0129's and stays out):
+
+- ``assert (x for x in xs)`` - a generator object is always true, even over an empty input.
+- ``assert filter(...)`` / ``map`` / ``zip`` / ``iter`` / ``reversed`` / ``enumerate`` (the bare builtin name) - a
+  lazy iterator object is always true; ``list(filter(...))`` or ``any(...)`` is the spelling that can fail.
+- ``assert Path(p)`` / ``pathlib.PurePath(p)`` (any pathlib class), also joined with ``/`` - a path object is always
+  true, so the ``.exists()`` / ``.is_file()`` call was dropped.
+- ``assert re.compile(p)`` - a compiled pattern is always true; ``assert object()`` likewise.
+- ``assert not None`` / ``not 0`` / ``not False`` / ``not ""`` / ``not []`` / ``not ()`` / ``not {}`` - a negated
+  falsy literal.
+- ``self.assertFalse(<falsy literal>)``, read as ``assert not <arg>``, and ``self.assertTrue(<any new shape>)``.
+
+Measured 2026-12-13 after S144-P-1092: 93902 ``assert`` statements and 1527 ``assertFalse`` calls across 5595
+scanned modules, no hit of any new shape, so the baseline stays empty.
+
 The rule is read straight off the AST of every tracked ``.py`` (``tests/_repo_walk``) outside the vendored fleet kit
 (``ops/fleet_kit/`` is MAIN's, byte-pinned, never edited here). Production code is in scope too: an ``assert`` there
 that cannot fail is dead weight with a misleading message. Assertion text inside a string (an inner suite handed to
@@ -69,28 +85,75 @@ def _len_floor_reason(left: ast.AST, op: ast.cmpop, right: ast.AST) -> str | Non
     return None
 
 
+# S144-P-1092: builtins whose result is a lazy iterator object, true even over an empty input (the py2 list habit).
+_LAZY_ITERATOR_BUILTINS = frozenset({"filter", "map", "zip", "iter", "reversed", "enumerate"})
+_PATH_CLASSES = frozenset({"Path", "PurePath", "PosixPath", "WindowsPath", "PurePosixPath", "PureWindowsPath"})
+
+
+def _is_path_object(node: ast.AST) -> bool:
+    """``Path(...)`` / ``pathlib.Path(...)`` (any pathlib class), or such an object joined with ``/``."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return _is_path_object(node.left)
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id in _PATH_CLASSES
+    return (isinstance(func, ast.Attribute) and func.attr in _PATH_CLASSES
+            and isinstance(func.value, ast.Name) and func.value.id == "pathlib")
+
+
+def _is_falsy_literal(node: ast.AST) -> bool:
+    """None / False / 0 / "" / b"" or an empty list, tuple or dict display: false whatever the state."""
+    if isinstance(node, ast.Constant):
+        return not node.value
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return not node.elts
+    if isinstance(node, ast.Dict):
+        return not node.keys
+    return False
+
+
 def truthy_reason(test: ast.AST) -> str | None:
     """Why ``test`` is true whatever the program state, or None when it can be false."""
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return "negated falsy literal" if _is_falsy_literal(test.operand) else None
+    if isinstance(test, ast.GeneratorExp):
+        return "a generator object is always true"
+    if _is_path_object(test):
+        return "a pathlib object is always true - the .exists() / .is_file() call was dropped"
     if isinstance(test, ast.Constant):
         if isinstance(test.value, str):
             return None  # PLW0129 holds this one; not double-counted here
         return "truthy constant" if test.value else None
-    if isinstance(test, (ast.List, ast.Set)):
-        return "non-empty display" if test.elts else None
-    if isinstance(test, ast.Dict):
-        return "non-empty display" if test.keys else None
+    if isinstance(test, (ast.List, ast.Set, ast.Dict)):
+        items = test.keys if isinstance(test, ast.Dict) else test.elts
+        return "non-empty display" if items else None
     if isinstance(test, ast.Lambda):
         return "a function object is always true"
     if isinstance(test, ast.Compare) and len(test.ops) == 1:
         return _len_floor_reason(test.left, test.ops[0], test.comparators[0])
     if isinstance(test, ast.Call):
-        func = test.func
-        if (isinstance(func, ast.Name) and func.id == "isinstance" and len(test.args) == 2
-                and isinstance(test.args[1], ast.Name) and test.args[1].id == "object"):
-            return "every value is an object"
-        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-        if name == "approx":
-            return "bare approx object - the comparison was dropped"
+        return _call_reason(test)
+    return None
+
+
+def _call_reason(call: ast.Call) -> str | None:
+    """Why the call's result is true whatever the program state, or None when it can be false."""
+    func = call.func
+    if (isinstance(func, ast.Name) and func.id == "isinstance" and len(call.args) == 2
+            and isinstance(call.args[1], ast.Name) and call.args[1].id == "object"):
+        return "every value is an object"
+    name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+    if name == "approx":
+        return "bare approx object - the comparison was dropped"
+    if isinstance(func, ast.Name) and func.id in _LAZY_ITERATOR_BUILTINS:
+        return f"{func.id}() returns an iterator object, always true even when empty"
+    if isinstance(func, ast.Name) and func.id == "object" and not call.args and not call.keywords:
+        return "a bare object() is always true"
+    if (isinstance(func, ast.Attribute) and func.attr == "compile" and isinstance(func.value, ast.Name)
+            and func.value.id == "re"):
+        return "a compiled pattern is always true - the match call was dropped"
     return None
 
 
@@ -108,6 +171,11 @@ def scan_source(src: str) -> list[tuple[int, str]]:
                 reason = truthy_reason(node.args[0])
                 if reason:
                     hits.append((node.lineno, f"assertTrue: {reason}"))
+            elif node.func.attr == "assertFalse":
+                # assertFalse(x) passes exactly when ``not x`` is true (S144-P-1092)
+                reason = truthy_reason(ast.UnaryOp(op=ast.Not(), operand=node.args[0]))
+                if reason:
+                    hits.append((node.lineno, f"assertFalse: {reason}"))
             elif node.func.attr == "assertGreaterEqual" and len(node.args) >= 2:
                 reason = _len_floor_reason(node.args[0], ast.GtE(), node.args[1])
                 if reason:
@@ -172,6 +240,29 @@ def test_scanner_is_live():
         "assertGreaterEqual len 0": "class T:\n    def test(self, xs):\n        self.assertGreaterEqual(len(xs), 0)\n",
         "assertGreater len -1": "class T:\n    def test(self, xs):\n        self.assertGreater(len(xs), -1)\n",
         "nested in a test": "def test_t(rows):\n    for r in rows:\n        if r:\n            assert True\n",
+        # S144-P-1092 shapes
+        "generator expression": "def t(xs):\n    assert (x for x in xs if x)\n",
+        "filter": "def t(xs):\n    assert filter(None, xs)\n",
+        "map": "def t(xs):\n    assert map(str, xs)\n",
+        "zip": "def t(xs):\n    assert zip(xs, xs)\n",
+        "iter": "def t(xs):\n    assert iter(xs)\n",
+        "reversed": "def t(xs):\n    assert reversed(xs)\n",
+        "enumerate": "def t(xs):\n    assert enumerate(xs)\n",
+        "object()": "assert object()\n",
+        "Path(p)": "from pathlib import Path\ndef t(p):\n    assert Path(p)\n",
+        "pathlib.PurePath(p)": "import pathlib\ndef t(p):\n    assert pathlib.PurePath(p)\n",
+        "Path(p) / name": "from pathlib import Path\ndef t(p):\n    assert Path(p) / 'x.json'\n",
+        "re.compile": "import re\ndef t(p):\n    assert re.compile(p)\n",
+        "not None": "assert not None\n",
+        "not 0": "assert not 0\n",
+        "not False": "assert not False\n",
+        "not empty string": "assert not ''\n",
+        "not empty list": "assert not []\n",
+        "not empty tuple": "assert not ()\n",
+        "not empty dict": "assert not {}\n",
+        "assertTrue filter": "class T:\n    def test(self, xs):\n        self.assertTrue(filter(None, xs))\n",
+        "assertFalse None": "class T:\n    def test(self):\n        self.assertFalse(None)\n",
+        "assertFalse empty list": "class T:\n    def test(self):\n        self.assertFalse([], 'msg')\n",
     }
     for label, src in flagged.items():
         assert scan_source(src), label
@@ -197,6 +288,24 @@ def test_scanner_is_live():
         "assertGreaterEqual real": "class T:\n    def test(self, xs):\n        self.assertGreaterEqual(len(xs), 1)\n",
         "assertion text in a string": "SUITE = '''\nassert True\nassert len(xs) >= 0\n'''\n",
         "assert name": "def t(x):\n    assert x\n",
+        # S144-P-1092 near misses
+        "list comprehension": "def t(xs):\n    assert [x for x in xs]\n",
+        "any over a generator": "def t(xs):\n    assert any(x for x in xs)\n",
+        "list(filter(...))": "def t(xs):\n    assert list(filter(None, xs))\n",
+        "next(iter(...))": "def t(xs):\n    assert next(iter(xs))\n",
+        "method named filter": "def t(qs):\n    assert qs.filter(a=1)\n",
+        "Path(p).exists()": "from pathlib import Path\ndef t(p):\n    assert Path(p).exists()\n",
+        "Path compared": "from pathlib import Path\ndef t(p, q):\n    assert Path(p) == q\n",
+        "other module Path": "import mylib\ndef t(p):\n    assert mylib.Path(p)\n",
+        "re.compile(...).match": "import re\ndef t(p, s):\n    assert re.compile(p).match(s)\n",
+        "re.match": "import re\ndef t(p, s):\n    assert re.match(p, s)\n",
+        "object with args": "def t(x):\n    assert object(x)\n",
+        "not a name": "def t(x):\n    assert not x\n",
+        "not 1": "assert not 1\n",
+        "not a non-empty list": "def t(x):\n    assert not [x]\n",
+        "assertFalse a name": "class T:\n    def test(self, x):\n        self.assertFalse(x)\n",
+        "assertFalse True": "class T:\n    def test(self):\n        self.assertFalse(True)\n",
+        "assertFalse star": "class T:\n    def test(self, a):\n        self.assertFalse(*a)\n",
     }
     for label, src in quiet.items():
         assert scan_source(src) == [], label
