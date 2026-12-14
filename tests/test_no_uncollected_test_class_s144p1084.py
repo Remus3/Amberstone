@@ -45,13 +45,14 @@ that has a ``test*`` method is taken as a stub (``def test_connection`` on a fak
 Measured 2026-12-13 over every tracked test module: zero nested or function-local classes hold a ``test*`` method;
 eleven mixins hold test methods (``_CacheBoundMixin`` x5, ``_ModeContract`` x5,
 ``_PoolFilteringRankerNoteMixin``) and every one is inherited by a ``unittest.TestCase`` subclass in its own module;
-zero offenders. The baseline is EMPTY and stays empty; ``test_scanner_is_live`` proves each shape is reported and
+zero offenders. ``_BASELINE`` is EMPTY and stays empty; ``test_scanner_is_live`` proves each shape is reported and
 each legal spelling is quiet, so an empty tree result is a claim about the tree and not about the pattern.
 """
 from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 # file -> ((class name, line), ...). Empty: the tree has no offender.
@@ -311,3 +312,21 @@ def test_scanner_is_live():
     }
     for label, src in quiet.items():
         assert scan_source(src) == [], label
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 14 (S144-P-1120): the docstring names ``_BASELINE`` and restates no count of it.
+
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    qualifiers = ("production", "test")
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=qualifiers), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    nouns = ("findings?", "hits?", "modules?", "rows?")
+    local = beyond_kept(local_counts(doc, nouns, qualifiers), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

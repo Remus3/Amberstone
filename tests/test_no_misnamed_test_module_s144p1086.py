@@ -13,13 +13,13 @@ The rule, read off the AST of every tracked ``.py`` in a test tree (under ``test
 file whose name is NOT ``test_*.py`` / ``*_test.py`` must not define, at module level, a function named ``test*``
 (a ``@pytest.fixture`` is not a test and is skipped), or a class named ``Test*`` or with a base (a
 ``unittest.TestCase`` subclass) that holds a ``test*`` method. ``conftest.py`` and ``__init__.py`` are in scope:
-pytest collects tests from neither. A module that holds shared test bodies on purpose must say so in the
-baseline below, with the test module that imports them; there is none today.
+pytest collects tests from neither. A module that holds shared test bodies on purpose must say so in
+``_BASELINE``, with the test module that imports them; there is none today.
 
 The sibling half - a correctly named module inside a directory ``norecursedirs`` prunes - is already pinned by
 ``tests/test_pytest_collect_isolation.py::test_no_real_test_directory_is_excluded``.
 
-Measured 2026-12-13 over every tracked test-tree ``.py``: zero offenders. The baseline is EMPTY;
+Measured 2026-12-13 over every tracked test-tree ``.py``: zero offenders. ``_BASELINE`` is EMPTY;
 ``test_scanner_is_live`` proves each shape is reported and each legal spelling is quiet, so an empty tree result
 is a claim about the tree and not about the pattern.
 """
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 # file -> names of the uncollected tests it defines. Empty: the tree has no offender.
@@ -128,3 +129,22 @@ def test_scanner_is_live():
     }
     for label, src in quiet.items():
         assert scan_source(src) == [], label
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 14 (S144-P-1120): the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is dated: the 2026-12-13 scratch-tree measurement's "seven files".
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    qualifiers = ("production", "test")
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=qualifiers), ("seven files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    nouns = ("findings?", "hits?", "modules?", "rows?")
+    local = beyond_kept(local_counts(doc, nouns, qualifiers), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

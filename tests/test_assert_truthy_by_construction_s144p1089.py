@@ -29,7 +29,7 @@ f-string with a literal part is PLW0129's and stays out):
 - ``self.assertFalse(<falsy literal>)``, read as ``assert not <arg>``, and ``self.assertTrue(<any new shape>)``.
 
 Measured 2026-12-13 after S144-P-1092: 93902 ``assert`` statements and 1527 ``assertFalse`` calls across 5595
-scanned modules, no hit of any new shape, so the baseline stays empty.
+scanned modules, no hit of any new shape, so ``_BASELINE`` stays empty.
 
 The rule is read straight off the AST of every tracked ``.py`` (``tests/_repo_walk``) outside the vendored fleet kit
 (``ops/fleet_kit/`` is MAIN's, byte-pinned, never edited here). Production code is in scope too: an ``assert`` there
@@ -40,13 +40,14 @@ Measured 2026-12-13: 93890 ``assert`` statements across 5593 scanned modules, no
 unittest spellings found ONE, ``tests/test_comp_coverage.py`` ``test_shared_vulns_bounded`` asserting
 ``assertGreaterEqual(len(sv), 0)``. It now asserts what the lower side can actually get wrong: ``sv`` is a list and
 names each vulnerability axis at most once (``core.comp_coverage.compute_team_coverage`` builds it one row per axis
-of ``VULN_AXES``). The baseline is EMPTY and stays empty; ``test_scanner_is_live`` proves each shape is reported and each near-miss legal spelling is
+of ``VULN_AXES``). ``_BASELINE`` is EMPTY and stays empty; ``test_scanner_is_live`` proves each shape is reported and each near-miss legal spelling is
 quiet, so an empty tree result is a claim about the tree and not about the pattern.
 """
 from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 # file -> ((line, reason), ...). Empty: no assertion in the tree is truthy by construction.
@@ -309,3 +310,21 @@ def test_scanner_is_live():
     }
     for label, src in quiet.items():
         assert scan_source(src) == [], label
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 14 (S144-P-1120): the docstring names ``_BASELINE`` and restates no count of it.
+
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    qualifiers = ("production", "test")
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=qualifiers), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    nouns = ("findings?", "hits?", "modules?", "rows?")
+    local = beyond_kept(local_counts(doc, nouns, qualifiers), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

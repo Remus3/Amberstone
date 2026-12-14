@@ -20,7 +20,7 @@ plugin is pinned, so the allowlist cannot name a marker that does not exist. Not
 such as ``m = pytest.mark``.
 
 Measured 2026-12-13: 5594 modules walked, 7782 marker attributes, every name in ``_KNOWN`` (parametrize 7269,
-skipif 417, usefixtures 58, timeout 30, xfail 6, filterwarnings 2). The baseline is EMPTY and stays empty;
+skipif 417, usefixtures 58, timeout 30, xfail 6, filterwarnings 2). ``_BASELINE`` is EMPTY and stays empty;
 ``test_scanner_is_live`` proves each shape is reported and each legal spelling is quiet, so an empty tree result is
 a claim about the tree and not about the pattern. A new custom marker is registered in ``pytest.ini`` ``markers``
 and added to ``_KNOWN`` in the same commit. (Should the ini ever set ``strict_markers = true`` this guard becomes
@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 # pytest built-ins.
@@ -141,3 +142,22 @@ def test_scanner_is_live():
     }
     for label, src in quiet.items():
         assert scan_source(src) == [], label
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 14 (S144-P-1120): the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is dated: the 2026-12-13 measurement's "5594 modules" walked.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    qualifiers = ("production", "test")
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=qualifiers), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    nouns = ("findings?", "hits?", "modules?", "rows?")
+    local = beyond_kept(local_counts(doc, nouns, qualifiers), ("5594 modules",))
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

@@ -10,7 +10,7 @@ Measured 2026-12-03 over the tracked production tree (tests, ``agents/agent3_tes
 excluded; ``agents/daemon_slayer/tests`` is excluded by the ``/tests/`` rule): four calls in four files, each
 byte-insensitive to the extra ``\r``. S144-P-1076 then converted all four (``ops/loop/lane_launcher.py``,
 ``tools/gated_lx11_minimap_check.py``, ``tools/ratchet_rules_union.py``, ``tools/rewrite_sha_citations.py``) to
-``input=<str>.encode(...)`` with the output decoded by hand, so the baseline below is EMPTY (S144-P-1081) and only
+``input=<str>.encode(...)`` with the output decoded by hand, so ``_BASELINE`` is EMPTY (S144-P-1081) and only
 shrinks - it cannot grow back.
 
 A new site passes ``input=<str>.encode(...)`` with no text-mode keyword (decode the output by hand). ``Popen(...).stdin.write`` and ``communicate(<positional>)`` take their
@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 # Call names whose ``input=`` keyword feeds the child's stdin.
@@ -148,3 +149,22 @@ def test_baseline_is_empty():
     """S144-P-1081: every baselined site was converted by S144-P-1076; the ratchet only shrinks, so it stays empty."""
     assert _BASELINE == {}
     assert _tree_counts() == {}
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 14 (S144-P-1120): the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-12-03 measurement's "four calls in four files".
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    qualifiers = ("production", "test")
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=qualifiers), ("four calls", "four files"))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    nouns = ("findings?", "hits?", "modules?", "rows?")
+    local = beyond_kept(local_counts(doc, nouns, qualifiers), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

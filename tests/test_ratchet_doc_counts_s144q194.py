@@ -183,6 +183,14 @@ name-based check (slice 12 measured holders outside the names). Reverses if: one
 census check does; a ``_BASELINE`` bound through a tuple target or inside an ``if`` or ``try`` block is not seen;
 and a lane branch that adds an unguarded holder turns this check red when it lands, by design, so the merger then
 adds the guard or names the file in ``_WAITING``.
+
+Slice 14 (S144-P-1120) takes the holders ``lane/repo`` added after slice 13 with no guard, which turned the check
+above red on that branch (measured 2026-12-14 on 3267bada2): s144p1059, p1076, p1079, p1080, p1082, p1084, p1086,
+p1087, p1089, p1090 and p1094. Each holds an empty ``_BASELINE`` dict and none named it: each said "the baseline
+(below) is EMPTY", and p1086 also said a deliberate shared-body module "must say so in the baseline below". Each
+now points at ``_BASELINE`` and carries the guard, with ``("production", "test")`` passed to both detectors. Dated
+phrases kept by name: p1059 "four calls" and "four files", p1076 "four calls", p1086 "seven files" (a scratch-tree
+measurement), p1090 "5594 modules". p1059 is also a census file, so the same guard clears S144-Q-183's check.
 """
 
 from __future__ import annotations
@@ -278,9 +286,22 @@ _SLICE12 = (
     "test_stdlib_file_handler_tree_ratchet_s144p453",
     "test_web_js_cite_symbols_s144p101",
 )
+_SLICE14 = (
+    "test_assert_stdlib_callable_object_s144p1094",
+    "test_assert_truthy_by_construction_s144p1089",
+    "test_no_assert_swallowed_by_broad_except_s144p1079",
+    "test_no_assert_swallowed_by_suppress_s144p1080",
+    "test_no_misnamed_test_module_s144p1086",
+    "test_no_test_returns_a_value_s144p1082",
+    "test_no_uncollected_test_class_s144p1084",
+    "test_pytest_marks_are_registered_s144p1090",
+    "test_subprocess_text_input_newline_census_s144p1059",
+    "test_text_mode_subprocess_stdin_lf_s144p1076",
+    "test_xfail_markers_are_strict_s144p1087",
+)
 _SLICES = (
     _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8 + _SLICE9 + _SLICE10 + _SLICE11
-    + _SLICE12
+    + _SLICE12 + _SLICE14
 )
 
 
@@ -1022,6 +1043,31 @@ def test_a_slice12_own_noun_count_turns_its_guard_red(monkeypatch: pytest.Monkey
     ],
 )
 def test_a_slice12_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+@pytest.mark.parametrize("stem", _SLICE14)
+def test_a_slice14_docstring_no_longer_calls_its_baseline_the_baseline_below(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    doc = " ".join((module.__doc__ or "").split())
+    for stale in ("the baseline below", "The baseline is EMPTY", "the baseline is EMPTY", "the baseline stays empty"):
+        assert stale not in doc, f"{stem} still says {stale!r}"
+    assert module._BASELINE == {}, f"{stem} says its _BASELINE is empty but it holds {sorted(module._BASELINE)}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_subprocess_text_input_newline_census_s144p1059", "four calls"),
+        ("test_subprocess_text_input_newline_census_s144p1059", "four files"),
+        ("test_text_mode_subprocess_stdin_lf_s144p1076", "four calls"),
+        ("test_no_misnamed_test_module_s144p1086", "seven files"),
+        ("test_pytest_marks_are_registered_s144p1090", "5594 modules"),
+    ],
+)
+def test_a_slice14_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
     assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
