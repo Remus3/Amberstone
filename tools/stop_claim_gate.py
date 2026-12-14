@@ -5540,10 +5540,10 @@ def _tick_span_end(text: str, i: int) -> "int | None":
 
 
 def _dq_span(text: str, i: int) -> "tuple | None":
-    """Return the double-quoted span at TEXT[i]: its bash text, whether it
-    holds a substitution, and its end (S144-Q-384).
+    """Return the double-quoted span at TEXT[i] (S144-Q-384).
 
-    A backslash before a _DQ_ESCAPED character stands as that character,
+    The span is its bash text, whether it holds a substitution, and its
+    end. A backslash before a _DQ_ESCAPED character stands as that character,
     single-quoted between two double-quoted spans (a backslash-newline
     as nothing); a `$( ... )` / backtick span is kept whole. None when
     nothing closes it. Pure.
@@ -6886,6 +6886,9 @@ def _paren_track(state: dict, text: str) -> bool:
 # bash keyword heads (_KEYWORD_ASSIGN_HEADS) and `time` (measured with
 # Git Bash 5.2.37: `time (g)` runs g).
 _PAREN_CALL_HEADS = _KEYWORD_ASSIGN_HEADS | {"time"}
+# S144-Q-430: the parts of `str.split(None, 1)` when a word has a rest
+# (head and rest), named so the PLR2004 census stays level.
+_HEAD_AND_REST = 2
 
 
 def _paren_heads_past(text: str) -> str:
@@ -6901,7 +6904,7 @@ def _paren_heads_past(text: str) -> str:
     arms = _PAREN_CASE_ARM.get() is True
     rest = text
     parts = rest.split(None, 1)
-    while len(parts) == 2:
+    while len(parts) == _HEAD_AND_REST:
         if parts[0] in _PAREN_CALL_HEADS:
             rest = parts[1]
         else:
@@ -7027,7 +7030,7 @@ def _func_paren_open(state: dict, text: str, call: tuple) -> None:
     """
     called, rest, opened = call
     if (_FUNC_PAREN_CD.get() is not True or called not in state["defs"]
-            or any(kind in ("func", _SUB_FUNC) for kind, _name in opened)):
+            or any(kind in {"func", _SUB_FUNC} for kind, _name in opened)):
         return
     body, count = _paren_lead_strip(text)
     if not count or _paren_close_at(body) is not None:

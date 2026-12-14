@@ -266,8 +266,10 @@ _FROZEN_ROWS = {
 # (core.dashboard_origin); re-derived by this file's own measure, no row moved.
 # s190 C1b: tft/tft_live_analysis.py (2 sites) sorted in code (ruff --select I001 --fix, that file only),
 # its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
-_STATEMENTS = {"ImportFrom": 959, "Import": 447, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2534
+# s144 S144-Q-430: +1 `from` line in the tools/stop_claim_gate.py top import
+# block (rows 55-70), on purpose.
+_STATEMENTS = {"ImportFrom": 960, "Import": 447, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2535
 _MODULE_LEVEL = 177
 _NESTED = 100
 
