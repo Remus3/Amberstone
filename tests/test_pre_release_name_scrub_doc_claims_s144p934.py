@@ -21,7 +21,6 @@ from tests._repo_walk import REPO_ROOT
 
 _DOC = "docs/PRE_RELEASE_NAME_SCRUB.md"
 _TEXT = (REPO_ROOT / _DOC).read_text(encoding="utf-8")
-_FLAT = " ".join(_TEXT.split())
 _HEAD = " ".join(_TEXT.split("\n## ", 1)[0].split())
 _STATUS = " ".join(_TEXT.split("## Status", 1)[1].split("\n## ", 1)[0].split())
 _FLIP = " ".join((REPO_ROOT / "docs" / "PUBLIC_FLIP_GO_NO_GO.md").read_text(encoding="utf-8").split())

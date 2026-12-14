@@ -33,7 +33,6 @@ PANEL_CSS = WEB / "css" / "panels" / "build_insights.css"
 SKILL_MOCK = WEB / "data" / "ui_mock" / "build_insights_skill.json"
 INDEX_HTML = WEB / "index.html"
 
-VIEW_ID = "build-insights"
 SKILL_MOUNT_ID = "bi-skill-table-mount"
 
 

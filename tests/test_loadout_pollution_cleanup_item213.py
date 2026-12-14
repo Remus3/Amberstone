@@ -7,10 +7,12 @@ item build paths for all modes".
 This test locks the post-cleanup invariants on
 ``data/champion_loadouts.json``:
 
-  (a) No "Golden Spatula" (any naming variant) in any SR or ARAM
-      build_path. It is the ARAM joke/anvil item (id 994403) plus the
-      Arena prismatic anvil tokens (224403 / 444403 etc); it is never a
-      coachable core item.
+  (a) No joke / anvil / placeholder item in any SR or ARAM build_path:
+      no "Golden Spatula" (any naming variant: the ARAM joke/anvil item
+      id 994403 plus the Arena prismatic anvil tokens 224403 / 444403
+      etc; it is never a coachable core item) and no name in
+      ``_JOKE_NAMES``. The set was declared at item 213 but only the
+      spatula substring was checked until S144-P-1151 wired the rest.
   (b) No two build_paths within a single collapsed variant share the
       same item-list (order-insensitive). The redundant ``auto-*`` seed
       paths that duplicated the curated paths are dropped.
@@ -92,6 +94,12 @@ def _norm(s: str) -> str:
     return (s or "").strip().lower()
 
 
+def _is_joke_item(name: str) -> bool:
+    """Return True for any spatula or a ``_JOKE_NAMES`` entry, in any case."""
+    n = _norm(name)
+    return "spatula" in n or n in _JOKE_NAMES
+
+
 class LoadoutPollutionCleanupItem213Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -112,22 +120,32 @@ class LoadoutPollutionCleanupItem213Tests(unittest.TestCase):
                 )
                 yield cn, vk, mode, v
 
-    def test_a_no_golden_spatula_in_sr_or_aram(self) -> None:
+    def test_a_no_joke_item_in_sr_or_aram(self) -> None:
         offenders: list[str] = []
         for cn, vk, mode, v in self._iter_collapsed():
             if mode not in ("sr", "aram"):
                 continue
             for bp in v.get("build_paths") or []:
                 for it in bp.get("items") or []:
-                    if "spatula" in _norm(it):
+                    if _is_joke_item(it):
                         offenders.append(
                             f"{cn}|{vk}|{bp.get('key')}: {it!r}"
                         )
         self.assertEqual(
             offenders,
             [],
-            f"Golden Spatula leaked into SR/ARAM build_paths: {offenders[:15]}",
+            f"joke / anvil item leaked into SR/ARAM build_paths: {offenders[:15]}",
         )
+
+    def test_a_control_every_joke_name_is_caught(self) -> None:
+        """Positive control: each declared name, in any case, trips the check."""
+        self.assertTrue(_JOKE_NAMES)
+        for name in _JOKE_NAMES:
+            self.assertTrue(_is_joke_item(name.title()), name)
+            self.assertTrue(_is_joke_item(f"  {name.upper()} "), name)
+        self.assertTrue(_is_joke_item("Golden Spatula of Doom"))
+        for real in ("Infinity Edge", "Juice", "Stat", "Trinity Force", ""):
+            self.assertFalse(_is_joke_item(real), real)
 
     def test_b_no_duplicate_item_list_within_variant(self) -> None:
         dups: list[str] = []

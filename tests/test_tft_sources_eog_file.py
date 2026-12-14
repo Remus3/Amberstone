@@ -25,7 +25,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -435,14 +434,6 @@ def test_a_new_game_id_restarts_the_rewrite_index(eog_path):
 
 
 # ---------------------------------------------------------------- into the round store
-
-
-def _rows(db: Path, sql, args=()):
-    conn = sqlite3.connect(db)
-    try:
-        return conn.execute(sql, args).fetchall()
-    finally:
-        conn.close()
 
 
 def test_ingest_hands_the_injected_id_to_its_default_source(store):

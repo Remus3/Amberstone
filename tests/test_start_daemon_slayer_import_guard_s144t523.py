@@ -51,10 +51,6 @@ def _load(name: str = "start_daemon_slayer_s144t523"):
 SDS = _load()
 
 
-def _never_serve(**_kw):
-    raise AssertionError("serve() must not run when the server import failed")
-
-
 def _free_handoff():
     from core.port_handoff import FREE, Handoff
     return Handoff(FREE, 0.0)

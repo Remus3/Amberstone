@@ -39,7 +39,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
-PLACEHOLDERS = ("__RC_REPO__", "__RC_USER__", "__RC_PYTHONW__")
 KNOWN_TASK_XMLS = (
     "ops/RC-CIWatchdog.xml",
     "ops/RC-CostHealthWatchdog.xml",
