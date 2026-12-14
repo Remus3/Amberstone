@@ -232,11 +232,6 @@ def sr_derived_reason(row: object) -> Optional[str]:
     return None
 
 
-def is_sr_derived_arena_row(row: object) -> bool:
-    """True when ``row``'s precompute column is proven SR content."""
-    return sr_derived_reason(row) is not None
-
-
 def is_flagged(row: object) -> bool:
     """True when ``row`` already carries the RM-158 provenance tag."""
     return (isinstance(row, dict)

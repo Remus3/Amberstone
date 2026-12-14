@@ -190,7 +190,6 @@ _MODE_KEYS = ("sr", "aram", "arena")
 COMP_ARCHETYPES: tuple[str, ...] = (
     "frontline_heavy", "burst_heavy", "poke", "mixed",
 )
-COMP_ARCHETYPE_SET = frozenset(COMP_ARCHETYPES)
 
 # Each comp archetype -> the enemy-context itemization BIAS threaded into the
 # shipped plan_build_order. ONLY these levers change per class; the engine does

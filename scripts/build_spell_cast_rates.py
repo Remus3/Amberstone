@@ -74,12 +74,6 @@ ARAM_QUEUES = {450, 100}
 ARENA_QUEUES = {1700, 1710}
 
 SPELL_KEYS: tuple[str, ...] = ("Q", "W", "E", "R")
-SPELL_COLS = {
-    "Q": "spell1_casts",
-    "W": "spell2_casts",
-    "E": "spell3_casts",
-    "R": "spell4_casts",
-}
 
 
 def _bucket(queue_id: int | None) -> str | None:

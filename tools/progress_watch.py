@@ -123,7 +123,6 @@ SELF_CHECK_K = 3
 # v14). LIVE = the states a writer is still expected to update.
 STATUSES = ("running", "blocked", "done", "failed")
 LIVE_STATUSES = ("running", "blocked")
-FINISHED_STATUSES = ("done", "failed")
 ALERT_VERDICTS = ("failed", "overrun_1.5x", "stale", "overrun_3x", "malformed")
 KEY_PREFIX = "progress_watch"
 

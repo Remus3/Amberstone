@@ -635,7 +635,7 @@ _CENSUS = {
     "tools/hotfix_zaahen_loadout_item277.py": 1,
     "tools/hotkey_listener.py": 1,
     "tools/hz_mismatch_diagnose.py": 4,
-    "tools/hz_shadow_arena_contamination.py": 7,
+    "tools/hz_shadow_arena_contamination.py": 6,
     "tools/hz_shadow_report.py": 10,
     "tools/ignored_prune_manifest.py": 3,
     "tools/inbox_responder.py": 2,
@@ -693,13 +693,13 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1975
+_TOTAL = 1974
 _FILES = 630
 _TOP_DIRS = {
-    "core": 599, "tools": 532, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 599, "tools": 531, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1975, "function": 1974, "async_function": 1, "module_level": 1894,
+    "docstring_node": 1974, "function": 1973, "async_function": 1, "module_level": 1893,
     "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1206, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 

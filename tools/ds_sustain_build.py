@@ -32,7 +32,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MODULE = ROOT / "agents" / "daemon_slayer" / "sustain.py"
 NOTES = ROOT / "agents" / "daemon_slayer" / "sustain_registry_notes.json"
 SPELLS = ("P", "Q", "W", "E", "R")
-_VAMP_KINDS = ("OMNIVAMP", "LIFESTEAL", "SPELLVAMP", "DRAIN")
 
 sys.path.insert(0, str(ROOT))
 from agents.daemon_slayer.sustain import _SUSTAIN_KIND_WEIGHT  # noqa: E402
