@@ -7325,3 +7325,30 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Ratchets moved: `tests/test_web_css_size_ratchet_rm726c1.py` header.css baseline 191341 -> 191468 (+127 bytes, reason in its docstring); `tests/guard_data/web_live_half/` css_header and js_main rows re-captured (rendered bytes changed).
 - 5-phase audit, on a private headless render of the worktree's `web/` (`?ui_mock=1#lobby`, PARTY MAINS): STRUCTURE no document or list overflow at 1920x920, 1280x800, 640x900, the result inside its RECENT cell; TYPOGRAPHY 16px / 800 unchanged; HIT-TARGETS no control added (the copy buttons 22x22, unchanged and already ruled); ASCII 0 non-ASCII / 0 CR in the touched files; HIERARCHY the "-" now reads below the mastery line (L 0.94) and level with its KDA. Contrast of the filled-row "-" on its own resolved row surface: 5.54 arcane, 5.63 hextech, 5.72 ember, 5.73 moonlit, 5.89 bloodmoon, 7.46 terminal (AA). No MUST-FIX.
 - Reverses if: `_party_mains.py` starts serving a `last_match`, or `routes_lobby_aux.py` emits a result word other than WIN / LOSS (then rule its colour).
+
+### S144-U-815 (session 144 uiux cycle 761, 2026-12-14): the clicked ui_mock states name their controls, and a selected toggle states that it is selected
+
+- Source: the S144-U-791 FUTURE (cycle 760 NEXT CANDIDATE), a guard over the CLICKED states the first-render pin cannot see. Recall: no CLOSED hit. No lane branch or s144 report had taken it.
+- Cheaper walk: ONE load per URL, then every trigger clicked in turn without a reload (tabs not selected, `aria-expanded=false`, a closed `<details>` summary, `aria-haspopup`, `aria-pressed=false`). The AX tree is read after each click, then Escape. 13 URLs, 99 clicked states, about 56 s.
+- Walk trap, measured: the active view section KEEPS its `hidden` attribute, and `header.css` shows it with a `body[data-view] #view-x { display: block }` rule. A `closest('[hidden]')` visibility test therefore drops every control on the page; the walk uses `checkVisibility()`. This is by design, not a defect: the AX tree follows the computed display.
+- MEASURED: zero unnamed or placeholder-named controls in any clicked state (rule a holds). The same walk swept for controls that paint themselves selected with a class (`.active` / `.is-current` / `.is-selected`) but carry no aria state. It found four:
+  - History scope tabs (`#history-scope-tabs .view-tab.active`): the scope in force reached assistive tech as four identical buttons. DEFECT.
+  - Lobby lane popup (`.lobby-lane-popup-cell.is-current`, role menuitem): the lane in force was a colour only. DEFECT.
+  - Lobby queue menu (`#lv-mode-menu .lq-mode-item.is-current`): the queue in force was a colour only. DEFECT.
+  - Champ Select spell picker (`.csv-summspell-cell.is-selected`): NOT a defect. Its accessible name already says it ("..., already on it" / "..., already on D - pick another spell for F"), so it is exempt.
+- RULING: a control that paints itself selected with a class exposes that state as aria-pressed / aria-selected / aria-checked / aria-current / aria-expanded, and the attribute moves with the class.
+  - History scope: `aria-pressed`, the S144-U-346 pattern of the History filter toggles beside it.
+  - Lane cell and queue item: `aria-current="true"` on the current one, removed from the rest. `aria-current` is global, so the menuitem role and its keyboard tests stay as they are.
+- Fix: `web/index.html` (initial aria-pressed on the four scope tabs) and `web/js/main.js` (the scope click handler, `_openLanePopup`, and the mode-menu open).
+- Pins: new `tests/snapshot_panels/test_clicked_controls_named_s144u815.py`, 17 cases:
+  - the walk (13 URLs; rules a and b in every state; a per-URL floor of clicked triggers at half the measured count; no page error);
+  - a movement pin for the History scope (`aria-pressed` follows the click across season / all / 14d);
+  - three movement pins for the lane popups and the queue menu (exactly one current item, and `aria-current` follows `.is-current` item by item).
+  - RED at HEAD: 6 failed (the lobby and history walks plus the 4 movement pins). GREEN with the fix.
+- Live-half digests re-captured: `tests/guard_data/web_live_half/js_main.txt` and `web_other.txt` (index.html).
+- 5-phase audit:
+  - STRUCTURE / TYPOGRAPHY / HIERARCHY: attribute-only change. No stylesheet keys on `[aria-current]`, and the only `[aria-pressed]` rules are scoped to `.tft-compbook`. `test_tab_bars_selected_state.py` (History scope, 6 themes, computed colours) and `test_lobby_mode_menu_current_contrast.py` stay green.
+  - HIT-TARGETS: no control added.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+- FUTURE: the walk does not open the Home find-match picker or the overlay settings menu's own sub-panels by keyboard. It clicks only; a keyboard-only reachable state is out of its reach.
+- Reverses if: a selected-by-class control is found whose accessible name carries the state (then exempt it by selector, as the spell picker is), or the Lobby menus move to menuitemradio + aria-checked (then the movement pins read aria-checked).

@@ -2924,11 +2924,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _historyWireOnce() {
     if (_HISTORY._wired) return;
     _HISTORY._wired = true;
+    // S144-U-815: aria-pressed moves with .active, so the scope in force
+    // reaches assistive tech as a state, not four identical buttons (the
+    // S144-U-346 pattern of the filter toggles below).
     document.querySelectorAll("#history-scope-tabs .view-tab").forEach((b) => {
       b.addEventListener("click", () => {
         document.querySelectorAll("#history-scope-tabs .view-tab")
-          .forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
+          .forEach((x) => {
+            x.classList.toggle("active", x === b);
+            x.setAttribute("aria-pressed", x === b ? "true" : "false");
+          });
         _HISTORY.scope = b.dataset.scope;
         _historyFetchAndRender();
       });
@@ -6446,6 +6451,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     popup.querySelectorAll(".lobby-lane-popup-cell").forEach((c) => {
       const isCur = c.dataset.pref === cur;
       c.classList.toggle("is-current", isCur);
+      // S144-U-815: the lane in force is a state, not only a colour.
+      if (isCur) c.setAttribute("aria-current", "true");
+      else c.removeAttribute("aria-current");
       if (isCur) curCell = c;
     });
     const lbl = document.getElementById("lv-lane-popup-label");
@@ -6792,8 +6800,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           const lcu = _lobbyResolveLcu();
           const lobby = lcu.lobby || null;
           const curQid = (lobby && lobby.queue_id) | 0;
+          // S144-U-815: aria-current moves with .is-current, so the queue
+          // in force is a state, not only a colour.
           modeMenu.querySelectorAll(".lq-mode-item").forEach((it) => {
-            it.classList.toggle("is-current", parseInt(it.dataset.qid, 10) === curQid);
+            const isCur = parseInt(it.dataset.qid, 10) === curQid;
+            it.classList.toggle("is-current", isCur);
+            if (isCur) it.setAttribute("aria-current", "true");
+            else it.removeAttribute("aria-current");
           });
           modeMenu.classList.remove("hidden");
           modeMenu.setAttribute("aria-hidden", "false");
