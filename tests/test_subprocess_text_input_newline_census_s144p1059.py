@@ -7,19 +7,13 @@ translation turns every ``\n`` into ``\r\n`` on Windows. Measured 2026-12-03 (py
 into a child is none of those, so this census covers the one remaining default-newline write shape.
 
 Measured 2026-12-03 over the tracked production tree (tests, ``agents/agent3_testing`` and the vendored fleet kit
-excluded; ``agents/daemon_slayer/tests`` is excluded by the ``/tests/`` rule): four calls in four files. Each is
-byte-insensitive to the extra ``\r`` and is the baseline below, which only shrinks:
+excluded; ``agents/daemon_slayer/tests`` is excluded by the ``/tests/`` rule): four calls in four files, each
+byte-insensitive to the extra ``\r``. S144-P-1076 then converted all four (``ops/loop/lane_launcher.py``,
+``tools/gated_lx11_minimap_check.py``, ``tools/ratchet_rules_union.py``, ``tools/rewrite_sha_citations.py``) to
+``input=<str>.encode(...)`` with the output decoded by hand, so the baseline below is EMPTY (S144-P-1081) and only
+shrinks - it cannot grow back.
 
-- ``ops/loop/lane_launcher.py``: the ``_git(..., input=)`` pass-through. Its two callers (``check-attr --stdin -z``
-  and the removal list) pass NUL-joined paths, which carry no ``\n`` to translate.
-- ``tools/gated_lx11_minimap_check.py``: the payload is one ``json.dumps`` line (no raw newline to translate).
-- ``tools/ratchet_rules_union.py``: the source goes to ``ruff check --stdin-filename -``, which reads ``\r\n`` as a
-  line ending, so every finding keeps its row and column.
-- ``tools/rewrite_sha_citations.py``: ``git cat-file --batch-check`` strips a trailing ``\r`` (measured: it answered
-  ``<sha> commit <size>`` for ``HEAD^{commit}\r\n``).
-
-A new site passes ``input=<str>.encode(...)`` with no text-mode keyword (decode the output by hand), or joins this
-baseline with its own byte-insensitivity proof. ``Popen(...).stdin.write`` and ``communicate(<positional>)`` take their
+A new site passes ``input=<str>.encode(...)`` with no text-mode keyword (decode the output by hand). ``Popen(...).stdin.write`` and ``communicate(<positional>)`` take their
 text mode from the constructor and are not scanned here (filed, not guarded): the tree's four text-mode ``stdin.write`` sites (the others write bytes)
 (two in ``tools/perseus_recall.py``, two in ``tools/perseus_sync.py``) each send one ``json.dumps`` line to an MCP
 server, and a JSON-RPC reader takes ``\r\n`` as a line end.
@@ -37,13 +31,9 @@ _INPUT_CALLS = ("run", "check_output", "communicate")
 _TEXT_FLAGS = ("text", "universal_newlines")
 _TEXT_IMPLIED = ("encoding", "errors")
 
-# file -> count of text-mode ``input=`` calls. Each is byte-insensitive (module docstring); the set only shrinks.
-_BASELINE = {
-    "ops/loop/lane_launcher.py": 1,
-    "tools/gated_lx11_minimap_check.py": 1,
-    "tools/ratchet_rules_union.py": 1,
-    "tools/rewrite_sha_citations.py": 1,
-}
+# file -> count of text-mode ``input=`` calls. Empty since S144-P-1076 converted the last four (module docstring);
+# it only shrinks, so it stays empty.
+_BASELINE: dict[str, int] = {}
 
 _OUT_OF_SCOPE_PREFIXES = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/")
 
@@ -148,3 +138,13 @@ def test_scope_is_not_vacuous():
     tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
     for rel in _BASELINE:
         assert rel in tracked and _in_scope(rel), rel
+    # The four converted sites are tracked and in scope, so their zero count is a measurement, not a skipped file.
+    for rel in ("ops/loop/lane_launcher.py", "tools/gated_lx11_minimap_check.py",
+                "tools/ratchet_rules_union.py", "tools/rewrite_sha_citations.py"):
+        assert rel in tracked and _in_scope(rel), rel
+
+
+def test_baseline_is_empty():
+    """S144-P-1081: every baselined site was converted by S144-P-1076; the ratchet only shrinks, so it stays empty."""
+    assert _BASELINE == {}
+    assert _tree_counts() == {}
