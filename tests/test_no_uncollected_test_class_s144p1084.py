@@ -31,8 +31,19 @@ under ``tests/`` or any ``*/tests/`` tree), for each MODULE-LEVEL class that hol
 - a class is reached if it is collected or some local class that lists it as a base is reached (the mixin case,
   through any number of intermediate plain classes).
 
-Nested classes and classes defined inside functions are out of scope. Measured 2026-12-13 over every tracked test
-module: eleven mixins hold test methods (``_CacheBoundMixin`` x5, ``_ModeContract`` x5,
+Nested classes (S144-P-1085). Measured 2026-12-13 on pytest 9.2.0: a ``Test*`` class nested in a collected plain
+pytest class runs, at any depth, and so does a nested ``unittest.TestCase`` subclass or one with ``__test__ = True``;
+a nested class is DROPPED with no output when its name is not ``Test*``, when its parent is a ``unittest.TestCase``
+(pytest's unittest collector loads test methods only) or a class pytest never collects, and with only a warning when
+it has a constructor. So a class nested in another class's body is reached only if every enclosing class is a reached
+plain pytest class (no base named ``*TestCase`` in its local chain) and it is itself collected by the module-level
+rules above. A module-level mixin counts as reached through its consumers, so a nested class in a mixin that only a
+``TestCase`` consumes is not reported (a known gap; the tree has no nested test class at all). A ``Test*`` class
+defined inside a function or method is never collected and is reported; a function-local class with another name
+that has a ``test*`` method is taken as a stub (``def test_connection`` on a fake client) and stays quiet.
+
+Measured 2026-12-13 over every tracked test module: zero nested or function-local classes hold a ``test*`` method;
+eleven mixins hold test methods (``_CacheBoundMixin`` x5, ``_ModeContract`` x5,
 ``_PoolFilteringRankerNoteMixin``) and every one is inherited by a ``unittest.TestCase`` subclass in its own module;
 zero offenders. The baseline is EMPTY and stays empty; ``test_scanner_is_live`` proves each shape is reported and
 each legal spelling is quiet, so an empty tree result is a claim about the tree and not about the pattern.
@@ -135,12 +146,54 @@ class _Module:
                 return True
         return False
 
+    def unittest_chain(self, cls: ast.ClassDef, seen: frozenset[str] = frozenset()) -> bool:
+        """True if a base named ``*TestCase``, directly or through a local base, makes this a unittest class."""
+        if any(_last_name(b).endswith("TestCase") for b in cls.bases):
+            return True
+        return any(b.name not in seen and self.unittest_chain(b, seen | {cls.name}) for b in self._local_bases(cls))
+
+
+def _reportable(cls: ast.ClassDef) -> bool:
+    return _has_own_tests(cls) and _dunder_test(cls) is not False
+
+
+def _nested_hits(mod: _Module, parent: ast.ClassDef, prefix: str, parent_runs: bool) -> list[tuple[str, int]]:
+    """Classes nested in ``parent``'s body: one runs only if pytest walks its parent as a plain pytest class
+    (never a unittest one) and collects it by the module-level rules."""
+    out: list[tuple[str, int]] = []
+    for child in parent.body:
+        if not isinstance(child, ast.ClassDef):
+            continue
+        runs = parent_runs and mod.collected(child)
+        name = f"{prefix}.{child.name}"
+        if _reportable(child) and not runs:
+            out.append((name, child.lineno))
+        out.extend(_nested_hits(mod, child, name, runs and not mod.unittest_chain(child)))
+    return out
+
+
+def _function_local_hits(tree: ast.Module) -> set[tuple[str, int]]:
+    """``Test*`` classes defined anywhere inside a function or method: pytest never collects them."""
+    out: set[tuple[str, int]] = set()
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for node in ast.walk(fn):
+            if isinstance(node, ast.ClassDef) and node.name.startswith("Test") and _reportable(node):
+                out.add((f"{fn.name}.<locals>.{node.name}", node.lineno))
+    return out
+
 
 def scan_source(src: str) -> list[tuple[str, int]]:
-    """(class name, line) for every module-level class whose own test methods pytest never runs."""
-    mod = _Module(ast.parse(src))
-    return sorted((c.name, c.lineno) for c in mod.classes.values()
-                  if _has_own_tests(c) and _dunder_test(c) is not False and not mod.reached(c))
+    """(class name, line) for every class whose own test methods pytest never runs: module-level, nested in a
+    class, or a ``Test*`` class defined inside a function."""
+    tree = ast.parse(src)
+    mod = _Module(tree)
+    hits = [(c.name, c.lineno) for c in mod.classes.values() if _reportable(c) and not mod.reached(c)]
+    for c in mod.classes.values():
+        hits.extend(_nested_hits(mod, c, c.name, mod.reached(c) and not mod.unittest_chain(c)))
+    hits.extend(_function_local_hits(tree))
+    return sorted(set(hits))
 
 
 def _tree_hits() -> tuple[dict[str, tuple[tuple[str, int], ...]], int]:
@@ -195,6 +248,24 @@ def test_scanner_is_live():
                                                     "        pass\n",
         "inherited dunder test False": "class _Abstract:\n    __test__ = False\n"
                                        "class TestSub(_Abstract):\n    def test_a(self):\n        assert x\n",
+        "plain class nested in a Test class": "class TestA:\n    class Inner:\n"
+                                              "        def test_a(self):\n            assert x\n",
+        "Test class with ctor nested in a Test class": "class TestA:\n    class TestB:\n"
+                                                       "        def __init__(self):\n            pass\n"
+                                                       "        def test_a(self):\n            assert x\n",
+        "Test class nested in a TestCase": "class Checks(unittest.TestCase):\n    class TestB:\n"
+                                           "        def test_a(self):\n            assert x\n",
+        "Test class nested in a local TestCase chain": "class _Base(unittest.TestCase):\n    pass\n"
+                                                       "class Checks(_Base):\n    class TestB:\n"
+                                                       "        def test_a(self):\n            assert x\n",
+        "Test class nested in a plain class": "class Holder:\n    class TestB:\n"
+                                              "        def test_a(self):\n            assert x\n",
+        "Test class two levels under a plain class": "class TestA:\n    class Inner:\n        class TestC:\n"
+                                                     "            def test_a(self):\n                assert x\n",
+        "Test class in a function": "def test_a():\n    class TestH:\n        def test_b(self):\n"
+                                    "            assert x\n    assert TestH\n",
+        "Test class in a method": "class TestA:\n    def test_a(self):\n        class TestH:\n"
+                                  "            def test_b(self):\n                assert x\n        assert TestH\n",
     }
     for label, src in flagged.items():
         assert scan_source(src), label
@@ -217,12 +288,26 @@ def test_scanner_is_live():
         "subclass resets dunder test": "class _Abstract:\n    __test__ = False\n"
                                        "    def test_a(self):\n        assert x\n"
                                        "class TestSub(_Abstract):\n    __test__ = True\n",
-        "dunder test True":"class Checks:\n    __test__ = True\n    def test_a(self):\n        assert x\n",
+        "dunder test True": "class Checks:\n    __test__ = True\n    def test_a(self):\n        assert x\n",
         "no test methods": "class Helper:\n    def check(self):\n        return 1\n",
         "fixture method only": "class Helper:\n    @pytest.fixture\n    def test_data(self):\n        return 1\n",
         "module function": "def test_a():\n    assert x\n",
         "class in a function": "def test_a():\n    class H:\n        def test_b(self):\n            pass\n"
                                "    assert H\n",
+        "Test class nested in a Test class": "class TestA:\n    class TestB:\n"
+                                             "        def test_a(self):\n            assert x\n",
+        "nested dunder test True": "class TestA:\n    class Inner:\n        __test__ = True\n"
+                                   "        def test_a(self):\n            assert x\n",
+        "nested dunder test False": "class TestA:\n    class TestB:\n        __test__ = False\n"
+                                    "        def test_a(self):\n            assert x\n",
+        "nested TestCase in a Test class": "class TestA:\n    class Inner(unittest.TestCase):\n"
+                                           "        def test_a(self):\n            assert x\n",
+        "Test class nested two levels": "class TestA:\n    class TestB:\n        class TestC:\n"
+                                        "            def test_a(self):\n                assert x\n",
+        "nested helper without tests": "class Checks(unittest.TestCase):\n    class Stub:\n"
+                                       "        def check(self):\n            return 1\n",
+        "function-local Test class opting out": "def test_a():\n    class TestH:\n        __test__ = False\n"
+                                                "        def test_b(self):\n            pass\n    assert TestH\n",
     }
     for label, src in quiet.items():
         assert scan_source(src) == [], label
