@@ -7262,3 +7262,27 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - ASCII: 0 non-ASCII and 0 CR bytes added.
   - HIERARCHY: unchanged (same cyan tag colour rgba(10, 200, 185, 0.9); its contrast pins in `test_overlay_tft_text_contrast.py` pass).
 - Reverses if: `tft_live_status` changes its `live_api` / `eog` / `source` contract, or the overlay gains a per-field provenance tag.
+
+### S144-U-810 - the ui_mock tft_live fixture serves the standalone liveclient summary, so its audit overlay shows the SCREEN READ tag (s144 uiux cycle 757)
+
+- Cycle 756's next candidate (target order 1, ui_mock fixtures).
+- Defect (fixture value shape): `web/data/ui_mock/active_match_tft_live.json` paired the served vision-only `coach.tft_live` block (S144-U-808) with `liveclient {}`, the pre-S134-P0 shape. The current server never sends that pair. `dashboard/_state_builder.py` serves `tft/tft_standalone.py` `standalone_liveclient_summary` on every TFT envelope whose `coach.tft_live` is the standalone block. Before the first round file that summary is game_mode / source / live_api / game_time_s / game_time / game_id.
+  - Recorded evidence: across the 7 s136 runs, every row with a `coach.tft_live` block carries a non-empty liveclient. The vision-only rows read exactly the bare summary key set (1 / 2 / 2 / 2 / 5 rows in runs 085349 / 104400 / 131926 / 153652 / 162857 respectively). Only the two pre-P0 runs serve `liveclient {}`, and they have no `tft_live` block at all.
+  - Effect, measured headless (`?ui_mock=1&mode=tft_live&overlay=1`, 1920x1080): the overlay Vitals source tag was empty, because `overlay_tft.js` keys it on `liveclient.source`. The live overlay paints "SCREEN READ" for this state (S144-U-809). A render diff against the refreshed liveclient changed only `#ovt-hud`: "TFT VITALS 19:49 ..." became "TFT VITALS SCREEN READ 19:49 ...". The dashboard view's text did not change at 1920x920.
+- Fix: the fixture's liveclient is the producer's own output for its clock: 1189 s, "19:49", the coach game_time_s of the recorded 4-2 read. `game_id` is dropped, as `active_match_tft_round.json` drops it (RM-906).
+  - The Unavailable twin `active_match_tft.json` keeps `liveclient {}`. It is the verbatim pre-P0 served row.
+- Pins:
+  - `tests/test_active_match_mock_fixtures.py` `test_live_fixture_liveclient_is_the_served_standalone_summary` compares against `tft_standalone._summary_from_raw` itself, so a producer shape change re-opens the fixture. The old `liveclient == {}` assertion is narrowed to the Unavailable fixture.
+  - `tests/snapshot_panels/test_tft_live_mock_served_liveclient_s144u810.py` covers 1080p and 1440p ovscale 1.333:
+    - The tag reads "SCREEN READ", fits its head and ends before the clock.
+    - The clock reads 19:49 and the vitals are unchanged.
+    - The Unavailable fixture keeps no tag.
+    - The HUD box is identical for both fixtures (no reflow).
+  - Red before the refresh: 3 tests failed (the fixture pin and both snapshot sizes; the tag never painted, so the wait timed out).
+- 5-phase audit, on the headless render (dashboard 1920x920; overlay 1920x1080 and 2560x1440 ovscale 1.333):
+  - STRUCTURE: no horizontal scroll (scrollWidth == clientWidth at all three); no widget box moved.
+  - TYPOGRAPHY: unchanged class `.ovt-src`, computed 11 px / 400 uppercase nowrap on `--fs-ov-head` (the RM-139 overlay sub-floor token, documented in `overlay_tft.js` TFT_OVERLAY_CSS).
+  - HIT-TARGETS: not applicable (0 focusables in `#ovt-hud`, no control added).
+  - ASCII: 0 non-ASCII and 0 CR bytes in the 3 touched files.
+  - HIERARCHY: unchanged. The dashboard status still reads "Screen read - board and lobby after the first round".
+- Reverses if: `standalone_liveclient_summary` changes its key set, or the server stops serving it beside a standalone `coach.tft_live`.

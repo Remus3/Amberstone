@@ -281,10 +281,12 @@ class AsciiHygieneTests(unittest.TestCase):
 class TftFixtureTests(unittest.TestCase):
     """RM-895: the ?ui_mock=1&mode=tft / tft_live Active Match fixtures.
 
-    Real TFT shape: the standalone TFT client has nothing on :2999, so the
-    liveclient block is empty, and the no-feed fallback (active_match.js
-    amLiveFallbackModel) reads stage / level / health / gold off the coach
-    payload. The rendered page is pinned by
+    Real TFT shape: the standalone TFT client has nothing on :2999, and the
+    no-feed fallback (active_match.js amLiveFallbackModel) reads stage /
+    level / health / gold off the coach payload. The Unavailable fixture is
+    the pre-S134-P0 row as served (liveclient {}); the populated one carries
+    the standalone summary the current server serves beside its vision-only
+    coach.tft_live block (S144-U-810). The rendered page is pinned by
     tests/snapshot_panels/test_tft_ui_mock_active_match.py.
     """
 
@@ -301,8 +303,31 @@ class TftFixtureTests(unittest.TestCase):
             data = _load_fixture(name)
             self.assertEqual(data.get("mode"), "tft", name)
             self.assertEqual(data.get("phase"), "InProgress", name)
-            self.assertEqual(data.get("liveclient"), {}, name)
             self.assertEqual((data.get("coach") or {}).get("mode"), "tft", name)
+        self.assertEqual(_load_fixture("active_match_tft.json").get("liveclient"), {})
+
+    def test_live_fixture_liveclient_is_the_served_standalone_summary(self) -> None:
+        # S144-U-810: dashboard/_state_builder.py serves the standalone
+        # summary (tft/tft_standalone.py standalone_liveclient_summary) on
+        # every envelope whose coach.tft_live is the standalone block; all
+        # 7 recorded s136 runs carry it on each such row, never {}. With no
+        # round file yet it is the bare clock summary. The expected value is
+        # the producer's own output for this fixture's clock (1189 s, the
+        # coach game_time_s), minus game_id: a match id no surface reads,
+        # dropped as active_match_tft_round.json drops it (RM-906).
+        from tft import tft_standalone
+
+        data = _load_fixture("active_match_tft_live.json")
+        coach = data.get("coach") or {}
+        want = tft_standalone._summary_from_raw({
+            "rc_standalone": {},
+            "gameData": {"gameTime": float(coach.get("game_time_s"))},
+        })
+        self.assertEqual(want.pop("game_id"), "")
+        self.assertEqual(data.get("liveclient"), want)
+        self.assertEqual(want["game_time"], "19:49")
+        self.assertEqual((coach.get("tft_live") or {}).get("source"),
+                         want["source"])
 
     def test_no_coach_imperative_in_either_fixture(self) -> None:
         # Real shape: the served TFT payload carried every advice field empty.
