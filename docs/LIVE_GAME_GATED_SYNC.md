@@ -7786,6 +7786,29 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   owners, NOT a gated one; recorded here so the next reader does not re-read "before proposing any
   consumer" as "no consumer exists". VERDICT: row stands (settled headless, background accrual only);
   no game state moves it.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 285, 2026-12-14, source read at `6ba08aa3d`;
+  S144-G-213; NOT a tick).** The cycle-150 block was read at `639800106`; both findings and the
+  verdict HOLD, every density number identical. (1) DISK UNCHANGED: the main checkout's
+  `data/rewind_history.db` opened `mode=ro`, sha256 prefix `99bd1ec2a446e716`, size and mtime
+  (2026-09-20) identical before and after the read; 2,966 match rows (2,965 with participant
+  rows). Same unordered-pair-once-per-match count: CLASSIC (667 matches) cross-team 8,201
+  distinct (55.1% of 14,878), 41 at n>=10, ONE at n>=20, max 24, median 1; `DEFAULT_SR_QUEUES`
+  (662) 8,167 (54.9%), one at n>=20; q420 (516) 6,974
+  (46.9%), one at n>=20. Same-team: CLASSIC 7,043 (one at n>=20, max 22), q420 5,915 with ZERO at
+  n>=20 (max 18). All 173 champions occur (DS `:8860` reports 173 at 16.24.1). Newest SR
+  `game_creation_ts` still 2026-07-21 UTC: the ingest stall G7-06 / G7-08 record persists, so the
+  RESIDUAL's accrual has still not run. (2) CONSUMER CAVEAT HOLDS, cites re-derived: the same three
+  routes are still the only non-test callers of `pair_winrate` (`dashboard/routes_draft_elo.py:179`
+  / `:183`, `dashboard/routes_ban_suggest.py:216` / `:242`, `core/draft_score.py:267`); DB side
+  still Laplace alpha=1 only (`core/draft_elo_db.py:203` `_rate`, `:208`; `pair_winrate` `:237`);
+  ban_suggest's `min_pair_n` (`:249`) is reported in the payload, never a gate, so still no
+  per-pair minimum n anywhere. `core/draft_score.py` drifted under `decfce8715` (junk-layer
+  hardening; logic unchanged): ally read `:197` -> `:267`, the summed `g` `:204` -> `:274`,
+  `MIN_GAMES = 5` `:66` -> `:73`, the layer gate `:115` -> `:185` (now also requires a finite
+  sub_score in [0, 1] and weight > 0), `_DUO_BLEND = 0.30` `:78` -> `:88`; `_layer` (`:386`)
+  still passes the SUM as `n`, so five 1-game ally pairs still clear the gate. VERDICT: row
+  stands (settled headless, background accrual only). Live at this read (2026-12-14T07:15-06:00):
+  no game (`:8888` and `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-10** (was G10) B1 `det_coach_shadow` / WS3 `objective_playbook_shadow` / WS4
   `macro_response_shadow` flip gates (rows accruing ~37.6K / 33.6K / 32.7K on 2026-07-01; the flip
   DECISIONS are pending). SOURCE: commits `ee70536a` / `2cdf64cb` / `aec17657`.
