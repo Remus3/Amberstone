@@ -1546,7 +1546,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * s162 v9: tag (Notes) cell flipped to right-align - it's the last
  * data column before the action buttons, and right-aligning gives
  * the trailing edge a clean stop before the dot/invite/reorder. */
-.lv-top8-name   { text-align: left; }
+/* S144-U-803: the name was weight 400, the lightest text in its row
+ * (games 700, role 800, rank 700), so "142 G" led the row, not the
+ * friend. 800 matches the PARTY .lobby-member-name, so one member reads
+ * alike in both panels; every fixture name still fits its cell. */
+.lv-top8-name   { text-align: left; font-weight: 800; }
 .lv-top8-tag    { text-align: right; }
 .lv-top8-dot {
   width: 10px; height: 10px; border-radius: 50%;

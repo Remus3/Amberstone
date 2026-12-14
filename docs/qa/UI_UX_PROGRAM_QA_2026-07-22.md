@@ -7088,3 +7088,28 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - ASCII: 0 non-ASCII and 0 CR bytes added.
   - HIERARCHY: the action glyph is 16 px at `oklch(0.74 0.045 305)`, against Top 8 names at 16 px and PARTY names at 18 px, both `oklch(0.94 0.02 305)`. The glyph stays dimmer than the name it acts on.
 - Reverses if: a Lobby row action is redrawn as an SVG or img icon. That moves it out of this pin's scope, the same as the copy icons.
+
+### S144-U-803 - a MY TOP 8 name is the heaviest text in its row, the same weight as a PARTY name (s144 uiux cycle 750)
+
+- Picked: the FUTURE logged in cycle 748. No lane branch or s144 report had taken it.
+- Measured at HEAD (headless Chromium, `/?ui_mock=1#lobby`, 1920x920, the lobby.json fixture's 7 Top 8 rows): every `.lv-top8-name` computed weight 400 at 16 px. It was the LIGHTEST text in its row: games 700, role 800, rank 700. The cycle 748 note said games was also 400; it is 700 (`.lv-top8-games`), which makes the defect stronger, not weaker. The PARTY panel names the same people at weight 800 (`.lobby-member-name`).
+- Fix: `.lv-top8-name` gets `font-weight: 800`. Size, colour and the offline `--dim` recede (S144-U-237) are unchanged.
+- Ruling: weight, not size. An 18 px name (the PARTY size) was not taken: it would move the 30 px row S144-U-801 fitted to 1920x920. Weight 800 ties the role cell's 800, which paints `--text-dim`, so the name still leads by colour there.
+- Pin: `tests/snapshot_panels/test_lobby_top8_name_leads_row_s144u803.py` (5 tests):
+  - an anchored enumeration (at least 3 filled rows with name, games, role and rank; an offline row present);
+  - the name's weight is at least every other text cell's and at least 700;
+  - it equals the PARTY name's weight;
+  - online names paint the resolved `--text`, offline names the resolved `--dim`;
+  - no fixture name is cut at 1920x920 and every row keeps one height.
+  - It was red 2 / 5 at HEAD (the heaviest and PARTY-weight tests).
+- Guards moved:
+  - `tests/test_web_css_size_ratchet_rm726c1.py` header.css 188539 -> 188835 (+296 bytes, noted in its docstring);
+  - `tests/guard_data/web_live_half/css_header.txt` re-captured. Only that row drifted.
+- 5-phase audit (headless, 1920x920):
+  - STRUCTURE: no DOM change.
+  - TYPOGRAPHY: names 16 px at 800; nothing under the 16 px floor added.
+  - HIT-TARGETS: no box changed; row height 30 px; the S144-U-801 and S144-U-802 pins pass.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: the name is now the heaviest `--text` cell in its row; the rank pip keeps its tier colour.
+- FUTURE (pre-existing, not taken): at 1366x768 two fixture names (`CarryHarder`, `NoobieMcGee`) are cut by the ellipsis, and at 1280x720 all seven are, at weight 400 and at 800 alike. Only the `title` shows the whole name. 1920x920 and 1024x700 cut none.
+- Reverses if: the operator wants the Top 8 to read as a quieter list than PARTY. Then drop the weight to 700 and keep the heaviest-in-row rule.

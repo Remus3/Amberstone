@@ -69,6 +69,9 @@ side, 20 px row buttons) so eight filled rows stop scrolling #view-lobby
 S144-U-802 raised header.css 71 bytes (188539): the Lobby row action
 glyphs (promote, kick, invite, remove, search add) read at the 16 px
 floor (font-size var(--fs-xs), was 14px) in the same boxes.
+S144-U-803 raised header.css 296 bytes (188835): a MY TOP 8 name reads
+at weight 800 (was 400, the lightest text in its row), the same weight
+as a PARTY name.
 """
 import re
 import subprocess
@@ -84,7 +87,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 188539,
+    "web/css/panels/header.css": 188835,
     "web/css/panels/last_match.css": 70130,
 }
 
