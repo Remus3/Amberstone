@@ -32,10 +32,10 @@ DECISIONS (recorded in the commit):
   unknown word), so an unknown count stays unknown.
 - Only a WORD of plain characters, as _DEFAULT_REF reads one; `${@:-$X}`
   stays unread (as `${1:-$X}` does under S144-Q-429).
-- A default form in a body a `shift` moved is kept unread (rewritten by
-  _func_shift_text to a form no reader reads), so `f(){ shift; g
-  ${@:-x}; }; f -n` (bash passes x) is not misread as `-n`. Reading the
-  moved form is filed separately (S144-Q-450).
+- A default form in a body a `shift` moved was kept unread (rewritten by
+  _func_shift_text to a form no reader read), so `f(){ shift; g
+  ${@:-x}; }; f -n` (bash passes x) is not misread as `-n`. S144-Q-450
+  reads the moved form from its start (its own test file pins it).
 """
 from __future__ import annotations
 
@@ -89,14 +89,12 @@ UNCHANGED_AT_RC = [
     "g(){ git -C ../rc commit $2; }; f(){ g \"${@:-x}\" -n; }; f ''",
     "g(){ git -C ../rc commit $1; }; f(){ g ${1:-x}; }; f -n",
 ]
-# Bash runs the commit in rc; not counted. A default form in a body a
-# `shift` moved is kept unread (filed S144-Q-450); a WORD holding a `$` is
-# no WORD _DEFAULT_REF reads (as `${1:-$X}` under S144-Q-429). A call
+# Bash runs the commit in rc; not counted. A WORD holding a `$` is no
+# WORD _DEFAULT_REF reads (as `${1:-$X}` under S144-Q-429). (A default
+# form in a body a `shift` moved: S144-Q-450 reads it.) A call
 # word whose braces hold a blank (`g ${@:- -n}`, `g ${1:- -n}`) was split
 # at it; S144-Q-451 reads it (its own test file pins those shapes).
 STILL_MISSED = [
-    "g(){ git -C ../rc commit $1; }; f(){ shift; g ${@:--n}; }; f a",
-    "g(){ git -C ../rc commit $1; }; f(){ shift; g ${@:-x}; }; f a -n",
     "g(){ git -C ../rc commit $1; }; f(){ g ${@:-$X}; }; X=-n; f",
 ]
 
@@ -257,10 +255,13 @@ def test_the_words_read_past_a_default_form():
 
 
 @pytest.mark.parametrize("offset", [1, 2])
-def test_a_moved_default_form_is_kept_unread(offset):
+def test_a_moved_default_form_reads_from_its_start(offset):
+    # S144-Q-450 (was kept unread here): the moved form reads the
+    # positions left from 1 + OFFSET on.
     moved = gate._func_shift_text("g ${@:-x} ${*-y}", offset)
-    assert gate._func_all_text(moved, _bound("a", "-n")) == moved
-    assert gate._func_args_glob(moved, _bound("a", "-n")) is True
+    assert gate._func_all_text(moved, _bound("a", "-n")) == (
+        "g ${2} ${2}" if offset == 1 else "g x y")
+    assert gate._func_args_glob(moved, _bound("a", "-n")) is False
     assert _before(gate._func_shift_text, "g ${@:-x}", offset) == (
         "g ${@:-x}")
 

@@ -5130,8 +5130,14 @@ _FUNC_ARGS_FROM_REF = re.compile(
 # position, or (with the colon) exactly one that is empty; else it reads
 # `$@` / `$*` (_func_all_default_word). _func_all_text reads it under
 # _DEFAULT_EXPAND where a call bound a count, past single-quoted spans and
-# escaped `$`s.
-_FUNC_ALL_DEFAULT = re.compile(r"\$\{([@*])(:?)-([^}'\"$`\\]*)\}")
+# escaped `$`s. S144-Q-450: or the form a `shift` moved
+# (_func_shift_text writes `${@:N<mark>:-WORD}`, the mark
+# _FUNC_SHIFT_FROM_MARK), read from position N; groups: the sign, N (or
+# None), the colon (or ""), WORD.
+_FUNC_SHIFT_FROM_MARK = "\x00from\x00"
+_FUNC_ALL_DEFAULT = re.compile(
+    r"\$\{([@*])(?::([1-9][0-9]*)" + re.escape(_FUNC_SHIFT_FROM_MARK)
+    + r")?(:?)-([^}'\"$`\\]*)\}")
 # S144-Q-449: that form not behind a backslash (_func_args_glob).
 _FUNC_ARGS_DEFAULT_REF = re.compile(r"(?<!\\)" + _FUNC_ALL_DEFAULT.pattern)
 # S144-Q-449: that form anywhere (_default_hint's `@` / `*` half).
@@ -5140,6 +5146,11 @@ _FUNC_ALL_DEFAULT_HINT = re.compile(r"\$\{[@*]:?-")
 # (_func_pos_refs and _func_shift_text; a span matches with no sign).
 _FUNC_ALL_DEFAULT_SCAN = re.compile(
     r"'[^']*'|(?<!\\)\$\{([@*])(:?-[^}'\"$`\\]*)\}")
+# S144-Q-450: that form, or one a `shift` moved (_FUNC_ALL_DEFAULT), past
+# single-quoted spans, not behind a backslash (_func_pos_refs reads a
+# body _func_shift_text moved; a span matches with no sign).
+_FUNC_ALL_DEFAULT_REFS_SCAN = re.compile(
+    r"'[^']*'|(?<!\\)" + _FUNC_ALL_DEFAULT.pattern)
 # S144-Q-361: a positional reference anywhere (the hint's precheck).
 _FUNC_ARGS_HINT = re.compile(r"\$\{?[1-9]")
 # S144-Q-452: a position a default form names (_func_pos_refs), past 9
@@ -5251,8 +5262,11 @@ def _func_shift_text(text: str, offset: int) -> str:
     `$*` / `${@}` / `${*}` / `${@:N}` / `${*:N}` reads from OFFSET
     positions later (`${@:N+OFFSET}`). TEXT itself for OFFSET 0.
     S144-Q-449: under _DEFAULT_EXPAND a `${@:-WORD}` / `${@-WORD}` (`*`
-    too) is `${@:1+OFFSET:-WORD}` / `${@:1+OFFSET-WORD}`, which no reader
-    reads (kept unread). Pure.
+    too) is `${@:1+OFFSET<mark>:-WORD}` / `${@:1+OFFSET<mark>-WORD}`
+    (S144-Q-450: the mark _FUNC_SHIFT_FROM_MARK, so no user-written
+    `${@:2:-W}` slice reads as one), which _func_all_text and
+    _func_args_glob read from position 1+OFFSET (_FUNC_ALL_DEFAULT).
+    Pure.
     """
     if not offset:
         return text
@@ -5269,13 +5283,13 @@ def _func_shift_text(text: str, offset: int) -> str:
 
     text = _FUNC_SHIFT_REF.sub(moved, text)
     if _DEFAULT_EXPAND.get() is True:
-        # S144-Q-449: a `${@:-WORD}` / `${@-WORD}` (`*` too) is kept
-        # unread once moved: `${@:N:-WORD}` / `${@:N-WORD}` is a form no
-        # reader reads, as the unmoved form was before S144-Q-449.
+        # S144-Q-449: a `${@:-WORD}` / `${@-WORD}` (`*` too) is moved to
+        # `${@:N<mark>:-WORD}` / `${@:N<mark>-WORD}`; S144-Q-450 reads it
+        # from position N (_FUNC_ALL_DEFAULT).
         text = _FUNC_ALL_DEFAULT_SCAN.sub(
             lambda match: match.group(0) if match.group(1) is None else (
                 "${" + match.group(1) + ":" + str(1 + offset)
-                + match.group(2) + "}"), text)
+                + _FUNC_SHIFT_FROM_MARK + match.group(2) + "}"), text)
     return text
 
 
@@ -5410,22 +5424,37 @@ def _func_all_piece(variables: dict, *, quoted: bool, start: int = 1) -> str:
     return ('" "' if quoted else " ").join(pieces)
 
 
-def _func_all_default_word(variables: dict, colon: str) -> bool:
+def _func_all_default_word(variables: dict, colon: str,
+                           start: int = 1) -> bool:
     """Return whether bash reads a `${@:-WORD}`'s WORD (S144-Q-449).
 
     Measured with Git Bash 5.2.37: True when VARIABLES hold a known count
     (_FUNC_ALL_COUNT, tagged or not) of 0, or, with COLON (`:-`), of 1
     whose position is empty; False otherwise, an unknown count or an
-    unknown position included (read as the positions). Pure.
+    unknown position included (read as the positions). S144-Q-450: the
+    count is the one left from position START on (a form START - 1
+    `shift`s moved): a count of 0 is WORD whatever START (every `shift`
+    failed), and START past the count + 1 is never WORD (a `shift` that
+    failed moved the positions an unknown way). A bound position that
+    holds a `$` is a word the walk left unread (a `"$@"` / `"${a[@]}"`
+    a reading passed on unexpanded, which bash may pass as any number of
+    words: `h(){ shift; g ${@:--n}; }; f(){ h "$@"; }; f a b` passes
+    `b`), so the count is not known: never WORD. Pure.
     """
     count = variables.get(_FUNC_ALL_COUNT)
     if not isinstance(count, str) or _UNSET in count:
         return False
     count = count.replace(_OWN_MARK, "")
-    if count == "0":
+    if not count.isdigit():
+        return False
+    if any("$" in str(variables.get(str(n), ""))
+           for n in range(1, int(count) + 1)):
+        return False
+    left = int(count) - (start - 1)
+    if count == "0" or left == 0:
         return True
-    first = variables.get(_FUNC_POSITIONS[0])
-    return bool(colon and count == "1" and isinstance(first, str)
+    first = variables.get(str(start))
+    return bool(colon and left == 1 and isinstance(first, str)
                 and not first.replace(_OWN_MARK, ""))
 
 
@@ -5437,16 +5466,19 @@ def _func_all_default_piece(text: str, i: int, variables: dict, *,
     (_func_all_default_word); else the positions its sign reads
     (_func_all_piece: a `@` inside double quotes, QUOTED, in a word that
     starts at index WORD of TEXT with no assignment keeps each position
-    its own word). None when no _FUNC_ALL_DEFAULT form starts at I. Pure.
+    its own word). None when no _FUNC_ALL_DEFAULT form starts at I.
+    S144-Q-450: a form a `shift` moved reads from its start on. Pure.
     """
     form = _FUNC_ALL_DEFAULT.match(text, i)
     if form is None:
         return None
-    if _func_all_default_word(variables, form.group(2)):
-        return form.group(3), form.end()
+    start = int(form.group(2) or 1)
+    if _func_all_default_word(variables, form.group(3), start):
+        return form.group(4), form.end()
     split = (quoted and form.group(1) == "@"
              and not _FUNC_ALL_ASSIGN.match(text, word))
-    return _func_all_piece(variables, quoted=split), form.end()
+    return (_func_all_piece(variables, quoted=split, start=start),
+            form.end())
 
 
 def _func_all_text(text: str, variables: dict) -> str:
@@ -6124,9 +6156,11 @@ def _func_args_glob(raw: str, variables: "dict | None" = None) -> bool:
         if (variables is not None and _FUNC_ALL_COUNT in variables
                 and _FUNC_CALL_ALL.get() is True):
             if _DEFAULT_EXPAND.get() is True:
+                # S144-Q-450: a form a `shift` moved, from its start on.
                 raw = _FUNC_ARGS_DEFAULT_REF.sub(
-                    lambda match: match.group(3) if _func_all_default_word(
-                        variables, match.group(2)) else "", raw)
+                    lambda match: match.group(4) if _func_all_default_word(
+                        variables, match.group(3),
+                        int(match.group(2) or 1)) else "", raw)
             every = (_FUNC_ARGS_FROM_REF if _FUNC_CALL_SHIFT.get() is True
                      else _FUNC_ARGS_ALL_REF)
             raw = every.sub("", raw)
@@ -6239,7 +6273,8 @@ def _func_pos_refs(text: str) -> bool:
     S144-Q-429: or, under _DEFAULT_EXPAND, a position in a default form
     (`${1:-WORD}`, _default_names; S144-Q-452: past 9 too,
     _FUNC_DEFAULT_POS). S144-Q-449: or, under both, a
-    `${@:-WORD}` / `${@-WORD}` (`*` too, _FUNC_ALL_DEFAULT_SCAN). Pure.
+    `${@:-WORD}` / `${@-WORD}` (`*` too; S144-Q-450: or one a `shift`
+    moved, _FUNC_ALL_DEFAULT_REFS_SCAN). Pure.
     """
     return (any(match.group(1) or match.group(2) or match.group(3)
                 for match in _FUNC_POS_REF.finditer(text))
@@ -6248,8 +6283,8 @@ def _func_pos_refs(text: str) -> bool:
                 and any(_FUNC_DEFAULT_POS.fullmatch(name)
                         for name in _default_names(text)))
             or (_DEFAULT_EXPAND.get() is True and _FUNC_CALL_ALL.get() is True
-                and any(match.group(1)
-                        for match in _FUNC_ALL_DEFAULT_SCAN.finditer(text))))
+                and any(match.group(1) for match
+                        in _FUNC_ALL_DEFAULT_REFS_SCAN.finditer(text))))
 
 
 def _func_calls(state, statement, *, chained: bool = False):
@@ -13691,8 +13726,13 @@ _DEFAULT_SCAN = re.compile(r"'[^']*'|" + _DEFAULT_REF)
 # with Git Bash 5.2.37, runs the commit in <rc>).
 _DEFAULT_USE = r"|\$\{(?:[A-Za-z_]\w*|[0-9]+|[@*]):?-[^}'\"$`\\]*\}"
 # S144-Q-451: that form, a piece of a call word _call_words keeps whole
-# (_call_default_span): its WORD may hold a blank.
-_CALL_DEFAULT_SPAN = re.compile(_DEFAULT_USE[1:])
+# (_call_default_span): its WORD may hold a blank. S144-Q-450: or a
+# `${@:-WORD}` (`*` too) a `shift` moved (_func_shift_text writes
+# `${@:N<mark>:-WORD}`; measured with Git Bash 5.2.37: `g(){ git -C <rc>
+# commit $1; }; f(){ shift; g ${@:- -n}; }; f a` runs the commit in <rc>).
+_CALL_DEFAULT_SPAN = re.compile(
+    _DEFAULT_USE[1:] + r"|\$\{[@*]:[1-9][0-9]*"
+    + re.escape(_FUNC_SHIFT_FROM_MARK) + r":?-[^}'\"$`\\]*\}")
 # S144-Q-451: that form with a blank in its WORD (_func_call_words_hint).
 _CALL_DEFAULT_BLANK = re.compile(
     r"\$\{(?:[A-Za-z_]\w*|[0-9]+|[@*]):?-[^}'\"$`\\]*\s[^}'\"$`\\]*\}")

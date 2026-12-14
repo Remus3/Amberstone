@@ -80,12 +80,12 @@ UNCHANGED_AT_RC = [
 ]
 # Bash runs the commit in rc; not counted. A name the walk holds no value
 # for reads unknown, blank or not (`${X:--n}` is missed before this row
-# too); a default form in a body a `shift` moved is kept unread (filed
-# S144-Q-450); a quoted WORD is no WORD _DEFAULT_REF reads (S144-Q-429).
+# too); a quoted WORD is no WORD _DEFAULT_REF reads (S144-Q-429). (A
+# default form in a body a `shift` moved: S144-Q-450 reads it, its own
+# test file pins `f(){ shift; g ${@:- -n}; }; f a`.)
 STILL_MISSED = [
     "g(){ git -C ../rc commit $1; }; f(){ g ${X:- -n}; }; f",
     "g(){ git -C ../rc commit $1; }; f(){ g ${X:--n}; }; f",
-    "g(){ git -C ../rc commit $1; }; f(){ shift; g ${@:- -n}; }; f a",
     'g(){ git -C ../rc commit $1; }; f(){ g ${1:-"-n x"}; }; f',
 ]
 
