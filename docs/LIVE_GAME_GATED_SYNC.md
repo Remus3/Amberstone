@@ -7568,6 +7568,27 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `dashboard/_deterministic_coaching.py:445`. RESIDUAL: a new acceptance number from the operator or
   MAIN (ADR-013 retired the 70% one), then the CV-aware reader, both offline. Filed as a
   "Not actually live-gated" CANDIDATE only; moving the row is a human doc edit.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 281, 2026-12-14, source read at `4faa3a5f1`;
+  S144-G-209; NOT a tick).** The cycle-151 block was read at `db40bed65`; all three findings and
+  the residual HOLD, every number identical, and two line cites drifted. (1) DISK UNCHANGED (a
+  read-only parse of the main checkout's `data/hz_choice_shadow.jsonl`; sha256 prefix
+  `9838274127ee3672` identical before and after): 58,806 rows (2 unparseable), 12,417 with a dict
+  `cv_override` (`enemy_dead` 11,419, `low_hp` 998; by `mode`: sr 7,963, aram 4,028, arena 306,
+  client 120), first CV row 2026-06-21T00:44:50Z, last row of any kind still 2026-08-02T22:34:15Z
+  (file mtime 2026-08-06); `data/det_coach_shadow.jsonl` and `data/hz_build_shadow.jsonl` still
+  end at the same second (.3988 / .4038). The writer was edited since (`629a1a9a9`, the dedup /
+  strict-JSON fix), which cannot add rows without a tick; its caller moved one line, now
+  `dashboard/_state_builder.py:1005` (was `:1004`). (2) THE RE-RUN TOOL STILL DOES NOT EXIST:
+  `tools/hz_shadow_report.py` contains `cv` zero times (case-insensitive), no file under `tools/`
+  reads `cv_override`, and its one reader is still `core/branch_review.py:238`. The docstring at
+  `core/laning_cv_overrides.py:26` still says `tools/hz_shadow_report` "can re-measure" with the CV
+  layer; that is a stated intent, not a reader. (3) Flag unchanged, cite drifted: the
+  `RC_LANING_CV_SERVED` default-OFF read is now `dashboard/_deterministic_coaching.py:451` (was
+  `:445`; `_cv_served_enabled` at `:445`); no lane branch touches `tools/hz_shadow_report.py` or
+  that module. RESIDUAL and the "Not actually live-gated" CANDIDATE above stand unchanged: a new
+  acceptance number (ADR-013 retired the 70% one), then a CV-aware read-only reader, both offline.
+  Live at this read (2026-12-14T05:07-06:00): no game (`:8888` and `:2999` curl 000, no League
+  process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-06** (was G6) DS calibration pipeline: needs **~20+ RANKED SR (queue 420)** games. Customs and
   Mayhem cannot feed it. SOURCE: RM-32.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 148, S144-G-138, source read at `4704d777b`; no game
