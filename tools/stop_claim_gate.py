@@ -12169,6 +12169,17 @@ _EVAL_ANGLE = frozenset("<>")
 # memo is not keyed by it.
 _EVAL_FULL_HEADS = contextvars.ContextVar("stop_claim_gate_eval_full_heads",
                                           default=True)
+# S144-Q-388 (quotes slice): whether _eval_part reads an ANSI-C `$'...'`
+# span with its escapes (_ansi_c_span, S144-Q-384; the span's text ends at
+# a NUL, as bash 5.2 ends it) and a locale `$"..."` span as "..." (no
+# message catalog), so `eval $'F=-n'; git -C <rc> commit $F` and `eval
+# $'cd <rc>'; git commit -n` count at rc (Git Bash 5.2.37, measured).
+# True reads them; False leaves such an eval unread (the reading before
+# this slice). It changes only the _EVAL_TEXT readings, so it is folded
+# into that layer; no layer sets it inside a walk, so the walk memo is not
+# keyed by it.
+_EVAL_ANSI_C = contextvars.ContextVar("stop_claim_gate_eval_ansi_c",
+                                      default=True)
 # S144-Q-362: how often _eval_reading rereads its own result (an eval in
 # eval's text is read on the next pass).
 _EVAL_PASSES = 3
@@ -12204,6 +12215,16 @@ def _eval_text_hint(command: str) -> bool:
     S144-Q-387: and so may a PowerShell iex (_IEX_WORD). Pure.
     """
     return bool(_EVAL_WORD.search(command) or _IEX_WORD.search(command))
+
+
+def _eval_ansi_c_hint(command: str) -> bool:
+    """Return whether COMMAND may hold an eval with an ANSI-C `$'...'` span.
+
+    S144-Q-388 (quotes slice, under _EVAL_ANSI_C): its escapes can form
+    the git word or the flag only in the eval's reading. Pure.
+    """
+    return bool(_EVAL_ANSI_C.get() is True and "$'" in command
+                and _EVAL_WORD.search(command))
 
 
 def _eval_lead_stop(masked: str, at: int) -> bool:
@@ -12376,9 +12397,14 @@ def _eval_part(text: str, i: int, out: list) -> "int | None":
     S144-Q-362: a single-quoted span, a double-quoted one
     (_eval_dquoted), a backslash and its character, or one plain
     character. None for an open quote, a trailing backslash or a plain
-    character in _EVAL_UNREAD.
+    character in _EVAL_UNREAD. S144-Q-388 (under _EVAL_ANSI_C): an
+    ANSI-C `$'...'` span read with its escapes up to a NUL, a locale
+    `$"..."` span read as "...".
     """
     ch = text[i]
+    if (ch == "$" and text[i + 1:i + 2] in {"'", '"'}
+            and _EVAL_ANSI_C.get() is True):
+        return _eval_dollar_quoted(text, i, out)
     if ch == "'":
         close = text.find("'", i + 1)
         if close >= 0:
@@ -12393,6 +12419,23 @@ def _eval_part(text: str, i: int, out: list) -> "int | None":
         return None
     out.append(ch)
     return i + 1
+
+
+def _eval_dollar_quoted(text: str, i: int, out: list) -> "int | None":
+    """Return the index past the `$'...'` or `$"..."` span that opens at I.
+
+    S144-Q-388 (quotes slice): an ANSI-C span's text is read with its
+    escapes (_ansi_c_span) and cut at a NUL, as bash 5.2 cuts it; a
+    locale span is read as "..." (_eval_dquoted; no message catalog).
+    The text is appended to OUT. None when the span is not read.
+    """
+    if text[i + 1] == '"':
+        return _eval_dquoted(text, i + 1, out)
+    span = _ansi_c_span(text, i)
+    if span is None:
+        return None
+    out.append(span[0].split("\x00", 1)[0])
+    return span[1]
 
 
 def _eval_word_value(text: str, i: "int | None") -> "tuple | None":
@@ -14642,10 +14685,13 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         return True
     # S144-Q-343: COMMAND and the bodies of the functions SEED hands on.
     scan = command + _func_sub_scan(seed)
-    if extra and _EVAL_TEXT.get() is True and _IEX_WORD.search(scan):
+    if extra and _EVAL_TEXT.get() is True and (
+            _IEX_WORD.search(scan) or _eval_ansi_c_hint(scan)):
         # S144-Q-387: an iex string's backtick escape can form the git
         # word or the flag only in its reading (`iex "cd <rc>`ngit commit
         # -n"`), so the prechecks read it too (EXTRA under _EVAL_TEXT).
+        # S144-Q-388 (quotes slice): and so can an eval's ANSI-C escape
+        # (`eval $'cd <rc>\ngit commit -n'`).
         scan += "\n" + _eval_reading(scan)
     flagged = bool(EV_BYPASS.search(scan))
     hinted = flagged or (extra and bool(_PARSE_HINT.search(scan)))

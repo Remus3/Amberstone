@@ -147,10 +147,15 @@ CLOSED_BY_Q386 = [
     ("f(){ eval 'cd ../rc'; git commit -n; }; f",
      "f(){ cd ../rc; git commit -n; }; f"),
 ]
-# Bash runs each in rc; the walk still misses each: eval's words are not
-# literal (an ANSI-C quote, a parameter), so the reading leaves them.
-STILL_MISSES = [
+# Bash runs it in rc; the walk missed it until S144-Q-388's quotes slice
+# read an ANSI-C `$'...'` word (_EVAL_ANSI_C), which still misses it
+# with that mode off.
+CLOSED_BY_Q388_QUOTES = [
     "eval $'C=git'; $C -C ../rc commit -n",
+]
+# Bash runs each in rc; the walk still misses each: eval's words are not
+# literal (a parameter), so the reading leaves them.
+STILL_MISSES = [
     "X=\"C='git -C ../rc commit -n'\"; eval \"$X\"; $C",
 ]
 # Over-counts recorded as decisions (fail closed; see the docstring),
@@ -223,6 +228,7 @@ def test_an_eval_cd_places_the_commit_elsewhere(shape, old, new, tmp_path):
 @pytest.mark.parametrize("shape", [
     *NOW_AT_RC, *(s for s, _, _ in ADDED_RC), *(s for s, _, _ in ADDED_OTHER),
     *NO_BYPASS, *OTHER_ONLY, *(s for s, _ in UNCHANGED), *STILL_MISSES,
+    *CLOSED_BY_Q388_QUOTES,
     *(s for s, _ in OVER_COUNTS), *(s for s, _ in CLOSED_BY_Q386)])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
@@ -265,6 +271,20 @@ def test_placed_at_rc_as_its_twin_since_q386(shape, twin, tmp_path):
         assert gate._has_bypass(text) is True
         assert _names(gate._bypass_targets(text, caller)) == ["caller", "rc"]
         assert gate._bypass_hits_rc(text, caller, rc_common) is True
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q388_QUOTES)
+def test_counted_at_rc_since_q388_quotes(shape, tmp_path):
+    caller, rc_common = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    token = gate._EVAL_ANSI_C.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+        assert gate._bypass_targets(shape, caller) == []
+    finally:
+        gate._EVAL_ANSI_C.reset(token)
 
 
 @pytest.mark.parametrize("shape", STILL_MISSES)
