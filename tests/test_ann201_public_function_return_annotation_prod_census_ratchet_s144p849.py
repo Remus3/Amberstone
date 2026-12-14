@@ -135,7 +135,7 @@ _CENSUS = {
     "ops/loop/usage_cause.py": 7,
     "ops/loop/winmutex.py": 1,
     "ops/migrate/e_move_helpers.py": 6,
-    "performance_tracker.py": 13,
+    "performance_tracker.py": 11,
     "scripts/audit_ddragon_items.py": 1,
     "scripts/data_pipeline.py": 5,
     "scripts/discover_champion_codes.py": 2,
@@ -193,7 +193,7 @@ _CENSUS = {
 # Exact shape splits over the 465 sites.
 _ASYNC = 2
 _METHODS = 53
-_RETURNS_VALUE = 411
+_RETURNS_VALUE = 409
 _GENERATORS = 10
 _DECORATED = 7
 
@@ -271,7 +271,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 464
+    assert sum(_CENSUS.values()) == 462
     assert len(_CENSUS) == 131
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -317,7 +317,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 464
+    assert total == 462
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_returns == _RETURNS_VALUE
@@ -337,7 +337,7 @@ def test_the_ann201_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 464
+    assert len(found) == 462
 
 
 def test_probe_flags_the_unannotated_public_def_but_not_the_near_misses():

@@ -178,7 +178,7 @@ _CENSUS = {
     "ops/phase3_setup.py": 2,
     "ops/rc_supervisor.py": 3,
     "ops/rc_transactional_deploy.py": 9,
-    "performance_tracker.py": 10,
+    "performance_tracker.py": 8,
     "scripts/audit_api_surface.py": 2,
     "scripts/audit_ddragon_items.py": 2,
     "scripts/build_carry_benchmarks.py": 2,
@@ -476,13 +476,13 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1173
+_TOTAL = 1171
 _FILES = 418
 _TOP_DIRS = {
-    "tools": 677, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 12, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 677, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1173, "module_level": 1171, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "name_token": 1171, "module_level": 1169, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
     "method": 0, "nested": 0, "yield": 3, "annotated_return": 1024,
 }
 

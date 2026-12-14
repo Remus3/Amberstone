@@ -941,21 +941,3 @@ def save_rating(script_dir,champion,game_state,ally_kills_total,report=None):
         _log.debug("experimental.record_result failed: %s",
                    _redact(str(_ee), api_key))
     return grade, notes
-
-def load_rating(sd,category=""):
-    try:
-        p = _mode_file(sd, category) if category else _latest_rating_file(sd)
-        if p and p.exists(): return json.loads(p.read_text(encoding="utf-8"))
-    # Narrowed 2026-07-19: _ratings_dir().mkdir, Path.exists and read_text all
-    # raise OSError; read_text can raise UnicodeDecodeError and json.loads
-    # JSONDecodeError, both ValueError subclasses; Path(sd) raises TypeError on
-    # a non-path sd. _latest_rating_file already swallows its own OSError
-    # (:131). Those are every raising statement in the try.
-    except (OSError, TypeError, ValueError) as _e: _log.debug("load_rating %s: %s", category or "default", _e)  # QUAL-002
-    return None
-def load_all_ratings(sd):
-    r={}
-    for cat in ("SR","ARAM","ARENA","BRAWL","TFT"):
-        d=load_rating(sd,cat)
-        if d:r[cat]=d
-    return r

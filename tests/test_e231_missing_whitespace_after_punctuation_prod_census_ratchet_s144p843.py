@@ -70,7 +70,7 @@ _CENSUS = {
     "ops/audit/lolmath_ds_sweep/gen_md.py": 34,
     "ops/loop/loop_controller.py": 2,
     "ops/rc_incident_log.py": 2,
-    "performance_tracker.py": 372,
+    "performance_tracker.py": 365,
     "scripts/fetch_cdragon_pbe.py": 5,
     "scripts/probe_missing_codes.py": 1,
     "scripts/rewind_scraper.py": 20,
@@ -82,9 +82,9 @@ _CENSUS = {
     "tools/validate_loadouts.py": 1,
 }
 
-_CHARACTERS = {",": 945, ":": 240, ";": 67}
+_CHARACTERS = {",": 939, ":": 239, ";": 67}
 # The character right after the unspaced punctuation, bucketed: letters and digits collapse to a class name.
-_FOLLOWERS = {'"': 730, "alpha": 347, "digit": 104, "'": 22, "(": 17, "_": 13, "[": 11, "{": 8}
+_FOLLOWERS = {'"': 726, "alpha": 344, "digit": 104, "'": 22, "(": 17, "_": 13, "[": 11, "{": 8}
 _FROZEN = {
     "main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
     "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/__init__.py", "app/_loop.py", "app/_health_monitor.py",
@@ -161,13 +161,13 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1252
+    assert sum(_CENSUS.values()) == 1245
     assert len(_CENSUS) == 35
-    assert sum(_CHARACTERS.values()) == 1252
-    assert sum(_FOLLOWERS.values()) == 1252
+    assert sum(_CHARACTERS.values()) == 1245
+    assert sum(_FOLLOWERS.values()) == 1245
     assert max(_CENSUS.values()) == _CENSUS["tft/tft_live_analysis.py"] == 490
     # Three compact modules carry 979 of the 1252; the other 32 files carry 273.
-    assert sum(n for rel, n in _CENSUS.items() if rel in _COMPACT) == 979
+    assert sum(n for rel, n in _CENSUS.items() if rel in _COMPACT) == 972
     assert sum(n for rel, n in _CENSUS.items() if rel not in _COMPACT) == 273
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -191,7 +191,7 @@ def test_every_site_is_an_unspaced_punctuation_character():
         lines.add((rel, row))
     assert dict(chars) == _CHARACTERS
     assert dict(followers) == _FOLLOWERS
-    assert len(lines) == 356, "the sites no longer sit on 356 source lines"
+    assert len(lines) == 352, "the sites no longer sit on 352 source lines"
 
 
 def test_rule_is_preview_only():

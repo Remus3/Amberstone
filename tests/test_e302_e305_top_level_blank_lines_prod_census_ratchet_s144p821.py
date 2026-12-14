@@ -67,7 +67,7 @@ _CENSUS = {
         "ops/loop/executor.py": 1,
         "ops/loop/lanes.py": 1,
         "ops/loop/loop_controller.py": 34,
-        "performance_tracker.py": 16,
+        "performance_tracker.py": 14,
         "scripts/rewind_scraper.py": 1,
         "tft/tft_live_analysis.py": 7,
         "tft/tft_state_reader.py": 2,
@@ -204,7 +204,7 @@ def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E302", "E305"]
     # s185 C45a: tools/hotkey_listener.py went clean (E302 fixed beside the WA9 edit).
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [122, 81]
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [120, 81]
     assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [27, 54]
 
 
@@ -276,7 +276,7 @@ def test_every_site_has_its_rules_own_shape():
             else:
                 kinds[(rule, kind)] += 1
     assert not bad, f"sites that do not have their rule's shape: {bad}"
-    assert kinds == Counter({('E302', 'def'): 111, ('E302', 'class'): 11, ('E305', '1'): 65, ('E305', '0'): 16})
+    assert kinds == Counter({('E302', 'def'): 109, ('E302', 'class'): 11, ('E305', '1'): 65, ('E305', '0'): 16})
 
 
 def test_rules_are_preview_only():

@@ -127,7 +127,7 @@ _CENSUS = {
     "ops/rc_self_monitor.py": 8,
     "ops/rc_supervisor.py": 2,
     "ops/rc_transactional_deploy.py": 1,
-    "performance_tracker.py": 41,
+    "performance_tracker.py": 39,
     "scripts/data_pipeline.py": 1,
     "tft/tft_coach_engine.py": 77,
     "tft/tft_live_analysis.py": 28,
@@ -147,9 +147,9 @@ _CENSUS = {
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 598, "except": 80}
-_POSITIONS = 638
-_MULTIPLICITY = {1: 598, 2: 40}
+_KINDS = {"assign": 598, "except": 78}
+_POSITIONS = 637
+_MULTIPLICITY = {1: 598, 2: 39}
 _DISTINCT_NAMES = 559
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
@@ -238,7 +238,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 678
+    assert sum(_CENSUS.values()) == 676
     assert len(_CENSUS) == 86
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
