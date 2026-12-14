@@ -2464,6 +2464,29 @@ body:not([data-view="home"]) #home-overlay { display: none; }
     .lv-top8-row > .lv-member-action { margin-inline: 4px; }
   }
 }
+/* S144-U-806: at 840px and under every TOP 8 row control owns its whole
+ * visible box. MEASURED at the lane tip (ui_mock lobby, 7 rows, 840 to
+ * 320 wide): the stacked up / down chevrons' 44px-wide bands sat 9px past
+ * their 26px boxes across an 8px gap, so the right 1px column of every
+ * invite button clicked "move"; and the 16px chevron glyph's text box is
+ * taller than the 12px content box it is centred in, so the down glyph
+ * spilled 3px up across the 1px seam and took the up chevron's bottom
+ * border row. Now invite, up, down and remove bands are the 26px box plus
+ * half the 8px gap on each side, so they tile the line with no overlap
+ * (invite / remove gain 4px, the chevrons lose only what they overlapped),
+ * and the chevrons sit 2px apart, so each glyph's spill ends in the seam.
+ * Each chevron band also covers its own seam-side border row (-1px): it
+ * ended on that row's edge, so a rounded corner pixel there hit the stack
+ * behind it. The stack is 30px, the row's second line 1px taller.
+ * Pinned by
+ * tests/snapshot_panels/test_lobby_top8_control_boxes_own_their_pixels_s144u806.py. */
+@media (max-width: 840px) {
+  .lv-top8-row > .lv-member-action::before,
+  .lv-top8-reorder-btn::before { width: calc(26px + var(--space-2)); }
+  .lv-top8-reorder { gap: 2px; }
+  .lv-top8-reorder-btn:first-child::before { bottom: -1px; }
+  .lv-top8-reorder-btn:last-child::before { top: -1px; }
+}
 @media (max-width: 400px) {
   .lv-mainchamps-list[data-tab="you"] .lv-mc-row,
   .lv-mainchamps-categories[data-tab="you"] .lv-mc-cats-you {

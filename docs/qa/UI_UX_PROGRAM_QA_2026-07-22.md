@@ -7163,3 +7163,36 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - New `web/js/lib/guarded_fetch.test.mjs` case: a 502 Response's body is released, and it still settles as a failure and backs off. Red on the pre-fix module (12 / 13).
 - 5-phase audit: STRUCTURE / TYPOGRAPHY / HIT-TARGETS / HIERARCHY are not applicable (no markup, CSS or painted text change; the poller snapshot tests repaint identically). ASCII: 0 non-ASCII and 0 CR bytes added.
 - Reverses if: main retires RM-2174's release contract, or Chromium frees an unread body on GC.
+
+### S144-U-806 - at 840 px and under, every MY TOP 8 row control owns its whole visible box (s144 uiux cycle 753)
+
+- Closes the S144-U-804 FUTURE (the 640x900 invite / up-chevron band overlap).
+- Measured at the lane tip (headless Chromium, ui_mock lobby, the lobby.json fixture's 7 rows; a 2 px grid over each control's border box, inset 1 px). The defect showed at 840, 640, 480, 360 and 320 wide, in every row; 842 and wider were clean.
+  - Invite: 12 of 169 points hit the up / down chevron bands. Those bands were 44 px wide on 26 px boxes, 9 px past each side, across an 8 px gap. So the right 1 px column of every invite button moved the friend.
+  - Up: 8 of 91 points hit `down`. The 16 px glyph's text box is taller than the 12 px content box it is centred in. The down glyph spilled 3 px up across the 1 px seam and took the up chevron's bottom border row.
+  - This is also the cause of the 2 px "rounding artefact" that the RM-338 seam test in `tests/snapshot_panels/test_lobby_hit_targets.py` insets 3 px to step around. That test stays as it is (its inset still passes); this entry corrects the cause it records.
+- Fix: CSS only, in `web/css/panels/header.css`, a new `@media (max-width: 840px)` block after the S144-U-804 container block.
+  - Invite, up, down and remove bands are `calc(26px + var(--space-2))` wide, 34 px: the box plus half the 8 px gap on each side. They tile the line with no overlap.
+  - The chevrons sit 2 px apart (`gap: 2px`, was 1), so each glyph's spill ends in the seam.
+  - Each chevron band covers its own seam-side border row (`bottom: -1px` / `top: -1px`). It ended on that row's edge, so a rounded corner pixel there hit the stack behind it.
+- Ruling (bands tile at gap midpoints, as S144-U-801 rules above 840 px):
+  - Effective extents at 840-320 were invite 30x44, up 41x21, down 41x24, remove 30x44. They are now invite 34x44, up 34x21, down 34x23, remove 34x44.
+  - The chevrons give up only the gap pixels they held past the midpoint and the invite pixels they overlapped.
+  - Alternatives rejected:
+    - widen the 8 px gaps so the chevrons keep 41 px: this changes the line's layout and fit at 320, to save hit width that no button can reach 42 px at anyway;
+    - raise the up chevron's z-index: this moves the glyph spill onto `down`'s top border instead.
+- Pin: `tests/snapshot_panels/test_lobby_top8_control_boxes_own_their_pixels_s144u806.py`, 36 tests over 12 window sizes from 1920x920 to 320x640.
+  - The enumeration is anchored: 7 rows x 4 controls, at least 20 sample points each.
+  - Every sampled point of each control's own box is that control's.
+  - Each band still reaches at least 4 px past its box left and right, and covers its own box vertically.
+  - It was red 10 / 36 at the lane tip and is green after.
+- Guards moved:
+  - `tests/test_web_css_size_ratchet_rm726c1.py` header.css 190232 -> 191341 (+1109 bytes, noted in its docstring);
+  - `tests/guard_data/web_live_half/css_header.txt` re-captured. Only that row drifted.
+- 5-phase audit (headless, ui_mock lobby, row 2; 1920x920 / 1440x900 / 840x900 / 640x900 / 480x800 / 360x740 / 320x640, before and after):
+  - STRUCTURE: no DOM change. 1920 and 1440 are identical before and after: 30 / 54 px rows, the list 268 / 458 px. At 840-480 a row is 65.2 px (was 64.2) and the list 535 px (was 528); the chevron stack is 30 px (was 29). The document scrolls 0 px sideways at every size. The 27 / 37 px view scroll at 360 / 320 is the known RM-881 xfail, and it was the same before.
+  - TYPOGRAPHY: no type change. The chevron glyph stays 16 px in its 26x14 box.
+  - HIT-TARGETS: the extents above. Every control stays keyboard-focusable.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: no paint change beyond the 1 px seam.
+- Reverses if: the operator wants the chevrons' wider band over the invite / remove width. In that case widen the line's gaps instead, and never let a band overlap a box again.
