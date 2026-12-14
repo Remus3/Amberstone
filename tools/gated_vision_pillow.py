@@ -117,12 +117,6 @@ def find_listeners(conns, port: int = _PORT) -> list:
     return sorted(p for p in pids if p is not None)
 
 
-def find_listener(conns, port: int = _PORT):
-    """The single listener pid on ``port``; None when there is none or several."""
-    pids = find_listeners(conns, port)
-    return pids[0] if len(pids) == 1 else None
-
-
 def stats_tie(report: dict, again: dict, wall: float, uptime_s,
               tolerance_s: float = _UPTIME_TOL_S) -> dict:
     """Whether the ``/stats`` reply came from the pinned process.

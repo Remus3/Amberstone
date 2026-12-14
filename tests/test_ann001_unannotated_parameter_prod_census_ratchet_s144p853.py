@@ -524,7 +524,7 @@ _CENSUS = {
     "tools/gated_lx11_minimap_check.py": 28,
     "tools/gated_tft15_planner.py": 1,
     "tools/gated_tls_2999_probe.py": 11,
-    "tools/gated_vision_pillow.py": 6,
+    "tools/gated_vision_pillow.py": 5,
     "tools/hotfix_kaisa_aram_ashe_sr_item263.py": 9,
     "tools/hotfix_sibling_pollution_item269.py": 7,
     "tools/hotkey_listener.py": 6,
@@ -597,7 +597,7 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5493, "kwonly": 551}
+_KINDS = {"plain": 5492, "kwonly": 551}
 _ASYNC = 13
 _METHODS = 610
 _NESTED = 263
@@ -699,7 +699,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6044
+    assert sum(_CENSUS.values()) == 6043
     assert len(_CENSUS) == 530
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -738,7 +738,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6044
+    assert total == 6043
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -759,7 +759,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6044
+    assert len(found) == 6043
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():

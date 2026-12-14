@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -49,6 +49,16 @@ commit alone):
   not a constant: a scan of top-level private and public defs whose name is
   its own only token found it.
 
+One more joined in S144-P-1179, from a scan of top-level defs whose every
+non-test occurrence is their own ``def`` line (a test that calls a name is
+not a consumer of it):
+
+- tools/gated_vision_pillow.py ``find_listener``: added in e3b830e5da with
+  ``find_listeners`` and never called outside tests/test_gated_vision_pillow.py
+  (``git log -S`` names that commit alone). ``read_process`` and
+  tools/gated_tls_2999_probe.py call ``find_listeners`` and read its list, so
+  two listeners report as ``listener_pids`` instead of collapsing to None.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -85,6 +95,7 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("_FETCHED", "WIKI_SOURCES", "WIKI_ABILITY_DAMAGE_CHAMPIONS"),
     ),
     "docs/_rescore/tally.py": (("dist_table",), ("parse_rows", "pct", "main")),
+    "tools/gated_vision_pillow.py": (("find_listener",), ("find_listeners", "read_process")),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -159,3 +170,6 @@ def test_token_scanner_controls():
     assert _token_hits("frozenset(WIKI_HOSTS)") == []
     assert _token_hits("rows, c = dist_table(rows, 'k')") == ["dist_table"]
     assert _token_hits("my_dist_table = 1") == []
+    assert _token_hits("pid = gvp.find_listener(conns)") == ["find_listener"]
+    assert _token_hits("pids = find_listeners(conns, port)") == []
+    assert _token_hits("from x import find_listener_pid") == []

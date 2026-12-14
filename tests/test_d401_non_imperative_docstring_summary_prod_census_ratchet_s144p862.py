@@ -629,7 +629,7 @@ _CENSUS = {
     "tools/gated_tft_live_keys.py": 1,
     "tools/gated_tft_lt02r.py": 3,
     "tools/gated_tls_2999_probe.py": 4,
-    "tools/gated_vision_pillow.py": 3,
+    "tools/gated_vision_pillow.py": 2,
     "tools/gated_y01_chain_report.py": 2,
     "tools/gen_archmap.py": 3,
     "tools/hotfix_zaahen_loadout_item277.py": 1,
@@ -693,13 +693,13 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1974
+_TOTAL = 1973
 _FILES = 630
 _TOP_DIRS = {
-    "core": 599, "tools": 531, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 599, "tools": 530, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1974, "function": 1973, "async_function": 1, "module_level": 1893,
+    "docstring_node": 1973, "function": 1972, "async_function": 1, "module_level": 1892,
     "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1206, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
