@@ -49,7 +49,9 @@ into a subscript or through a second name (``q = p``), and a reap made on only o
 counts as if it ran on every path (the read is not path-sensitive); a stream name is followed
 through ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as`` and a parameter default
 only: one bound by a parameter with no default, a ``for`` target, tuple unpacking or an import
-is read as not ``PIPE``, ``global`` / ``nonlocal`` are not honoured, a binding counts
+is read as not ``PIPE``, ``global`` / ``nonlocal`` move a name's reads and bindings to the
+module / the nearest enclosing function binding it (S144-P-1149; a name the declaration leaves
+unbound reads as not ``PIPE``), a binding counts
 wherever it sits in its scope, before or after the spawn, and a spawn in a default, a decorator
 or a base list is read in the scope of the ``def`` / ``class`` it belongs to, not the one
 Python evaluates it in (a name in a parameter default IS read where Python evaluates it); a
@@ -238,6 +240,50 @@ def _bound_values(scope: ast.AST, name: str) -> tuple[bool, list[ast.expr], ast.
     return bound, values, default
 
 
+def _declares(scope: ast.AST, name: str) -> str | None:
+    """``"global"`` or ``"nonlocal"`` when ``scope`` itself declares ``name`` so (S144-P-1149).
+
+    A module-level ``global`` is a no-op, so a module never declares.
+    """
+    if isinstance(scope, ast.Module):
+        return None
+    for n in _own_nodes(scope):
+        if isinstance(n, ast.Global) and name in n.names:
+            return "global"
+        if isinstance(n, ast.Nonlocal) and name in n.names:
+            return "nonlocal"
+    return None
+
+
+def _nonlocal_target(scope: ast.AST, name: str, parents: dict[ast.AST, ast.AST]) -> ast.AST | None:
+    """The function / lambda whose ``name`` a ``nonlocal name`` in ``scope`` binds (class bodies skipped)."""
+    cur = parents.get(scope)
+    while cur is not None:
+        if isinstance(cur, _SCOPES):
+            kind = _declares(cur, name)
+            if kind == "global":
+                return None
+            if kind is None and _bound_values(cur, name)[0]:
+                return cur
+        cur = parents.get(cur)
+    return None
+
+
+def _rebinders(scope: ast.AST, name: str, parents: dict[ast.AST, ast.AST]) -> list[ast.AST]:
+    """Every scope nested in ``scope`` whose ``global`` / ``nonlocal`` binds ``scope``'s ``name``.
+
+    A ``global`` anywhere binds the module's name; a ``nonlocal`` binds the nearest enclosing
+    function that binds the name itself; a class body is never the target (S144-P-1149).
+    """
+    if isinstance(scope, ast.ClassDef):
+        return []
+    want = "global" if isinstance(scope, ast.Module) else "nonlocal"
+    return [n for n in ast.walk(scope)
+            if n is not scope and isinstance(n, (*_SCOPES, ast.ClassDef))
+            and _declares(n, name) == want
+            and (want == "global" or _nonlocal_target(n, name, parents) is scope)]
+
+
 def _names_a_pipe(value: ast.expr, chain: list[ast.AST] | None = None,
                   seen: frozenset[tuple[int, str]] = frozenset(),
                   parents: dict[ast.AST, ast.AST] | None = None) -> bool:
@@ -257,20 +303,43 @@ def _names_a_pipe(value: ast.expr, chain: list[ast.AST] | None = None,
             return True
         if isinstance(n, ast.Constant) and n.value == -1:
             return True
-        if chain and isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
-            for i, scope in enumerate(chain):
-                bound, values, default = _bound_values(scope, n.id)
-                if not bound:
-                    continue
-                key = (id(scope), n.id)
-                if key in seen:
-                    break
-                outer = (_scope_chain(scope, parents, chain[-1]) if parents is not None
-                         else chain[i + 1:])
-                if any(_names_a_pipe(v, chain[i:], seen | {key}, parents) for v in values) or (
-                        default is not None and _names_a_pipe(default, outer, seen | {key}, parents)):
-                    return True
-                break
+        if chain and isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and _follows_to_a_pipe(
+                n.id, chain, seen, parents):
+            return True
+    return False
+
+
+def _follows_to_a_pipe(name: str, chain: list[ast.AST], seen: frozenset[tuple[int, str]],
+                       parents: dict[ast.AST, ast.AST] | None) -> bool:
+    """Read ``name`` in the innermost scope of ``chain`` that binds it, through every binding there.
+
+    A ``global`` declaration jumps to the module and a ``nonlocal`` one to the next enclosing
+    scope; a binding made in a nested scope through ``global`` / ``nonlocal`` is read with the
+    scope it binds, in the scope chain of its own statement (S144-P-1149).
+    """
+    i = 0
+    while i < len(chain):
+        scope = chain[i]
+        kind = _declares(scope, name)
+        if kind is not None:
+            i = len(chain) - 1 if kind == "global" else i + 1
+            continue
+        bound, values, default = _bound_values(scope, name)
+        rebinders = _rebinders(scope, name, parents) if parents is not None else []
+        if not (bound or rebinders):
+            i += 1
+            continue
+        key = (id(scope), name)
+        if key in seen:
+            return False
+        inner = seen | {key}
+        outer = (_scope_chain(scope, parents, chain[-1]) if parents is not None
+                 else chain[i + 1:])
+        if any(_names_a_pipe(v, chain[i:], inner, parents) for v in values) or (
+                default is not None and _names_a_pipe(default, outer, inner, parents)):
+            return True
+        return any(_names_a_pipe(v, _scope_chain(v, parents, chain[-1]), inner, parents)
+                   for r in rebinders for v in _bound_values(r, name)[1])
     return False
 
 
@@ -609,6 +678,60 @@ def test_detached_reads_a_parameter_default_in_the_scope_that_evaluates_it():
         # a default in a def nested in a function reads that function's binding, not the class's
         ("import subprocess\nclass C:\n    out = subprocess.PIPE\n    def m(self):\n"
          "        out = None\n        def g(o=out):\n            subprocess.Popen(['x'], stdout=o)\n"),
+    )
+    for src in unpiped:
+        assert "DETACHED" in _facts(src)[0], src
+
+
+def test_detached_honours_global_and_nonlocal():
+    """S144-P-1149: a ``global`` / ``nonlocal`` declaration moves a name's binding to another scope.
+
+    The name was read in the scope that declares it, so ``def setup(): global out; out = PIPE``
+    left the module's ``out`` unbound and a spawn reading it passed as DETACHED, as did a
+    ``nonlocal out; out = PIPE`` in a nested function (the enclosing function's ``out = None`` was
+    all that was read) and a ``global out`` at the spawn that should skip an enclosing function's
+    ``out = None``. Python reads a declared name in the module (``global``) or in the nearest
+    enclosing function that binds it (``nonlocal``), and a binding in the declaring scope binds there.
+    """
+    piped = (
+        # a global rebinding in another function binds the module's name
+        ("import subprocess\ndef setup():\n    global out\n    out = subprocess.PIPE\n"
+         "def f():\n    subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\nclass C:\n    global out\n    out = -1\n"
+         "def f():\n    subprocess.Popen(['x'], stdin=out)\n"),
+        # a global at the spawn skips an enclosing function's binding
+        ("import subprocess\nout = subprocess.PIPE\ndef outer():\n    out = None\n"
+         "    def inner():\n        global out\n        subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\ndef f():\n    global out\n    out = subprocess.PIPE\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        # a nonlocal rebinding binds the enclosing function's name, through more than one hop
+        ("import subprocess\ndef f():\n    out = None\n    def g():\n        nonlocal out\n"
+         "        out = subprocess.PIPE\n    g()\n    subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\ndef f():\n    out = None\n    def g():\n        nonlocal out\n"
+         "        def h():\n            nonlocal out\n            out = subprocess.PIPE\n"
+         "    subprocess.Popen(['x'], stderr=out)\n"),
+        ("import subprocess\ndef f():\n    out = subprocess.PIPE\n    def g():\n        nonlocal out\n"
+         "        subprocess.Popen(['x'], stdout=out)\n"),
+    )
+    for src in piped:
+        assert "DETACHED" not in _facts(src)[0], src
+    unpiped = (
+        # a global at the spawn reads the module, not the enclosing function's PIPE
+        ("import subprocess\nout = None\ndef outer():\n    out = subprocess.PIPE\n"
+         "    def inner():\n        global out\n        subprocess.Popen(['x'], stdout=out)\n"),
+        # a nonlocal binds the nearest enclosing function that binds the name, not an outer one
+        ("import subprocess\ndef f():\n    out = None\n    def g():\n        out = None\n"
+         "        def h():\n            nonlocal out\n            out = subprocess.PIPE\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        # a local binding still shadows a global rebinding elsewhere
+        ("import subprocess\ndef setup():\n    global out\n    out = subprocess.PIPE\n"
+         "def f():\n    out = None\n    subprocess.Popen(['x'], stdout=out)\n"),
+        # a global declared for another name changes nothing
+        ("import subprocess\ndef setup():\n    global other\n    other = subprocess.PIPE\n"
+         "def f():\n    subprocess.Popen(['x'], stdout=out)\n"),
+        # a module-level global is a no-op and terminates
+        ("import subprocess\nglobal out\nout = None\n"
+         "def f():\n    subprocess.Popen(['x'], stdout=out)\n"),
     )
     for src in unpiped:
         assert "DETACHED" in _facts(src)[0], src
