@@ -522,7 +522,33 @@ inventory test below was red from cycle 652):
     on the re-class (sr, aram, arena measured), so both are belt and
     braces. Neither module is in the contrast map: their openers take a
     memo dict first, and keep their fixed sleeps.
-This module pins all ninety-one verdicts at runtime with each test's own opener,
+Audit (2026-12-13, s144 uiux cycle 714, S144-U-767, the page-wide
+detector at the read plus the _RUNNING focus sweep over every Tab stop on
+the booted theme, run inside the probe just before the read, with and
+without each opener's sheet and with its fixed sleep skipped), the two
+s144 uiux focus-ring modules of S144-U-762 and S144-U-763, landed on
+lane/uiux with no row here (the inventory test below was red from cycle
+709):
+  - test_focus_visible_every_page_s144u762: boot-stamped (?theme=, or the
+    arcane default for its 28-page sweep), never swaps in-page; one read
+    per boot that focuses every Tab stop and reads its outline and new
+    box-shadow at once. Its opener adds a transitions- and animations-off
+    sheet, and that sheet is LOAD-BEARING: with it dropped, focus DOES
+    transition the champ select lock button's box-shadow (SR and ARAM, all
+    six themes), the ARAM bench cells' box-shadow, the User Builds champion
+    input's border and box-shadow and the Historical PGR back button's
+    fill and border, and the read then reports 1 (SR), 10 (ARAM) and 1
+    (User Builds) rings under 3:1 that are settled at 3:1 or better. Its
+    1200 ms sleep is a content wait, not a settle: skipped, nothing runs
+    and every page focuses the same count.
+  - test_overlay_focus_ring_every_control_s144u763: boot-stamped
+    (&theme=), never swaps in-page; the same focus-then-read over every
+    overlay Tab stop with the launcher menu open. Its opener adds the same
+    sheet, but with it dropped nothing runs at the read nor on any focus
+    (all 30 theme x family loads), so there it is belt and braces.
+  Neither module is in the contrast map: their reads focus inside the
+  evaluate, which only the focus sweep sees.
+This module pins all ninety-three verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -611,7 +637,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The ninety-one modules audited above, keyed by file name.
+# The ninety-three modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -636,6 +662,7 @@ _COVERED = {
     "test_ds_combo_controls_hit_floor.py",
     "test_ds_knob_inputs_focus_ring.py",
     "test_ds_matchup_text_contrast.py",
+    "test_focus_visible_every_page_s144u762.py",
     "test_footer_mode_pill_contrast.py",
     "test_header_placeholder_pill_contrast.py",
     "test_historical_pgr_text_contrast.py",
@@ -671,6 +698,7 @@ _COVERED = {
     "test_overlay_call_objective_contrast.py",
     "test_overlay_coach_widgets_contrast.py",
     "test_overlay_empty_caption_contrast.py",
+    "test_overlay_focus_ring_every_control_s144u763.py",
     "test_overlay_hotkey_hint_contrast.py",
     "test_overlay_lead_bar_contrast.py",
     "test_overlay_league_text_contrast.py",
@@ -2521,3 +2549,191 @@ def test_question_mark_modules_hold_their_sheets():
     src = (_HERE / f"{_QMARK_BENCH}.py").read_text(encoding="utf-8")
     assert src.count("add_style_tag(content=_SHEET)") == 1
     _holds_no_motion(f"{_QMARK_TONE}.py", m705._NO_MOTION)
+
+
+# S144-U-767: the two focus-ring modules of S144-U-762 (every ui_mock page)
+# and S144-U-763 (the in-game overlay). Both boot-stamp (?theme=, or the
+# default arcane boot) and never swap in-page, but their one read focuses
+# every Tab stop INSIDE the evaluate and reads its ring at once, so the
+# probe sweeps the same focus / blur over the same Tab stops first (the
+# _RUNNING focus sweep on the booted theme, theme put back after).
+_RING_PAGES = "test_focus_visible_every_page_s144u762"
+_RING_OVERLAY = "test_overlay_focus_ring_every_control_s144u763"
+_RING_FOC = ("a[href],button,input,select,textarea,summary,"
+             '[tabindex]:not([tabindex="-1"])')
+
+
+def _ring_run(mock_server, pw_browser, name, case, **opts):
+    import importlib
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    rec = {"reads": 0, "running": [], "reclass_running": [], "reclassed": 0,
+           "dropped": 0, "sleeps": [], "measure": mod._MEASURE,
+           "reclass": None, "swap_n": 0, "swap_running": [], **opts}
+    probe = _ProbeBrowser(pw_browser, rec)
+    ctx = page = None
+    try:
+        if name == _RING_PAGES:
+            # case = (theme or None for the arcane default boot, query).
+            theme, query = case
+            if theme:
+                query = query.replace("/?", f"/?theme={theme}&", 1)
+            ctx, page = mod._open(probe, mock_server, query)
+        else:
+            theme, family = case
+            ctx, page, _errors = mod._open(probe, mock_server, family, theme)
+        booted = page.evaluate(_BOOTED)
+        rec.setdefault("swap", [_RING_FOC, [booted], True])
+        rec["booted"] = booted
+        rec["result"] = mod._measure(page)
+    finally:
+        if page is not None:
+            page.close()
+        if ctx is not None:
+            ctx.close()
+        mock_server._store["data"] = {}
+    return rec
+
+
+def _ring_page_cases():
+    from tests.snapshot_panels import test_focus_visible_every_page_s144u762 as m762
+
+    return ([(None, q) for _n, q in m762.PAGES]
+            + [(t, q) for t, _n, q in m762.THEME_CASES])
+
+
+def _ring_overlay_cases():
+    from tests.snapshot_panels import test_overlay_focus_ring_every_control_s144u763 as m763
+
+    return list(m763.CASES)
+
+
+def _ring_settled(rec, tag):
+    assert rec["reads"] == 1, f"{tag}: the probe saw {rec['reads']} reads"
+    assert rec["swap_n"] > 0, f"{tag}: the focus probe matched no Tab stop"
+    assert rec["result"]["measured"] >= 1, f"{tag}: the read focused nothing"
+    assert not rec["running"], (
+        f"{tag}: a read would straddle a transition:"
+        f" {sorted(set(rec['running']))[:8]}"
+    )
+    assert not rec["swap_running"], (
+        f"{tag}: a focus inside the read would straddle a transition (keep"
+        f" the _NO_MOTION sheet in the opener): {sorted(set(rec['swap_running']))[:8]}"
+    )
+
+
+@pytest.mark.parametrize("case", _ring_page_cases(),
+                         ids=lambda c: f"{c[0] or 'arcane'}-{c[1].split('?', 1)[1]}")
+def test_focus_ring_page_reads_are_settled(mock_server, pw_browser, case):
+    # test_focus_visible_every_page_s144u762: one read per boot (all 28
+    # pages on the arcane default, the three theme pages in the other
+    # five themes), with every focus inside it probed first.
+    rec = _ring_run(mock_server, pw_browser, _RING_PAGES, case)
+    assert rec["booted"] == (case[0] or "arcane"), rec["booted"]
+    _ring_settled(rec, f"{case[0] or 'arcane'}/{case[1]}")
+
+
+@pytest.mark.parametrize("case", _ring_overlay_cases(),
+                         ids=lambda c: f"{c[0]}-{c[1]}")
+def test_overlay_ring_reads_are_settled(mock_server, pw_browser, case):
+    # test_overlay_focus_ring_every_control_s144u763: one read per boot (six
+    # themes x five families, launcher menu open), every focus probed first.
+    rec = _ring_run(mock_server, pw_browser, _RING_OVERLAY, case)
+    assert rec["booted"] == case[0], rec["booted"]
+    _ring_settled(rec, f"{case[0]}/{case[1]}")
+
+
+# The four U-762 pages whose Tab stops DO transition on focus, measured with
+# the opener's _NO_MOTION sheet dropped (s144 uiux cycle 714, every theme on
+# the champ select SR page), and how many rings the module's own read then
+# reports under 3:1 because it read the ring mid-transition.
+_RING_LOAD_BEARING = [
+    ("/?ui_mock=1&mode=sr#champ-select",
+     {"button#csv-lock-btn.csv-lock-btn :: box-shadow"}, 1),
+    ("/?ui_mock=1&mode=aram#champ-select",
+     {"button#csv-lock-btn.csv-lock-btn :: box-shadow",
+      "div.csv-bench-cell.is-clickable :: box-shadow"}, 10),
+    ("/?ui_mock=1#user-builds",
+     {"input#ub-champion-input :: box-shadow",
+      "input#ub-champion-input :: border-top-color"}, 1),
+    ("/?ui_mock=1#historical-pgr",
+     {"button#hpgr-back.hpgr-back :: background-color",
+      "button#hpgr-back.hpgr-back :: border-top-color"}, 0),
+]
+
+
+def _ring_drop(name):
+    import importlib
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    return {"drop_sheet": mod._NO_MOTION}
+
+
+@pytest.mark.parametrize(("query", "want", "faint"), _RING_LOAD_BEARING,
+                         ids=[q.split("?", 1)[1] for q, _w, _f in _RING_LOAD_BEARING])
+def test_focus_ring_page_sheet_is_load_bearing(
+        mock_server, pw_browser, query, want, faint):
+    # With the U-762 opener's sheet dropped, these Tab stops transition on
+    # focus and the read lands mid-transition: the sheet is the fix, not
+    # belt and braces. This is also the focus probe's not-blind control.
+    rec = _ring_run(mock_server, pw_browser, _RING_PAGES, (None, query),
+                    **_ring_drop(_RING_PAGES))
+    assert rec["dropped"] == 1, rec
+    assert not rec["running"], sorted(set(rec["running"]))
+    seen = {r.split(": ", 1)[1] for r in rec["swap_running"]}
+    assert want <= seen, f"{query}: the focus probe missed {sorted(want - seen)}"
+    assert len(rec["result"]["faint"]) == faint, rec["result"]["faint"]
+
+
+@pytest.mark.parametrize("query", [q for q, _w, _f in _RING_LOAD_BEARING]
+                         + ["/?ui_mock=1#home"],
+                         ids=lambda q: q.split("?", 1)[1])
+def test_focus_ring_page_sleep_settles_nothing(mock_server, pw_browser, query):
+    # The U-762 opener's 1200 ms sleep is a content wait for the ui_mock
+    # fetches, not a settle: with the sheet on and the sleep skipped,
+    # nothing runs at the read nor on any focus inside it.
+    rec = _ring_run(mock_server, pw_browser, _RING_PAGES, (None, query),
+                    skip_sleep=True)
+    assert rec["sleeps"] == [1200], rec["sleeps"]
+    _ring_settled(rec, query)
+
+
+@pytest.mark.parametrize("family", ["sr", "aram", "arena", "mayhem", "tft"])
+def test_overlay_ring_sheet_is_belt_and_braces(mock_server, pw_browser, family):
+    # With the U-763 opener's sheet dropped nothing runs at the read nor on
+    # any focus inside it (all 30 theme x family loads measured, s144 uiux
+    # cycle 714): the sheet is belt and braces there. A new focus
+    # transition on an overlay control fails here; re-audit then.
+    rec = _ring_run(mock_server, pw_browser, _RING_OVERLAY, ("ember", family),
+                    **_ring_drop(_RING_OVERLAY))
+    assert rec["dropped"] == 1, rec
+    _ring_settled(rec, f"ember/{family}")
+
+
+def test_overlay_ring_focus_probe_sees_a_transition(mock_server, pw_browser):
+    # The focus probe is not blind on the overlay: given a box-shadow
+    # transition on the launcher menu rows, it is caught on their focus.
+    rec = _ring_run(
+        mock_server, pw_browser, _RING_OVERLAY, ("arcane", "sr"),
+        inject=("#ovx-launcher-menu .ovx-menu-row"
+                " { transition: box-shadow 2s linear !important; }",),
+        **_ring_drop(_RING_OVERLAY))
+    assert rec["dropped"] == 1, rec
+    assert any("ovx-menu-row" in r and r.endswith(":: box-shadow")
+               for r in rec["swap_running"]), sorted(set(rec["swap_running"]))[:8]
+
+
+def test_focus_ring_modules_hold_their_sheet():
+    # Both openers add their transitions- and animations-off sheet once,
+    # before the read (load-bearing on U-762, belt and braces on U-763).
+    import importlib
+
+    for name in (_RING_PAGES, _RING_OVERLAY):
+        mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+        for rule in ("transition:none!important", "animation:none!important"):
+            assert rule in mod._NO_MOTION, (name, rule)
+        src = (_HERE / f"{name}.py").read_text(encoding="utf-8")
+        assert src.count("page.add_style_tag(content=_NO_MOTION)") == 1, name
+        assert src.index("add_style_tag(content=_NO_MOTION)") < src.index(
+            "def _measure("), name
+
