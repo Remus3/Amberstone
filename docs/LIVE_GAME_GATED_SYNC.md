@@ -7869,6 +7869,29 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   reports, and the main checkout's working copies still equal HEAD and `main` (blobs `76e46304`,
   `eb17907a`, `a57cb56e`). S144-G-149 (stamp, refuse, re-bake) is still the fix and still a merger
   act; no G7-13 game counts until it lands.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 273, 2026-12-14, source read at `99bf1ab5b`
+  on a lane holding `main` `57d4b0148`; no game up, :8888 `/api/state` and :2999 both curl 000;
+  NOT a tick; S144-G-201).** STALE in the cycle 258 block (kept as its record): "the last
+  `ENGINE_VERSION` change is now `2ce7851be`" at 1.292.0 / patch 16.23.1. The s186 C1 bump
+  (`3617283640`, 2026-12-09) moved the engine to 1.293.0 at patch 16.24.1
+  (`data/daemon_slayer/current.txt`; DS `:8860/health` reads the same, 173 champions), so the last
+  `ENGINE_VERSION` change is now `3617283640`. THE VERDICT HOLDS: the three reports are unchanged
+  (last commits still `2be989c44` for the base report and `36d00f5ac` for `bruiser/` and
+  `squishy/`; no lane/* branch carries a commit past `main` touching them,
+  `live_flip_eyeball.py` (last still `45d983399f`) or `tools/live_flip_watcher.py` (last still
+  `f469993420`, docstrings only)); none of the three JSON files holds an `engine`, `patch` or
+  `engine_version` key; the watcher still has no engine refusal and its `_verdict_for` docstring
+  still claims the seams are "computed identically in each report". RE-BAKE AT 1.293.0 (same
+  command as cycle 157, `--out-dir` a gitignored worktree scratch dir, exit 0, 0.7 s, a second
+  bake byte-identical, tracked reports untouched): of the 40 (champion, seam) pairs, 35 changed
+  their OFF or ON top-6 against the committed base report (`off_top` 34, `on_top` 34); the 5
+  unchanged pairs are again `RF2_survivability_hps` for all 4 champions and Ezreal
+  `DSP2_exempt_offclass`; no `moves` flag, `moved_seams` set, mode (ARAM) or level (13) differs, and
+  the moved seams per champion are the cycle 258 list unchanged. SLICE (d) GATE (1) RE-MEASURED:
+  with `3617283640` as the engine change, the commit-order predicate below exits 1 (RED) for all 3
+  reports, and the main checkout's working copies still equal `main` (blobs `76e46304`,
+  `eb17907a`, `a57cb56e`). S144-G-149 (stamp, refuse, re-bake) is still the fix and still a merger
+  act; no G7-13 game counts until it lands.
   **SEAM TRANSPORT RE-CHECK 2026-11-11 (lane 9 s144 cycle 158, S144-G-151 slice (c); source read at
   `b9d2c2c82`; no game up, :8888 and :2999 both refused; NOT a tick).** Which seam state each live
   surface actually ranks with, measured by `inspect.signature` and by reading every production
