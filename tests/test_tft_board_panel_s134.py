@@ -74,7 +74,8 @@ _REAL_ITEM_IDS = [
     ("DA_Component_Spatula", "Spatula"),
     ("DA_Artifact_AegisOfDawn", "Aegis of Dawn"),
     ("DA_Artifact_TheIndomitable", "The Indomitable"),
-    ("DA_Artifact_NavoriFlickerblade", "Navori Flickerblade"),
+    # S144-U-795: a DA_ id's own set-data row, the recorded EOG string
+    ("DA_Artifact_NavoriFlickerblade", "Flickerblades"),
     ("DA_GiantSlayer_Radiant", "Radiant Giant Slayer"),
     ("DA_ThiefsGlovesRadiant", "Radiant Thief's Gloves"),
     ("DA_KrakensFury_Radiant", "Radiant Kraken's Fury"),

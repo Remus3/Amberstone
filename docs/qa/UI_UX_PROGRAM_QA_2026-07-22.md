@@ -6884,3 +6884,33 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - ASCII: 0 non-ASCII and 0 CR bytes in every touched file.
   - HIERARCHY: a scratch pixel capture of the board widget (not committed) shows the 1/2/3 pip columns legibly, gold at 3 stars, beside the brighter name.
 - Reverses if: a later TFT set ships a unit name wider than the 112 px box at the 13 px floor (then the name needs a second line or a smaller floor ruling), or the row height changes.
+
+### S144-U-795 - a DA_ TFT item id reads the game's own name, and the board chip never cuts a served name (s144 uiux cycle 742, run s144u742-85256d)
+
+- Measured before the fix (recorded EOG files under `ops/runtime/tft_qa`, read only; 111 DA_ id/name pairs, 77 of them items with a set-data row):
+  - The set data's own row (`data/meta/tft_set*_cdragon.json` `items[].name`) equals the client's EOG display string for 77 of 77.
+  - `tft/tft_standalone.py` `clean_item_name` served 75 of 77. The two misses were `DA_18_EmblemSlayer` ("Slayer Emblem", the game says "Ravager Emblem") and `DA_Artifact_NavoriFlickerblade` ("Navori Flickerblade", the game says "Flickerblades"). S144-U-792 only took a name that spells the id's letters.
+  - The same guard kept the set suffix or the client's category word on 313 more DA_ ids, for example "Lucky718", "Abandon Ship18", "Consumable Champion Duplicator".
+  - The other 34 recorded pairs are trait ids, which `clean_item_name` never names.
+- Ruling (this reverses the two S144-U-792 "never renamed" pins for DA_ ids): a DA_ id's own set-data row wins when the set files agree on one usable name, meaning non-empty, ASCII after the curly-apostrophe fold, and at most 40 chars.
+  - DA_ is the client's live id form, and the EOG evidence vouches for it.
+  - Every other prefix keeps S144-U-792's letters-only rule, because the set data calls `TFT_Item_RapidFireCannon` "Red Buff".
+  - An own-row rename is never lent to another id through the split map.
+  - After the fix, `clean_item_name` serves all 77 recorded item names.
+- Panel half: the dashboard board chip cut every item name at 28 chars (`web/js/panels/active_match.js` `_amTftBoard`, `_amText(i, 28)`). The longest served name is now "Armor and Magic Resist Booster" (30), and the headless render painted it as "Armor and Magic Resist Boost".
+  - The clip is now the producer's own cap, 40. The items line already wraps unclamped (S144-U-290), so a longer name grows the chip inside the fixed board box and never reflows the page.
+  - Before this ruling, 5 DA_ names were over 28 chars. Now only 1 is, and it paints whole.
+- Pins:
+  - New `tests/test_tft_item_own_row_s144u795.py`: the recorded names and the dropped-suffix names; non-DA_ ids keep the letters-only rule; over every set-data id, a DA_ row is served exactly (at least 300 such ids), and every other id spells its split.
+  - New `tests/snapshot_panels/test_tft_board_own_row_item_names_s144u795.py`: the chip clip is at least the producer cap. A 10-unit board carrying the three longest served DA_ names, plus "Ravager Emblem" / "Flickerblades", paints every name exactly as served and whole at 16 px, with the 1920x920 geometry unchanged.
+  - Updated: the S144-U-792 "never renamed" list (the two DA_ ids moved out, and its letters-only sweep skips DA_ ids with its anchor re-measured to 25), and the s134 `_REAL_ITEM_IDS` Navori row (now "Flickerblades").
+  - `tests/guard_data/web_live_half/js_panels.txt`: the `web/js/panels/active_match.js` row is re-captured. It was the only drifted row.
+- 5-phase audit (headless Chromium, snapshot harness, `?ui_mock=1&mode=tft_round#active-match` at 1920x920):
+  - STRUCTURE: 0 page errors. Each chip still holds the name, then the items line. The ten chips render.
+  - TYPOGRAPHY: the items line computes 16 px (`--fs-xs`). No token changed.
+  - HIT-TARGETS: nothing interactive added.
+  - ASCII: every served name is ASCII (asserted over the whole set data). 0 non-ASCII and 0 CR bytes in every touched file.
+  - HIERARCHY: the unit name stays above its items. The BUILD pane rect, the five columns and the 920 px page are unchanged (`_assert_baseline_geometry`).
+- Reverses if:
+  - a recorded EOG string disagrees with a DA_ id's own set-data row (then that row needs an override, or the rule narrows), or
+  - a served name exceeds 40 chars (the producer then falls back to the split).

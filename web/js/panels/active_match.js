@@ -1360,8 +1360,11 @@ function _amTftBoard(p) {
     const name = _amText(u.name, 24);
     if (!name) continue;
     const star = _amIntIn(u.star, 1, 4) || 1;
+    // S144-U-795: the clip is the producer's own cap (clean_item_name, 40),
+    // so a served game name ("Armor and Magic Resist Booster") is never cut;
+    // the items line wraps, unclamped (S144-U-290).
     const items = (Array.isArray(u.items) ? u.items : [])
-      .map((i) => _amText(i, 28)).filter(Boolean).slice(0, 3);
+      .map((i) => _amText(i, 40)).filter(Boolean).slice(0, 3);
     out.push({ name, star, items });
   }
   return out;

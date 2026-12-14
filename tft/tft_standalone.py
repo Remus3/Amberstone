@@ -459,7 +459,8 @@ _ITEM_SMALL_WORDS = frozenset({"Of", "The", "And"})
 def clean_item_name(raw) -> str:
     # DA_GuinsoosRageblade -> "Guinsoo's Rageblade": the game's own item name
     # from the ingested set data (_item_display_names) where it spells the
-    # id's split, else the split (_split_item_name). ASCII, at most 40 chars.
+    # id's split or is a DA_ id's own row, else the split (_split_item_name).
+    # ASCII, at most 40 chars.
     """Return the board name of a TFT item id ("" for a non-id)."""
     split = _split_item_name(raw)
     if not split:
@@ -475,14 +476,19 @@ def clean_item_name(raw) -> str:
 # Review (EOG display names) reading "Guinsoo's Rageblade" / "B.F. Sword".
 # The set data's name is taken only when it folds to the split's letters and
 # digits: it restores what the id dropped and never renames an item (an Ornn
-# artifact or a set-renamed emblem keeps the split). The id's own entry wins
+# artifact keeps the split; a DA_ id is the S144-U-795 exception below). The
+# id's own entry wins
 # (DA_Component_TearOfTheGoddess is "Tear Of The Goddess", the recorded EOG
 # string, though TFT_Item_TearOfTheGoddess is "Tear of the Goddess"), and an
 # id the data names otherwise keeps its split (TFT_Item_RapidFireCannon is
 # "Red Buff" there, so never "Rapid Firecannon" off DA_Artifact_'s split); an
 # id the data lacks (DA_KrakensFury_Radiant spelled another way) takes the
-# name of its split only when every id with that split agrees. Built once
-# per process, under a lock.
+# name of its split only when every id with that split agrees.
+# S144-U-795 ruling: a DA_ id's own row wins even when it does not spell
+# the split (DA_18_EmblemSlayer is "Ravager Emblem", DA_Lucky718 "Lucky 7"):
+# that row equals the recorded EOG string for 77 of 77 recorded DA_ ids.
+# Every other prefix keeps the letters-only rule above. Built once per
+# process, under a lock.
 _ITEM_NAMES: dict = {"map": None}
 _item_names_lock = threading.Lock()
 _FOLD_DROP = re.compile(r"[^0-9a-z]")
@@ -531,11 +537,14 @@ def _add_item_display_name(by_id: dict, named: dict, api: object,
     name = name if isinstance(name, str) else ""
     name = name.replace(chr(0x2019), "'").encode("ascii", "ignore").decode("ascii")
     name = " ".join(name.split())
-    if not (name and len(name) <= _ITEM_NAME_MAX
-            and _fold_name(name) == _fold_name(split)):
+    if len(name) > _ITEM_NAME_MAX:
         name = ""
-    by_id.setdefault(api, set()).add(name)
-    if name:
+    spelled = bool(name) and _fold_name(name) == _fold_name(split)
+    # S144-U-795: a DA_ id (the client's live form) takes its own row even
+    # when the name is not the split's letters; never lent through the split
+    by_id.setdefault(api, set()).add(
+        name if spelled or api.startswith("DA_") else "")
+    if spelled:
         named.setdefault(split, set()).add(name)
 
 

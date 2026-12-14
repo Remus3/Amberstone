@@ -59,9 +59,10 @@ def test_item_reads_the_games_name(raw, name):
 
 @pytest.mark.parametrize(("raw", "split"), [
     # the set data names these something the id does not spell: never renamed
-    ("DA_18_EmblemSlayer", "Slayer Emblem"),
+    # (S144-U-795 moved DA_18_EmblemSlayer and DA_Artifact_NavoriFlickerblade
+    # to their own rows, the recorded EOG strings; a DA_ id's own row wins,
+    # tests/test_tft_item_own_row_s144u795.py)
     ("TFT4_Item_OrnnMuramana", "Ornn Muramana"),
-    ("DA_Artifact_NavoriFlickerblade", "Navori Flickerblade"),
     # an id the data names otherwise never borrows another id's name: the
     # data calls TFT_Item_RapidFireCannon "Red Buff", and only
     # DA_Artifact_RapidFireCannon is "Rapid Firecannon"
@@ -82,12 +83,15 @@ def test_non_id_is_empty(raw):
 
 
 def test_every_restored_name_only_restores_punctuation_and_fits():
-    """Over every item id in the set data: the served name is ASCII, at most
-    40 chars, and spells the same letters and digits as the id's split."""
+    """Over every non-DA_ item id in the set data: the served name is ASCII,
+    at most 40 chars, and spells the same letters and digits as the id's
+    split. (A DA_ id takes its own row since S144-U-795; that file pins it.)"""
     items = json.loads(_CDRAGON.read_text(encoding="utf-8"))["items"]
     restored = 0
     for it in items:
         raw = it.get("apiName")
+        if isinstance(raw, str) and raw.startswith("DA_"):
+            continue
         got = ts.clean_item_name(raw)
         split = ts._split_item_name(raw)
         assert got.isascii() and len(got) <= 40, (raw, got)
@@ -95,7 +99,9 @@ def test_every_restored_name_only_restores_punctuation_and_fits():
         if got != split:
             restored += 1
             assert got == it["name"], (raw, got, it["name"])
-    assert restored >= 60, restored  # an empty index must not pass
+    # an empty index must not pass (25 non-DA_ restorations measured in
+    # S144-U-795; the DA_ ids moved to the own-row file)
+    assert restored >= 20, restored
 
 
 def test_names_are_not_restored_from_a_missing_set_file(tmp_path, monkeypatch):
