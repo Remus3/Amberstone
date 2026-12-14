@@ -58,8 +58,17 @@ RETENTION_TTL_S = 120.0
 # transient window we want to bridge - so only the *string* is listed.
 # Any other non-str phase (the relay JSON can carry a list or a dict)
 # names no phase either and is treated like ``None``: it holds.
+#
+# Every documented gameflow phase is on exactly one side: listed here, or
+# one of the transition phases that hold (ChampSelect, GameStart,
+# InProgress, Reconnect). "CheckedIntoTournament" is the Clash
+# pre-champ-select lobby (a kept champ-select there pre-flipped the
+# dashboard to the previous queue's mode, since champ_select outranks the
+# lobby in _state_builder._preflip_mode_from_lcu); "FailedToLaunch" means
+# the game champ-select led to will not run (s144 true-audit cycle 655).
 _CLEAR_PHASES = frozenset({
-    "Lobby", "Matchmaking", "ReadyCheck", "None",
+    "Lobby", "Matchmaking", "CheckedIntoTournament", "ReadyCheck", "None",
+    "FailedToLaunch",
     "EndOfGame", "PreEndOfGame", "WaitingForStats", "TerminatedInError",
 })
 
