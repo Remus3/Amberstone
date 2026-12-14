@@ -220,11 +220,5 @@
       "Celestial Opposition", "Dream Maker", "Zaz'Zak's Realmspike",
       "Solstice Sleigh", "Bloodsong"
     ]
-  },
-
-  "lethality_collector": {
-    "kind": "functional",
-    "rule": "The Collector and Edge of Night both build from Serrated Dirk; their lethality + base AD overlap is partly redundant. Most assassins pick one as the lethality core.",
-    "items": ["The Collector", "Edge of Night", "Youmuu's Ghostblade", "Opportunity"]
   }
 }
