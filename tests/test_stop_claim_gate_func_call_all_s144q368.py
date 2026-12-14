@@ -31,7 +31,8 @@ DECISIONS (recorded in the commit):
 - A count the walk cannot know (an unknown word, or more than nine
   words) reads the nine positions and one unknown word after them: the
   tenth word is not read (STILL_MISSES). Reverses if: a measured miss
-  needs more positions bound.
+  needs more positions bound. It did: since S144-Q-453 a known count
+  past nine is read, with its positions (CLOSED_BY_Q453).
 - A body that reads `$@` / `$*` only inside single quotes, after a
   backslash, or that may move its positions (`shift` / `set`) binds
   none, as S144-Q-361 decided for `$1`.
@@ -116,12 +117,18 @@ UNCHANGED = [
     ("f(){ git -C ../rc commit $1; }; f -n", ["rc"]),
 ]
 # Git Bash runs the commit in rc; the walk still misses each (filed as
-# the residue of this row): an unknown word or a tenth word (the count
-# is unknown past nine), a git word joined from a call's word.
+# the residue of this row): an unknown word, a git word joined from a
+# call's word.
 STILL_MISSES = [
     'f(){ git -C ../rc commit "$@"; }; f $UNKNOWN -n',
-    'f(){ git -C ../rc commit "$@"; }; f 1 2 3 4 5 6 7 8 9 -n',
     'f(){ g"$@" -C ../rc commit -n; }; f it',
+]
+# Counted at rc since S144-Q-453 (a count past nine is known and binds
+# its positions; pinned in
+# tests/test_stop_claim_gate_call_pos_past_nine_s144q453.py). It was a
+# miss here: a tenth word.
+CLOSED_BY_Q453 = [
+    'f(){ git -C ../rc commit "$@"; }; f 1 2 3 4 5 6 7 8 9 -n',
 ]
 # Counted at rc since S144-Q-382 (a `shift` moves the positions; pinned
 # in tests/test_stop_claim_gate_func_call_shift_s144q382.py).
@@ -209,6 +216,14 @@ def test_still_misses(shape, tmp_path):
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q382)
 def test_closed_by_s144q382(shape, tmp_path):
+    caller, _ = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert [Path(t).name for t in gate._bypass_targets(shape, caller)] == [
+        "rc"]
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q453)
+def test_closed_by_s144q453(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     assert gate._has_bypass(shape) is True
     assert [Path(t).name for t in gate._bypass_targets(shape, caller)] == [
@@ -309,7 +324,9 @@ def test_nothing_is_read_without_a_bound_count_or_the_mode():
     (("$NOPE",), gate._UNSET),
     (("*",), gate._UNSET),
     (tuple("123456789"), "9"),
-    (tuple("123456789") + ("x",), gate._UNSET),
+    # S144-Q-453: a count past nine is known (it was _UNSET before).
+    (tuple("123456789") + ("x",), "10"),
+    (tuple("123456789") + ("x", "*"), gate._UNSET),
 ])
 def test_func_all_count(args, count):
     variables = {"x": "p q", "e": ""}

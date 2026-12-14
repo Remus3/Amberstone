@@ -29,7 +29,8 @@ DECISIONS (recorded in the commit):
   either, so it stays a miss (STILL_MISSED), as before this row.
 - A call that binds more than 9 words still binds an unknown count
   (_func_all_count), so a position past 9 such a call binds reads
-  unknown, never empty (NOT_RUN / STILL_MISSED).
+  unknown, never empty (NOT_RUN). S144-Q-453 since binds such a call's
+  count and its positions past 9 (CLOSED_BY_Q453).
 """
 from __future__ import annotations
 
@@ -72,17 +73,24 @@ UNCHANGED_AT_RC = [
     "f(){ git -C ../rc commit ${9:--n}; }; f a",
     "f(){ git -C ../rc commit ${10:--n} $1; }; f",
 ]
-# Bash runs the commit in rc; not counted. A position past 9 a call binds
-# (the count reads unknown past 9 words, _func_all_count), a position
-# written with a leading zero (no _FUNC_ARGS_HINT reads one), and the
-# top-level shell's positions (never read, `${1:--n}` is missed too).
+# Bash runs the commit in rc; not counted. A position written with a
+# leading zero (no _FUNC_ARGS_HINT reads one), and the top-level shell's
+# positions (never read, `${1:--n}` is missed too).
 STILL_MISSED = [
-    "f(){ git -C ../rc commit ${10:-x}; }; f 1 2 3 4 5 6 7 8 9 -n",
-    "g(){ git -C ../rc commit ${10}; }; g 1 2 3 4 5 6 7 8 9 -n",
-    "f(){ git -C ../rc commit ${12:--n}; }; f a b c d e f g h i j k",
     "f(){ git -C ../rc commit ${01:--n}; }; f",
     "f(){ git -C ../rc commit ${010:--n}; }; f 1 2 3 4 5 6 7 8 x",
     "git -C ../rc commit ${10:--n}",
+]
+
+
+# Counted at rc since S144-Q-453 (a call passing more than 9 words binds
+# its count and its positions past 9; pinned in
+# tests/test_stop_claim_gate_call_pos_past_nine_s144q453.py). Each was
+# STILL_MISSED here.
+CLOSED_BY_Q453 = [
+    "f(){ git -C ../rc commit ${10:-x}; }; f 1 2 3 4 5 6 7 8 9 -n",
+    "g(){ git -C ../rc commit ${10}; }; g 1 2 3 4 5 6 7 8 9 -n",
+    "f(){ git -C ../rc commit ${12:--n}; }; f a b c d e f g h i j k",
 ]
 
 
@@ -158,6 +166,14 @@ def test_still_missed(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert gate._has_bypass(shape) is False
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q453)
+def test_closed_by_s144q453(shape, tmp_path):
+    caller, rc_common = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize(("text", "reads"), [

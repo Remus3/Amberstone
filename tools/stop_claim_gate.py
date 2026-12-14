@@ -5065,11 +5065,29 @@ _FUNC_NESTED_HEADS = 2
 _FUNC_SELF_REDEF = contextvars.ContextVar("stop_claim_gate_func_self_redef",
                                           default=True)
 # S144-Q-361: the positions bound, as variable names (bash reads `$10` as
-# `${1}0`; the walk reads it as the name "10", never bound).
+# `${1}0`; the walk reads it as the name "10", never bound). S144-Q-453:
+# a call passing more words binds those past 9 too (_func_positions),
+# except where its body holds such a `$10` (_FUNC_POS_DIGITS).
 _FUNC_POSITIONS = tuple("123456789")
 # S144-Q-361: a reference to a bound position, past single-quoted spans,
 # as _VAR_REF reads one (`$1x` is the name "1x" there, never bound).
-_FUNC_POS_REF = re.compile(r"'[^']*'|\$\{([1-9])\}|\$([1-9])(?!\w)")
+# S144-Q-453: a `${N}` past 9 too (measured with Git Bash 5.2.37: `g(){
+# git -C <rc> commit ${10}; }; g 1 2 3 4 5 6 7 8 9 -n` runs the commit
+# in <rc>), and a `$1` that a digit follows (bash reads `$10` as `${1}0`,
+# so the body reads a position; _FUNC_POS_DIGITS keeps the walk from
+# reading it as the 10th word).
+_FUNC_POS_REF = re.compile(
+    r"'[^']*'|\$\{([1-9][0-9]*)\}|\$([1-9])(?!\w)|\$([1-9])(?=[0-9])")
+# S144-Q-453: a position past 9, as a variable name (_func_positions).
+_FUNC_POS_PAST = re.compile(r"[1-9][0-9]+")
+# S144-Q-453: a reference the walk reads as a position past 9 that bash
+# does not: an unbraced `$10` (bash `${1}0`; _VAR_REF reads the name
+# "10"), with a scope or `env:` prefix too, or a braced `${X:10}` the
+# scoped reader may read so; anywhere in the text, quotes included (a
+# literal one only makes the positions past 9 unknown). A body holding
+# one binds every position past 9 unknown (_func_bound).
+_FUNC_POS_DIGITS = re.compile(
+    r"\$(?:\w+:)?[1-9][0-9]+(?!\w)|\$\{\w+:[1-9][0-9]+\}")
 # S144-Q-361: a word that may move a body's positions.
 _FUNC_POS_MOVE = re.compile(r"(?<![\w-])(?:shift|set)(?![\w-])")
 # S144-Q-361: a character that makes a passed word's count unknown when
@@ -5192,10 +5210,12 @@ _FUNC_SHIFT_WORD = re.compile(r"shift(?:[ \t]+(\d{1,2}))?[ \t]*")
 _FUNC_ALL_FROM_REF = re.compile(
     r"'[^']*'|\$(?:\{([@*])(?::([1-9]\d?))?\}|([@*]))")
 # S144-Q-382: a position reference _func_shift_text moves, past
-# single-quoted spans; groups: `${N}`, `$N`, the `$@` / `$*` sign braced,
+# single-quoted spans; groups: `${N}` (S144-Q-453: past 9 too; measured
+# with Git Bash 5.2.37: `f(){ shift; git -C <rc> commit ${10}; }; f 0 1
+# 2 3 4 5 6 7 8 -n x` runs no `-n`), `$N`, the `$@` / `$*` sign braced,
 # its start, the bare sign.
 _FUNC_SHIFT_REF = re.compile(
-    r"'[^']*'|\$\{([1-9])\}|\$([1-9])(?!\w)"
+    r"'[^']*'|\$\{([1-9][0-9]*)\}|\$([1-9])(?!\w)"
     r"|\$\{([@*])(?::([1-9]\d?))?\}|\$([@*])")
 # S144-Q-382: the hint's word: a `shift`, or a `${@:N}` / `${*:N}`.
 _FUNC_SHIFT_HINT = re.compile(r"(?<![\w-])shift(?![\w-])|\$\{[@*]:")
@@ -5225,7 +5245,9 @@ def _func_shift_text(text: str, offset: int) -> str:
     """Return TEXT with its positions read OFFSET later (S144-Q-382).
 
     Each `$N` / `${N}` past single-quoted spans is `${N+OFFSET}` (past
-    `${9}` a name no call binds, so it reads unknown), and each `$@` /
+    the last word a call passed it reads unknown; S144-Q-453: a `${N}`
+    past 9 moves too, and a position past 9 the call passed is bound,
+    _func_positions), and each `$@` /
     `$*` / `${@}` / `${*}` / `${@:N}` / `${*:N}` reads from OFFSET
     positions later (`${@:N+OFFSET}`). TEXT itself for OFFSET 0.
     S144-Q-449: under _DEFAULT_EXPAND a `${@:-WORD}` / `${@-WORD}` (`*`
@@ -5326,14 +5348,14 @@ def _func_all_count(variables: dict, args: tuple) -> str:
     """Return the count of words a call passing ARGS binds (S144-Q-368).
 
     Read as _func_positions reads them: a str, or _UNSET when a word's
-    count is unknown or the words are more than the positions bound.
+    count is unknown (S144-Q-453: past 9 words too, no longer _UNSET).
     S144-Q-384: the words _func_words reads. Pure.
     """
     values, known = _func_words(variables, args)
     if not known:
         return _UNSET
-    count = len(values)
-    return str(count) if count <= len(_FUNC_POSITIONS) else _UNSET
+    # S144-Q-453: a count past 9 too (_func_positions binds past 9).
+    return str(len(values))
 
 
 def _func_all_use(text: str, seed: tuple) -> bool:
@@ -5376,13 +5398,13 @@ def _func_all_piece(variables: dict, *, quoted: bool, start: int = 1) -> str:
     else by a space; nine and one _UNSET word when the count is unknown.
     The count may be tagged (_tagged_values): the unknown word is then
     the tagged value itself, so it reads as a value's word. S144-Q-382:
-    from `${START}` on (a `${@:START}`).
+    from `${START}` on (a `${@:START}`). S144-Q-453: past `${9}` too.
     """
     count = variables[_FUNC_ALL_COUNT]
     unknown = _UNSET in count
     total = (len(_FUNC_POSITIONS) if unknown
              else int(count.replace(_OWN_MARK, "")))
-    pieces = ["${" + key + "}" for key in _FUNC_POSITIONS[start - 1:total]]
+    pieces = ["${" + str(n) + "}" for n in range(start, total + 1)]
     if unknown:
         pieces.append(count)
     return ('" "' if quoted else " ").join(pieces)
@@ -6145,12 +6167,23 @@ def _func_positions(variables: dict, args: tuple) -> dict:
 
     The words _func_words reads; position n is the n-th word, empty past
     the last, and unknown (_UNSET) past the last when a word's count is
-    unknown. Pure.
+    unknown. S144-Q-453: a word past the 9th binds its position too
+    (measured with Git Bash 5.2.37: `g(){ git -C <rc> commit ${10}; }; g
+    1 2 3 4 5 6 7 8 9 -n` runs the commit in <rc>), and a position past 9
+    VARIABLES hold (a caller's call bound it) reads as one past the last
+    (bash binds a call's own positions only). Pure.
     """
     values, known = _func_words(variables, args)
     fill = "" if known else _UNSET
-    return {key: values[n] if n < len(values) else fill
-            for n, key in enumerate(_FUNC_POSITIONS)}
+    bound = {key: values[n] if n < len(values) else fill
+             for n, key in enumerate(_FUNC_POSITIONS)}
+    for n in range(len(_FUNC_POSITIONS), len(values)):
+        bound[str(n + 1)] = values[n]
+    for key in variables:
+        if (key not in bound and isinstance(key, str)
+                and _FUNC_POS_PAST.fullmatch(key)):
+            bound[key] = fill
+    return bound
 
 
 def _func_bind(variables: dict, args: "tuple | None",
@@ -6172,9 +6205,15 @@ def _func_bound(variables: dict, args: tuple, text: str = "") -> dict:
     their count too (_func_all_count, under _FUNC_ALL_COUNT). S144-Q-429:
     the count also when TEXT, the body the call runs, reads a position in
     a default form under _DEFAULT_EXPAND (_default_pos_unset reads it).
-    Pure.
+    S144-Q-453: every position past 9 is unknown (_UNSET) when TEXT holds
+    a reference the walk would read as one where bash does not
+    (_FUNC_POS_DIGITS: `$10` is `${1}0`). Pure.
     """
     bound = _func_positions(variables, args)
+    if _FUNC_POS_DIGITS.search(text):
+        for key in bound:
+            if _FUNC_POS_PAST.fullmatch(key):
+                bound[key] = _UNSET
     if _FUNC_CALL_ALL.get() is True or (
             _DEFAULT_EXPAND.get() is True
             and any(name.isdigit() for name in _default_names(text))):
@@ -6195,13 +6234,14 @@ def _func_moves(statements: "tuple | list") -> bool:
 def _func_pos_refs(text: str) -> bool:
     """Return whether TEXT reads a bound position (S144-Q-361).
 
+    S144-Q-453: `${N}` past 9 too, and a `$1` a digit follows (`$10`).
     S144-Q-368: or, under _FUNC_CALL_ALL, every position (_func_all_refs).
     S144-Q-429: or, under _DEFAULT_EXPAND, a position in a default form
     (`${1:-WORD}`, _default_names; S144-Q-452: past 9 too,
     _FUNC_DEFAULT_POS). S144-Q-449: or, under both, a
     `${@:-WORD}` / `${@-WORD}` (`*` too, _FUNC_ALL_DEFAULT_SCAN). Pure.
     """
-    return (any(match.group(1) or match.group(2)
+    return (any(match.group(1) or match.group(2) or match.group(3)
                 for match in _FUNC_POS_REF.finditer(text))
             or (_FUNC_CALL_ALL.get() is True and _func_all_refs(text))
             or (_DEFAULT_EXPAND.get() is True

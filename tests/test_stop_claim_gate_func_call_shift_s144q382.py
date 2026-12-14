@@ -21,7 +21,8 @@ DECISIONS (recorded in the commit):
 - A chained or conditional `shift`, `shift | true`, `set --`, a tenth
   word and an inlined callee's positions stay as they were
   (STILL_MISSES; filed as the S144-Q-382 residue). The inlined callee's
-  positions count since S144-Q-426 (CLOSED_BY_Q426).
+  positions count since S144-Q-426 (CLOSED_BY_Q426), and the tenth word
+  since S144-Q-453 (CLOSED_BY_Q453).
 
 The fix is a mode (_FUNC_CALL_SHIFT): True reads it, False never (the
 walk before this row). It moves _has_bypass, so the memo key reads it;
@@ -77,13 +78,19 @@ UNCHANGED_AT_RC = [
 # Bash runs each in rc; the walk still misses each (the S144-Q-382
 # residue): a chained or conditional `shift`, a pipeline one (bash runs
 # it in a child, so nothing moves and `$1` is the word passed), a `shift
-# N` past the count (bash refuses it), `set --`, a tenth word.
+# N` past the count (bash refuses it), `set --`.
 STILL_MISSES = [
     "f(){ if true; then shift; fi; C=$1; }; f x " + _GIT + "; $C",
     "f(){ true && shift; C=$1; }; f x " + _GIT + "; $C",
     "f(){ shift | true; C=$1; }; f " + _GIT + "; $C",
     "f(){ shift 3; C=$1; }; f " + _GIT + " y; $C",
     "f(){ set -- " + _GIT + "; C=$1; }; f; $C",
+]
+# Counted at rc since S144-Q-453 (a call binds its tenth word, so the
+# shifted `$9` reads it; pinned in
+# tests/test_stop_claim_gate_call_pos_past_nine_s144q453.py). It was a
+# miss here: a tenth word.
+CLOSED_BY_Q453 = [
     "f(){ shift; C=$9; }; f 1 2 3 4 5 6 7 8 9 " + _GIT + "; $C",
 ]
 # Bash runs it in rc; missed here before S144-Q-426 (an inlined callee's
@@ -168,6 +175,15 @@ def test_still_misses(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q453)
+def test_closed_by_s144q453(shape, tmp_path):
+    caller, rc_common = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert [Path(t).name for t in gate._bypass_targets(shape, caller)] == [
+        "rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q426)
