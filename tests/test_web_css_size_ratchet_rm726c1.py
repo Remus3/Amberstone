@@ -38,6 +38,8 @@ tip), and the U-755 buff / nerf triangle ink adds 452 bytes.
 S144-U-760 raised header.css: S144-U-758 / -759 had grown it on lane/uiux
 past its row without raising it (185466 at the lane tip), and the U-760
 operator-hidden-pill rule adds 522 bytes.
+S144-U-763 raised overlay.css (70833 at the lane tip): the launcher menu
+rows and sliders draw the inset system focus ring, 364 bytes.
 """
 import re
 import subprocess
@@ -51,7 +53,7 @@ CAP_BYTES = 60 * 1024
 # Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
-    "web/css/overlay.css": 70833,
+    "web/css/overlay.css": 71197,
     "web/css/panels/champ_select_view.css": 116942,
     "web/css/panels/header.css": 185988,
     "web/css/panels/last_match.css": 69766,

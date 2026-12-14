@@ -1297,6 +1297,13 @@ body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-row {
 body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-row:hover {
   border-color: rgba(var(--ovx-gold), 0.55);
 }
+/* S144-U-763: the system ring, inset (the menu scroll edge and the next row
+ * cut an outer one); the UA ring read 1.15:1 here. */
+body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-row:focus-visible,
+body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-slider input[type="range"]:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
 body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-reset {
   color: rgba(var(--ovx-warn), 0.95);
   margin-top: 4px;
