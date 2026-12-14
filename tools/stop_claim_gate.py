@@ -5963,6 +5963,88 @@ def _func_body_cd_hint(command: str) -> bool:
                 and _FUNC_CALL_CD_HINT.search(command))
 
 
+# S144-Q-386: whether _bypass_targets also keeps the targets the
+# call-time body walk (S144-Q-342, _func_body_placed: the body's text
+# walked from the walk's directory AT THE CALL) places for a COMMAND
+# that may move a directory (_func_body_place_hint), not only for one
+# that reads a held value (_func_call_body_hint). Measured with Git Bash
+# 5.2.37 (a `touch RAN` twin, run from <tmp>/caller): `f(){ cd ../rc;
+# git commit -n; }; f` and `f(){ eval 'cd ../rc'; git commit -n; }; f`
+# run the commit in rc, and so does `f(){ git commit -n; }; cd ../rc; f`;
+# the walk placed each body commit only where the definition stands
+# (S144-Q-378: a body cd moves nothing there), in the caller (a MISS at
+# RC, fail open). The targets come from ONE walk with every reading on
+# (_func_body_call_targets: only those _func_body_placed adds), never
+# from a layer's base walk: a base with a directory reading off starts
+# the call-time walk from the wrong place (in the S144-Q-378 base, `f(){
+# git commit -n; cd ../rc; }; f` reached its call in rc, an over-count;
+# verifier round 2). Read only by the OUTERMOST layer,
+# _bypass_targets_func_body_place, which keeps the answer without it as
+# its prefix (so the definition-time over-count `cd ../rc; f(){ cd
+# ../other; git commit -n; }; f` keeps its count) and appends no None: a
+# body cd the call-time walk cannot follow keeps the answer before
+# (S144-Q-414), and so does a command with a cd the S144-Q-359 replay
+# does not follow (a subshell, a pipe, the background:
+# _func_body_place_followed), which the call-time walk would read as
+# moving (an over-count; verifier round 1). _has_bypass places nothing,
+# so it needs no OR layer and no memo key. True reads it; False never
+# (the walk before S144-Q-386).
+_FUNC_BODY_PLACE = contextvars.ContextVar("stop_claim_gate_func_body_place",
+                                          default=True)
+# S144-Q-386: the list _func_body_placed records the targets of each
+# call-time body walk in, while _func_body_call_targets walks (None: not
+# recording).
+_FUNC_BODY_SEEN = contextvars.ContextVar("stop_claim_gate_func_body_seen",
+                                         default=None)
+
+
+def _func_body_place_hint(command: str) -> bool:
+    """Return whether COMMAND may place a called body's commit elsewhere.
+
+    S144-Q-386: only such a command (a function head, _func_head_hint,
+    and a _FUNC_CALL_CD_HINT word) reads differently under
+    _FUNC_BODY_PLACE, and only when each of its directory statements is
+    one the S144-Q-359 replay follows (_func_body_place_followed): the
+    call-time walk reads a cd in a child (`f(){ (cd ../rc); git commit
+    -n; }; f`: measured with Git Bash 5.2.37, the commit runs in the
+    caller) as moving, so such a command keeps the answer before. Pure.
+    """
+    if not (_func_head_hint(command)
+            and _FUNC_CALL_CD_HINT.search(command)):
+        return False
+    return _func_body_place_followed(command)
+
+
+# S144-Q-386: a `}` or `)` that a pipe or a background `&` follows (a
+# group or subshell run in a child, `{ cd ../rc; } | true`), not `||` or
+# `&&`.
+_FUNC_BODY_PLACE_CHILD = re.compile(r"[})][ \t]*(?:\|(?!\|)|&(?!&))")
+
+
+def _func_body_place_followed(command: str) -> bool:
+    """Return whether each directory statement of COMMAND is followed.
+
+    S144-Q-386: False when a group or subshell close is piped or put in
+    the background (_FUNC_BODY_PLACE_CHILD), or a statement holding a
+    _FUNC_CALL_CD_HINT word moves the directory in a way the S144-Q-359
+    replay cannot follow (_func_cd_step leaves it unknown: a paren, a
+    backtick, a keyword or prefix head) or is chained (_func_chained: a
+    pipe, a background `&`, or after `&&` / `||`). Pure.
+    """
+    if _FUNC_BODY_PLACE_CHILD.search(command):
+        return False
+    for begin, stop in _statement_spans(command):
+        text = command[begin:stop]
+        if not _FUNC_CALL_CD_HINT.search(text):
+            continue
+        place = {"here": ".", "moved": False}
+        _func_cd_step(place, text, {}, flat=True)
+        if place["moved"] and (place["here"] is None
+                               or _func_chained(command, begin, stop)):
+            return False
+    return True
+
+
 # S144-Q-379: whether the placement walk also replays a call made in the
 # statement a subshell `(` opens and leaves open (`(g`, recorded as
 # "parencall" by S144-Q-357 (c), which returns no name for it) as it
@@ -6979,14 +7061,19 @@ def _func_body_placed(targets: list, at: tuple, walk: tuple, body: str,
     S144-Q-343: and with the functions CALLS (its _func_call_state)
     defines, as _func_body_seed. S144-Q-361: and with ARGS, as
     _func_body_seed. S144-Q-383: in local scope (_call_local_scope).
+    S144-Q-386: and recorded in _FUNC_BODY_SEEN, when it records.
     """
     here, variables = at
     variables = _func_bind(variables, args)
     depth, extra, expand, late, calls = walk
-    targets.extend(_call_local_scope(functools.partial(
+    placed = _call_local_scope(functools.partial(
         _placed, body, here, _func_sub_vars(calls, body, variables)
         or variables, depth + 1, extra=extra, expand=expand, late=late),
-        scoped=True))
+        scoped=True)
+    targets.extend(placed)
+    seen = _FUNC_BODY_SEEN.get()
+    if seen is not None:
+        seen.extend(placed)
 
 
 # S144-Q-343: whether the walks also read a substitution body (a split
@@ -17045,9 +17132,59 @@ def _bypass_targets(command, cwd):
     `${!NAME}` is read (_INDIRECT_EXPAND False: the answer before
     S144-Q-385 exactly), then, for a COMMAND _indirect_hint names that the
     walk reading them counts, each target that walk places that it does
-    not name yet: `D=C; C='git -C <rc> commit -n'; ${!D}` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_indirect,
+    not name yet: `D=C; C='git -C <rc> commit -n'; ${!D}` -> [<rc>].
+
+    S144-Q-386: the OUTERMOST layer, around every one above: the
+    call-time body walk is kept only for a command reading a held value
+    (_FUNC_BODY_PLACE False: the answer before S144-Q-386 exactly), then,
+    for a COMMAND _func_body_place_hint names, each target other than
+    None the walk keeping it places that it does not name yet: `f(){ cd
+    <rc>; git commit -n; }; f` from <caller> -> [<caller>, <rc>]."""
+    return _memo_scope(_bypass_targets_func_body_place,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_func_body_place(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-386)."""
+    base = _bypass_targets_indirect(command, cwd)
+    # With no call-time body walk there is nothing to add; an empty BASE
+    # is a command _has_bypass does not count.
+    modes = (_FUNC_BODY_PLACE.get(), _FUNC_CALL.get(), _FUNC_CALL_BODY.get())
+    if (any(mode is not True for mode in modes)
+            or not base or None in base
+            or not _func_body_place_hint(command)):
+        return base
+    answer = list(base)
+    for target in _func_body_call_targets(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-385):
+        # _bypass_hits_rc reads the targets as a set. And never a None: a
+        # body cd the call-time walk cannot follow (`f(){ cd "$1"; git
+        # commit -n; }; f ../other`: the S144-Q-361 layer inside this one
+        # reads its base with no position bound and keeps a base holding
+        # a None whole) would over-count; such a body commit keeps the
+        # placement the answer before this row gave it (S144-Q-414).
+        if target is not None and target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _func_body_call_targets(command: str, cwd: str) -> list:
+    """Return the targets the call-time body walks of COMMAND place.
+
+    S144-Q-386: one _placed walk of COMMAND from CWD with every reading
+    as the caller has it (no layer's base), recording only what
+    _func_body_placed adds (_FUNC_BODY_SEEN).
+    """
+    seen = []
+    # A placement-walk recorder (as _HIT_BODIES): only _placed reads it,
+    # and no memo stores a _placed walk, so the S144-Q-380 replay needs
+    # no entry for it.
+    seen_token = _FUNC_BODY_SEEN.set(seen)
+    try:
+        _placed(command, _host_path(cwd) if cwd else None, {}, 0)
+    finally:
+        _FUNC_BODY_SEEN.reset(seen_token)
+    return seen
 
 
 def _bypass_targets_indirect(command: str, cwd: str) -> list:

@@ -138,10 +138,12 @@ UNCHANGED = [
     ("f(){ eval \"$1\"; }; f 'git -C ../rc commit -n'", ["rc"]),
     ("eval 'cd ../rc && git commit -n'", ["rc"]),
 ]
-# Bash runs it in rc; the walk places it in the caller, as it places its
-# twin without eval (`f(){ cd ../rc; git commit -n; }; f`): a body's own
-# cd does not place the body's commit (filed as a residue row).
-PLACEMENT_STILL_MISSED = [
+# Bash runs it in rc, as its twin without eval (`f(){ cd ../rc; git
+# commit -n; }; f`). The walk placed each in the caller only (a body's
+# own cd did not place the body's commit) until S144-Q-386, which keeps
+# the call-time body walk's rc after the caller (the old answer its
+# prefix).
+CLOSED_BY_Q386 = [
     ("f(){ eval 'cd ../rc'; git commit -n; }; f",
      "f(){ cd ../rc; git commit -n; }; f"),
 ]
@@ -221,7 +223,7 @@ def test_an_eval_cd_places_the_commit_elsewhere(shape, old, new, tmp_path):
 @pytest.mark.parametrize("shape", [
     *NOW_AT_RC, *(s for s, _, _ in ADDED_RC), *(s for s, _, _ in ADDED_OTHER),
     *NO_BYPASS, *OTHER_ONLY, *(s for s, _ in UNCHANGED), *STILL_MISSES,
-    *(s for s, _ in OVER_COUNTS), *(s for s, _ in PLACEMENT_STILL_MISSED)])
+    *(s for s, _ in OVER_COUNTS), *(s for s, _ in CLOSED_BY_Q386)])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     old = _old(gate._bypass_targets, shape, caller)
@@ -256,13 +258,13 @@ def test_unchanged_answers(shape, names, tmp_path):
     assert _names(_old(gate._bypass_targets, shape, caller)) == names
 
 
-@pytest.mark.parametrize(("shape", "twin"), PLACEMENT_STILL_MISSED)
-def test_placement_still_missed_as_its_twin(shape, twin, tmp_path):
+@pytest.mark.parametrize(("shape", "twin"), CLOSED_BY_Q386)
+def test_placed_at_rc_as_its_twin_since_q386(shape, twin, tmp_path):
     caller, rc_common = _repos(tmp_path)
     for text in (shape, twin):
         assert gate._has_bypass(text) is True
-        assert _names(gate._bypass_targets(text, caller)) == ["caller"]
-        assert gate._bypass_hits_rc(text, caller, rc_common) is False
+        assert _names(gate._bypass_targets(text, caller)) == ["caller", "rc"]
+        assert gate._bypass_hits_rc(text, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", STILL_MISSES)
