@@ -378,19 +378,84 @@ def clean_unit_name(raw) -> str:
     """Return the board name of a TFT unit id ("" for a non-id)."""
     if not isinstance(raw, str) or not raw:
         return ""
-    return _unit_display_names().get(raw) or _split_unit_name(raw)
+    return (_unit_display_names().get(raw) or _roster_unit_name(raw)
+            or _split_unit_name(raw))
 
 
 def _split_unit_name(raw: object) -> str:
-    """``DA_18_Yorick`` -> ``Yorick``; ``DA_Gromp18_AP`` -> ``Gromp``.
+    """``DA_18_Yorick`` -> ``Yorick``; ``DA_Gromp18_AP`` -> ``Gromp``;
+    ``TFT17_TwistedFate`` -> ``TwistedFate``.
     ASCII, at most 40 chars, like ``clean_item_name`` (the name reaches the
     coach prompt and the dashboard)."""
     if not isinstance(raw, str) or not raw:
         return ""
     raw = raw.encode("ascii", "ignore").decode("ascii")
+    m = _TFT_UNIT_PREFIX.match(raw)
+    if m:
+        # S144-U-796: the set lives in the prefix, so the tail is the unit;
+        # the suffix rule read "17_TwistedFate" as a set suffix -> "TFT".
+        return raw[m.end():][:40]
     s = _DA_PREFIX.sub("", raw)
     s = _SET_SUFFIX.sub("", s)
     return (s or raw)[:40]
+
+
+# S144-U-796: every set before 18 names a unit TFT<n>_<Name> (the
+# CommunityDragon apiName; scripts/team_planner_sync.py _UNIT_ID_RE), and the
+# split served every one as "TFT". Set 17 (still offered, queue 6110) has no
+# cdragon units file, so a TFT<n>_ id reads set n's own roster
+# (tft_set<n>_meta.json champions_set<n>, CommunityDragon's names) by a
+# letters-and-digits key, plus the two short forms the client's ids use for
+# "The Mighty Mech" and "Nunu & Willump". A key two roster names share is
+# dropped; a roster is never lent to another set. Cached per set; never
+# raises.
+_TFT_UNIT_PREFIX = re.compile(r"^TFT(\d{1,3})_(?=.)")
+_ROSTER_NAMES: dict = {}
+_roster_names_lock = threading.Lock()
+
+
+def _roster_key(text: str) -> str:
+    return "".join(c for c in text.lower() if c.isascii() and c.isalnum())
+
+
+def _roster_unit_name(raw: str) -> str:
+    """Return the set roster's name for a ``TFT<n>_`` id, else ""."""
+    m = _TFT_UNIT_PREFIX.match(raw)
+    if not m:
+        return ""
+    key = _roster_key(raw[m.end():])
+    return _roster_names(int(m.group(1))).get(key, "") if key else ""
+
+
+def _roster_names(set_no: int) -> dict:
+    with _roster_names_lock:
+        names = _ROSTER_NAMES.get(set_no)
+        if names is None:
+            names = _ROSTER_NAMES[set_no] = _build_roster_names(set_no)
+        return names
+
+
+def _build_roster_names(set_no: int) -> dict:
+    """Map each roster key of set ``set_no`` to its name ({} if unread)."""
+    try:
+        path = _tft_set.meta_dir() / f"tft_set{set_no}_meta.json"
+        roster = _tft_set.load_json_file(path).get(f"champions_set{set_no}")
+    except (OSError, AttributeError, ValueError):
+        return {}
+    by_key: dict = {}
+    for entry in roster if isinstance(roster, list) else []:
+        name = _display_name(entry)
+        if not name:
+            continue
+        keys = {_roster_key(name)}
+        if name.lower().startswith("the "):
+            keys.add(_roster_key(name[4:]))
+        if " & " in name:
+            keys.add(_roster_key(name.split(" & ", 1)[0]))
+        for k in keys:
+            if k:
+                by_key.setdefault(k, set()).add(name)
+    return {k: next(iter(v)) for k, v in by_key.items() if len(v) == 1}
 
 
 # S144-U-793: the split kept what the id carries and nothing else, so 18 of

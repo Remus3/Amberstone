@@ -6914,3 +6914,22 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Reverses if:
   - a recorded EOG string disagrees with a DA_ id's own set-data row (then that row needs an override, or the rule narrows), or
   - a served name exceeds 40 chars (the producer then falls back to the split).
+
+### S144-U-796 - a TFT<n>_ unit id (every set before 18) reads the game's name on the board, never "TFT" (s144 uiux cycle 743, run s144u743-1ed918)
+
+- Measured before the fix: `tft/tft_standalone.py` `_split_unit_name` strips a DA_ prefix, then the set suffix `\d+(?:_[A-Za-z0-9]+)?$`. Set 18 ids are DA_ ids, but every older set's CommunityDragon apiName is `TFT<n>_<Name>` (the repo's own Set 17 tools use that shape: `scripts/team_planner_sync.py` `_UNIT_ID_RE`, `scripts/probe_missing_codes.py`, `scripts/discover_champion_codes.py`). The suffix rule read "17_TwistedFate" as a set suffix, so EVERY such id was served as "TFT": `TFT17_TwistedFate`, `TFT17_Jhin`, `TFT9_Ahri`, `TFT16_Jinx` all "TFT". A Set 17 revival board (queue 6110, still offered beside Set 18, `tft/tft_set.py`) painted identical "TFT" chips on the dashboard board and the overlay Board widget, and the coach engine got "TFT" for every unit.
+  - Set 17 has no `tft_set17_cdragon.json`, so the S144-U-793 own-row lookup could not catch it. This closes the S144-U-300 FUTURE carried in the cycle 742 report.
+- Ruling: a `TFT<n>_` id drops its prefix and is never suffix-cut. Its name is looked up in set n's OWN roster (`data/meta/tft_set<n>_meta.json` `champions_set<n>`, re-derived from CommunityDragon, the game's names) by a letters-and-digits key, so `TFT17_TwistedFate` reads "Twisted Fate", `TFT17_KaiSa` "Kai'Sa", `TFT17_Chogath` "Cho'Gath".
+  - Two short forms are also keys, because the client's ids use them: a leading "The " ("The Mighty Mech" from `TFT17_MightyMech`, the second shape `discover_champion_codes.py` tries) and the part before " & " ("Nunu & Willump" from `TFT17_Nunu`; the team-planner list says "Nunu", the CommunityDragon roster says "Nunu & Willump").
+  - A key two roster names share is dropped (the split wins). A roster is never lent to another set (`TFT16_TwistedFate` keeps "TwistedFate"). An id the roster lacks keeps its bare tail ("TFT17_Summon"), never "TFT". DA_ ids are untouched.
+  - Rejected: a camel-case split of the tail ("Twisted Fate" by rule). It cannot produce "Kai'Sa", "Cho'Gath" or "Nunu & Willump", and the roster is the game's own spelling.
+- Pins:
+  - New `tests/test_tft_unit_prefixed_ids_s144u796.py`: the repo's Set 17 ids read the roster names; every one of the 63 roster names is reached from its punctuation-free id; unknown / other-set ids keep the bare tail and never read "TFT"; DA_ ids unchanged; a missing, corrupt or unusable roster never raises; a shared key keeps the split. Red on HEAD: 42 failed, 5 passed.
+  - New `tests/snapshot_panels/test_tft_board_set17_unit_names_s144u796.py`: the eight longest Set 17 names (incl. "The Mighty Mech", 15 chars, and "Nunu & Willump", an ampersand) render whole inside their dashboard chip at all 11 RM-1766 sizes, text exactly the producer's (the ampersand escaped, not parsed), title / aria-label carry it; the 1920x920 control keeps five columns and the 252 px box; and all 63 names paint whole in the overlay Board widget's name box at 3 stars, aria-label "<name>, 3 star".
+- 5-phase audit (headless Chromium, snapshot harness, `?ui_mock=1&mode=tft_round#active-match` at the RM-1766 sizes, and the overlay feed):
+  - STRUCTURE: 0 page errors; 8 chips render; no horizontal page overflow at any size.
+  - TYPOGRAPHY: the unit name computes 18 px (`--fs-sm`). No token changed.
+  - HIT-TARGETS: nothing interactive added.
+  - ASCII: every served name is ASCII (`_display_name`). 0 non-ASCII and 0 CR bytes in every touched file.
+  - HIERARCHY: the name stays above its items; five columns and the 252 px box unchanged.
+- Reverses if: a recorded Set 17 (or older) EOG / live board string disagrees with the roster name for its id (then that id needs an override or the key rule narrows), or a `tft_set<n>_cdragon.json` with units is ingested for that set (its own row then wins first, S144-U-793).
