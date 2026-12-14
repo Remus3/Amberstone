@@ -20,7 +20,8 @@ the declaration against the enclosing function's AST:
   appears anywhere in the argument (a conditional included); a ``**`` or ``*`` splat is unread, so
   it refuses DETACHED (S144-P-1145). A name in a stream argument is followed to the innermost
   scope that binds it (then outward to the module) and read through every binding there, and
-  through the names those bindings use (S144-P-1146).
+  through the names those bindings use (S144-P-1146); a class body is one of those scopes only
+  for a spawn written directly in it, as Python resolves names (S144-P-1147).
 - OWNED: the handle is stored on an attribute (``self.proc = Popen(...)``) for another method
   to stop, and some method of the class the spawn sits in (the module when there is no class)
   calls ``.wait(`` / ``.communicate(`` / ``.terminate(`` / ``.kill(`` on that same attribute
@@ -48,8 +49,10 @@ into a subscript or through a second name (``q = p``), and a reap made on only o
 counts as if it ran on every path (the read is not path-sensitive); a stream name is followed
 through ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as`` and a parameter default
 only: one bound by a parameter with no default, a ``for`` target, tuple unpacking or an import
-is read as not ``PIPE``, ``global`` / ``nonlocal`` are not honoured, and a binding counts
-wherever it sits in its scope, before or after the spawn.
+is read as not ``PIPE``, ``global`` / ``nonlocal`` are not honoured, a binding counts
+wherever it sits in its scope, before or after the spawn, and a spawn in a default, a decorator
+or a base list is read in the scope of the ``def`` / ``class`` it belongs to, not the one
+Python evaluates it in.
 """
 from __future__ import annotations
 
@@ -166,11 +169,15 @@ _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
 
 def _scope_chain(node: ast.AST, parents: dict[ast.AST, ast.AST], tree: ast.AST) -> list[ast.AST]:
-    """Return the function / lambda scopes around ``node``, innermost first, then the module."""
+    """Return the function / lambda scopes around ``node``, innermost first, then the module.
+
+    A class body leads the chain only when ``node`` sits directly in it: a method, a lambda or a
+    nested class body does not see the names a class body binds (S144-P-1147).
+    """
     chain: list[ast.AST] = []
     cur = parents.get(node)
     while cur is not None:
-        if isinstance(cur, _SCOPES):
+        if isinstance(cur, _SCOPES) or (isinstance(cur, ast.ClassDef) and not chain):
             chain.append(cur)
         cur = parents.get(cur)
     return [*chain, tree]
@@ -527,6 +534,36 @@ def test_detached_follows_a_stream_name_to_its_binding():
          "    subprocess.Popen(['x'], stdout=out)\n"),
         # a self-referencing binding terminates
         "import subprocess\ndef f(out=None):\n    out = out or None\n    subprocess.Popen(['x'], stdout=out)\n",
+    )
+    for src in unpiped:
+        assert "DETACHED" in _facts(src)[0], src
+
+
+def test_detached_reads_a_class_body_binding_only_from_that_class_body():
+    """S144-P-1147: a spawn written directly in a class body reads the names that body binds.
+
+    The scope chain held function / lambda scopes and the module only, so ``class C: OUT = PIPE``
+    followed by ``Popen(..., stdout=OUT)`` in the same body passed as DETACHED, and a class-body
+    ``out = None`` did not shadow a module ``out = PIPE``. Python resolves a name used directly in
+    a class body there first; a method, a lambda or a nested class body does not see it.
+    """
+    piped = (
+        "import subprocess\nclass C:\n    OUT = subprocess.PIPE\n    subprocess.Popen(['x'], stdout=OUT)\n",
+        ("import subprocess\ndef f():\n    class C:\n        out = -1\n"
+         "        subprocess.Popen(['x'], stdin=out)\n"),
+    )
+    for src in piped:
+        assert "DETACHED" not in _facts(src)[0], src
+    unpiped = (
+        ("import subprocess\nout = subprocess.PIPE\nclass C:\n    out = None\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        # the class body is not visible to a method, a lambda or a nested class body
+        ("import subprocess\nout = None\nclass C:\n    out = subprocess.PIPE\n    def go(self):\n"
+         "        subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\nclass C:\n    out = subprocess.PIPE\n"
+         "    go = lambda: subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\nclass A:\n    out = subprocess.PIPE\n    class B:\n"
+         "        subprocess.Popen(['x'], stdout=out)\n"),
     )
     for src in unpiped:
         assert "DETACHED" in _facts(src)[0], src
