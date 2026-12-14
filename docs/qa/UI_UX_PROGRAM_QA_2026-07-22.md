@@ -6967,3 +6967,30 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - `lobby.json` `top8` is still the pre-`/api/top8` shape (`games`, `main_role`, `online`), and `_top8Load` reads only `lcu.top8`, so MY TOP 8 paints eight empty slots.
   - The PARTY rows rebuild by innerHTML on every poll too.
 - Reverses if: the operator wants the mock page to show live mains, or wants the 72 px row back (then the Lobby needs another 21 px at the baseline).
+
+### S144-U-798 (a) + (c) - the ui_mock Lobby PARTY MAINS half reads lobby.json, and a poll leaves an unchanged PARTY list in place (s144 uiux cycle 745)
+
+- Defect, measured on the parent in headless Chromium at `?ui_mock=1#lobby` with an empty envelope:
+  - `_mainsTabState`, `_renderPartyMains`, `_selfShortName` and `_partyOtherShortName` read `state.latest.lcu`, while every other Lobby card on the mock page reads `lobby.json` through `_lobbyResolveLcu`.
+  - So the mock page showed a party of 3 in the party panel, but the Mains card opened on YOUR MAINS. The PARTY tab painted four placeholders, and the YOUR MAINS Copy text named "-".
+  - (c) `_renderPartyMains` rebuilt the list by innerHTML on every state poll. A focused PARTY Copy button lost focus to `<body>`, and a selected PARTY card lost its highlight at the next poll.
+- Ruling (mock precedence on the Mains card): the LOBBY comes from the fixture, as on every other Lobby card, so one page shows one party.
+  - The tab default, the member names and the Copy texts follow `lobby.json`.
+  - The fixture's party of 3 opens PARTY MAINS, the same "party > 1 -> PARTY" rule the live dashboard applies.
+  - An envelope `lcu.party_mains` list (non-empty) still wins over the fixture's cards, the same rule S144-U-797 kept for `lcu.main_champs` (the sim-fixture path the narrow-reflow and RECENT-cell pins seed).
+  - The live path is unchanged: with no `?ui_mock=1`, `_lobbyResolveLcu` returns `state.latest.lcu`.
+- Fixture: `lobby.json` gains `party_mains`, in the card shape `dashboard/_party_mains.py` `_member_top_main` serves (`name`, `player`, `mastery_level`, `mastery_points`). There is one card per non-self member in lobby order, and `player` is that member's `summoner_name`. VALUES: synthetic (RC holds no other player's mastery), inside the served bounds.
+- (c) fix: `_renderPartyMains` skips an unchanged list. The signature covers the cards and the resolved player names, tagged "party" so it never matches a YOUR MAINS signature, and a tab switch always rebuilds.
+- Pins re-seated, intent kept (all four had read the old defect as the mock page's state):
+  - `test_lobby_mains_placeholder_contrast` and `test_lobby_mains_tablist_s144u775` now serve a SOLO mock lobby: `route_solo_mock_lobby`, which cuts `lobby.json` to the self member, party_size 1. Their four-placeholder and YOUR-MAINS-default contracts are solo-lobby contracts.
+  - `test_lobby_mains_tabs` focus ring: PARTY MAINS is the selected tab.
+  - `test_lobby_mains_top8_narrow_reflow` and the S144-U-797 pins select YOUR MAINS first, as the operator does.
+- 5-phase audit (headless Chromium, private static server on the worktree `web/`, `?ui_mock=1#lobby`, 1920x920, arcane and hextech):
+  - STRUCTURE: PARTY tab selected; 2 member rows and 2 placeholders, 60 px each; the view fits (821 of 821); no horizontal overflow.
+  - TYPOGRAPHY: every row line is 16 px, and the mastery level is 18 px.
+  - HIT-TARGETS: Copy keeps its `::before` band, and a keyboard focus draws `--focus-ring` with `:focus-visible`.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: the member name is in its party colour, the same rule the party panel uses.
+- FUTURE (SHOULD-FIX, not taken): a served party card carries no `last_match`, so a real member row's RECENT cell reads "-" at full text brightness (class `lv-mc-result-` with an empty suffix). The placeholder row's "-" reads dim. This is pre-existing on the live dashboard.
+- Still open: S144-U-798 (b), the `top8` fixture shape.
+- Reverses if: the operator wants the mock page's Mains card to follow the live envelope's lobby, or wants a mock lobby other than a party of 3.

@@ -11,9 +11,10 @@ states reach their WCAG floors in all six themes:
 
 S144-U-237 (cycle 232) filed both as FUTURE: the placeholder rows never
 render under plain /?ui_mock=1#lobby (YOUR MAINS is the default tab), and
-the ring was never read against 1.4.11. This test clicks PARTY MAINS (the
-state envelope carries no lcu.lobby, so party_size is 0 and all four slots
-are placeholders) and answers /api/top8 with SYNTHETIC entries (RM-906: no
+the ring was never read against 1.4.11. This test clicks PARTY MAINS on a SOLO
+mock lobby (S144-U-798: the ui_mock page now reads lobby.json, a party of 3,
+so the test serves it cut to the self member, party_size 1, and all four
+slots are placeholders) and answers /api/top8 with SYNTHETIC entries (RM-906: no
 real ids) so offline rings render.
 """
 import json
@@ -23,6 +24,9 @@ import pytest
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_ds_matchup_text_contrast import _lum, _ratio
+from tests.snapshot_panels.test_lobby_party_mains_ui_mock_fixture_s144u798 import (
+    route_solo_mock_lobby,
+)
 
 _THEMES = ["hextech", "terminal", "ember", "bloodmoon", "moonlit", "arcane"]
 _SHEET = "*, *::before, *::after { transition: none !important; }"
@@ -107,6 +111,7 @@ def _measure(mock_server, pw_browser, theme):
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/top8*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps(_TOP8)))
+    route_solo_mock_lobby(page)
     try:
         page.goto(
             mock_server.url + f"/?ui_mock=1&theme={theme}#lobby",

@@ -150,7 +150,8 @@ def test_tabs_draw_the_system_focus_ring(lobby_page):
         }""",
         _SEL,
     )
-    assert [r["selected"] for r in rows] == [True, False], rows
+    # S144-U-798: the ui_mock lobby is a party of 3, so PARTY MAINS opens.
+    assert [r["selected"] for r in rows] == [False, True], rows
     for r in rows:
         assert r["ring"] not in ("", "none"), f"--focus-ring resolved {r['ring']!r}"
         assert r["visible"], f"{r['label']!r} did not match :focus-visible"

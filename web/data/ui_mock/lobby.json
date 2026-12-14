@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Pre-Game Lobby view (state-coverage check per docs/UI_SCALE_SPEC_V2.md page #7, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. Top-level shape mirrors the lcu envelope's `lobby` block so _lobbyViewRefresh + _renderPartyMembers can read state.latest.lcu.lobby through the short-circuit in main.js without further translation. main_champs (S144-U-797) is the /api/mains answer's main_champs list in the shape dashboard/routes_lobby_aux.py serves, and _renderMains paints it on the YOUR MAINS tab instead of asking /api/mains. VALUES: the first four rows _operator_mains returned over the real match store (data/rewind_history.db, read-only, 2026-12-14), with one removal: last_match.ts (no surface reads it). mastery_level / mastery_points are absent because the route adds them only from a live LCU snapshot. top8 is still the pre-/api/top8 row shape and is not read by the page (filed separately).",
+  "note": "Mock fixture for the Pre-Game Lobby view (state-coverage check per docs/UI_SCALE_SPEC_V2.md page #7, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. Top-level shape mirrors the lcu envelope's `lobby` block so _lobbyViewRefresh + _renderPartyMembers can read state.latest.lcu.lobby through the short-circuit in main.js without further translation. main_champs (S144-U-797) is the /api/mains answer's main_champs list in the shape dashboard/routes_lobby_aux.py serves, and _renderMains paints it on the YOUR MAINS tab instead of asking /api/mains. VALUES: the first four rows _operator_mains returned over the real match store (data/rewind_history.db, read-only, 2026-12-14), with one removal: last_match.ts (no surface reads it). mastery_level / mastery_points are absent because the route adds them only from a live LCU snapshot. party_mains (S144-U-798) is the lcu.party_mains list in the card shape dashboard/_party_mains.py _member_top_main serves ({name, player, mastery_level, mastery_points}), one card per non-self member in lobby order, player = that member's summoner_name; _renderPartyMains paints it on the PARTY MAINS tab, the default tab for this party of 3. VALUES: synthetic (the players are synthetic; RC holds no other player's mastery), inside the served bounds. top8 is still the pre-/api/top8 row shape and is not read by the page (filed separately).",
   "phase": "Lobby",
   "lobby": {
     "queue_id": 420,
@@ -182,6 +182,10 @@
         "avg5": "A"
       }
     }
+  ],
+  "party_mains": [
+    {"name": "Lee Sin", "player": "Brawler", "mastery_level": 31, "mastery_points": 342871},
+    {"name": "Thresh", "player": "WardBot", "mastery_level": 18, "mastery_points": 198466}
   ],
   "top8": [
     {"riot_id": "FrenLuvr#NA1",    "summoner_name": "FrenLuvr",    "rank": {"tier": "EMERALD",  "division": "III"}, "games": 142, "main_role": "TOP",    "online": true},

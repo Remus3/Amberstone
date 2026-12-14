@@ -306,6 +306,9 @@ def _read(pw_browser, url, size):
     try:
         page.goto(url + "/?ui_mock=1#lobby", wait_until="domcontentloaded",
                   timeout=15_000)
+        # S144-U-798: the ui_mock lobby is a party of 3, so PARTY MAINS
+        # opens; this file measures the YOUR MAINS rows.
+        page.click("#lv-mc-tab-you")
         page.wait_for_function(
             "document.body.dataset.view === 'lobby'"
             " && document.querySelectorAll('#lv-top8-list .lv-top8-name')"

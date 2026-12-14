@@ -23,7 +23,10 @@ Contract pinned here:
     = games, a K/D/A total, a WIN / LOSS last match) and names no puuid;
   - on ?ui_mock=1#lobby with an empty state envelope the YOUR MAINS list
     paints the fixture's first four rows in fixture order (the renderer's
-    four-row cap), with their RECENT result and KDA;
+    four-row cap), with their RECENT result and KDA. Since S144-U-798 the
+    mock page opens on PARTY MAINS (lobby.json is a party of 3, and the
+    tab default follows the party size), so these pins select YOUR MAINS
+    first, as the operator does;
   - the mock page never asks /api/mains (its answer would be live data);
   - an lcu.main_champs the state envelope carries still wins (the sim-fixture
     path every other lobby snapshot test seeds).
@@ -78,6 +81,8 @@ def _open(pw_browser, mock_server, state):
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function("document.body.dataset.view === 'lobby'",
                            timeout=10_000)
+    # S144-U-798: the mock lobby is a party of 3, so PARTY MAINS opens.
+    page.click("#lv-mc-tab-you")
     return ctx, page, asked, errors
 
 

@@ -5150,6 +5150,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           phase: _lobbyMockData.phase || "Lobby",
           lobby: _lobbyMockData.lobby || null,
           config: _lobbyMockData.config || {},
+          // S144-U-798: the PARTY MAINS cards, in the lcu.party_mains card
+          // shape dashboard/_party_mains.py serves.
+          party_mains: Array.isArray(_lobbyMockData.party_mains)
+            ? _lobbyMockData.party_mains : [],
         };
       }
       // Fire the load on first call; the .then re-fires refresh on landing.
@@ -5340,7 +5344,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   }
   function _mainsTabState() {
     // Default tab driven by party composition. Solo -> YOUR. Party -> PARTY.
-    const lcu = (state.latest && state.latest.lcu) || {};
+    // S144-U-798: through _lobbyResolveLcu, so the ?ui_mock=1 page takes the
+    // party size from lobby.json, as the party panel beside it does.
+    const lcu = _lobbyResolveLcu();
     const lobby = lcu.lobby || null;
     const partySize = (lobby && lobby.party_size) | 0;
     if (_LV.mainsTab) return _LV.mainsTab;          // operator-toggled wins
@@ -5484,7 +5490,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _renderMainChamps(data);
       });
     } else {
-      _renderPartyMains(lcu.lobby || null);
+      _renderPartyMains(_lobbyResolveLcu().lobby || null);
     }
   }
   // s162 v9: shared helpers for the YOUR MAINS + PARTY MAINS rows so
@@ -5626,7 +5632,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const selfName = _selfShortName() || "";
     // S144-U-797: every state poll re-runs this; an unchanged list is left
     // alone, so a focused Copy button keeps keyboard focus (the
-    // innerHTML-repaint trap, S144-U-735). _renderPartyMains drops the sig.
+    // innerHTML-repaint trap, S144-U-735). _renderPartyMains writes its
+    // own "party"-tagged sig (S144-U-798), which never matches this one.
     let sig = "";
     try { sig = JSON.stringify([selfName, champs]); } catch (_) { sig = ""; }
     if (sig && list.dataset.mcSig === sig) return;
@@ -5717,7 +5724,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     return _fullPartyMember(m).split("#")[0];
   }
   function _selfShortName() {
-    const lcu = (state.latest && state.latest.lcu) || {};
+    const lcu = _lobbyResolveLcu();   // S144-U-798: the mock page's members
     const members = (lcu.lobby && lcu.lobby.members) || [];
     const self = members.find((m) => m.is_self);
     if (!self) return "";
@@ -5725,7 +5732,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   }
   function _partyOtherShortName(idx) {
     // idx 0 = first non-self member, etc.
-    const lcu = (state.latest && state.latest.lcu) || {};
+    const lcu = _lobbyResolveLcu();   // S144-U-798: the mock page's members
     const members = (lcu.lobby && lcu.lobby.members) || [];
     const others = members.filter((m) => !m.is_self);
     const m = others[idx];
@@ -6233,16 +6240,36 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _renderPartyMains(lobby) {
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
-    delete list.dataset.mcSig;   // S144-U-797: YOUR MAINS must rebuild after
-    list.innerHTML = "";
     // s162 v4: PARTY MAINS shows up to 4 party-member cards (NOT
     // including self). When solo (party_size === 1) all 4 render as
     // 50%-opacity dashed placeholders. Phase B wires real data from
     // each member's top-1 mastery via lcu.party_mains.
-    const lcu = (state.latest && state.latest.lcu) || {};
-    const partyMains = Array.isArray(lcu.party_mains) ? lcu.party_mains : [];
+    // S144-U-798: read through _lobbyResolveLcu, so the ?ui_mock=1 page
+    // paints lobby.json's party_mains (the live path is unchanged). An
+    // envelope lcu.party_mains list still wins there, as an envelope
+    // lcu.main_champs does on YOUR MAINS (S144-U-797): the sim-fixture path.
+    const env = (state.latest && state.latest.lcu) || {};
+    const lcu = _lobbyResolveLcu();
+    const partyMains = (Array.isArray(env.party_mains) && env.party_mains.length)
+      ? env.party_mains
+      : (Array.isArray(lcu.party_mains) ? lcu.party_mains : []);
     const partySize = (lobby && lobby.party_size) | 0;
     const useData = partySize > 1;
+    // S144-U-798 (c): every state poll re-runs this; an unchanged list is
+    // left alone, so a focused Copy button keeps keyboard focus and a
+    // selected card keeps its highlight (the innerHTML-repaint trap,
+    // S144-U-735). The "party" tag keeps this signature from ever matching
+    // a YOUR MAINS one, so a tab switch always rebuilds.
+    const shown = [];
+    for (let i = 0; i < 4; i++) {
+      const c = useData ? partyMains[i] : null;
+      shown.push(c ? [c, _partyOtherShortName(i)] : null);
+    }
+    let sig = "";
+    try { sig = JSON.stringify(["party", shown]); } catch (_) { sig = ""; }
+    if (sig && list.dataset.mcSig === sig) return;
+    if (sig) list.dataset.mcSig = sig; else delete list.dataset.mcSig;
+    list.innerHTML = "";
     for (let i = 0; i < 4; i++) {
       const c = useData ? partyMains[i] : null;
       const rank = i + 1;

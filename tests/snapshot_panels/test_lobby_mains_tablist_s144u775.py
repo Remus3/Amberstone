@@ -21,9 +21,10 @@ the same):
     role="tabpanel", holds the category heads and #lv-mainchamps-list, and
     is labelled by the SELECTED tab;
   - exactly one tab is selected and the accessibility tree says so; on
-    the ui_mock page it is YOUR MAINS (_mainsTabState reads the live
-    state.latest.lcu.lobby, which the mock path leaves empty, so solo),
-    and the selection follows a click;
+    a solo ui_mock lobby it is YOUR MAINS (S144-U-798: _mainsTabState
+    reads the mock page's lobby.json, a party of 3 that opens PARTY MAINS,
+    so this file serves it cut to a solo lobby), and the selection follows
+    a click;
   - roving tabindex: the selected tab is tabIndex 0, the other -1, so one
     Tab press leaves the tablist;
   - Left / Right move focus with wrap, Home / End to the ends, selection
@@ -38,6 +39,9 @@ from __future__ import annotations
 import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
+from tests.snapshot_panels.test_lobby_party_mains_ui_mock_fixture_s144u798 import (
+    route_solo_mock_lobby,
+)
 
 VIEWPORT = {"width": 1920, "height": 920}
 _TABS = ["you", "party"]
@@ -100,6 +104,7 @@ def _open(pw_browser, mock_server):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
+    route_solo_mock_lobby(page)
     page.goto(mock_server.url + "/?ui_mock=1#lobby",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function("document.body.dataset.view === 'lobby'",
