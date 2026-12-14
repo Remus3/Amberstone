@@ -188,11 +188,19 @@ def test_a_slice_is_no_glob_under_a_bound_count(raw):
 
 
 @pytest.mark.parametrize("raw", [
-    "\\${@:2}", "${@:0}", "${@:2:1}", "${@: -1}", "${@:-x}", "${@:100}",
+    "\\${@:2}", "${@:0}", "${@:2:1}", "${@: -1}", "${@:=x}", "${@:100}",
     "${@:2}*", "${@:2}{a,b}", "${@:x}", "${@:02}", "${#@}",
 ])
 def test_every_other_slice_form_keeps_its_glob(raw):
     assert gate._func_args_glob(raw, BOUND) is True
+
+
+def test_a_default_form_keeps_its_glob_only_with_its_mode_off():
+    # S144-Q-449 reads `${@:-x}` (a default form, no slice) under
+    # _DEFAULT_EXPAND; with that mode off it keeps its `{`, as here before.
+    assert gate._func_args_glob("${@:-x}", BOUND) is False
+    assert _with(gate._DEFAULT_EXPAND, False, gate._func_args_glob,
+                 "${@:-x}", BOUND) is True
 
 
 @pytest.mark.parametrize("raw", ["$@", "${@}", "${*}", "$*", '"${@:2}"'])
