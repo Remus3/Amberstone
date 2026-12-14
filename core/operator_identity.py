@@ -28,6 +28,17 @@ once. A config file that is PRESENT but unreadable, malformed or not a JSON
 object reads as unconfigured and logs ONE warning naming the file and the
 error class - never its content, which is personal. A missing file is silent:
 that is the legitimate unconfigured state.
+
+Second pass (true-audit s144t654): the config is read at most
+``_MAX_CONFIG_BYTES`` (a larger file reads as unconfigured with one warning,
+instead of being read whole at import of the two modules that resolve their
+defaults from it); a Riot ID or game name holding a format character (bidi
+override, zero-width) or a line / paragraph separator is rejected like a
+control character; names are NFC-normalised, so a decomposed spelling matches
+the composed one Riot returns and dedupes with it; a game name over
+``_MAX_NAME_CHARS``, a tagline over ``_MAX_TAG_CHARS`` and a platform over
+``_MAX_PLATFORM_CHARS`` characters are refused; and at most ``_MAX_ACCOUNTS``
+distinct accounts are returned (one warning when more are configured).
 """
 from __future__ import annotations
 
@@ -45,6 +56,19 @@ DEFAULT_PLATFORM = "NA1"
 
 _CONFIG = Path(__file__).parent.parent / "config" / "operator_identity.json"
 
+# A real identity config is well under 1 KiB; anything past this is not one.
+_MAX_CONFIG_BYTES = 1 << 20
+
+# Riot allows a 16-character game name and a 5-character tagline; these caps
+# are deliberately looser so a legitimate ID is never refused, while a
+# runaway value never reaches a URL, a match id or a sqlite bind.
+_MAX_NAME_CHARS = 32
+_MAX_TAG_CHARS = 16
+# Riot platform ids are at most 4 characters (EUW1, EUN1).
+_MAX_PLATFORM_CHARS = 8
+# Every account costs replay pulls per archive pass.
+_MAX_ACCOUNTS = 64
+
 # Keys already warned about, so a per-tick caller does not flood the log. Keyed
 # on the failure kind plus a digest of what failed (in memory only, never
 # logged), so fixing the file and breaking it differently warns again.
@@ -61,7 +85,8 @@ def _warn_once(key: tuple, msg: str, *args) -> None:
 def _blob() -> dict:
     """The config object, or ``{}`` when absent, unreadable or malformed."""
     try:
-        raw = _CONFIG.read_bytes()
+        with _CONFIG.open("rb") as fh:
+            raw = fh.read(_MAX_CONFIG_BYTES + 1)
     except FileNotFoundError:
         return {}
     except OSError as exc:
@@ -69,6 +94,12 @@ def _blob() -> dict:
                    "operator identity config %s unreadable (%s); treating "
                    "this install as unconfigured", _CONFIG.name,
                    type(exc).__name__)
+        return {}
+    if len(raw) > _MAX_CONFIG_BYTES:
+        _warn_once(("size",),
+                   "operator identity config %s is larger than %d bytes; "
+                   "treating this install as unconfigured", _CONFIG.name,
+                   _MAX_CONFIG_BYTES)
         return {}
     try:
         data = json.loads(raw.decode("utf-8-sig"))
@@ -106,29 +137,45 @@ def _field(blob: dict, key: str, types: tuple):
     return val
 
 
-def _has_control(text: str) -> bool:
-    r"""True when ``text`` holds a C0 / C1 control or a lone surrogate.
+def _has_unsafe(text: str) -> bool:
+    r"""True when ``text`` holds a character no Riot ID can hold.
 
-    A lone surrogate (a JSON ``\ud800`` escape decodes to one) cannot be
-    encoded to UTF-8, so it would raise later in a sqlite bind or a URL.
+    That is a C0 / C1 control, a lone surrogate (a JSON ``\ud800`` escape
+    decodes to one; it cannot be encoded to UTF-8, so it would raise later in
+    a sqlite bind or a URL), a format character (a bidi override or a
+    zero-width character, which spoofs a log line or splits one ID into two
+    spellings) or a line / paragraph separator.
     """
-    return any(unicodedata.category(ch) in ("Cc", "Cs") for ch in text)
+    # Control (Cc), lone surrogate (Cs), format (Cf) and line / paragraph
+    # separator (Zl, Zp) categories.
+    return any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Zl", "Zp")
+               for ch in text)
+
+
+def _clean_part(text: str, limit: int) -> str:
+    """``text`` trimmed and NFC-composed, or ``""`` when unsafe or too long."""
+    text = unicodedata.normalize("NFC", text.strip())
+    if len(text) > limit or _has_unsafe(text):
+        return ""
+    return text
 
 
 def _split_riot_id(riot_id):
     """``(game_name, tagline)`` for a well-formed ``Name#TAG``, else ``None``.
 
     Both parts are trimmed at the ends only (game names may hold interior
-    spaces). A tagline holding a second '#', an empty part or a control
-    character anywhere is rejected rather than trusted into an API call.
+    spaces) and NFC-composed. A tagline holding a second '#', an empty or
+    overlong part or an unsafe character (``_has_unsafe``) anywhere is
+    rejected rather than trusted into an API call.
     """
     if not isinstance(riot_id, str):
         return None
     name, sep, tag = riot_id.partition("#")
-    name, tag = name.strip(), tag.strip()
-    if not sep or not name or not tag or "#" in tag:
+    if not sep or "#" in tag:
         return None
-    if _has_control(name) or _has_control(tag):
+    name = _clean_part(name, _MAX_NAME_CHARS)
+    tag = _clean_part(tag, _MAX_TAG_CHARS)
+    if not name or not tag:
         return None
     return name, tag
 
@@ -137,8 +184,7 @@ def _name_part(raw) -> str:
     """The game name in ``raw``; a full ``Name#TAG`` yields ``Name``."""
     if not isinstance(raw, str):
         return ""
-    name = raw.partition("#")[0].strip()
-    return "" if _has_control(name) else name
+    return _clean_part(raw.partition("#")[0], _MAX_NAME_CHARS)
 
 
 def game_name() -> str:
@@ -155,7 +201,8 @@ def accounts() -> list[tuple[str, str]]:
 
     Empty is a legitimate answer and callers must treat it as "nothing to
     pull", never as an error: an unconfigured clone has no accounts. The first
-    spelling of a Riot ID wins; later case variants of it are dropped.
+    spelling of a Riot ID wins; later case variants of it are dropped. At
+    most ``_MAX_ACCOUNTS`` distinct accounts are returned, in configured order.
     """
     raw = os.environ.get("RC_OPERATOR_ACCOUNTS", "")
     if raw.strip():
@@ -172,6 +219,12 @@ def accounts() -> list[tuple[str, str]]:
         key = (pair[0].casefold(), pair[1].casefold())
         if key in seen:
             continue
+        if len(out) >= _MAX_ACCOUNTS:
+            _warn_once(("accounts-cap",),
+                       "operator identity lists more than %d accounts; "
+                       "only the first %d are used", _MAX_ACCOUNTS,
+                       _MAX_ACCOUNTS)
+            break
         seen.add(key)
         out.append(pair)
     return out
@@ -180,14 +233,16 @@ def accounts() -> list[tuple[str, str]]:
 def normalize_platform(raw) -> str:
     """``raw`` as an upper-cased platform id, or ``""`` when it is not one.
 
-    A platform id is plain ASCII alphanumeric and starts with a letter
-    (``NA1``, ``EUW1``, ``KR``); anything else - a non-string, a path, a bare
-    number - is refused rather than trusted into a match id.
+    A platform id is plain ASCII alphanumeric, starts with a letter and is at
+    most ``_MAX_PLATFORM_CHARS`` long (``NA1``, ``EUW1``, ``KR``); anything
+    else - a non-string, a path, a bare number, a runaway string - is refused
+    rather than trusted into a match id.
     """
     if not isinstance(raw, str):
         return ""
     val = raw.strip().upper()
-    if val and val.isascii() and val.isalnum() and val[0].isalpha():
+    if (val and len(val) <= _MAX_PLATFORM_CHARS and val.isascii()
+            and val.isalnum() and val[0].isalpha()):
         return val
     return ""
 
