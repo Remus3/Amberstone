@@ -1215,12 +1215,15 @@
                Matches list below); the card hides when there are no repeats
                (anti-redundancy). _sessionFetchAndRender filters + toggles. -->
           <div class="session-card session-card-wide" id="session-champs-card">
-            <div class="session-card-head">REPLAYED CHAMPIONS</div>
-            <ul class="session-champ-list" id="session-champs"><li class="home-empty">-</li></ul>
+            <!-- S144-U-777: each Session list is named by its own head. -->
+            <div class="session-card-head" id="session-champs-h">REPLAYED CHAMPIONS</div>
+            <ul class="session-champ-list" id="session-champs"
+                aria-labelledby="session-champs-h"><li class="home-empty">-</li></ul>
           </div>
           <div class="session-card session-card-wide">
-            <div class="session-card-head">MATCHES</div>
-            <ul class="session-match-list" id="session-matches"><li class="home-empty">-</li></ul>
+            <div class="session-card-head" id="session-matches-h">MATCHES</div>
+            <ul class="session-match-list" id="session-matches"
+                aria-labelledby="session-matches-h"><li class="home-empty">-</li></ul>
           </div>
           <!-- Haiku-to-ZERO 2026-07-23: per-champion playstyle fingerprint
                over the operator's OWN rewind corpus (core.playstyle_labels).
@@ -1261,8 +1264,13 @@
       <div class="view-section-body" id="history-body">
         <div class="history-grid">
           <div class="history-card history-card-sessions">
-            <div class="history-card-head">SESSIONS <span class="history-count" id="history-session-count">-</span></div>
-            <ul class="history-session-list" id="history-session-list"><li class="home-empty">loading...</li></ul>
+            <!-- S144-U-777: each History list is named by its own head; the
+                 word SESSIONS has its own span so the count chip stays out
+                 of the list's name, and the MATCHES list follows
+                 #history-detail-head as the pick retitles it. -->
+            <div class="history-card-head"><span id="history-sessions-h">SESSIONS</span> <span class="history-count" id="history-session-count">-</span></div>
+            <ul class="history-session-list" id="history-session-list"
+                aria-labelledby="history-sessions-h"><li class="home-empty">loading...</li></ul>
           </div>
           <div class="history-card history-card-detail">
             <div class="history-card-head" id="history-detail-head">SELECT A SESSION</div>
@@ -1288,7 +1296,8 @@
               </div>
               <span class="history-filter-count" id="history-filter-count"></span>
             </div>
-            <ul class="history-match-list" id="history-match-list"><li class="home-empty">click a session to see its matches</li></ul>
+            <ul class="history-match-list" id="history-match-list"
+                aria-labelledby="history-detail-head"><li class="home-empty">click a session to see its matches</li></ul>
           </div>
           <div class="history-card history-card-season">
             <!-- R30 page-5: head retitles to the filtered view (e.g. "JINX
