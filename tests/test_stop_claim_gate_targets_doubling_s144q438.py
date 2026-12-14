@@ -23,6 +23,19 @@ test modules that call _bypass_targets, 207 run over 128 full walks and
 23 over 1100 with exact pinned answers, and at 128 the substitute changed
 18 answers (16 gained a None, 2 lost one: fail open). The split row in
 that cycle's report names the exact fix this guard waits for.
+
+That fix (S144-Q-439: skip a layer's second run when the first never
+read its mode, through a read-counting mode proxy whose reads a memo hit
+replays) was built and measured in s144q497 and REFUTED, not shipped.
+Its premise does not hold. The sibling shape matches 12 layer hints, and
+the filed shape about 16. Nearly all are function, subshell or local
+readings that the walk really consults. The walks also read almost
+every mode on every statement: the 45 layer modes have 191 read sites
+outside the memo key, and one call read _PS_SCOPED_ASSIGN 147728 times
+in _var_ref while it was off. The sibling fell from 4096 to
+3072 walks, but the filed shape still ran past 5000. Each walk also cost
+about 20 percent more (1.12 ms -> 1.35 ms). A read-set skip does not help
+enough here, because each hinted mode is read by the walk it gates.
 Reverses if: a fix keeps every pinned answer and these shapes stay under
 the bound (then drop the marks), or the layers are rebuilt so a call no
 longer doubles per layer.
