@@ -7196,3 +7196,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - ASCII: 0 non-ASCII and 0 CR bytes added.
   - HIERARCHY: no paint change beyond the 1 px seam.
 - Reverses if: the operator wants the chevrons' wider band over the invite / remove width. In that case widen the line's gaps instead, and never let a band overlap a box again.
+
+### S144-U-807 - the PARTY row actions and the MY TOP 8 search row own their whole visible boxes (s144 uiux cycle 754)
+
+- Takes the S144-U-806 NEXT CANDIDATE: the same whole-box hit sampler over the controls S144-U-806 did not cover.
+- Measured at the lane tip (headless Chromium, ui_mock lobby, the lobby.json fixture's 3 PARTY members; a 2 px grid over each control's border box, inset 1 px), at 12 window sizes from 1920x920 to 320x640:
+  - the 7 PARTY buttons (self + leader: copy; the two others: copy, promote, kick), the search input and the add button: every sampled point hits its own control. Clean, so no fix ships.
+  - Each PARTY / add band reaches 2 px past its 26 px box on both sides (the 30 px band at the 4 px action gap) and covers its box vertically.
+- Wider sweep, recorded as evidence and not pinned (too slow for one snapshot file): every visible control (button, input, select, link, button / tab / switch role, `[data-action]`, focusable `[tabindex]`) on 16 ui_mock views at 1920x920, 1280x720, 840x900 and 360x740. The views were TFT, TFT round and SR / ARAM active match; TFT, SR and Arena last match; SR champ select; lobby, home, session, history, settings, replay, build insights and user builds. 0 points of any control's box hit ANOTHER control.
+  - Hits on the control's own ancestors were dropped. They are rounded-corner pixels outside the border radius: the 999 px view-trigger pill, the 10 px coach-pick chip, home tiles and tabs. They are not overlaps.
+- Ruling: a regression pin is worth shipping without a defect here. The PARTY row shares the `.lv-member-action::before` band with the Top 8 row and the leader crown, so a later band change for one surface reaches all three. The S144-U-806 pin samples only the Top 8 row.
+- Pin: `tests/snapshot_panels/test_lobby_party_controls_own_their_pixels_s144u807.py`, 36 tests over 12 window sizes.
+  - The enumeration is anchored: exactly copy x3, promote x2 and kick x2, plus the input and the add button, each with at least 20 sample points.
+  - Green at the tip. Two mutations of the shared band, each reverted: 30 -> 44 px wide gives 24 / 36 red (the crown's band takes the self row's copy box, promote takes copy, kick takes promote); 30 -> 26 px gives 12 / 36 red (no reach past the box).
+- 5-phase audit: STRUCTURE / TYPOGRAPHY / HIT-TARGETS / HIERARCHY not applicable (no markup, CSS or painted change; test and doc only). ASCII: 0 non-ASCII and 0 CR bytes added.
+- Reverses if: the PARTY row drops its 4 px action gap or its ::before bands. In that case re-derive the reach floor in this pin; never loosen the own-box rule.
