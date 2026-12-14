@@ -96,7 +96,11 @@ def test_tabs_clear_the_hit_floor(lobby_page):
     page, _errors = lobby_page
     rows = page.evaluate(
         """(sel) => {
+          // S144-U-797: out of flow. body is a full-height flex column, so
+          // an in-flow probe shrinks once the page fills 920 px (the ui_mock
+          // YOUR MAINS rows do) and read 38.97 for a 42 px token.
           const probe = document.createElement('div');
+          probe.style.position = 'absolute';
           probe.style.height = 'var(--hit-min)';
           document.body.appendChild(probe);
           const floor = probe.getBoundingClientRect().height;

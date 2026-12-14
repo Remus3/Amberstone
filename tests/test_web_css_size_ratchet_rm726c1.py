@@ -58,6 +58,10 @@ S144-U-785 (a) raised overlay.css 30 bytes (71622) and header.css 120
 bytes (186205): the top-level coaching grid is keyed on its
 .coaching-grid class instead of the `main` type selector (3 overlay
 selectors, 12 per-view hide selectors), so it can stop being a <main>.
+S144-U-797 raised header.css 400 bytes (186605): two YOUR MAINS rules
+(row padding-block 2px, OVERALL gap 0) so four real rows fit #view-lobby
+at 1920x920 instead of scrolling it 21 px, and a .lv-mc-copy
+:focus-visible ring (the UA ring read 1.46:1 on the arcane row).
 """
 import re
 import subprocess
@@ -73,7 +77,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 186205,
+    "web/css/panels/header.css": 186605,
     "web/css/panels/last_match.css": 70130,
 }
 

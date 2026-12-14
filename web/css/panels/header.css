@@ -2065,6 +2065,10 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 /* E11: per-tab row column tracks (must match the category-header sets). */
 .lv-mainchamps-list[data-tab="you"]   .lv-mc-row { grid-template-columns: 76px 1.0fr 1.6fr 1.8fr; }
+/* S144-U-797: four 72 px YOUR MAINS rows scrolled #view-lobby 21 px at
+ * 1920x920; 64 px rows fit (821 of 821). */
+.lv-mainchamps-list[data-tab="you"]   .lv-mc-row { padding-block: 2px; }
+.lv-mainchamps-list[data-tab="you"]   .lv-mc-overall { gap: 0; }
 .lv-mainchamps-list[data-tab="party"] .lv-mc-row { grid-template-columns: 76px 1.4fr 1.2fr 1.0fr; }
 /* s162 v4: rank=1 gold border removed per operator. Selection-state
  * highlight (PARTY MAINS only) uses .is-selected instead. */
@@ -2146,6 +2150,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   transform: translate(-50%, -50%);
 }
 .lv-mc-copy:hover { color: var(--info); border-color: var(--info); }
+/* S144-U-797: the UA ring read 1.46:1 on the arcane row surface. */
+.lv-mc-copy:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .lv-mc-copy.is-copied {
   color: var(--good); border-color: var(--good);
   background: var(--good-soft);

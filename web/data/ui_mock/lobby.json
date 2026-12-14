@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Pre-Game Lobby view (state-coverage check per docs/UI_SCALE_SPEC_V2.md page #7, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. Top-level shape mirrors the lcu envelope's `lobby` block so _lobbyViewRefresh + _renderPartyMembers can read state.latest.lcu.lobby through the short-circuit in main.js without further translation.",
+  "note": "Mock fixture for the Pre-Game Lobby view (state-coverage check per docs/UI_SCALE_SPEC_V2.md page #7, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. Top-level shape mirrors the lcu envelope's `lobby` block so _lobbyViewRefresh + _renderPartyMembers can read state.latest.lcu.lobby through the short-circuit in main.js without further translation. main_champs (S144-U-797) is the /api/mains answer's main_champs list in the shape dashboard/routes_lobby_aux.py serves, and _renderMains paints it on the YOUR MAINS tab instead of asking /api/mains. VALUES: the first four rows _operator_mains returned over the real match store (data/rewind_history.db, read-only, 2026-12-14), with one removal: last_match.ts (no surface reads it). mastery_level / mastery_points are absent because the route adds them only from a live LCU snapshot. top8 is still the pre-/api/top8 row shape and is not read by the page (filed separately).",
   "phase": "Lobby",
   "lobby": {
     "queue_id": 420,
@@ -89,50 +89,100 @@
   "config": {
     "auto_accept": true
   },
-  "mains": {
-    "tab": "you",
-    "you": [
-      {
-        "champion": "Jinx",
-        "icon": "/data/ddragon/16.10.1/img/champion/Jinx.png",
-        "mastery_level": 7,
-        "mastery_points": 412800,
-        "recent_result": "W",
-        "recent_kda": "8/3/12",
-        "games": 47,
-        "wins": 28,
-        "losses": 19,
-        "total_kda": "9.1/4.2/8.4",
-        "avg_kda": 4.17
+  "main_champs": [
+    {
+      "name": "Vayne",
+      "champion_id": 67,
+      "icon": "/icons/champions/Vayne.png",
+      "last_match": {
+        "result": "WIN",
+        "kda": "11/10/24"
       },
-      {
-        "champion": "Kai'Sa",
-        "icon": "/data/ddragon/16.10.1/img/champion/Kaisa.png",
-        "mastery_level": 6,
-        "mastery_points": 184500,
-        "recent_result": "L",
-        "recent_kda": "5/7/4",
-        "games": 32,
-        "wins": 17,
-        "losses": 15,
-        "total_kda": "7.8/5.1/6.3",
-        "avg_kda": 2.76
+      "overall": {
+        "games": 182,
+        "wins": 99,
+        "losses": 83,
+        "total_kda": "1918/1679/2276"
       },
-      {
-        "champion": "Tristana",
-        "icon": "/data/ddragon/16.10.1/img/champion/Tristana.png",
-        "mastery_level": 7,
-        "mastery_points": 298400,
-        "recent_result": "W",
-        "recent_kda": "11/2/9",
-        "games": 38,
-        "wins": 24,
-        "losses": 14,
-        "total_kda": "8.6/3.8/7.9",
-        "avg_kda": 4.34
+      "averaged": {
+        "kp": 51.0,
+        "cs": 87,
+        "vision": 5.0,
+        "dmg": 35407,
+        "cs_per_min": 4.0,
+        "avg5": "C"
       }
-    ]
-  },
+    },
+    {
+      "name": "Tristana",
+      "champion_id": 18,
+      "icon": "/icons/champions/Tristana.png",
+      "last_match": {
+        "result": "LOSS",
+        "kda": "4/16/20"
+      },
+      "overall": {
+        "games": 147,
+        "wins": 87,
+        "losses": 60,
+        "total_kda": "1678/1165/1772"
+      },
+      "averaged": {
+        "kp": 55.3,
+        "cs": 133,
+        "vision": 9.4,
+        "dmg": 31132,
+        "cs_per_min": 5.9,
+        "avg5": "C"
+      }
+    },
+    {
+      "name": "Vladimir",
+      "champion_id": 8,
+      "icon": "/icons/champions/Vladimir.png",
+      "last_match": {
+        "result": "LOSS",
+        "kda": "7/13/23"
+      },
+      "overall": {
+        "games": 132,
+        "wins": 79,
+        "losses": 53,
+        "total_kda": "1016/565/765"
+      },
+      "averaged": {
+        "kp": 45.3,
+        "cs": 200,
+        "vision": 13.0,
+        "dmg": 27904,
+        "cs_per_min": 7.7,
+        "avg5": "B"
+      }
+    },
+    {
+      "name": "Jinx",
+      "champion_id": 222,
+      "icon": "/icons/champions/Jinx.png",
+      "last_match": {
+        "result": "WIN",
+        "kda": "29/10/21"
+      },
+      "overall": {
+        "games": 120,
+        "wins": 76,
+        "losses": 44,
+        "total_kda": "1597/1115/2278"
+      },
+      "averaged": {
+        "kp": 65.8,
+        "cs": 112,
+        "vision": 5.4,
+        "dmg": 37621,
+        "cs_per_min": 5.2,
+        "avg5": "A"
+      }
+    }
+  ],
   "top8": [
     {"riot_id": "FrenLuvr#NA1",    "summoner_name": "FrenLuvr",    "rank": {"tier": "EMERALD",  "division": "III"}, "games": 142, "main_role": "TOP",    "online": true},
     {"riot_id": "Brawler#NA1",     "summoner_name": "Brawler",     "rank": {"tier": "PLATINUM", "division": "II"},  "games": 88,  "main_role": "JUNGLE", "online": true},

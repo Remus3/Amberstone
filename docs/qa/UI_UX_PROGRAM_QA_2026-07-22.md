@@ -6933,3 +6933,37 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - ASCII: every served name is ASCII (`_display_name`). 0 non-ASCII and 0 CR bytes in every touched file.
   - HIERARCHY: the name stays above its items; five columns and the 252 px box unchanged.
 - Reverses if: a recorded Set 17 (or older) EOG / live board string disagrees with the roster name for its id (then that id needs an override or the key rule narrows), or a `tft_set<n>_cdragon.json` with units is ingested for that set (its own row then wins first, S144-U-793).
+
+### S144-U-797 - the ui_mock Lobby YOUR MAINS card paints the fixture's own rows, and four real rows fit the 1920x920 baseline (s144 uiux cycle 744, run s144u744-f233dd)
+
+- Source: the cycle-722 FUTURE "on the ui_mock page the Mains card reads `state.latest.lcu` while the lobby view resolves the mock through `_lobbyResolveLcu`". No lane branch or s144 report had taken it. Recall: no CLOSED hit.
+- Also closed, measured negative: the cycle-743 NEXT CANDIDATE. `clean_item_name` over pre-Set-18 `TFT<n>_Item_` ids leaves no set-number artefact; `_ITEM_PREFIX` strips `TFT\d*_Item_`, measured over 23 shapes. The other non-DA_ ids keep the S144-U-792 letters-only rule (Ornn artifacts, radiants), as ruled.
+- Measured before (headless Chromium, `?ui_mock=1#lobby`, 1920x920):
+  - YOUR MAINS painted "Main champions unavailable." on the snapshot mock and the static server.
+  - On the live dashboard it would paint the operator's LIVE `/api/mains` rows into a mock page.
+  - No code read the fixture's `mains` block, and its rows used a shape (`champion`, `recent_result`, `games`) that `/api/mains` never serves (`name`, `last_match`, `overall`, `averaged`).
+- Ruling: on the ui_mock page `_renderMains` (YOUR MAINS) paints `lobby.json` `main_champs`, as every other Lobby card reads lobby.json. It never asks `/api/mains`.
+  - An `lcu.main_champs` in the state envelope still wins (the sim-fixture path).
+  - Until the fixture settles, the card keeps its placeholder.
+  - A fixture without `main_champs` falls through to the old hydrate.
+- Fixture: `main_champs` holds the first four rows `_operator_mains` returned over the real match store, read-only. One removal: `last_match.ts`, which no surface reads. There is no mastery, because the route adds it only from a live LCU. The stale `mains` block is gone.
+- Defects the real rows exposed, all live (the live card paints the same four rows), fixed in this slice:
+  - Four 72 px rows made the bottom card row 400 px, so `#view-lobby` scrolled 21 px at 1920x920 (842 against 821). This failed `test_lobby_card_containment`, `test_lobby_mode_menu_fits_at_open` and `test_lobby_popup_closes_on_scroll`.
+    - Fix: on the YOUR MAINS tab only, the row is `padding-block: 2px` and the OVERALL stack has `gap: 0`. The 19.2 px line boxes keep 3.2 px of leading.
+    - Result: 64 px rows; the card row is the Friends card's 377 px; the view fits, 821 of 821. A look call, logged here.
+  - The `.lv-mc-copy` focus ring read 1.46:1 on the arcane row (`test_focus_visible_every_page_s144u762[lobby]`). It now uses the `.lv-mc-tab` ring, `box-shadow: var(--focus-ring)`.
+  - Every state poll rebuilt the list by innerHTML, so a focused Copy button lost keyboard focus (`test_timer_repaint_keeps_focus_and_popups_s144u735[lobby-1920]`). `_renderMainChamps` now skips an unchanged list (a signature over the self name and rows, the `_top8Sig` idea), and `_renderPartyMains` drops the signature.
+- Tests adjusted, intent kept:
+  - `test_lobby_mains_tabs` measured `--hit-min` with an in-flow probe in the full-height flex body. It shrank to 38.97 once the page filled 920 px, so the probe is now `position: absolute` (it reads 42).
+  - `test_lobby_lane_popup_fits_at_open` scroll-keeps-open: the wheel is now 30 px, not 600. The view used to clamp the wheel at 30; 600 px now carries the popup away, and it closes as RM-1422 rules.
+- 5-phase audit (headless Chromium, `?ui_mock=1#lobby`, 1920x920):
+  - STRUCTURE: four rows, no page or view scroll, no horizontal overflow.
+  - TYPOGRAPHY: no size changed (every row line still 16 px).
+  - HIT-TARGETS: the Copy button keeps its 44 px `::before` band (RC2), and Tab now draws a 3:1 ring in every theme.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: champion icon, RECENT, OVERALL and FORM are unchanged in order.
+- FUTURE (filed S144-U-798, not taken): the PARTY half of the mock page.
+  - `_mainsTabState`, `_renderPartyMains` (`lcu.party_mains`), `_partyOtherShortName` and `_selfShortName` still read `state.latest.lcu`, so on the mock page the default tab is YOUR MAINS beside a party of 3, the PARTY tab paints placeholders, and the Copy text names "-".
+  - `lobby.json` `top8` is still the pre-`/api/top8` shape (`games`, `main_role`, `online`), and `_top8Load` reads only `lcu.top8`, so MY TOP 8 paints eight empty slots.
+  - The PARTY rows rebuild by innerHTML on every poll too.
+- Reverses if: the operator wants the mock page to show live mains, or wants the 72 px row back (then the Lobby needs another 21 px at the baseline).

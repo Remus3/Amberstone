@@ -5120,6 +5120,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // without an actively forwarding LCU agent during the audit pass.
   let _lobbyMockPromise = null;
   let _lobbyMockData = null;
+  // S144-U-797: true once the fixture fetch has answered or failed, so
+  // _renderMains can tell "still loading" from "no fixture rows".
+  let _lobbyMockSettled = false;
   function _lobbyIsMock() {
     return !!(document.body && document.body.dataset.uiMock === "1");
   }
@@ -5129,6 +5132,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
         _lobbyMockData = data || null;
+        _lobbyMockSettled = true;
         // Once the mock lands, re-fire the lobby refresh so the placeholder
         // render that fired before the fetch resolved gets replaced.
         if (_VIEW && _VIEW.current === "lobby") {
@@ -5136,7 +5140,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         }
         return _lobbyMockData;
       })
-      .catch(() => { _lobbyMockData = null; return null; });
+      .catch(() => { _lobbyMockData = null; _lobbyMockSettled = true; return null; });
     return _lobbyMockPromise;
   }
   function _lobbyResolveLcu() {
@@ -5442,6 +5446,24 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _renderMainChamps(mc);
         return;
       }
+      // S144-U-797: the ui_mock page paints the lobby fixture's own
+      // main_champs (the /api/mains row shape), as every other Lobby card
+      // reads lobby.json through _lobbyResolveLcu. It never asks
+      // /api/mains: on the live dashboard that answer is the operator's
+      // real mains, painted into a mock page. Until the fixture settles the
+      // card keeps its placeholder; the fixture's landing re-fires
+      // _lobbyViewRefresh. A fixture with no main_champs falls through.
+      if (_lobbyIsMock()) {
+        if (_lobbyMockData && Array.isArray(_lobbyMockData.main_champs)) {
+          _renderMainChamps({ champions: _lobbyMockData.main_champs });
+          return;
+        }
+        if (!_lobbyMockSettled) {
+          _lobbyMockLoad();
+          _renderMainChamps(null);
+          return;
+        }
+      }
       const slot = _MAINS.byPuuid[""];
       const cached = slot && slot.cache;
       if (cached) {
@@ -5594,6 +5616,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
     if (!mc || !Array.isArray(mc.champions) || !mc.champions.length) {
+      delete list.dataset.mcSig;
       list.innerHTML = failed
         ? '<li class="home-empty">Main champions unavailable.</li>'
         : '<li class="home-empty">main champions populate when LCU mastery data is wired</li>';
@@ -5601,6 +5624,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     const champs = mc.champions.slice(0, 4);
     const selfName = _selfShortName() || "";
+    // S144-U-797: every state poll re-runs this; an unchanged list is left
+    // alone, so a focused Copy button keeps keyboard focus (the
+    // innerHTML-repaint trap, S144-U-735). _renderPartyMains drops the sig.
+    let sig = "";
+    try { sig = JSON.stringify([selfName, champs]); } catch (_) { sig = ""; }
+    if (sig && list.dataset.mcSig === sig) return;
+    if (sig) list.dataset.mcSig = sig; else delete list.dataset.mcSig;
     list.innerHTML = "";
     champs.forEach((c, i) => {
       const rank = i + 1;
@@ -6203,6 +6233,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _renderPartyMains(lobby) {
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
+    delete list.dataset.mcSig;   // S144-U-797: YOUR MAINS must rebuild after
     list.innerHTML = "";
     // s162 v4: PARTY MAINS shows up to 4 party-member cards (NOT
     // including self). When solo (party_size === 1) all 4 render as
