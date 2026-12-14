@@ -225,9 +225,9 @@ def test_other_firstblood_name(tmp_path):
         assert s["rm674"]["verdict"] == "OTHER", name
 
 
-def test_fixture_horde_keys_pinned():
-    assert lx02.fixture_horde_keys() == {"EventID", "EventName", "EventTime",
-                                         "Stolen", "KillerName", "Assisters"}
+def test_fixture_horde_event_keys_pinned():
+    assert set(lx02.fixture_horde_event()) == {"EventID", "EventName", "EventTime",
+                                               "Stolen", "KillerName", "Assisters"}
 
 
 def test_relay_wrapper_ts_and_duplicates(tmp_path):

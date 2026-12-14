@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -59,6 +59,14 @@ not a consumer of it):
   tools/gated_tls_2999_probe.py call ``find_listeners`` and read its list, so
   two listeners report as ``listener_pids`` instead of collapsing to None.
 
+One more joined in S144-P-1180, from the same scan:
+
+- tools/gated_lx02_payload_check.py ``fixture_horde_keys``: added in
+  16b8e9ee9a with ``fixture_horde_event`` and never called outside
+  tests/test_gated_lx02_payload_check.py (``git log -S`` names that commit
+  alone). ``check`` calls ``fixture_horde_event`` and reads the event's keys
+  itself, and the test pins the fixture's key set through that function.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -96,6 +104,7 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "docs/_rescore/tally.py": (("dist_table",), ("parse_rows", "pct", "main")),
     "tools/gated_vision_pillow.py": (("find_listener",), ("find_listeners", "read_process")),
+    "tools/gated_lx02_payload_check.py": (("fixture_horde_keys",), ("fixture_horde_event", "check", "FIXTURE")),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -173,3 +182,6 @@ def test_token_scanner_controls():
     assert _token_hits("pid = gvp.find_listener(conns)") == ["find_listener"]
     assert _token_hits("pids = find_listeners(conns, port)") == []
     assert _token_hits("from x import find_listener_pid") == []
+    assert _token_hits("keys = lx02.fixture_horde_keys()") == ["fixture_horde_keys"]
+    assert _token_hits("want_event = fixture_horde_event(fixture)") == []
+    assert _token_hits("fixture_horde_keys_v2 = set()") == []

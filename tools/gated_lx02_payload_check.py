@@ -200,11 +200,6 @@ def fixture_horde_event(fixture: Path = FIXTURE) -> dict:
     return {}
 
 
-def fixture_horde_keys(fixture: Path = FIXTURE) -> set:
-    """The key set the synthetic fixture models for a HordeKill event."""
-    return set(fixture_horde_event(fixture))
-
-
 def _jtype(v: Any) -> str:
     if isinstance(v, bool):
         return "bool"
