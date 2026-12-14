@@ -1,6 +1,5 @@
 """
 tests/snapshot_panels/test_user_builds_add_waits_for_pick_s144u752.py
-
 S144-U-752 (s144 uiux): "+ Add build" opens the editor for the champion
 the operator just typed, even while the champion list is still on its way.
 

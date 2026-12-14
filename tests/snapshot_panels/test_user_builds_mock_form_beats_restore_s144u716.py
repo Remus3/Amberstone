@@ -1,6 +1,5 @@
 """
 tests/snapshot_panels/test_user_builds_mock_form_beats_restore_s144u716.py
-
 S144-U-716 (s144 uiux): the User Builds audit hook ?ub_form=mock opens
 its editor on the mock fixture's champion, and the page names that
 champion, whichever of the hook and the remembered-champion restore

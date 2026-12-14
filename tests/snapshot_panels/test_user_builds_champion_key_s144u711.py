@@ -1,6 +1,5 @@
 """
 tests/snapshot_panels/test_user_builds_champion_key_s144u711.py
-
 S144-U-711 (s144 uiux): the User Builds page keys a build on the champion
 id champ select asks for, so a build saved for Wukong shows in Wukong's
 champ select build chooser.
