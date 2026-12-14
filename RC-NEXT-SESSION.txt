@@ -213,7 +213,7 @@ PROCEDURE: docs/OPERATIONS.md "Session procedure" + A25 blocks 3 and 6 - READ be
 STATUS, CONTEXT, ACCEPTANCE
 ====================
 Status (s194 /done): 10 W50 commits + fix 5759c67c37 + /done docs; ONE push at /done (origin f0c21cb76f..HEAD); ruff clean; hygiene trio 14 passed; drift_guard 0
-   breaches (after re-mirroring done.md); whole suite: -n 4 run 1 exit 1 (6 failed, fixed 5759c67c37); RERUN: @@RERUN@@; 2c: @@C2C@@; push + CI: @@PUSH@@; restart_trigger.txt empty; board skipped (RC opt-out).
+   breaches (after re-mirroring done.md); whole suite: -n 4 run 1 exit 1 (6 failed, fixed 5759c67c37); RERUN: gated -n 4 on 7fe213271d 116208 passed / 204 skipped / 6 xfailed / 0 failed, EXIT=0, 53:40 (19.8 GB free); 2c: covered by that local graded run (diff to the pushed head = hand-off only); push + CI: ONE push, origin f0c21cb76f..the commit carrying this line (read back origin/main == HEAD); CI pending, read it first (1); restart_trigger.txt holds a stale gitignored note "postmortem-analyze refresh" (RC app down, health.json stale since 12-06); board skipped (RC opt-out).
 Context: docs/AMBERSTONE_PUBLIC_APP.md; docs/PACKAGING_PLAN.md section 7; tools/perf/budgets.json; ROADMAP RM-2148..RM-2183 + docs/ROADMAP_DETAIL.md;
    BACKLOG S185 filings; ADR-019 / ADR-020 / ADR-021 (docs/adr/); site/; rc-gep/; tools/desktop_e2e/; tools/done.md TIER TABLE; .github/workflows/ci.yml;
    ops/loop/inbox_tick.py.
