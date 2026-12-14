@@ -56,6 +56,8 @@ _SITES = {
         "LITERAL: loads scripts/fetch_cdragon_tft.py by path (scripts/ is not a package)",
     ("tft/setdata_infer.py", "import_module", "pull"):
         "LITERAL: lazy import of core.riot_api / core.operator_identity so the module imports without the Riot deps present",
+    ("scripts/precommit_msg_check.py", "spec_from_file_location", "_data_prefix_warn"):
+        "LITERAL: W50-RC-1 loads sibling scripts/data_commit_prefix.py by path (scripts/ is not a package); fails open",
     ("tools/desktop_e2e/rails.py", "spec_from_file_location", "_credential_patterns"):
         "LITERAL: loads the sibling credential_patterns.py by path when it is not importable as a package",
     ("ops/loop/scratch_root.py", "import_module", "_kit"): _LITERAL,

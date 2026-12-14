@@ -107,6 +107,7 @@ def _git_out(cwd: Path, *args: str) -> str:
         res = subprocess.run(
             [exe, "-c", "core.quotepath=false", *args], cwd=str(cwd), capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (subprocess.SubprocessError, OSError):
         return ""

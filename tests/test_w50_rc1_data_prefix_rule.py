@@ -114,7 +114,7 @@ def test_a_web_data_path_is_not_a_data_path():
 
 def test_merge_and_revert_subjects_are_skipped():
     assert _codes("Merge branch 'lane/ds'", DATA_ONLY) == []
-    assert _codes("Revert \"chore(data): 16.24.1 x\"", MIXED_BIG) == []
+    assert _codes('Revert "chore(data): 16.24.1 x"', MIXED_BIG) == []
 
 
 def test_numstat_parse_counts_binary_as_zero():

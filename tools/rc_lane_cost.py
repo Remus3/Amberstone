@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import operator
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -64,7 +65,7 @@ def _lane_rows(usage: list, lane: str, since: str | None, effort: str | None) ->
             continue
         if (lo is None or when >= lo) and (effort is None or row.get("effort") == effort):
             rows.append((when, row))
-    rows.sort(key=lambda pair: pair[0])
+    rows.sort(key=operator.itemgetter(0))
     return rows
 
 
