@@ -7113,3 +7113,39 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: the name is now the heaviest `--text` cell in its row; the rank pip keeps its tier colour.
 - FUTURE (pre-existing, not taken): at 1366x768 two fixture names (`CarryHarder`, `NoobieMcGee`) are cut by the ellipsis, and at 1280x720 all seven are, at weight 400 and at 800 alike. Only the `title` shows the whole name. 1920x920 and 1024x700 cut none.
 - Reverses if: the operator wants the Top 8 to read as a quieter list than PARTY. Then drop the weight to 700 and keep the heaviest-in-row rule.
+
+### S144-U-804 - a MY TOP 8 row cuts no rank, games, role or fixture name at any desktop width; a narrow list takes the two-line row (s144 uiux cycle 751)
+
+- Picked: the cycle 750 FUTURE (MY TOP 8 names cut at 1366x768 and 1280x720). No lane branch or s144 report had taken it. The probe found a wider defect under it.
+- Measured at HEAD (headless Chromium, `/?ui_mock=1#lobby`, the lobby.json fixture's 7 Top 8 rows). Above 1200 px the Lobby is two columns, so the `#lv-top8-list` width follows the window: 882 px at 1920x920, 722 at 1600x900, 584 at 1440x900, 510 at 1366x768, 424 at 1280x720. The row kept its one nine-track line, and its fr tracks have no minimum, so the cells clipped their values with no ellipsis and no title:
+  - the rank pill (141 px, "PLATINUM II 77 LP") in a 126 px cell at 1600x900 and a 90 px cell at 1440x900;
+  - at 842x900 (one column) a 129 px rank cell;
+  - at 1366x768 "142 G" in 35 px and "FILL" in 29 px; at 1280x720 every games, role and rank value, and 5 of 7 names;
+  - a synthetic "GRANDMASTER I 1034 LP" pill (173 px) was cut even at 1920x920.
+  - The RM-1776 two-line row is a VIEWPORT query (840 px), so it never saw a narrow card in a wide window.
+- Fix (`web/css/panels/header.css`):
+  - above 840 px the row's games, role and rank tracks are `minmax(max-content, <fr>)`, so they never shrink under their value. The search row keeps the plain fr template; its fixed right-hand tracks still line up;
+  - `#lv-top8-list` is an inline-size container (`lv-top8`). Under 640 px of list the row takes the RM-1776 two-line layout in any window: name, games, role, rank; then the tag and the dot / invite / reorder / remove controls at the right edge;
+  - above 840 px in that layout each invite / remove button keeps 4 px side margins, the sides its 34 px grid track gave it, so the S144-U-801 42x34 hit bands still tile and the add button stays under the invite column.
+- Ruling: two lines, not a wrapped name. A name that wraps would still leave the rank, games and role clipped, and S144-U-306's party wrap had a wider row to work with. The 640 px line is the narrowest list where the one-line row still holds an 11-letter fixture name whole (107 px name track) next to the widest fixture rank. Cost: a two-line row is 54 px, so `#view-lobby` scrolls 210 px at 1440x900 (was 20) and 401 at 1280x720. A scroll is allowed there; a clipped value is not. 1920x920 is unchanged: 30 px rows, 0 px scroll.
+- Containment check: the inline-size containment moves no Lobby card at 1920, 1600, 1440, 1366, 1100, 842 or 640 (card left / width identical with `container: none` injected). At 1280x720 it keeps the column at HEAD's 458 px; without containment the new `max-content` minimums would widen it to 483.
+- Pin: `tests/snapshot_panels/test_lobby_top8_card_width_reflow_s144u804.py` (93 tests, 7 window sizes, the fixture and a long variant: a 16-character name and the 1034 LP pill):
+  - an anchored enumeration (7 named rows, each with every cell and control);
+  - no games, role or rank content leaves its cell, and no row scrolls sideways;
+  - every fixture name is whole; a long name keeps at least 6em and the tag text at least 4em;
+  - the controls share one line at the row's right edge, and the add button sits under the invite column;
+  - a two-line row puts the tag under the name and the rank;
+  - each value cell owns its centre, and each control owns its centre;
+  - 1920x920 rows stay one 30 px line; 1440, 1366 and 1280 do take the two-line row.
+  - It was red 26 / 93 at HEAD.
+- Guards moved:
+  - `tests/test_web_css_size_ratchet_rm726c1.py` header.css 188835 -> 190232 (+1397 bytes, noted in its docstring);
+  - `tests/guard_data/web_live_half/css_header.txt` re-captured. Only that row drifted.
+- 5-phase audit (headless, 1920x920 / 1600x900 / 1440x900 / 1366x768 / 1280x720 / 1100x800 / 842x900 / 640x900):
+  - STRUCTURE: no DOM change. `#view-lobby` scrolls 0 px sideways at every size.
+  - TYPOGRAPHY: no type change. Name 16 px / 800, games 16 / 700, role 16 / 800 at `--text-dim`, rank 16 / 700.
+  - HIT-TARGETS: invite / up / down / remove keep a 42x34 effective extent at every size above 840. Every pixel of each control's own box is its own, wherever the row is in the viewport.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: the name leads line 1 at every size. Values are now whole where they were clipped.
+- FUTURE (pre-existing, not taken; identical at HEAD with HEAD's header.css): at 640x900, in the RM-1776 row, part of each invite button's visible box belongs to the up chevron's band. The chevron band reaches over the invite button.
+- Reverses if: the operator prefers a one-line row with ellipsised values plus titles over a taller row. Then drop the container block and keep the `max-content` tracks.

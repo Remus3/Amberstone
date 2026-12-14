@@ -72,6 +72,10 @@ floor (font-size var(--fs-xs), was 14px) in the same boxes.
 S144-U-803 raised header.css 296 bytes (188835): a MY TOP 8 name reads
 at weight 800 (was 400, the lightest text in its row), the same weight
 as a PARTY name.
+S144-U-804 raised header.css 1397 bytes (190232): MY TOP 8 games, role
+and rank tracks never shrink under their content, and the row takes the
+two-line layout when the list itself is under 640 px (a container query:
+two Lobby columns at 1440x900 and under clipped ranks, games and names).
 """
 import re
 import subprocess
@@ -87,7 +91,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 188835,
+    "web/css/panels/header.css": 190232,
     "web/css/panels/last_match.css": 70130,
 }
 

@@ -1385,6 +1385,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-top8-list {
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-direction: column; gap: var(--space-1);  /* R30: 3px -> grid */
+  container: lv-top8 / inline-size;  /* S144-U-804 */
 }
 .lv-top8-row,
 .lv-top8-search {
@@ -1673,6 +1674,14 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   }
   .lv-top8-tag::before { height: calc(30px + var(--space-1)); }
   .lv-top8-rank-pip { line-height: 18px; }
+  /* S144-U-804: games, role and rank never shrink under their content
+   * (they clipped it). The search row keeps the plain fr template. */
+  .lv-top8-row {
+    grid-template-columns:
+      minmax(0, 1.4fr) minmax(max-content, 0.6fr)
+      minmax(max-content, 0.5fr) minmax(max-content, 1.2fr)
+      minmax(0, 0.9fr) 14px 34px 76px 34px;
+  }
 }
 
 /* ---- s162 v4: Party panel ---- */
@@ -2431,6 +2440,28 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   .lv-mainchamps-list[data-tab="you"] .lv-mc-form { grid-column: 2 / -1; }
   .lv-mainchamps-categories[data-tab="you"] .lv-mc-cat:nth-child(4) {
     display: none;
+  }
+}
+/* S144-U-804: the two-line TOP 8 row above, when the LIST is under 640px
+ * in any window (two Lobby columns: 584px at 1440x900, 424 at 1280x720),
+ * where the one-line row clipped ranks, games, roles and names. Above
+ * 840px an invite / remove button keeps the 4px sides of its 34px track,
+ * so the S144-U-801 hit bands still tile. Pinned by
+ * tests/snapshot_panels/test_lobby_top8_card_width_reflow_s144u804.py. */
+@container lv-top8 (width < 640px) {
+  .lv-top8-row {
+    display: flex; flex-wrap: wrap; align-items: center;
+    row-gap: calc(var(--space-1) / 2);
+  }
+  .lv-top8-row > * { flex: none; }
+  .lv-top8-row > :nth-child(1) { flex: 1 1 6em; min-width: 0; }
+  .lv-top8-row::before { content: ""; order: 1; flex: 0 0 100%; }
+  .lv-top8-row > :nth-child(n+5) { order: 2; }
+  .lv-top8-row > :nth-child(5) { flex: 1 1 4em; min-width: 0; }
+}
+@media not all and (max-width: 840px) {
+  @container lv-top8 (width < 640px) {
+    .lv-top8-row > .lv-member-action { margin-inline: 4px; }
   }
 }
 @media (max-width: 400px) {
