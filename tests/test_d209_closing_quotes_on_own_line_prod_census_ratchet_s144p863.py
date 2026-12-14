@@ -403,7 +403,7 @@ _CENSUS = {
     'ops/loop/steer.py': 1,
     'ops/loop/usage_cause.py': 6,
     'ops/rc_dev_runtime.py': 2,
-    'ops/rc_self_monitor.py': 4,
+    'ops/rc_self_monitor.py': 1,
     'ops/rc_state_validator.py': 7,
     'ops/rc_supervisor.py': 3,
     'ops/rc_transactional_deploy.py': 12,
@@ -581,7 +581,7 @@ _CENSUS = {
     'vision_server/_relay.py': 3,
 }
 
-_TOTAL = 2970
+_TOTAL = 2967
 _FILES = 517
 _TOP_DIRS = {
     '<root>': 21,
@@ -598,7 +598,7 @@ _TOP_DIRS = {
     'mc': 8,
     'modes': 1,
     'modules': 1,
-    'ops': 282,
+    'ops': 279,
     'oss': 1,
     'scripts': 83,
     'tft': 205,
@@ -606,7 +606,7 @@ _TOP_DIRS = {
     'vision_server': 28,
 }
 _SPLITS = {
-    "docstring_node": 2970, "module": 4, "class": 101, "function": 2849, "async_function": 16,
+    "docstring_node": 2967, "module": 4, "class": 101, "function": 2846, "async_function": 16,
     "opens_on_own_line": 0, "raw_prefix": 12,
 }
 

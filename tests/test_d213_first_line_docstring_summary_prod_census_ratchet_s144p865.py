@@ -719,7 +719,7 @@ _CENSUS = {
     'ops/phase3_setup.py': 3,
     'ops/rc_dev_runtime.py': 2,
     'ops/rc_incident_log.py': 3,
-    'ops/rc_self_monitor.py': 6,
+    'ops/rc_self_monitor.py': 3,
     'ops/rc_state_validator.py': 8,
     'ops/rc_supervisor.py': 7,
     'ops/rc_transactional_deploy.py': 16,
@@ -1093,9 +1093,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 931, 'FunctionDef': 6118, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7325, 'r"""': 82}
-_COLUMNS = {0: 931, 4: 6044, 8: 432}
+_OWNERS = {'Module': 931, 'FunctionDef': 6115, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7322, 'r"""': 82}
+_COLUMNS = {0: 931, 4: 6044, 8: 429}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1171,7 +1171,8 @@ def test_census_totals():
     # C45a +10 (WA9); C47 2c +1 tools/build_portable.py backend_pin; re-derived on the merged tree.
     # s185 C55 merge: C56 +3 (two new module docstrings, one hotkey_listener function).
     # s194 merge: W50-RC-1 +1 scripts/data_commit_prefix.py (new module docstring, re-derived).
-    assert sum(_CENSUS.values()) == 7407
+    # s144 lane/repo S144-P-1113: -3 ops/rc_self_monitor.py (three dead SelfMonitor methods removed).
+    assert sum(_CENSUS.values()) == 7404
     assert len(_CENSUS) == 1031
     assert sum(1 for n in _CENSUS.values() if n == 1) == 148
     assert max(_CENSUS.values()) == 275
@@ -1235,7 +1236,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7407
+    assert total == 7404
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

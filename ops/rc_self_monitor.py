@@ -533,31 +533,6 @@ class SelfMonitor:
             pass
         return None
 
-    def _supervisor_awaiting_first_heartbeat(self) -> bool:
-        """[legacy - not called internally; retained for external introspection]
-        True if supervisor status.json says awaiting_first_heartbeat=True."""
-        status = self._read_supervisor_status()
-        if status is None:
-            return False
-        return bool(status.get("awaiting_first_heartbeat", False))
-
-    def _supervisor_expected_pid(self) -> Optional[int]:
-        """[legacy - not called internally; retained for external introspection]
-        Return expected_pid from supervisor status.json, or None if unavailable."""
-        status = self._read_supervisor_status()
-        if status is None:
-            return None
-        v = status.get("expected_pid")
-        return int(v) if v is not None else None
-
-    def _supervisor_state_str(self) -> str:
-        """[legacy - not called internally; retained for external introspection]
-        Return supervisor_state string from status.json, or '' if unavailable."""
-        status = self._read_supervisor_status()
-        if status is None:
-            return ""
-        return str(status.get("supervisor_state") or "")
-
     # -- Health check ----------------------------------------------------------
     #
     # arch: phase 0.9 - _check_health() returns 3-value state string instead of plain bool
