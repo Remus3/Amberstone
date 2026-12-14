@@ -44,7 +44,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_supervisor_http.py": 2,
-    "coaches/_base_coach.py": 1,
     "coaches/sr_draft_profile.py": 3,
     "core/augment_external_source.py": 1,
     "core/daemon_slayer_client.py": 1,
@@ -120,7 +119,7 @@ _CENSUS = {
     "vision_server/_relay.py": 1,
 }
 
-_CALLEES = {"urlopen": 65, "Request": 63}
+_CALLEES = {"urlopen": 64, "Request": 63}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -209,9 +208,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 128
-    assert len(_CENSUS) == 75
-    assert sum(_CALLEES.values()) == 128
+    assert sum(_CENSUS.values()) == 127  # S144-P-1105: -1 coaches/_base_coach.py (dead :2999 reader)
+    assert len(_CENSUS) == 74
+    assert sum(_CALLEES.values()) == 127
 
 
 def test_callee_vocabulary_is_closed():
@@ -234,7 +233,7 @@ def test_no_site_names_a_non_http_scheme_literal():
                 f"{rel}:{row} the literal URL prefix {prefix[:12]!r} is not http / https"
             )
         checked += 1
-    assert checked == 128
+    assert checked == 127
 
 
 def test_probe_is_live():

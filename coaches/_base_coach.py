@@ -23,10 +23,8 @@ import json
 import logging
 import math
 import re
-import ssl
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
 from core import anthropic_key as _anthropic_key
@@ -218,14 +216,6 @@ def finite(v, default: float = 0.0) -> float:
     return f if math.isfinite(f) else float(default)
 
 
-def make_ssl_ctx() -> ssl.SSLContext:
-    """Create an SSL context suitable for Riot's local API (self-signed cert)."""
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
-
-
 def _silence_chatty_loggers() -> None:
     """Damp PIL DEBUG (~3500/4700 lines/day) + lcu_client lockfile INFO
     spam (~1/sec from the Legion-local LCU lockfile polling).
@@ -242,23 +232,6 @@ def _silence_chatty_loggers() -> None:
 
 
 _silence_chatty_loggers()
-
-
-def fetch_game_data(ssl_ctx: "ssl.SSLContext | None" = None) -> "dict | None":
-    """
-    Fetch /allgamedata from the Riot Live Client API.
-    Returns parsed dict or None if the API is not responding.
-    """
-    ctx = ssl_ctx or make_ssl_ctx()
-    try:
-        from core.game_host import GAME_HOST
-        req = urllib.request.Request(
-            f"https://{GAME_HOST}:2999/liveclientdata/allgamedata"
-        )
-        with urllib.request.urlopen(req, context=ctx, timeout=2) as r:
-            return json.loads(r.read())
-    except Exception:  # noqa: BLE001
-        return None
 
 
 # ==============================================================================

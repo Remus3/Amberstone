@@ -58,7 +58,7 @@ _CENSUS = {
     "app/_state_authority.py": 5,
     "champion_profiles.py": 1,
     "coaches/__init__.py": 1,
-    "coaches/_base_coach.py": 3,
+    "coaches/_base_coach.py": 2,  # S144-P-1105: the dead :2999 reader docstring
     "coaches/arena_coach.py": 1,
     "coaches/champ_pool_recommender.py": 1,
     "coaches/champ_select_coach.py": 1,
@@ -189,9 +189,9 @@ _FROZEN_ROWS = {
     "core/game_snapshot.py": 12, "core/log_setup.py": 2, "core/moon_proxy.py": 2, "lcu/lcu_client.py": 6,
     "main.py": 1, "ops/rc_dev_runtime.py": 6, "ops/rc_supervisor.py": 14,
 }
-_OWNERS = {"Module": 118, "FunctionDef": 94, "ClassDef": 28}
-_PREFIXES = {'"""': 232, 'r"""': 8}
-_COLUMNS = {0: 118, 4: 61, 8: 61}
+_OWNERS = {"Module": 118, "FunctionDef": 93, "ClassDef": 28}
+_PREFIXES = {'"""': 231, 'r"""': 8}
+_COLUMNS = {0: 118, 4: 60, 8: 61}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -257,7 +257,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 240
+    assert sum(_CENSUS.values()) == 239
     assert len(_CENSUS) == 131
     assert sum(1 for n in _CENSUS.values() if n == 1) == 99
     assert max(_CENSUS.values()) == 14
@@ -303,7 +303,7 @@ def test_every_site_is_a_second_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 240
+    assert total == 239
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS
