@@ -127,6 +127,11 @@
        Hidden IDs (#home-today-count etc.) retained as historical pegs
        for any tooling that grepped for them; new IDs are #home-hero-*. -->
   <div id="home-overlay" class="home-overlay hidden" aria-hidden="true">
+    <!-- S144-U-761: Home's heading, as every view section opens with its
+         <h2> title. Visually hidden (home.css .home-sr-title): Home has no
+         title bar, so the painted panel is unchanged. Guard:
+         tests/snapshot_panels/test_home_view_heading_s144u761.py. -->
+    <h2 id="home-title" class="home-sr-title">Home</h2>
     <!-- Player-snapshot card (Task 6, spec 7.1): mounted ABOVE the hero so
          it is the first identity/rating surface on Home. main.js
          _renderHomeSnapshot fetches /api/player-snapshot?mode=<tab>&hours=24
