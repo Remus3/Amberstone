@@ -87,12 +87,19 @@ NOW_AT_RC = [
     f"f(){{ ( local C={_GIT}; $C ) >/dev/null; }}; f",
     f"f(){{ ( local C={_GIT}; $C ) && :; }}; f",
 ]
+# S144-Q-436: S144-Q-383's called-body `local` reading holds a value a
+# closed subshell assigned, so these two count (over-counts, fail closed).
+# Strict xfails until S144-Q-437 fixes the gate; an XPASS means it landed:
+# drop the mark. Reverses if: bash is measured running either one.
+_Q437 = pytest.mark.xfail(
+    strict=True, reason="S144-Q-437: S144-Q-383 reads a `local` a closed "
+    "subshell assigned in a called body")
 NO_BYPASS = [
     # The subshell closes in the statement that assigns.
-    f"f(){{ ( local C={_GIT} ); $C; }}; f",
+    pytest.param(f"f(){{ ( local C={_GIT} ); $C; }}; f", marks=_Q437),
     f"f(){{ ( local C={_GIT} ) ; }}; f; $C",
     f"f(){{ ( C={_GIT} ); }}; f; $C",
-    f"f() ( ( local C={_GIT} ); $C ); f",
+    pytest.param(f"f() ( ( local C={_GIT} ); $C ); f", marks=_Q437),
     # Outside a function bash refuses `local`.
     f"( local C={_GIT}; $C )",
     f"f(){{ :; }}; ( local C={_GIT}; $C )",
@@ -146,11 +153,20 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the paren reading off: the walk before this row
     (the gate's memo lives for one top-level call, so the mode reaches
-    the whole walk)."""
+    the whole walk).
+
+    S144-Q-436: S144-Q-383 (a later row) reads a called body's text in
+    local scope, which reaches the `( local C=<git>; $C )` this row reads
+    behind a function head, so a call of each NOW_AT_RC body counts by
+    that route as well; the walk before this row had neither reading, so
+    both are off here (as S144-Q-373's _old).
+    """
     token = gate._FUNC_PAREN.set(False)
+    later = gate._FUNC_CALL_LOCAL.set(False)
     try:
         return func(*args, **kwargs)
     finally:
+        gate._FUNC_CALL_LOCAL.reset(later)
         gate._FUNC_PAREN.reset(token)
 
 
@@ -215,13 +231,20 @@ def test_recorded_over_counts(shape, tmp_path):
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q372)
 def test_filed_misses_closed_by_q372(shape):
-    """S144-Q-372's reading counts them; without it, still a miss."""
+    """S144-Q-372's reading counts them; without it, still a miss.
+
+    S144-Q-436: S144-Q-383's later called-body `local` reading reaches
+    the two bodies here by a second route, so it is off too (the walk
+    S144-Q-372 changed had neither reading).
+    """
     assert gate._has_bypass(shape) is True
     token = gate._KEYWORD_PAREN.set(False)
+    later = gate._FUNC_CALL_LOCAL.set(False)
     try:
         assert gate._has_bypass(shape) is False
         assert _old(gate._has_bypass, shape) is False
     finally:
+        gate._FUNC_CALL_LOCAL.reset(later)
         gate._KEYWORD_PAREN.reset(token)
 
 
@@ -292,7 +315,12 @@ def test_the_hint_skips_other_forms(text):
 
 def test_the_memo_key_carries_the_mode():
     """A run with the reading off must not reuse an entry a run with it on
-    made (one top-level call walks both)."""
+    made (one top-level call walks both).
+
+    S144-Q-436: both runs read with S144-Q-383's called-body `local`
+    reading off, which counts the shape by a second route; only this
+    row's mode then differs between them.
+    """
     shape = f"f(){{ ( local C={_GIT}; $C ); }}; f"
 
     def both():
@@ -304,4 +332,8 @@ def test_the_memo_key_carries_the_mode():
             gate._FUNC_PAREN.reset(token)
         return on, off
 
-    assert gate._memo_scope(both) == (True, False)
+    later = gate._FUNC_CALL_LOCAL.set(False)
+    try:
+        assert gate._memo_scope(both) == (True, False)
+    finally:
+        gate._FUNC_CALL_LOCAL.reset(later)

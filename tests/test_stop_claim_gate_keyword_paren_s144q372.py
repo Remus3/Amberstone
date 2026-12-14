@@ -140,11 +140,20 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the keyword paren reading off: the walk before this
     row (the gate's memo lives for one top-level call, so the mode reaches
-    the whole walk)."""
+    the whole walk).
+
+    S144-Q-436: S144-Q-383 (a later row) reads a called body's text in
+    local scope, which reaches the `( local C=<git>; $C )` this row reads
+    behind a keyword head inside a called body, so a call of each such
+    NOW_AT_RC body counts by that route as well; the walk before this row
+    had neither reading, so both are off here (as S144-Q-373's _old).
+    """
     token = gate._KEYWORD_PAREN.set(False)
+    later = gate._FUNC_CALL_LOCAL.set(False)
     try:
         return func(*args, **kwargs)
     finally:
+        gate._FUNC_CALL_LOCAL.reset(later)
         gate._KEYWORD_PAREN.reset(token)
 
 
