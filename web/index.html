@@ -1714,13 +1714,18 @@
                interpolated: last-known badge + an age halo, hidden while
                dead. Hidden for modes with no timeline (queue 2400). -->
           <div class="replay-map-row">
-          <figure class="replay-map-figure" id="replay-map-figure" hidden>
+          <!-- S144-U-781: Chromium names no figure from its figcaption, so
+               the figure carries a static name and is described by its
+               caption parts (the clock follows the scrubber). -->
+          <figure class="replay-map-figure" id="replay-map-figure" hidden
+                  aria-label="Minimap"
+                  aria-describedby="replay-map-clock replay-map-note replay-map-flags">
             <canvas id="replay-map-canvas" class="replay-map-canvas"
                     width="480" height="480" role="img"
                     aria-label="Champion positions at the selected time"></canvas>
             <figcaption class="replay-map-caption">
               <span class="replay-map-clock" id="replay-map-clock">-</span>
-              <span class="replay-map-note">Positions sampled every 60 s; the halo grows with time since the last sample</span>
+              <span id="replay-map-note" class="replay-map-note">Positions sampled every 60 s; the halo grows with time since the last sample</span>
               <span class="replay-map-flags" id="replay-map-flags"></span>
             </figcaption>
           </figure>
