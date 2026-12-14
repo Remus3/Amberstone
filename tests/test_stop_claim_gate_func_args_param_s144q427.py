@@ -229,9 +229,16 @@ def test_every_position_is_no_glob_only_under_a_bound_count(raw):
     assert _before(gate._func_args_glob, raw, bound) is (raw != "$@")
 
 
-@pytest.mark.parametrize("raw", ["\\$*", "$**", "${@:2}", "'$*'x*"])
+# S144-Q-446 reads a plain `${@:2}` (its own test file); a slice with a
+# length, `${@:2:1}`, is no form _func_all_text reads and keeps its `{`.
+@pytest.mark.parametrize("raw", ["\\$*", "$**", "${@:2:1}", "'$*'x*"])
 def test_an_escaped_or_sliced_position_keeps_its_glob(raw):
     assert gate._func_args_glob(raw, {"#": "1", "1": "-n"}) is True
+
+
+def test_a_plain_slice_is_read_by_a_later_row():
+    # S144-Q-446: a `${@:2}` is read where a count is bound.
+    assert gate._func_args_glob("${@:2}", {"#": "1", "1": "-n"}) is False
 
 
 def test_every_position_is_read_only_under_its_own_mode():

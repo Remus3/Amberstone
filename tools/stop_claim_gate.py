@@ -5097,6 +5097,14 @@ _FUNC_ARGS_PARAM_REF = re.compile(
 # S144-Q-427: a `$@` / `$*` / `${@}` / `${*}` not behind a backslash, read
 # as the bound positions where a call bound their count (_func_all_text).
 _FUNC_ARGS_ALL_REF = re.compile(r"(?<!\\)\$(?:\{[@*]\}|[@*])")
+# S144-Q-446: that, or a sliced `${@:N}` / `${*:N}` (N from 1 to 99, the
+# form _FUNC_ALL_FROM_REF reads), which _func_all_text reads under
+# _FUNC_CALL_SHIFT (and S144-Q-382 writes for a `$@` after a `shift`).
+# Measured with Git Bash 5.2.37: `g(){ git -C <rc> commit $1; }; f(){ g
+# ${@:2}; }; f a -n` and `g(){ git -C <rc> commit $1; }; f(){ shift; g
+# ${@}; }; f a -n` run the commit in <rc>.
+_FUNC_ARGS_FROM_REF = re.compile(
+    r"(?<!\\)\$(?:\{[@*](?::[1-9]\d?)?\}|[@*])")
 # S144-Q-361: a positional reference anywhere (the hint's precheck).
 _FUNC_ARGS_HINT = re.compile(r"\$\{?[1-9]")
 # S144-Q-361: a position the caller held none for (restored by removal).
@@ -5972,13 +5980,17 @@ def _func_args_glob(raw: str, variables: "dict | None" = None) -> bool:
     expansion the walk's expansion reads (_FUNC_ARGS_PARAM_REF) is read
     as its default WORD, if any, first, so its `{` is none; and so is a
     `$@` / `$*` / `${@}` / `${*}` (_FUNC_ARGS_ALL_REF) where VARIABLES
-    hold a bound count _func_all_text reads them with. Pure.
+    hold a bound count _func_all_text reads them with. S144-Q-446: and,
+    under _FUNC_CALL_SHIFT, a sliced `${@:N}` / `${*:N}`
+    (_FUNC_ARGS_FROM_REF), which _func_all_text then reads too. Pure.
     """
     if _FUNC_ARGS_PARAM.get() is True and "$" in raw:
         raw = _FUNC_ARGS_PARAM_REF.sub(_func_args_param_word, raw)
         if (variables is not None and _FUNC_ALL_COUNT in variables
                 and _FUNC_CALL_ALL.get() is True):
-            raw = _FUNC_ARGS_ALL_REF.sub("", raw)
+            every = (_FUNC_ARGS_FROM_REF if _FUNC_CALL_SHIFT.get() is True
+                     else _FUNC_ARGS_ALL_REF)
+            raw = every.sub("", raw)
     return _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw)) is not None
 
 
