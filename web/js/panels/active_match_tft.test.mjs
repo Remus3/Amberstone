@@ -428,6 +428,48 @@ test("S144-U-808: Live only when the served source is not the vision-only client
   assert.strictEqual(none.status[1], "Unavailable - no live feed from the TFT client yet.");
 });
 
+// S144-U-812: the served "none" block (tft/tft_standalone.py tft_live_status
+// when the server sees no in-game TFT phase or no standalone client) beside
+// coach TFT values. Reachable mid-match: the LCU agent drops lcu.phase for a
+// few seconds (dashboard/_liveclient.lcu_summary discards a snapshot older than
+// 5 s), amStickyPhase holds InProgress, the RC app's health.tft_mode keeps
+// mode_key "tft", and dashboard/_state_builder.py serves the RAW TFT coach file
+// (no standalone fill, no as-of) under the "none" block. The status read
+// "Live" while the server's own line said "TFT: no live data source.".
+const TFT_NONE_BLOCK = { source: "none", live_api: false, eog: false,
+                         line: "TFT: no live data source." };
+const NO_SOURCE_LINE = "No live source detected - last saved read";
+
+test("S144-U-812: coach values under a served none block are never called Live", () => {
+  const m = amLiveFallbackModel("tft", "InProgress",
+    { ...TFT_GAME_START_SCREEN_READ, tft_live: TFT_NONE_BLOCK });
+  assert.strictEqual(m.hasData, true);
+  assert.deepStrictEqual(m.rows, [["STAGE", "1-3"], ["LEVEL", "1"], ["HP", "100"], ["GOLD", "0"]]);
+  assert.deepStrictEqual(m.status, ["TFT LIVE DATA", NO_SOURCE_LINE]);
+  assert.notStrictEqual(m.status[1], "Live");
+  // The sub line names no live feed either way; only the status changes.
+  assert.strictEqual(m.sub, "TFT - stage 1-3 - phase InProgress");
+});
+
+test("S144-U-812: the none line keys on the served block only", () => {
+  // No data stays the Unavailable line (the S144-U-811 ui_mock page).
+  const empty = amLiveFallbackModel("tft", "InProgress", { mode: "tft", tft_live: TFT_NONE_BLOCK });
+  assert.strictEqual(empty.status[1], "Unavailable - no live feed from the TFT client yet.");
+  // An as-of clock still wins (it names its own provenance).
+  const asOf = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ, tft_live: TFT_NONE_BLOCK,
+    tft_as_of: { game_s: 98, clock: "1:38", age_s: 8.1, basis: "combat_start" },
+  });
+  assert.strictEqual(asOf.status[1], "Board, HP and placement as of 1:38 (last combat start)");
+  // A malformed none block is not provenance: live_api must be false.
+  for (const junk of [{ source: "none" }, { source: "none", live_api: true },
+                      { source: "None", live_api: false }, { source: ["none"], live_api: false }]) {
+    const m = amLiveFallbackModel("tft", "InProgress",
+      { ...TFT_GAME_START_SCREEN_READ, tft_live: junk });
+    assert.strictEqual(m.status[1], "Live", JSON.stringify(junk));
+  }
+});
+
 test("amOrdinal", () => {
   assert.deepStrictEqual([1, 2, 3, 4, 8].map(amOrdinal), ["1st", "2nd", "3rd", "4th", "8th"]);
   for (const bad of [0, 9, null, "2", NaN]) assert.strictEqual(amOrdinal(bad), "-");

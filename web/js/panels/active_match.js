@@ -1426,6 +1426,19 @@ function _amTftVisionOnly(p) {
   return t.live_api === false && t.eog === false && t.source === "tft_standalone";
 }
 
+// S144-U-812: true when the served block is tft_live_status's "none" branch
+// (no in-game TFT phase or no standalone client seen by the server). Reached
+// mid-match when the LCU agent's phase blinks out (amStickyPhase holds
+// InProgress, health.tft_mode keeps mode_key "tft"): the server then serves the
+// RAW TFT coach file - no standalone fill, no as-of - so its values are the
+// last saved read, never "Live". A missing or malformed block is not
+// provenance (false).
+function _amTftNoSource(p) {
+  const t = p.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return false;
+  return t.live_api === false && t.source === "none";
+}
+
 // 1 -> "1st", 2 -> "2nd" ... 8 -> "8th".
 export function amOrdinal(n) {
   const v = _amIntIn(n, 1, 8);
@@ -1522,6 +1535,8 @@ export function amLiveFallbackModel(mode, phase, payload) {
                : asOf ? `Board, HP and placement as of ${asOf} (last combat start)`
                // S144-U-808: no round file yet on the standalone client
                : _amTftVisionOnly(p) ? "Screen read - board and lobby after the first round"
+               // S144-U-812: the server says no live source; raw coach file
+               : _amTftNoSource(p) ? "No live source detected - last saved read"
                : "Live"],
     rows: [["STAGE", dash(stage)], ["LEVEL", dash(level)], ["HP", out ? "OUT" : dash(hp)], ["GOLD", dash(gold)]],
     build: "Units appear after the TFT client writes its first round.",
