@@ -40,8 +40,9 @@ Contract, headless Chromium, the real overlay page, the grid populated:
      red at HEAD at 1280x720;
   3. at 1920x1080 the grid is at its registry default (x 1050, y 290) and
      clears next buy;
-  4. the registry `h` is the painted cap: the overlay grid's computed
-     max-height, and the populated box is no taller than it.
+  4. the registry `h` is the floor of the painted cap: the overlay grid's
+     computed max-height is at least `h` (S144-U-822 grows it into the room
+     above the bottom row), and the populated box is no taller than it.
 """
 import json
 import re
@@ -151,7 +152,12 @@ def test_the_populated_grid_ends_above_every_bottom_row_cue_it_spans(
 _H_FIELD = re.compile(r'\{\s*id:\s*"w-arambalance"[^{}]*?\bh:\s*(?P<h>\d+)')
 
 
-def test_the_registry_h_is_the_grids_painted_cap(mock_server, pw_browser):
+def test_the_registry_h_is_the_floor_of_the_grids_painted_cap(
+        mock_server, pw_browser):
+    # S144-U-822: the overlay cap is the room above the bottom row
+    # (--ovx-roomh, 478 px at design), never under the registry `h`; the
+    # dashboard keeps `h` as its cap
+    # (test_overlay_aram_grid_room_s144u822.py pins both).
     js = LAYOUT_JS.read_text(encoding="utf-8")
     m = _H_FIELD.search(js)
     assert m, "w-arambalance carries no registry h"
@@ -159,10 +165,10 @@ def test_the_registry_h_is_the_grids_painted_cap(mock_server, pw_browser):
     try:
         cap, height = page.evaluate(
             "(() => { const e = document.getElementById('aram-balance-panel');"
-            " return [getComputedStyle(e).maxHeight,"
+            " return [parseFloat(getComputedStyle(e).maxHeight),"
             " e.getBoundingClientRect().height]; })()")
-        assert cap == f"{int(m['h'])}px", (cap, m["h"])
-        assert height <= int(m["h"]) + 0.5, (height, m["h"])
+        assert cap >= int(m["h"]), (cap, m["h"])
+        assert height <= cap + 0.5, (height, cap)
     finally:
         ctx.close()
 

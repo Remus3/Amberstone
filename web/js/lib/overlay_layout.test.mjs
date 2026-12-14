@@ -220,3 +220,33 @@ test("League registry entries carry the width _fitDefault reads", () => {
     assert.ok(Number.isFinite(w.w) && w.w > 0, `${w.id} has no registry width`);
   }
 });
+
+// S144-U-822: the overlay room cap of a registry entry with an `h`.
+test("_roomBelow is the gap-less distance to the nearest box below in the column", () => {
+  const { _roomBelow, TALL_FLOOR_GAP } = _internals;
+  // The ARAM grid at design: x 1050..1670 from y 290; callouts 1486..1696 at
+  // 780, next buy 1010..1340 at 790, choices 760..970 at 815 (outside).
+  const boxes = [
+    { left: 1486, right: 1696, top: 780 },
+    { left: 1010, right: 1340, top: 790 },
+    { left: 760, right: 970, top: 815 },
+  ];
+  assert.strictEqual(_roomBelow(1050, 1670, 290, boxes), 780 - TALL_FLOOR_GAP - 290);
+  // Next buy alone (callouts hidden): 790.
+  assert.strictEqual(_roomBelow(1050, 1670, 290, boxes.slice(1)), 790 - TALL_FLOOR_GAP - 290);
+});
+
+test("_roomBelow ignores boxes outside the column, edge-touching, or at or above the top", () => {
+  const { _roomBelow } = _internals;
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 760, right: 970, top: 815 }]), null);
+  // w-stats at x 1670 only touches the grid's right edge.
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 1670, right: 1910, top: 500 }]), null);
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 1100, right: 1300, top: 290 }]), null);
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 1100, right: 1300, top: 100 }]), null);
+  assert.strictEqual(_roomBelow(1050, 1670, 290, []), null);
+});
+
+test("only the ARAM grid is a room-capped widget", () => {
+  const { ROOM_IDS } = _internals;
+  assert.deepStrictEqual([...ROOM_IDS], ["w-arambalance"]);
+});

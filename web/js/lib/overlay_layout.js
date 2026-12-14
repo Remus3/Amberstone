@@ -136,9 +136,10 @@ const WIDGETS = [
   // 3-chip row needs ~615px or the chips wrap and DOUBLE the height of all 11
   // rows), and the populated grid MEASURES 436px tall at 10 rows (headless
   // overlay probe), so budget ~480 for a full 11-row ARAM lobby: the box is
-  // x 1050..1670, y 290..~770. Drag still overrides + persists. (Stale since
-  // the active_match.css 320 px cap: measured s144 cycle 767, the grid paints
-  // y 290..610 and scrolls the rest; see the S144-U-821 note below.)
+  // x 1050..1670, y 290..~770. Drag still overrides + persists. (S144-U-822:
+  // in the overlay the cap is the room above the bottom row, 478 px at design
+  // (y 290..768, 12 px above w-callouts 780); see _applyRoom. The dashboard
+  // keeps the active_match.css 320 px cap.)
   //
   // REGISTRY RECHECK 2026-07-27. The claim that used to sit here - that this
   // anchor was "deliberately checked against EVERY other default" - was only
@@ -169,7 +170,9 @@ const WIDGETS = [
   // bottom-row cues rose, so at 1280x720 (field H 900) its bottom edge 610 ran
   // 10 px into the data-gated w-callouts (y 600) and met w-nextbuy (610).
   // tests/snapshot_panels/test_overlay_aram_grid_on_short_field_s144u821.py
-  // pins `h` to the painted cap.
+  // pins `h` to the dashboard cap. S144-U-822: in the overlay `h` is also the
+  // FLOOR of the room cap (ROOM_IDS, _applyRoom); the fit still classes the y
+  // by the 320 px box, and the grown box stops above the bottom row.
   { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, h: 320, tier: "ambient", label: "ARAM Balance" },
 ];
 
@@ -298,6 +301,88 @@ function _tallFloorTop(left, right, anchor, boxes, gap = TALL_FLOOR_GAP) {
     if (floor === null || top > floor) floor = top;
   }
   return floor;
+}
+
+// S144-U-822: a registry entry with an `h` (the ARAM grid) is a capped box that
+// self-scrolls past its cap. In the overlay that scroll is unusable: the field
+// is click-through outside ACTIVE, so a row past the cap is a row the player
+// never sees. The fixed 320 px cap hid 116 px of a stock 16.12.1 lobby (435 px
+// of content) and 261 px of the real 16.23.1 roster (580 px) at 1920x1080,
+// while the field held 478 px of free room above the bottom-row cues. So the
+// overlay cap is that room: down to TALL_FLOOR_GAP above the nearest widget
+// placed below the box's top in its column, never past the screen bottom
+// margin, and never under the registry `h` (the old cap, so no box shrinks).
+// overlay.css reads it as --ovx-roomh; the dashboard keeps its 320 px cap.
+const ROOM_IDS = new Set(WIDGETS.filter((w) => Number.isFinite(w.h) && w.h > 0).map((w) => w.id));
+
+// Pure: the design-px height a top-anchored box spanning [left, right] from
+// `top` may grow to before the nearest box below its top that crosses its
+// column, less `gap`; null when no box applies.
+function _roomBelow(left, right, top, boxes, gap = TALL_FLOOR_GAP) {
+  let room = null;
+  for (const b of boxes || []) {
+    if (!b || !(Math.min(right, b.right) - Math.max(left, b.left) > 0)) continue;
+    if (!(b.top > top)) continue;
+    const r = b.top - gap - top;
+    if (room === null || r < room) room = r;
+  }
+  return room;
+}
+
+// Design-px boxes (left / right / top) of every other widget of the field's
+// game family where it is PLACED (_posFor, clamped like _applyPos), shown or
+// still data-gated: a cue that has not painted yet will, so the room leaves its
+// place free. An operator-hidden widget never paints and is skipped. A TALL
+// widget bottom-anchored in the lower half reads its rendered top.
+function _placedBoxes(id, W, H, z) {
+  const tft = _isTftNow();
+  const out = [];
+  for (const w of _registry()) {
+    if (w.id === id || !_inGame(w, tft)) continue;
+    const p = _posFor(w);
+    if (p.hidden) continue;
+    const s = Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1;
+    const c = _clampXY(p.x, p.y, W, H);
+    let top = c.y;
+    if (TALL_IDS.has(w.id) && p.y > H * 0.5) {
+      const el = document.querySelector(w.sel);
+      const r = el ? el.getBoundingClientRect() : null;
+      if (!r || !(r.height >= 1)) continue;
+      top = r.top / z;
+    }
+    out.push({ left: c.x, right: c.x + (w.w || 0) * s, top });
+  }
+  return out;
+}
+
+// S144-U-822: set (or clear) the overlay cap of a ROOM_IDS widget from where
+// it is placed now. Called by _applyPos for the widget itself and, after any
+// other widget moves, for every room widget, so a cue dropped under the grid
+// re-caps it at once.
+function _applyRoom(el, w) {
+  if (!el || !w) return;
+  const p = _posFor(w);
+  if (el.dataset.ovxAnchor !== "top") {
+    el.style.removeProperty("--ovx-roomh");
+    return;
+  }
+  const z = _bodyZoom() || 1;
+  const H = (window.innerHeight / z) || 1080;
+  const W = (window.innerWidth / z) || 1920;
+  const s = Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1;
+  const c = _clampXY(p.x, p.y, W, H);
+  const avail = H - c.y - 16;
+  const room = _roomBelow(c.x, c.x + w.w * s, c.y, _placedBoxes(w.id, W, H, z));
+  const cap = Math.max(w.h * s, Math.min(avail, room === null ? avail : room));
+  el.style.setProperty("--ovx-roomh", Math.floor(cap / s) + "px");
+}
+
+function _refreshRooms() {
+  for (const w of WIDGETS) {
+    if (!ROOM_IDS.has(w.id)) continue;
+    const el = document.querySelector(w.sel);
+    if (el && el.dataset.ovxId === w.id) _applyRoom(el, w);
+  }
 }
 
 // Design-px boxes of the visible primary widgets other than `el`.
@@ -727,6 +812,8 @@ function _applyPos(el, p) {
   }
   el.classList.toggle("ovx-hidden", p.hidden || p.modeOff === true || p.phaseOff === true);
   if (isTall) _fitDropGroups(el);
+  // S144-U-822: this widget, or one placed under it, may change a room cap.
+  _refreshRooms();
 }
 
 function _bodyZoom() {
@@ -1787,6 +1874,8 @@ export const _internals = {
   TALL_FLOOR_GAP,
   TALL_MIN_H,
   _tallFloorTop,
+  ROOM_IDS,
+  _roomBelow,
   _fitDropGroups,
   _dropOrder,
   _dropsFirstAt,

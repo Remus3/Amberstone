@@ -683,6 +683,14 @@ body[data-shell="overlay"] #aram-balance-panel {
   border-top: none;
   padding: 0;
 }
+/* S144-U-822: the overlay grid's cap is the room above the bottom-row cues
+ * (overlay_layout.js _applyRoom writes --ovx-roomh, never under the 320 px
+ * dashboard cap), not the fixed 320 px of active_match.css: the field is
+ * click-through outside ACTIVE, so a row scrolled past the cap is never seen.
+ * Pin: tests/snapshot_panels/test_overlay_aram_grid_room_s144u822.py. */
+body[data-shell="overlay"] #view-active-match #aram-balance-panel {
+  max-height: var(--ovx-roomh, 320px);
+}
 /* s159 landing: the panel's head (the caption, or the loading / unavailable
  * title) and its one-line empty / failure text painted the dashboard's
  * --text-faint / --text-dim straight onto the see-through widget frame:

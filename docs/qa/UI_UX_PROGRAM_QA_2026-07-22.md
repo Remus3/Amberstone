@@ -7512,3 +7512,29 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - No MUST-FIX.
 - FUTURE: the overlay ARAM grid is a 320 px scroll box. The real 16.23.1 lobby of test_aram_balance_display_names_s144u746 has 584 px of content (4- and 5-chip rows wrap), so about 45 percent of the rows sit below a scroll that a click-through overlay cannot use outside ACTIVE. A fix needs the overlay's own height budget plus a default that clears next buy.
 - Reverses if: the active_match.css 320 cap changes (re-pin `h`), or the overlay moves to a layout solver.
+
+### S144-U-822 (session 144 uiux cycle 768, 2026-12-14): in the overlay the populated ARAM balance grid grows into the free room above the bottom-row cues instead of scrolling in a fixed 320 px box
+- Taken from the cycle 767 NEXT CANDIDATE (the S144-U-821 FUTURE).
+- Measured first (headless, ?ui_mock=1&mode=aram&overlay=1, 1920x1080, HEAD e32168da8f):
+  - The stock 16.12.1 lobby (test_aram_balance_view.py map) has 435 px of content in a 319 px client box: 116 px, about three rows, hidden.
+  - The real 16.23.1 roster (test_aram_balance_display_names_s144u746.py) has 580 px: 261 px hidden.
+  - Rows are 30 px with no chips and 40 px with chips. A row whose chips do not fit beside the name drops all its chips to a second line (69 px for 4 chips, 105 px for 5).
+  - The overlay field is click-through outside ACTIVE, so a scrolled-away row is never seen.
+  - The field had 478 px of free room under the grid's top (y 290) before w-callouts (y 780) less a 12 px gap. tests/test_overlay_default_layout_collision.py already budgets 480 px for the grid; the cap used only 320.
+- Ruling: the overlay cap is the ROOM, not a fixed number.
+  - web/js/lib/overlay_layout.js: a registry entry with `h` (only w-arambalance; ROOM_IDS) gets --ovx-roomh from _applyRoom. The room is the distance to TALL_FLOOR_GAP (12) above the nearest widget placed below its top in its column (_roomBelow over _placedBoxes). Placed means _posFor, shown or still data-gated; an operator-hidden widget is skipped; a bottom-anchored TALL widget reads its rendered top. The cap never passes the 16 px screen bottom margin and never drops under `h` (320), so no box shrinks.
+  - _applyPos re-runs the room for the grid after ANY widget is placed, so a cue dropped under the grid re-caps it at once.
+  - web/css/overlay.css: body[data-shell="overlay"] #view-active-match #aram-balance-panel { max-height: var(--ovx-roomh, 320px) }. The dashboard keeps its 320 px cap.
+  - Result at design: cap 478. The stock lobby shows every row with no scroll (436 px box). The heavy roster scrolls 102 px instead of 261.
+- Alternatives:
+  - (a) A compact overlay row (chips wrap beside the name instead of dropping to a new line). Measured gain about 40 px on the heavy roster; nothing makes 10 heavy rows fit 320. Not taken; could stack with this.
+  - (b) Shorter chip labels in the overlay. A content change to the spoken and painted labels; not taken.
+  - (c) A fixed larger cap (480). Fails on short fields: with h 480 the centre fit puts the grid at 200..680 on H 900, over w-callouts at 600.
+- Pins:
+  - New tests/snapshot_panels/test_overlay_aram_grid_room_s144u822.py (8 cases): the stock lobby has no scroll at design; on 1920x1080, 1366x768, 1280x720 and 1920x920 the cap equals the room above the nearest bottom-row cue it spans, is at least 320, and the heavy roster's box ends 12 px above that cue; a next buy dropped at y 700 re-caps the grid to 398; a hidden callouts frees the room to next buy (488); the dashboard keeps 320. Red at HEAD: 7 of 8 (the dashboard case passes there, as it should).
+  - tests/snapshot_panels/test_overlay_aram_grid_on_short_field_s144u821.py: case 4 now reads `h` as the FLOOR of the painted cap.
+  - web/js/lib/overlay_layout.test.mjs: _roomBelow cases, and only the grid is room-capped.
+  - js_lib and css_other live-half digests re-captured (overlay_layout.js and overlay.css live code changed; no glyph involved).
+- 5-phase audit (headless, aram overlay, grid populated): STRUCTURE (the grid is whole in the window and ends above every bottom-row cue it spans on all four fields); TYPOGRAPHY unchanged; HIT-TARGETS no control added; ASCII 0 non-ASCII and 0 CR bytes; HIERARCHY the grid stays tier ambient, more rows of the same rows. No MUST-FIX.
+- FUTURE: a heavy roster still scrolls 102 px at design (and more on short fields: cap 388 at 1280x720). Alternative (a) above would cut that by about 40 px.
+- Reverses if: the bottom-row cues move or the overlay gets a layout solver (re-measure the room), or the operator wants the overlay grid capped smaller.
