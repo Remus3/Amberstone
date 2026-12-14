@@ -3687,6 +3687,20 @@ survivability flips below cannot roll otherwise.
   Launcher still `halted` (`ops/runtime/launcher_status.json` `state`, read 2026-12-03T22:12-06:00).
   The predicate and the SUBSTITUTION rule above are unchanged; still re-run the join before the
   champ select, because the mirror is pruned per patch.
+  **AGE RE-CHECK 2026-12-14 at DS 16.24.1 (lane 9 s144 cycle 272, S144-G-200, read at `bf61ec33a`;
+  no game up, :8888 and :2999 answering curl 000 at 2026-12-14T00:33-06:00, DS :8860 /health
+  patch 16.24.1 / ENGINE 1.293.0; NOT a tick).** The cycle-255 join above was read at index
+  version `16.23.1`; the s186 C1 patch bump (`3617283640`) has since moved the tracked
+  `web/data/champions_index.json` `version` to `16.24.1`, the same patch-bump case (iv) warns
+  about. The join was re-run, read-only, against the main checkout's gitignored mirror:
+  `web/data/ddragon/` now holds ONLY a `16.24.1` dir, and all 173 `byId` slugs have
+  `web/data/ddragon/16.24.1/img/champion/<slug>.png`, 0 missing. The precondition HOLDS at 16.24.1
+  and no mirror refresh is owed. Cites that HOLD (no commit touched `lcu/champ_select_shape.py`
+  since `561c4053a`): `ARAM_QUEUE_IDS` with 2400 at `:60`, `"is_aram"` at `:439`; `_csvBenchHtml`
+  at `web/js/panels/champ_select.js:1625` and its bench `<img>` `onerror` -> `display:none` at
+  `:1655`. Cite that MOVED: `_serve_web_asset` is now `dashboard/routes_static.py:74` (was `:68`).
+  Launcher still `halted` (`ops/runtime/launcher_status.json` `state`, read 2026-12-14T00:34-06:00).
+  The predicate and the SUBSTITUTION rule above are unchanged.
 - **G3-03** `[CS-SCENARIO - UNBLOCKED 2026-10-24 by RM-850; was BLOCKED ON WIRING the same day]` (was C2) Comp-verdict VARIANT
   branch still unobserved (SWAP + STAY validated at LGS2; never surfaced in-game 2026-07-04). Soundness
   discharged headless (OQ22). **WHY IT NEVER ROLLED (lane 9 PREP s133, source read at `373c693bb`,
@@ -6289,6 +6303,19 @@ waits on the RM-875 wiring.)
   Cites that HOLD: `core/anvil_shadow.py:189` / `:220` (`offered`). Arena `item_build` display
   names are now written at `coaches/arena_coach.py:908` (was `:907`). The live predicate above is
   unchanged.
+  **AGE RE-CHECK 2026-12-14 at DS 16.24.1 (lane 9 s144 cycle 272, S144-G-200, read at `bf61ec33a`;
+  no game up; NOT a tick).** The cycle-255 block above read the index and the icon cache at
+  `16.23.1`; both are now `16.24.1` (s186 C1, `3617283640`; the mirror holds only a `16.24.1` dir).
+  The verdict HOLDS. (1) The tracked index (`version` `16.24.1`, 471 `byName`, 697 `byId`) still
+  maps all eight boots to the 4-digit id: 3006, 3020, 3047, 3111, 3158, 3009, 3010, 3013 (same
+  `byName` keys as above). (2) `<repo>/web/data/ddragon/16.24.1/img/item/` holds 863 PNGs, 176 of
+  them 22-prefixed, both `3006.png` and `223006.png`, and every one of the 697 `byId` ids has a
+  PNG (0 missing). (3) Cites that HOLD: `scripts/data_pipeline.py:291` (block `:288-298`),
+  `web/js/lib/items_index.js:51` `_resolveItemId`, `web/js/panels/item_build.js:219-227` (tile CDN
+  retry), `_ibRenderRows` `:521`, hide on error `:566`, `core/anvil_shadow.py:189` / `:220`
+  (`offered`), `coaches/arena_coach.py:908`. Cites that MOVED: the `main.js` item CDN retries are
+  now `:2854-2856` and `:3716-3718` (were `:2868-2870` / `:3730-3732`); the `active_match.js` item
+  retry is now `:3537-3544` (was `:3501-3508`). The live predicate above is unchanged.
 - **G5-04** (was D9) R74/DSV8 `assume_physical_burst` (Goredrinker 226630 Thirsting Slash, 175% base
   AD physical AoE active) - **PREMISE REWRITTEN 2026-07-18: the blocker is NOT "no prismatic rolled",
   it is WIRING.** SETTLED HEADLESS: the engine math is exact and leak-free. The measured burst delta
