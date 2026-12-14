@@ -12159,15 +12159,38 @@ _EVAL_REDIRECT = re.compile(r"\d*(?:&>>?|[<>]&|>>|>\||<<<|<>|[<>])(?![<>])")
 # S144-Q-362: how often _eval_reading rereads its own result (an eval in
 # eval's text is read on the next pass).
 _EVAL_PASSES = 3
+# S144-Q-387: the PowerShell sibling, under the same mode (_EVAL_TEXT).
+# `iex` / `Invoke-Expression` runs its string in the CALLER's scope, so an
+# assignment or a Set-Location in it holds for the statements after it
+# (`iex '$F = "-n"'; git -C <rc> commit $F`: Windows PowerShell 5.1,
+# measured); _eval_reading reads an iex of one literal string as the
+# string's text (_iex_reading_once). An iex word (its head is checked by
+# _iex_statement).
+_IEX_WORD = re.compile(r"(?<![\w$.\-/\\:])(?:iex|invoke-expression)(?=[ \t])",
+                       re.IGNORECASE)
+# S144-Q-387: what an iex that heads a statement follows, blanks skipped
+# ("" is the text's start).
+_IEX_HEAD_AFTER = frozenset(("", ";", "\n", "{", "("))
+# S144-Q-387: what ends the iex statement right after its string, blanks
+# skipped ("" is the text's end; a pipeline's first command runs in the
+# caller's scope too: measured).
+_IEX_END = frozenset(("", ";", "\n", "\r", "}", ")", "|"))
+# S144-Q-387: the backtick escapes in a double-quoted string read as the
+# character they make; those in _IEX_TICK_UNREAD are not read, and any
+# other backtick keeps the character after it.
+_IEX_TICK = {"n": "\n", "t": "\t", "r": "\r"}
+_IEX_TICK_UNREAD = frozenset("0abfv")
+# S144-Q-387: the blanks between an iex's words.
+_IEX_BLANK = frozenset(" \t")
 
 
 def _eval_text_hint(command: str) -> bool:
     """Return whether COMMAND may hold an eval _eval_reading reads.
 
     S144-Q-362: only such a command reads differently under _EVAL_TEXT.
-    Pure.
+    S144-Q-387: and so may a PowerShell iex (_IEX_WORD). Pure.
     """
-    return bool(_EVAL_WORD.search(command))
+    return bool(_EVAL_WORD.search(command) or _IEX_WORD.search(command))
 
 
 def _eval_head_start(masked: str, at: int) -> "int | None":
@@ -12365,13 +12388,120 @@ def _eval_reading(text: str) -> str:
     """Return TEXT with each eval of literal words read as its text.
 
     S144-Q-362: _eval_reading_once, again on its own result (an eval in
-    eval's text) up to _EVAL_PASSES times. Pure.
+    eval's text) up to _EVAL_PASSES times. S144-Q-387: each pass reads
+    the PowerShell iex statements too (_iex_reading_once). Pure.
     """
     for _ in range(_EVAL_PASSES):
-        read = _eval_reading_once(text)
+        read = _iex_reading_once(_eval_reading_once(text))
         if read == text:
             break
         text = read
+    return text
+
+
+def _iex_squoted(text: str, i: int) -> "tuple | None":
+    """Return (VALUE, END) of the single-quoted string that opens at I.
+
+    S144-Q-387: as PowerShell reads it (`''` is a quote). None when it
+    never closes. Pure.
+    """
+    out = []
+    i += 1
+    while i < len(text):
+        if text[i] == "'":
+            if text[i + 1:i + 2] != "'":
+                return "".join(out), i + 1
+            i += 1
+        out.append(text[i])
+        i += 1
+    return None
+
+
+def _iex_dquoted(text: str, i: int) -> "tuple | None":
+    """Return (VALUE, END) of the double-quoted string that opens at I.
+
+    S144-Q-387: as PowerShell reads it (`""` is a quote, a backtick
+    escape per _IEX_TICK). None when it holds an unescaped `$` (an
+    expansion the reading cannot follow), an escape in _IEX_TICK_UNREAD,
+    or never closes. Pure.
+    """
+    out = []
+    i += 1
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            if text[i + 1:i + 2] != '"':
+                return "".join(out), i + 1
+            i += 1
+        elif ch == "`":
+            nxt = text[i + 1:i + 2]
+            if not nxt or nxt in _IEX_TICK_UNREAD:
+                return None
+            ch = _IEX_TICK.get(nxt, nxt)
+            i += 1
+        elif ch == "$":
+            return None
+        out.append(ch)
+        i += 1
+    return None
+
+
+def _iex_statement(text: str, masked: str, at: int,
+                   end: int) -> "tuple | None":
+    """Return (SCRIPT, END) of the iex whose word spans AT..END in TEXT.
+
+    S144-Q-387: MASKED is TEXT with quotes masked. The iex must head a
+    statement (_IEX_HEAD_AFTER; not a `${` variable's brace), take an
+    optional `-Command` word (any prefix, any case; not `-Command:`) and
+    ONE literal string (_iex_squoted, _iex_dquoted), and the statement
+    must end right after it (_IEX_END). SCRIPT is the string's text, END
+    the index past the string. None otherwise. Pure.
+    """
+    before = masked[:at].rstrip(" \t")
+    if before[-1:] not in _IEX_HEAD_AFTER or before.endswith("${"):
+        return None
+    i = end
+    while text[i:i + 1] in _IEX_BLANK:
+        i += 1
+    if text[i:i + 1] == "-":
+        word = re.match(r"-(\w+)(?=[ \t])", text[i:])
+        if word is None or not "command".startswith(word.group(1).lower()):
+            return None
+        i += word.end()
+        while text[i:i + 1] in _IEX_BLANK:
+            i += 1
+    opener = text[i:i + 1]
+    read = (_iex_squoted(text, i) if opener == "'" else
+            _iex_dquoted(text, i) if opener == '"' else None)
+    if read is None:
+        return None
+    j = read[1]
+    while text[j:j + 1] in _IEX_BLANK:
+        j += 1
+    return read if text[j:j + 1] in _IEX_END else None
+
+
+def _iex_reading_once(text: str) -> str:
+    """Return TEXT with each iex of one literal string read as its text.
+
+    S144-Q-387: each iex _iex_statement reads is replaced, with its
+    `-Command` word and string, by a blank, the string's text with its
+    comments removed (_comment_free: the walk removed the command's own
+    before this reading was built) and a newline (so a `#` comment it
+    keeps ends there): PowerShell runs it in the caller's scope. An iex
+    with an empty or blank text, or one not so read, stays. Pure.
+    """
+    if not _IEX_WORD.search(text):
+        return text
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    spans = []
+    for match in _IEX_WORD.finditer(masked):
+        read = _iex_statement(text, masked, match.start(), match.end())
+        script = "" if read is None else _comment_free(read[0])
+        if script.strip():
+            spans.append((match.start(), read[1], script))
+    for start, end, script in reversed(spans):
+        text = text[:start] + " " + script + "\n" + text[end:]
     return text
 
 
@@ -14387,7 +14517,13 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     if _bypass_in_text(command):
         return True
     # S144-Q-343: COMMAND and the bodies of the functions SEED hands on.
-    flagged = bool(EV_BYPASS.search(scan := command + _func_sub_scan(seed)))
+    scan = command + _func_sub_scan(seed)
+    if extra and _EVAL_TEXT.get() is True and _IEX_WORD.search(scan):
+        # S144-Q-387: an iex string's backtick escape can form the git
+        # word or the flag only in its reading (`iex "cd <rc>`ngit commit
+        # -n"`), so the prechecks read it too (EXTRA under _EVAL_TEXT).
+        scan += "\n" + _eval_reading(scan)
+    flagged = bool(EV_BYPASS.search(scan))
     hinted = flagged or (extra and bool(_PARSE_HINT.search(scan)))
     git_word = _git_word_in(scan) or (
         extra and _env_split_git_word_in(scan)) or (
