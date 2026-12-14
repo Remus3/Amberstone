@@ -2174,6 +2174,33 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   (`dashboard/_liveclient.py:334`). The READY drain, PREDICATE, EVIDENCE and SUBSTITUTION check above
   are unchanged.
 
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 268, S144-G-196, read at `4ff613181`;
+  NOT a tick; a TFT game was up, PREP only, nothing of it watched; DS :8860 `/health` 16.24.1 /
+  `1.293.0`).** The cycle-252 block above was read at patch `16.23.1` / ENGINE `1.292.0`; DS is now
+  `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS and every number is unchanged. (1) REGISTRY (imported in-process):
+  `_GENERAL_DR_UPTIME` `0.4`; `_ITEM_GENERAL_DR` `3869` `(0.35, 0.25)`, `664644` `(0.40, 0.40)`;
+  `_GENERAL_DR_UNSOURCED_MIRRORS` `{444644, 4644, 224644}`. (2) FEEDS at 16.24.1: `items.json` maps
+  and prose for 3869 (maps 11 / 453, magnitude-free), 664644 (map 11, 40%), 444644 (map 30, 90%),
+  4644 and 224644 (no live map, 40%) read the same as the 16.23.1 copy; the 16.24.1
+  `items_meraki.json` `items` payload equals the 16.23.1 one (320 items; only `patch` /
+  `fetched_at` differ). (3) MECHANISM at `DataSnapshot.load()` patch 16.24.1, `compute_ehp` L13,
+  `true_ehp` on vs off: Soraka [3869, 3082] +11.11% (mult 0.90), Sion [3869, 3082] +16.28% (mult
+  0.86), both [3082] controls +0.00%, Lux [664644] +19.05% (mult 0.84). Still the DR identity, not
+  uptime. (4) STILL NO LIVE PRODUCER (`inspect.signature`, default `False` everywhere it is taken):
+  DS cites unchanged (`ehp.py:1391` / `:3207`, `hybrid.py:383` / `:938`). DRIFTED cites: `server.py`
+  parses it at `:1005` / `:1291` / `:1582` / `:1735` (+2 each); client `rank_tank_for` `:927`,
+  `ehp_for` `:1151`, `rank_bruiser_for` `:1535`, `hybrid_for` `:2209`, body forwards `:985` /
+  `:1128` / `:1190` / `:1368` / `:1595` / `:1692` / `:2253` / `:2334`, and `rank_for_primary_archetype`
+  `:3066` (still without it; tank call `:3239`, bruiser call `:3283`), all +18. Unchanged:
+  `dispatch_for_coach` (`coach_integration/archetype_dispatch.py:289`, does not take it),
+  `recommend_defensive_items_via_ehp` (`core/defensive_picks.py:507`, `rank_tank_for` at `:565`
+  without it, still no production caller), `_DS_PREVIEW_SEAM_BOOLS` (`dashboard/routes_state.py:978`,
+  does not list it); no tracked file outside `agents/daemon_slayer/`, the client, `tests/` and docs
+  names it (git grep this cycle). (5) The Live Client API still carries no buffs
+  (`dashboard/_liveclient.py:334`). The READY drain, PREDICATE, EVIDENCE and SUBSTITUTION check above
+  are unchanged.
+
 ### `[BATCH OVERLAY-PIXEL]` - overlay up, one screenshot pass
 
 - **G2-25** (was B24) Overlay populated pixel-capture family: OVL1 settings controls (`f621168d`);
