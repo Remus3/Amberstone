@@ -30,6 +30,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path, PurePath
 from typing import Any
@@ -99,6 +100,17 @@ _CACHE: dict[str, Any] = {"champion": None, "source": None, "ts": 0.0, "mono": N
 CACHE_TTL_SEC = 10
 
 _LOOKUP_CACHE: dict[str, str] | None = None
+# "sig" = (st_mtime_ns, st_size) of the DDragon file _LOOKUP_CACHE was built
+# from. A refresh written while the supervisor runs changes it, so the next
+# call re-reads (S144-T-2680); an unchanged file is never re-read.
+_LOOKUP_STATE: dict[str, tuple[int, int] | None] = {"sig": None}
+# The endpoint is served by a threaded HTTP server: the stat, the read and the
+# (cache, sig) pair update run under one lock, so a lookup built from an older
+# file can never be stored beside a newer file's sig.
+_LOOKUP_LOCK = threading.Lock()
+# LCU champion ids are int32; a larger one is junk, and its "champion#<id>"
+# placeholder would run past _MAX_NAME_LEN on the pill (S144-T-2682).
+_MAX_CHAMPION_ID = 2**31 - 1
 _TOKEN_RE = re.compile(r"[A-Za-z]+")
 
 
@@ -109,10 +121,27 @@ def _norm(name: str) -> str:
 
 def _champion_lookup() -> dict[str, str]:
     """Normalized name -> DDragon id, from the static list plus every id and
-    display name DDragon carries. Cached once DDragon has been read; while it
-    is unreadable the static floor is rebuilt per call (about 175 entries)."""
+    display name DDragon carries.
+
+    Cached against the DDragon file's (mtime_ns, size): an unchanged file is
+    not re-read, a changed one (a DDragon refresh while the supervisor runs)
+    is. A file that has vanished, or a refresh that is unreadable or not a
+    champion map, keeps the last good lookup and is retried on the next
+    call. Before any good read the static floor is rebuilt per call (about
+    175 entries)."""
+    with _LOOKUP_LOCK:
+        return _champion_lookup_locked()
+
+
+def _champion_lookup_locked() -> dict[str, str]:
+    """_champion_lookup's body; the caller holds _LOOKUP_LOCK."""
     global _LOOKUP_CACHE
-    if _LOOKUP_CACHE is not None:
+    try:
+        st = _DDRAGON_CHAMPS_PATH.stat()
+        sig: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        sig = None
+    if _LOOKUP_CACHE is not None and (sig is None or sig == _LOOKUP_STATE["sig"]):
         return _LOOKUP_CACHE
     out = {_norm(c): c for c in _KNOWN_CHAMPIONS}
     for display, cid in _DISPLAY_ALIASES.items():
@@ -121,10 +150,10 @@ def _champion_lookup() -> dict[str, str]:
         raw = json.loads(_DDRAGON_CHAMPS_PATH.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError) as e:
         logger.debug("ddragon champion list unreadable: %s", e)
-        return out
+        return _LOOKUP_CACHE if _LOOKUP_CACHE is not None else out
     data = raw.get("data", raw) if isinstance(raw, dict) else None
     if not isinstance(data, dict):
-        return out
+        return _LOOKUP_CACHE if _LOOKUP_CACHE is not None else out
     for entry in data.values():
         if not isinstance(entry, dict):
             continue
@@ -136,6 +165,7 @@ def _champion_lookup() -> dict[str, str]:
         if isinstance(name, str) and _norm(name):
             out.setdefault(_norm(name), cid)
     _LOOKUP_CACHE = out
+    _LOOKUP_STATE["sig"] = sig
     return out
 
 
@@ -170,8 +200,9 @@ def _ro_uri(db_path: PurePath) -> str:
 
 
 def _champion_id(value: object) -> int | None:
-    """A positive int champion id, else None (a bool is not an id)."""
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+    """A positive int32 champion id, else None (a bool is not an id)."""
+    if (isinstance(value, bool) or not isinstance(value, int)
+            or not 0 < value <= _MAX_CHAMPION_ID):
         return None
     return value
 
@@ -295,22 +326,31 @@ def _try_recent_user_note() -> str | None:
     """Walk the newest queue-log entries looking for a champion name in any
     user_text payload. The user typing 'playing Jinx' counts. A line that is
     not a JSON object, or whose task / payload / user_text has the wrong
-    shape, is skipped - it never costs the older lines their read."""
+    shape, is skipped - it never costs the older lines their read.
+
+    Only the last _QUEUE_TAIL_BYTES are read. When the window starts inside
+    a record, that fragment is dropped; when it starts exactly on a record
+    boundary, the record is whole and is read (S144-T-2681)."""
     if not _QUEUE_LOG_PATH.is_file():
         return None
     try:
         with _QUEUE_LOG_PATH.open("rb") as f:
             f.seek(0, 2)
             size = f.tell()
-            f.seek(max(0, size - _QUEUE_TAIL_BYTES))
+            start = max(0, size - _QUEUE_TAIL_BYTES)
+            # Read one byte before the window so the boundary is visible.
+            f.seek(max(0, start - 1))
             raw = f.read()
     except OSError:
         return None
-    if raw.startswith(b"\xef\xbb\xbf"):
+    if start > 0:
+        # Drop through the first newline: the byte before the window when
+        # the window starts on a boundary, else the partial record.
+        cut = raw.find(b"\n")
+        raw = raw[cut + 1:] if cut >= 0 else b""
+    elif raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
     lines = raw.decode("utf-8", errors="replace").splitlines()
-    if size > _QUEUE_TAIL_BYTES and lines:
-        lines = lines[1:]  # first line is likely truncated mid-record
     # Walk newest-first.
     for line in reversed(lines[-200:]):
         try:
