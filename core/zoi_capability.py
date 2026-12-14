@@ -39,6 +39,7 @@ ASCII only (repo hard rule). No em-dashes.
 """
 from __future__ import annotations
 
+import itertools
 import math
 import numbers
 
@@ -51,6 +52,12 @@ from core.archetype_picks import (
 CAP_MIN = 0.6
 CAP_MAX = 1.6
 CAP_NEUTRAL = 1.0
+
+# --- roster bound ---------------------------------------------------------
+# A team is at most 5 champions (10 for a whole lobby); team_mean_weight reads
+# no more than this many roster entries, so a junk roster cannot make one ZOI
+# pass walk an unbounded list.
+MAX_ROSTER_ENTRIES = 16
 
 # --- saturation points ----------------------------------------------------
 _TIME_FULL_S = 1200.0   # game_time at which the time term saturates to 1.0
@@ -160,20 +167,32 @@ def archetype_of(champion) -> str | None:
     return None
 
 
+# The one curve evaluation shared by capability_weight and team_mean_weight, so
+# a roster entry is weighted by the archetype that admitted it. An archetype
+# with no curve row (None, "onhit", a non-string) -> exactly 1.0. Never raises.
+def _weight_for_archetype(
+    arch: object, level: object = None, game_time_s: object = None,
+) -> float:
+    """Return the capability multiplier for an already-resolved archetype."""
+    curve = _ARCHETYPE_CURVE.get(arch) if isinstance(arch, str) else None
+    if curve is None:
+        return CAP_NEUTRAL
+    base, time_gain, level_gain = curve
+    T = _time_scalar(game_time_s)
+    L = _level_scalar(level)
+    w = base + time_gain * T + level_gain * L
+    return float(_clamp(w, CAP_MIN, CAP_MAX))
+
+
 def capability_weight(champion, level=None, game_time_s=None) -> float:
     """Capability multiplier for one champion at the current game state.
 
     Returns a finite float in [CAP_MIN, CAP_MAX]. Unknown / None / garbage
     champion -> exactly 1.0 (neutral). Never raises.
     """
-    arch = archetype_of(champion)
-    if arch is None:
-        return CAP_NEUTRAL
-    base, time_gain, level_gain = _ARCHETYPE_CURVE[arch]
-    T = _time_scalar(game_time_s)
-    L = _level_scalar(level)
-    w = base + time_gain * T + level_gain * L
-    return float(_clamp(w, CAP_MIN, CAP_MAX))
+    return _weight_for_archetype(
+        archetype_of(champion), level=level, game_time_s=game_time_s,
+    )
 
 
 def team_mean_weight(roster, level=None, game_time_s=None) -> float:
@@ -183,14 +202,21 @@ def team_mean_weight(roster, level=None, game_time_s=None) -> float:
     team's dots share the roster-mean capability. Fail-soft: garbage / empty
     roster -> 1.0 (neutral). Only entries that resolve to a known archetype
     contribute; if none resolve, returns 1.0.
+
+    The type is checked before anything else and emptiness is read from the
+    iteration, never from truthiness (a numpy array's truth value raises).
+    Each entry is resolved ONCE and weighted from that answer, and at most
+    MAX_ROSTER_ENTRIES entries are read (S144-T-2654..2656).
     """
-    if not roster or not isinstance(roster, (list, tuple)):
+    if not isinstance(roster, (list, tuple)):
         return CAP_NEUTRAL
     weights = []
-    for champ in roster:
+    for champ in itertools.islice(roster, MAX_ROSTER_ENTRIES):
         arch = archetype_of(champ)
         if arch is not None:
-            weights.append(capability_weight(champ, level=level, game_time_s=game_time_s))
+            weights.append(_weight_for_archetype(
+                arch, level=level, game_time_s=game_time_s,
+            ))
     if not weights:
         return CAP_NEUTRAL
     return float(sum(weights) / len(weights))
