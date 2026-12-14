@@ -4101,6 +4101,30 @@ survivability flips below cannot roll otherwise.
   32 : 151 at 16.23.1, so the re-anchor stays a DS-lane engine-data question. (4) The live residual
   still has no probe. Idle: `:8888` curl rc 7 (refused) and `:2999` `allgamedata` empty at
   2026-12-03T17:10-06:00; no game.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 264, S144-G-192, read at `af675336b`;
+  NOT a tick).** The cycle-248 block above says "at DS 16.23.1"; DS has since moved to `16.24.1`,
+  ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The
+  verdict HOLDS and every number is unchanged. (1) STILL UNREACHABLE: in tracked non-test code
+  `assume_ally_detonation` appears only in `agents/daemon_slayer/burst.py` (`:537` kwarg, `:1270`
+  gate), `dps.py` (`:811` kwarg, `:1969` gate) and `_ally_detonation_overrides.py`; zero hits for
+  `detonation` in `agents/daemon_slayer/server.py` or `core/daemon_slayer_client.py`;
+  `tests/test_ds_parity_map.py` `_UNREACHABLE_OK` still lists it under `/burst` (`:88`) and `/dps`
+  (`:89`). (2) MATH REPRODUCES BYTE-EXACT in-process (compute half only; DS `:8860` `/health` gave
+  curl status 000, so no served-engine cross-check), same call shape: L1 123.500 -> 138.700
+  (+15.200), L6 435.765 -> 467.590 (+31.825), L13 708.415 -> 763.515 (+55.100, +7.8%), L18 966.150 ->
+  1037.875 (+71.725). The call keeps the default target resists (`BurstResult.target_armor` /
+  `target_mr` read back 0.0 / 0.0), so Leona's own 16.24.1 armor change (`champions.json` `armor` 43
+  -> 38) is a defensive stat that cannot reach these numbers. Scope still ONE champion:
+  `_CHAMPION_DETONATION_OVERRIDES` (`:115`) = `['Leona']`, entry unchanged (`FLAT_MAGIC`, 32.0 /
+  151.0, cadence 2.5), `_ITEM_DETONATION_OVERRIDES` and `_NONFIT_DETONATION_CANDIDATES` empty; Braum
+  / Nautilus / Thresh / Sett delta 0.0 at L13 under the flag. (3) CORRECTION (b) STILL OPEN, same
+  reason: the note (`_ally_detonation_overrides.py:123`) still cites `champion_abilities.json
+  16.13.1`; the 16.24.1 file's `Leona.P` text still reads "32 : 151 (based on level)" but its header
+  still reads `meraki_content_patch` `25.15` (frozen Meraki copy, RM-808); `cdragon_spell_stats.json`
+  and `cdragon_ability_ratios.json` still hold only `E` / `Q` / `R` / `W` for Leona, and
+  `wiki_ability_stats.json` `Leona/Sunlight` still holds only `apiname` / `slot` / `spellshield`. (4)
+  The live residual still has no probe. Idle: `:8888` `/api/state` and `:2999` `allgamedata` both
+  gave curl status 000 at 2026-12-13T20:26:22-06:00; no game.
 - **G3-11** (was C11) cc_blended_ehp + cc_conditional ecosystem: the DATA-PATH half is validated live
   (DS /ehp cc_blended 5776 -> 2888 vs a real CC comp, 9 consumer surfaces grep-confirmed) but it is
   served only on the tank/bruiser scorer - a full close needs a **TANK/BRUISER PICK against a real CC
