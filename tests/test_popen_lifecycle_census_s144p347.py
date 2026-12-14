@@ -47,9 +47,9 @@ handle match is by expression, so a name rebound to another object before its ``
 counts, a handle passed to a helper that reaps it does not, nor does one bound by tuple unpacking,
 into a subscript or through a second name (``q = p``), and a reap made on only one branch
 counts as if it ran on every path (the read is not path-sensitive); a stream name is followed
-through ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as`` and a parameter default
-only: one bound by a parameter with no default, a ``for`` target, tuple unpacking or an import
-is read as not ``PIPE``, ``global`` / ``nonlocal`` move a name's reads and bindings to the
+through ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as``, a parameter default and
+an import (a ``from ... import PIPE`` reads as ``PIPE``, S144-P-1150) only: one bound by a
+parameter with no default, a ``for`` target or tuple unpacking is read as not ``PIPE``, ``global`` / ``nonlocal`` move a name's reads and bindings to the
 module / the nearest enclosing function binding it (S144-P-1149; a name the declaration leaves
 unbound reads as not ``PIPE``), a binding counts
 wherever it sits in its scope, before or after the spawn, and a spawn in a default, a decorator
@@ -211,13 +211,30 @@ def _parameters(scope: ast.AST) -> dict[str, ast.expr | None]:
     return {arg.arg: default for arg, default in pairs}
 
 
+def _imported_values(node: ast.Import | ast.ImportFrom, name: str) -> list[ast.expr] | None:
+    """None when ``node`` does not bind ``name``; else the values it reads as (S144-P-1150).
+
+    An import binds its alias, or the first dotted part of a plain ``import``. A
+    ``from ... import PIPE`` reads as the bare name ``PIPE``; any other import has no readable value.
+    """
+    out: list[ast.expr] | None = None
+    for a in node.names:
+        if (a.asname or a.name.split(".")[0]) == name:
+            out = out or []
+            if isinstance(node, ast.ImportFrom) and a.name == "PIPE":
+                out.append(ast.Name(id="PIPE", ctx=ast.Load()))
+    return out
+
+
 def _bound_values(scope: ast.AST, name: str) -> tuple[bool, list[ast.expr], ast.expr | None]:
     """Report whether ``scope`` binds ``name``, the value of each body binding it can read, and the default.
 
     Read: ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as`` (the context expression)
     and a parameter default, returned apart because it is evaluated outside ``scope``
-    (S144-P-1148). A parameter with no default, a ``for`` target, tuple unpacking and the like bind
-    the name with no readable value (S144-P-1146).
+    (S144-P-1148). An import binds its alias, or the first dotted part of a plain ``import``; a
+    ``from ... import PIPE`` reads as ``PIPE``, any other import with no readable value
+    (S144-P-1150). A parameter with no default, a ``for`` target, tuple unpacking and the like bind the name with no readable
+    value (S144-P-1146).
     """
     params = _parameters(scope)
     bound = name in params
@@ -226,6 +243,10 @@ def _bound_values(scope: ast.AST, name: str) -> tuple[bool, list[ast.expr], ast.
     for n in _own_nodes(scope):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == name:
             bound = True
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            imported = _imported_values(n, name)
+            bound = bound or imported is not None
+            values += imported or []
         if isinstance(n, ast.Assign):
             targets = n.targets
         elif isinstance(n, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and n.value is not None:
@@ -732,6 +753,43 @@ def test_detached_honours_global_and_nonlocal():
         # a module-level global is a no-op and terminates
         ("import subprocess\nglobal out\nout = None\n"
          "def f():\n    subprocess.Popen(['x'], stdout=out)\n"),
+    )
+    for src in unpiped:
+        assert "DETACHED" in _facts(src)[0], src
+
+
+def test_detached_reads_an_import_binding_of_pipe():
+    """S144-P-1150: a stream name bound by an import is read through the name it imports.
+
+    An import did not count as a binding, so ``from subprocess import PIPE as OUT`` then
+    ``Popen(..., stdout=OUT)`` passed as DETACHED (only the bare name ``PIPE`` was matched): a piped
+    child with no reader, the hang the class exists to rule out. And a function-level import of
+    another name did not shadow a module ``out = PIPE``, so a DEVNULL stream was refused. An import
+    binds its alias (or the first dotted part of a plain ``import``); it reads as piped when the
+    imported name is ``PIPE``, whichever module it comes from (``asyncio.subprocess.PIPE`` is ``-1``
+    too), and as not piped otherwise.
+    """
+    piped = (
+        "import subprocess\nfrom subprocess import PIPE as OUT\ndef f():\n    subprocess.Popen(['x'], stdout=OUT)\n",
+        "import subprocess\ndef f():\n    from subprocess import PIPE as out\n    subprocess.Popen(['x'], stdin=out)\n",
+        "from asyncio.subprocess import PIPE as out\nfrom subprocess import Popen\nPopen(['x'], stderr=out)\n",
+        # followed through another name
+        "from subprocess import Popen, PIPE as P\nOUT = P\ndef f():\n    Popen(['x'], stderr=OUT)\n",
+        # an import made through a global binds the module's name
+        ("import subprocess\ndef setup():\n    global out\n    from subprocess import PIPE as out\n"
+         "def f():\n    subprocess.Popen(['x'], stdout=out)\n"),
+    )
+    for src in piped:
+        assert "DETACHED" not in _facts(src)[0], src
+    unpiped = (
+        "import subprocess\nfrom subprocess import DEVNULL as out\ndef f():\n    subprocess.Popen(['x'], stdout=out)\n",
+        # a function-level import shadows the module's PIPE binding
+        ("import subprocess\nout = subprocess.PIPE\ndef f():\n    from subprocess import DEVNULL as out\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\nout = subprocess.PIPE\ndef f():\n    import os as out\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        # an import of another name aliased PIPE elsewhere changes nothing for this name
+        "import subprocess\nfrom subprocess import PIPE as other\nsubprocess.Popen(['x'], stdout=None)\n",
     )
     for src in unpiped:
         assert "DETACHED" in _facts(src)[0], src
