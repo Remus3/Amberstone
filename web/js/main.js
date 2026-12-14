@@ -38,6 +38,7 @@ import { renderMinimap, _fmtMMSS } from './panels/map_state.js';
 // Guard: tests/test_web_js_unimported_calls_s144q43.py.
 import { _spellKey } from './panels/map_state.js';
 import { renderAugmentReco } from './panels/augment_reco.js';
+import { healthDotView } from './lib/health_dot_text.js';
 import { handleChampSelect, renderChampSelectView, csMockFixtureUrl } from './panels/champ_select.js';
 import { csAdaptationRequest } from './lib/cs_adaptation.js';
 import { renderTeamContext } from './panels/team_context.js';
@@ -9448,12 +9449,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         // setupHttpFallback), one ask is out at a time, and a failed,
         // malformed or timed-out ask paints the Y-13 "unknown" ring until
         // the next answer repaints the dot.
+        // S144-U-829: the dot is a named image; its tooltip lines are its
+        // accessible name too, so the verdict is never colour only.
+        dot.setAttribute("role", "img");
+        const setDotWords = (lines) => {
+          dot.title = lines.join("\n");
+          dot.setAttribute("data-tt", dot.title);
+          dot.setAttribute("aria-label", lines.join(". "));
+        };
+        if (!dot.hasAttribute("aria-label")) {
+          dot.setAttribute("aria-label", "Health: checking");
+        }
         let askingHealth = false;
         const paintHealthUnknown = () => {
           dot.classList.remove("green","yellow","red","unknown");
           dot.classList.add("unknown");
-          dot.title = "health unknown - the last health check failed or timed out";
-          dot.setAttribute("data-tt", dot.title);
+          setDotWords(["Health: unknown",
+                       "The last check failed or timed out"]);
         };
         const refreshHealth = () => {
           if (askingHealth) return;
@@ -9466,33 +9478,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             .then(r => r.ok ? r.json() : releaseBody(r))  // RM-2174
             .then(j => {
               if (!j || typeof j !== "object") { paintHealthUnknown(); return; }
+              // S144-U-829: the verdict and every sub-probe in words
+              // (lib/health_dot_text.js). A block it cannot read says
+              // "not read", never a "?", a raw key or a default value.
+              const view = healthDotView(j);
               // Y-13: "unknown" is a real status; drop it like the others.
               dot.classList.remove("green","yellow","red","unknown");
-              dot.classList.add(j.status || "yellow");
-              const cost = j.cost || {};
-              const sup = j.supervisor || {};
-              const banner = cost.banner || "ok";
-              const rcVer = j.rc_version || "?";
-              const runId = (sup.run_id || "").slice(0, 8) || "?";
-              const oslock = sup.oslock_present ? "lock" : "no-lock";
-              const ds = j.daemon_slayer || {};
-              const dsLine = ds.alive
-                ? `DS engine up \u00b7 v${ds.engine_version || "?"} \u00b7 ${ds.items ?? "?"}i/${ds.champions ?? "?"}c`
-                : "DS engine DOWN";
-              const lines = [
-                `RC ${rcVer} (pid ${j.rc?.pid ?? "?"})`,
-                `supervisor pid ${sup.pid ?? "?"} \u00b7 run_id ${runId} \u00b7 ${oslock}`,
-                `vision ${j.vision?.alive ? "up" : "down"}` +
-                  (j.vision?.uptime_s ? ` \u00b7 uptime ${Math.round(j.vision.uptime_s/60)}m` : ""),
-                dsLine,
-                `cost $${(cost.today_usd || 0).toFixed(2)} \u00b7 ${banner}`,
-              ];
-              // Y-13: name the sub-probes that went unmeasured (status capped).
-              if (Array.isArray(j.why) && j.why.length) {
-                lines.push(`unmeasured: ${j.why.join(", ")}`);
-              }
-              dot.title = lines.join("\n");
-              dot.setAttribute("data-tt", dot.title);
+              dot.classList.add(view.cls);
+              setDotWords(view.lines);
             })
             .catch(() => { paintHealthUnknown(); })
             .finally(() => {
