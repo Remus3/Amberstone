@@ -1,0 +1,29 @@
+Proposal l01 - retire the live cmdkey probe of the retired Game-PC SMB target
+Source: agent6 audit 20261206-030029 (task t-555dea135b60). Owner: Agent 2 / supervisor.
+Decision basis: resolved_decisions.json phase3 d026 + "cross_machine_mechanism": "retired_see_phase3-d026".
+
+--- a/agents/supervisor.py
++++ b/agents/supervisor.py
+@@ (~line 279)
+-        self.cross_machine_enabled: bool = True
++        # Cross-machine dispatch is retired (ADR-011, d026); no remote machine exists.
++        self.cross_machine_enabled: bool = False
+@@ (~line 322)
+-        if not smb_credential_present():
+-            # Legacy 2-PC SMB push to Game-PC (retired post-1PC, ADR-011).
+-            # No remote machine remains, so this is an expected no-op path.
+-            log.warning(
+-                "SMB credential for %s not found via cmdkey - disabling cross-machine dispatch (legacy 2-PC path, retired post-1PC)",
+-                SMB_TARGET,
+-            )
+-            self.cross_machine_enabled = False
+@@ (~line 595)
+-                    if agent == "2" and not self.cross_machine_enabled and "push" in task.op:
+-                        raise RuntimeError("cross-machine disabled (no cmdkey)")
++                    if agent == "2" and "push" in task.op:
++                        raise RuntimeError("cross-machine push retired (ADR-011, d026)")
+
+Keep smb_credential_present / SMB_TARGET in agents/_supervisor_common.py only if a
+test still imports them; otherwise remove both and the supervisor re-exports.
+Test: assert Supervisor().cross_machine_enabled is False without patching
+smb_credential_present, and that subprocess is not called for cmdkey at startup.

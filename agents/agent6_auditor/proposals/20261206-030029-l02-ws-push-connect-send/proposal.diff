@@ -1,0 +1,35 @@
+Proposal l02 - bound and guard the push-connect replay send
+Source: agent6 audit 20261206-030029 (task t-555dea135b60). Owner: Agent 2.
+
+--- a/agents/agent2_backend/ws_server.py
++++ b/agents/agent2_backend/ws_server.py
+@@ async def _handle_push (~line 422)
+     async def _handle_push(self, ws: ServerConnection) -> None:
+         self._push_clients.add(ws)
+         self._push_log.info(...)
+-        # Send most recent frame on connect so UI paints immediately.
+-        if self._last_frame is not None:
+-            try:
+-                await ws.send(_encode_strict(self._last_frame))
+-            except websockets.ConnectionClosed:
+-                pass
+-        try:
++        try:
++            # Send most recent frame on connect so UI paints immediately.
++            if self._last_frame is not None:
++                try:
++                    await asyncio.wait_for(
++                        ws.send(_encode_strict(self._last_frame)),
++                        timeout=PUSH_SEND_TIMEOUT_SEC,
++                    )
++                except (websockets.ConnectionClosed, OSError, asyncio.TimeoutError):
++                    return
+             async for _msg in ws:
+                 pass
+         except websockets.ConnectionClosed:
+             pass
+         finally:
+             self._push_clients.discard(ws)
+
+Test: a fake ws whose send() raises OSError (and one that never completes) must
+leave _push_clients empty after _handle_push returns.
