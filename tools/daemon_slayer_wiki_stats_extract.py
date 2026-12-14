@@ -4,7 +4,7 @@
 Item 221 (2026-05-30): a thin OPTIONAL sidecar extractor for the per-champion
 scalar fields the Meraki bulk does NOT carry and that the DS combo/spike sims
 want. Closes the GO-conditional verdict in
-``docs/LOLMATH_WIKI_SOURCE_2026-05-30.md`` (item 217 feasibility).
+``docs/_archive/LOLMATH_WIKI_SOURCE_2026-05-30.md`` (item 217 feasibility).
 
 CDragon backfill (2026-05-30 follow-up): the wiki ``action=raw`` table omits
 the stat scalars for MOST champs (its getter fills a runtime default but the raw

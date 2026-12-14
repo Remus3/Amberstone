@@ -282,8 +282,8 @@ UNGUARDED = "UNGUARDED"  # neither - reported, not yet budgeted
 # the `_scratch_` convention, is a dated artifact by construction.
 #
 # DELIBERATELY NARROW. This does NOT cover every `docs/_` name. A dated
-# CONSOLIDATED evidence file (`docs/REFUTATION_GATE_BACKTEST_2026-09-12.md`) is
-# a LIVING doc that supersedes its own scratch inputs, and the correspondence
+# CONSOLIDATED evidence file (now `docs/_archive/2026-09/REFUTATION_GATE_BACKTEST_2026-09-12.md`)
+# is a LIVING doc while in docs/, superseding its own scratch inputs, and the correspondence
 # and refill files (`docs/_outbound_*`, `docs/_draft_*`,
 # `docs/_research_refill_*`) carry zero broken citations and stay budgeted. A
 # blanket `docs/_` rule would have bought nothing and surrendered coverage.
