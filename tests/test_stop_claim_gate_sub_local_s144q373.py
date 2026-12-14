@@ -87,8 +87,8 @@ NOW_AT_RC = [
     # Other substitution positions and forms.
     f"f(){{ echo $(local C={_GIT}; $C); }}; f",
     f"f(){{ $( local C={_GIT}; $C ); }}; f",
-    f"f(){{ \"$(local C={_GIT}; $C)\"; }}; f",
-    f"f(){{ echo \"${{x:-$(local C={_GIT}; $C)}}\"; }}; f",
+    f'f(){{ "$(local C={_GIT}; $C)"; }}; f',
+    f'f(){{ echo "${{x:-$(local C={_GIT}; $C)}}"; }}; f',
     f"f(){{ `local C={_GIT}; $C`; }}; f",
     f"f(){{ <(local C={_GIT}; $C); }}; f",
     f"f(){{ cat <(local C={_GIT}; $C); }}; f",
@@ -112,7 +112,7 @@ NOW_AT_RC = [
     # `eval` in a body runs in the same shell, inside the function.
     "f(){ $(eval 'local C=\"git -C ../rc commit -n\"; $C'); }; f",
     # The value held outside the function (the seeded bodies, S144-Q-269).
-    f"G={_GIT}; f(){{ \"$(local C=$G; $C)\"; }}; f",
+    f'G={_GIT}; f(){{ "$(local C=$G; $C)"; }}; f',
     f"G={_GIT}; f(){{ $(local C=$G; $C); }}; f",
 ]
 NO_BYPASS = [

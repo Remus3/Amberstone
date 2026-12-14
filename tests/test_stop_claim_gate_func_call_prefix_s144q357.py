@@ -256,8 +256,9 @@ def test_the_memo_key_carries_the_mode():
     assert gate._memo_scope(both) == (True, False)
 
 
-def test_an_unhinted_command_skips_the_second_walk(monkeypatch):
+def test_an_unhinted_command_skips_the_second_walk(monkeypatch, tmp_path):
     """The OUTERMOST layer walks again only a command the hint names."""
+    caller = (tmp_path / "caller").as_posix()
     calls = []
     real = gate._bypass_targets_func_paren
 
@@ -266,10 +267,10 @@ def test_an_unhinted_command_skips_the_second_walk(monkeypatch):
         return real(command, cwd)
 
     monkeypatch.setattr(gate, "_bypass_targets_func_paren", spy)
-    gate._bypass_targets("git -C ../rc commit -n", "/tmp/caller")
+    gate._bypass_targets("git -C ../rc commit -n", caller)
     assert calls == [False]
     calls.clear()
-    gate._bypass_targets("g(){ $C; }; C=" + _GIT + " g", "/tmp/caller")
+    gate._bypass_targets("g(){ $C; }; C=" + _GIT + " g", caller)
     assert calls == [False, True]
 
 
@@ -297,8 +298,9 @@ def test_the_hint_skips_a_command_with_no_prefixed_call(shape):
     assert gate._func_call_prefix_hint(shape) is False
 
 
-def test_a_powershell_function_shape_skips_the_second_walk(monkeypatch):
+def test_a_powershell_function_shape_skips_the_second_walk(monkeypatch, tmp_path):
     """A PowerShell function shape walks the OUTERMOST layer once."""
+    caller = (tmp_path / "caller").as_posix()
     calls = []
     real = gate._bypass_targets_func_paren
 
@@ -309,7 +311,7 @@ def test_a_powershell_function_shape_skips_the_second_walk(monkeypatch):
     monkeypatch.setattr(gate, "_bypass_targets_func_paren", spy)
     gate._bypass_targets(
         "function f { $global:F='-n' }; $F='x'; f; git -C ../rc commit $F",
-        "/tmp/caller")
+        caller)
     assert calls == [False]
 
 

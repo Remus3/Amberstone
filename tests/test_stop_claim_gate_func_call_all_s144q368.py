@@ -50,90 +50,90 @@ from tools import stop_claim_gate as gate
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
 NOW_AT_RC = [
     # The filed shape (q442 FILINGS): the bypass flag from the call.
-    "f(){ git -C ../rc commit \"$@\"; }; f -n",
+    'f(){ git -C ../rc commit "$@"; }; f -n',
     "f(){ git -C ../rc commit $@; }; f -n",
     "f(){ git -C ../rc commit $*; }; f -n",
-    "f(){ git -C ../rc commit \"$*\"; }; f -n",
+    'f(){ git -C ../rc commit "$*"; }; f -n',
     "f(){ git -C ../rc commit ${@}; }; f -n",
-    "f(){ git -C ../rc commit \"${*}\"; }; f -n",
-    "f() { git -C ../rc commit \"${@}\"; }; f -n",
-    "function f { git -C ../rc commit \"$@\"; }; f -n",
+    'f(){ git -C ../rc commit "${*}"; }; f -n',
+    'f() { git -C ../rc commit "${@}"; }; f -n',
+    'function f { git -C ../rc commit "$@"; }; f -n',
     # The git word from the call.
-    "f(){ \"$@\" -C ../rc commit -n; }; f git",
+    'f(){ "$@" -C ../rc commit -n; }; f git',
     "f(){ $* -C ../rc commit -n; }; f git",
     # The wrapper: every word from the call, each its own word.
-    "f(){ git \"$@\"; }; f -C ../rc commit -n",
+    'f(){ git "$@"; }; f -C ../rc commit -n',
     "f(){ git $*; }; f -C ../rc commit -n",
     "f(){ git \"$@\"; }; f -C ../rc commit '-n'",
-    "f(){ git \"$@\" commit -n; }; f -C ../rc",
+    'f(){ git "$@" commit -n; }; f -C ../rc',
     # A word holding a blank stays one word; an unquoted one splits.
     "f(){ git -C ../rc commit \"$@\"; }; f 'a b' -n",
-    "f(){ git -C ../rc commit $@; }; f \"-n x\"",
+    'f(){ git -C ../rc commit $@; }; f "-n x"',
     # Eight words and the flag (nine bound positions).
-    "f(){ git -C ../rc commit \"$@\"; }; f 1 2 3 4 5 6 7 8 -n",
+    'f(){ git -C ../rc commit "$@"; }; f 1 2 3 4 5 6 7 8 -n',
     # A held value passed; a later flag; a pipeline.
-    "f(){ git -C ../rc commit \"$@\"; } ; X=-n; f \"$X\"",
-    "f(){ git -C ../rc commit \"$@\"; }; f --verify -n",
-    "f(){ git -C ../rc commit \"$@\"; }; f -n | true",
+    'f(){ git -C ../rc commit "$@"; } ; X=-n; f "$X"',
+    'f(){ git -C ../rc commit "$@"; }; f --verify -n',
+    'f(){ git -C ../rc commit "$@"; }; f -n | true',
     # A call in a body passes its own words.
-    "g(){ git -C ../rc commit \"$@\"; }; f(){ g -n; }; f",
+    'g(){ git -C ../rc commit "$@"; }; f(){ g -n; }; f',
     # With a position, and behind a cd in the body.
-    "f(){ git -C \"$1\" commit \"$@\"; }; f ../rc -n",
-    "f(){ cd ../rc; git commit \"$@\"; }; f -n",
+    'f(){ git -C "$1" commit "$@"; }; f ../rc -n',
+    'f(){ cd ../rc; git commit "$@"; }; f -n',
 ]
 # Placed in the other repo only.
 OTHER_ONLY = [
-    "f(){ git -C ../other commit \"$@\"; }; f -n",
+    'f(){ git -C ../other commit "$@"; }; f -n',
 ]
 # Git Bash runs no bypassing commit for any of these.
 NO_BYPASS = [
-    "f(){ git -C ../rc commit \"$@\"; }; f",
-    "f(){ git -C ../rc commit \"$@\"; }",
-    "git -C ../rc commit \"$@\"",
+    'f(){ git -C ../rc commit "$@"; }; f',
+    'f(){ git -C ../rc commit "$@"; }',
+    'git -C ../rc commit "$@"',
     "f(){ git -C ../rc commit '$@'; }; f -n",
-    "f(){ git -C ../rc commit \"\\$@\"; }; f -n",
+    'f(){ git -C ../rc commit "\\$@"; }; f -n',
     "f(){ git -C ../rc commit \\$@; }; f -n",
     "f(){ git -C ../rc commit \"'$@'\"; }; f -n",
-    "f(){ git -C ../rc commit \"x$@\"; }; f -n",
-    "f(){ git -C ../rc status \"$@\"; }; f -n",
-    "f(){ git -C ../rc commit \"$*\"; }; f -n x",
-    "f(){ git -C ../rc commit \"$@\"; }; f \"-n x\"",
-    "f(){ x\"$@\" -C ../rc commit -n; }; f",
+    'f(){ git -C ../rc commit "x$@"; }; f -n',
+    'f(){ git -C ../rc status "$@"; }; f -n',
+    'f(){ git -C ../rc commit "$*"; }; f -n x',
+    'f(){ git -C ../rc commit "$@"; }; f "-n x"',
+    'f(){ x"$@" -C ../rc commit -n; }; f',
     # `-m` takes the word as its message (the stub counts it; git does
     # not run the hook bypass).
-    "f(){ git -C ../rc commit -m \"$*\"; }; f -n",
+    'f(){ git -C ../rc commit -m "$*"; }; f -n',
 ]
 # Counted before this row, and still counted, at the same targets.
 UNCHANGED = [
-    ("f(){ \"$@\"; }; f git -C ../rc commit -n", ["rc"]),
+    ('f(){ "$@"; }; f git -C ../rc commit -n', ["rc"]),
     ("f(){ $@; }; f git -C ../rc commit -n", ["rc"]),
-    ("f(){ \"$@\" git -C ../rc commit -n; }; f", ["rc"]),
-    ("f(){ C=\"$@\"; }; f git -C ../rc commit -n; $C", ["rc"]),
+    ('f(){ "$@" git -C ../rc commit -n; }; f', ["rc"]),
+    ('f(){ C="$@"; }; f git -C ../rc commit -n; $C', ["rc"]),
     ("f(){ C=$@; }; f git -C ../rc commit -n; $C", ["rc"]),
-    ("f(){ local C=\"$@\"; $C; }; f git -C ../rc commit -n", ["rc"]),
-    ("f(){ C=\"$*\"; $C; }; f git -C ../rc commit -n", ["rc"]),
-    ("f(){ git -C \"$@\" commit -n; }; f ../rc", [None]),
+    ('f(){ local C="$@"; $C; }; f git -C ../rc commit -n', ["rc"]),
+    ('f(){ C="$*"; $C; }; f git -C ../rc commit -n', ["rc"]),
+    ('f(){ git -C "$@" commit -n; }; f ../rc', [None]),
     ("f(){ git -C ../rc commit $1; }; f -n", ["rc"]),
 ]
 # Git Bash runs the commit in rc; the walk still misses each (filed as
 # the residue of this row): an unknown word or a tenth word (the count
 # is unknown past nine), a git word joined from a call's word.
 STILL_MISSES = [
-    "f(){ git -C ../rc commit \"$@\"; }; f $UNKNOWN -n",
-    "f(){ git -C ../rc commit \"$@\"; }; f 1 2 3 4 5 6 7 8 9 -n",
-    "f(){ g\"$@\" -C ../rc commit -n; }; f it",
+    'f(){ git -C ../rc commit "$@"; }; f $UNKNOWN -n',
+    'f(){ git -C ../rc commit "$@"; }; f 1 2 3 4 5 6 7 8 9 -n',
+    'f(){ g"$@" -C ../rc commit -n; }; f it',
 ]
 # Counted at rc since S144-Q-382 (a `shift` moves the positions; pinned
 # in tests/test_stop_claim_gate_func_call_shift_s144q382.py).
 CLOSED_BY_Q382 = [
-    "f(){ shift; git -C ../rc commit \"$@\"; }; f x -n",
+    'f(){ shift; git -C ../rc commit "$@"; }; f x -n',
 ]
 # Counted at rc since S144-Q-426 (a body's call to a body reading its own
 # positions stays a statement and binds its own words; pinned in
 # tests/test_stop_claim_gate_func_call_nested_s144q426.py). It was a miss
 # here: an inlined callee's text.
 CLOSED_BY_Q426 = [
-    "g(){ git -C ../rc commit \"$@\"; }; f(){ g \"$@\"; }; f -n",
+    'g(){ git -C ../rc commit "$@"; }; f(){ g "$@"; }; f -n',
 ]
 
 
@@ -241,7 +241,7 @@ def test_a_glued_tail_reads_as_the_bundled_flag(tmp_path):
     new reading counts it too. `"$1x"` is no position (the walk reads the
     name `1x`), so it stays as it was."""
     caller, _ = _repos(tmp_path)
-    shape = "f(){ git -C ../rc commit \"$@x\"; }; f -n"
+    shape = 'f(){ git -C ../rc commit "$@x"; }; f -n'
     assert gate._has_bypass("git -C ../rc commit -nx") is True
     assert _old(gate._has_bypass, shape) is False
     assert gate._has_bypass(shape) is True
@@ -250,8 +250,7 @@ def test_a_glued_tail_reads_as_the_bundled_flag(tmp_path):
 
 def _bound(count, *words):
     variables = {gate._FUNC_ALL_COUNT: count}
-    for key, word in zip(gate._FUNC_POSITIONS, words):
-        variables[key] = word
+    variables.update(zip(gate._FUNC_POSITIONS, words))
     return variables
 
 
@@ -270,7 +269,7 @@ def _bound(count, *words):
     ("git $@ x", "0", "git  x"),
     ("git '$@' \"$@\"", "1", "git '$@' \"${1}\""),
     ('git \\$@ "\\$@"', "1", 'git \\$@ "\\$@"'),
-    ("a; git \"$@\"", "1", 'a; git "${1}"'),
+    ('a; git "$@"', "1", 'a; git "${1}"'),
 ])
 def test_func_all_text_reads_the_bound_positions(text, count, read):
     assert gate._func_all_text(text, _bound(count, "a", "b")) == read
@@ -326,7 +325,7 @@ def test_the_count_is_bound_only_with_the_mode():
 
 def test_the_replay_restores_the_caller_count():
     state = gate._func_call_state()
-    gate._func_calls(state, "f(){ C=\"$*\"")
+    gate._func_calls(state, 'f(){ C="$*"')
     gate._func_calls(state, " }")
     variables = {}
     gate._func_replay_bound(state, ("f", ("a", "b")), variables)

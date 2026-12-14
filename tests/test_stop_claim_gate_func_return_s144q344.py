@@ -96,7 +96,7 @@ STILL_COUNTED = [
     f"f(){{ return | cat; C={_GIT}; }}; C=x; f; $C",
     f"f(){{ return & wait; C={_GIT}; }}; C=x; f; $C",
     f"f(){{ if false; then return; fi; C={_GIT}; }}; C=x; f; $C",
-    f"f(){{ if [ -n \"$X\" ]; then\necho\nreturn\nfi\nC={_GIT}; }}; C=x;"
+    f'f(){{ if [ -n "$X" ]; then\necho\nreturn\nfi\nC={_GIT}; }}; C=x;'
     " f; $C",
     f"f(){{ while false; do return; done; C={_GIT}; }}; C=x; f; $C",
     f"f(){{ case x in y) return;; esac; C={_GIT}; }}; C=x; f; $C",

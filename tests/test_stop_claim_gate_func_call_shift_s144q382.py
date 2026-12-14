@@ -46,16 +46,16 @@ NOW_AT_RC = [
     # The filed shape.
     "f(){ shift; C=$1; }; f x " + _GIT + "; $C",
     # The wrapper shapes: a directory, then the words to pass on.
-    "f(){ d=$1; shift; git -C $d \"$@\"; }; f ../rc commit -n",
-    "f(){ shift; git -C ../rc commit \"${@}\"; }; f x -n",
+    'f(){ d=$1; shift; git -C $d "$@"; }; f ../rc commit -n',
+    'f(){ shift; git -C ../rc commit "${@}"; }; f x -n',
     "f(){ shift; git -C ../rc commit $*; }; f x -n",
-    "f(){ shift; git -C ../rc commit \"${@:1}\"; }; f x -n",
+    'f(){ shift; git -C ../rc commit "${@:1}"; }; f x -n',
     # A count, two shifts, and a position read before the shift.
     "f(){ shift 2; $1; }; f a b " + _GIT,
     "f(){ shift; shift; C=$1; }; f x y " + _GIT + "; $C",
     "f(){ C=$1; shift; C=\"$C $1\"; }; f 'git -C ../rc commit' -n; $C",
     # `${@:N}` written by the user.
-    "f(){ git -C ../rc commit \"${@:2}\"; }; f x -n",
+    'f(){ git -C ../rc commit "${@:2}"; }; f x -n',
     # A subshell body, and a body over several lines.
     "f() ( shift; $1 ); f x " + _GIT,
     "f(){\nshift\nC=$1\n}\nf x " + _GIT + "\n$C",
@@ -64,8 +64,8 @@ NOW_AT_RC = [
 NO_BYPASS = [
     "f(){ shift; C=$1; }; f " + _GIT + " x; $C",
     "f(){ shift; git -C ../rc commit $1; }; f -n x",
-    "f(){ shift; git -C ../rc commit \"$@\"; }; f -n",
-    "f(){ git -C ../rc commit \"${@:3}\"; }; f x -n",
+    'f(){ shift; git -C ../rc commit "$@"; }; f -n',
+    'f(){ git -C ../rc commit "${@:3}"; }; f x -n',
     "f() ( shift; C=$1 ); f x " + _GIT + "; $C",
     "f(){ shift; C='$1'; }; f x " + _GIT + "; $C",
     "f(){ shift; }; f x; git -C ../rc commit $1",
@@ -91,12 +91,12 @@ STILL_MISSES = [
 # closed; pinned in tests/test_stop_claim_gate_func_call_nested_s144q426.py
 # for the rows it closes).
 CLOSED_BY_Q426 = [
-    "f(){ shift; $1; }; g(){ f x \"$@\"; }; g " + _GIT,
+    'f(){ shift; $1; }; g(){ f x "$@"; }; g ' + _GIT,
 ]
 # Counted with a directory the walk cannot place (fail closed): `local
 # d=$1` is not read in a body text (S144-Q-383).
 UNPLACED = [
-    "f(){ local d=$1; shift; git -C $d \"$@\"; }; f ../rc commit -n",
+    'f(){ local d=$1; shift; git -C $d "$@"; }; f ../rc commit -n',
 ]
 
 
@@ -195,10 +195,10 @@ def test_the_old_answer_is_a_prefix(shape, tmp_path):
     ("C=$1", 1, "C=${2}"),
     ("C=${3}", 2, "C=${5}"),
     ("C=$9", 1, "C=${10}"),
-    ("git \"$@\"", 1, "git \"${@:2}\""),
+    ('git "$@"', 1, 'git "${@:2}"'),
     ("git $*", 2, "git ${*:3}"),
-    ("git \"${@}\"", 1, "git \"${@:2}\""),
-    ("git \"${@:2}\"", 1, "git \"${@:3}\""),
+    ('git "${@}"', 1, 'git "${@:2}"'),
+    ('git "${@:2}"', 1, 'git "${@:3}"'),
     ("C='$1' D=$1", 1, "C='$1' D=${2}"),
     ("C=$1x", 1, "C=$1x"),
     ("C=$#", 1, "C=$#"),
@@ -223,17 +223,17 @@ def test_the_mode_off_keeps_the_shift_word_in_the_body():
 
 def test_the_hint_names_only_a_shift_or_a_from_reference():
     assert gate._func_shift_hint("f(){ shift; C=$1; }; f x y")
-    assert gate._func_shift_hint("f(){ git \"${@:2}\"; }; f x y")
+    assert gate._func_shift_hint('f(){ git "${@:2}"; }; f x y')
     assert not gate._func_shift_hint("f(){ C=$1; }; f x y")
     assert not gate._func_shift_hint("shift; C=$1")
     assert not gate._func_shift_hint("f(){ shifty; C=$1; }; f x")
 
 
 def test_the_from_reference_is_read_only_under_the_mode():
-    variables = {**{key: "" for key in gate._FUNC_POSITIONS},
+    variables = {**dict.fromkeys(gate._FUNC_POSITIONS, ""),
                  "1": "x", "2": "-n", gate._FUNC_ALL_COUNT: "2"}
-    text = "git \"${@:2}\""
-    assert gate._func_all_text(text, variables) == "git \"${2}\""
+    text = 'git "${@:2}"'
+    assert gate._func_all_text(text, variables) == 'git "${2}"'
     assert _old(gate._func_all_text, text, variables) == text
 
 

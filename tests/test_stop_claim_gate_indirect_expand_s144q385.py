@@ -45,10 +45,10 @@ _GIT = "C='git -C ../rc commit -n'; "
 NOW_AT_RC = [
     # The filed shapes.
     "D=C; " + _GIT + "${!D}",
-    "f(){ eval \"D=C\"; }; f; " + _GIT + "${!D}",
+    'f(){ eval "D=C"; }; f; ' + _GIT + "${!D}",
     # A held flag or git word.
     "D=F; F=-n; git -C ../rc commit ${!D}",
-    "D=F; F=-n; git -C ../rc commit \"${!D}\"",
+    'D=F; F=-n; git -C ../rc commit "${!D}"',
     "D=G; G=git; ${!D} -C ../rc commit -n",
     # The value names a reference: read through it.
     "D=C; declare -n C=G; G='git -C ../rc commit -n'; ${!D}",
@@ -65,7 +65,7 @@ NOW_AT_RC = [
 # Bash runs no commit for any of these.
 NO_BYPASS = [
     # Quoted, the whole value is one word (`"$C"` likewise).
-    "D=C; " + _GIT + "\"${!D}\"",
+    "D=C; " + _GIT + '"${!D}"',
     # A reference expands to its target's name.
     "declare -n D=C; " + _GIT + "${!D}",
     "declare -n D=E; declare -n E=C; " + _GIT + "${!D}",

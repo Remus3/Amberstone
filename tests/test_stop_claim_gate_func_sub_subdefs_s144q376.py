@@ -287,7 +287,8 @@ def test_has_bypass_is_the_old_walk_or_the_new_one(monkeypatch):
     assert seen == [False]
 
 
-def test_bypass_targets_runs_the_layer_off_then_on(monkeypatch):
+def test_bypass_targets_runs_the_layer_off_then_on(monkeypatch, tmp_path):
+    caller = (tmp_path / "caller").as_posix()
     calls = []
     real = gate._bypass_targets_sub_local
 
@@ -296,9 +297,9 @@ def test_bypass_targets_runs_the_layer_off_then_on(monkeypatch):
         return real(command, cwd)
 
     monkeypatch.setattr(gate, "_bypass_targets_sub_local", spy)
-    gate._bypass_targets(_G + _SET + "g", "/tmp/caller")
+    gate._bypass_targets(_G + _SET + "g", caller)
     assert calls == [False]
     calls.clear()
-    gate._bypass_targets(_G + _SET + "x=$(g)", "/tmp/caller")
+    gate._bypass_targets(_G + _SET + "x=$(g)", caller)
     assert calls == [False, True]
 

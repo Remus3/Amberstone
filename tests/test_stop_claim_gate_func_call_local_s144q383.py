@@ -53,7 +53,7 @@ NOW_AT_RC = [
     # The filed shape.
     "f(){ local C=$1; $C; }; f " + _GIT,
     # Quoted, with options, two names, a later position.
-    "f(){ local C=\"$1\"; $C; }; f " + _GIT,
+    'f(){ local C="$1"; $C; }; f ' + _GIT,
     "f(){ local -r C=$1; $C; }; f " + _GIT,
     "f(){ local -x C=$1; $C; }; f " + _GIT,
     "f(){ local A=x C=$1; $C; }; f " + _GIT,

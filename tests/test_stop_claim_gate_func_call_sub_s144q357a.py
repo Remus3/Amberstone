@@ -369,8 +369,9 @@ def test_the_hint_skips_a_command_with_no_subshell_body(shape):
     assert gate._func_call_sub_hint(shape) is False
 
 
-def test_an_unhinted_command_skips_the_second_walk(monkeypatch):
+def test_an_unhinted_command_skips_the_second_walk(monkeypatch, tmp_path):
     """The OUTERMOST layers walk again only a command the hint names."""
+    caller = (tmp_path / "caller").as_posix()
     calls = []
     real = gate._bypass_targets_call_prefix
 
@@ -379,10 +380,10 @@ def test_an_unhinted_command_skips_the_second_walk(monkeypatch):
         return real(command, cwd)
 
     monkeypatch.setattr(gate, "_bypass_targets_call_prefix", spy)
-    gate._bypass_targets("g(){ $C; }; " + _SET + "g", "/tmp/caller")
+    gate._bypass_targets("g(){ $C; }; " + _SET + "g", caller)
     assert calls == [False]
     calls.clear()
-    gate._bypass_targets("g() ( $C ); " + _SET + "g", "/tmp/caller")
+    gate._bypass_targets("g() ( $C ); " + _SET + "g", caller)
     assert calls == [False, True]
 
 

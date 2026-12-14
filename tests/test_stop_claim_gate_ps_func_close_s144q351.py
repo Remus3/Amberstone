@@ -173,7 +173,7 @@ def test_the_old_answer_is_a_prefix(shape, tmp_path):
     ("$global:F='-n' } }", 2),
     ("git commit ${F}", 0),
     ("echo '}'", 0),
-    ("echo \"a }\"", 0),
+    ('echo "a }"', 0),
     ("$global:F='-n'", 0),
     ("{ $x }", 0),
     ("} x", 0),

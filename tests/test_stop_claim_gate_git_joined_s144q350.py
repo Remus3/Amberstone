@@ -64,7 +64,7 @@ NOW_AT_RC = [
     "G=g; I=i; T=t; $G$I$T -C ../rc commit -n",
     "A=gi; B=${A}t; $B -C ../rc commit -n",
     "G=G; ${G}IT -C ../rc commit -n",
-    "G=g; C=\"${G}it -C ../rc commit -n\"; $C",
+    'G=g; C="${G}it -C ../rc commit -n"; $C',
     "G=g; F=-n; ${G}it -C ../rc commit $F",
     "G=g; ${G}it -C ../rc commit --no-verify",
     "G=g; ${G}it -C ../rc push --no-verify",

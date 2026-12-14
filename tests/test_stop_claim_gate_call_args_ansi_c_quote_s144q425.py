@@ -76,17 +76,17 @@ UNCHANGED_AT_RC = [
     "f(){ git -C ../rc commit $2; }; f $'\\\\\\'' -n",
     "f(){ git -C ../rc commit $2; }; f $'\\'' \"-n\"",
     # The sibling sweep: an escaped quote in "..." / $"..." / '...'.
-    "f(){ git -C ../rc commit $2; }; f \"a\\\" b\" -n",
-    "f(){ $1; }; f \"git -C ../rc commit -n \\\"x\"",
-    "f(){ git -C ../rc commit $2; }; f $\"a\\\" b\" -n",
+    'f(){ git -C ../rc commit $2; }; f "a\\" b" -n',
+    'f(){ $1; }; f "git -C ../rc commit -n \\"x"',
+    'f(){ git -C ../rc commit $2; }; f $"a\\" b" -n',
     "f(){ git -C ../rc commit $3; }; f 'a\\' b -n",
 ]
 # The sibling sweep, outside quotes: bash runs each in rc; counted
 # before this row with a target that cannot be placed too, and still.
 UNCHANGED_HITS_RC = [
     "f(){ git -C ../rc commit $3; }; f a\\' b -n",
-    "f(){ git -C ../rc commit $3; }; f a\\\" b -n",
-    "f(){ git -C ../rc commit $2; }; f \\\" -n",
+    'f(){ git -C ../rc commit $3; }; f a\\" b -n',
+    'f(){ git -C ../rc commit $2; }; f \\" -n',
 ]
 # bash's $3 is empty; counted before this row, kept by the mode layer.
 KEPT_OVERCOUNT = [

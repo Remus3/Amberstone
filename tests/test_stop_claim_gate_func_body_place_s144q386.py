@@ -119,7 +119,7 @@ STILL_MISSED = [
     "f(){ cd ../rc; git commit -n; }; F=f; $F",
     # A body cd the call-time walk cannot follow: no None is appended
     # (S144-Q-414).
-    "f(){ cd \"$(echo ../rc)\"; git commit -n; }; f",
+    'f(){ cd "$(echo ../rc)"; git commit -n; }; f',
     # A directory statement the S144-Q-359 replay does not follow (a
     # subshell), or a group close piped: the hint keeps the answer before
     # (S144-Q-414).
@@ -174,8 +174,8 @@ PLACED_OTHER = [
     "f(){ cd ../rc; git commit -n; }",
     # A position the call binds (S144-Q-361), and `cd ""` (D unset: bash
     # stays in the caller): no None is appended.
-    "f(){ cd \"$1\"; git commit -n; }; f ../other",
-    "f(){ cd \"$D\"; git commit -n; }; f",
+    'f(){ cd "$1"; git commit -n; }; f ../other',
+    'f(){ cd "$D"; git commit -n; }; f',
 ]
 
 # Counted with the mode on and off. Bash ran the first two in other / not

@@ -70,8 +70,8 @@ NOW_AT_RC = [
     # Quote rules: a doubled single quote, backtick escapes, `""`.
     "iex '$F = ''-n'''; " + _GIT,
     "iex \"`$F = '-n'\"; " + _GIT,
-    "iex \"`$F = `\"-n`\"\"; " + _GIT,
-    "iex \"`$F = \"\"-n\"\"\"; " + _GIT,
+    'iex "`$F = `"-n`""; ' + _GIT,
+    'iex "`$F = ""-n"""; ' + _GIT,
     # More than one statement, a comment, a defined function.
     "iex '$F = \"-n\"; $G = \"x\"'; " + _GIT,
     "iex '$F = \"-n\" # c'; " + _GIT,
@@ -87,20 +87,20 @@ NOW_AT_RC = [
     "iex \"iex '`$F = ''-n'''\"; " + _GIT,
     # A backtick escape forms the git word or the flag only in the
     # reading (verifier round 1): the walk's prechecks read it too.
-    "iex \"Set-Location ../rc`ngit commit -n\"",
-    "iex \"cd ../rc`ngit commit -n\"",
-    "iex \"git -C ../rc commit `-n\"",
-    "iex \"`git -C ../rc commit -n\"",
+    'iex "Set-Location ../rc`ngit commit -n"',
+    'iex "cd ../rc`ngit commit -n"',
+    'iex "git -C ../rc commit `-n"',
+    'iex "`git -C ../rc commit -n"',
     "iex \"`$F = '-n'`ngit -C ../rc commit `$F\"",
 ]
 # Missed before; PowerShell runs the commit in the other repo only.
 OTHER_ONLY = [
-    "iex \"cd ../other`ngit commit -n\"",
+    'iex "cd ../other`ngit commit -n"',
 ]
 # Counted before but placed only in the caller: now placed where the
 # iex's Set-Location moves the walk too.
 ADDED_RC = [
-    ("iex \"cd ../rc\"; git commit -n", ["caller"], ["caller", "rc"]),
+    ('iex "cd ../rc"; git commit -n', ["caller"], ["caller", "rc"]),
 ]
 ADDED_OTHER = [
     ("iex 'cd ../other'; git commit -n", ["caller"], ["caller", "other"]),
@@ -117,7 +117,7 @@ NO_BYPASS = [
     "iex '$F = \"x\"'; " + _GIT,
     "iex \"`$F = '-n'`n`$F = 'x'\"; " + _GIT,
     "function f { iex '$F = \"-n\"' }; f; " + _GIT,
-    "iex \"x`ngit -C ../rc commit\"",
+    'iex "x`ngit -C ../rc commit"',
 ]
 # Answers that must not move: the walk already read these.
 UNCHANGED = [
@@ -137,14 +137,14 @@ STILL_MISSES = [
 # misses the twin without iex too (a dot-sourced block runs in the
 # caller's scope), so the miss is the walk's, not this reading's.
 STILL_MISSED_AS_TWIN = [
-    (". { iex '$F = \"-n\"' }; " + _GIT, ". { $F = \"-n\" }; " + _GIT),
+    (". { iex '$F = \"-n\"' }; " + _GIT, '. { $F = "-n" }; ' + _GIT),
 ]
 # Over-counts recorded as decisions (fail closed; see the docstring),
 # each with its twin without iex, which the walk before this row already
 # counted. PowerShell runs neither commit with `-n`.
 OVER_COUNTS = [
-    ("{iex '$F = \"-n\"'}; " + _GIT, "{ $F = \"-n\" }; " + _GIT),
-    ("& { iex '$F = \"-n\"' }; " + _GIT, "& { $F = \"-n\" }; " + _GIT),
+    ("{iex '$F = \"-n\"'}; " + _GIT, '{ $F = "-n" }; ' + _GIT),
+    ("& { iex '$F = \"-n\"' }; " + _GIT, '& { $F = "-n" }; ' + _GIT),
 ]
 
 
@@ -269,7 +269,7 @@ def test_recorded_over_counts(shape, twin, tmp_path):
     ("iex '$F = 1'; x", " $F = 1\n; x"),
     ("Invoke-Expression -Command 'a' | b", " a\n | b"),
     ("if (1) { iex 'a''b' }", "if (1) {  a'b\n }"),
-    ("iex \"`$a`tb`\"c\"\"d\"", " $a\tb\"c\"d\n"),
+    ('iex "`$a`tb`"c""d"', ' $a\tb"c"d\n'),
     ("iex \"iex 'a'\"", "  a\n\n"),
     ("(iex 'a')", "( a\n)"),
     ("iex 'a # c'; b", " a \n; b"),
@@ -279,10 +279,10 @@ def test_iex_reading(text, read):
 
 
 @pytest.mark.parametrize("text", [
-    "iex $X", "iex \"$X\"", "iex \"a`0\"", "iex ('a')", "iex 'a' 'b'",
+    "iex $X", 'iex "$X"', 'iex "a`0"', "iex ('a')", "iex 'a' 'b'",
     "iex 'a' > $null", "iex -Command:'a'", "iex -Verbose 'a'",
     "echo iex 'a'", "$x = iex 'a'", "x | iex 'a'", "iex", "iex ''",
-    "iex 'open", "iex \"open", "iex @'\na\n'@", "Get-iex 'a'",
+    "iex 'open", 'iex "open', "iex @'\na\n'@", "Get-iex 'a'",
     "iex.exe 'a'", "iex 'a' # c", "iex '# c'", "${iex 'a'}",
 ])
 def test_iex_reading_leaves(text):

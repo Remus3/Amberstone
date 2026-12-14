@@ -160,5 +160,5 @@ def test_the_hint_still_skips_a_command_with_no_prefixed_call(shape):
 
 def test_an_unclosed_quote_stays_cheap():
     """A long unclosed double quote is read in linear time."""
-    shape = "g(){ $C; }; " + "C=\"" + (_BS + "x") * 20000 + " g"
+    shape = "g(){ $C; }; " + 'C="' + (_BS + "x") * 20000 + " g"
     assert gate._func_call_prefix_hint(shape) is False

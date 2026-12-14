@@ -63,23 +63,23 @@ _GIT = "'git -C ../rc commit -n'"
 NOW_AT_RC = [
     # The filed shape, and the other ways to read a position.
     "f(){ C=$1; }; f " + _GIT + "; $C",
-    "f(){ C=\"$1\"; }; f " + _GIT + "; $C",
+    'f(){ C="$1"; }; f ' + _GIT + "; $C",
     "f(){ C=${1}; }; f " + _GIT + "; $C",
     "f(){ C=$2; }; f x " + _GIT + "; $C",
     "f(){ C=\"$1 $2\"; }; f git '-C ../rc commit -n'; $C",
-    "f(){ C=$1; }; f \"git -C ../rc commit -n\"; $C",
-    "X=" + _GIT + "; f(){ C=$1; }; f \"$X\"; $C",
+    'f(){ C=$1; }; f "git -C ../rc commit -n"; $C',
+    "X=" + _GIT + '; f(){ C=$1; }; f "$X"; $C',
     # The body runs the word (S144-Q-342's body text).
     "f(){ $1; }; f " + _GIT,
-    "f(){ $1; }; f \"git -C ../rc commit -n\"",
-    "f(){ $1; }; X=" + _GIT + "; f \"$X\"",
+    'f(){ $1; }; f "git -C ../rc commit -n"',
+    "f(){ $1; }; X=" + _GIT + '; f "$X"',
     "f(){ git -C ../rc commit $1; }; f -n",
     "f(){ git -C ../rc commit $2; }; f x -n",
     "f(){ $1 -C ../rc commit -n; }; f git",
     "f(){ D=$1; }; f '-n'; git -C ../rc commit $D",
     # A call in a body binds its own words.
-    "g(){ C=$1; }; f(){ g \"$1\"; }; f " + _GIT + "; $C",
-    "g(){ C=$2; }; f(){ g x \"$1\"; }; f " + _GIT + "; $C",
+    'g(){ C=$1; }; f(){ g "$1"; }; f ' + _GIT + "; $C",
+    'g(){ C=$2; }; f(){ g x "$1"; }; f ' + _GIT + "; $C",
     # Chained, newline-separated, the `function` head, a `return`.
     "f(){ C=$1; }; f " + _GIT + " && $C",
     "f(){ C=$1; }\nf " + _GIT + "\n$C",
@@ -102,7 +102,7 @@ NOW_AT_RC = [
 # Counted before (placed only where the body is defined): now placed in
 # the directory the passed word names too.
 ADDED_RC = [
-    ("f(){ cd \"$1\"; git commit -n; }; f ../rc", ["caller"],
+    ('f(){ cd "$1"; git commit -n; }; f ../rc', ["caller"],
      ["caller", "rc"]),
 ]
 NO_BYPASS = [
@@ -116,7 +116,7 @@ NO_BYPASS = [
     "f(){ $1 -C ../rc commit -n; }; f echo",
     "f(){ git -C ../rc commit $2; }; f -n x",
     "f(){ echo $1; }; f " + _GIT,
-    "f(){ \"$1\"; }; f " + _GIT,
+    'f(){ "$1"; }; f ' + _GIT,
     "f(){ $1; }; f '*'",
     # Reassigned, local, called again, a subshell, a substitution.
     "f(){ C=$1; }; C=x; f " + _GIT + "; C=y; $C",
@@ -142,12 +142,12 @@ OTHER_ONLY = [
 ]
 # Answers that must not move: the walk already read these.
 UNCHANGED = [
-    ("f(){ C=\"$*\"; }; f git -C ../rc commit -n; $C", ["rc"]),
-    ("f(){ C=\"$@\"; }; f git -C ../rc commit -n; $C", ["rc"]),
+    ('f(){ C="$*"; }; f git -C ../rc commit -n; $C', ["rc"]),
+    ('f(){ C="$@"; }; f git -C ../rc commit -n; $C', ["rc"]),
     ("f(){ $@; }; f git -C ../rc commit -n", ["rc"]),
-    ("f(){ \"$@\"; }; f git -C ../rc commit -n", ["rc"]),
+    ('f(){ "$@"; }; f git -C ../rc commit -n', ["rc"]),
     ("f(){ $*; }; f git -C ../rc commit -n", ["rc"]),
-    ("f(){ git -C \"$1\" commit -n; }; f ../rc", [None]),
+    ('f(){ git -C "$1" commit -n; }; f ../rc', [None]),
     ("f(){ cd $1; }; f ../rc; git commit -n", ["caller", None]),
 ]
 # Bash runs each in rc; the walk still misses each (filed residue): an
@@ -168,7 +168,7 @@ CLOSED_BY_Q382 = [
 # positions stays a statement; pinned in
 # tests/test_stop_claim_gate_func_call_nested_s144q426.py).
 CLOSED_BY_Q426 = [
-    "g(){ $1; }; f(){ g \"$1\"; }; f " + _GIT,
+    'g(){ $1; }; f(){ g "$1"; }; f ' + _GIT,
 ]
 # Over-counts recorded as decisions (fail closed; see the docstring).
 OVER_COUNTS = [
@@ -377,7 +377,7 @@ def test_a_call_records_its_args():
 def _bodies():
     state = gate._func_call_state()
     for text in ("g(){ $1", " }", "f(){ g x", " }", "h(){ $1", " }",
-                 "k(){ shift", " $1", " }", "m(){ g \"$1\"", " }"):
+                 "k(){ shift", " $1", " }", 'm(){ g "$1"', " }"):
         gate._func_calls(state, text)
     return state
 

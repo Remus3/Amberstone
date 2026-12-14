@@ -136,7 +136,7 @@ NO_BYPASS = [
     # A case pattern calls nothing; neither does a quoted paren.
     "g(){ $C; }; " + _SET + "case x in (g) true;; esac",
     "g(){ $C; }; " + _SET + "case g in (g) true;; esac",
-    "g(){ $C; }; " + _SET + "echo \"(g)\"",
+    "g(){ $C; }; " + _SET + 'echo "(g)"',
     "g(){ $C; }; " + _SET + "echo '(g)'",
     # A held value that is no bypass.
     "g(){ $C; }; C='git -C ../rc commit -m x'; (g)",
@@ -443,8 +443,9 @@ def test_the_memo_key_carries_the_mode():
     assert gate._memo_scope(both) == (True, False)
 
 
-def test_an_unhinted_command_skips_the_second_walk(monkeypatch):
+def test_an_unhinted_command_skips_the_second_walk(monkeypatch, tmp_path):
     """The OUTERMOST layer walks again only a command the hint names."""
+    caller = (tmp_path / "caller").as_posix()
     calls = []
     real = gate._bypass_targets_call_sub
 
@@ -453,10 +454,10 @@ def test_an_unhinted_command_skips_the_second_walk(monkeypatch):
         return real(command, cwd)
 
     monkeypatch.setattr(gate, "_bypass_targets_call_sub", spy)
-    gate._bypass_targets("git -C ../rc commit -n", "/tmp/caller")
+    gate._bypass_targets("git -C ../rc commit -n", caller)
     assert calls == [False]
     calls.clear()
-    gate._bypass_targets("g(){ $C; }; " + _SET + "(g)", "/tmp/caller")
+    gate._bypass_targets("g(){ $C; }; " + _SET + "(g)", caller)
     assert calls == [False, True]
 
 

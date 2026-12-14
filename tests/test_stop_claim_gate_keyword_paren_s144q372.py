@@ -208,7 +208,9 @@ def test_recorded_over_counts(shape, tmp_path):
 
 
 def test_only_this_rows_or_keeps_it(tmp_path):
-    """The walk with the reading on holds `true` at `$C` (it reads the
+    """Only the walk with this row's reading off keeps the first value.
+
+    The walk with the reading on holds `true` at `$C` (it reads the
     open subshell's assignment); the walk with every inner reading off
     reads neither group's assignment (C unset): only the walk with this
     row's reading off keeps the first value, which bash runs (measured).

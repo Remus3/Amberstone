@@ -73,13 +73,13 @@ NOW_AT_RC = [
     # The whole command.
     "f(){ C=$1; $C; }; f $'git -C ../rc commit -n'",
     "f(){ $1; }; f $'git -C ../rc commit -n'",
-    "f(){ $1; }; f $\"git -C ../rc commit -n\"",
+    'f(){ $1; }; f $"git -C ../rc commit -n"',
 ]
 # Counted before this row and still.
 UNCHANGED_AT_RC = [
     "f(){ git -C ../rc commit $2; }; f a\\ b -n",
     "f(){ git -C ../rc commit $2; }; f $'a b' -n",
-    "f(){ git -C ../rc commit $2; }; f \"$(echo a b)\" -n",
+    'f(){ git -C ../rc commit $2; }; f "$(echo a b)" -n',
     "f(){ :; }; f $(git -C ../rc commit -n)",
 ]
 # Bash runs no commit for any of these.
@@ -89,7 +89,7 @@ NO_BYPASS = [
     _C + "\\-x",
     "f(){ git -C ../rc commit $2; }; f $'-n' x",
     _C + "\\{-n,b}",
-    _C + "\"{-n,b}\"",
+    _C + '"{-n,b}"',
     _C + "{,}",
     "f(){ git -C ../rc commit $2; }; f {-n,b}",
     _C + "$'\\x2dx'",
@@ -105,7 +105,7 @@ NO_BYPASS = [
 STILL_MISSED = [
     _C + "$(printf -- -n)",
     _C + "`printf -- -n`",
-    _C + "\"$(printf -- -n)\"",
+    _C + '"$(printf -- -n)"',
     _RUN + "$(echo git)",
     "f(){ git -C ../rc commit $2; }; f $(echo x) -n",
 ]
