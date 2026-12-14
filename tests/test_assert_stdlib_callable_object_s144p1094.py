@@ -376,7 +376,7 @@ def _import_target(node: ast.AST, name: str) -> tuple[str, str | None] | None:
 
 
 def _resolve_stdlib(module: str, attr: str | None) -> object | None:
-    root = module.split(".")[0]
+    root = module.split(".", 1)[0]
     if root not in sys.stdlib_module_names or root in _NO_IMPORT:
         return None
     try:
