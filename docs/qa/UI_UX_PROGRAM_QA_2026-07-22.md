@@ -7478,3 +7478,37 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: unchanged.
   - No MUST-FIX.
 - Reverses if: the shell's ovscale floor goes away, or the overlay moves to a layout solver / window-fraction placement.
+
+### S144-U-821 (session 144 uiux cycle 767, 2026-12-14): a populated ARAM balance grid at its default place ends above the bottom-row cues on a field shorter than design
+- Taken from the cycle 766 NEXT CANDIDATE (the 1600 px ARAM row). Measured first: a vertical move cannot clear w-ovds there. w-ovds paints x 490..750 for nearly the whole field height (y 80..884 at H 900), so the row has no free band under w-stats. That overlap stays the one S144-U-820 exception.
+- Defect found while measuring it:
+  - The S144-U-820 fit classes x by the box centre (registry `w`), but every y by its TOP edge. The bottom row (w-callouts 780, w-nextbuy 790, w-choices 815) is far third and rises the whole height shift. w-arambalance (y 290) is near third and never moved.
+  - Populated, the grid paints 320 px tall: the #view-active-match #aram-balance-panel max-height in active_match.css applies in the overlay too. Past that height it self-scrolls.
+  - At 1280x720 with ovscale 0.8 (field 1600 x 900), the grid ran y 290..610. That is 10 px into the data-gated w-callouts (placed y 600) and edge to edge with w-nextbuy (610).
+  - The S144-U-820 contract missed it because the snapshot server serves no /api/aram-balance, so there the grid paints its 62 px failure line.
+- Fix (web/js/lib/overlay_layout.js):
+  - The grid entry carries `h: 320`.
+  - _posFor passes `h` times the panel scale to the y fit, so the grid is classed by its centre (450, middle third) and keeps its offset from the field centre. It lands at 200..520 at H 900, 230..550 at H 960 and 210..530 at H 920.
+  - Every entry without `h` keeps the top-edge class, so no other default moved.
+  - The stale "y 290..~770" registry note is marked stale.
+- Alternatives:
+  - (a) fitY "far" (keep the bottom gap). The grid top lands at 110 on H 900, near the data-gated w-lead (y 44, x 626..836 there, height not measured).
+  - (b) Measure heights for every entry. Content-driven heights have no fixed value, so only the capped grid carries one.
+  - (c) Remove the 320 cap in the overlay. The heavy real 16.23.1 roster's content is 580 px, which would run into next buy even at design. That is a layout redesign, filed as FUTURE.
+- Pins:
+  - New tests/snapshot_panels/test_overlay_aram_grid_on_short_field_s144u821.py (8 cases), with the populated grid stubbed from the real 16.12.1 map:
+    - the grid is whole in the window and overlaps no displayed widget at 1366x768, 1280x720 and 1920x920;
+    - its bottom is above every bottom-row cue it spans, data-gated ones included. This was red at HEAD at 1280x720;
+    - it holds its default at 1920x1080;
+    - registry `h` equals the grid's computed max-height.
+  - web/js/lib/overlay_layout.test.mjs: the centre-class cases, and only the grid carries `h`.
+  - js_lib live-half digest re-captured.
+- 5-phase audit (headless, aram overlay, grid populated):
+  - STRUCTURE: the grid is whole in the window at each short field, and its drag handle is on screen.
+  - TYPOGRAPHY: unchanged (position only).
+  - HIT-TARGETS: no control added.
+  - ASCII: 0 non-ASCII and 0 CR bytes.
+  - HIERARCHY: unchanged.
+  - No MUST-FIX.
+- FUTURE: the overlay ARAM grid is a 320 px scroll box. The real 16.23.1 lobby of test_aram_balance_display_names_s144u746 has 584 px of content (4- and 5-chip rows wrap), so about 45 percent of the rows sit below a scroll that a click-through overlay cannot use outside ACTIVE. A fix needs the overlay's own height budget plus a default that clears next buy.
+- Reverses if: the active_match.css 320 cap changes (re-pin `h`), or the overlay moves to a layout solver.

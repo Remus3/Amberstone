@@ -191,6 +191,28 @@ test("_fitDefault keeps a middle-third default's offset from the centre on a sma
   assert.strictEqual(_fitDefault(700, 400, 1920, 10), 0);
 });
 
+// S144-U-821: an entry with a registry `h` is classed on the y axis by its
+// box centre. The ARAM grid (y 290, h 320, centre 450) is middle third, so on
+// a short field it keeps its offset from the centre; classed by its top it
+// was near third and never moved.
+test("_fitDefault classes the ARAM grid's y by its centre on a short field", () => {
+  const { _fitDefault, WIDGETS } = _internals;
+  const grid = WIDGETS.find((w) => w.id === "w-arambalance");
+  assert.strictEqual(grid.h, 320);
+  // 1280x720 at ovscale 0.8 (H 900): 290 - 90 -> 200; it ends at 520, above
+  // w-callouts (780 -> 600) and w-nextbuy (790 -> 610).
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 900), 200);
+  assert.ok(_fitDefault(grid.y, grid.h, 1080, 900) + grid.h <= _fitDefault(780, 0, 1080, 900));
+  // 1366x768 at 0.8 (H 960): 290 -> 230. 1920x920: 290 -> 210.
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 960), 230);
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 920), 210);
+  // At or above design it stays at 290; with no height it was never moved.
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 1080), 290);
+  assert.strictEqual(_fitDefault(grid.y, 0, 1080, 900), 290);
+  // Only the grid carries `h`: every other League y keeps the top-edge class.
+  assert.deepStrictEqual(WIDGETS.filter((w) => w.h !== undefined).map((w) => w.id), ["w-arambalance"]);
+});
+
 // S144-U-820: _posFor fits every registry default (League and TFT alike) by
 // its registry width, so every League entry carries one.
 test("League registry entries carry the width _fitDefault reads", () => {

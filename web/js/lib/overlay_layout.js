@@ -136,7 +136,9 @@ const WIDGETS = [
   // 3-chip row needs ~615px or the chips wrap and DOUBLE the height of all 11
   // rows), and the populated grid MEASURES 436px tall at 10 rows (headless
   // overlay probe), so budget ~480 for a full 11-row ARAM lobby: the box is
-  // x 1050..1670, y 290..~770. Drag still overrides + persists.
+  // x 1050..1670, y 290..~770. Drag still overrides + persists. (Stale since
+  // the active_match.css 320 px cap: measured s144 cycle 767, the grid paints
+  // y 290..610 and scrolls the rest; see the S144-U-821 note below.)
   //
   // REGISTRY RECHECK 2026-07-27. The claim that used to sit here - that this
   // anchor was "deliberately checked against EVERY other default" - was only
@@ -156,7 +158,19 @@ const WIDGETS = [
   // off-screen default pair, so the claim cannot rot again. The one exempt
   // pair is w-arambalance vs w-objgauges (ARAM-only vs SR-only, so they can
   // never paint together).
-  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, tier: "ambient", label: "ARAM Balance" },
+  //
+  // S144-U-821: `h` is the height the grid paints at, populated: the
+  // #view-active-match #aram-balance-panel max-height of 320 (active_match.css;
+  // it self-scrolls past that), measured y 290..610 headless with a full
+  // ten-player lobby. _posFor fits the y of an entry with an `h` by its box
+  // centre (450, the middle third) the way it fits x by `w`: the grid then
+  // keeps its offset from the field's centre on a short field. With no `h` the
+  // y was classed by its top (290, near third) and never moved while the
+  // bottom-row cues rose, so at 1280x720 (field H 900) its bottom edge 610 ran
+  // 10 px into the data-gated w-callouts (y 600) and met w-nextbuy (610).
+  // tests/snapshot_panels/test_overlay_aram_grid_on_short_field_s144u821.py
+  // pins `h` to the painted cap.
+  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, h: 320, tier: "ambient", label: "ARAM Balance" },
 ];
 
 // TFT widget set (S134 N9, docs/TFT_PROGRAM.md 4.3). The WIDGETS above are the
@@ -633,7 +647,9 @@ function _posFor(w) {
     const f = _fieldWH();
     const k = Number.isFinite(saved.scale) && saved.scale > 0 ? saved.scale : 1;
     if (!Number.isFinite(saved.x)) x = _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W);
-    if (!Number.isFinite(saved.y) && !TALL_IDS.has(w.id)) y = _fitDefault(w.y, 0, DESIGN_H, f.H);
+    // S144-U-821: an entry with a registry `h` (a widget whose painted height
+    // is capped) is classed by its box centre; every other y by its top edge.
+    if (!Number.isFinite(saved.y) && !TALL_IDS.has(w.id)) y = _fitDefault(w.y, (w.h || 0) * k, DESIGN_H, f.H);
   }
   return {
     x,
