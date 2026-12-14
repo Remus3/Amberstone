@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._module_view import bind_subprocess
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _TEXT_KWARGS = ("text", "universal_newlines", "encoding", "errors")
@@ -174,7 +175,7 @@ def test_rewrite_sha_citations_sends_lf_bytes_to_cat_file(monkeypatch):
     from tools import rewrite_sha_citations as mod
 
     rec = _Recorder(b"aaa^{commit} missing\nbbb^{commit} 0123 commit 5\r\n")
-    monkeypatch.setattr(mod.subprocess, "run", rec)
+    bind_subprocess(monkeypatch, mod, run=rec)
     assert mod.resolvable_in_repo({"bbb", "aaa"}, Path()) == {"bbb"}
     _assert_bytes_in(rec, b"aaa^{commit}\nbbb^{commit}\n")
 
@@ -184,7 +185,7 @@ def test_ratchet_rules_union_run_sends_lf_bytes_and_returns_str(monkeypatch):
 
     accent = chr(0xE9)
     rec = _Recorder(f"caf{accent}\r\nok\n".encode())
-    monkeypatch.setattr(mod.subprocess, "run", rec)
+    bind_subprocess(monkeypatch, mod, run=rec)
     proc = mod._run(["ruff"], Path(), stdin="x = 1\ny = 2\n")
     _assert_bytes_in(rec, b"x = 1\ny = 2\n")
     assert proc.stdout == f"caf{accent}\nok\n"  # decoded, universal newlines, like text=True gave
@@ -196,7 +197,7 @@ def test_ratchet_rules_union_run_without_stdin_sends_nothing(monkeypatch):
     from tools import ratchet_rules_union as mod
 
     rec = _Recorder(b"x")
-    monkeypatch.setattr(mod.subprocess, "run", rec)
+    bind_subprocess(monkeypatch, mod, run=rec)
     mod._run(["git", "status"], Path())
     assert rec.kwargs.get("input") is None
 
@@ -205,7 +206,7 @@ def test_gated_lx11_node_payload_is_lf_bytes(monkeypatch):
     from tools import gated_lx11_minimap_check as mod
 
     rec = _Recorder(b'{"ok": true}\r\n')
-    monkeypatch.setattr(mod.subprocess, "run", rec)
+    bind_subprocess(monkeypatch, mod, run=rec)
     assert mod.run_node_model({"a": 1}, 10, 20) == {"ok": True}
     assert isinstance(rec.kwargs["input"], bytes)
     assert b"\r" not in rec.kwargs["input"]
@@ -217,7 +218,7 @@ def test_lane_launcher_git_sends_lf_bytes_and_returns_str(monkeypatch):
     from ops.loop import lane_launcher as mod
 
     rec = _Recorder(b"a\r\nb\n")
-    monkeypatch.setattr(mod.subprocess, "run", rec)
+    bind_subprocess(monkeypatch, mod, run=rec)
     proc = mod._git(["check-attr", "--stdin", "-z"], input="p\nq\0")
     _assert_bytes_in(rec, b"p\nq\0")
     assert proc.stdout == "a\nb\n"
@@ -228,7 +229,7 @@ def test_lane_launcher_git_without_input_sends_nothing(monkeypatch):
     from ops.loop import lane_launcher as mod
 
     rec = _Recorder(b"")
-    monkeypatch.setattr(mod.subprocess, "run", rec)
+    bind_subprocess(monkeypatch, mod, run=rec)
     mod._git(["status"])
     assert rec.kwargs.get("input") is None
 
