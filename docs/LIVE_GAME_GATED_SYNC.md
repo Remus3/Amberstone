@@ -8404,6 +8404,35 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   corpus run above or a replayed match never ticks this row. CANDIDATE for "Not actually
   live-gated": the re-baseline decision and the caller plumbing are headless; only (3) is live, and
   it is the same render path every post-game row already exercises (human decision; not moved here).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 276, 2026-12-14, source read at `c057fb818`;
+  S144-G-204; NOT a tick).** The cycle-161 block was read at `79f73eaf7`; the INERT verdict, the
+  READY predicate and the substitution check HOLD. `core/post_game_rubric.py`,
+  `scripts/postmortem_analyze.py` and `core/precomputed_replay_narrative.py` are byte-unchanged since
+  `79f73eaf7` (`git diff --stat` empty), so flag `:500`, def `:495`, fold gate `:589`, the raw-0 guard
+  `:472`, postmortem stats `:394` / call `:404` and narrative stats `:627` / `:646` / call `:658` all
+  HOLD; one correction: the "re-baseline and a gated product call" docstring is `:523-524` (filed
+  `:522-523`, off by one at that read). Drifted: the route's stats dict is now
+  `dashboard/routes_post_game_rubric.py:322` (was 234) and its call `:332` (was 244), still
+  `compute_role_grade(stats, row["team_position"])` with no flag and no mode filter. Re-grep: zero
+  `gold_share_pct`, `kp_pct` or `assume_carry_share_grade` in any of the 3 callers, so the flip as
+  filed is still INERT. The render surface CHANGED but the conclusion holds: the 5-bar `_AXES`
+  (`web/js/panels/last_match.js:1152`, was 934) is now suppressed (`_setRubricComponents` always
+  no-ops, `:1167`); the card is the 4-bar player snapshot INCOME / COMBAT / OBJECTIVES / VISION built
+  from cs_per_min, kda + dpm, obj_participation and vision only (`_buildPgrSnapshotModel` `:1272`,
+  bars `:1285-1290`), and the dial is `Math.round(total_score)` `:1292` (was 1073). So
+  `components.carry_efficiency` still has no bar: only the dial number and letter can show the fold,
+  and predicate (3) stands as written. Corpus re-run (2026-12-14 ~08:36Z, read-only):
+  `python tools/gated_g718_carry_fold.py` exit 0 -> map 11 CLASSIC 582 games, as filed moved 0
+  (INERT), fed raised 582 / lowered 0, letter up 238, mean +5.04, max +8.18, letters OFF
+  83/121/168/118/79/13 -> fed 58/95/164/107/104/54, no_kp 7; `--all-modes` exit 0 -> 2845 games,
+  letter up 1266, mean +5.69, max +10.0, no_kp 25. Identical to cycle 161 because the store is
+  frozen: `data/rewind_history.db` holds 2966 match rows, newest `game_creation_ts`
+  2026-07-21T03:27:14Z, so no game has reached it since. NEW PRECONDITION for the READY probe,
+  stated before any game: the match must actually land in `rewind_history.db` (tool exit 1 =
+  INCOMPLETE); with no game ingested since 2026-07-21, check that the new match's
+  `game_creation_ts` row exists before reading the route, and record the store's row count before
+  and after. Live at this read: no game (`:8888` and `:2999` curl 000; launcher `halted`); DS
+  `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-19** `[PARKED]` (was G16) Aggregator N F2 per-slot item win-rate ladder - defer until a richer corpus
   exists. SOURCE: BACKLOG.md:15.
 
