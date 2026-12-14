@@ -35,6 +35,12 @@ hit unless its buffer is the console, a process pipe, an inline read-only open o
 (``codecs.open`` takes no ``newline=``). Measured 2026-12-14 over the same tree: zero production ``codecs.open``
 calls and one ``TextIOWrapper`` (``tools/run_phase2_smoke.py``, over ``sys.stdout.buffer`` - the console, quiet), so
 the baseline did not move.
+S144-P-1127 closed the ``os.linesep`` and csv-terminator-value blind spots: ``newline=os.linesep`` passed as a value
+the scan cannot read, yet it is ``"\r\n"`` on Windows, and the csv check read only whether ``lineterminator=`` was
+present, so a literal ``"\r\n"`` / ``"\r"`` or ``os.linesep`` passed too. Each is now a hit (the named-list sweep in
+tests/test_tracked_writer_lf_sweep.py reads them the same way). Measured 2026-12-14 over the same tree: no production
+writer passes ``os.linesep`` and every production csv writer passes ``lineterminator="\n"``, so the baseline did
+not move.
 PowerShell ``Set-Content`` / ``Add-Content`` / ``Out-File`` write CRLF by design and are not a Python writer shape
 (filed, not scanned here).
 
@@ -122,21 +128,43 @@ def scan_source(src: str) -> list[tuple[int, str]]:
             continue
         if (name in ("writer", "DictWriter") and isinstance(fn, ast.Attribute)
                 and isinstance(fn.value, ast.Name) and fn.value.id == "csv"
-                and "lineterminator" not in kws):
+                and _csv_terminator_is_crlf(kws)):
             hits.append((node.lineno, f"csv.{name}"))
     return hits
+
+
+def _is_os_linesep(node: ast.AST) -> bool:
+    r"""``os.linesep`` - ``"\r\n"`` on Windows, so a writer handed it emits CRLF there (S144-P-1127)."""
+    return (isinstance(node, ast.Attribute) and node.attr == "linesep" and isinstance(node.value, ast.Name)
+            and node.value.id == "os")
 
 
 def _newline_translates(kws: dict) -> bool:
     r"""True unless the call passes a ``newline=`` that stops LF -> CRLF on write (S144-P-1122).
 
     No keyword and ``newline=None`` are the default universal translation; a literal ``"\r"`` / ``"\r\n"`` writes
-    those separators. Only ``""`` / ``"\n"``, or a value the AST cannot read (``chr(10)``, a name), stop it - the
-    same reading as tests/test_tracked_writer_lf_sweep.py ``_newline_stops_translation`` (RM-1725)."""
+    those separators, and so does ``os.linesep`` on Windows (S144-P-1127). Only ``""`` / ``"\n"``, or another value
+    the AST cannot read (``chr(10)``, a name), stop it - the same reading as tests/test_tracked_writer_lf_sweep.py
+    ``_newline_stops_translation`` (RM-1725)."""
     if "newline" not in kws:
         return True
     value = kws["newline"]
+    if _is_os_linesep(value):
+        return True
     return isinstance(value, ast.Constant) and value.value not in ("", "\n")
+
+
+def _csv_terminator_is_crlf(kws: dict) -> bool:
+    r"""True when a csv writer ends rows with a carriage return (S144-P-1127).
+
+    No ``lineterminator=`` is the csv default ``"\r\n"`` on every OS; a literal holding ``"\r"`` or ``os.linesep``
+    (``"\r\n"`` on Windows) writes it too. A value the AST cannot read stays quiet, as for ``newline=``."""
+    if "lineterminator" not in kws:
+        return True
+    value = kws["lineterminator"]
+    if _is_os_linesep(value):
+        return True
+    return isinstance(value, ast.Constant) and isinstance(value.value, str) and "\r" in value.value
 
 
 def _literal_mode(node: ast.Call, fn: ast.AST, name: str, kws: dict):
@@ -344,6 +372,51 @@ def test_a_newline_value_that_still_translates_is_a_hit():
         assert not scan_source(src), f"scanner flagged an LF-safe spelling: {src!r}"
 
 
+def test_os_linesep_and_a_crlf_csv_terminator_are_hits(tmp_path):
+    r"""S144-P-1127: ``newline=os.linesep`` is an attribute the AST cannot read, so it passed as LF-safe, yet it is
+    ``"\r\n"`` on Windows and writes CRLF there. The csv check read only whether ``lineterminator=`` was present, so
+    a literal ``"\r\n"`` / ``"\r"`` or ``os.linesep`` passed too. Each is now a hit; an unreadable name stays quiet
+    (the computed-value precedent above). The bytes below are the measurement the reading rests on."""
+    import csv
+    import io
+    import os
+
+    out = tmp_path / "linesep.txt"
+    with out.open("w", encoding="utf-8", newline=os.linesep) as fh:
+        fh.write("a\nb\n")
+    assert out.read_bytes() == ("a" + os.linesep + "b" + os.linesep).encode()
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator=os.linesep).writerow(["a", "b"])
+    assert buf.getvalue() == "a,b" + os.linesep
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\r\n").writerow(["a", "b"])
+    assert buf.getvalue() == "a,b\r\n"
+
+    bad = {
+        "open, newline=os.linesep": "import os\nopen(p, 'w', newline=os.linesep)",
+        "Path.open, newline=os.linesep": "import os\np.open('w', newline=os.linesep)",
+        "write_text, newline=os.linesep": "import os\np.write_text('x', newline=os.linesep)",
+        "TextIOWrapper, newline=os.linesep": "import io, os\nio.TextIOWrapper(fh, newline=os.linesep)",
+        "computed mode, newline=os.linesep": "import os\nopen(p, mode_var, newline=os.linesep)",
+        "csv.writer, CRLF terminator": "import csv\ncsv.writer(f, lineterminator='\\r\\n')",
+        "csv.writer, CR terminator": "import csv\ncsv.writer(f, lineterminator='\\r')",
+        "csv.DictWriter, os.linesep terminator": (
+            "import csv, os\ncsv.DictWriter(f, fieldnames=[], lineterminator=os.linesep)"),
+    }
+    for label, src in bad.items():
+        assert scan_source(src), f"scanner missed {label}"
+    good = [
+        "open(p, 'w', newline=linesep)",
+        "open(p, 'w', newline=cfg.linesep)",
+        "import os\nopen(p, 'r', newline=os.linesep)",
+        "import csv\ncsv.writer(f, lineterminator='\\n')",
+        "import csv\ncsv.writer(f, lineterminator=TERM)",
+        "import csv\ncsv.DictWriter(f, fieldnames=[], lineterminator=cfg.linesep)",
+    ]
+    for src in good:
+        assert not scan_source(src), f"scanner flagged an LF-safe spelling: {src!r}"
+
+
 def test_scope_is_not_vacuous():
     """The scope keeps production code and drops test code; the baseline files are all inside it and tracked."""
     assert _in_scope("core/polled_json.py")
@@ -402,11 +475,11 @@ def test_a_text_io_wrapper_over_a_file_is_a_hit(tmp_path):
     import os
 
     out = tmp_path / "wrapped.txt"
-    with io.TextIOWrapper(open(out, "wb"), encoding="utf-8") as fh:
+    with io.TextIOWrapper(out.open("wb"), encoding="utf-8") as fh:
         fh.write("a\nb\n")
     assert out.read_bytes() == ("a" + os.linesep + "b" + os.linesep).encode()
     lf = tmp_path / "wrapped_lf.txt"
-    with io.TextIOWrapper(open(lf, "wb"), encoding="utf-8", newline="\n") as fh:
+    with io.TextIOWrapper(lf.open("wb"), encoding="utf-8", newline="\n") as fh:
         fh.write("a\nb\n")
     assert lf.read_bytes() == b"a\nb\n"
 

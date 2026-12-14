@@ -19,7 +19,9 @@ to end. This module covers the wider sweep without a test per tool:
    ``"\r\n"`` on EVERY OS, and the ``newline=""`` its docs prescribe for
    the file only stops a second translation, so rule 3 passed a writer that
    emitted CRLF (scripts/audit_api_surface.py into the tracked
-   data/api_surface.csv).
+   data/api_surface.csv). S144-P-1127: the terminator's VALUE is read, so a
+   literal holding ``"\r"`` or ``os.linesep`` is a violation too, and rule 3
+   reads ``newline=os.linesep`` (``"\r\n"`` on Windows) as translating.
 """
 from __future__ import annotations
 
@@ -217,16 +219,43 @@ def _newline_stops_translation(call: ast.Call) -> bool:
 
     ``newline=None`` (universal translation) and a literal ``"\r"`` /
     ``"\r\n"`` still translate, so a bare keyword is not enough (RM-1725).
-    ``""``, ``"\n"`` and a value the AST cannot read (``chr(10)``, a name) pass.
+    ``os.linesep`` is ``"\r\n"`` on Windows, so it translates there too
+    (S144-P-1127). ``""``, ``"\n"`` and another value the AST cannot read
+    (``chr(10)``, a name) pass.
     """
     for kw in call.keywords:
         if kw.arg != "newline":
             continue
         value = kw.value
+        if _is_os_linesep(value):
+            return False
         if isinstance(value, ast.Constant):
             return value.value in ("", "\n")
         return True
     return False
+
+
+def _is_os_linesep(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "linesep"
+            and getattr(node.value, "id", None) == "os")
+
+
+def _csv_terminator_is_crlf(call: ast.Call) -> bool:
+    r"""True when a csv writer ends rows with a carriage return.
+
+    No ``lineterminator=`` is the csv default ``"\r\n"``; a literal holding
+    ``"\r"`` or ``os.linesep`` writes it too (S144-P-1127). A value the AST
+    cannot read passes, as for ``newline=``.
+    """
+    for kw in call.keywords:
+        if kw.arg != "lineterminator":
+            continue
+        value = kw.value
+        if _is_os_linesep(value):
+            return True
+        return (isinstance(value, ast.Constant) and isinstance(value.value, str)
+                and "\r" in value.value)
+    return True
 
 
 def _violations(source: str) -> list[str]:
@@ -244,8 +273,8 @@ def _violations(source: str) -> list[str]:
             continue
         if (name in ("writer", "DictWriter") and isinstance(fn, ast.Attribute)
                 and getattr(fn.value, "id", None) == "csv"):
-            if not any(kw.arg == "lineterminator" for kw in node.keywords):
-                out.append(f"line {node.lineno}: csv.{name} without lineterminator=")
+            if _csv_terminator_is_crlf(node):
+                out.append(f"line {node.lineno}: csv.{name} without an LF lineterminator=")
             continue
         if name in _TEMPFILE_MODE_INDEX:
             # RM-1540: a text-mode temp file translates LF like open().
@@ -407,6 +436,30 @@ def test_guard_detects_csv_default_lineterminator():
         "csv.writer(f, lineterminator='\\n')\n"
         "csv.DictWriter(f, fieldnames=['a'], lineterminator='\\n')\n"
         "writer(f)\n"
+    )
+    assert _violations(good) == []
+
+
+def test_guard_rejects_os_linesep_and_a_crlf_csv_terminator():
+    r"""S144-P-1127: ``newline=os.linesep`` is ``"\r\n"`` on Windows, so it
+    still writes CRLF there, yet rule 3 passed it as an unreadable value. Rule
+    4 read only whether ``lineterminator=`` was present, so a literal
+    ``"\r\n"`` / ``"\r"`` or ``os.linesep`` passed too. An unreadable name
+    stays accepted (the RM-1725 reading)."""
+    bad = (
+        "import csv, os\nfrom pathlib import Path\n"
+        "open('x', 'w', newline=os.linesep)\n"
+        "Path('x').write_text('a', newline=os.linesep)\n"
+        "csv.writer(f, lineterminator='\\r\\n')\n"
+        "csv.writer(f, lineterminator='\\r')\n"
+        "csv.DictWriter(f, fieldnames=['a'], lineterminator=os.linesep)\n"
+    )
+    assert len(_violations(bad)) == 5
+    good = (
+        "import csv\n"
+        "open('x', 'w', newline=linesep)\n"
+        "csv.writer(f, lineterminator=TERM)\n"
+        "csv.writer(f, lineterminator='\\n')\n"
     )
     assert _violations(good) == []
 
