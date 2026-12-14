@@ -38,8 +38,8 @@ DECISIONS (recorded in the commit):
   one that runs past 9 reads as `${@:N}` did (the positions to 9 and one
   unknown word).
 - A slice under a caller's unread `"$@"` reads as `$2` and `${@:2}`
-  already do there (the walk binds the literal word `$@`): counted,
-  fail closed (filed S144-Q-454, not fixed here).
+  already do there (filed S144-Q-454). S144-Q-454 then made such a word's
+  count unknown, so none of them counts any more (bash runs no `-n`).
 """
 from __future__ import annotations
 
@@ -94,10 +94,12 @@ UNCHANGED_AT_RC = [
 ]
 # Bash runs no `-n` (a `"${@:N:L}"` holding no position passes no word),
 # but the walk before read the quoted form as one word, so it counted
-# these at rc. This row's reading drops the span, but the outermost
-# layer still ORs in the reading without _FUNC_CALL_SHIFT (fail closed,
-# _has_bypass_call_shift), so each stays counted.
-FAIL_CLOSED_UNCHANGED = [
+# these at rc. This row's reading drops the span, and the outermost
+# layer ORed in the reading without _FUNC_CALL_SHIFT (fail closed,
+# _has_bypass_call_shift), so each stayed counted. S144-Q-454: that
+# reading's unread `"${@:N:L}"` word now has an unknown count, so
+# neither counts any more.
+NO_LONGER_COUNTED = [
     'g(){ git -C ../rc commit $2; }; f(){ g "${@:2:0}" -n; }; f a',
     'g(){ git -C ../rc commit $2; }; f(){ g "${@:5:1}" -n; }; f a',
 ]
@@ -108,9 +110,10 @@ STILL_MISSED = [
     "g(){ git -C ../rc commit $1; }; f(){ g ${@: 2:1}; }; f a -n",
     "g(){ git -C ../rc commit $1; }; f(){ g ${@:2:1+0}; }; f a -n",
 ]
-# Bash runs no `-n`, but the walk reads a caller's unread `"$@"` as one
-# literal word, so `$2` and `${@:2}` already count this (fail closed); the
-# length slice now reads as they do (filed S144-Q-454).
+# Bash runs no `-n`. The walk read a caller's unread `"$@"` as one
+# literal word, so `$2` and `${@:2}` counted this (fail closed) and the
+# length slice read as they did; S144-Q-454 made that word's count
+# unknown, so none of them counts now.
 AS_ITS_SIBLINGS = [
     ("g(){ git -C ../rc commit $1; }; h(){ g ${@:2:1}; }; "
      'f(){ h "$@" -n; }; f a b'),
@@ -180,7 +183,7 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
-@pytest.mark.parametrize("shape", UNCHANGED_AT_RC + FAIL_CLOSED_UNCHANGED)
+@pytest.mark.parametrize("shape", UNCHANGED_AT_RC)
 def test_a_shape_counted_before_is_still_counted(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert _before(gate._has_bypass, shape) is True
@@ -197,11 +200,14 @@ def test_still_missed(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
-@pytest.mark.parametrize("shape", AS_ITS_SIBLINGS)
+@pytest.mark.parametrize("shape", AS_ITS_SIBLINGS + NO_LONGER_COUNTED)
 def test_a_slice_under_an_unread_all_reads_as_its_siblings(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
-    assert gate._has_bypass(shape) is True
-    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    # S144-Q-454: an unread `$@` word's count is unknown: not counted.
+    caller, rc_common = _repos(tmp_path)
+    assert gate._has_bypass(shape) is False
+    assert _before(gate._has_bypass, shape) is False
+    assert gate._bypass_targets(shape, caller) == []
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 BOUND = {"#": "3", "1": "a", "2": "-n", "3": "b"}
@@ -296,6 +302,6 @@ def test_the_hints_name_every_new_shape(command):
 def test_the_targets_keep_the_old_answer_as_prefix(tmp_path):
     caller, _ = _repos(tmp_path)
     for shape in (NOW_AT_RC + NOW_AT_OTHER + NOT_RUN + AS_ITS_SIBLINGS
-                  + UNCHANGED_AT_RC + FAIL_CLOSED_UNCHANGED):
+                  + UNCHANGED_AT_RC + NO_LONGER_COUNTED):
         before = _before(gate._bypass_targets, shape, caller)
         assert gate._bypass_targets(shape, caller)[:len(before)] == before

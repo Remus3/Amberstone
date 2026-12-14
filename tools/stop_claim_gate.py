@@ -5191,6 +5191,9 @@ _FUNC_ALL_COUNT = "#"
 _FUNC_ALL_REF = re.compile(r"'[^']*'|\$(?:\{([@*])\}|([@*]))")
 # S144-Q-368: one such reference anywhere (the hint's precheck).
 _FUNC_ALL_HINT = re.compile(r"\$\{?[@*]")
+# S144-Q-454: one at a call word's `$` (_func_args_unread); group 1 is
+# its sign.
+_FUNC_ARGS_UNREAD_REF = re.compile(r"\$\{?([@*])")
 # S144-Q-368: a word that opens with an assignment (`C=`, `C+=`).
 _FUNC_ALL_ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 
@@ -6139,7 +6142,7 @@ def _func_words(variables: dict, args: tuple) -> tuple:
     values = []
     for raw in args:
         expanded = _expand(raw, variables)
-        if _UNSET in expanded or _func_args_glob(raw, variables):
+        if _func_word_unknown(raw, expanded, variables):
             return values, False
         values.extend(_tokens(expanded))
     return values, True
@@ -6159,10 +6162,59 @@ def _func_words_read(variables: dict, words: list) -> tuple:
             return values, False
         for raw in braced:
             expanded = _expand(raw, variables)
-            if _UNSET in expanded or _func_args_glob(raw, variables):
+            if _func_word_unknown(raw, expanded, variables):
                 return values, False
             values.extend(_tokens(expanded))
     return values, True
+
+
+def _func_word_unknown(raw: str, expanded: str, variables: dict) -> bool:
+    """Return whether call word RAW, read as EXPANDED, has an unknown count.
+
+    S144-Q-361: an _UNSET value, or a glob or brace character outside
+    quotes (_func_args_glob). S144-Q-454: or a reference to every
+    position that bash may pass as any number of words (_func_args_unread)
+    which EXPANDED still holds (_FUNC_ALL_HINT): no reading bound the
+    caller's count, so _expand kept it as text. Measured with Git Bash
+    5.2.37: `g(){ git -C <rc> commit $1; }; h(){ g $2; }; f(){ h "$@" -n;
+    }; f a b` passes `b`, not `-n`, so a later position is not known.
+    Pure.
+    """
+    return (_UNSET in expanded or _func_args_glob(raw, variables)
+            or (_FUNC_ALL_HINT.search(expanded) is not None
+                and _func_args_unread(raw)))
+
+
+def _func_args_unread(raw: str) -> bool:
+    """Return whether call word RAW holds a `$@` of any word count.
+
+    S144-Q-454: a `$@` / `${@...}` outside single quotes, or a `$*` /
+    `${*...}` outside any quotes (_FUNC_ARGS_UNREAD_REF), not behind a
+    backslash. Measured with Git Bash 5.2.37: a double-quoted `"$*"` is
+    always one word (`g(){ git -C <rc> commit $2; }; f(){ g "$*" -n; };
+    f` passes `-n` as `$2`), and a single-quoted or escaped reference is
+    literal text. Pure.
+    """
+    quote = ""
+    i = 0
+    while i < len(raw):
+        char = raw[i]
+        if quote == "'":
+            if char == "'":
+                quote = ""
+        elif char == "\\":
+            i += 2
+            continue
+        elif char == "'" and not quote:
+            quote = "'"
+        elif char == '"':
+            quote = "" if quote else '"'
+        elif char == "$":
+            ref = _FUNC_ARGS_UNREAD_REF.match(raw, i)
+            if ref is not None and (ref.group(1) == "@" or not quote):
+                return True
+        i += 1
+    return False
 
 
 def _func_args_glob(raw: str, variables: "dict | None" = None) -> bool:
