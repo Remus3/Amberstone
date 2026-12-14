@@ -2015,9 +2015,9 @@
                + summoners + augments per row). Was "Comp" in S3. -->
           <div class="lm-tab-panel" data-tab-panel="build" id="lm-panel-build" role="tabpanel" aria-labelledby="lm-tab-build" hidden>
             <div class="lm-tc-table lm-row-half" id="lm-tc-table" hidden>
-              <div class="lm-tc-group lm-tc-ally" data-side="ally">
+              <div class="lm-tc-group lm-tc-ally" data-side="ally" role="group" aria-labelledby="lm-tc-ally-label">
                 <div class="lm-tc-group-head">
-                  <span class="lm-tc-group-label">ALLY</span>
+                  <span class="lm-tc-group-label" id="lm-tc-ally-label">ALLY</span>
                   <span class="lm-tc-group-result" id="lm-tc-ally-result">-</span>
                 </div>
                 <!-- s220 PGR S3: per-side MVP / SVP card (aggregator G style).
@@ -2028,9 +2028,9 @@
                 <div class="lm-tc-mvp" id="lm-tc-ally-mvp" data-kind="" hidden></div>
                 <ul class="lm-tc-list" id="lm-tc-ally-list"></ul>
               </div>
-              <div class="lm-tc-group lm-tc-enemy" data-side="enemy">
+              <div class="lm-tc-group lm-tc-enemy" data-side="enemy" role="group" aria-labelledby="lm-tc-enemy-label">
                 <div class="lm-tc-group-head">
-                  <span class="lm-tc-group-label">ENEMY</span>
+                  <span class="lm-tc-group-label" id="lm-tc-enemy-label">ENEMY</span>
                   <span class="lm-tc-group-result" id="lm-tc-enemy-result">-</span>
                 </div>
                 <div class="lm-tc-mvp" id="lm-tc-enemy-mvp" data-kind="" hidden></div>
@@ -2212,16 +2212,16 @@
 
         <div class="lm-section">
           <div class="lm-tc-table lm-row-half" id="hpgr-tc-table" hidden>
-            <div class="lm-tc-group lm-tc-ally" data-side="ally">
+            <div class="lm-tc-group lm-tc-ally" data-side="ally" role="group" aria-labelledby="hpgr-tc-ally-label">
               <div class="lm-tc-group-head">
-                <span class="lm-tc-group-label">ALLY</span>
+                <span class="lm-tc-group-label" id="hpgr-tc-ally-label">ALLY</span>
                 <span class="lm-tc-group-result" id="hpgr-tc-ally-result">-</span>
               </div>
               <ul class="lm-tc-list" id="hpgr-tc-ally-list"></ul>
             </div>
-            <div class="lm-tc-group lm-tc-enemy" data-side="enemy">
+            <div class="lm-tc-group lm-tc-enemy" data-side="enemy" role="group" aria-labelledby="hpgr-tc-enemy-label">
               <div class="lm-tc-group-head">
-                <span class="lm-tc-group-label">ENEMY</span>
+                <span class="lm-tc-group-label" id="hpgr-tc-enemy-label">ENEMY</span>
                 <span class="lm-tc-group-result" id="hpgr-tc-enemy-result">-</span>
               </div>
               <ul class="lm-tc-list" id="hpgr-tc-enemy-list"></ul>
