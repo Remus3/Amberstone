@@ -7540,6 +7540,25 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   file's history, never the screen's. Only the glance closes a mode. The predicate grades one
   envelope, so an auto-reload cannot move it; take the glance at least 5 s after any reload.
   RESIDUAL: one game per mode; then the row proposes RM-30's closure text (a human edit).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 287, 2026-12-14, source read at `93cf88c09`;
+  S144-G-215; no game up; NOT a tick).** The cycle-165 block was read at `e3a6cf82f`; the set, the
+  verdict, the expected live set and the predicate HOLD, now on a larger sample. (1) PROBE:
+  `python tools/gated_g704_st_census.py --json` exit 0 -> 90 rows from 94 keys, `html_only` and
+  `js_only` both empty, `unmapped` still only `xp_to_next`. (2) STORE GREW: 401 live-streamed matches
+  (was 340): aram 214 (+42, first new one 2026-11-13), arena 98 (+19, new range 2026-11-12 to
+  2026-12-03), sr 89 (+0); newest row 2026-12-14 01:03 UTC. Across all 401 the only mapped key that
+  carried a live value is still `level` (401 of 401); the other 92 mapped keys still have zero
+  live-streamed matches, and the post-game batch is still 2729 matches. So 61 new ARAM / Arena games
+  surfaced no new live producer. No SR game reached the store after 2026-11-09, so the SR drain card
+  is still the first one to run. (3) CITES HOLD (re-grepped): `coachPayload = st.coach || st`
+  `web/js/main.js:7909` / `:7984`; `web/js/panels/right_now.js` `_levelBreakdowns` `:157`,
+  `_hideEmptyStatRows` `:183`, `renderStats` `:208`; `dashboard/_state_builder.py:726`
+  `for k, v in lc.items()`; `dashboard/_liveclient.py` `liveclient_summary` `:271`, kp write `:453`;
+  `dashboard/_adaptation_latch.py` still latches `cs_at_10` / `csd_at_15`; `web/css/overlay.css:166`;
+  `web/css/panels/input_activity.css:588` `.panel-adaptation { display: none; }` inside the
+  `max-width: 1280px` block `:579`; `web/css/panels/map_state.css:294` `#stats-view`;
+  `core/match_metrics.py:363` `_PAYLOAD_METRIC_MAP`. Zero quoted `xp_to_next` in any tracked non-test
+  `.py`, so S144-G-162 (the two "at level" rows) still stands.
 - **G7-05** (was G5) RC2 P5.1/P5.2 CV laning: accrue `cv_override` rows in
   `data/hz_choice_shadow.jsonl` -> re-run hz_shadow_report WITH the CV layer -> set
   `RC_LANING_CV_SERVED=1` at >=70% agreement (tighten the ~8s stale-chip cache sig in the same flip
