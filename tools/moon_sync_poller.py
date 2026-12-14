@@ -218,7 +218,6 @@ def _load_participants() -> dict[str, str]:
 
 
 DEFAULT_REPOS: tuple[str, ...] = _load_repo_roots()
-DEFAULT_PARTICIPANTS: dict[str, str] = _load_participants()
 
 # Roots with no code get a stable placeholder for the life of the process. The
 # leaf name is NEVER used: a checkout directory name is exactly the thing that

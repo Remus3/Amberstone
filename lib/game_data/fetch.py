@@ -55,8 +55,6 @@ from lib.game_data.sources import DDRAGON_VERSIONS_URL, SOURCES, Source, SourceP
 from lib.http.client import HttpClient
 from lib.wiki_consent import consent_problem, is_wiki_url
 
-USER_AGENT_NOTE = "Amberstone game-data pipeline (one request per source per patch)"
-
 log = logging.getLogger("rc.game_data.fetch")
 
 # One path segment: runs of [0-9A-Za-z_] joined by SINGLE dots. No separator,

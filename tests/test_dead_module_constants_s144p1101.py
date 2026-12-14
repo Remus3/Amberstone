@@ -1,4 +1,4 @@
-"""Five module constants nothing read are gone (S144-P-1101).
+"""Module constants nothing read are gone (S144-P-1101, S144-P-1102).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -12,6 +12,16 @@ own only occurrence, so no import, attribute read, string or doc reached it:
   reader iterates ``CLASSES``.
 - ops/loop/drain_waves_2_3.py ``RUNS_NEEDED``: a hard-coded 10 that
   d5f71e241c replaced with ``runs_needed(waves)``.
+
+Two more joined in S144-P-1102, each never read since the commit that added
+it (its only occurrence in that commit's diff was the assignment):
+
+- tools/moon_sync_poller.py ``DEFAULT_PARTICIPANTS``: added in b6af97dfeb as
+  an import-time ``_load_participants()`` snapshot; every reader
+  (``code_for`` and the two status builders) calls ``_load_participants()``
+  itself, so the snapshot only cost a config read at import.
+- lib/game_data/fetch.py ``USER_AGENT_NOTE``: added in c0a8032ec4 and never
+  sent; the header the pipeline sends is lib/http/client.py ``USER_AGENT``.
 
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
@@ -30,9 +40,14 @@ _THIS = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
 # module -> (dead names, names that must stay bound at top level)
 _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tools/atlas_fonts.py": (("FONT_MIME", "FONT_FORMAT"), ("UNMODIFIED_RFN_FONTS",)),
-    "tools/moon_sync_poller.py": (("BASE_SECONDS",), ("TIERS", "TICK_SECONDS")),
+    "tools/moon_sync_poller.py": (
+        ("BASE_SECONDS", "DEFAULT_PARTICIPANTS"),
+        ("TIERS", "TICK_SECONDS", "DEFAULT_REPOS", "_load_participants", "code_for"),
+    ),
     "ops/loop/repo_review.py": (("CLASS_IDS",), ("CLASSES",)),
     "ops/loop/drain_waves_2_3.py": (("RUNS_NEEDED",), ("runs_needed", "RUNS_RESERVE")),
+    "lib/game_data/fetch.py": (("USER_AGENT_NOTE",), ("fetch", "live_client")),
+    "lib/http/client.py": ((), ("USER_AGENT",)),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -92,3 +107,7 @@ def test_token_scanner_controls():
     assert _token_hits("MY_BASE_SECONDS = 1") == []
     assert _token_hits("CLASS_IDS_2 = 1") == []
     assert _token_hits("runs_needed(waves)") == []
+    assert _token_hits("p = poller.DEFAULT_PARTICIPANTS") == ["DEFAULT_PARTICIPANTS"]
+    assert _token_hits('getattr(fetch, "USER_AGENT_NOTE")') == ["USER_AGENT_NOTE"]
+    assert _token_hits('{"User-Agent": USER_AGENT}') == []
+    assert _token_hits("DEFAULT_PARTICIPANTS_V2 = {}") == []
