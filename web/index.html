@@ -1993,9 +1993,19 @@
                    roster scoreboard (gemini's named trap). Build recedes to
                    3rd as supporting context. Returning operators keep their
                    last tab (localStorage rc-pgr-tab). -->
-              <button type="button" class="lm-tab is-active" data-tab="ai-analysis">AI Analysis</button>
-              <button type="button" class="lm-tab"          data-tab="graph">Graph</button>
-              <button type="button" class="lm-tab"          data-tab="build">Build</button>
+              <!-- S144-U-771: the three panel tabs are a named tablist
+                   that owns its tabpanels (the S144-U-403 Build Insights
+                   pattern): aria-selected says which tab is picked, the
+                   tabindex roves, last_match.js _onTabKeydown runs the
+                   arrow keys. Review is NOT a tab (it opens Replay), so it
+                   stays outside the tablist. The wrapper is display:
+                   contents (.lm-tabs-list), so every tab keeps its flex box
+                   in .lm-tabs-strip and the RM-1782 wrap is unchanged. -->
+              <div class="lm-tabs-list" id="lm-tabs-list" role="tablist" aria-label="Post Game Review">
+                <button type="button" class="lm-tab is-active" data-tab="ai-analysis" id="lm-tab-ai-analysis" role="tab" aria-selected="true" aria-controls="lm-panel-ai-analysis" tabindex="0">AI Analysis</button>
+                <button type="button" class="lm-tab" data-tab="graph" id="lm-tab-graph" role="tab" aria-selected="false" aria-controls="lm-panel-graph" tabindex="-1">Graph</button>
+                <button type="button" class="lm-tab" data-tab="build" id="lm-tab-build" role="tab" aria-selected="false" aria-controls="lm-panel-build" tabindex="-1">Build</button>
+              </div>
               <button type="button" class="lm-tab lm-tab-nav" id="lm-go-to-review"
                       data-tt="Open the deeper step-by-step Review page for this match">Review →</button>
             </div>
@@ -2003,7 +2013,7 @@
 
           <!-- BUILD tab - ally + enemy rosters side-by-side (full items
                + summoners + augments per row). Was "Comp" in S3. -->
-          <div class="lm-tab-panel" data-tab-panel="build" hidden>
+          <div class="lm-tab-panel" data-tab-panel="build" id="lm-panel-build" role="tabpanel" aria-labelledby="lm-tab-build" hidden>
             <div class="lm-tc-table lm-row-half" id="lm-tc-table" hidden>
               <div class="lm-tc-group lm-tc-ally" data-side="ally">
                 <div class="lm-tc-group-head">
@@ -2041,7 +2051,7 @@
           <!-- GRAPH tab - team-aggregate bars + per-minute differential
                sparklines + objective ribbon. Merges the s219 Chart tab +
                the visuals half of the s220 Timeline tab. -->
-          <div class="lm-tab-panel" data-tab-panel="graph" hidden>
+          <div class="lm-tab-panel" data-tab-panel="graph" id="lm-panel-graph" role="tabpanel" aria-labelledby="lm-tab-graph" hidden>
             <div class="lm-chart-wrap" id="lm-chart-wrap" hidden>
               <ul class="lm-chart-list" id="lm-chart-list"></ul>
             </div>
@@ -2067,7 +2077,7 @@
                decomposition of the rewind_history.db timeline) + the
                3-column Quick Review. Merges the analysis half of the
                s220 Timeline tab + the s219 Insights tab. -->
-          <div class="lm-tab-panel is-active" data-tab-panel="ai-analysis">
+          <div class="lm-tab-panel is-active" data-tab-panel="ai-analysis" id="lm-panel-ai-analysis" role="tabpanel" aria-labelledby="lm-tab-ai-analysis">
             <!-- s220 PGR S2: phases-that-mattered. WPA decomposition. -->
             <div class="lm-wpa-wrap" id="lm-wpa-wrap" hidden>
               <div class="lm-wpa-head">Phases that mattered</div>

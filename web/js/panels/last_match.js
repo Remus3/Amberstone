@@ -372,7 +372,29 @@ export function wireLastMatchOnce() {
         try { localStorage.setItem(_TAB_LS_KEY, which); } catch (_) {}
       });
     });
+    const list = document.getElementById("lm-tabs-list");
+    if (list) list.addEventListener("keydown", _onTabKeydown);
   }
+}
+
+// S144-U-771: the arrow-key half of the roving tabindex, the S144-U-403
+// Build Insights pattern (WAI-ARIA APG tabs, horizontal, MANUAL
+// activation): Left / Right move focus with wrap, Home / End jump to the
+// ends, and Enter or Space (the native button click) selects. Manual, so
+// both tab strips on the dashboard behave the same. Modified keys and
+// Up / Down are left to the browser.
+function _onTabKeydown(e) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll(".lm-tab[data-tab]"));
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let next = -1;
+  if (e.key === "ArrowRight") next = (at + 1) % tabs.length;
+  else if (e.key === "ArrowLeft") next = (at - 1 + tabs.length) % tabs.length;
+  else if (e.key === "Home") next = 0;
+  else if (e.key === "End") next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  tabs[next].focus();
 }
 
 const _TAB_LS_KEY = "rc-pgr-tab";
@@ -397,8 +419,13 @@ function _migrateLegacyTab(saved) {
 function _activateTab(which) {
   const tabsRoot = document.getElementById("lm-tabbed-section");
   if (!tabsRoot) return;
+  // S144-U-771: the selected tab says so (aria-selected) and is the one
+  // Tab stop of the tablist (roving tabindex), not only drawn active.
   tabsRoot.querySelectorAll(".lm-tab[data-tab]").forEach((t) => {
-    t.classList.toggle("is-active", t.dataset.tab === which);
+    const on = t.dataset.tab === which;
+    t.classList.toggle("is-active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
   });
   tabsRoot.querySelectorAll(".lm-tab-panel[data-tab-panel]").forEach((p) => {
     const match = p.dataset.tabPanel === which;

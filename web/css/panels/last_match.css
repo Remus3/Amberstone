@@ -972,6 +972,14 @@
 .lm-tabs-strip {
   display: flex; flex-wrap: wrap; gap: 6px;
 }
+/* S144-U-771: the role="tablist" wrapper around the three panel tabs
+ * draws no box, so each tab stays a flex item of .lm-tabs-strip and the
+ * RM-1782 wrap (Review ending the last line) is unchanged. Guard:
+ * tests/snapshot_panels/test_pgr_tablist_s144u771.py (roles) and
+ * test_last_match_tabs_narrow.py (geometry). */
+.lm-tabs-list {
+  display: contents;
+}
 .lm-tab {
   font-size: var(--fs-sm);   /* item 182 v2.1: 19 -> 18 (tab nav) */
   font-weight: 700;

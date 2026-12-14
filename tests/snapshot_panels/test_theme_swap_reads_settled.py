@@ -1459,8 +1459,10 @@ def test_review_nav_hover_reads_wait_out_their_transition(mock_server, pw_browse
         assert page.evaluate(_BOOTED) == theme, (
             f"review nav: booted on the wrong theme, not {theme}"
         )
-        for sel, own in ((lm._NAV, "lm-go-to-review"), (lm._TAB, "lm-tab")):
+        for sel, own in ((lm._NAV, "lm-go-to-review"), (lm._TAB, "lm-tab-graph")):
             # On the tab itself, not an ancestor: "<id or class> :: color".
+            # S144-U-771 gave each Post Game Review tab an id (lm-tab-<key>,
+            # the tablist wiring), so the Graph tab is named by it.
             want = f"{own} :: color"
             for step, move in (("hover", lambda s=sel: page.hover(s)),
                                ("un-hover", lambda: page.mouse.move(2, 2))):
