@@ -1432,7 +1432,7 @@ def _ascii_field(value, cap: int = 120) -> str:
     return text[:cap]
 
 
-def rc_version_label(health_all, *, measured: bool) -> str:
+def rc_version_label(health_all: object, *, measured: bool) -> str:
     """Return the RC line's ``version=`` value, from the ``/api/health/all`` payload.
 
     ``dashboard/routes_state.py`` ``_serve_health_all`` stamps ``rc_version``;
