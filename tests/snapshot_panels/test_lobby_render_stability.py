@@ -73,6 +73,9 @@ import copy
 from pathlib import Path
 
 from tests.snapshot_panels._route_match import on_path
+from tests.snapshot_panels.test_lobby_party_mains_ui_mock_fixture_s144u798 import (
+    route_mock_lobby_without_top8,
+)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -188,6 +191,10 @@ def _open_lobby_stability(
         ctx.route(on_path("/api/state"), _handle_state)
     if top8 is not None:
         ctx.route(on_path("/api/top8"), _handle_top8)
+        if ui_mock:
+            # S144-U-800: the mock page paints lobby.json top8 when the key
+            # is there; drop it so MY TOP 8 reads the store seeded above.
+            route_mock_lobby_without_top8(ctx)
 
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)

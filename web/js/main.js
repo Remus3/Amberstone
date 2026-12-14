@@ -7049,6 +7049,26 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // In-memory cache hydrated from /api/top8. Starts uninitialized so
   // the first _top8Load() triggers a fetch + re-render once landed.
   const _TOP8 = { cache: null, hydrating: false, hydrateP: null };
+  // S144-U-798 (b): the ?ui_mock=1 page's Top 8 is lobby.json "top8", in
+  // the row shape /api/top8 serves. A page-local copy: reorder / tag / add /
+  // remove edit it in place, and _top8Save never sends it to /api/top8 or
+  // localStorage, so mock rows cannot reach the operator's real list.
+  const _TOP8_MOCK = { list: null };
+  function _top8MockList() {
+    if (!_lobbyIsMock()) return null;
+    if (_TOP8_MOCK.list) return _TOP8_MOCK.list;
+    _lobbyResolveLcu();   // fires the lobby.json load on first call
+    if (_lobbyMockData && Array.isArray(_lobbyMockData.top8)) {
+      _TOP8_MOCK.list = JSON.parse(JSON.stringify(_lobbyMockData.top8));
+      return _TOP8_MOCK.list;
+    }
+    // Still loading: paint the empty slots, ask nothing (the lobby.json
+    // load re-fires the lobby refresh). Settled with no top8: the live path.
+    return _lobbyMockSettled ? null : [];
+  }
+  function _top8IsMockList(list) {
+    return _lobbyIsMock() && (list === _TOP8_MOCK.list || !_lobbyMockSettled);
+  }
   function _top8Hydrate(onReady) {
     if (_TOP8.cache != null) { onReady && onReady(_TOP8.cache); return; }
     if (_TOP8.hydrating) {
@@ -7107,6 +7127,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // wins so dev preview renders without polluting persisted state.
     const lcu = (state.latest && state.latest.lcu) || {};
     if (Array.isArray(lcu.top8)) return lcu.top8;
+    const mockList = _top8MockList();
+    if (mockList) return mockList;
     // s171: cache-first; hydrate async on cache miss and let the next
     // _renderTop8 tick land the real list (caller fires render again
     // when the promise resolves).
@@ -7117,6 +7139,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     return _TOP8.cache;
   }
   function _top8Save(list) {
+    // S144-U-798 (b): the mock list was edited in place; it goes nowhere.
+    if (_top8IsMockList(list)) return;
     _TOP8.cache = Array.isArray(list) ? list : [];
     _top8Persist(_TOP8.cache);
     // s171 backup: also write the localStorage copy so a temporarily
@@ -7181,7 +7205,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const ul = document.getElementById("lv-top8-list");
     if (!ul) return;
     // s162 v5: which Top 8 entries are currently in the party?
-    const lcuOuter = (state.latest && state.latest.lcu) || {};
+    // S144-U-798 (b): through _lobbyResolveLcu, so the ?ui_mock=1 page
+    // matches the Top 8 against the party it paints (lobby.json).
+    const lcuOuter = _lobbyResolveLcu();
     const partyMembers = (lcuOuter.lobby && Array.isArray(lcuOuter.lobby.members))
       ? lcuOuter.lobby.members : [];
     const partyKeys = new Set();
@@ -7334,6 +7360,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           const target = list[idx];
           if (!target) return;
           const label = target.riot_id || target.summoner_name;
+          // S144-U-798 (b): a mock row is a synthetic player; never send
+          // the live client an invite for one (an alert, as the add row's
+          // duplicate check uses).
+          if (_top8IsMockList(list)) {
+            window.alert(`Mock data: invite to ${label} not sent.`);
+            return;
+          }
           if (!window.confirm(`Invite ${label} to lobby?`)) return;
           // s171: actually push the invite. Falls back to summoner_id
           // when the entry was added with a numeric id rather than

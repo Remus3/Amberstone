@@ -7040,3 +7040,28 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (pre-existing, not taken): `.lv-member-action` glyphs are 14 px, under the 16 px floor, on every Lobby row action.
 - Unblocks S144-U-800 (the mock MY TOP 8 read), whose 7-row fixture no longer scrolls the Lobby.
 - Reverses if: the operator wants a 42 px tall band per Top 8 row, which means fewer visible rows or a scrolling list.
+
+### S144-U-800 - the ui_mock Lobby MY TOP 8 paints lobby.json top8 and asks no server (s144 uiux cycle 748)
+
+- Measured at HEAD (headless Chromium, `/?ui_mock=1#lobby`, 1920x920, empty envelope): MY TOP 8 did not read the fixture's `top8`.
+  - `_top8Load` read `state.latest.lcu.top8`, then the `/api/top8` store. On a static server that is eight empty slots; on the live dashboard it is the operator's REAL list beside a mock party.
+  - `_renderTop8` took its in-party keys from the envelope, so a fixture party member never read in-party on MY TOP 8.
+  - The new pin's two render tests fail at HEAD (2 failed, 1 passed).
+- Fix (`web/js/main.js`, from stash `s144-leftover-s144u746-4a6b61`):
+  - `_top8MockList` is a page-local deep copy of lobby.json `top8`. Reorder, tag, add and remove edit it in place.
+  - `_top8Save` returns early for that list: no `/api/top8` POST and no `localStorage` write.
+  - Invite on a mock row raises an alert ("Mock data: invite to <name> not sent.") and sends no `/api/lcu-cmd`.
+  - `_renderTop8` reads its party through `_lobbyResolveLcu`, so its in-party tint matches the party the mock page paints.
+- Ruling (source order): `lcu.top8` (envelope) > lobby.json `top8` > the `/api/top8` store. A lobby.json without a `top8` key keeps the live path.
+- Pins:
+  - New: `tests/snapshot_panels/test_lobby_top8_ui_mock_read_s144u800.py` (3 tests: fixture rows painted in order with the in-party and offline tints; reorder and Invite reach no server and no localStorage; an envelope `lcu.top8` still wins).
+  - Re-seated through the ruling's seam (lobby.json served without `top8`, so each keeps measuring the store path it measured before): `render_stability`, `roster_row_dimming_contrast`, `mains_placeholder_contrast` (via `solo_mock_lobby`) and `top8_full_fits_baseline_s144u801`. The new shared helper is `route_mock_lobby_without_top8` in `test_lobby_party_mains_ui_mock_fixture_s144u798.py`.
+  - `champ_select_control_focus_ring` now counts the 7 Top 8 rows' invite and remove buttons (derived from the fixture) and expects the `lv-top8-row` ring surface. No ring check was loosened: the 14 new rings pass the 2 px `--accent` ring, the 3:1, no-clip and no-crowding checks in every theme.
+- 5-phase audit (headless, fixture's 7 rows + 1 placeholder, 1920x920):
+  - STRUCTURE: `#view-lobby` scrolls 0 px and the document has no horizontal overflow. All 8 rows are 30 px, and the search row's bottom is at 866 px.
+  - TYPOGRAPHY: no CSS changed. The only text under 16 px is the 14 px `.lv-member-action` glyphs, already logged as FUTURE in cycle 747.
+  - HIT-TARGETS: geometry is unchanged from S144-U-801. Its 9 pins pass on the store path, and the focus-ring pin now covers the mock rows.
+  - ASCII: 0 non-ASCII and 0 CR bytes added. main.js keeps its 156 pre-existing non-ASCII bytes.
+  - HIERARCHY: in-party rows tint and 2 PARTY rows read `is-top8-mate`. No JS error, and 0 `/api/top8` and 0 `/api/lcu-cmd` requests.
+- FUTURE (pre-existing, not taken): `.lv-top8-name` and `.lv-top8-games` both compute `oklch(0.94 0.02 305)` at weight 400, so the name is not the brightest thing in its row. This is the same on the live path.
+- Reverses if: the operator wants the mock page to show the real `/api/top8` list. In that case drop `top8` from lobby.json; the ruling's fallback is the live path.

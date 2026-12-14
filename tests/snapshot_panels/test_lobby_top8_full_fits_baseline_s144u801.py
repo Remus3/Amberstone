@@ -5,7 +5,7 @@ baseline without a scroll, and every row control keeps a non-overlapping
 hit band (session 144, lane uiux, S144-U-801).
 
 MEASURED at HEAD in headless Chromium, /?ui_mock=1#lobby at 1920x920 with
-the /api/top8 store seeded (the page reads the store under ui_mock):
+the /api/top8 store seeded (lobby.json served without top8, S144-U-800):
 - a filled .lv-top8-row is 39 px tall (the up / down chevrons stack 2 x 14
   + 1 = 29 px inside 4 px padding and a 1 px border); an empty slot is the
   30 px min-height. Every filled row costs 9 px;
@@ -44,6 +44,9 @@ import pytest
 from tests.snapshot_panels._route_match import on_path
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_lobby_hit_targets import _EFFECTIVE_EXTENT_JS
+from tests.snapshot_panels.test_lobby_party_mains_ui_mock_fixture_s144u798 import (
+    route_mock_lobby_without_top8,
+)
 
 _NAMES = ("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf",
           "Hotel")
@@ -154,6 +157,8 @@ def _open(mock_server, pw_browser, n):
     body = json.dumps({"ok": True, "entries": _entries(n)})
     ctx.route(on_path("/api/top8"), lambda route, req: route.fulfill(
         status=200, content_type="application/json", body=body))
+    # S144-U-800: lobby.json without top8, so MY TOP 8 reads this store
+    route_mock_lobby_without_top8(ctx)
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
     errors: list[str] = []

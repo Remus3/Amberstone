@@ -27,9 +27,9 @@ S144-U-236). Ruling: the rows drop the opacity; the offline row keeps its
 red tint and --dim cells, the empty slots keep their dashed border, and
 every "-" / unranked mark paints --text-dim, still under the --text names.
 
-The ui_mock lobby fixture's own top8 block is not read (main.js
-_top8Load hydrates from /api/top8), so this test answers /api/top8 itself
-with SYNTHETIC entries (RM-906: no real ids) in the shape
+The ui_mock page paints the lobby fixture's own top8 block (S144-U-800);
+this test serves lobby.json without it, so MY TOP 8 keeps the live path,
+and answers /api/top8 itself with SYNTHETIC entries (RM-906: no real ids) in the shape
 dashboard/routes_lobby_aux.py documents.
 """
 import json
@@ -37,6 +37,9 @@ import json
 import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
+from tests.snapshot_panels.test_lobby_party_mains_ui_mock_fixture_s144u798 import (
+    route_mock_lobby_without_top8,
+)
 from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_ds_matchup_text_contrast import _lum, _ratio
 
@@ -139,6 +142,7 @@ def _measure(mock_server, pw_browser, theme):
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/top8*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps(_TOP8)))
+    route_mock_lobby_without_top8(page)
     try:
         page.goto(
             mock_server.url + f"/?ui_mock=1&theme={theme}#lobby",

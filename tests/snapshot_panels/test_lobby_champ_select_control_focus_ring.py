@@ -37,7 +37,9 @@ the probe and the gates of test_home_history_nav_focus_ring.py:
     (offset + width) stays inside the gap to the nearest sibling control;
   - the ring holds in every :root[data-theme] block of themes.css.
 """
+import json
 from collections import Counter
+from pathlib import Path
 
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_home_history_nav_focus_ring import (
@@ -54,7 +56,14 @@ RUNE_SAVE = "#view-champ-select .csv-rune-save-default"
 
 # ?ui_mock=1 lobby fixture: self (copy) + two members (copy, promote, kick).
 PARTY_ACTIONS = Counter({"copy": 3, "promote": 2, "kick": 2})
-N_MEMBER_BUTTONS = sum(PARTY_ACTIONS.values()) + 1  # + #lv-top8-search-add
+# S144-U-800: the mock page paints lobby.json top8, and every filled MY TOP 8
+# row carries an invite and a remove button (web/js/main.js _renderTop8).
+_N_TOP8 = len(json.loads(
+    (Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock"
+     / "lobby.json").read_text(encoding="utf-8"))["top8"])
+TOP8_ACTIONS = Counter({"invite": _N_TOP8, "remove": _N_TOP8})
+N_MEMBER_BUTTONS = (sum(PARTY_ACTIONS.values()) + sum(TOP8_ACTIONS.values())
+                    + 1)  # + #lv-top8-search-add
 
 _ACTIONS_JS = r"""
 (sel) => Array.from(document.querySelectorAll(sel))
@@ -117,14 +126,16 @@ def test_lobby_member_actions_paint_the_accent_ring(mock_server, pw_browser):
     ctx, page, errors = _lobby(pw_browser, mock_server)
     try:
         keys = page.evaluate(_ACTIONS_JS, MEMBER_ACTIONS)
+        assert _N_TOP8 > 0
         assert Counter(k for k in keys if k != "lv-top8-search-add") \
-            == PARTY_ACTIONS, keys
+            == PARTY_ACTIONS + TOP8_ACTIONS, keys
         assert "lv-top8-search-add" in keys, keys
         rows = page.evaluate(_RING_JS, MEMBER_ACTIONS)
         _assert_rings(rows, N_MEMBER_BUTTONS, "Lobby member action")
         # The ring is painted on the row / search strip the button sits in.
         surfaces = {r["surfaceOf"].split()[0] for r in rows}
-        assert surfaces == {"lobby-member-row", "lv-top8-search"}, rows
+        assert surfaces == {"lobby-member-row", "lv-top8-row",
+                            "lv-top8-search"}, rows
     finally:
         page.close()
         ctx.close()

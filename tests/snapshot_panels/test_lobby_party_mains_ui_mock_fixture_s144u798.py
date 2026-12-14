@@ -80,13 +80,18 @@ _ROWS = """() => {
 def solo_mock_lobby() -> dict:
     """lobby.json cut to a solo lobby: the self member only, party_size 1,
     no party_mains. For pins that measure the solo states (YOUR MAINS by
-    default, four PARTY MAINS placeholders) on the ?ui_mock=1 page."""
+    default, four PARTY MAINS placeholders) on the ?ui_mock=1 page.
+
+    S144-U-800: no top8 either, so MY TOP 8 keeps the live path and a pin
+    seeds it through a routed /api/top8 (lcu.top8 > lobby.json top8 > the
+    /api/top8 store; a lobby.json without "top8" keeps the live path)."""
     fx = _fixture()
     lobby = dict(fx["lobby"])
     lobby["members"] = [m for m in lobby["members"] if m.get("is_self")]
     lobby["party_size"] = 1
     fx["lobby"] = lobby
     fx.pop("party_mains", None)
+    fx.pop("top8", None)
     return fx
 
 
@@ -94,6 +99,18 @@ def route_solo_mock_lobby(page) -> None:
     """Serve solo_mock_lobby() for the page's /data/ui_mock/lobby.json."""
     body = json.dumps(solo_mock_lobby())
     page.route("**/data/ui_mock/lobby.json*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=body))
+
+
+def route_mock_lobby_without_top8(target) -> None:
+    """Serve lobby.json with its "top8" key dropped (party unchanged), on a
+    page or a browser context. S144-U-800: the ?ui_mock=1 page paints
+    lobby.json top8 when the key is there; a pin that seeds MY TOP 8
+    through a routed /api/top8 store routes this first."""
+    fx = _fixture()
+    fx.pop("top8", None)
+    body = json.dumps(fx)
+    target.route("**/data/ui_mock/lobby.json*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=body))
 
 
