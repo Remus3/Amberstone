@@ -94,13 +94,14 @@ UNCHANGED_HITS_RC = [
     "g(){ cd $1; }; f(){ g $2; }; f a ../rc; git commit -n",
     "g(){ git -C $1 commit -n; }; f(){ g $2; }; f a ../rc",
 ]
-# Bash runs the commit in rc; not counted, other root causes. A `${N}`
-# call word reads as a brace (an unknown count, _FUNC_ARGS_GLOB), so is
-# a `shift` body's `$1` (S144-Q-382 reads it as `${2}`): filed
-# S144-Q-427. A body defining the function it then calls (filed
-# S144-Q-428) is counted since that row: its pin moved to
-# tests/test_stop_claim_gate_func_self_redef_s144q428.py.
-STILL_MISSED = [
+# The shapes this row left missed for other root causes are counted
+# since their own rows, and their pins moved there: a body defining the
+# function it then calls (S144-Q-428) to
+# tests/test_stop_claim_gate_func_self_redef_s144q428.py, and a `${N}`
+# call word, read as a brace before S144-Q-427 (so was a `shift` body's
+# `$1`, which S144-Q-382 reads as `${2}`), to
+# tests/test_stop_claim_gate_func_args_param_s144q427.py.
+NOW_COUNTED_BY_LATER_ROWS = [
     "g(){ git -C ../rc commit $1; }; f(){ g ${2}; }; f a -n",
     "g(){ git -C ../rc commit $1; }; f(){ shift; g $1; }; f a -n",
 ]
@@ -199,11 +200,12 @@ def test_an_unplaced_shape_still_hits_rc(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_still_missed(shape, tmp_path):
+@pytest.mark.parametrize("shape", NOW_COUNTED_BY_LATER_ROWS)
+def test_a_shape_a_later_row_counts(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 def test_a_call_whose_callee_reads_a_position_is_kept():

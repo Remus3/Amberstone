@@ -5075,6 +5075,28 @@ _FUNC_POS_MOVE = re.compile(r"(?<![\w-])(?:shift|set)(?![\w-])")
 # S144-Q-361: a character that makes a passed word's count unknown when
 # it stands outside quotes (a glob or a brace expansion).
 _FUNC_ARGS_GLOB = re.compile(r"[*?\[{]")
+# S144-Q-427: whether a call word's parameter expansions the walk's
+# expansion reads are no glob or brace characters (_func_args_glob;
+# measured with Git Bash 5.2.37: `f(){ git -C <rc> commit $1; }; X=-n; f
+# ${X}` and `g(){ git -C <rc> commit $1; }; f(){ g ${2}; }; f a -n` run
+# the commit in <rc>). A `${NAME}` / `${N}` not behind a backslash, and,
+# under _DEFAULT_EXPAND, a `${NAME:-WORD}` / `${NAME-WORD}` of a plain
+# WORD, whose WORD is still read for them (bash globs the expanded word);
+# every other form keeps its `{`. True reads it; False never (the walk
+# before S144-Q-427). It moves _has_bypass, so the memo key reads it; a
+# top-level _has_bypass of a command _func_args_param_hint names is the
+# walk without it OR the walk with it (_has_bypass_func_args_param, the
+# OUTERMOST layer), and _bypass_targets keeps the answer without it as
+# its prefix (the OUTERMOST layer, _bypass_targets_func_args_param).
+_FUNC_ARGS_PARAM = contextvars.ContextVar("stop_claim_gate_func_args_param",
+                                          default=True)
+# S144-Q-427: one such expansion; group "pword" is a default form's WORD.
+_FUNC_ARGS_PARAM_REF = re.compile(
+    r"(?<!\\)\$\{(?:\w+|(?:[A-Za-z_]\w*|[0-9]+):?-"
+    r"(?P<pword>[^}'\"$`\\]*))\}")
+# S144-Q-427: a `$@` / `$*` / `${@}` / `${*}` not behind a backslash, read
+# as the bound positions where a call bound their count (_func_all_text).
+_FUNC_ARGS_ALL_REF = re.compile(r"(?<!\\)\$(?:\{[@*]\}|[@*])")
 # S144-Q-361: a positional reference anywhere (the hint's precheck).
 _FUNC_ARGS_HINT = re.compile(r"\$\{?[1-9]")
 # S144-Q-361: a position the caller held none for (restored by removal).
@@ -5916,8 +5938,7 @@ def _func_words(variables: dict, args: tuple) -> tuple:
     values = []
     for raw in args:
         expanded = _expand(raw, variables)
-        if (_UNSET in expanded
-                or _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw))):
+        if _UNSET in expanded or _func_args_glob(raw, variables):
             return values, False
         values.extend(_tokens(expanded))
     return values, True
@@ -5937,11 +5958,57 @@ def _func_words_read(variables: dict, words: list) -> tuple:
             return values, False
         for raw in braced:
             expanded = _expand(raw, variables)
-            if (_UNSET in expanded
-                    or _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw))):
+            if _UNSET in expanded or _func_args_glob(raw, variables):
                 return values, False
             values.extend(_tokens(expanded))
     return values, True
+
+
+def _func_args_glob(raw: str, variables: "dict | None" = None) -> bool:
+    """Return whether RAW, a call word, holds a glob or brace character.
+
+    S144-Q-361: one outside quotes (_FUNC_ARGS_GLOB) makes the word's
+    count unknown. S144-Q-427: under _FUNC_ARGS_PARAM a parameter
+    expansion the walk's expansion reads (_FUNC_ARGS_PARAM_REF) is read
+    as its default WORD, if any, first, so its `{` is none; and so is a
+    `$@` / `$*` / `${@}` / `${*}` (_FUNC_ARGS_ALL_REF) where VARIABLES
+    hold a bound count _func_all_text reads them with. Pure.
+    """
+    if _FUNC_ARGS_PARAM.get() is True and "$" in raw:
+        raw = _FUNC_ARGS_PARAM_REF.sub(_func_args_param_word, raw)
+        if (variables is not None and _FUNC_ALL_COUNT in variables
+                and _FUNC_CALL_ALL.get() is True):
+            raw = _FUNC_ARGS_ALL_REF.sub("", raw)
+    return _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw)) is not None
+
+
+def _func_args_param_word(match: re.Match) -> str:
+    """Return what _func_args_glob reads for a _FUNC_ARGS_PARAM_REF MATCH.
+
+    S144-Q-427: nothing for a `${NAME}`; a default form's WORD under
+    _DEFAULT_EXPAND (S144-Q-429 reads it there); else the form itself,
+    unread, as before S144-Q-427. Pure.
+    """
+    word = match.group("pword")
+    if word is None:
+        return ""
+    if _DEFAULT_EXPAND.get() is True:
+        return word
+    return match.group(0)
+
+
+def _func_args_param_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _FUNC_ARGS_PARAM.
+
+    S144-Q-427: only with the mode on, and only a COMMAND _func_args_hint
+    names (a function head and a positional reference) that holds a `${`,
+    a `$*`, or a word that may move a body's positions (_FUNC_POS_MOVE:
+    S144-Q-382 reads a `shift` body's `$1` as `${2}`). Pure.
+    """
+    return bool(_FUNC_ARGS_PARAM.get() is True
+                and ("${" in command or "$*" in command
+                     or _FUNC_POS_MOVE.search(command))
+                and _func_args_hint(command))
 
 
 def _func_positions(variables: dict, args: tuple) -> dict:
@@ -13945,17 +14012,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     name (_FUNC_SELF_REDEF False: the answer before S144-Q-428 exactly),
     and only a COMMAND _func_self_redef_hint names that it does not count
     is walked again recording them (_has_bypass_self_redef), so it only
-    adds."""
+    adds.
+
+    S144-Q-427: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a call word's `${NAME}` as a brace
+    (_FUNC_ARGS_PARAM False: the answer before S144-Q-427 exactly), and
+    only a COMMAND _func_args_param_hint names that it does not count is
+    walked again reading it as the expansion (_has_bypass_func_args_param),
+    so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_SELF_REDEF.get() is True:
+        if _FUNC_ARGS_PARAM.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_self_redef, extra=extra, expand=expand,
+                _has_bypass_func_args_param, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_self_redef_walk(command, extra=extra,
-                                           expand=expand, late=late)
+        return _has_bypass_func_args_param_walk(command, extra=extra,
+                                                expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_func_args_param(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the walk without the S144-Q-427 call-word reading, or with it."""
+    # S144-Q-427: the top-level walk with _FUNC_ARGS_PARAM False (the
+    # answer before S144-Q-427 exactly) OR, for a COMMAND
+    # _func_args_param_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_ARGS_PARAM.set(False)
+    try:
+        found = _has_bypass_func_args_param_walk(command, extra=extra,
+                                                 expand=expand, late=late)
+    finally:
+        _FUNC_ARGS_PARAM.reset(token)
+    if found or not _func_args_param_hint(command):
+        return found
+    return _has_bypass_func_args_param_walk(command, extra=extra,
+                                            expand=expand, late=late)
+
+
+def _has_bypass_func_args_param_walk(command: str, *, extra: bool,
+                                     expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_ARGS_PARAM mode."""
+    # S144-Q-427: COMMAND has its comments removed; S144-Q-428 is the
+    # layer inside it.
+    if _FUNC_SELF_REDEF.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_self_redef, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_self_redef_walk(command, extra=extra,
+                                       expand=expand, late=late)
 
 
 def _has_bypass_self_redef(command: str, *, extra: bool, expand: bool,
@@ -14703,12 +14808,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-426: the outermost layer is now _FUNC_CALL_NESTED's.
     S144-Q-429: the outermost layer is now _DEFAULT_EXPAND's.
     S144-Q-428: the outermost layer is now _FUNC_SELF_REDEF's.
+    S144-Q-427: the outermost layer is now _FUNC_ARGS_PARAM's.
     """
-    if _FUNC_SELF_REDEF.get() is True:
-        return _has_bypass_self_redef(command, extra=True, expand=True,
-                                      late=True)
-    return _has_bypass_self_redef_walk(command, extra=True, expand=True,
-                                       late=True)
+    if _FUNC_ARGS_PARAM.get() is True:
+        return _has_bypass_func_args_param(command, extra=True, expand=True,
+                                           late=True)
+    return _has_bypass_func_args_param_walk(command, extra=True,
+                                            expand=True, late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -15381,6 +15487,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-429: its expansions, variable-use prechecks and position
     # references by _DEFAULT_EXPAND.
     # S144-Q-428: its body calls by _FUNC_SELF_REDEF.
+    # S144-Q-427: its call words by _FUNC_ARGS_PARAM.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
@@ -15388,6 +15495,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
            _CALL_ARGS_SPLIT.get() is True, _FUNC_CALL_NESTED.get() is True,
            _DEFAULT_EXPAND.get() is True, _FUNC_SELF_REDEF.get() is True,
+           _FUNC_ARGS_PARAM.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -18271,9 +18379,42 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-428 exactly), then, for a COMMAND
     _func_self_redef_hint names that the walk recording them counts, each
     target that walk places that it does not name yet: `f(){ f(){ git -C
-    <rc> commit $1; }; f $2; }; f a -n` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_self_redef,
+    <rc> commit $1; }; f $2; }; f a -n` -> [<rc>].
+
+    S144-Q-427: the OUTERMOST layer, around every one above: a call
+    word's `${NAME}` is read as a brace (_FUNC_ARGS_PARAM False: the
+    answer before S144-Q-427 exactly), then, for a COMMAND
+    _func_args_param_hint names that the walk reading it as the expansion
+    counts, each target that walk places that it does not name yet:
+    `f(){ git -C <rc> commit $1; }; X=-n; f ${X}` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_args_param,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_func_args_param(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-427)."""
+    if _FUNC_ARGS_PARAM.get() is not True:
+        return _bypass_targets_self_redef(command, cwd)
+    token = _FUNC_ARGS_PARAM.set(False)
+    try:
+        base = _bypass_targets_self_redef(command, cwd)
+    finally:
+        _FUNC_ARGS_PARAM.reset(token)
+    if None in base or not _func_args_param_hint(command):
+        return base
+    # The walk reading it must count COMMAND by itself, not ORed with the
+    # walk without it (as for S144-Q-428).
+    if not _memo_scope(functools.partial(
+            _has_bypass_func_args_param_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_self_redef(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-428):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_self_redef(command: str, cwd: str) -> list:
