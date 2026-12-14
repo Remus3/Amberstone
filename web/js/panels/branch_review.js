@@ -214,6 +214,10 @@ export function renderBranchReview(data, state) {
   note.hidden = v.note === '';
   note.textContent = v.note;
   list.innerHTML = v.html;
+  // S144-U-774: no rows, no list - an empty <ol> reads "list, 0 items"
+  // beside the card's own empty line. The list is named by the card head
+  // (web/index.html aria-labelledby="lm-br-h") whenever it shows.
+  list.hidden = v.html === '';
   _lastSig = sig;
 }
 

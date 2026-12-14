@@ -31,6 +31,7 @@ function fakeDom() {
     noteHidden: () => m["lm-br-note"].hidden,
     wrapHidden: () => m["lm-branch-review"].hidden,
     emptyHidden: () => m["lm-br-empty"].hidden,
+    listHidden: () => m["lm-br-list"].hidden,
     restore: () => { globalThis.document = saved; },
   };
 }
@@ -407,5 +408,24 @@ test("live gate still blanks the card for a live envelope", async () => {
     m.renderBranchReview(payload(), { mode_key: "aram", liveclient: { champion: "Annie" } });
     assert.strictEqual(dom.wrapHidden(), true);
     assert.strictEqual(dom.html(), "");
+  } finally { dom.restore(); }
+});
+
+// S144-U-774: an empty series exposes no list, only the empty line.
+
+test("S144-U-774 the list hides with no rows and shows with rows", async () => {
+  const dom = fakeDom();
+  try {
+    const m = await fresh();
+    m.renderBranchReview(payload({ branches: [] }));
+    assert.strictEqual(dom.wrapHidden(), false);
+    assert.strictEqual(dom.emptyHidden(), false);
+    assert.strictEqual(dom.listHidden(), true);
+    m.renderBranchReview(payload());
+    assert.strictEqual(dom.emptyHidden(), true);
+    assert.strictEqual(dom.listHidden(), false);
+    m.renderBranchReview(payload({ branches: [null, 7] }));
+    assert.strictEqual(dom.emptyHidden(), false);
+    assert.strictEqual(dom.listHidden(), true);
   } finally { dom.restore(); }
 });
