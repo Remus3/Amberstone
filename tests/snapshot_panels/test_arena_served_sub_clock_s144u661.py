@@ -100,7 +100,7 @@ def _open(pw_browser, mock_server):
         "document.body.dataset.mode === 'arena'"
         " && (document.getElementById('am-sub')?.textContent || '')"
         ".indexOf('phase InProgress') >= 0"
-        " && (document.getElementById('game-time')?.textContent || '')"
+        " && (document.getElementById('game-time-val')?.textContent || '')"
         ".trim() !== ''",
         timeout=10_000,
     )
@@ -113,7 +113,7 @@ def test_subtitle_names_the_clock_the_header_shows(mock_server, pw_browser):
         sub = page.evaluate(
             "document.getElementById('am-sub').textContent.trim()")
         clock = page.evaluate(
-            "document.getElementById('game-time').textContent.trim()")
+            "document.getElementById('game-time-val').textContent.trim()")
         # S144-U-725: 1107.7 s is 18:27 elapsed (floor), as the game HUD.
         assert clock == "18:27"
         assert sub == "ARENA - Vayne - 18:27 - phase InProgress"

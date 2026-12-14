@@ -94,18 +94,22 @@
       <!-- WIN pill moved to row 1 (2026-04-25), occupying the slot
            where the summoner-spells used to live. Anchors the win-prob
            reading near the champion identity. -->
-      <span class="win-pill" id="win-pill" title="live win probability for this game"><b id="win-pct-val">-</b><span class="win-pct-label">WIN</span></span>
-      <span class="zone-pill" id="zone-pill" title="your position relative to team ZOI" aria-live="polite" aria-atomic="true"><b id="zone-label">-</b></span>
-      <span class="game-time" id="game-time">-</span>
+      <!-- S144-U-759: each row-1 pill holds a visually hidden .pill-sr line
+           that names it and says its value in words ("Win chance 58
+           percent", "Game clock, no data"); the painted parts are
+           aria-hidden. web/js/lib/header_pill_say.js writes the line. -->
+      <span class="win-pill" id="win-pill" title="live win probability for this game"><span class="pill-sr">Win chance, no data</span><b id="win-pct-val" aria-hidden="true">-</b><span class="win-pct-label" aria-hidden="true">WIN</span></span>
+      <span class="zone-pill" id="zone-pill" title="your position relative to team ZOI" aria-live="polite" aria-atomic="true"><span class="pill-sr">Map zone, no data</span><b id="zone-label" aria-hidden="true">-</b></span>
+      <span class="game-time" id="game-time"><span class="pill-sr">Game clock, no data</span><span id="game-time-val" aria-hidden="true">-</span></span>
       <!-- KDA pill (2026-04-25) hidden via .kda { display: none }. JS still
            updates this element so the value stays available for tooltips,
            cross-checks, and a quick CSS un-hide if the user changes their
            mind. -->
       <span class="kda" id="kda">-</span>
-      <span class="cs-pill" id="cs-pill" title="creep score">CS <b id="cs-val">-</b></span>
+      <span class="cs-pill" id="cs-pill" title="creep score"><span class="pill-sr">Creep score, no data</span><span class="cs-label" aria-hidden="true">CS</span> <b id="cs-val" aria-hidden="true">-</b></span>
       <!-- vis-pill moved here from row 2 (2026-04-25): user wants it to
            sit right of CS where the eye already lands during gameplay. -->
-      <span class="vis-pill" id="vis-pill" title="vision score"><svg class="obj-ico"><use href="#obj-herald"/></svg><b id="vis-val">-</b></span>
+      <span class="vis-pill" id="vis-pill" title="vision score"><span class="pill-sr">Vision score, no data</span><svg class="obj-ico" aria-hidden="true"><use href="#obj-herald"/></svg><b id="vis-val" aria-hidden="true">-</b></span>
       <!-- heartbeat moved up to row 1 (2026-04-25), pinned to right via
            .hb's margin-left:auto so the connection-state heartbeat sits
            at a fixed position regardless of which row-1 pills populate. -->

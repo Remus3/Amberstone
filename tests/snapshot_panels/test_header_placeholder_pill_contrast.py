@@ -160,7 +160,9 @@ def test_every_header_line_reaches_its_floor(theme, vp, measured,
     ids = {ln["id"] for ln in lines}
     # The three placeholders are on the page, so an empty read cannot pass.
     assert {"zone-label", "cs-val", "vis-val"} <= ids, ids
-    assert any(ln["id"] == "cs-pill" and ln["text"] == "CS"
+    # S144-U-759: the painted "CS" label is its own aria-hidden span
+    # (.cs-label) since the pill also holds a spoken line.
+    assert any(ln["cls"] == "cs-label" and ln["text"] == "CS"
                for ln in lines), lines
     bad = []
     for ln in lines:

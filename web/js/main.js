@@ -43,6 +43,7 @@ import { csAdaptationRequest } from './lib/cs_adaptation.js';
 import { renderTeamContext } from './panels/team_context.js';
 import { renderScreenRead } from './panels/screen_read.js';
 import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl, amGameClockSeconds } from './panels/active_match.js';
+import { wirePillSpeech } from './lib/header_pill_say.js';
 import { renderAramBalance } from './panels/aram_balance.js';
 // HZ-D1 Phase 4: overlay-only DS fight-model pane. Piggybacks every
 // active-match dispatch below; self-gates on body[data-shell="overlay"]
@@ -266,9 +267,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // el() imported from lib/helpers.js; _to12 likewise.
   const statusPill = el("status-pill");
   const modePill = el("mode-pill");
-  const gameTime = el("game-time");
+  // S144-U-759: the clock paints into #game-time-val; #game-time also holds
+  // the visually hidden spoken line ("Game clock 18:06") that
+  // wirePillSpeech keeps in step with every row-1 pill value.
+  const gameTime = el("game-time-val");
   const kdaEl = el("kda");
   const hbEl = el("heartbeat");
+  wirePillSpeech(document);
   const frameCountEl = el("frame-count");
   el("ws-url").textContent = WS_URL;
   // RM-1432: the footer connection label ellipsizes in a narrow window

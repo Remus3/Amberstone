@@ -61,7 +61,7 @@ def _read(pw_browser, mock_server, data, mode, need_sub):
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     wait = (f"document.body.dataset.mode === '{mode}'"
-            " && (document.getElementById('game-time')?.textContent || '')"
+            " && (document.getElementById('game-time-val')?.textContent || '')"
             ".trim() !== ''")
     if need_sub:
         wait += (" && (document.getElementById('am-sub')?.textContent || '')"
@@ -73,7 +73,7 @@ def _read(pw_browser, mock_server, data, mode, need_sub):
         got = page.evaluate(
             "() => ({sub: document.getElementById('am-sub')"
             ".textContent.trim(), clock: document.getElementById("
-            "'game-time').textContent.trim()})")
+            "'game-time-val').textContent.trim()})")
     finally:
         page.close()
         ctx.close()

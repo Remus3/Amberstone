@@ -314,8 +314,12 @@ footer .prefs-chip:hover { color: var(--text); }
 .hb.hb-offline   { color: var(--text-dim); opacity: 0.55; }
 /* S144-U-758: the spoken line that names the live link and its state
  * ("Live link connected, last update" + the painted clock). Visually
- * hidden: the painted pill stays the heart and the clock. */
-.hb .hb-sr {
+ * hidden: the painted pill stays the heart and the clock.
+ * S144-U-759: the same visually hidden line in every other row-1 pill
+ * (.pill-sr: "Win chance 58 percent", "Game clock, no data", ...), written
+ * by web/js/lib/header_pill_say.js. Absolute, so it takes no flex slot. */
+.hb .hb-sr,
+header .pill-sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -327,6 +331,12 @@ footer .prefs-chip:hover { color: var(--text); }
   white-space: nowrap;
   border: 0;
 }
+/* The zone pill paints its call in capitals (text-transform), which a
+ * screen reader would get as "MAP ZONE"; the spoken line keeps its case.
+ * It never paints (clipped to 1px), but takes the value's --text ink, not
+ * the pill's dim label ink, so a contrast sweep over header text reads it
+ * as the value it stands for. */
+header .pill-sr { text-transform: none; color: var(--text); }
 
 .title {
   font-size: 21px;

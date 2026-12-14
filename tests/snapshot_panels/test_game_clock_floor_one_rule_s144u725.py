@@ -75,14 +75,14 @@ def _read_clocks(pw_browser, mock_server, fixture, mode):
             f"document.body.dataset.mode === '{mode}'"
             " && (document.getElementById('am-sub')?.textContent || '')"
             ".indexOf('phase InProgress') >= 0"
-            " && (document.getElementById('game-time')?.textContent || '')"
+            " && (document.getElementById('game-time-val')?.textContent || '')"
             ".trim() !== ''",
             timeout=10_000,
         )
         got = page.evaluate(
             "() => ({sub: document.getElementById('am-sub')"
             ".textContent.trim(), clock: document.getElementById("
-            "'game-time').textContent.trim()})")
+            "'game-time-val').textContent.trim()})")
     finally:
         page.close()
         ctx.close()
@@ -144,10 +144,10 @@ def test_tft_header_clock_reads_the_overlay_vitals_clock(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.body.dataset.mode === 'tft'"
-            " && (document.getElementById('game-time')?.textContent || '')"
+            " && (document.getElementById('game-time-val')?.textContent || '')"
             ".trim() !== ''", timeout=10_000)
         clock = page.evaluate(
-            "document.getElementById('game-time').textContent.trim()")
+            "document.getElementById('game-time-val').textContent.trim()")
     finally:
         page.close()
         ctx.close()

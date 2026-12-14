@@ -19,6 +19,8 @@ b17ea292d3e96886ced1c52c8b67e11764d06e0a0ae6e3d2f74196184c242f81  web/js/lib/ds_
 
 112dca17940f5f562c91c422e7d80d8e2ffa3a540858a53c3c214648d92c6757  web/js/lib/guarded_fetch.js
 
+0f1f6985ce7a72567c504f3968bc1c34e6a48c9bd17286248e11b6ea0bb751f6  web/js/lib/header_pill_say.js
+
 898d8b42d836609c33a7baab7695bb00cac19790ba3fb13e758600613f932792  web/js/lib/helpers.js
 
 9e891a159e740ac55b60bc5a6ab7be9c7c97b5e3ecb6cd0ddeb63e42ffbfdba4  web/js/lib/idempotent_render.js
