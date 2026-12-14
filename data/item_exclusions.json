@@ -32,8 +32,20 @@
 
   "lifeline_passive": {
     "kind": "hard",
-    "rule": "Riot enforces: only 1 item with the 'Lifeline' passive can be equipped. Hexdrinker is omitted here because lifeline_upgrade allows Hexdrinker -> Maw upgrade chain.",
-    "items": ["Maw of Malmortius", "Sterak's Gage"]
+    "rule": "Riot enforces: only 1 item with the 'Lifeline' passive can be equipped (the DS engine dedups it under one unique key). Every SR Lifeline item but Hexdrinker, which is omitted here because lifeline_upgrade allows the Hexdrinker -> Maw upgrade chain; lifeline_hexdrinker_vs_others excludes it against the rest.",
+    "items": [
+      "Maw of Malmortius", "Sterak's Gage", "Immortal Shieldbow",
+      "Seraph's Embrace", "Protoplasm Harness"
+    ]
+  },
+
+  "lifeline_hexdrinker_vs_others": {
+    "kind": "hard",
+    "rule": "Hexdrinker is a Lifeline item too, so it excludes every other Lifeline item except Maw of Malmortius, which it upgrades into (lifeline_upgrade).",
+    "items": [
+      "Hexdrinker", "Sterak's Gage", "Immortal Shieldbow",
+      "Seraph's Embrace", "Protoplasm Harness"
+    ]
   },
 
   "tear_built": {
