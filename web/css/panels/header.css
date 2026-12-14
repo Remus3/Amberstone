@@ -2724,9 +2724,22 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   /* hx-card tactical frame: card body surface + gold corner brackets. */
   position: relative;
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--panel-radius-sm); padding: var(--panel-padding-comp);
+  border-radius: var(--panel-radius-sm);
   box-shadow: var(--shadow-card);
-  max-height: 540px; overflow-y: auto;
+  max-height: 540px;
+  display: flex; flex-direction: column;
+}
+/* S144-U-817: the card is never a scroll box; its content scrolls here.
+ * A scrolling card clipped its own brackets at its padding edge (1 px of
+ * the 2 px L), scrolled the bottom-right one up with a long list, and the
+ * ::after at -1px gave every card 1 px of overflow both ways, which made
+ * the control-less ALL GAMES card an unnamed Tab stop. The body takes the
+ * card's old padding, so no content moves.
+ * Guard: tests/snapshot_panels/test_history_cards_scroll_body_s144u817.py */
+.history-card-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: var(--panel-padding-comp);
+  border-radius: inherit;
 }
 /* Gold corner brackets (the Hextech bracket motif from .hx-card). Two
  * 14px L-strokes at top-left + bottom-right; decorative + pointer-inert. */

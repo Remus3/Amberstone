@@ -7364,3 +7364,29 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, tft and tft_merged, 1920x920 / 1920x1080 / 1440x900 / 1280x720 / 923x1280): STRUCTURE - no page overflow at any size; at 1920x920 and 1920x1080 the view does not scroll; columns at x 55 and 968, each 897 wide, rows 19 px, no row cut. TYPOGRAPHY - lobby rows 16 px (the floor), unchanged. HIT-TARGETS - the list holds 0 focusables; the view is no longer a stray Tab stop. ASCII - 0 non-ASCII and 0 CR added in every touched file. HIERARCHY - the local row stays the brightest (oklch L 0.94, weight 600) over the others (L 0.74, 400); AA in all six themes (the S144-U-293 contrast cases, green). No MUST-FIX.
 - FUTURE (seen, not changed): three more scroll boxes took a Tab stop in the walk. (1) `.history-card-season` on `#history` overflows by 1 px in BOTH axes (scrollHeight 305 / clientHeight 304, scrollWidth 534 / clientWidth 533), so a sub-pixel rounding makes the card an unnamed stop. (2) and (3) the overlay `#ovt-board` and `#ovt-planner` at 1920x920 (not an overlay baseline size; `#ovt-planner` is a role=group with no name).
 - Reverses if: the footer leaves the Last Match view, the TFT card gains a section, or the Lobby rows grow past one line at 1920 (re-measure the fit).
+
+### S144-U-817 (session 144 uiux cycle 763, 2026-12-14): a History card is never a scroll box; its content scrolls in a .history-card-body
+
+- Source: the cycle 762 NEXT CANDIDATE (the S144-U-816 FUTURE (1)). Recall: no CLOSED hit; no lane branch or s144 report had taken it.
+- Measured (headless Chromium, snapshot harness, `?ui_mock=1#history`, 1920x920 / 1920x1080 / 1440x900): ALL THREE `.history-card` boxes held 1 px of overflow in both axes, not only ALL GAMES. Their content fitted. The cause was not sub-pixel rounding (the S144-U-816 FUTURE guessed that). It was the `::after` corner bracket: an absolute box at bottom:-1px / right:-1px inside a card that was itself `overflow-y: auto`. It reaches 1 px past that scroll box's padding edge. One cause, three effects:
+  - ALL GAMES holds no control, so Chromium made it an unnamed Tab stop. The other two cards hold controls, so they took none.
+  - A classic-scrollbar host (Windows) paints a 1 px scroll on every card.
+  - The brackets were children of the scroll box, so the card clipped them at its padding edge. Measured on the headless capture (default theme), the bottom-right bracket painted 12 `--accent` px, the 1 px inner half of each stroke with a gap at the rounded corner. The design is the 2 px L over the border that `.hx-card` paints, and the fix paints 35 px. Under a session list taller than the 540 px cap, the bottom-right bracket also scrolled up with the rows.
+- Ruling: the card keeps its frame (surface, border, radius, shadow, brackets, max-height 540px) and becomes a flex column with overflow visible. A new `.history-card-body` child takes the card's old padding and `overflow-y: auto`, so the content scrolls inside the frame. Alternatives:
+  - (a) Pull the brackets in to bottom:0 / right:0. This hides the overflow but keeps them clipped and scrolling.
+  - (b) Paint the brackets as card background layers. A background paints under the translucent `--border`, so the stroke would not match `.hx-card`.
+  - (c) Scroll the inner lists. That drops the padding the 3 px row focus ring needs (S144-U-98) and pins the head and filters, a behaviour change.
+- Not changed: content positions. Every head, row, filter and control rect, font size, weight and colour is identical to HEAD at 1920x920, 1920x1080 and 923x1280 (measured).
+- Pins: new `tests/snapshot_panels/test_history_cards_scroll_body_s144u817.py` (6 cases).
+  - At four viewports: each card computes overflow visible and has one body with overflow-y auto. No body overflows. Both brackets compute 2 px strokes at -1 px in the resolved `--accent`. Each card is at most 540 px tall.
+  - 40 Tab presses never focus a card or a body.
+  - A session list padded to 40 rows scrolls in its body, while the card stays at most 540 px and never scrolls.
+  - Red at HEAD: 6 of 6. The CSS ratchet row is raised 618 bytes (192086). The live-half digests for header.css and index.html are re-captured.
+- 5-phase audit (headless; 1920x920, 1920x1080, 1440x900, 923x1280):
+  - STRUCTURE: no page overflow, and no card or body overflow.
+  - TYPOGRAPHY: unchanged (computed, identical to HEAD).
+  - HIT-TARGETS: no control added or moved, and no stray Tab stop.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: unchanged. The brackets now paint as designed.
+  - No MUST-FIX.
+- Reverses if: the card frame loses its brackets (the body is then a plain choice, not a fix), or a History card must scroll its head with the rows in a way the body cannot.

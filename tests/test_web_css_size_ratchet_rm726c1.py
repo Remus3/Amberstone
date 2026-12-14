@@ -86,6 +86,9 @@ glyph takes a pixel of a neighbour's visible box.
 S144-U-814 raised header.css 127 bytes (191468): a Lobby MAINS row with no
 last match (every served PARTY MAINS card) reads its "-" RECENT result in
 --text-dim, like the "-" KDA beside it, not the inherited --text.
+S144-U-817 raised header.css 618 bytes (192086): a History card's content
+scrolls in a .history-card-body, so the card never clips or scrolls its
+corner brackets and the ALL GAMES card is no unnamed Tab stop.
 """
 import re
 import subprocess
@@ -101,7 +104,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 191468,
+    "web/css/panels/header.css": 192086,
     "web/css/panels/last_match.css": 70535,
 }
 

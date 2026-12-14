@@ -1273,7 +1273,12 @@
       </div>
       <div class="view-section-body" id="history-body">
         <div class="history-grid">
-          <div class="history-card history-card-sessions">
+          <!-- S144-U-817: each card's content scrolls in its own
+               .history-card-body, never in the card, so the card's corner
+               brackets are neither clipped nor scrolled and an ALL GAMES
+               card with no control is never an unnamed Tab stop. Guard:
+               tests/snapshot_panels/test_history_cards_scroll_body_s144u817.py -->
+          <div class="history-card history-card-sessions"><div class="history-card-body">
             <!-- S144-U-777: each History list is named by its own head; the
                  word SESSIONS has its own span so the count chip stays out
                  of the list's name, and the MATCHES list follows
@@ -1281,8 +1286,8 @@
             <div class="history-card-head"><span id="history-sessions-h">SESSIONS</span> <span class="history-count" id="history-session-count">-</span></div>
             <ul class="history-session-list" id="history-session-list"
                 aria-labelledby="history-sessions-h"><li class="home-empty">loading...</li></ul>
-          </div>
-          <div class="history-card history-card-detail">
+          </div></div>
+          <div class="history-card history-card-detail"><div class="history-card-body">
             <div class="history-card-head" id="history-detail-head">SELECT A SESSION</div>
             <div class="history-filter-bar" id="history-filter-bar">
               <select class="history-filter-select" id="history-filter-champion" aria-label="Filter by champion">
@@ -1308,8 +1313,8 @@
             </div>
             <ul class="history-match-list" id="history-match-list"
                 aria-labelledby="history-detail-head"><li class="home-empty">click a session to see its matches</li></ul>
-          </div>
-          <div class="history-card history-card-season">
+          </div></div>
+          <div class="history-card history-card-season"><div class="history-card-body">
             <!-- R30 page-5: head retitles to the filtered view (e.g. "JINX
                  STATS") while a filter is active; restores "ALL GAMES"
                  when filters clear. _historySetSeasonStats toggles it.
@@ -1320,7 +1325,7 @@
             <div class="session-row"><span>Avg KDA</span><span id="history-season-kda">-</span></div>
             <div class="session-row"><span>Most-played</span><span id="history-season-fav">-</span></div>
             <div class="session-row"><span>Win-rate</span><span id="history-season-wr">-</span></div>
-          </div>
+          </div></div>
         </div>
       </div>
     </section>
