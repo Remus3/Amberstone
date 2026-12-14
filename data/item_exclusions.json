@@ -184,6 +184,24 @@
     "items": ["Verdant Barrier", "Edge of Night"]
   },
 
+  "spellblade_unique": {
+    "kind": "functional",
+    "rule": "Spellblade is a unique passive and the DS engine counts only one item under unique_passive_key spellblade, so owning one makes the others a wasted slot. Sheen itself stays out, so it still upgrades into any of them.",
+    "items": ["Trinity Force", "Essence Reaver", "Lich Bane", "Iceborn Gauntlet", "Dusk and Dawn", "Bloodsong"]
+  },
+
+  "hydra_cleave_unique": {
+    "kind": "functional",
+    "rule": "Cleave is a unique passive and the DS engine counts only one item under unique_passive_key hydra_cleave, so owning one makes the others a wasted slot. Tiamat itself stays out, so it still upgrades into any of them.",
+    "items": ["Stridebreaker", "Profane Hydra", "Titanic Hydra", "Ravenous Hydra"]
+  },
+
+  "immolate_unique": {
+    "kind": "functional",
+    "rule": "Immolate is a unique passive and the DS engine counts only one item under unique_passive_key immolate, so owning one makes the other a wasted slot. Bami's Cinder itself stays out, so it still upgrades into either.",
+    "items": ["Sunfire Aegis", "Hollow Radiance"]
+  },
+
   "support_quest": {
     "kind": "hard",
     "rule": "Riot rule: only 1 support quest item per inventory. These are the finished items Bounty of Worlds upgrades into.",
