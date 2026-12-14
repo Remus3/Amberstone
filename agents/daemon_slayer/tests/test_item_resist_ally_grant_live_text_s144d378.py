@@ -112,7 +112,6 @@ def _meraki_text(patch: str, iid: str, name: str) -> str:
 _RESIST_DOC = _flat(resist_mod.__doc__ or "")
 _RESIST_SRC = _flat(inspect.getsource(resist_mod))
 _ALLY_DOC = _flat(ally_mod.__doc__ or "")
-_ALLY_SRC = _flat(inspect.getsource(ally_mod))
 
 
 @pytest.mark.parametrize("doc", [_RESIST_DOC, _ALLY_DOC])

@@ -41,6 +41,17 @@ test_champ_select_review_r30, test_home_companion_view,
 test_overlay_draft_elo_visible (its ``Path`` import goes with it),
 test_replay_review_r30, test_settings_client_reorg and test_settings_view.
 
+S144-P-1153 (DS-test half) adds nine agents/daemon_slayer/tests modules, each
+dead name bound once and never read in any commit of its file: item ids
+``BOTRK`` (p1l22), ``_KRAKEN`` (rm42 extra shot), ``_ECLIPSE`` (r129),
+``_SHIELDBOW`` (r60), ``LICH_BANE`` (lightshield strike), ``ICEBORN_GAUNTLET``
+and ``SHEEN`` (spellblade burst), ``BAMIS`` (strongest wins), and
+``_ALLY_SRC`` (s144d378; every ally-grant check reads the docstring). In
+test_per_spell_cc_registry_wave9 ``WAVE_EIGHT_AUGMENTED_CHAMPS`` was the
+``EXTENT`` shape: its comment said all three are wave-1 champions and nothing
+checked it. It stays, now read by a test that they are wave-1 keys still in
+the registry, so its row has no dead name.
+
 The pin parses each module (no import, so no side effects) and checks that
 each dead name is no longer bound at top level and no longer a whole token in
 its file, while the names the tests do read stay bound and read.
@@ -79,6 +90,19 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tests/snapshot_panels/test_replay_review_r30.py": (("ROOT",), ("_SNAP_MINUTES", "_open_replay")),
     "tests/snapshot_panels/test_settings_client_reorg.py": (("ROOT",), ("SCREENSHOTS", "_open_settings")),
     "tests/snapshot_panels/test_settings_view.py": (("ROOT",), ("SCREENSHOTS", "_open_settings")),
+    # S144-P-1153 (DS-test half)
+    "agents/daemon_slayer/tests/test_ability_item_proc_p1l22.py": (("BOTRK",), ("MALIGNANCE", "WITS_END")),
+    "agents/daemon_slayer/tests/test_extra_shot_procs_rm42.py": (("_KRAKEN",), ("DEPTH", "_dps")),
+    "agents/daemon_slayer/tests/test_fimbulwinter_shield_r129.py": (("_ECLIPSE",), ("_SERAPHS", "_KAENIC")),
+    "agents/daemon_slayer/tests/test_hsp_amp_r60.py": (("_SHIELDBOW",), ("_REDEMPTION", "_STERAKS")),
+    "agents/daemon_slayer/tests/test_lightshield_strike_burst.py": (("LICH_BANE",), ("SUNDERED_SKY", "TRINITY_FORCE")),
+    "agents/daemon_slayer/tests/test_spellblade_burst.py": (("ICEBORN_GAUNTLET", "SHEEN"),
+                                                            ("TRINITY_FORCE", "LICH_BANE")),
+    "agents/daemon_slayer/tests/test_unique_passive_strongest_wins.py": (("BAMIS",), ("SUNFIRE", "HOLLOW_RADIANCE")),
+    "agents/daemon_slayer/tests/test_item_resist_ally_grant_live_text_s144d378.py": (("_ALLY_SRC",),
+                                                                                     ("_ALLY_DOC", "_RESIST_SRC")),
+    "agents/daemon_slayer/tests/test_per_spell_cc_registry_wave9.py": ((), ("WAVE_EIGHT_AUGMENTED_CHAMPS",
+                                                                            "WAVE_ONE_KEYS")),
 }
 
 

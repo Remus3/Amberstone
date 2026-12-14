@@ -35,7 +35,6 @@ _REDEMPTION = "3107"          # heal_shield_amp_pct 0.10
 _MIKAEL = "3222"              # heal_shield_amp_pct 0.12
 _MOONSTONE = "6617"           # heal_shield_amp_pct 0.30, ally_chain_only (R143)
 _STERAKS = "3053"             # ItemShield ANY (self-shield), no HSP
-_SHIELDBOW = "6673"           # ItemShield ANY (self-shield), no HSP
 
 
 class SumWielderHspPctTests(unittest.TestCase):
