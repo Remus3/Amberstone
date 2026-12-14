@@ -120,10 +120,14 @@ function _sampleText(sample) {
   if (games === null) return { text: "UNTESTED", note: "" };
   const avg = _num(sample.avg_placement);
   const top4 = _num(sample.top4_rate);
-  const text = games + "g avg " + (avg === null ? DASH : avg.toFixed(1));
+  // S144-U-834: games, place and rate in words. "6g avg 3.2 - top4 83%" put
+  // a "g" for GAMES one line above the carry's "(4g)" for GOLD, and a missing
+  // rate painted a bare "-" segment. A missing average or rate adds nothing.
+  let text = games + (games === 1 ? " game" : " games");
+  if (avg !== null) text += ", average place " + avg.toFixed(1);
   return {
     text,
-    top4: top4 === null ? DASH : "top4 " + Math.round(top4 * 100) + "%",
+    top4: top4 === null ? "" : "top 4 rate " + Math.round(top4 * 100) + "%",
     // Risk 9: the MIN_GAMES floor is shown plainly, never hidden.
     note: sample.insufficient ? "insufficient sample" : "",
   };
@@ -175,7 +179,9 @@ function _rowModel(comp, selectedId) {
     sample_text: sample.text,
     top4_text: sample.top4 || "",
     sample_note: sample.note,
-    carry_text: carryName ? (cost === null ? carryName : carryName + " (" + cost + "g)") : DASH,
+    // S144-U-834: the shop cost as TFT names it ("4-cost", the overlay twin's
+    // word), never "(4g)", which read as the sample line's "g" for games.
+    carry_text: carryName ? (cost === null ? carryName : carryName + " (" + cost + "-cost)") : DASH,
     items: _carryItems(carry),
     items_note: ITEMS_NOTE[_str(carry.items_source)] || "",
     stages: {

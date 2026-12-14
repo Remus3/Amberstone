@@ -211,9 +211,38 @@ test("view model: every row carries a source label and a sample string", () => {
   for (const r of vm.rows) {
     assert.ok(r.source_label && r.sample_text, r.comp_id);
   }
-  assert.strictEqual(vm.rows[1].sample_text, "6g avg 3.2");
-  assert.strictEqual(vm.rows[1].top4_text, "top4 83%");
+  assert.strictEqual(vm.rows[1].sample_text, "6 games, average place 3.2");
+  assert.strictEqual(vm.rows[1].top4_text, "top 4 rate 83%");
   assert.strictEqual(vm.status_text, "");
+});
+
+test("view model: S144-U-834 games and cost read in words, never a 'g' shorthand", () => {
+  const p = payload();
+  const s = p.book.comps[1].sample;
+  const row = () => compBookViewModel(p, "lobby").rows[1];
+  assert.strictEqual(row().sample_text, "6 games, average place 3.2");
+  // one game is singular
+  s.games = 1;
+  assert.strictEqual(row().sample_text, "1 game, average place 3.2");
+  // a missing average adds no segment, never "average place -"
+  s.avg_placement = null;
+  assert.strictEqual(row().sample_text, "1 game");
+  // a missing rate adds no "-" segment to the painted line
+  s.top4_rate = null;
+  assert.strictEqual(row().top4_text, "");
+  for (const r of compBookViewModel(payload(), "lobby").rows) {
+    assert.ok(!/\b\d+g\b/.test(r.sample_text + " " + r.carry_text), r.comp_id);
+    assert.ok(!/avg|top4/.test(r.sample_text + " " + r.top4_text), r.comp_id);
+  }
+});
+
+test("mount: S144-U-834 a missing top-4 rate paints no bare '-' segment", async () => {
+  const p = payload();
+  p.book.comps[1].sample.top4_rate = null;
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: p } }), "match");
+  await flush();
+  const row = m.sec.byClass("tcb-row")[1];
+  assert.strictEqual(row.byClass("tcb-sample")[0].textContent, "6 games, average place 3.2");
 });
 
 test("view model: a comp with no sample reads UNTESTED and never shows a number", () => {
@@ -252,7 +281,7 @@ test("view model: stages, traits, carry and three-star targets", () => {
   assert.deepStrictEqual(r.stages.early, ["Leona", "Caitlyn"]);
   assert.deepStrictEqual(r.stages.late, ["Leona", "Caitlyn", "Elise", "Azir"]);
   assert.deepStrictEqual(r.traits, ["Coven 4", "Vanguard 2"]);
-  assert.strictEqual(r.carry_text, "Elise (2g)");
+  assert.strictEqual(r.carry_text, "Elise (2-cost)");
   assert.deepStrictEqual(r.three_star, ["Leona"]);
   const empty = compBookViewModel(payload(), "lobby").rows[3];
   assert.deepStrictEqual(empty.traits, []);
@@ -369,10 +398,10 @@ test("mount: rows show badge, sample, carry, items, stages, traits", async () =>
   const row = m.sec.byClass("tcb-row")[1];
   assert.strictEqual(row.byClass("tcb-badge")[0].textContent, "OWN-HISTORY");
   assert.strictEqual(row.byClass("tcb-badge")[0].getAttribute("data-src"), "OWN-HISTORY");
-  assert.strictEqual(row.byClass("tcb-sample")[0].textContent, "6g avg 3.2 - top4 83%");
+  assert.strictEqual(row.byClass("tcb-sample")[0].textContent, "6 games, average place 3.2 - top 4 rate 83%");
   assert.strictEqual(row.byClass("tcb-label")[0].textContent, "Hecarim line");
   const vals = row.byClass("tcb-v").map((e) => e.textContent);
-  assert.ok(vals.includes("Elise (2g)"));
+  assert.ok(vals.includes("Elise (2-cost)"));
   assert.ok(vals.includes("Rabadon's Deathcap, Blue Buff, Jeweled Gauntlet (most seen on this carry)"));
   assert.ok(vals.includes("Leona, Caitlyn"));
   assert.ok(vals.includes("Coven 4, Vanguard 2"));
@@ -434,7 +463,7 @@ test("a changed book updates text in place and keeps the focused select node", a
   assert.strictEqual(m.sec.byClass("tcb-row")[1], rowNode);
   assert.strictEqual(m.sec.byClass("tcb-pick")[1], btn);
   assert.strictEqual(m.doc.activeElement, btn);
-  assert.ok(rowNode.byClass("tcb-sample")[0].textContent.startsWith("7g avg"));
+  assert.ok(rowNode.byClass("tcb-sample")[0].textContent.startsWith("7 games, average place"));
 });
 
 test("selecting posts the choice, refetches, and marks the picked row", async () => {
