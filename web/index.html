@@ -1375,13 +1375,16 @@
               </label>
               <label class="ub-field">
                 <span>Role</span>
+                <!-- S144-U-826: the options read lane words, the values stay
+                     the stored Riot enums (UTILITY is Support). Pinned by
+                     tests/snapshot_panels/test_user_builds_role_words_s144u826.py -->
                 <select id="ub-f-role">
                   <option value="">(none)</option>
-                  <option value="TOP">TOP</option>
-                  <option value="JUNGLE">JUNGLE</option>
-                  <option value="MIDDLE">MIDDLE</option>
-                  <option value="BOTTOM">BOTTOM</option>
-                  <option value="UTILITY">UTILITY</option>
+                  <option value="TOP">Top</option>
+                  <option value="JUNGLE">Jungle</option>
+                  <option value="MIDDLE">Middle</option>
+                  <option value="BOTTOM">Bottom</option>
+                  <option value="UTILITY">Support</option>
                 </select>
               </label>
               <label class="ub-field">

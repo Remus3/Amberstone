@@ -3087,9 +3087,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const b = NAMES[pair[1]] || pair[1];
     return `${a}/${b}`;
   }
+  // S144-U-826: the row names a role in the Lobby lane picker's words
+  // (LANE_NAMES, RM-1556), never the stored Riot enum ("UTILITY" is the
+  // client's name for Support). The store keeps the enum; a role outside
+  // the five is shown as stored. Pinned by
+  // tests/snapshot_panels/test_user_builds_role_words_s144u826.py.
+  const _UB_ROLE_WORDS = {
+    TOP: "Top", JUNGLE: "Jungle", MIDDLE: "Middle",
+    BOTTOM: "Bottom", UTILITY: "Support",
+  };
   function _ubFormatSubLine(b) {
     const parts = [];
-    if (b.role)                  parts.push(b.role);
+    if (b.role) parts.push(_UB_ROLE_WORDS[b.role] || b.role);
     if (b.runes && b.runes.keystone) parts.push(b.runes.keystone);
     parts.push(_ubFormatSpells(b.summoner_spells));
     parts.push(`${(b.items || []).length} item${(b.items || []).length === 1 ? "" : "s"}`);

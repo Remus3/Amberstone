@@ -52,6 +52,9 @@ _INPUT_KEYS = ("label", "role", "runes", "summoner_spells", "items", "notes")
 _SPELL = {1: "Cleanse", 3: "Exhaust", 4: "Flash", 6: "Ghost", 7: "Heal",
           11: "Smite", 12: "Teleport", 13: "Clarity", 14: "Ignite",
           21: "Barrier", 32: "Snowball"}
+# The row sub-line's role words (web/js/main.js `_UB_ROLE_WORDS`, S144-U-826).
+_ROLE_WORDS = {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Middle",
+               "BOTTOM": "Bottom", "UTILITY": "Support"}
 # `_ubFormatSubLine` joins its parts on " <middle dot> " (U+00B7).
 _SEP = " " + chr(0xB7) + " "
 
@@ -101,7 +104,8 @@ def _key_order(obj):
 def _sub_line(b):
     parts = []
     if b.get("role"):
-        parts.append(b["role"])
+        # S144-U-826: the row names the role in words (main.js _UB_ROLE_WORDS)
+        parts.append(_ROLE_WORDS.get(b["role"], b["role"]))
     if (b.get("runes") or {}).get("keystone"):
         parts.append(b["runes"]["keystone"])
     s = b["summoner_spells"]
