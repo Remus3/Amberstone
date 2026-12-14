@@ -355,7 +355,7 @@ _CENSUS = {
     "dashboard/server.py": 19,
     "docs/_rescore/aggregation_sweep.py": 20,
     "docs/_rescore/band_recompute.py": 10,
-    "docs/_rescore/tally.py": 20,
+    "docs/_rescore/tally.py": 17,
     "docs/_rsc_score/calibrate.py": 17,
     "docs/_rsc_score/calibrate_rep.py": 17,
     "game_reader/mode_router.py": 2,
@@ -597,7 +597,7 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5496, "kwonly": 551}
+_KINDS = {"plain": 5493, "kwonly": 551}
 _ASYNC = 13
 _METHODS = 610
 _NESTED = 263
@@ -699,7 +699,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6047
+    assert sum(_CENSUS.values()) == 6044
     assert len(_CENSUS) == 530
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -738,7 +738,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6047
+    assert total == 6044
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -759,7 +759,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6047
+    assert len(found) == 6044
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():

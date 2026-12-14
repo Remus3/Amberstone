@@ -108,7 +108,7 @@ _CENSUS = {
     "docs/_overlap/tally_overlap.py": 1,
     "docs/_rescore/aggregation_sweep.py": 11,
     "docs/_rescore/band_recompute.py": 5,
-    "docs/_rescore/tally.py": 4,
+    "docs/_rescore/tally.py": 3,
     "docs/_rsc_score/calibrate.py": 10,
     "docs/_rsc_score/calibrate_rep.py": 11,
     "docs/_rsc_score/tally_ab.py": 7,
@@ -476,13 +476,13 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1171
+_TOTAL = 1170
 _FILES = 418
 _TOP_DIRS = {
-    "tools": 677, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 677, "ops": 178, "scripts": 87, "core": 64, "docs": 52, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1171, "module_level": 1169, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "name_token": 1170, "module_level": 1168, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
     "method": 0, "nested": 0, "yield": 3, "annotated_return": 1024,
 }
 

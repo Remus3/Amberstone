@@ -1,4 +1,4 @@
-"""Module constants nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -36,6 +36,19 @@ Three more joined in S144-P-1128, found by the same scan:
   verdict that is neither ``PASS`` nor in ``FAIL_VERDICTS``, and the module
   docstring names the incomplete set.
 
+Two more joined in S144-P-1178, each its own only occurrence across every
+tracked text file since the commit that added it (``git log -S`` names that
+commit alone):
+
+- agents/daemon_slayer/_ability_wiki_damage_registry.py ``_WIKI_HOST``:
+  added in a4d6862ea3 beside ``_FETCHED`` and never read; ``WIKI_SOURCES``
+  rows carry page titles and ``_FETCHED`` only, and the module docstring
+  names the host through the extractor's own ``WIKI_HOST`` / ``WIKI_API``.
+- docs/_rescore/tally.py ``dist_table``: added in 38a78764d5 and never
+  called; ``main`` counts each field with ``Counter`` directly. A function,
+  not a constant: a scan of top-level private and public defs whose name is
+  its own only token found it.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -67,6 +80,11 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "tools/gated_g413_pulse_ration.py": (("ONE_SHOT",), ("CUE_TIER", "PRIORITY", "expected_pulse")),
     "tools/gated_g601_shell_fresh.py": (("INCOMPLETE_VERDICTS",), ("PASS", "FAIL_VERDICTS", "exit_code")),
+    "agents/daemon_slayer/_ability_wiki_damage_registry.py": (
+        ("_WIKI_HOST",),
+        ("_FETCHED", "WIKI_SOURCES", "WIKI_ABILITY_DAMAGE_CHAMPIONS"),
+    ),
+    "docs/_rescore/tally.py": (("dist_table",), ("parse_rows", "pct", "main")),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -136,3 +154,8 @@ def test_token_scanner_controls():
     assert _token_hits("_SPELL_HEALTH = 1") == []
     assert _token_hits("ONE_SHOT_CUES = ()") == []
     assert _token_hits("v in FAIL_VERDICTS") == []
+    assert _token_hits('_WIKI_HOST = "https://x"') == ["_WIKI_HOST"]
+    assert _token_hits("WIKI_API = WIKI_HOST + '/api'") == []
+    assert _token_hits("frozenset(WIKI_HOSTS)") == []
+    assert _token_hits("rows, c = dist_table(rows, 'k')") == ["dist_table"]
+    assert _token_hits("my_dist_table = 1") == []
