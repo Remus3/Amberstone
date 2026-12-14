@@ -1144,6 +1144,9 @@ function _installLauncher(el, w, onTap) {
 function _setMenu(open) {
   if (!_menuEl) return;
   _menuEl.classList.toggle("ovx-menu-open", !!open);
+  // S144-U-764: the launcher's keyboard button says whether its menu is open.
+  const btn = _menuEl.parentElement && _menuEl.parentElement.querySelector(".ovx-launcher-icon");
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
   if (open) _renderMenu(_menuEl);
   else _dropMenuFocus(_menuEl);
 }
@@ -1486,7 +1489,6 @@ function _ensureLauncher() {
     el.dataset.ovxId = LAUNCHER.id;
     el.dataset.ovxTier = LAUNCHER.tier;
     el.title = "overlay menu - tap to open, drag to move";
-    el.setAttribute("aria-label", "Open overlay layout menu");
     // Click-through ZONE: the rc-shell makes the window interactive on hover over
     // any [data-rc-zone] element, so the launcher (+ its menu, a child) is usable
     // mid-game in PASSIVE without the ACTIVE toggle (operator 2026-06-28).
@@ -1496,6 +1498,15 @@ function _ensureLauncher() {
     icon.className = "ovx-launcher-icon";
     // three CSS bars (a hamburger glyph drawn in CSS - no non-ASCII source char).
     icon.innerHTML = "<span></span><span></span><span></span>";
+    // S144-U-764: the icon fills the square and is the menu's KEYBOARD button
+    // (the square itself cannot be one: it holds the menu, and a button's
+    // children are presentational, which would hide the menu's named group).
+    // The pointer path stays on the square (tap vs drag, _installLauncher).
+    icon.setAttribute("role", "button");
+    icon.tabIndex = 0;
+    icon.setAttribute("aria-label", "Overlay menu");
+    icon.setAttribute("aria-controls", "ovx-launcher-menu");
+    icon.setAttribute("aria-expanded", "false");
     el.appendChild(icon);
 
     const menu = document.createElement("div");
@@ -1512,6 +1523,12 @@ function _ensureLauncher() {
     _applyPos(el, _posFor(LAUNCHER));
     _makeHotkeyHint(el, LAUNCHER);
     _installLauncher(el, LAUNCHER, () => _setMenu(!menu.classList.contains("ovx-menu-open")));
+    // Enter / Space on the button toggle the menu, as a tap on the square does.
+    icon.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (!e.repeat) _setMenu(!menu.classList.contains("ovx-menu-open"));
+    });
     _bindMenuEscape();
     return el;
   } catch (_e) {

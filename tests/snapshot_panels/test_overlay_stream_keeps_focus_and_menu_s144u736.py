@@ -55,12 +55,15 @@ FAMILIES = [*LEAGUE, "tft"]
 # The controls every League overlay family draws (s144 cycle 686 floor: the
 # overlay settings strip and the fight-model knobs). A new kind is welcome;
 # a lost one is a reader that stopped seeing the field.
+# S144-U-764: the launcher's keyboard button (its icon), in every family.
+LAUNCHER_KIND = "div.ovx-launcher-icon"
 OVERLAY_KINDS = {
     "#ovset-rank-tier", "#ovset-role", "#ovset-keep", "#ovset-pin",
     "#ovset-separate", "#ovset-pulse", "#ovset-zones", "#ovset-opacity",
     "#ovset-revert", "button.ovset-seg-btn", "#ovset-interact",
     "#ovset-rearrange", "#ovset-raise", "#ovset-reset-items",
     "#ovds-armor", "#ovds-mr", "#ovds-budget", "#ovds-flen",
+    LAUNCHER_KIND,
 }
 _RETRY_MS = 500  # the SSE reconnect hint: one envelope about every 0.5 s
 
@@ -239,11 +242,11 @@ def test_the_live_stream_never_drops_keyboard_focus(
     if family in LEAGUE:
         assert set(kinds) >= OVERLAY_KINDS, (family, kinds)
     else:
-        # The TFT field draws no keyboard control outside the launcher menu
-        # (the menu case covers that), so its focus sweep here is empty BY
-        # MEASUREMENT, not by a reader that went blind: a new TFT control
-        # lands here and gets a floor of its own.
-        assert kinds == [], (family, kinds)
+        # The TFT field draws one keyboard control outside the launcher menu
+        # (the menu case covers that): the launcher button (S144-U-764). Its
+        # focus sweep is that one BY MEASUREMENT, not by a reader that went
+        # blind: a new TFT control lands here and gets a floor of its own.
+        assert kinds == [LAUNCHER_KIND], (family, kinds)
     assert removed == [], (
         f"{family}: the live stream destroyed focusable controls: {removed}")
     assert lost == [], f"{family}: the live stream took focus: {lost[:4]}"

@@ -1237,12 +1237,22 @@ body[data-shell="overlay"] .ovx-launcher .ovx-launcher-icon {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: center;
   gap: 3px;
-  width: 16px;
+  width: 100%; /* S144-U-764: the menu's keyboard button fills the square */
+  height: 100%;
+  border-radius: inherit;
   pointer-events: none; /* taps land on the square, not the bars */
+}
+/* The square's 0.58 field put the ring at 1.5:1 over a bright game pixel. */
+body[data-shell="overlay"] .ovx-launcher .ovx-launcher-icon:focus-visible {
+  outline: none;
+  background: rgba(var(--ovx-bg), 0.96);
+  box-shadow: inset var(--focus-ring);
 }
 body[data-shell="overlay"] .ovx-launcher .ovx-launcher-icon span {
   display: block;
+  width: 16px;
   height: 2px;
   border-radius: 1px;
   background: rgba(var(--ovx-gold), 0.92);

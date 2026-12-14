@@ -45,7 +45,7 @@ ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/ove
 
 31b02487b0a6687724d32dbafb46a20f64f1d90d6ad1eabf680dda8c5f6b9df2  web/js/lib/overlay_item_radial.js
 
-35cfcc59cf7f647733f1d7d4bd9cef351aa49529f7797e6ce0cdd40b6db27dcc  web/js/lib/overlay_layout.js
+dd63e901aa07108c1c17046f526ab1457622b1b96a2b4a520b016f9f8bf96970  web/js/lib/overlay_layout.js
 
 086bb9496d63c89d75089706c9b4960dc1b53a14a7f2b1ffc9db10711fae07d2  web/js/lib/overlay_phase.js
 
