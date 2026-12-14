@@ -302,4 +302,3 @@ def test_bypass_targets_runs_the_layer_off_then_on(monkeypatch, tmp_path):
     calls.clear()
     gate._bypass_targets(_G + _SET + "x=$(g)", caller)
     assert calls == [False, True]
-
