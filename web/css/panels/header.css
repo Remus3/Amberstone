@@ -2024,6 +2024,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   outline: none;
   box-shadow: var(--focus-ring);
 }
+/* S144-U-775: the tabpanel both tabs control wraps the category heads and
+   the rows. display: contents keeps each child a flex item of
+   .lv-mainchamps-block, so its 6px gap and the reflow rules are unchanged.
+   Pinned by tests/snapshot_panels/test_lobby_mains_tablist_s144u775.py. */
+.lv-mc-panel { display: contents; }
 /* E11: tab-aware 4-column mains grid. The icon column is always 76px
  * (icon + copy button). YOUR MAINS = icon | Recent | Overall | Form.
  * PARTY MAINS = icon | Player | Mastery | Recent. Grid tracks are

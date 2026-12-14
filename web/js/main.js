@@ -5373,16 +5373,25 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (!CHAMPS.ready) return;
     const lcu = (state.latest && state.latest.lcu) || {};
     const tab = _mainsTabState();
-    // Tab visual state
+    // Tab visual state. S144-U-775: the selected tab is also the one Tab
+    // stop of the tablist (roving tabindex), and the shared panel
+    // (#lv-mc-panel) is labelled by it.
     const tabYou   = document.getElementById("lv-mc-tab-you");
     const tabParty = document.getElementById("lv-mc-tab-party");
     if (tabYou && tabParty) {
       tabYou.classList.toggle("is-selected",   tab === "you");
       tabYou.classList.toggle("is-deselected", tab !== "you");
       tabYou.setAttribute("aria-selected",     tab === "you" ? "true" : "false");
+      tabYou.tabIndex = tab === "you" ? 0 : -1;
       tabParty.classList.toggle("is-selected",   tab === "party");
       tabParty.classList.toggle("is-deselected", tab !== "party");
       tabParty.setAttribute("aria-selected",     tab === "party" ? "true" : "false");
+      tabParty.tabIndex = tab === "party" ? 0 : -1;
+      const mcPanel = document.getElementById("lv-mc-panel");
+      if (mcPanel) {
+        mcPanel.setAttribute("aria-labelledby",
+          tab === "party" ? "lv-mc-tab-party" : "lv-mc-tab-you");
+      }
     }
     // E11: drive the tab-aware column layout from a data-tab attribute on
     // the list + category-header containers. The CSS switches
@@ -6752,6 +6761,25 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (tabParty) tabParty.addEventListener("click", () => {
       _LV.mainsTab = "party";
       _renderMains();
+    });
+    // S144-U-775: the arrow-key half of the roving tabindex (WAI-ARIA APG
+    // tabs, horizontal, MANUAL activation, as the Post Game Review and
+    // Build Insights strips): Left / Right move focus with wrap, Home / End
+    // jump to the ends, Enter or Space (the native button click) selects.
+    // Modified keys and Up / Down are left to the browser.
+    const mcTabList = document.querySelector(".lv-mainchamps-tabs");
+    if (mcTabList) mcTabList.addEventListener("keydown", (e) => {
+      const tabs = Array.from(mcTabList.querySelectorAll(".lv-mc-tab"));
+      const at = tabs.indexOf(e.target);
+      if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+      let next = -1;
+      if (e.key === "ArrowRight") next = (at + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") next = (at - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      tabs[next].focus();
     });
     // ---- Document click closes any open popup/dropdown ----
     // RM-1555: a click inside the mode menu (a section heading) is not an

@@ -889,16 +889,26 @@
                  member (designed in next dev fixture; placeholder cards
                  here). Default tab = solo->YOUR / party->PARTY. -->
             <div class="lv-mainchamps-block">
-              <div class="lv-mainchamps-tabs" role="tablist">
+              <!-- S144-U-775: a named tablist (the S144-U-771 pattern,
+                   manual activation). Both tabs control ONE panel,
+                   #lv-mc-panel (the same rows re-render per tab), which
+                   main.js _renderMains labels by the selected tab; the
+                   tabindex roves and the Left / Right / Home / End keys
+                   move focus. The panel wrapper is display: contents
+                   (.lv-mc-panel), so the block's flex gap is unchanged. -->
+              <div class="lv-mainchamps-tabs" role="tablist" aria-label="Mains">
                 <button type="button" class="lv-mc-tab is-selected"
-                        id="lv-mc-tab-you" role="tab" data-tab="you" aria-selected="true">
+                        id="lv-mc-tab-you" role="tab" data-tab="you" aria-selected="true"
+                        aria-controls="lv-mc-panel" tabindex="0">
                   YOUR MAINS
                 </button>
                 <button type="button" class="lv-mc-tab is-deselected"
-                        id="lv-mc-tab-party" role="tab" data-tab="party" aria-selected="false">
+                        id="lv-mc-tab-party" role="tab" data-tab="party" aria-selected="false"
+                        aria-controls="lv-mc-panel" tabindex="-1">
                   PARTY MAINS
                 </button>
               </div>
+              <div class="lv-mc-panel" id="lv-mc-panel" role="tabpanel" aria-labelledby="lv-mc-tab-you">
               <!-- E11: tab-aware category headers. The first column is the
                    champion icon (self-evident under the tab title) - left
                    unlabeled. Both header sets render; CSS shows the set
@@ -920,6 +930,7 @@
               <ul class="lv-mainchamps-list" id="lv-mainchamps-list">
                 <li class="home-empty">main champions populate when LCU mastery data is wired</li>
               </ul>
+              </div>
             </div>
           </div>
           <div class="lobby-view-card lobby-view-card-friends">
