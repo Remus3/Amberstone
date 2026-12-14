@@ -2181,7 +2181,7 @@ def test_every_procedure_b_needle_occurs_exactly_once_in_its_module():
         assert _module_src(key).count(needle) == 1, f"{tag}: {needle!r}"
 
 
-def test_the_reason_scrub_codec_is_inert_through_run_once():
+def test_the_reason_scrub_codec_is_inert_through_run_once(tmp_path):
     r"""MEASURED ROUND 2: section 12's `reason-scrub` (B) mutant does NOT redden.
 
     The row says the exec copy's `scrub_text` `"surrogatepass"` -> `"surrogateescape"`
@@ -2193,6 +2193,12 @@ def test_the_reason_scrub_codec_is_inert_through_run_once():
     ever reaches the scrub. The two codecs therefore agree on every string
     `run_once` can hand it, so the mutation is arithmetically inert and the arm
     was removed rather than weakened. This test is the record of that.
+
+    The record is anchored to the production line it describes: `_mutate`
+    counts EXEC_SURROGATE_NEEDLE exactly once in the tracked exec module, so a
+    `scrub_text` that stops encoding with `surrogatepass` re-opens the arm
+    instead of leaving this record green over code it no longer describes, and
+    the mutant copy's own `scrub_text` is compared, not a re-derivation of it.
     """
     reason = validate_action({"kind": "\ud800"}, Cycle(reply_targets=("RSC",),
                                                        root=ROOT)).reason
@@ -2201,6 +2207,15 @@ def test_the_reason_scrub_codec_is_inert_through_run_once():
     passed, _ = exec_mod.scrub_output(reason.encode("utf-8", "surrogatepass"))
     escaped, _ = exec_mod.scrub_output(reason.encode("utf-8", "surrogateescape"))
     assert passed == escaped == exec_mod.scrub_text(reason)
+    src = _mutate(_module_src("exec"), EXEC_SURROGATE_NEEDLE, EXEC_SURROGATE_MUTATION)
+    path = tmp_path / "exec_mutant_reason_scrub.py"
+    path.write_text(src, encoding="utf-8", newline="\n")
+    modname = f"rc_responder_mutant_exec_reason_scrub_{uuid4().hex}"
+    try:
+        mutant = _load(path, modname)
+        assert mutant.scrub_text(reason) == exec_mod.scrub_text(reason)
+    finally:
+        sys.modules.pop(modname, None)
 
 
 def test_the_mutants_never_touch_a_tracked_file():
