@@ -1,0 +1,94 @@
+"""Five module constants nothing read are gone (S144-P-1101).
+
+A tree scan (every top-level UPPER_CASE assignment in production .py whose
+name occurs once across every tracked text file) named them. Each was its
+own only occurrence, so no import, attribute read, string or doc reached it:
+
+- tools/atlas_fonts.py ``FONT_MIME`` / ``FONT_FORMAT``: added for the atlas
+  generator; cd4f6ecdcf reverted the generator and left both behind.
+- tools/moon_sync_poller.py ``BASE_SECONDS``: never read since ec90ff1297;
+  the base rate is ``TIERS[0][1]``.
+- ops/loop/repo_review.py ``CLASS_IDS``: never read since 9cad9f2bf3; every
+  reader iterates ``CLASSES``.
+- ops/loop/drain_waves_2_3.py ``RUNS_NEEDED``: a hard-coded 10 that
+  d5f71e241c replaced with ``runs_needed(waves)``.
+
+The pin parses each module (no import, so no side effects) and checks that
+the name is no longer bound at top level while its authority stays, and that
+no other tracked text file names it as a whole token.
+"""
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+from tests._repo_walk import REPO_ROOT, tracked_relpaths
+
+_THIS = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
+
+# module -> (dead names, names that must stay bound at top level)
+_CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "tools/atlas_fonts.py": (("FONT_MIME", "FONT_FORMAT"), ("UNMODIFIED_RFN_FONTS",)),
+    "tools/moon_sync_poller.py": (("BASE_SECONDS",), ("TIERS", "TICK_SECONDS")),
+    "ops/loop/repo_review.py": (("CLASS_IDS",), ("CLASSES",)),
+    "ops/loop/drain_waves_2_3.py": (("RUNS_NEEDED",), ("runs_needed", "RUNS_RESERVE")),
+}
+_DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
+
+
+def _top_level_names(rel: str) -> set[str]:
+    tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+    return names
+
+
+def _token_hits(text: str) -> list[str]:
+    return [n for n in _DEAD if re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+
+
+def test_dead_constants_are_not_bound():
+    for rel, (dead, _keep) in _CASES.items():
+        bound = _top_level_names(rel)
+        assert not (set(dead) & bound), (rel, sorted(set(dead) & bound))
+
+
+def test_the_authorities_stay():
+    for rel, (_dead, keep) in _CASES.items():
+        bound = _top_level_names(rel)
+        assert set(keep) <= bound, (rel, sorted(set(keep) - bound))
+
+
+def test_no_tracked_text_names_a_dead_constant():
+    tracked = tracked_relpaths()
+    assert tracked is not None, "git ls-files failed: no tracked-file list"
+    assert len(tracked) > 1000, "the tracked-file walk returned almost nothing"
+    offenders = []
+    for rel in sorted(tracked):
+        if rel == _THIS:
+            continue
+        try:
+            data = (REPO_ROOT / rel).read_bytes()
+        except OSError:
+            continue
+        if b"\0" in data[:4096]:
+            continue
+        hits = _token_hits(data.decode("utf-8", "replace"))
+        offenders.extend(f"{rel}: {n}" for n in hits)
+    assert not offenders, offenders
+
+
+def test_token_scanner_controls():
+    assert _token_hits("BASE_SECONDS = 5 * 60") == ["BASE_SECONDS"]
+    assert _token_hits("x = mod.CLASS_IDS") == ["CLASS_IDS"]
+    assert _token_hits("'RUNS_NEEDED'") == ["RUNS_NEEDED"]
+    assert _token_hits("MY_BASE_SECONDS = 1") == []
+    assert _token_hits("CLASS_IDS_2 = 1") == []
+    assert _token_hits("runs_needed(waves)") == []

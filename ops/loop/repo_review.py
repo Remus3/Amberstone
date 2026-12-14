@@ -139,7 +139,6 @@ CLASSES = (
      "archived (never deleted without a consumer check), stray files, pyc inside "
      "bundles. Never quote a note body; name files only."),
 )
-CLASS_IDS = tuple(c[0] for c in CLASSES)
 
 KNOWN_FINDINGS = (
     ("KF-P1", "push CI runs the full dual suite on every push"),

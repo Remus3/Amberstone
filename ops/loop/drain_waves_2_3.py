@@ -111,7 +111,6 @@ BUILD_TIMEOUT_S = 7200
 VERIFY_TIMEOUT_S = 3600
 MERGE_TIMEOUT_S = 5400
 MAX_PARALLEL = 3
-RUNS_NEEDED = 10  # full plan: 3 build + 3 verify + 1 merge + 1 build + 1 verify + 1 merge
 KIT_CODE = "RC"  # the tree's run cap is the kit's tree_budget(root, code).cap, never RUNS_CAP
 RUNS_RESERVE = 24  # runs this launcher leaves free in the window for the inbox tick
 WT_ADD_TRIES = 5
