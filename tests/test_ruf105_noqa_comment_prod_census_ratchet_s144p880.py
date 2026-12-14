@@ -113,7 +113,7 @@ _CENSUS = {
     'coach_integration/archetype_dispatch.py': 2,
     'coach_integration/enemy_stats.py': 3,
     'coaches/_base_coach.py': 17,  # S144-P-1105: the dead :2999 reader def's BLE001 directive
-    'coaches/aram_coach.py': 18,
+    'coaches/aram_coach.py': 14,
     'coaches/aram_team_analyzer.py': 4,
     'coaches/arena_coach.py': 19,
     'coaches/brawl_coach.py': 8,
@@ -187,7 +187,7 @@ _CENSUS = {
     'core/game_window.py': 13,
     'core/highlight_reel.py': 1,
     'core/hot_reload.py': 7,
-    'core/hotkeys.py': 2,
+    'core/hotkeys.py': 1,
     'core/http_host_gate.py': 2,
     'core/hz_build_shadow.py': 4,
     'core/hz_choice_shadow.py': 5,
@@ -664,7 +664,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1883,
+    "BLE001": 1878,
     "D401": 1,
     "E402": 409,
     "E501": 1,
@@ -753,9 +753,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     # s194: +1 scripts/precommit_msg_check.py (optional warn-only module fails open, BLE001; re-derived).
-    assert sum(_CENSUS.values()) == 2426  # S144-P-1105: -1 coaches/_base_coach.py; s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert sum(_CENSUS.values()) == 2421  # S144-P-1106: -4 coaches/aram_coach.py, -1 core/hotkeys.py; S144-P-1105: -1 coaches/_base_coach.py; s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 602
-    assert sum(_CODES.values()) == 2426 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2421 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

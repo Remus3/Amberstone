@@ -888,18 +888,6 @@ class Coach(BaseCoach):
         except ImportError:
             pass
 
-        _ai = self._overlay.get("ai_bar") if self._overlay else None
-        if _ai:
-            try:
-                _ai.set_scanning(0)
-            # LEFT BROAD (silent-except triage, C-class declined): _ai comes
-            # from self._overlay, which BaseCoach initialises to {} in
-            # BaseCoach.__init__ and nothing in the coach package ever
-            # populates. set_scanning has no implementation in this repo (only
-            # test stubs), so the callee is an unconstrained duck-typed object
-            # and no exception set is provable from the source.
-            except Exception:  # noqa: BLE001
-                pass
         try:
             r = self._build_vision_reader()
             state = r.read_tiered()
@@ -956,15 +944,6 @@ class Coach(BaseCoach):
                              {"spell": _sf, "cd_s": 0}],
                 }
             safe_write(self._out, cur)
-            _ai2 = self._overlay.get("ai_bar") if self._overlay else None
-            if _ai2:
-                try:
-                    _ai2.set_done()
-                # LEFT BROAD (silent-except triage, C-class declined): same
-                # unconstrained duck-typed overlay callee as the set_scanning
-                # site above; no exception set is provable from the source.
-                except Exception:  # noqa: BLE001
-                    pass
         except Exception as exc:  # noqa: BLE001
             logger.debug("ARAM vision run: %s", exc)
 
@@ -1233,13 +1212,6 @@ class Coach(BaseCoach):
                 )
                 return
 
-        _cb = self._overlay.get("coach_bar") if self._overlay else None
-        if _cb:
-            try:
-                _cb.set_calling()
-            except Exception:  # noqa: BLE001
-                pass
-
         import time as _time_a
         _t0 = _time_a.perf_counter()
         # AUDIT 2026-04-29 (gap E): mark the system prompt with
@@ -1409,11 +1381,6 @@ class Coach(BaseCoach):
         # periodic samples. Never crashes the coach.
         live_metrics.stream(self, cur, state, self._MODE_NAME)
 
-        if _cb:
-            try:
-                _cb.set_done(cur.get("action", ""))
-            except Exception:  # noqa: BLE001
-                pass
         try:
             from core.coaching_timestamps import write_coaching_ts as _wts
             _wts("aram")

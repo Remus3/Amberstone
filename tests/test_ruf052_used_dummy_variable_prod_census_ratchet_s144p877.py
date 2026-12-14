@@ -81,7 +81,7 @@ _CENSUS = {
     "coaches/_adaptation_common.py": 1,
     "coaches/_base_coach.py": 17,
     "coaches/adaptation_hint_cli.py": 4,
-    "coaches/aram_coach.py": 57,
+    "coaches/aram_coach.py": 54,
     "coaches/arena_coach.py": 20,
     "coaches/brawl_coach.py": 24,
     "coaches/loadout_resolver.py": 3,
@@ -147,10 +147,10 @@ _CENSUS = {
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 598, "except": 78}
-_POSITIONS = 637
-_MULTIPLICITY = {1: 598, 2: 39}
-_DISTINCT_NAMES = 559
+_KINDS = {"assign": 595, "except": 78}  # S144-P-1106: -3 (_ai, _ai2, _cb)
+_POSITIONS = 634
+_MULTIPLICITY = {1: 595, 2: 39}
+_DISTINCT_NAMES = 556
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -238,7 +238,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 676
+    assert sum(_CENSUS.values()) == 673  # S144-P-1106: -3 coaches/aram_coach.py
     assert len(_CENSUS) == 86
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 

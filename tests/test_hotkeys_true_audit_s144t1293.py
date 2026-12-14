@@ -20,7 +20,8 @@ Ctrl+Tab force-scan listener. Findings, each pinned below RED-first:
   back-off (the docstring promised a transient blip recovers fast).
 - S144-T-1297 one try covered both per-coach signals, so a coach whose
   `_overlay` is not a dict (or whose ai_bar raises) never had `_last_vision`
-  reset - no forced scan for that coach.
+  reset - no forced scan for that coach. (S144-P-1106 later removed the
+  ai_bar ping itself: `_overlay` is always {} in production.)
 - S144-T-1298 a failed force_scan.json write was swallowed with `pass`: no log,
   and the TFT worker (which reads only the marker) silently missed the press.
   An OSError is now logged; anything else propagates.
@@ -258,33 +259,24 @@ def test_non_dict_overlay_still_resets_last_vision(monkeypatch, tmp_path,
     assert coach._last_vision == 0.0
 
 
-def test_raising_ai_bar_still_resets_last_vision(monkeypatch, tmp_path):
-    monkeypatch.setattr(hotkeys, "_APP_DIR", tmp_path)
-
-    class _Bar:
-        def set_force_scan(self):
-            raise RuntimeError("bar gone")
-
-    coach = _Coach(overlay={"ai_bar": _Bar()})
-    monkeypatch.setattr(hotkeys, "_coaches", [coach])
-    hotkeys._trigger_force_scan()
-    assert coach._last_vision == 0.0
-
-
-def test_ai_bar_is_signalled_and_other_coaches_still_reset(monkeypatch,
-                                                           tmp_path):
+def test_every_coach_resets_and_no_ai_bar_is_signalled(monkeypatch,
+                                                         tmp_path):
+    """S144-P-1106 removed the dead ai_bar ping (coach._overlay is always {}
+    in production), so even a planted bar - raising or not - is never called
+    and cannot cost any coach its reset."""
     monkeypatch.setattr(hotkeys, "_APP_DIR", tmp_path)
     seen = []
 
     class _Bar:
         def set_force_scan(self):
             seen.append("bar")
+            raise RuntimeError("bar gone")
 
     bad = _Coach(overlay=None)
     good = _Coach(overlay={"ai_bar": _Bar()})
     monkeypatch.setattr(hotkeys, "_coaches", [bad, good])
     hotkeys._trigger_force_scan()
-    assert seen == ["bar"]
+    assert seen == []
     assert bad._last_vision == 0.0
     assert good._last_vision == 0.0
 

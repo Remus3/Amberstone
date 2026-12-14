@@ -65,7 +65,7 @@ _CENSUS = {
     "app/_game_lifecycle.py": 14,
     "coach_integration/_coach.py": 5,
     "coaches/_base_coach.py": 4,
-    "coaches/aram_coach.py": 11,
+    "coaches/aram_coach.py": 7,
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 8,
     "coaches/brawl_coach.py": 5,
@@ -228,7 +228,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 257
+    assert sum(_CENSUS.values()) == 253  # S144-P-1106: -4 coaches/aram_coach.py
     assert len(_CENSUS) == 123
 
 
@@ -243,7 +243,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 257
+    assert checked == 253
 
 
 def test_probe_is_live():
