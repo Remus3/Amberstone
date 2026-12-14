@@ -40,6 +40,14 @@ core/build_planner/fed_threat); anything else is no reading for that metric. The
 champion is a str, stripped, 1..64 chars. A junk tolerance_s / min_games keeps
 its default, and a distribution whose p25 / p50 / p75 are not finite ordered
 numbers is no band.
+
+DISTRIBUTION VOCABULARY (s144 true-audit, second pass): a distribution is
+banded against only when p25 / p50 / p75 all sit inside the live bounds of the
+metric's own field (cs 0..10**5, level 1..30) - a cs distribution of -50 / -20 /
+-10 or a p50 of 10**5000 is not a distribution of that metric. Band and p50 come
+from ONE read of the entry: the benchmark cache reloads on an mtime / size
+change, so the ranker's band (an earlier read) is replaced by the bucket of the
+entry whose p50 is shown. A ranker answer outside the four buckets is no band.
 """
 
 from __future__ import annotations
@@ -98,6 +106,9 @@ _METRIC_DISPLAY = {
 
 _SOURCE_TAG = "live-bench"
 
+# The four buckets core.benchmarks.rank_value answers besides "no-data".
+_BUCKETS = frozenset(("below-p25", "p25-p50", "p50-p75", "above-p75"))
+
 
 def _finite(val, lo, hi) -> Optional[float]:
     """``val`` as a float when it is an int / float (not a bool) that is finite
@@ -139,10 +150,12 @@ def _champion(val) -> str:
     return name
 
 
-def _percentiles(entry) -> Optional[tuple]:
+def _percentiles(entry, lo: float = -math.inf, hi: float = math.inf) -> Optional[tuple]:
     """(p25, p50, p75) from a benchmark entry when all three are finite numbers
-    (not bools) in order, else None. A NaN distribution used to band every value
-    "top quartile" because each comparison is False."""
+    (not bools) inside ``lo..hi``, in order, else None. A NaN distribution used
+    to band every value "top quartile" because each comparison is False; an
+    out-of-range one (negative cs, a 10**5000 p50) banded every real value at
+    one end and carried an int json.dumps cannot encode."""
     if not isinstance(entry, dict):
         return None
     out = []
@@ -152,10 +165,24 @@ def _percentiles(entry) -> Optional[tuple]:
             return None
         if isinstance(val, float) and not math.isfinite(val):
             return None
+        if not lo <= val <= hi:
+            return None
         out.append(val)
     if not out[0] <= out[1] <= out[2]:
         return None
     return tuple(out)
+
+
+def _bucket(value: float, pct: tuple) -> str:
+    """Bucket ``value`` into ``pct`` with core.benchmarks.rank_value's edges."""
+    p25, p50, p75 = pct
+    if value < p25:
+        return "below-p25"
+    if value < p50:
+        return "p25-p50"
+    if value < p75:
+        return "p50-p75"
+    return "above-p75"
 
 
 def _resolve_sr_mode(champion: str, mode: str, min_games: int) -> Optional[str]:
@@ -271,19 +298,24 @@ def band_metrics(
                 band = benchmarks.rank_value(lookup, bench_mode, metric_key, value)
             except Exception:  # noqa: BLE001
                 continue
-            if band == "no-data":
+            # "no-data" and any answer outside the four buckets is no band.
+            if not isinstance(band, str) or band not in _BUCKETS:
                 continue
-            # A readable entry must be a sane distribution; an unreadable one
-            # (get() raised or answered empty) keeps rank_value's band, no p50.
+            # A readable entry must be a sane distribution of this metric, and
+            # the band is re-bucketed from it so band and p50 describe the SAME
+            # read (the cache may reload between rank_value and get). An
+            # unreadable entry (get() raised or answered empty) keeps
+            # rank_value's band, no p50.
             try:
                 entry = benchmarks.get(lookup, bench_mode, metric_key)
             except Exception:  # noqa: BLE001
                 entry = None
             p50 = None
             if isinstance(entry, dict) and entry:
-                pct = _percentiles(entry)
+                pct = _percentiles(entry, *_LIVE_BOUNDS[field])
                 if pct is None:
                     continue
+                band = _bucket(value, pct)
                 p50 = pct[1]
             display = _METRIC_DISPLAY.get(metric_key, metric_key)
             out.append(
@@ -310,11 +342,12 @@ def band_from_state(game_state: dict, *, mode: str = "SR") -> List[Dict]:
     if not isinstance(game_state, dict):
         return []
 
+    # The first alias band_metrics would accept wins; an unusable one (blank,
+    # non-str, over _MAX_CHAMPION_LEN) falls through to the next.
     champion = ""
     for key in ("champion", "champion_name", "champ", "tracked_champion_name"):
-        val = game_state.get(key)
-        if isinstance(val, str) and val.strip():
-            champion = val.strip()
+        champion = _champion(game_state.get(key))
+        if champion:
             break
 
     def _num(*keys: str) -> Optional[float]:
