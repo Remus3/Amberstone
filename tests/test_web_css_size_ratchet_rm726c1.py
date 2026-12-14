@@ -49,6 +49,8 @@ rule for the Lobby Mains tabpanel wrapper) and S144-U-780 took 229 back
 (the Replay main un-hide retired), 186085 net; S144-U-771 grew
 last_match.css 364 bytes (the display: contents rule for the Post Game
 Review tablist wrapper). None of the three raised its row.
+S144-U-784 raised champ_select_view.css 361 bytes (117303): the visually
+hidden word that names a no-icon summoner spell slot in the build row.
 """
 import re
 import subprocess
@@ -63,7 +65,7 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 71592,
-    "web/css/panels/champ_select_view.css": 116942,
+    "web/css/panels/champ_select_view.css": 117303,
     "web/css/panels/header.css": 186085,
     "web/css/panels/last_match.css": 70130,
 }

@@ -2367,6 +2367,20 @@
   font-size: 11px;
   color: var(--text-faint);
 }
+/* S144-U-784: the no-icon slot names its spell with this visually hidden
+ * word (its "?" glyph is aria-hidden), so the 20px slot keeps its size. */
+.csv-build-spell-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .csv-build-runes {
   /* UI scale v2.1 (item 202 audit MUST FIX): 12 -> --fs-xs (16) floor. */
   font-size: var(--fs-xs);

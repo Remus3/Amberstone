@@ -3877,9 +3877,13 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
           const url = sumImg(sid);
           const tip = escHtml(spellTooltip(sid, isSecondary));
           const cls = "csv-build-spell" + (isSecondary && swappedSecondary ? " is-swapped" : "");
+          // S144-U-784: the icon's alt is its hover title (the row is a
+          // role=button named from its content), and a no-icon slot keeps
+          // its "?" glyph aria-hidden and names the spell with a visually
+          // hidden word, so the row never reads "?".
           return url
-            ? `<img class="${cls}" src="${escHtml(url)}" title="${tip}" onerror="this.style.display='none'">`
-            : `<span class="${cls} empty" title="${tip}">?</span>`;
+            ? `<img class="${cls}" src="${escHtml(url)}" alt="${tip}" title="${tip}" onerror="this.style.display='none'">`
+            : `<span class="${cls} empty" title="${tip}"><span aria-hidden="true">?</span><span class="csv-build-spell-name">${tip}</span></span>`;
         }).join("")}</span>`
       : "";
     // s211: runes-text caption removed - rune main + sub icons replace
