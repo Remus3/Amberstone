@@ -53,7 +53,7 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 
 98befc8fca582cc6bcd506e23ee8d7d58db2c06dfaf997872bc5047baf5125fa  web/js/lib/overlay_settings.js
 
-36e575e1aac1581ab94d3979b64c454bc709287138d7f1b5db91dbfe8beb765e  web/js/lib/overlay_tft.js
+8252ba0330b9d3fc91907a203bc3636f22bb64f9441472005d187ae4f7f6e12a  web/js/lib/overlay_tft.js
 
 5a94d4e5e2cc0a011fff82062a0790cd6aa8c2d38da78ae8e35056dac7ab2ae9  web/js/lib/overlay_tft_comps.js
 

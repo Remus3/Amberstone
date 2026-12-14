@@ -477,8 +477,12 @@ export const TFT_OVERLAY_CSS = [
   "  font-size: var(--fs-ov-chip); line-height: 1.2;",
   "  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
   "}",
+  // S144-U-794: the pips stack in one column (5px wide, 19px tall at three
+  // stars, inside the 22px between the chip borders). Laid in a row they took
+  // 19px, so the name box was 98px and "Lux (Blackthorn)" / "Lux (Elderwood)"
+  // were ellipsised by 8px / 2px; the column gives the name 14px back.
   'body[data-shell="overlay"] .ovt-panel .ovt-stars {',
-  "  display: flex; gap: 2px; flex: none;",
+  "  display: flex; flex-direction: column; gap: 2px; flex: none;",
   "}",
   'body[data-shell="overlay"] .ovt-panel .ovt-stars > i {',
   "  display: block; width: 5px; height: 5px; border-radius: 50%;",

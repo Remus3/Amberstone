@@ -122,9 +122,10 @@ def test_every_game_unit_name_is_whole_inside_its_chip(
 # over all 74 Set 18 names: two Lux forms are 2 px and 8 px too wide. They
 # were "Lux_Elderwood" (whole, the underscore painted as a space) and a bare
 # "Lux" (whole, and the wrong unit) before this slice. Their chip's
-# aria-label carries the whole name. Recorded, not fixed here: S144-U-794
-# (the row is fixed in height, so the fix is a layout change of the chip).
-_OVERLAY_CUT = {"Lux (Blackthorn)", "Lux (Elderwood)"}
+# aria-label carries the whole name. Fixed in S144-U-794: the star pips
+# stack in a column, which gives the name 14 px back, so no name is cut
+# (pinned at both scales in test_overlay_tft_board_chip_names_whole_s144u794).
+_OVERLAY_CUT: set = set()
 
 _OVERLAY_MEASURE = r"""
 () => [...document.querySelectorAll('#ovt-board .ovt-unit')]

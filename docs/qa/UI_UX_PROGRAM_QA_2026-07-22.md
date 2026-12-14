@@ -6864,3 +6864,23 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - Both names were whole before: "Lux_Elderwood" painted as "Lux Elderwood", and a bare "Lux" was the wrong unit. Their chip's aria-label carries the whole name.
   - The row's height is fixed, so the fix is a chip layout change (for example, the star pips stacked above the name, which gives back 23 px). The snapshot pin `_OVERLAY_CUT` fails when that lands, to be emptied then.
 - Reverses if: a recorded EOG name for a Set 18 id disagrees with the set data's `units[].name` (then the EOG name wins for that id), or the set data stops carrying `units`.
+
+### S144-U-794 - the overlay TFT board chip paints every Set 18 unit name whole (s144 uiux cycle 741, run s144u741-e152f8)
+
+- Defect (filed by S144-U-793, re-measured this cycle): the overlay Board widget (`web/js/lib/overlay_tft.js`, `#ovt-board`) ellipsised "Lux (Blackthorn)" by 8 px and "Lux (Elderwood)" by 2 px, at 3 stars, at 1920x1080 and at 2560x1440 (ovscale 1.33).
+  - The chip sits in a fixed 24 px grid row. Its three 5 px star pips were laid in a row (19 px, plus the 4 px chip gap), which left the name a 98 px box.
+- Ruling: the pips stack in ONE COLUMN at the chip's right edge (`.ovt-stars` gains `flex-direction: column`). The column is 5 px wide and 19 px tall at three stars, inside the 22 px between the chip borders, and it is centred, so a 1- or 2-star column is centred too.
+  - This gives the name 14 px back (measured: the name box is 112 px at 1920x1080, `clientWidth` 112). Stacking the pips above the name, the filed candidate, was not taken: it would move the name off the row's centre line inside the fixed 24 px row.
+  - Unchanged: the 24 px row, the widget box, the 13 px `--fs-ov-chip` name, the pip size, colours and the painted-pip count per star level.
+- Pins:
+  - New `tests/snapshot_panels/test_overlay_tft_board_chip_names_whole_s144u794.py` (4 cases, both scales): all 74 Set 18 names (through the producer's `clean_unit_name`) paint whole at 3 stars; with stars cycling 1/2/3, each chip paints exactly its star level in pips, every pip sits inside the chip's border box, right of the name box, in one column, the chip keeps 24 design px, and the name stays vertically centred.
+  - Before the fix all 4 failed: names cut 8 px / 2 px at both scales, and the pips were not one column.
+  - `tests/snapshot_panels/test_tft_board_game_unit_names_s144u793.py`: `_OVERLAY_CUT` is now empty, as that pin asked.
+  - `tests/guard_data/web_live_half/js_lib.txt`: the `web/js/lib/overlay_tft.js` row is re-captured (the CSS string is a live span). It was the only drifted row.
+- 5-phase audit (headless Chromium, snapshot harness, `?overlay=1` at 1920x1080 and `?overlay=1&ovscale=1.33` at 2560x1440):
+  - STRUCTURE: 0 page errors; the board widget box and the keep-out checks in `test_overlay_tft_view.py` are unchanged and green.
+  - TYPOGRAPHY: no token changed; the chip name still computes the `--fs-ov-chip` floor (pinned in `test_overlay_tft_view.py`).
+  - HIT-TARGETS: nothing interactive added; the widget body stays click-through.
+  - ASCII: 0 non-ASCII and 0 CR bytes in every touched file.
+  - HIERARCHY: a scratch pixel capture of the board widget (not committed) shows the 1/2/3 pip columns legibly, gold at 3 stars, beside the brighter name.
+- Reverses if: a later TFT set ships a unit name wider than the 112 px box at the 13 px floor (then the name needs a second line or a smaller floor ruling), or the row height changes.
