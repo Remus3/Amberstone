@@ -8,9 +8,12 @@ Windows). This census enumerates every ``Popen`` in the tracked non-test ``.py``
 a named row in ``_ROWS`` declaring which of the lifecycle classes below it follows, then CHECKS
 the declaration against the enclosing function's AST:
 
-- WAITED: the enclosing function calls ``.wait(`` or ``.communicate(`` (bounded reap).
-- TERMINATED: the enclosing function calls ``.terminate(`` or ``.kill(`` (stop, no reap: the
-  caller is a short-lived CLI that exits next).
+- WAITED: the enclosing function calls ``.wait(`` or ``.communicate(`` ON THE HANDLE (bounded
+  reap). The handle is the ``Popen(...)`` call itself or the name / attribute it is bound to
+  (``=``, an annotated ``=``, ``:=`` or ``with ... as``); a ``.wait(`` on an Event, a thread or
+  another child does not count (S144-P-1142).
+- TERMINATED: the enclosing function calls ``.terminate(`` or ``.kill(`` on the handle (stop, no
+  reap: the caller is a short-lived CLI that exits next).
 - DETACHED: fire-and-forget by design; none of stdin / stdout / stderr is ``PIPE`` (a piped
   stream with no reader is the hang), so the child can only outlive the caller harmlessly.
 - OWNED: the handle is stored on an attribute (``self.proc = Popen(...)``) for another method
@@ -30,7 +33,11 @@ calls, and are not seen. Stated limits: a DIRECT call through the module, an imp
 ``from subprocess import Popen`` only; a reference passed or stored and called later is counted
 (``_REFERENCES``) but its lifecycle is not read; ``asyncio.create_subprocess_*`` and
 ``os.spawn*`` are not covered (none in non-test code, probed 2026-11-07); whether the OTHER
-method that owns an OWNED handle actually stops it is not proven (named in the row reason).
+method that owns an OWNED handle actually stops it is not proven (named in the row reason); the
+handle match is by expression, so a name rebound to another object before its ``.wait(`` still
+counts, a handle passed to a helper that reaps it does not, nor does one bound by tuple unpacking,
+into a subscript or through a second name (``q = p``), and a reap made on only one branch
+counts as if it ran on every path (the read is not path-sensitive).
 """
 from __future__ import annotations
 
@@ -111,9 +118,33 @@ def _enclosing_function(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> ast.A
     return cur
 
 
-def _method_calls(scope: ast.AST) -> set[str]:
+def _handles(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> set[str]:
+    """``ast.dump`` of every expression the Popen's handle is reachable through (S144-P-1142).
+
+    The call itself (``Popen(...).wait()``), plus the name or attribute it is bound to by an
+    assignment, an annotated assignment, a walrus or ``with ... as``.
+    """
+    out = {ast.dump(call)}
+    p = parents.get(call)
+    if isinstance(p, ast.Assign):
+        out.update(ast.dump(t) for t in p.targets if isinstance(t, (ast.Name, ast.Attribute)))
+    elif isinstance(p, (ast.AnnAssign, ast.NamedExpr)) and p.value is call:
+        out.add(ast.dump(p.target))
+    elif isinstance(p, ast.withitem) and p.optional_vars is not None:
+        out.add(ast.dump(p.optional_vars))
+    return {_load(d) for d in out}
+
+
+def _load(dump: str) -> str:
+    """A bound target dumps with ``ctx=Store()``; its later use as a receiver dumps ``ctx=Load()``."""
+    return dump.replace("ctx=Store()", "ctx=Load()")
+
+
+def _method_calls(scope: ast.AST, handles: set[str]) -> set[str]:
+    """The method names called ON one of ``handles`` inside ``scope``."""
     return {n.func.attr for n in ast.walk(scope)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            and _load(ast.dump(n.func.value)) in handles}
 
 
 def _pipes_a_stream(call: ast.Call) -> bool:
@@ -141,7 +172,7 @@ def _facts(source: str) -> list[set[str]]:
         if not (isinstance(n, ast.Call) and _is_popen(n, mods, funcs)):
             continue
         fn = _enclosing_function(n, parents)
-        calls = _method_calls(fn) if fn is not None else set()
+        calls = _method_calls(fn, _handles(n, parents)) if fn is not None else set()
         held: set[str] = set()
         if calls & {"wait", "communicate"}:
             held.add("WAITED")
@@ -293,6 +324,54 @@ def test_detector_flags_a_handle_with_no_lifecycle_at_all():
     # a different module's Popen, and a non-call mention, are not spawns
     assert _facts("import os\nos.Popen(['x'])\n") == []
     assert _facts("import subprocess\nx = subprocess.Popen\n") == []
+
+
+def test_a_reap_or_stop_counts_only_on_the_spawned_handle():
+    """S144-P-1142: WAITED / TERMINATED read the Popen's OWN handle, not any ``.wait(`` in the function.
+
+    The detector accepted a method name anywhere in the enclosing function, so a piped handle that is
+    never reaped passed as WAITED when the same function waited on an Event, a thread or another
+    child, and as TERMINATED when it killed a different process.
+    """
+    other = ("import subprocess as sp, threading\ndef f(q):\n"
+             "    ev = threading.Event()\n"
+             "    p = sp.Popen(['x'], stdout=sp.PIPE)\n"
+             "    ev.wait(1)\n    q.communicate()\n    q.kill()\n    ev.terminate()\n"
+             "    return p.pid\n")
+    assert _facts(other) == [set()]
+    self_event = ("import subprocess\nclass C:\n    def go(self):\n"
+                  "        p = subprocess.Popen(['x'], stdout=subprocess.PIPE)\n"
+                  "        self._stop_event.wait(5)\n        return p\n")
+    assert _facts(self_event) == [set()]
+    # the shapes the handle legitimately takes still hold
+    chained = "import subprocess\ndef f():\n    return subprocess.Popen(['x'], stdout=-1).wait(timeout=3)\n"
+    assert "WAITED" in _facts(chained)[0]
+    with_as = ("import subprocess\ndef f():\n"
+               "    with subprocess.Popen(['x'], stdout=subprocess.PIPE) as p:\n"
+               "        return p.communicate(timeout=3)\n")
+    assert "WAITED" in _facts(with_as)[0]
+    attr = ("import subprocess\nclass C:\n    def go(self):\n"
+            "        self.p = subprocess.Popen(['x'], stdout=subprocess.PIPE)\n"
+            "        self.p.kill()\n        self.p.wait(timeout=3)\n")
+    assert {"WAITED", "TERMINATED", "OWNED"} <= _facts(attr)[0]
+    walrus = ("import subprocess\ndef f():\n"
+              "    if (p := subprocess.Popen(['x'], stdout=subprocess.PIPE)):\n"
+              "        p.terminate()\n")
+    assert "TERMINATED" in _facts(walrus)[0]
+    annotated = ("import subprocess\ndef f():\n"
+                 "    p: subprocess.Popen = subprocess.Popen(['x'], stdout=subprocess.PIPE)\n"
+                 "    p.wait()\n")
+    assert "WAITED" in _facts(annotated)[0]
+
+
+def test_every_waited_or_terminated_row_reaps_its_own_handle():
+    """Non-vacuity for S144-P-1142: the production rows that declare WAITED / TERMINATED exist and hold."""
+    tree = _tree_facts()
+    declared = {rel for rel, (classes, _r) in _ROWS.items() if {"WAITED", "TERMINATED"} & set(classes)}
+    assert len(declared) >= 4
+    for rel in declared:
+        classes = set(_ROWS[rel][0]) & {"WAITED", "TERMINATED"}
+        assert classes <= tree[rel][0], rel
 
 
 def test_the_docstring_restates_no_count_of_the_rows() -> None:
