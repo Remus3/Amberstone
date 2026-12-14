@@ -28,12 +28,18 @@ S144-P-1122 closed the newline-value blind spot: the scan read only whether a ``
 named-list sweep in tests/test_tracked_writer_lf_sweep.py had read the value since RM-1725. ``_newline_translates``
 now gives both guards one reading. Measured 2026-12-14 over the same tree: no production writer passes a
 ``newline=`` other than ``""`` or ``"\n"``, so the baseline did not move.
+S144-P-1126 closed two ``io`` / ``codecs`` readings, each backed by a byte measurement in its test: an
+``io.TextIOWrapper`` over a binary file opened for writing translates like ``open`` and was not scanned at all (now a
+hit unless its buffer is the console, a process pipe, an inline read-only open or a seeded ``BytesIO``), and
+``codecs.open`` with an encoding adds ``"b"`` to the mode and writes LF, yet was flagged with no way to silence it
+(``codecs.open`` takes no ``newline=``). Measured 2026-12-14 over the same tree: zero production ``codecs.open``
+calls and one ``TextIOWrapper`` (``tools/run_phase2_smoke.py``, over ``sys.stdout.buffer`` - the console, quiet), so
+the baseline did not move.
 PowerShell ``Set-Content`` / ``Add-Content`` / ``Out-File`` write CRLF by design and are not a Python writer shape
 (filed, not scanned here).
 
 A scan is a claim about its own pattern, so ``test_scanner_is_live`` proves each shape is reported and each LF-safe
-spelling is quiet. ``tools/run_phase2_smoke.py`` wraps ``sys.stdout.buffer`` in ``io.TextIOWrapper`` (console, not a
-file) and is deliberately not a writer shape here.
+spelling is quiet.
 """
 from __future__ import annotations
 
@@ -96,14 +102,14 @@ def scan_source(src: str) -> list[tuple[int, str]]:
             if "filename" in kws:
                 hits.append((node.lineno, "basicConfig filename"))
             continue
+        if name == "TextIOWrapper":
+            if _newline_translates(kws) and not _wrapper_buffer_is_quiet(node, kws):
+                hits.append((node.lineno, "TextIOWrapper"))
+            continue
         if name in ("open", "fdopen", "NamedTemporaryFile", "TemporaryFile", "SpooledTemporaryFile"):
-            mode = _const_str(kws.get("mode"))
-            if mode is None and node.args:
-                # builtin open(file, mode) / os.fdopen(fd, mode) / Path.open(mode)
-                pos = 0 if (name in _MODE_FIRST or (isinstance(fn, ast.Attribute) and name == "open"
-                                                    and not _is_module_name(fn.value))) else 1
-                if len(node.args) > pos:
-                    mode = _const_str(node.args[pos])
+            if _is_codecs_open_with_encoding(node, fn, kws):
+                continue  # codecs.open adds "b" to the mode once an encoding is given: no translation
+            mode = _literal_mode(node, fn, name, kws)
             if (mode and _MODE_RE.match(mode) and "b" not in mode and any(c in mode for c in _WRITE_CHARS)
                     and _newline_translates(kws)):
                 if (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
@@ -131,6 +137,56 @@ def _newline_translates(kws: dict) -> bool:
         return True
     value = kws["newline"]
     return isinstance(value, ast.Constant) and value.value not in ("", "\n")
+
+
+def _literal_mode(node: ast.Call, fn: ast.AST, name: str, kws: dict):
+    """The literal mode of a file-opening call, or None when absent or computed."""
+    mode = _const_str(kws.get("mode"))
+    if mode is None and node.args:
+        # builtin open(file, mode) / os.fdopen(fd, mode) / Path.open(mode)
+        pos = 0 if (name in _MODE_FIRST or (isinstance(fn, ast.Attribute) and name == "open"
+                                            and not _is_module_name(fn.value))) else 1
+        if len(node.args) > pos:
+            mode = _const_str(node.args[pos])
+    return mode
+
+
+def _is_codecs_open_with_encoding(node: ast.Call, fn: ast.AST, kws: dict) -> bool:
+    """``codecs.open(file, mode, encoding)`` with an encoding that is not a literal None (S144-P-1126)."""
+    if not (isinstance(fn, ast.Attribute) and fn.attr == "open" and isinstance(fn.value, ast.Name)
+            and fn.value.id == "codecs"):
+        return False
+    enc = kws.get("encoding", node.args[2] if len(node.args) > 2 else None)
+    return enc is not None and not (isinstance(enc, ast.Constant) and enc.value is None)
+
+
+_CONSOLE_STREAMS = ("stdout", "stderr", "stdin", "__stdout__", "__stderr__", "__stdin__")
+_PIPE_ATTRS = ("stdout", "stderr", "stdin")
+
+
+def _wrapper_buffer_is_quiet(node: ast.Call, kws: dict) -> bool:
+    """True when a ``TextIOWrapper``'s buffer is certainly not a file being written (S144-P-1126).
+
+    Quiet: the console (``sys.stdout.buffer`` and siblings), a process pipe (``<x>.stdout`` / ``.stderr`` /
+    ``.stdin``), an inline open / ``Path.open`` / ``os.fdopen`` with a literal read-only mode, and a ``BytesIO``
+    seeded with bytes to read. Anything else - an inline write open, a variable, an empty ``BytesIO`` - may be a
+    file written later, so it counts."""
+    buf = kws.get("buffer", node.args[0] if node.args else None)
+    if isinstance(buf, ast.Attribute):
+        inner = buf.value
+        if (buf.attr == "buffer" and isinstance(inner, ast.Attribute) and inner.attr in _CONSOLE_STREAMS
+                and isinstance(inner.value, ast.Name) and inner.value.id == "sys"):
+            return True
+        return buf.attr in _PIPE_ATTRS
+    if isinstance(buf, ast.Call):
+        bfn = buf.func
+        bname = bfn.id if isinstance(bfn, ast.Name) else bfn.attr if isinstance(bfn, ast.Attribute) else None
+        if bname == "BytesIO":
+            return bool(buf.args or buf.keywords)
+        if bname in ("open", "fdopen"):
+            mode = _literal_mode(buf, bfn, bname, {k.arg: k.value for k in buf.keywords})
+            return bool(mode and _MODE_RE.match(mode) and not any(c in mode for c in _WRITE_CHARS))
+    return False
 
 
 def _has_computed_mode(node: ast.Call, fn: ast.AST, name: str, kws: dict) -> bool:
@@ -297,3 +353,85 @@ def test_scope_is_not_vacuous():
     tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
     for rel in _BASELINE:
         assert rel in tracked and _in_scope(rel), rel
+
+
+def test_codecs_open_with_an_encoding_is_quiet_and_without_one_is_a_hit(tmp_path):
+    r"""S144-P-1126: ``codecs.open`` adds ``"b"`` to the mode whenever an encoding is given, so it writes ``\n`` as
+    LF; with no encoding it falls through to the builtin text-mode ``open`` and translates. The scan flagged both, and
+    ``codecs.open`` takes no ``newline=`` argument, so the LF-safe spelling could not be silenced. The bytes below
+    are the measurement the reading rests on."""
+    import codecs
+    import os
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)  # codecs.open is deprecated in 3.14, still callable
+        enc = tmp_path / "enc.txt"
+        with codecs.open(str(enc), "w", encoding="utf-8") as fh:
+            fh.write("a\nb\n")
+        bare = tmp_path / "bare.txt"
+        with codecs.open(str(bare), "w") as fh:
+            fh.write("a\nb\n")
+    assert enc.read_bytes() == b"a\nb\n"
+    assert bare.read_bytes() == ("a" + os.linesep + "b" + os.linesep).encode()
+
+    for src in (
+        "import codecs\ncodecs.open(p, 'w')",
+        "import codecs\ncodecs.open(p, mode='a')",
+        "import codecs\ncodecs.open(p, 'w', None)",
+        "import codecs\ncodecs.open(p, 'w', encoding=None)",
+    ):
+        assert scan_source(src), f"scanner missed {src!r}"
+    for src in (
+        "import codecs\ncodecs.open(p, 'w', encoding='utf-8')",
+        "import codecs\ncodecs.open(p, 'w', 'utf-8')",
+        "import codecs\ncodecs.open(p, mode='a', encoding=enc)",
+        "import codecs\ncodecs.open(p, 'r')",
+    ):
+        assert not scan_source(src), f"scanner flagged an LF-safe spelling: {src!r}"
+
+
+def test_a_text_io_wrapper_over_a_file_is_a_hit(tmp_path):
+    r"""S144-P-1126: ``io.TextIOWrapper`` has the same default newline translation as ``open``, so wrapping a binary
+    file opened for writing emits CRLF on Windows. The scan read no ``TextIOWrapper`` shape at all. A wrapper is
+    quiet only over the console (``sys.stdout.buffer`` and its siblings), over a process pipe (``.stdout`` /
+    ``.stderr`` / ``.stdin`` - the subprocess census owns pipes, not files), over an inline read-only open, over a
+    ``BytesIO`` seeded with bytes to read, or with an LF-safe ``newline=``. Any other buffer may be a file being
+    written, so it is a hit (the computed-mode precedent above)."""
+    import io
+    import os
+
+    out = tmp_path / "wrapped.txt"
+    with io.TextIOWrapper(open(out, "wb"), encoding="utf-8") as fh:
+        fh.write("a\nb\n")
+    assert out.read_bytes() == ("a" + os.linesep + "b" + os.linesep).encode()
+    lf = tmp_path / "wrapped_lf.txt"
+    with io.TextIOWrapper(open(lf, "wb"), encoding="utf-8", newline="\n") as fh:
+        fh.write("a\nb\n")
+    assert lf.read_bytes() == b"a\nb\n"
+
+    bad = {
+        "inline binary write open": "import io\nio.TextIOWrapper(open(p, 'wb'), encoding='utf-8')",
+        "inline binary append, bare name": "from io import TextIOWrapper\nTextIOWrapper(open(p, 'ab'))",
+        "Path.open binary write": "import io\nio.TextIOWrapper(p.open('wb'))",
+        "fdopen binary write": "import io, os\nio.TextIOWrapper(os.fdopen(fd, 'wb'))",
+        "a variable buffer": "import io\nio.TextIOWrapper(fh, encoding='utf-8')",
+        "an empty BytesIO": "import io\nio.TextIOWrapper(io.BytesIO())",
+        "newline=None": "import io\nio.TextIOWrapper(open(p, 'wb'), newline=None)",
+        "buffer keyword": "import io\nio.TextIOWrapper(buffer=open(p, 'wb'))",
+    }
+    for label, src in bad.items():
+        assert scan_source(src), f"scanner missed {label}"
+    good = [
+        "import io, sys\nio.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')",
+        "import io, sys\nio.TextIOWrapper(sys.stderr.buffer)",
+        "import io, sys\nio.TextIOWrapper(sys.__stdout__.buffer)",
+        "import io\nio.TextIOWrapper(proc.stdout, encoding='utf-8')",
+        "import io\nio.TextIOWrapper(open(p, 'rb'))",
+        "import io\nio.TextIOWrapper(p.open('rb'))",
+        "import io\nio.TextIOWrapper(io.BytesIO(raw))",
+        "import io\nio.TextIOWrapper(open(p, 'wb'), newline='\\n')",
+        "import io\nio.TextIOWrapper(fh, encoding='utf-8', newline='')",
+    ]
+    for src in good:
+        assert not scan_source(src), f"scanner flagged an LF-safe spelling: {src!r}"
