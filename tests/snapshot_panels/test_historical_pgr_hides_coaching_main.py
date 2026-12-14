@@ -52,7 +52,7 @@ _VIEW_IDS = _view_ids()
 _READ = r"""() => {
   const R = (e) => { const b = e.getBoundingClientRect();
     return [b.x, b.y, b.width, b.height]; };
-  const main = document.querySelector('body > main');
+  const main = document.querySelector('.coaching-grid');
   const view = document.getElementById('view-historical-pgr');
   const head = document.querySelector('body > header');
   const foot = document.querySelector('body > footer');
@@ -152,7 +152,7 @@ def per_view(mock_server, pw_browser):
         for v in _VIEW_IDS:
             out[v] = page.evaluate(
                 """(v) => { document.body.dataset.view = v;
-                  const m = document.querySelector('body > main');
+                  const m = document.querySelector('.coaching-grid');
                   const r = document.querySelector('#view-replay .replay-main-pane');
                   return { main: getComputedStyle(m).display,
                            replay: r ? getComputedStyle(r).display : null }; }""",

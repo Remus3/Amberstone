@@ -118,13 +118,14 @@ def test_the_class_keyed_rules_exist_at_every_site():
 def test_the_index_element_carries_the_class():
     html = re.sub(r"<!--.*?-->", " ", INDEX.read_text(encoding="utf-8"),
                   flags=re.S)
-    tags = re.findall(r"<main\b[^>]*>", html)
-    assert len(tags) == 1, tags
-    assert re.search(rf'class="[^"]*\b{CLASS}\b', tags[0]), tags[0]
+    # S144-U-785 (b): the element is a div now (main#view-content is the
+    # one main); test_one_main_landmark_s144u785b.py pins the landmarks.
+    tags = re.findall(rf'<(\w+)\b[^>]*class="[^"]*\b{CLASS}\b[^"]*"', html)
+    assert tags == ["div"], tags
 
 
 _READ = """() => {
-  const el = document.querySelector('body > .__CLASS__');
+  const el = document.querySelector('.__CLASS__');
   if (!el) return null;
   const pick = (e) => { const cs = getComputedStyle(e); return {
     display: cs.display, cols: cs.gridTemplateColumns.split(' ').length,
@@ -162,7 +163,7 @@ def _state(pg, width, shell="", zen="", view=""):
       if (z) d.zen = z; else delete d.zen;
       if (v) d.view = v; else delete d.view; }""", [shell, zen, view])
     got = pg.evaluate(_READ)
-    assert got is not None, "no body > .coaching-grid element"
+    assert got is not None, "no .coaching-grid element"
     return got
 
 

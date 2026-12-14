@@ -46,14 +46,15 @@ from tests.snapshot_panels.conftest import _ICON_STAND_IN, _WS_STUB, FIXTURE_DIR
 from tests.snapshot_panels.test_ui_mock_active_match_map_stall import _vs
 
 _SHOW_MAIN_CSS = (
-    '<style id="test-show-main">body[data-view] main'
+    '<style id="test-show-main">body[data-view] .coaching-grid'
     " { display: grid !important; }</style>"
 )
 
 
 def show_coaching_main(page):
-    """Serve index.html with one extra rule that renders the top-level
-    <main> (and so the Map State panel) in every view. Call before goto."""
+    """Serve index.html with one extra rule that renders the coaching grid
+    (the top-level <main> until S144-U-785 (b); now div.coaching-grid) in
+    every view. Call before goto."""
 
     def handler(route):
         resp = route.fetch()
@@ -139,7 +140,7 @@ _PANEL_JS = r"""
 () => ({
   view: document.body.dataset.view,
   panel: !!document.getElementById('minimap'),
-  rendered: document.querySelector('body > main').getClientRects().length > 0,
+  rendered: document.querySelector('.coaching-grid').getClientRects().length > 0,
   polls: Object.assign({}, window.__mmPolls),
 })
 """
@@ -213,7 +214,7 @@ def test_no_view_and_no_shell_renders_the_map_state_panel(
     try:
         got = page.evaluate("""async () => {
           const { VIEW_IDS } = await import('/js/lib/state.js');
-          const p = document.querySelector('body > main');
+          const p = document.querySelector('.coaching-grid');
           const b = document.body;
           const keep = b.dataset.view;
           const out = {views: {}};

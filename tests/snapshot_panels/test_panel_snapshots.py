@@ -73,9 +73,9 @@ def test_panels(fixture_name, mock_server, pw_browser):
         # S144-U-660: a live-game fixture (the real TFT row) moves the router
         # to active-match, so the same override covers that view too.
         page.add_style_tag(content="""
-          body[data-view="last-match"] main { display: block !important; }
+          body[data-view="last-match"] .coaching-grid { display: block !important; }
           body[data-view="last-match"] #view-last-match { display: none !important; }
-          body[data-view="active-match"] main { display: block !important; }
+          body[data-view="active-match"] .coaching-grid { display: block !important; }
           body[data-view="active-match"] #view-active-match { display: none !important; }
         """)
 
@@ -163,7 +163,7 @@ def test_adversarial(fixture_name, mock_server, pw_browser):
         # Game Review; the legacy "show main panels" contract this test
         # relies on requires nullifying the s219 hide rules.
         page.add_style_tag(content="""
-          body[data-view="last-match"] main { display: block !important; }
+          body[data-view="last-match"] .coaching-grid { display: block !important; }
           body[data-view="last-match"] #view-last-match { display: none !important; }
         """)
         # Give SSE + initial render a moment to settle. No content guarantee.

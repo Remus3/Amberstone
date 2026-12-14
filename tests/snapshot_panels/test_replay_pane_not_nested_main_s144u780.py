@@ -21,7 +21,8 @@ Ruling pinned here:
     aria-label "Selected match" (the pane beside the RECENT MATCHES list
     shows the match picked from it), so landmark navigation keeps a stop
     there, now named, and the document has exactly one <main>, a child of
-    <body>;
+    <body> (since S144-U-785 (b) that main is #view-content, which holds
+    the Replay view, so the view exposes one main landmark);
   - the header.css un-hide is gone (it matches nothing); the pane still
     computes display:flex in the Replay view and still fills the grid's
     second column (paint unchanged: every box in #view-replay measured the
@@ -95,9 +96,11 @@ def test_document_has_one_main_and_it_is_a_child_of_body(replay):
     got = page.evaluate("""() => {
       const ms = Array.from(document.querySelectorAll('main'));
       return ms.map(m => [m.parentElement && m.parentElement.tagName,
-                          m.getAttribute('aria-label')]);
+                          m.id]);
     }""")
-    assert got == [["BODY", "Coaching panels"]], got
+    # S144-U-785 (b): the one <main> is #view-content (it was the coaching
+    # grid, hidden in every view, when this pin was written).
+    assert got == [["BODY", "view-content"]], got
 
 
 def test_pane_is_a_div_region_named_selected_match(replay):
@@ -113,11 +116,12 @@ def test_pane_is_a_div_region_named_selected_match(replay):
     assert got == ("region", _NAME), got
 
 
-def test_replay_view_exposes_no_main_and_one_named_pane_region(replay):
+def test_replay_view_exposes_one_main_and_one_named_pane_region(replay):
     ctx, page = replay
     marks = _landmarks(ctx, page)
-    assert ("main", "") not in marks, marks
-    assert [m for m in marks if m[0] == "main"] == [], marks
+    # S144-U-785 (b): the view sits in main#view-content, the page's one
+    # main landmark; the pane inside it is a region, never a second main.
+    assert [m for m in marks if m[0] == "main"] == [("main", "")], marks
     assert marks.count(("region", _NAME)) == 1, marks
 
 

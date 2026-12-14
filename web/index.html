@@ -120,6 +120,15 @@
     </div>
   </header>
 
+  <!-- S144-U-785 (b): the document's ONE <main>. It holds every view the
+       router shows (the Home overlay, the coach decisions, the coaching
+       grid and the view sections below), so landmark navigation lands on
+       the visible view in every VIEW_ID; before, the only <main> was the
+       coaching grid, which no view renders. display:contents
+       (header.css .view-content), so the box tree is unchanged: each child
+       is still a flex item of <body>. -->
+  <main id="view-content" class="view-content">
+
   <!-- Home overlay V1 redesign (2026-04-29). Hero banner + 2-col body
        (recent matches as visual cards / this week list) + thin services
        strip at bottom. Pulls /api/home/summary every 20s. Hidden during
@@ -428,10 +437,10 @@
     <ol id="coach-decisions-list" class="coach-decisions-list"></ol>
   </section>
 
-  <main class="coaching-grid" aria-label="Coaching panels">
+  <div class="coaching-grid" role="region" aria-label="Coaching panels">
     <!-- S144-U-264: the Map State panel shell (MAP STATE title, staleness
-         tag, empty body) is retired. It sat here in <main>, which renders
-         in no view and not in the overlay shell (S144-U-246), and every
+         tag, empty body) is retired. It sat here in the coaching grid (a
+         <main> until S144-U-785), which renders in no view and not in the overlay shell (S144-U-246), and every
          part it held had been retired by S144-U-254..U-262: the item-value
          bar moved to the Active Match MAP pane (U-255), the header zone
          pill keeps the ZOI read, the overlay objective chips keep the
@@ -510,8 +519,8 @@
 
     <!-- S144-U-265: the NEXT panel (title, staleness tag, headline and
          its Objective / Positioning / Waves rows) is retired with the
-         module that painted it. It sat here in <main>, which renders in
-         no view and not in the overlay shell, so it had 0 client rects
+         module that painted it. It sat here in the coaching grid, which
+         renders in no view and not in the overlay shell, so it had 0 client rects
          while every state envelope still repainted it. Guard:
          tests/snapshot_panels/test_next_panel_retired.py. -->
 
@@ -740,13 +749,13 @@
         </div>
       </div>
     </section>
-  </main>
+  </div>
 
   <!-- View-router content sections (2026-04-26). Each is hidden unless
-       body[data-view] matches its id. The 5 main panels above are the
-       implicit "Last Match" view in client mode + in-game view. When
-       these view sections are active, the main panels are hidden. -->
-  <div id="view-content" class="view-content">
+       body[data-view] matches its id. The coaching grid above is hidden in
+       every view (S144-U-246) and renders only in the overlay shell.
+       S144-U-785 (b): these sit in main#view-content, opened above the
+       Home overlay. -->
     <!-- Lobby view (2026-04-26 v2): replaces the post-match-duped
          5-panel grid with a lobby-themed layout. The inline #lobby-
          overlay is hidden when this view is active (its content lives
@@ -2484,7 +2493,7 @@
       </div>
     </section>
 
-  </div>
+  </main>
 
   <div id="activity-strip" class="activity-strip">
     <span class="activity-label">QUEUE</span>

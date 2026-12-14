@@ -79,7 +79,7 @@ _DRIVE = r"""async () => {
   out.rnBadgeClass = rb ? rb.className : null;
   out.rnRootStale = document.getElementById('right-now')
     .classList.contains('stale');
-  out.mainIds = Array.from(document.querySelectorAll('body > main > section'))
+  out.mainIds = Array.from(document.querySelectorAll('.coaching-grid > section'))
     .map((e) => e.id);
   // CSSOM walk through dashboard.css's @import chain.
   out.rules = [];

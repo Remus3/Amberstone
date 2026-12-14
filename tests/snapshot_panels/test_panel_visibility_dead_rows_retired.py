@@ -112,7 +112,7 @@ def test_premise_the_retired_ids_render_in_no_view(settings_page):
                     nextNode: !!document.getElementById('next') };
       for (const id of ids) {
         const n = document.getElementById(id);
-        out.inMain[id] = !!n && !!n.closest('body > main');
+        out.inMain[id] = !!n && !!n.closest('.coaching-grid');
         out.boxes[id] = 0;
       }
       for (const mode of ['sr', 'aram', 'arena', 'tft', 'client']) {

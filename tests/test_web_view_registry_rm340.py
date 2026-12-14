@@ -504,8 +504,8 @@ def test_guard_stays_silent_on_a_new_view_that_has_a_mount(tmp_path):
     _patch(
         root,
         INDEX_HTML,
-        '<div id="view-content" class="view-content">',
-        '<div id="view-content" class="view-content">\n'
+        '<main id="view-content" class="view-content">',
+        '<main id="view-content" class="view-content">\n'
         '    <section id="view-rm340-ok" class="view-section" hidden></section>',
     )
     assert not _mountless(root), (
