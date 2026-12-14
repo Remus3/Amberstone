@@ -33,6 +33,14 @@ guard, as ``_JOKE_NAMES`` did: the ring math is checked at abs=0.01, so a
 producer extent of 15000 still passed. It stays, now read by a pin on both
 producers' ``_SR_MAP_EXTENT``, so its row has no dead name.
 
+S144-P-1153 (tests/ half) adds the repo-root ``ROOT`` of eight
+tests/snapshot_panels render modules, bound once and never read in any commit
+of its file (the pages load through the conftest server, never a path):
+test_auto_accept_save_truth_rm1222, test_build_insights_review_r30,
+test_champ_select_review_r30, test_home_companion_view,
+test_overlay_draft_elo_visible (its ``Path`` import goes with it),
+test_replay_review_r30, test_settings_client_reorg and test_settings_view.
+
 The pin parses each module (no import, so no side effects) and checks that
 each dead name is no longer bound at top level and no longer a whole token in
 its file, while the names the tests do read stay bound and read.
@@ -62,6 +70,15 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tests/test_last_match_by_ts.py": (("ROOT",), ("_make_db",)),
     "tests/snapshot_panels/test_overlay_widget_fixed_size.py": (("VW",), ("VH",)),
     "tests/test_mia_reachability.py": ((), ("EXTENT", "_track")),
+    # S144-P-1153 (tests/ half)
+    "tests/snapshot_panels/test_auto_accept_save_truth_rm1222.py": (("ROOT",), ("_TOAST", "_open")),
+    "tests/snapshot_panels/test_build_insights_review_r30.py": (("ROOT",), ("_open_bi",)),
+    "tests/snapshot_panels/test_champ_select_review_r30.py": (("ROOT",), ("SCREENSHOTS", "_open")),
+    "tests/snapshot_panels/test_home_companion_view.py": (("ROOT",), ("SCREENSHOTS", "_track_count")),
+    "tests/snapshot_panels/test_overlay_draft_elo_visible.py": (("ROOT", "Path"), ("CHIP", "BUILD_PANE")),
+    "tests/snapshot_panels/test_replay_review_r30.py": (("ROOT",), ("_SNAP_MINUTES", "_open_replay")),
+    "tests/snapshot_panels/test_settings_client_reorg.py": (("ROOT",), ("SCREENSHOTS", "_open_settings")),
+    "tests/snapshot_panels/test_settings_view.py": (("ROOT",), ("SCREENSHOTS", "_open_settings")),
 }
 
 

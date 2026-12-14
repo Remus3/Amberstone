@@ -22,7 +22,6 @@ assertions hold regardless of fixture content).
 """
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
 SCREENSHOTS = Path(__file__).parent / "screenshots"
 
 COMPANION_W, COMPANION_H = 920, 1280

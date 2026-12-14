@@ -24,8 +24,6 @@ build_insights fixture; #bi-summary-items carries the takeaway.
 """
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-
 
 def _open_bi(pw_browser, mock_server, width=1920, height=1080):
     from tests.snapshot_panels.conftest import _WS_STUB

@@ -25,7 +25,6 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent.parent
 SCREENSHOTS = Path(__file__).parent / "screenshots"
 
 # Per-mode central-pane marker that proves the async mock render landed
