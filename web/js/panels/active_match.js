@@ -1582,6 +1582,48 @@ export function amStickyPhase(memo, mode, phase) {
 
 const _AM_PHASE_MEMO = {};
 
+// S144-U-830: the #am-sub line between games (any LCU phase but InProgress).
+// It used to print `${MODE} - phase ${phase} - waiting for in-game data`, so a
+// closed client read "CLIENT - phase - - waiting for in-game data" (the
+// internal no-game mode key and the "-" of a phase never read) and a served
+// phase read as the raw LCU enum ("SR - phase ChampSelect - ..."). Now: a mode
+// prefix only for a real game mode, named as the live line and the header pill
+// name it; the phase in words; "waiting for the next game" once a game is
+// over, else "waiting for in-game data". An unread phase ("" or "-") adds no
+// words, and a phase this map does not know reads "Between games", never the
+// enum.
+const _AM_IDLE_MODE = { sr: "SR", aram: "ARAM", arena: "ARENA", brawl: "BRAWL", tft: "TFT" };
+const _AM_IDLE_PHASE = {
+  None: "Not in a game",
+  Lobby: "In the lobby",
+  Matchmaking: "In queue",
+  ReadyCheck: "Match found",
+  CheckedIntoTournament: "Checked in to a tournament",
+  ChampSelect: "Champ select",
+  GameStart: "Game loading",
+  InProgress: "Game in progress",
+  Reconnect: "Reconnecting to the game",
+  WaitingForStats: "Game over, stats loading",
+  PreEndOfGame: "Game over, stats loading",
+  EndOfGame: "Game over",
+  TerminatedInError: "Game ended with an error",
+};
+const _AM_IDLE_AFTER = new Set(["WaitingForStats", "PreEndOfGame", "EndOfGame", "TerminatedInError"]);
+
+export function amIdleSubLine(mode, phase) {
+  const m = String(mode == null ? "" : mode).trim().toLowerCase();
+  const ph = String(phase == null ? "" : phase).trim();
+  const parts = [];
+  if (Object.prototype.hasOwnProperty.call(_AM_IDLE_MODE, m)) parts.push(_AM_IDLE_MODE[m]);
+  if (ph && ph !== "-") {
+    parts.push(Object.prototype.hasOwnProperty.call(_AM_IDLE_PHASE, ph)
+      ? _AM_IDLE_PHASE[ph] : "Between games");
+  }
+  const tail = _AM_IDLE_AFTER.has(ph) ? "waiting for the next game" : "waiting for in-game data";
+  parts.push(parts.length ? tail : tail.charAt(0).toUpperCase() + tail.slice(1));
+  return parts.join(" - ");
+}
+
 // Paint a fallback model into the three panes. Each pane is rebuilt only when its
 // own text changes (signature on the node), so a 2 s state tick is a no-op - no
 // churn, no focus loss, no layout jump.
@@ -2016,9 +2058,8 @@ export function renderActiveMatch(payload, ctx) {
       sub.textContent = `${mode.toUpperCase()} - ${champ} - ${time} - phase ${phase}`;
     } else {
       // Champ-select / loading / between games: no live coach yet.
-      sub.textContent = phase
-        ? `${mode.toUpperCase()} - phase ${phase} - waiting for in-game data`
-        : `${mode.toUpperCase()} - waiting for in-game data`;
+      // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
+      sub.textContent = amIdleSubLine(mode, phase);
     }
   }
 
