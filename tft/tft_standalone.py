@@ -371,6 +371,17 @@ _SET_SUFFIX = re.compile(r"\d+(?:_[A-Za-z0-9]+)?$")
 
 
 def clean_unit_name(raw) -> str:
+    # DA_18_KhaZix -> "Kha'Zix", DA_18_Sentry -> "Pebbles": the game's name
+    # for the id from the ingested set data (_unit_display_names), else the
+    # split (_split_unit_name). ASCII, at most 40 chars, like clean_item_name
+    # (the name reaches the coach prompt, the coach engine and the dashboard).
+    """Return the board name of a TFT unit id ("" for a non-id)."""
+    if not isinstance(raw, str) or not raw:
+        return ""
+    return _unit_display_names().get(raw) or _split_unit_name(raw)
+
+
+def _split_unit_name(raw: object) -> str:
     """``DA_18_Yorick`` -> ``Yorick``; ``DA_Gromp18_AP`` -> ``Gromp``.
     ASCII, at most 40 chars, like ``clean_item_name`` (the name reaches the
     coach prompt and the dashboard)."""
@@ -380,6 +391,57 @@ def clean_unit_name(raw) -> str:
     s = _DA_PREFIX.sub("", raw)
     s = _SET_SUFFIX.sub("", s)
     return (s or raw)[:40]
+
+
+# S144-U-793: the split kept what the id carries and nothing else, so 18 of
+# the 74 Set 18 units reached the live board as "KhaZix", "MasterYi_AD",
+# "Sentry" (the game's "Pebbles") or "Lux_Moonbeam" beside a Post Game Review
+# (EOG names) reading "Kha'Zix" / "Pebbles", and the coach engine
+# (tft/engine/comps.py resolve_unit_api) resolved only 56 of the 74. A unit
+# row is keyed by the id the client sends, and the recorded EOG names match
+# the set data's row 63 of 63, so the id's own row wins whatever it spells
+# (unlike an item, see _ITEM_NAMES). An id with no usable row, or rows that
+# disagree across set files, keeps the split. Built once per process, under
+# a lock; never raises.
+_UNIT_NAMES: dict = {"map": None}
+_unit_names_lock = threading.Lock()
+
+
+def _unit_display_names() -> dict:
+    """Return the unit id -> game unit name map, built on first use."""
+    with _unit_names_lock:
+        if _UNIT_NAMES["map"] is None:
+            _UNIT_NAMES["map"] = _build_unit_display_names()
+        return _UNIT_NAMES["map"]
+
+
+def _build_unit_display_names() -> dict:
+    """Read every ingested CDragon set file's ``units``; never raises."""
+    by_id: dict = {}
+    try:
+        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
+    except OSError:
+        paths = []
+    for path in paths:
+        units = _tft_set.load_json_file(path).get("units")
+        for u in units if isinstance(units, list) else []:
+            if isinstance(u, dict) and isinstance(u.get("apiName"), str):
+                by_id.setdefault(u["apiName"], set()).add(
+                    _display_name(u.get("name")))
+    # an id whose rows do not agree on one usable name keeps its split
+    return {k: next(iter(v)) for k, v in by_id.items()
+            if len(v) == 1 and next(iter(v))}
+
+
+def _display_name(name: object) -> str:
+    # a curly apostrophe made straight, ASCII, single-spaced, at most 40
+    # chars; "" when unusable
+    """Return a set data name as the board shows it."""
+    if not isinstance(name, str):
+        return ""
+    name = name.replace(chr(0x2019), "'").encode("ascii", "ignore").decode("ascii")
+    name = " ".join(name.split())
+    return name if len(name) <= _ITEM_NAME_MAX else ""
 
 
 _ITEM_PREFIX = re.compile(r"^(?:DA_|TFT\d*_Item_|TFT\d*_)(?:\d+_)?")

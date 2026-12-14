@@ -254,7 +254,8 @@ def test_snapshot_shape_stamps_the_in_game_queue(monkeypatch, phase):
     ("DA_18_Yorick", "Yorick"),
     ("DA_Karma18", "Karma"),
     ("DA_Gromp18_AP", "Gromp"),
-    ("DA_18_RekSai", "RekSai"),
+    # S144-U-793: the set data's name, as the EOG spells it
+    ("DA_18_RekSai", "Rek'Sai"),
     ("", ""),
     (None, ""),
 ])

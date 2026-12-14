@@ -6828,3 +6828,39 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: unchanged. The overlay board paints no item names, so only the dashboard chip text and its accessible name ("Yunara, 1 star, B.F. Sword, Guinsoo's Rageblade") changed.
 - FUTURE: the split still names `DA_18_EmblemSlayer` "Slayer Emblem" where the set data says "Ravager Emblem" (a set rename, not punctuation). Taking a renamed name needs its own rule and evidence, so it is not taken here.
 - Reverses if: a recorded EOG string for a Set 18 id disagrees with the set data's name (then the EOG string wins for that id), or the set data stops carrying `items[].name`.
+
+### S144-U-793 - the live TFT board names a unit the way the game does (s144 uiux cycle 740, run s144u740-3206b4)
+
+- Defect, measured: `tft/tft_standalone.py` `clean_unit_name` stripped the id's prefix and set suffix and nothing else.
+  - 18 of the 74 Set 18 unit rows in `data/meta/tft_set18_cdragon.json` reached the live board under a name the game never shows. Examples: "KhaZix", "RekSai", "KogMaw", "Akali_AD", "MasterYi_AD", "GnarSmall", "ElderDragon", "Sentry" (the game's "Pebbles"), "CrimsonRaptor" ("Mama Beak"), a bare "Lux" for two Lux forms, and "Lux_Moonbeam" for "Lux (Lunar)".
+  - The Post Game Review reads the client's EOG names, so one unit had two names one screen apart.
+  - The coach engine reads the same board. `tft/engine/comps.py` `SetData.resolve_unit_api` resolved only 56 of the 74 split names to their own unit: Kha'Zix, Pebbles, Master Yi and the Lux forms left every trait count, and the two bare "Lux" forms resolved to `DA_Lux18_Base`.
+- Evidence: over the 7 recorded EOG files (the main checkout's gitignored `ops/runtime/tft_qa/`, read only), the EOG `name` equals the set data's `units[].name` for the same apiName 63 of 63 times, with 0 disagreeing and 0 missing.
+- Rule: a unit row is keyed by the id the client sends, so the id's own row wins whatever it spells.
+  - This is unlike items (S144-U-792), where an old id can carry another item's name.
+  - A name is usable when it is text, ASCII after a U+2019 folds to U+0027, single-spaced and at most 40 chars.
+  - An id with no usable row, or rows that disagree across set files, keeps the old split (`_split_unit_name`).
+  - The map is built once per process, under a lock, and never raises.
+- Measured after: the engine resolves 74 of 74. The recorded Post Game Review fixture's board (`web/data/ui_mock/last_match_tft.json`, 9 ids) reads the same names on the live board.
+- No tracked TFT fixture carried the old split names, so none was re-derived.
+- Pins:
+  - New `tests/test_tft_unit_display_names_s144u793.py`: 39 cases.
+    - Against the pre-fix module, 27 fail. That count includes the cases that fail only on the then-missing `_UNIT_NAMES` / `_split_unit_name` hooks.
+    - With only the old `clean_unit_name` body swapped in, 17 fail: the renamed ids, the 74-row sweep, the engine 74/74 case, the `_board` case and the curly-apostrophe case.
+  - New `tests/snapshot_panels/test_tft_board_game_unit_names_s144u793.py`: 14 cases.
+  - `tests/test_tft_standalone_client_s134.py`: the `DA_18_RekSai` pin now reads "Rek'Sai".
+- 5-phase audit (headless Chromium, snapshot harness):
+  - Dashboard: `?ui_mock=1&mode=tft_round#active-match`, at the 11 RM-1766 sizes from 1920x920 down to 400x800.
+  - Overlay: `?overlay=1` at 1920x1080, plus a scratch probe at 2560x1440 that was deleted after the run.
+  - STRUCTURE: 0 page errors and no horizontal overflow.
+    - Dashboard chip: the seven longest renamed names (up to "Lux (Blackthorn)", 16 chars, 3 star) are whole inside their chips at every size, with the star inside. The 1920x920 control keeps 5 columns and the 252 px box.
+  - TYPOGRAPHY: unchanged tokens. The chip name computes `--fs-sm` 18 px; the overlay chip uses `--fs-ov-chip`.
+  - HIT-TARGETS: nothing interactive added.
+  - ASCII: 0 non-ASCII and 0 CR bytes in every touched file.
+  - HIERARCHY: unchanged. Only the name text and its accessible name ("Kha'Zix, 3 star") changed.
+- FUTURE S144-U-794 (recorded, pinned exactly, not fixed here): the overlay Board widget ellipsises two of the 74 game names at both 1920x1080 and 2560x1440.
+  - Measured: "Lux (Blackthorn)" is 8 px too wide and "Lux (Elderwood)" 2 px, in the 98 px name box.
+  - The widget paints a unit name on one line, in a fixed 24 px row at the 13 px `--fs-ov-chip` floor.
+  - Both names were whole before: "Lux_Elderwood" painted as "Lux Elderwood", and a bare "Lux" was the wrong unit. Their chip's aria-label carries the whole name.
+  - The row's height is fixed, so the fix is a chip layout change (for example, the star pips stacked above the name, which gives back 23 px). The snapshot pin `_OVERLAY_CUT` fails when that lands, to be emptied then.
+- Reverses if: a recorded EOG name for a Set 18 id disagrees with the set data's `units[].name` (then the EOG name wins for that id), or the set data stops carrying `units`.
