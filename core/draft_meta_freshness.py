@@ -29,13 +29,16 @@ Shape (additive response field on the draft routes):
 
 A patch is ``major.minor[.hotfix]`` in ASCII digits; surrounding whitespace
 is dropped and the canonical (stripped) string is what is returned, so a
-padded or non-ASCII-digit stamp can never reach the payload. The version
+padded or non-ASCII-digit stamp can never reach the payload. ``updated``
+is ``YYYY-MM-DD`` in ASCII digits under the same whitespace rule (a padded
+date is read, not dropped; the returned date is canonical). The version
 file may carry a UTF-8 BOM (what PowerShell 5.1 writes).
 """
 from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
 import re
 from pathlib import Path
 from typing import Optional
@@ -46,7 +49,8 @@ _DDRAGON_VERSION = (Path(__file__).resolve().parent.parent
 # re.ASCII: a bare \d also matches Arabic-Indic / fullwidth digits, which
 # int() accepts, so such a stamp would pass and leak non-ASCII text.
 _PATCH_RE = re.compile(r"(\d{1,3})\.(\d{1,3})(?:\.\d{1,4})?", re.ASCII)
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# fullmatch, not ^...$: "$" also matches before a trailing newline.
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _LOAD_ERRORS = (OSError, ValueError, RecursionError)
 
 
@@ -66,18 +70,29 @@ def _patch_pair(value: object) -> Optional[tuple[int, int]]:
     return int(m.group(1)), int(m.group(2))
 
 
-def current_ddragon_patch(path: Optional[Path] = None) -> Optional[str]:
-    """The live DDragon patch string, or None when it cannot be read."""
+def current_ddragon_patch(path: object = None) -> Optional[str]:
+    """The live DDragon patch string, or None when it cannot be read.
+
+    ``path`` may be a ``Path``, a ``str`` or any ``os.PathLike``; anything
+    else (a bytes path included) reads None rather than raising.
+    """
     try:
-        doc = json.loads((path or _DDRAGON_VERSION)
-                         .read_text(encoding="utf-8-sig"))
+        target = (_DDRAGON_VERSION if path is None
+                  else Path(os.fspath(path)))
+    except TypeError:
+        return None
+    try:
+        doc = json.loads(target.read_text(encoding="utf-8-sig"))
     except _LOAD_ERRORS:
         return None
     return _canon_patch(doc.get("version") if isinstance(doc, dict) else None)
 
 
 def _source_date(value: object) -> Optional[_dt.date]:
-    if not isinstance(value, str) or not _DATE_RE.match(value):
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not _DATE_RE.fullmatch(value):
         return None
     try:
         return _dt.date.fromisoformat(value)
