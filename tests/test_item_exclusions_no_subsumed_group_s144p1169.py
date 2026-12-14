@@ -112,7 +112,7 @@ def test_the_subsumed_tear_group_is_gone():
     assert _REMOVED not in _groups()
 
 
-@pytest.mark.parametrize("owned,cand", list(itertools.permutations(_TEAR_FOUR, 2)))
+@pytest.mark.parametrize(("owned", "cand"), list(itertools.permutations(_TEAR_FOUR, 2)))
 def test_a_second_tear_item_stays_redundant(owned, cand):
     redundant, why = ia.is_redundant(cand, [owned])
     assert redundant, (owned, cand)

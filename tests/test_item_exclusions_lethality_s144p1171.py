@@ -181,7 +181,7 @@ def test_serrated_dirk_is_no_exclusion_ground():
     assert builders - set(_FOUR), sorted(builders)
 
 
-@pytest.mark.parametrize("owned,cand", list(itertools.permutations(_FOUR, 2)))
+@pytest.mark.parametrize(("owned", "cand"), list(itertools.permutations(_FOUR, 2)))
 def test_second_lethality_item_is_not_redundant(owned, cand):
     redundant, why = ia.is_redundant(cand, [owned])
     assert not redundant, why

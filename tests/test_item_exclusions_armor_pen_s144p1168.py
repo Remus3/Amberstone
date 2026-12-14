@@ -119,7 +119,7 @@ def test_rule_names_every_member_and_the_engine_key():
 
 
 @pytest.mark.parametrize(
-    "owned,cand", list(itertools.permutations([_LDR, _MORTAL, _SERYLDA], 2)))
+    ("owned", "cand"), list(itertools.permutations([_LDR, _MORTAL, _SERYLDA], 2)))
 def test_second_last_whisper_item_is_redundant(owned, cand):
     redundant, why = ia.is_redundant(cand, [owned])
     assert redundant, why

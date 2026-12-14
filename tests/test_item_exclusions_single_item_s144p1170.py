@@ -112,6 +112,6 @@ def test_a_second_copy_of_a_doran_item_is_still_redundant(name):
     assert ia.is_redundant(name, [name]) == (True, "already owned")
 
 
-@pytest.mark.parametrize("owned,cand", list(itertools.permutations(_DORANS, 2)))
+@pytest.mark.parametrize(("owned", "cand"), list(itertools.permutations(_DORANS, 2)))
 def test_two_different_doran_items_stay_allowed(owned, cand):
     assert ia.is_redundant(cand, [owned]) == (False, "")

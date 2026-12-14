@@ -139,7 +139,7 @@ def test_flat_pen_is_not_redundant_next_to_percent_pen(owned, cand):
     assert ia.is_redundant(owned, [cand]) == (False, "")
 
 
-@pytest.mark.parametrize("owned,cand", [(_VOID, _CRYPT), (_CRYPT, _VOID)])
+@pytest.mark.parametrize(("owned", "cand"), [(_VOID, _CRYPT), (_CRYPT, _VOID)])
 def test_second_percent_pen_item_stays_redundant(owned, cand):
     redundant, why = ia.is_redundant(cand, [owned])
     assert redundant, why
