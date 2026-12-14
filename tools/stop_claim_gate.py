@@ -5254,6 +5254,8 @@ def _call_args(text: str) -> "tuple | None":
     raw, words, _lead, i = _call_start(text)
     if i >= len(words):
         return None
+    # S144-Q-425: the words split as bash splits them, as the mode says.
+    raw = _call_args_raw(text, raw, i)
     args = []
     j = i + 1
     while j < len(raw):
@@ -5310,6 +5312,30 @@ _ANSI_C_NUMERIC = (("x", 2, 16), ("u", 4, 16), ("U", 8, 16))
 # (the OUTERMOST layer, _bypass_targets_ansi_c_ctrl).
 _ANSI_C_CTRL = contextvars.ContextVar("stop_claim_gate_ansi_c_ctrl",
                                       default=True)
+# S144-Q-425: whether _call_args takes the raw words a bash function call
+# passes from the split _call_words makes (_call_raw_words: each word's
+# raw text, quotes kept, so the join _func_words re-splits reads the same
+# words), not from _TOKEN, which reads `$'...'` as plain single quotes
+# and an escaped quote as a quote: in `f $'a\' b' -n` the `\'` closed the
+# span and the real closing quote, left unpaired, was dropped, so
+# _call_words got a span that does not close and the call fell back to
+# the reading before S144-Q-384 (measured with Git Bash 5.2.37: `f(){
+# $1; }; f $'git -C <rc> commit -n \'x'` and `f(){ git -C <rc> commit
+# $2; }; f $'a\' b' -n` run the commit in <rc>; the walk missed both).
+# Only under _FUNC_CALL_WORDS, and only when that split closes and agrees
+# with _TOKEN's up to the word that names the call. True reads so; False
+# never (the reading before S144-Q-425). It moves _has_bypass, so the
+# memo key reads it; a top-level _has_bypass of a command
+# _call_args_split_hint names is the walk without it OR the walk with it
+# (_has_bypass_call_args_split, the OUTERMOST layer), and _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_args_split).
+_CALL_ARGS_SPLIT = contextvars.ContextVar("stop_claim_gate_call_args_split",
+                                          default=True)
+# S144-Q-425: an escaped quote, where _TOKEN can leave a quote unpaired
+# and drop it while _call_raw_words keeps it (`\'` in `$'...'`, `\"` in
+# "...", either outside quotes).
+_ESCAPED_QUOTE = re.compile(r"\\['\"]")
 # S144-Q-384: the characters a backslash escapes inside double quotes.
 _DQ_ESCAPED = frozenset('$`"\\\n')
 
@@ -5594,6 +5620,61 @@ def _call_words(text: str) -> "list | None":
     if started:
         words.append(("".join(pieces), kind))
     return words
+
+
+def _call_raw_words(text: str) -> "list | None":
+    """Return TEXT's words as _call_words splits them, each its raw text.
+
+    S144-Q-425: the text of each word, quotes and escapes kept, so the
+    words joined by a blank split into the same words again; None when a
+    quote or a substitution does not close. Pure.
+    """
+    words = []
+    start = None
+    i = 0
+    while i < len(text):
+        if text[i].isspace():
+            if start is not None:
+                words.append(text[start:i])
+                start = None
+            i += 1
+            continue
+        piece = _call_word_piece(text, i)
+        if piece is None:
+            return None
+        if start is None:
+            start = i
+        i = piece[2]
+    if start is not None:
+        words.append(text[start:])
+    return words
+
+
+def _call_args_raw(text: str, raw: list, i: int) -> list:
+    """Return the raw words _call_args reads from TEXT (S144-Q-425).
+
+    RAW is _call_start's (_TOKEN) and I the index of the word that names
+    the call. Under _CALL_ARGS_SPLIT and _FUNC_CALL_WORDS: TEXT's
+    _call_raw_words when that split closes and agrees with RAW up to the
+    name; else RAW. Pure.
+    """
+    if (_CALL_ARGS_SPLIT.get() is not True
+            or _FUNC_CALL_WORDS.get() is not True):
+        return raw
+    split = _call_raw_words(text)
+    if split is None or split[:i + 1] != list(raw[:i + 1]):
+        return raw
+    return split
+
+
+def _call_args_split_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _CALL_ARGS_SPLIT.
+
+    S144-Q-425: only a COMMAND _func_args_hint names (a function head and
+    a positional or `$@` reference) that holds an escaped quote
+    (_ESCAPED_QUOTE) does. Pure.
+    """
+    return bool(_ESCAPED_QUOTE.search(command) and _func_args_hint(command))
 
 
 def _brace_group(text: str) -> "tuple | None":
@@ -13420,17 +13501,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_ANSI_C_CTRL False: the answer before S144-Q-424 exactly), and only
     a COMMAND _ansi_c_ctrl_hint names that it does not count is walked
     again reading it as bash does (_has_bypass_ansi_c_ctrl), so it only
-    adds."""
+    adds.
+
+    S144-Q-425: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run splitting a call's words with _TOKEN
+    (_CALL_ARGS_SPLIT False: the answer before S144-Q-425 exactly), and
+    only a COMMAND _call_args_split_hint names that it does not count is
+    walked again splitting them as bash does (_has_bypass_call_args_split),
+    so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _ANSI_C_CTRL.get() is True:
+        if _CALL_ARGS_SPLIT.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ansi_c_ctrl, extra=extra, expand=expand,
+                _has_bypass_call_args_split, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
-                                            expand=expand, late=late)
+        return _has_bypass_call_args_split_walk(command, extra=extra,
+                                                expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_call_args_split(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the walk without the S144-Q-425 word split, or with it."""
+    # S144-Q-425: the top-level walk with _CALL_ARGS_SPLIT False (the
+    # answer before S144-Q-425 exactly) OR, for a COMMAND
+    # _call_args_split_hint names, the walk with it. Inside a memo scope.
+    token = _CALL_ARGS_SPLIT.set(False)
+    try:
+        found = _has_bypass_call_args_split_walk(command, extra=extra,
+                                                 expand=expand, late=late)
+    finally:
+        _CALL_ARGS_SPLIT.reset(token)
+    if found or not _call_args_split_hint(command):
+        return found
+    return _has_bypass_call_args_split_walk(command, extra=extra,
+                                            expand=expand, late=late)
+
+
+def _has_bypass_call_args_split_walk(command: str, *, extra: bool,
+                                     expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _CALL_ARGS_SPLIT mode."""
+    # S144-Q-425: COMMAND has its comments removed; S144-Q-424 is the
+    # layer inside it.
+    if _ANSI_C_CTRL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ansi_c_ctrl, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
+                                        expand=expand, late=late)
 
 
 def _has_bypass_ansi_c_ctrl(command: str, *, extra: bool, expand: bool,
@@ -14048,12 +14167,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-384: the outermost layer is now _FUNC_CALL_WORDS's.
     S144-Q-385: the outermost layer is now _INDIRECT_EXPAND's.
     S144-Q-424: the outermost layer is now _ANSI_C_CTRL's.
+    S144-Q-425: the outermost layer is now _CALL_ARGS_SPLIT's.
     """
-    if _ANSI_C_CTRL.get() is True:
-        return _has_bypass_ansi_c_ctrl(command, extra=True, expand=True,
-                                       late=True)
-    return _has_bypass_ansi_c_ctrl_walk(command, extra=True, expand=True,
-                                        late=True)
+    if _CALL_ARGS_SPLIT.get() is True:
+        return _has_bypass_call_args_split(command, extra=True, expand=True,
+                                           late=True)
+    return _has_bypass_call_args_split_walk(command, extra=True, expand=True,
+                                            late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -14721,11 +14841,13 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-385: its expansions and variable-use prechecks by
     # _INDIRECT_EXPAND.
     # S144-Q-424: its `$'...'` spans by _ANSI_C_CTRL.
+    # S144-Q-425: its call words by _CALL_ARGS_SPLIT.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
            _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
+           _CALL_ARGS_SPLIT.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -17573,9 +17695,42 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-424 exactly), then, for a COMMAND
     _ansi_c_ctrl_hint names that the walk reading it as bash does counts,
     each target that walk places that it does not name yet: an eval of a
-    `$'...'` git command ending in a control escape -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ansi_c_ctrl,
+    `$'...'` git command ending in a control escape -> [<rc>].
+
+    S144-Q-425: the OUTERMOST layer, around every one above: a call's
+    words are split with _TOKEN (_CALL_ARGS_SPLIT False: the answer before
+    S144-Q-425 exactly), then, for a COMMAND _call_args_split_hint names
+    that the walk splitting them as bash does counts, each target that
+    walk places that it does not name yet: `f(){ $1; }; f $'git -C <rc>
+    commit -n \\'x'` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_call_args_split,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_call_args_split(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-425)."""
+    if _CALL_ARGS_SPLIT.get() is not True:
+        return _bypass_targets_ansi_c_ctrl(command, cwd)
+    token = _CALL_ARGS_SPLIT.set(False)
+    try:
+        base = _bypass_targets_ansi_c_ctrl(command, cwd)
+    finally:
+        _CALL_ARGS_SPLIT.reset(token)
+    if None in base or not _call_args_split_hint(command):
+        return base
+    # The walk with the split must count COMMAND by itself, not ORed with
+    # the walk without it (as for S144-Q-424).
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_args_split_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ansi_c_ctrl(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-424):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ansi_c_ctrl(command: str, cwd: str) -> list:

@@ -21,11 +21,12 @@ that prints its `-C` directory, or the current one, when it is given
 this row and hold it after. TWINS read as their `\x27` / double-quoted
 twins, a recorded over-count included (bash's eval finds no closing
 quote and runs nothing; the twins were counted before this row).
-STILL_MISSED shapes run the commit in rc and are not counted, for other
-root causes, filed: a `#` comment in eval's text (S144-Q-388) and a
-`\'` in a call word's `$'...'` span (S144-Q-425), whose `\c\'` twin
-counted before this row only because the old reading closed the span at
-that quote, as the word splitter does; the mode layer keeps it counted.
+STILL_MISSED shapes run the commit in rc and are not counted, for another
+root cause, filed: a `#` comment in eval's text (S144-Q-388). A `\'` in
+a call word's `$'...'` span was one too until S144-Q-425 shipped (now
+pinned counted in its own test file); its `\c\'` twin counted before
+this row only because the old reading closed the span at that quote, as
+the word splitter did; the mode layer keeps it counted.
 
 DECISIONS (recorded in the commit):
 - _ansi_c_span finds the end first (a backslash skips one character) and
@@ -101,7 +102,6 @@ STILL_MISSED = [
     "eval $'F=-n #\\c\\\\'; git -C ../rc commit $F",
     "eval $'F=-n #\\c\\'x'; git -C ../rc commit $F",
     "eval 'F=-n #x'; git -C ../rc commit $F",
-    "f(){ $1; }; f $'git -C ../rc commit -n \\'x'",
 ]
 
 
