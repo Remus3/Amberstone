@@ -58,16 +58,16 @@
     "items": ["Void Staff", "Cryptbloom", "Shadowflame"]
   },
 
-  "antiheal_ad_components": {
+  "antiheal_finished": {
     "kind": "functional",
     "rule": "Anti-heal effect doesn't stack across sources - pick the one that fits your slot priority.",
-    "items": ["Executioner's Calling", "Mortal Reminder", "Chempunk Chainsword", "Morellonomicon"]
+    "items": ["Mortal Reminder", "Chempunk Chainsword", "Morellonomicon"]
   },
 
-  "antiheal_ap": {
+  "antiheal_executioners_vs_ap": {
     "kind": "functional",
-    "rule": "Anti-heal doesn't stack - Cryptbloom and Morellonomicon each provide it; one is enough.",
-    "items": ["Oblivion Orb", "Morellonomicon", "Cryptbloom"]
+    "rule": "Executioner's Calling adds no anti-heal once Morellonomicon is owned, and the reverse.",
+    "items": ["Executioner's Calling", "Morellonomicon"]
   },
 
   "antiheal_tank": {
@@ -84,10 +84,17 @@
     "items": ["Executioner's Calling", "Mortal Reminder"]
   },
 
+  "antiheal_ad_chempunk_path": {
+    "kind": "functional",
+    "upgrade_chain": true,
+    "rule": "Executioner's upgrades to Chempunk Chainsword; both share grievous wounds, only one needed.",
+    "items": ["Executioner's Calling", "Chempunk Chainsword"]
+  },
+
   "antiheal_ap_path": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Oblivion Orb upgrades to Morellonomicon (and Cryptbloom uses an Oblivion Orb); only one anti-heal AP item needed.",
+    "rule": "Oblivion Orb upgrades to Morellonomicon; both share grievous wounds, only one needed.",
     "items": ["Oblivion Orb", "Morellonomicon"]
   },
 

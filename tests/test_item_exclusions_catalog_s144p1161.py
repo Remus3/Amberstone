@@ -29,9 +29,9 @@ group. Measured on the 16.24.1 catalog before this slice:
 The ``_UPGRADE_BLOCK_BASELINE`` pairs are the rest of the "owned component
 blocks its own upgrade" class, which the data cannot express: every boot
 (one pair per inventory, so not a chain) needs ``is_redundant`` to read the
-catalog recipe (S144-P-1160, item_advisor.py, lane/true-audit), and the
-Executioner's / Oblivion Orb rows need a group split decided with the
-anti-heal rules. The set only shrinks.
+catalog recipe (S144-P-1160, item_advisor.py, lane/true-audit). The
+Executioner's / Oblivion Orb anti-heal rows left with the group split of
+S144-P-1162. The set only shrinks.
 
 Truth is the current DS patch catalog
 (``data/daemon_slayer/<current.txt>/items.json``), recipe trees walked along
@@ -88,9 +88,6 @@ _UPGRADE_BLOCK_BASELINE = {
     ("Gluttonous Greaves", "Immortal Path"),
     ("Ionian Boots of Lucidity", "Crimson Lucidity"),
     ("Sorcerer's Shoes", "Spellslinger's Shoes"),
-    # Anti-heal groups: a component and its upgrade in one non-chain group.
-    ("Executioner's Calling", "Chempunk Chainsword"),
-    ("Oblivion Orb", "Morellonomicon"),
 }
 
 
