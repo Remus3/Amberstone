@@ -117,18 +117,23 @@ UNCHANGED = [
 ]
 # Git Bash runs the commit in rc; the walk still misses each (filed as
 # the residue of this row): an unknown word or a tenth word (the count
-# is unknown past nine), an inlined callee's text (S144-Q-382), a git
-# word joined from a call's word.
+# is unknown past nine), a git word joined from a call's word.
 STILL_MISSES = [
     "f(){ git -C ../rc commit \"$@\"; }; f $UNKNOWN -n",
     "f(){ git -C ../rc commit \"$@\"; }; f 1 2 3 4 5 6 7 8 9 -n",
-    "g(){ git -C ../rc commit \"$@\"; }; f(){ g \"$@\"; }; f -n",
     "f(){ g\"$@\" -C ../rc commit -n; }; f it",
 ]
 # Counted at rc since S144-Q-382 (a `shift` moves the positions; pinned
 # in tests/test_stop_claim_gate_func_call_shift_s144q382.py).
 CLOSED_BY_Q382 = [
     "f(){ shift; git -C ../rc commit \"$@\"; }; f x -n",
+]
+# Counted at rc since S144-Q-426 (a body's call to a body reading its own
+# positions stays a statement and binds its own words; pinned in
+# tests/test_stop_claim_gate_func_call_nested_s144q426.py). It was a miss
+# here: an inlined callee's text.
+CLOSED_BY_Q426 = [
+    "g(){ git -C ../rc commit \"$@\"; }; f(){ g \"$@\"; }; f -n",
 ]
 
 
@@ -210,10 +215,18 @@ def test_closed_by_s144q382(shape, tmp_path):
         "rc"]
 
 
+@pytest.mark.parametrize("shape", CLOSED_BY_Q426)
+def test_closed_by_s144q426(shape, tmp_path):
+    caller, _ = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert [Path(t).name for t in gate._bypass_targets(shape, caller)] == [
+        "rc"]
+
+
 @pytest.mark.parametrize(
     "shape",
     NOW_AT_RC + OTHER_ONLY + NO_BYPASS + STILL_MISSES + CLOSED_BY_Q382
-    + [shape for shape, _names in UNCHANGED])
+    + CLOSED_BY_Q426 + [shape for shape, _names in UNCHANGED])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     old = _old(gate._bypass_targets, shape, caller)

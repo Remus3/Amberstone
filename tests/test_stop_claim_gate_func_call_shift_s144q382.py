@@ -20,7 +20,8 @@ DECISIONS (recorded in the commit):
   moves them anyway, so `$1` reads empty: a MISS left (STILL_MISSES).
 - A chained or conditional `shift`, `shift | true`, `set --`, a tenth
   word and an inlined callee's positions stay as they were
-  (STILL_MISSES; filed as the S144-Q-382 residue).
+  (STILL_MISSES; filed as the S144-Q-382 residue). The inlined callee's
+  positions count since S144-Q-426 (CLOSED_BY_Q426).
 
 The fix is a mode (_FUNC_CALL_SHIFT): True reads it, False never (the
 walk before this row). It moves _has_bypass, so the memo key reads it;
@@ -76,8 +77,7 @@ UNCHANGED_AT_RC = [
 # Bash runs each in rc; the walk still misses each (the S144-Q-382
 # residue): a chained or conditional `shift`, a pipeline one (bash runs
 # it in a child, so nothing moves and `$1` is the word passed), a `shift
-# N` past the count (bash refuses it), `set --`, a tenth word, an
-# inlined callee's positions.
+# N` past the count (bash refuses it), `set --`, a tenth word.
 STILL_MISSES = [
     "f(){ if true; then shift; fi; C=$1; }; f x " + _GIT + "; $C",
     "f(){ true && shift; C=$1; }; f x " + _GIT + "; $C",
@@ -85,6 +85,12 @@ STILL_MISSES = [
     "f(){ shift 3; C=$1; }; f " + _GIT + " y; $C",
     "f(){ set -- " + _GIT + "; C=$1; }; f; $C",
     "f(){ shift; C=$9; }; f 1 2 3 4 5 6 7 8 9 " + _GIT + "; $C",
+]
+# Bash runs it in rc; missed here before S144-Q-426 (an inlined callee's
+# positions), counted at rc since, with an unplaced count after it (fail
+# closed; pinned in tests/test_stop_claim_gate_func_call_nested_s144q426.py
+# for the rows it closes).
+CLOSED_BY_Q426 = [
     "f(){ shift; $1; }; g(){ f x \"$@\"; }; g " + _GIT,
 ]
 # Counted with a directory the walk cannot place (fail closed): `local
@@ -164,8 +170,18 @@ def test_still_misses(shape, tmp_path):
     assert gate._bypass_targets(shape, caller) == []
 
 
+@pytest.mark.parametrize("shape", CLOSED_BY_Q426)
+def test_closed_by_s144q426(shape, tmp_path):
+    caller, rc_common = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    targets = gate._bypass_targets(shape, caller)
+    assert [t and Path(t).name for t in targets] == ["rc", None]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+
+
 @pytest.mark.parametrize(
-    "shape", NOW_AT_RC + NO_BYPASS + UNCHANGED_AT_RC + STILL_MISSES + UNPLACED)
+    "shape", NOW_AT_RC + NO_BYPASS + UNCHANGED_AT_RC + STILL_MISSES + UNPLACED
+    + CLOSED_BY_Q426)
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     old = _old(gate._bypass_targets, shape, caller)

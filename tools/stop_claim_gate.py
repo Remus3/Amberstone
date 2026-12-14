@@ -4912,6 +4912,24 @@ def _call_start(text: str) -> tuple:
 # its prefix (the OUTERMOST layer, _bypass_targets_func_args).
 _FUNC_CALL_ARGS = contextvars.ContextVar("stop_claim_gate_func_call_args",
                                          default=True)
+# S144-Q-426: whether a body's call to a defined function whose own text
+# reads a position (_func_nested_kept) is kept as its statement in the
+# body's text (_func_body_text), not replaced by that text. The callee's
+# `$1` belongs to its own call, so with its text in the body the body
+# bound none (_func_pos_bindable) and `g(){ git -C <rc> commit $1; }; f(){
+# g $2; }; f a -n` was a miss; kept, the body's walk (which gets the
+# defined functions, S144-Q-343) makes the call and binds its words from
+# the values the caller bound (measured with Git Bash 5.2.37: the commit
+# runs in <rc>). Only under _FUNC_CALL_ARGS. True keeps; False never (the
+# reading before S144-Q-426). It moves _has_bypass, so the memo key reads
+# it; a top-level _has_bypass of a command _func_call_nested_hint names is
+# the walk without it OR the walk with it (_has_bypass_func_call_nested,
+# the OUTERMOST layer), and _bypass_targets keeps the answer without it
+# as its prefix (the OUTERMOST layer, _bypass_targets_func_call_nested).
+_FUNC_CALL_NESTED = contextvars.ContextVar(
+    "stop_claim_gate_func_call_nested", default=True)
+# S144-Q-426: the function heads a nested call needs (caller and callee).
+_FUNC_NESTED_HEADS = 2
 # S144-Q-361: the positions bound, as variable names (bash reads `$10` as
 # `${1}0`; the walk reads it as the name "10", never bound).
 _FUNC_POSITIONS = tuple("123456789")
@@ -7070,7 +7088,11 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
         lead, called = _call_parts(rest)
         called_sub = called not in state["defs"] and called in subdefs
         if called in state["defs"] or called_sub:
-            if depth + 1 < _FUNC_CALL_DEPTH:
+            if depth + 1 < _FUNC_CALL_DEPTH and _func_nested_kept(
+                    state, called, depth + 1, sub=called_sub):
+                # S144-Q-426: the call stays; the body's walk makes it.
+                lines.append(rest)
+            elif depth + 1 < _FUNC_CALL_DEPTH:
                 text = _func_body_text(state, called, depth + 1,
                                        prefix=prefix, sub=called_sub)
                 if prefix and text.strip():
@@ -7079,6 +7101,48 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
             continue
         lines.append(rest)
     return "\n".join(line for line in lines if line.strip())
+
+
+def _func_nested_kept(state: dict, called: str, depth: int, *,
+                      sub: bool) -> bool:
+    """Return whether a body's call to CALLED stays a statement (S144-Q-426).
+
+    True under _FUNC_CALL_NESTED and _FUNC_CALL_ARGS when CALLED's own
+    text at DEPTH (_func_body_text, with prefix words, as
+    _func_pos_bindable reads it; SUB: its subshell body) reads a position:
+    that position is bound by this call's words, not by the body's. Pure.
+    """
+    if (_FUNC_CALL_NESTED.get() is not True
+            or _FUNC_CALL_ARGS.get() is not True):
+        return False
+    return _func_pos_refs(_func_body_text(state, called, depth, prefix=True,
+                                          sub=sub))
+
+
+def _func_call_nested_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _FUNC_CALL_NESTED.
+
+    S144-Q-426: only a COMMAND _func_args_hint names (a function head and
+    a positional reference) with a second function head (_FUNC_ASSIGN_HINT)
+    does, and only with that mode and _FUNC_CALL_ARGS on. Pure.
+    """
+    return bool(_FUNC_CALL_NESTED.get() is True
+                and _FUNC_CALL_ARGS.get() is True
+                and (len(_FUNC_ASSIGN_HINT.findall(command))
+                     >= _FUNC_NESTED_HEADS)
+                and _func_args_hint(command))
+
+
+def _func_nested_sdefs_hint(command: str) -> bool:
+    """Return whether COMMAND may keep a call to a subshell body.
+
+    S144-Q-426: a COMMAND _func_call_nested_hint names with a subshell
+    function head (_FUNC_CALL_SUB_HINT): a call kept in a body
+    (_func_nested_kept) to such a body is made by the body's walk, which
+    needs the subshell bodies handed on (_FUNC_SUB_SDEFS). Pure.
+    """
+    return bool(_func_call_nested_hint(command)
+                and _FUNC_CALL_SUB_HINT.search(command))
 
 
 def _func_call_read(state: dict, statement: str,
@@ -7171,6 +7235,11 @@ def _func_pos_bindable(state: dict, name: str, *, sub: bool) -> bool:
     if (not _func_pos_refs("\n".join(statements))
             or _func_moves(statements)):
         return False
+    if (_FUNC_CALL_NESTED.get() is True
+            and _FUNC_CALL_ARGS.get() is True):
+        # S144-Q-426: such a body's call stays a statement
+        # (_func_nested_kept), so no body it calls puts its text in.
+        return True
     subdefs = (state.get("subdefs", {})
                if _FUNC_CALL_SUB.get() is True else {})
     for statement in statements:
@@ -13508,17 +13577,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_CALL_ARGS_SPLIT False: the answer before S144-Q-425 exactly), and
     only a COMMAND _call_args_split_hint names that it does not count is
     walked again splitting them as bash does (_has_bypass_call_args_split),
-    so it only adds."""
+    so it only adds.
+
+    S144-Q-426: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run replacing a body's call by its callee's text
+    (_FUNC_CALL_NESTED False: the answer before S144-Q-426 exactly), and
+    only a COMMAND _func_call_nested_hint names that it does not count is
+    walked again keeping such a call (_has_bypass_func_call_nested), so it
+    only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _CALL_ARGS_SPLIT.get() is True:
+        if _FUNC_CALL_NESTED.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_call_args_split, extra=extra, expand=expand,
+                _has_bypass_func_call_nested, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_call_args_split_walk(command, extra=extra,
-                                                expand=expand, late=late)
+        return _has_bypass_func_call_nested_walk(command, extra=extra,
+                                                 expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_func_call_nested(command: str, *, extra: bool, expand: bool,
+                                 late: bool) -> bool:
+    """Return the walk without the S144-Q-426 kept call, or with it."""
+    # S144-Q-426: the top-level walk with _FUNC_CALL_NESTED False (the
+    # answer before S144-Q-426 exactly) OR, for a COMMAND
+    # _func_call_nested_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_NESTED.set(False)
+    try:
+        found = _has_bypass_func_call_nested_walk(command, extra=extra,
+                                                  expand=expand, late=late)
+    finally:
+        _FUNC_CALL_NESTED.reset(token)
+    if found or not _func_call_nested_hint(command):
+        return found
+    return _has_bypass_func_call_nested_walk(command, extra=extra,
+                                             expand=expand, late=late)
+
+
+def _has_bypass_func_call_nested_walk(command: str, *, extra: bool,
+                                      expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_NESTED mode."""
+    # S144-Q-426: COMMAND has its comments removed; S144-Q-425 is the
+    # layer inside it.
+    if _CALL_ARGS_SPLIT.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_args_split, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_args_split_walk(command, extra=extra,
+                                            expand=expand, late=late)
 
 
 def _has_bypass_call_args_split(command: str, *, extra: bool, expand: bool,
@@ -13781,7 +13888,9 @@ def _has_bypass_func_sub_sdefs(command: str, *, extra: bool, expand: bool,
                                                 expand=expand, late=late)
     finally:
         _FUNC_SUB_SDEFS.reset(token)
-    if found or not _func_sub_sdefs_hint(command):
+    # S144-Q-426: or a call kept in a body to a subshell body.
+    if found or not (_func_sub_sdefs_hint(command)
+                     or _func_nested_sdefs_hint(command)):
         return found
     return _has_bypass_func_sub_sdefs_walk(command, extra=extra,
                                            expand=expand, late=late)
@@ -14168,12 +14277,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-385: the outermost layer is now _INDIRECT_EXPAND's.
     S144-Q-424: the outermost layer is now _ANSI_C_CTRL's.
     S144-Q-425: the outermost layer is now _CALL_ARGS_SPLIT's.
+    S144-Q-426: the outermost layer is now _FUNC_CALL_NESTED's.
     """
-    if _CALL_ARGS_SPLIT.get() is True:
-        return _has_bypass_call_args_split(command, extra=True, expand=True,
-                                           late=True)
-    return _has_bypass_call_args_split_walk(command, extra=True, expand=True,
+    if _FUNC_CALL_NESTED.get() is True:
+        return _has_bypass_func_call_nested(command, extra=True, expand=True,
                                             late=True)
+    return _has_bypass_func_call_nested_walk(command, extra=True,
+                                             expand=True, late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -14842,12 +14952,13 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # _INDIRECT_EXPAND.
     # S144-Q-424: its `$'...'` spans by _ANSI_C_CTRL.
     # S144-Q-425: its call words by _CALL_ARGS_SPLIT.
+    # S144-Q-426: its body calls by _FUNC_CALL_NESTED.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
            _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
-           _CALL_ARGS_SPLIT.get() is True,
+           _CALL_ARGS_SPLIT.get() is True, _FUNC_CALL_NESTED.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -17702,9 +17813,42 @@ def _bypass_targets(command, cwd):
     S144-Q-425 exactly), then, for a COMMAND _call_args_split_hint names
     that the walk splitting them as bash does counts, each target that
     walk places that it does not name yet: `f(){ $1; }; f $'git -C <rc>
-    commit -n \\'x'` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_call_args_split,
+    commit -n \\'x'` -> [<rc>].
+
+    S144-Q-426: the OUTERMOST layer, around every one above: a body's call
+    is replaced by its callee's text (_FUNC_CALL_NESTED False: the answer
+    before S144-Q-426 exactly), then, for a COMMAND _func_call_nested_hint
+    names that the walk keeping such a call counts, each target that walk
+    places that it does not name yet: `g(){ git -C <rc> commit $1; }; f(){
+    g $2; }; f a -n` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_call_nested,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_func_call_nested(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-426)."""
+    if _FUNC_CALL_NESTED.get() is not True:
+        return _bypass_targets_call_args_split(command, cwd)
+    token = _FUNC_CALL_NESTED.set(False)
+    try:
+        base = _bypass_targets_call_args_split(command, cwd)
+    finally:
+        _FUNC_CALL_NESTED.reset(token)
+    if None in base or not _func_call_nested_hint(command):
+        return base
+    # The walk keeping the call must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-425).
+    if not _memo_scope(functools.partial(
+            _has_bypass_func_call_nested_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_args_split(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-425):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_call_args_split(command: str, cwd: str) -> list:
@@ -18019,7 +18163,9 @@ def _bypass_targets_func_sub_sdefs(command: str, cwd: str) -> list:
         base = _bypass_targets_sub_local(command, cwd)
     finally:
         _FUNC_SUB_SDEFS.reset(token)
-    if None in base or not _func_sub_sdefs_hint(command):
+    # S144-Q-426: or a call kept in a body to a subshell body.
+    if None in base or not (_func_sub_sdefs_hint(command)
+                            or _func_nested_sdefs_hint(command)):
         return base
     # The walk with the reading must count COMMAND (as for S144-Q-373): a
     # reading that only drops a count must not read as a counted command
@@ -18544,7 +18690,10 @@ def _bypass_targets_func_sub_defs(command: str, cwd: str) -> list:
         base = _bypass_targets_func_body(command, cwd)
     finally:
         _FUNC_SUB_DEFS.reset(token)
-    if None in base or not _func_sub_defs_hint(command):
+    # S144-Q-426: a call kept in a body (_func_nested_kept) is made by the
+    # body's walk, which needs the functions handed on too.
+    if None in base or not (_func_sub_defs_hint(command)
+                            or _func_call_nested_hint(command)):
         return base
     # The walk with the reading must count COMMAND (as for S144-Q-342);
     # _has_bypass needs no layer of its own (see _FUNC_SUB_DEFS).

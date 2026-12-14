@@ -22,9 +22,10 @@ leaves unpaired): `\"` inside "..." and $"...", `\'` / `\"` outside
 quotes and `\'` closing a '...' span. Each was measured in Git Bash; each
 the walk already counted on the base (the fallback reading happened to
 agree), so they are pinned UNCHANGED, and the one bash does not run with
-`-n` is pinned NOT_RUN. STILL_MISSED: a call in a body passing a position
-its caller bound (`g(){ ...$1; }; f(){ g $2; }; f a -n`) misses with
-plain words too: another root cause, filed S144-Q-426.
+`-n` is pinned NOT_RUN. A call in a body passing a position its caller
+bound (`g(){ ...$1; }; f(){ g $2; }; f a -n`) missed with plain words
+too: another root cause, filed S144-Q-426, which counts both
+(NESTED_AT_RC; tests/test_stop_claim_gate_func_call_nested_s144q426.py).
 
 DECISIONS (recorded in the commit):
 - The words are split again from the call statement with _call_word_piece,
@@ -95,10 +96,10 @@ KEPT_OVERCOUNT = [
 NOT_RUN = [
     "f(){ git -C ../rc commit $2; }; f 'a\\' b -n",
 ]
-# bash runs the commit in rc; not counted, another root cause (filed
-# S144-Q-426: a call in a body passing a position the caller bound).
-# Its plain twin is the same miss.
-STILL_MISSED = [
+# bash runs the commit in rc; missed before S144-Q-426 (a call in a body
+# passing a position the caller bound, another root cause), counted since.
+# Its plain twin was the same miss.
+NESTED_AT_RC = [
     "g(){ git -C ../rc commit $1; }; f(){ g $2; }; f $'a\\' b' -n",
     "g(){ git -C ../rc commit $1; }; f(){ g $2; }; f a -n",
 ]
@@ -173,11 +174,12 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_still_missed(shape, tmp_path):
+@pytest.mark.parametrize("shape", NESTED_AT_RC)
+def test_a_nested_call_counts_since_s144q426(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize(("text", "args"), [
