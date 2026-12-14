@@ -8215,6 +8215,32 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `tools/hz_shadow_report.py`; besides the two generator commits above, the unlanded
   `lane/repo-backup-s158` branch carries one logging-only generator commit (`e45fb6ce7`). No game answers either open question (regen at all; monolith vs
   shard).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 274, 2026-12-14, source read at `2e0d52885`;
+  no game up, :8888 `/api/state` and :2999 both gave curl 000; NOT a tick; S144-G-202).** STALE in
+  the cycle 259 block (kept as its record): "DS is now 16.23.1", "ten patches" and the
+  `BACKLOG.md:3415` cite. The s186 C1 bump (`3617283640`, 2026-12-09, ENGINE 1.293.0) moved DS to
+  16.24.1 (`data/daemon_slayer/current.txt`), and the BACKLOG row ("HZ-A Lane A v4 laning-scenario
+  data-table regen") is now `BACKLOG.md:3441`, still saying the tables "cannot be shadow-validated
+  until a real ALIVE laning tick exists". THE VERDICT HOLDS (CANDIDATE for "Not actually
+  live-gated" as SUPERSEDED; a human moves it). (1) Corpus unchanged: the main checkout's
+  `data/hz_choice_shadow.jsonl` is still mtime 2026-08-06, last `ts` 2026-08-02;
+  `python tools/hz_shadow_report.py --choice-path <repo>/data/hz_choice_shadow.jsonl --json`
+  (read-only, exit 0) again gives laning `total` 58806, `comparable_covered` 8900, `agree` 3757
+  (0.4221), per mode sr 1974 / 3042, aram 1761 / 5818, arena 21 / 36, client 1 / 4, build 0.
+  `_is_non_laning_native_state` still sits at `tools/hz_shadow_report.py:292`, its skip at `:437`.
+  (2) Tables unchanged: zero commits since `da55ef70b` touch `data/daemon_slayer/laning_scenarios/`;
+  the same 7 tracked tables (last commits `640afcd42` / `625cf3cd6` / `013942534`) still end in
+  `"schema":"laning_scenarios/v3"`, and the generator still emits only `laning_scenarios/v4`
+  (`core/laning_scenario_precompute.py:51` / `:947`; `fallback_patch` import `:169`, use `:982`).
+  Measured in-process: `resolve_patch()` = 16.24.1, no 16.24.1 table, and
+  `_latest_available_patch` (`:1035`) serves 16.13.1 for sr / aram / arena, so the prior-patch
+  fallback gap is now eleven patches. (3) The ADRs stand: ADR-013 `:240` ("stops being owed *to
+  this row*"), `:284` ("do not build the v4") and its "Update 2026-11-14" at `:291` read as cited,
+  and ADR-014 `:171-184` too; the ADR-013 `:295` bullet's "moved to `16.22.1`" / "nine patches old"
+  is now two patches behind (an ADR edit, not this lane's write set). Zero commits since
+  `da55ef70b` on main or any lane/* branch touch the generator, ADR-013, ADR-014 or
+  `tools/hz_shadow_report.py`, except the same unlanded `lane/repo-backup-s158` logging-only
+  commit (`e45fb6ce7`). No game answers either open question (regen at all; monolith vs shard).
 - **G7-17** (was G17) R76 Arena deterministic-coach shadow flip gate - **RAIL RE-RUN 2026-07-18; FLIP
   CONTRAINDICATED.** **CORRECTION: the row's "the file is now ~952 KB, this rail may now be readable"
   growth inference was WRONG.** The file has NOT grown - `data/arena_coach_shadow.jsonl` is 952,382
