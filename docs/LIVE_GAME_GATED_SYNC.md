@@ -1831,6 +1831,34 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   Whether `:2999` exposes a stack count is still NOT probed (no game). Live probe
   2026-12-03T18:40-06:00: RC `:8888` `/api/state` curl status 000, `:2999` allgamedata 000, DS
   `:8860` `/health` empty; no game.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 266, S144-G-194, read at `62d19b5dc0`;
+  NOT a tick).** The cycle-250 block above was read at ENGINE `1.292.0` / patch `16.23.1`; DS is now
+  `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS. Since `4eadd7b4d` only `agents/daemon_slayer/server.py` and
+  `core/daemon_slayer_client.py` changed among the files the block cites (s185 C35 loopback bind,
+  C45a log redaction / runtime paths, REL-7); `rank.py`, `dps.py`, `_passive_damage_overrides.py` and
+  `core/archetype_picks.py` are byte-unchanged. (1) Re-derived cites: `rank.py` flag `:1002`,
+  forwards `:1266` / `:1392` (unchanged). Server parses it on exactly three routes: `_route_dps`
+  `:713` (was `:711`, default False; `apply_extra_shot_procs` `:714`), `_route_rank` `:875` (was
+  `:873`, default False; extra shot `:876`), `_route_rank_onhit` `:2230` (was `:2228`, default TRUE);
+  no fourth route. RC side: `rank_for` (`:713`) flag `:747` (was `:729`), body key only when True
+  `:853-854` (was `:835-836`), extra shot `:748` / `:855-856`; `rank_for_primary_archetype` (`:3066`)
+  flag `:3129` (was `:3111`, default False, forwarded `:3585-3586`); the onhit branch hard-codes
+  `apply_passive_damage=True` into `rank_onhit_for` at `:3477` (was `:3459`); `dps_for` (`:3632`)
+  flag `:3655` (was `:3637`, default False), body key `:3725-3726`. `git grep apply_passive_damage`
+  in `*.py` / `*.js` / `*.mjs` outside the client, `agents/daemon_slayer/` and `tests/`: still only
+  `tools/gated_ds_flag_eyeball.py:10` / `:97`, so the onhit branch is still the ONE live-app sender.
+  (2) COUNTS REPRODUCE in-process: `_PASSIVE_DAMAGE_OVERRIDES` 34 entries, 26 cadence `on_hit`;
+  `_AA_ROUTED_ON_HIT_KEYS` (`:1324`) 6 keys (Akshan P, Gwen P, Kayle E, KogMaw W, Orianna P, Warwick
+  P), so 20 on_hit entries stay unrouted; `aa_routed_on_hit_entry` (`:1343`) None for Lux, Ziggs,
+  Akali, Khazix. `assumed_stacks` still a constant on the same 4 per-stack entries (Orianna 1.0 and
+  Kaisa 2.0 on_hit, Darius 3.0 and Twitch 3.0 dot), fold `:1242`; `compute_dps` reads only the
+  allowlist (`dps.py:1668` -> `aa_routed_on_hit_entry(` `:1676`). (3) `get_archetype_for`
+  (`core/archetype_picks.py:798`, source `default`): Gwen / Kayle / KogMaw `onhit`, Akshan / Kaisa
+  `carry`, Warwick `bruiser`, Orianna `mage` - identical, so the Akshan / Warwick / Orianna credit
+  still reaches no live surface. PREDICATE, EVIDENCE and SUBSTITUTION lines stand unchanged; the
+  `:2999` stack-count question is still NOT probed (no game). Live probe 2026-12-13T21:27-06:00: RC
+  `:8888` `/api/state` 000, `:2999` allgamedata 000, DS `:8860` `/health` 000, no League process.
 - **G2-22** (was B4) Anti-tank P3.2 - call `antitank.compute_antitank_live` with the live build +
   eyeball scaled %max-HP magnitudes. R93 added Darius E (Apprehend) as a PERCENT_PEN/SUSTAINED row
   (compute_antitank 0.0 -> 0.455, shreds_resist True), so this same eyeball surfaces Darius' shred.
