@@ -960,6 +960,7 @@
             <div class="lv-top8-search" id="lv-top8-search">
               <input type="text" class="lv-top8-search-input"
                      id="lv-top8-search-input" placeholder="Search summoner profile..."
+                     aria-label="Search a summoner to add to My Top 8"
                      autocomplete="off" />
               <!-- s162 v10: online/offline dot removed from the search row
                    (it never represented a real signal - search has no
@@ -1337,7 +1338,8 @@
       <div class="view-section-body" id="user-builds-body">
         <div class="ub-toolbar">
           <input type="text" id="ub-champion-input" list="ub-champion-datalist"
-                 placeholder="Champion (e.g. Tristana)" autocomplete="off" />
+                 placeholder="Champion (e.g. Tristana)"
+                 aria-label="Champion to show saved builds for" autocomplete="off" />
           <datalist id="ub-champion-datalist"></datalist>
           <button type="button" id="ub-add-btn" class="ub-btn ub-btn-primary">+ Add build</button>
           <span class="ub-hint" id="ub-hint">Pick a champion to view their saved builds.</span>
@@ -2504,7 +2506,7 @@
   <div id="input-bar" class="input-bar">
     <form id="input-form" autocomplete="off">
       <span class="input-prompt">&gt;</span>
-      <input id="input-text" type="text" placeholder="Ask Agent 7 - audit, note, status, or chitchat (Enter to send)" />
+      <input id="input-text" type="text" aria-label="Ask Agent 7" placeholder="Ask Agent 7 - audit, note, status, or chitchat (Enter to send)" />
       <button id="input-clear" type="button" class="input-clear hidden" title="clear" aria-label="clear input">×</button>
       <button id="input-send" type="submit">SEND</button>
       <span class="warm-indicator" id="warm-indicator" title="warm Agent 7 session">·</span>
