@@ -23,6 +23,11 @@ S144-P-1071 closed the second logging blind spot: ``logging.basicConfig(filename
 ``FileHandler`` inside the stdlib and takes no ``newline``, so it is a hit. Measured 2026-12-04 over the same tree:
 every production ``basicConfig`` call sets level / format / handlers / stream only (zero ``filename=``), so the
 baseline did not move.
+S144-P-1122 closed the newline-value blind spot: the scan read only whether a ``newline=`` keyword was present, so
+``newline=None`` (the default translation) and a literal ``"\r"`` / ``"\r\n"`` passed as LF-safe, while the
+named-list sweep in tests/test_tracked_writer_lf_sweep.py had read the value since RM-1725. ``_newline_translates``
+now gives both guards one reading. Measured 2026-12-14 over the same tree: no production writer passes a
+``newline=`` other than ``""`` or ``"\n"``, so the baseline did not move.
 PowerShell ``Set-Content`` / ``Add-Content`` / ``Out-File`` write CRLF by design and are not a Python writer shape
 (filed, not scanned here).
 
@@ -80,7 +85,7 @@ def scan_source(src: str) -> list[tuple[int, str]]:
         name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
         kws = {k.arg: k.value for k in node.keywords}
         if name == "write_text":
-            if "newline" not in kws:
+            if _newline_translates(kws):
                 hits.append((node.lineno, "write_text"))
             continue
         if name in _STOCK_FILE_HANDLERS:
@@ -100,12 +105,12 @@ def scan_source(src: str) -> list[tuple[int, str]]:
                 if len(node.args) > pos:
                     mode = _const_str(node.args[pos])
             if (mode and _MODE_RE.match(mode) and "b" not in mode and any(c in mode for c in _WRITE_CHARS)
-                    and "newline" not in kws):
+                    and _newline_translates(kws)):
                 if (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
                         and fn.value.id in _COMPRESSION_MODULES and "t" not in mode):
                     continue  # gzip / bz2 / lzma "w" / "a" are BINARY there; only "wt" / "at" translate
                 hits.append((node.lineno, f"{name} {mode}"))
-            elif mode is None and _has_computed_mode(node, fn, name, kws) and "newline" not in kws:
+            elif mode is None and _has_computed_mode(node, fn, name, kws) and _newline_translates(kws):
                 # A mode the scan cannot read (a variable or a conditional) may be text-mode write: flag it.
                 hits.append((node.lineno, f"{name} <computed mode>"))
             continue
@@ -114,6 +119,18 @@ def scan_source(src: str) -> list[tuple[int, str]]:
                 and "lineterminator" not in kws):
             hits.append((node.lineno, f"csv.{name}"))
     return hits
+
+
+def _newline_translates(kws: dict) -> bool:
+    r"""True unless the call passes a ``newline=`` that stops LF -> CRLF on write (S144-P-1122).
+
+    No keyword and ``newline=None`` are the default universal translation; a literal ``"\r"`` / ``"\r\n"`` writes
+    those separators. Only ``""`` / ``"\n"``, or a value the AST cannot read (``chr(10)``, a name), stop it - the
+    same reading as tests/test_tracked_writer_lf_sweep.py ``_newline_stops_translation`` (RM-1725)."""
+    if "newline" not in kws:
+        return True
+    value = kws["newline"]
+    return isinstance(value, ast.Constant) and value.value not in ("", "\n")
 
 
 def _has_computed_mode(node: ast.Call, fn: ast.AST, name: str, kws: dict) -> bool:
@@ -232,6 +249,40 @@ def test_scanner_is_live():
         "import logging\nlogging.basicConfig(level=10)",
         "import logging\nlogging.basicConfig(handlers=[h], level=10)",
         "import logging\nlogging.basicConfig(stream=sys.stderr)",
+    ]
+    for src in good:
+        assert not scan_source(src), f"scanner flagged an LF-safe spelling: {src!r}"
+
+
+def test_a_newline_value_that_still_translates_is_a_hit():
+    r"""S144-P-1122: a bare ``newline=`` keyword is not enough. ``newline=None`` is the default (universal
+    translation, LF becomes CRLF on Windows) and a literal ``"\r"`` / ``"\r\n"`` writes those separators on purpose,
+    so each is a hit; only ``""`` / ``"\n"`` or a value the AST cannot read (``chr(10)``, a name) stay quiet. The
+    named-list sweep (tests/test_tracked_writer_lf_sweep.py, RM-1725) already reads the value; this tree ratchet
+    read only the keyword's presence."""
+    bad = {
+        "open, newline=None": "open(p, 'w', newline=None)",
+        "open, newline CRLF": "open(p, 'w', newline='\\r\\n')",
+        "open, newline CR": "open(p, 'a', newline='\\r')",
+        "Path.open, newline=None": "p.open('w', newline=None)",
+        "write_text, newline=None": "p.write_text('x', newline=None)",
+        "write_text, newline CRLF": "p.write_text('x', newline='\\r\\n')",
+        "fdopen, newline=None": "import os\nos.fdopen(fd, 'w', newline=None)",
+        "NamedTemporaryFile, newline CRLF": "import tempfile\ntempfile.NamedTemporaryFile('w', newline='\\r\\n')",
+        "gzip.open wt, newline=None": "import gzip\ngzip.open(p, 'wt', newline=None)",
+        "computed mode, newline=None": "open(p, mode_var, newline=None)",
+    }
+    for label, src in bad.items():
+        assert scan_source(src), f"scanner missed {label}"
+    good = [
+        "open(p, 'w', newline='')",
+        "open(p, 'w', newline='\\n')",
+        "open(p, 'w', newline=chr(10))",
+        "open(p, 'w', newline=NL)",
+        "p.write_text('x', newline='')",
+        "open(p, 'r', newline=None)",
+        "open(p, 'wb', newline=None)",
+        "open(p, mode_var, newline=NL)",
     ]
     for src in good:
         assert not scan_source(src), f"scanner flagged an LF-safe spelling: {src!r}"
