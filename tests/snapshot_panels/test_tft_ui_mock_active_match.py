@@ -61,7 +61,9 @@ _EXPECT = {
     },
     "tft_live": {
         "sub": "TFT - stage 4-2 - phase InProgress",
-        "status": "Live",
+        # S144-U-808: the fixture carries the served vision-only
+        # coach.tft_live block and no round file, so never "Live".
+        "status": "Screen read - board and lobby after the first round",
         "cells": [
             ["STAGE", "4-2", False], ["LEVEL", "8", False],
             ["HP", "100", False], ["GOLD", "57", False],

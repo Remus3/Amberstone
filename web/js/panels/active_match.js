@@ -1412,6 +1412,20 @@ function _amTftAsOf(p) {
   return (typeof a.clock === "string" && _AM_CLOCK_RE.test(a.clock)) ? a.clock : null;
 }
 
+// S144-U-808: true when the served provenance block (coach.tft_live, stamped
+// on every TFT envelope by dashboard/_state_builder.py from
+// tft/tft_standalone.py tft_live_status) says the source is the standalone
+// client with no Live Client API AND no per-round file yet (eog false) - its
+// own line then reads "live data unavailable - vision only", so the strip
+// values are screen reads, never "Live". eog true is a round file (board / HP
+// from it), even when an older server sent no tft_as_of. A missing or
+// malformed block is not provenance (false).
+function _amTftVisionOnly(p) {
+  const t = p.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return false;
+  return t.live_api === false && t.eog === false && t.source === "tft_standalone";
+}
+
 // 1 -> "1st", 2 -> "2nd" ... 8 -> "8th".
 export function amOrdinal(n) {
   const v = _amIntIn(n, 1, 8);
@@ -1506,6 +1520,8 @@ export function amLiveFallbackModel(mode, phase, payload) {
              !hasData ? "Unavailable - no live feed from the TFT client yet."
                // honest provenance: the round file lags planning-phase changes
                : asOf ? `Board, HP and placement as of ${asOf} (last combat start)`
+               // S144-U-808: no round file yet on the standalone client
+               : _amTftVisionOnly(p) ? "Screen read - board and lobby after the first round"
                : "Live"],
     rows: [["STAGE", dash(stage)], ["LEVEL", dash(level)], ["HP", out ? "OUT" : dash(hp)], ["GOLD", dash(gold)]],
     build: "Units appear after the TFT client writes its first round.",

@@ -330,6 +330,21 @@ class TftFixtureTests(unittest.TestCase):
         self.assertEqual(coach.get("gold"), 57)
         self.assertNotIn("hp", coach)
 
+    def test_live_fixture_carries_the_served_vision_only_provenance(self) -> None:
+        # S144-U-808: every served TFT envelope carries coach.tft_live
+        # (dashboard/_state_builder.py, tft/tft_standalone.py
+        # tft_live_status). A no-round-file standalone game is the
+        # vision-only block, verbatim from the recorded s136 rows; without
+        # it the status line had no provenance to read and said "Live".
+        coach = _load_fixture("active_match_tft_live.json").get("coach") or {}
+        self.assertEqual(coach.get("tft_live"), {
+            "source": "tft_standalone",
+            "live_api": False,
+            "eog": False,
+            "line": "TFT standalone client: live data unavailable - vision only.",
+        })
+        self.assertNotIn("tft_as_of", coach)
+
 
 class TftRoundFixtureTests(unittest.TestCase):
     """RM-944: ?ui_mock=1&mode=tft_round, a verbatim recorded /api/state

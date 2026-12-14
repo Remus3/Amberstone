@@ -365,6 +365,69 @@ test("as-of provenance: the status line names the round file's game clock", () =
   assert.strictEqual(bad.status[1], "Live");
 });
 
+// S144-U-808: the served coach.tft_live block (dashboard/_state_builder.py
+// stamps it on every TFT envelope from tft/tft_standalone.py tft_live_status)
+// is the status line's provenance. MEASURED on the recorded s136 run
+// (ops/runtime/tft_qa/20261025-162857 rows 1-4, game clock 0:28-1:28): the
+// standalone client, no round file yet, stage / level / HP / gold read from
+// the screen, the server's own line "live data unavailable - vision only" -
+// and the status said "Live". Recorded row 4's coach, identifiers dropped.
+const TFT_GAME_START_SCREEN_READ = {
+  mode: "tft", game_time_s: 83.8, stage: 1, round: 3, level: 1, gold: 0,
+  health: 100, stage_round: "1-3", game_time: "1:28",
+  tft_live: { source: "tft_standalone", live_api: false, eog: false,
+              line: "TFT standalone client: live data unavailable - vision only." },
+};
+
+test("S144-U-808: a screen read with no round file is never called Live", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", TFT_GAME_START_SCREEN_READ);
+  assert.strictEqual(m.hasData, true);
+  assert.deepStrictEqual(m.rows, [["STAGE", "1-3"], ["LEVEL", "1"], ["HP", "100"], ["GOLD", "0"]]);
+  assert.deepStrictEqual(m.status,
+    ["TFT LIVE DATA", "Screen read - board and lobby after the first round"]);
+  assert.doesNotMatch(m.status[1], /\blive\b/i);
+});
+
+test("S144-U-808: the round file's as-of still wins over the screen-read line", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ,
+    tft_as_of: { game_s: 98, clock: "1:38", age_s: 8.1, basis: "combat_start" },
+    tft_live: { ...TFT_GAME_START_SCREEN_READ.tft_live, eog: true },
+  });
+  assert.strictEqual(m.status[1], "Board, HP and placement as of 1:38 (last combat start)");
+  // A round file with no as-of (the pre-RM-953 server: recorded runs
+  // 20261025-085349 / -104400 / -131926 served eog true, no tft_as_of, on
+  // every row after the first) is not a screen read.
+  const noAsOf = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ, standing: 5,
+    tft_live: { ...TFT_GAME_START_SCREEN_READ.tft_live, eog: true },
+  });
+  assert.strictEqual(noAsOf.status[1], "Live");
+});
+
+test("S144-U-808: Live only when the served source is not the vision-only client", () => {
+  const live = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ,
+    tft_live: { source: "live_client", live_api: true, eog: false,
+                line: "TFT: Live Client API connected." },
+  });
+  assert.strictEqual(live.status[1], "Live");
+  // A payload with no provenance block keeps the old line (every served TFT
+  // envelope carries one; only hand-built payloads lack it).
+  const { tft_live: _drop, ...bare } = TFT_GAME_START_SCREEN_READ;
+  assert.strictEqual(amLiveFallbackModel("tft", "InProgress", bare).status[1], "Live");
+  // A malformed block is not provenance either.
+  for (const junk of [null, "tft_standalone", [], { live_api: "false" }]) {
+    const m = amLiveFallbackModel("tft", "InProgress",
+      { ...TFT_GAME_START_SCREEN_READ, tft_live: junk });
+    assert.strictEqual(m.status[1], "Live", JSON.stringify(junk));
+  }
+  // No data at all stays the Unavailable line whatever the block says.
+  const none = amLiveFallbackModel("tft", "InProgress",
+    { mode: "tft", tft_live: TFT_GAME_START_SCREEN_READ.tft_live });
+  assert.strictEqual(none.status[1], "Unavailable - no live feed from the TFT client yet.");
+});
+
 test("amOrdinal", () => {
   assert.deepStrictEqual([1, 2, 3, 4, 8].map(amOrdinal), ["1st", "2nd", "3rd", "4th", "8th"]);
   for (const bad of [0, 9, null, "2", NaN]) assert.strictEqual(amOrdinal(bad), "-");

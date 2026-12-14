@@ -7211,3 +7211,31 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - Green at the tip. Two mutations of the shared band, each reverted: 30 -> 44 px wide gives 24 / 36 red (the crown's band takes the self row's copy box, promote takes copy, kick takes promote); 30 -> 26 px gives 12 / 36 red (no reach past the box).
 - 5-phase audit: STRUCTURE / TYPOGRAPHY / HIT-TARGETS / HIERARCHY not applicable (no markup, CSS or painted change; test and doc only). ASCII: 0 non-ASCII and 0 CR bytes added.
 - Reverses if: the PARTY row drops its 4 px action gap or its ::before bands. In that case re-derive the reach floor in this pin; never loosen the own-box rule.
+
+### S144-U-808 - a TFT screen read with no round file is never called "Live" (s144 uiux cycle 755)
+
+- Method: a value-shape audit of the TFT ui_mock fixtures against the recorded `/api/state` rows of the seven s134 / s136 TFT QA runs, then a headless render of the row shapes no fixture covered.
+- Defect, measured in headless Chromium at 1920x920: the recorded s136 run 20261025-162857 opens with 4 rows (game clock 0:28 to 1:28) of one shape: the standalone client, no round file yet, and STAGE / LEVEL / HP / GOLD read from the screen.
+  - The served `coach.tft_live` read `live_api false, eog false`, with the line "live data unavailable - vision only".
+  - The Active Match status said "TFT LIVE DATA / Live".
+  - Run 20261025-153652 opens with 1 such row. The 3 older runs never have this shape.
+- Fix: `web/js/panels/active_match.js` `_amTftVisionOnly`. When the served block reads the `tft_standalone` source with `live_api false` and `eog false`, and there is no as-of, the status reads "Screen read - board and lobby after the first round".
+  - The round file's as-of line still wins.
+  - `eog true` without an as-of keeps "Live". Measured: the 3 pre-RM-953 runs sent this on every row after the first.
+  - A Live Client source keeps "Live".
+  - A missing or malformed block keeps "Live" (no provenance to read).
+- Fixture: `web/data/ui_mock/active_match_tft_live.json` gains the served vision-only `coach.tft_live` block, verbatim from those rows. Every served TFT envelope carries it (`dashboard/_state_builder.py`).
+- Pins:
+  - `web/js/panels/active_match_tft.test.mjs`: 3 new tests.
+  - `tests/snapshot_panels/test_tft_game_start_screen_read_status_s144u808.py`: 2 tests over recorded rows 4 and 5, identifiers dropped.
+  - `tests/test_active_match_mock_fixtures.py`: the fixture block.
+  - `test_tft_ui_mock_active_match.py`: its tft_live expectation is updated.
+  - Red before the fix: 2 snapshot tests and 1 node test.
+- 5-phase audit, on the headless ui_mock tft_live render:
+  - STRUCTURE: no horizontal scroll at 1920 / 1280 / 840, and the status text is not clipped. The line is 51 characters, the same length as the Unavailable line, so the strip geometry is unchanged (the shared-geometry pin passes).
+  - TYPOGRAPHY: computed 22 px / 400 status text and a 16 px / 700 label, both on tokens.
+  - HIT-TARGETS: not applicable (no control added).
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: unchanged (same status row and classes).
+- Also seen, already fixed: before the S136 T11 engine fix, the overlay BOARD painted a unit named "unavailable" from the reader's no-read `board_str`. `tft/tft_coach_engine.py` now blanks it. The recorded rows predate that fix.
+- Reverses if: `tft_live_status` changes its `live_api` / `eog` / `source` contract, or the dashboard gains a real per-field provenance tag for the strip.
