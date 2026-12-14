@@ -578,6 +578,33 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // -- Helpers ---------------------------------------------------------
   // The visible connection state now lives in the heartbeat pill's color:
   // green when connected, muted gray when offline/pending.
+  // S144-U-758: colour was the state's only carrier and the pill read as
+  // one loose "<heart> -" text node. The painted pill is unchanged (heart +
+  // clock); a visually hidden .hb-sr line before the clock names the link
+  // and its state, and the "-" placeholder is aria-hidden until a beat.
+  const _HB_SAY = {
+    connecting: "Live link connecting",
+    connected: "Live link connected",
+    closed: "Live link lost, reconnecting",
+    error: "Live link error, reconnecting",
+  };
+  let _hbLink = "offline";
+  let _hbClock = "";
+  function _hbSpeak() {
+    if (!hbEl) return;
+    const sr = hbEl.querySelector(".hb-sr");
+    const tm = hbEl.querySelector(".hb-time");
+    if (!sr || !tm) return;
+    const head = _HB_SAY[_hbLink] || "Live link offline";
+    sr.textContent = _hbClock ? `${head}, last update ` : `${head}, no update yet`;
+    tm.textContent = _hbClock || "-";
+    if (_hbClock) tm.removeAttribute("aria-hidden");
+    else tm.setAttribute("aria-hidden", "true");
+  }
+  function _hbBeat(clock) {
+    _hbClock = typeof clock === "string" ? clock.trim() : "";
+    _hbSpeak();
+  }
   function setStatus(label, cls) {
     if (statusPill) {
       statusPill.title = label;
@@ -587,6 +614,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       hbEl.classList.toggle("hb-connected", cls === "connected");
       hbEl.classList.toggle("hb-offline", cls !== "connected");
       hbEl.title = label;
+      _hbLink = label;
+      _hbSpeak();
     }
   }
   function _pulseStatus() {
@@ -7784,8 +7813,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (env.type === "heartbeat") {
         // 12hr AM/PM clock (user 2026-04-29). Wider than 24h compact
         // but matches the rest of the wall-clock displays in the app.
+        // S144-U-758: only the clock is written; the heart stays in the
+        // markup and _hbSpeak names the link for a screen reader.
         const hbT = new Date((env.t || Date.now()/1000) * 1000);
-        hbEl.textContent = `\u2665 ${_to12(hbT)}`;
+        _hbBeat(_to12(hbT));
         hbEl.classList.remove("hb-pulse");
         void hbEl.offsetWidth;
         hbEl.classList.add("hb-pulse");

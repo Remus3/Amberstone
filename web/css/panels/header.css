@@ -312,6 +312,21 @@ footer .prefs-chip:hover { color: var(--text); }
  * to carry this). Green when live, muted gray when offline/pending. */
 .hb.hb-connected { color: var(--good); opacity: 1; }
 .hb.hb-offline   { color: var(--text-dim); opacity: 0.55; }
+/* S144-U-758: the spoken line that names the live link and its state
+ * ("Live link connected, last update" + the painted clock). Visually
+ * hidden: the painted pill stays the heart and the clock. */
+.hb .hb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 
 .title {
   font-size: 21px;

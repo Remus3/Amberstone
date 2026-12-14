@@ -109,7 +109,10 @@
       <!-- heartbeat moved up to row 1 (2026-04-25), pinned to right via
            .hb's margin-left:auto so the connection-state heartbeat sits
            at a fixed position regardless of which row-1 pills populate. -->
-      <span id="heartbeat" class="hb hb-offline">♥ -</span>
+      <!-- S144-U-758: the painted pill is the heart and the clock; the
+           .hb-sr line names the live link and its state for a screen
+           reader (colour was its only carrier). main.js _hbSpeak writes it. -->
+      <span id="heartbeat" class="hb hb-offline"><span class="hb-glyph" aria-hidden="true">&#9829;</span> <span class="hb-sr">Live link offline, no update yet</span><span class="hb-time" aria-hidden="true">-</span></span>
     </div>
   </header>
 
