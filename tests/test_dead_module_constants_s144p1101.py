@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -67,6 +67,16 @@ One more joined in S144-P-1180, from the same scan:
   alone). ``check`` calls ``fixture_horde_event`` and reads the event's keys
   itself, and the test pins the fixture's key set through that function.
 
+One more joined in S144-P-1181, from the same scan:
+
+- core/safe_coach_output.py ``coach_status_text``: added in b88e09eabd as a
+  pure helper beside ``classify_coach_error`` and never called outside
+  tests/test_safe_coach_output_true_audit_s144.py (``git log -S`` names that
+  commit alone). ``_degrade`` classifies once and builds the same
+  ``(<Mode> coach paused - <reason>)`` line itself, because it also needs
+  the reason alone to decide whether the log carries a traceback; the test
+  pins the line's shape through the decorator.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -105,6 +115,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "docs/_rescore/tally.py": (("dist_table",), ("parse_rows", "pct", "main")),
     "tools/gated_vision_pillow.py": (("find_listener",), ("find_listeners", "read_process")),
     "tools/gated_lx02_payload_check.py": (("fixture_horde_keys",), ("fixture_horde_event", "check", "FIXTURE")),
+    "core/safe_coach_output.py": (
+        ("coach_status_text",),
+        ("classify_coach_error", "_degrade", "safe_coach_output"),
+    ),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -185,3 +199,6 @@ def test_token_scanner_controls():
     assert _token_hits("keys = lx02.fixture_horde_keys()") == ["fixture_horde_keys"]
     assert _token_hits("want_event = fixture_horde_event(fixture)") == []
     assert _token_hits("fixture_horde_keys_v2 = set()") == []
+    assert _token_hits("s = sco.coach_status_text('ARAM', exc)") == ["coach_status_text"]
+    assert _token_hits("reason = classify_coach_error(exc)") == []
+    assert _token_hits("def coach_status_text_v2(m, e):") == []

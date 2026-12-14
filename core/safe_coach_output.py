@@ -115,11 +115,6 @@ def _classify(exc: BaseException) -> str:
     return INTERNAL
 
 
-def coach_status_text(mode_name: str, exc: BaseException) -> str:
-    """The degraded status line, e.g. "(ARAM coach paused - rate limited)"."""
-    return f"({mode_name} coach paused - {classify_coach_error(exc)})"
-
-
 def _patch_artifact(coach, status: str) -> None:
     """Set `immediate` in the coach's artifact, keeping every other field."""
     out_path = getattr(coach, "_out", None)
