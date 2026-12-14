@@ -1988,7 +1988,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   border: 1px solid var(--border-soft);
   border-radius: 4px;
   cursor: pointer;
-  font-size: 14px; padding: 0;
+  /* S144-U-802: glyphs 14 -> 16px floor, in the same boxes */
+  font-size: var(--fs-xs); padding: 0;
   transition: color 0.12s, border-color 0.12s, background 0.12s;
 }
 .lv-member-action::before {

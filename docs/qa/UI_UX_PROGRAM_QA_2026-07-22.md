@@ -7065,3 +7065,26 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: in-party rows tint and 2 PARTY rows read `is-top8-mate`. No JS error, and 0 `/api/top8` and 0 `/api/lcu-cmd` requests.
 - FUTURE (pre-existing, not taken): `.lv-top8-name` and `.lv-top8-games` both compute `oklch(0.94 0.02 305)` at weight 400, so the name is not the brightest thing in its row. This is the same on the live path.
 - Reverses if: the operator wants the mock page to show the real `/api/top8` list. In that case drop `top8` from lobby.json; the ruling's fallback is the live path.
+
+### S144-U-802 - the Lobby row action glyphs read at the 16 px floor, in the same boxes (s144 uiux cycle 749)
+
+- Picked: the FUTURE logged in cycles 747 and 748. No lane branch or s144 report had taken it.
+- Measured at HEAD (headless Chromium, `/?ui_mock=1#lobby`, 1920x920): every `.lv-member-action` computed `font-size: 14px` (`web/css/panels/header.css`). The glyph-only controls are PARTY promote (U+2B06) and kick (U+2715), MY TOP 8 invite (U+2795) and remove (U+2715), and the search row's add (U+2795). They were the only Lobby text under the 16 px floor.
+- Fix: `.lv-member-action` font-size is `var(--fs-xs)` (16 px). No box changed size. The glyph's own box (a Range over its text) is 17 px. It sits 0.41 / 0.59 px inside the 18 px inner height of a 20 px MY TOP 8 action (S144-U-801), and 3.41 / 3.59 px inside a 26 px PARTY or search action.
+- Ruling: no `line-height` override. `line-height: 1` was measured and centred the glyph worse (0 / 1 px), so it was dropped. scrollHeight cannot measure glyph spill on these buttons, because the absolutely placed `::before` hit band is scrollable overflow. The pin measures a Range instead.
+- Pin: `tests/snapshot_panels/test_lobby_row_action_glyph_floor_s144u802.py` (4 tests):
+  - an anchored kind set;
+  - computed font-size at least the resolved `--fs-xs`;
+  - box sizes 26x26 / 20 / 26;
+  - glyph inside the padding box.
+  - It was red 1 / 4 at HEAD (the floor test). A mutation without `line-height: 1` stays green, which is why the rule was dropped.
+- Guards moved:
+  - `tests/test_web_css_size_ratchet_rm726c1.py` header.css 188468 -> 188539 (+71 bytes, noted in its docstring);
+  - `tests/guard_data/web_live_half/css_header.txt` re-captured. Only that row drifted.
+- 5-phase audit (headless, the fixture's 3-member party and 7 Top 8 rows, 1920x920):
+  - STRUCTURE: no DOM change, and `#view-lobby` scrolls 0 px.
+  - TYPOGRAPHY: 0 visible Lobby text nodes under 16 px (was every action glyph).
+  - HIT-TARGETS: boxes unchanged; `test_lobby_hit_targets` and the S144-U-801 band pins pass.
+  - ASCII: 0 non-ASCII and 0 CR bytes added.
+  - HIERARCHY: the action glyph is 16 px at `oklch(0.74 0.045 305)`, against Top 8 names at 16 px and PARTY names at 18 px, both `oklch(0.94 0.02 305)`. The glyph stays dimmer than the name it acts on.
+- Reverses if: a Lobby row action is redrawn as an SVG or img icon. That moves it out of this pin's scope, the same as the copy icons.

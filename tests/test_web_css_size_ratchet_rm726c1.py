@@ -66,6 +66,9 @@ S144-U-801 raised header.css 1863 bytes (188468): an above-840px block
 that brings a filled My Top 8 row from 39 to 30 px (chevrons side by
 side, 20 px row buttons) so eight filled rows stop scrolling #view-lobby
 70 px at 1920x920, with full-pitch, 42 px wide, non-overlapping hit bands.
+S144-U-802 raised header.css 71 bytes (188539): the Lobby row action
+glyphs (promote, kick, invite, remove, search add) read at the 16 px
+floor (font-size var(--fs-xs), was 14px) in the same boxes.
 """
 import re
 import subprocess
@@ -81,7 +84,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 188468,
+    "web/css/panels/header.css": 188539,
     "web/css/panels/last_match.css": 70130,
 }
 
