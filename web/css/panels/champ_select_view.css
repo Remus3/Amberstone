@@ -2338,14 +2338,20 @@
  * swapped the second summoner (Heal -> Cleanse vs CC, Heal -> Barrier vs
  * burst), the swapped icon gets a colored ring + a small lightning
  * dot in the corner so the operator notices at a glance. Title attr
- * carries the swap reason. */
+ * carries the swap reason.
+ * S144-U-786: an img draws no ::after, so the badge lives on the
+ * span.csv-build-spell-swap wrapper; its "!" has an empty alt text. */
 .csv-build-spell.is-swapped {
   border-color: var(--warn);
   box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.4);
   position: relative;
 }
-.csv-build-spell.is-swapped::after {
-  content: "!";
+.csv-build-spell-swap {
+  position: relative;
+  display: flex; /* no line box: the wrapper stays the 20px slot */
+}
+.csv-build-spell-swap::after {
+  content: "!" / "";
   position: absolute;
   top: -4px;
   right: -4px;

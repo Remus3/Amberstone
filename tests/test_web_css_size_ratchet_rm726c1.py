@@ -51,6 +51,9 @@ last_match.css 364 bytes (the display: contents rule for the Post Game
 Review tablist wrapper). None of the three raised its row.
 S144-U-784 raised champ_select_view.css 361 bytes (117303): the visually
 hidden word that names a no-icon summoner spell slot in the build row.
+S144-U-786 raised champ_select_view.css 250 bytes (117553): the
+span.csv-build-spell-swap wrapper rule that carries the adaptive-summoner
+swap badge, since the img it used to sit on draws no ::after.
 """
 import re
 import subprocess
@@ -65,7 +68,7 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 71592,
-    "web/css/panels/champ_select_view.css": 117303,
+    "web/css/panels/champ_select_view.css": 117553,
     "web/css/panels/header.css": 186085,
     "web/css/panels/last_match.css": 70130,
 }

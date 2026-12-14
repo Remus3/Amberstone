@@ -43,7 +43,7 @@ _AUDIT_FLIPPED_SELECTORS = (
 # were removed with their surfaces.
 _OPERATOR_EXCEPTIONS = (
     (".csv-bench-empty", 13, "item 178"),
-    (".csv-build-spell.is-swapped::after", 10, ""),  # tiny badge indicator
+    (".csv-build-spell-swap::after", 10, ""),  # tiny badge indicator (S144-U-786: wrapper, not the img)
     (".csv-build-spell.empty", 11, ""),
     (".csv-duo-cell-tag", 11, "item 178"),
     (".csv-arena-cell-name", 13, "item 178"),

@@ -3881,9 +3881,15 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
           // role=button named from its content), and a no-icon slot keeps
           // its "?" glyph aria-hidden and names the spell with a visually
           // hidden word, so the row never reads "?".
-          return url
-            ? `<img class="${cls}" src="${escHtml(url)}" alt="${tip}" title="${tip}" onerror="this.style.display='none'">`
+          // S144-U-786: an img draws no ::after, so a swapped icon sits in
+          // a span.csv-build-spell-swap that paints the "!" corner badge;
+          // a swapped icon that fails to load hides that wrapper too, so
+          // no badge is left floating over an empty slot.
+          const swapWrap = cls.indexOf("is-swapped") !== -1;
+          const slot = url
+            ? `<img class="${cls}" src="${escHtml(url)}" alt="${tip}" title="${tip}" onerror="this.style.display='none'${swapWrap ? ";this.parentNode.style.display='none'" : ""}">`
             : `<span class="${cls} empty" title="${tip}"><span aria-hidden="true">?</span><span class="csv-build-spell-name">${tip}</span></span>`;
+          return swapWrap ? `<span class="csv-build-spell-swap">${slot}</span>` : slot;
         }).join("")}</span>`
       : "";
     // s211: runes-text caption removed - rune main + sub icons replace
