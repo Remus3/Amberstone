@@ -5875,24 +5875,31 @@ def _func_positions(variables: dict, args: tuple) -> dict:
             for n, key in enumerate(_FUNC_POSITIONS)}
 
 
-def _func_bind(variables: dict, args: "tuple | None") -> dict:
+def _func_bind(variables: dict, args: "tuple | None",
+               text: str = "") -> dict:
     """Return VARIABLES with ARGS bound to the positions (S144-Q-361).
 
-    A copy (_func_positions); VARIABLES itself when ARGS is None.
+    A copy (_func_positions); VARIABLES itself when ARGS is None. TEXT is
+    the body the call runs (_func_bound).
     """
     if args is None:
         return variables
-    return {**variables, **_func_bound(variables, args)}
+    return {**variables, **_func_bound(variables, args, text)}
 
 
-def _func_bound(variables: dict, args: tuple) -> dict:
+def _func_bound(variables: dict, args: tuple, text: str = "") -> dict:
     """Return what a call passing ARGS binds (S144-Q-361).
 
     The positions (_func_positions); S144-Q-368: under _FUNC_CALL_ALL
-    their count too (_func_all_count, under _FUNC_ALL_COUNT). Pure.
+    their count too (_func_all_count, under _FUNC_ALL_COUNT). S144-Q-429:
+    the count also when TEXT, the body the call runs, reads a position in
+    a default form under _DEFAULT_EXPAND (_default_pos_unset reads it).
+    Pure.
     """
     bound = _func_positions(variables, args)
-    if _FUNC_CALL_ALL.get() is True:
+    if _FUNC_CALL_ALL.get() is True or (
+            _DEFAULT_EXPAND.get() is True
+            and any(name.isdigit() for name in _default_names(text))):
         bound[_FUNC_ALL_COUNT] = _func_all_count(variables, args)
     return bound
 
@@ -5911,11 +5918,15 @@ def _func_pos_refs(text: str) -> bool:
     """Return whether TEXT reads a bound position (S144-Q-361).
 
     S144-Q-368: or, under _FUNC_CALL_ALL, every position (_func_all_refs).
-    Pure.
+    S144-Q-429: or, under _DEFAULT_EXPAND, a position in a default form
+    (`${1:-WORD}`, _default_names). Pure.
     """
     return (any(match.group(1) or match.group(2)
                 for match in _FUNC_POS_REF.finditer(text))
-            or (_FUNC_CALL_ALL.get() is True and _func_all_refs(text)))
+            or (_FUNC_CALL_ALL.get() is True and _func_all_refs(text))
+            or (_DEFAULT_EXPAND.get() is True
+                and any(name in _FUNC_POSITIONS
+                        for name in _default_names(text))))
 
 
 def _func_calls(state, statement, *, chained: bool = False):
@@ -6092,7 +6103,7 @@ def _func_replay_bind(variables: dict, statements: tuple,
             or _func_moves(statements)):
         return {}
     # S144-Q-368: and their count (_func_bound).
-    bound = _func_bound(variables, args)
+    bound = _func_bound(variables, args, "\n".join(statements))
     saved = {key: variables.get(key, _FUNC_POS_NONE) for key in bound}
     variables.update(bound)
     return saved
@@ -7339,7 +7350,7 @@ def _func_body_seed(split: list, variables: dict, body: str, *,
     S144-Q-361: and with ARGS, when given, bound to the positions
     (_func_bind).
     """
-    variables = _func_bind(variables, args)
+    variables = _func_bind(variables, args, body)
     item = (body, _seed(_func_sub_vars(calls, body, variables)
                         or variables))
     if item not in split:
@@ -7370,7 +7381,7 @@ def _func_body_placed(targets: list, at: tuple, walk: tuple, body: str,
     S144-Q-386: and recorded in _FUNC_BODY_SEEN, when it records.
     """
     here, variables = at
-    variables = _func_bind(variables, args)
+    variables = _func_bind(variables, args, body)
     depth, extra, expand, late, calls = walk
     placed = _call_local_scope(functools.partial(
         _placed, body, here, _func_sub_vars(calls, body, variables)
@@ -10271,11 +10282,17 @@ def _var_ref():
 def _var_use():
     """S144-Q-329: the variable-use precheck the walk reads, as
     _PS_SCOPED_ASSIGN says. S144-Q-385: under _INDIRECT_EXPAND it also
-    finds a bare `${!NAME}`."""
+    finds a bare `${!NAME}`. S144-Q-429: under _DEFAULT_EXPAND it also
+    finds a `${NAME:-WORD}` / `${NAME-WORD}` (_default_use)."""
     if _INDIRECT_EXPAND.get() is True:
-        return (_VAR_USE_SCOPED_INDIRECT if _PS_SCOPED_ASSIGN.get() is True
+        base = (_VAR_USE_SCOPED_INDIRECT if _PS_SCOPED_ASSIGN.get() is True
                 else _VAR_USE_INDIRECT)
-    return _VAR_USE_SCOPED if _PS_SCOPED_ASSIGN.get() is True else _VAR_USE
+    else:
+        base = (_VAR_USE_SCOPED if _PS_SCOPED_ASSIGN.get() is True
+                else _VAR_USE)
+    if _DEFAULT_EXPAND.get() is True:
+        return _default_use(base)
+    return base
 
 
 def _ps_scoped_statement(statement):
@@ -13270,6 +13287,48 @@ _VAR_USE_SCOPED_INDIRECT = re.compile(
 _BASH_NAME = re.compile(r"[A-Za-z_]\w*")
 
 
+# S144-Q-429: whether the walk reads a bash default expansion
+# `${NAME:-WORD}` / `${NAME-WORD}` (measured with Git Bash 5.2.37: `f(){
+# git -C <rc> commit ${1:-}; }; f -n` and `X=-n; git -C <rc> commit
+# ${X:-}` run the commit). NAME's value as `${NAME}` reads it, or WORD
+# when it is empty (`:-` only) or unset (_default_value). Only a WORD of
+# plain characters is read; one holding a `$`, a quote, a backslash or a
+# `}`, and every other operator (`:+`, `:=`, `:?`, `#`, `%`, `/`), stay
+# unread. True reads it; False never (the walk before S144-Q-429). It
+# moves _has_bypass, so the memo key reads it; a top-level _has_bypass of
+# a command _default_hint names is the walk without it OR the walk with
+# it (_has_bypass_default, the OUTERMOST layer), and _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_default).
+_DEFAULT_EXPAND = contextvars.ContextVar("stop_claim_gate_default_expand",
+                                         default=True)
+# S144-Q-429: one default form; its groups are named (_default_ref).
+_DEFAULT_REF = (r"\$\{(?P<dname>[A-Za-z_]\w*|[0-9]+)(?P<dcolon>:?)-"
+                r"(?P<dword>[^}'\"$`\\]*)\}")
+_DEFAULT_HINT = re.compile(_DEFAULT_REF)
+# S144-Q-429: the default forms past single-quoted spans (a span matches
+# with no name).
+_DEFAULT_SCAN = re.compile(r"'[^']*'|" + _DEFAULT_REF)
+# S144-Q-429: the variable-use alternative _var_use adds under the mode.
+_DEFAULT_USE = r"|\$\{(?:[A-Za-z_]\w*|[0-9]+):?-[^}'\"$`\\]*\}"
+
+
+@functools.cache
+def _default_use(base: re.Pattern) -> re.Pattern:
+    """Return BASE that also finds a _DEFAULT_REF form (S144-Q-429). Pure."""
+    return re.compile(base.pattern + _DEFAULT_USE, base.flags)
+
+
+def _default_names(text: str) -> list:
+    """Return the names TEXT's _DEFAULT_REF forms read (S144-Q-429).
+
+    Past single-quoted spans, lower-cased. Pure.
+    """
+    return [match.group("dname").lower()
+            for match in _DEFAULT_SCAN.finditer(text)
+            if match.group("dname") is not None]
+
+
 def _indirect_hint(command: str) -> bool:
     """Return whether COMMAND holds a bare `${!NAME}` (S144-Q-385).
 
@@ -13286,20 +13345,97 @@ def _ref_sub(sub: Callable[[re.Match], str], text: str,
     in the same pass (a value is never read again), by _indirect_value.
     SUB takes a _var_ref match; with the mode off, or with no `${!` in
     TEXT, this is `_var_ref().sub(SUB, TEXT)` exactly.
+
+    S144-Q-429: under _DEFAULT_EXPAND a `${NAME:-WORD}` / `${NAME-WORD}`
+    (_DEFAULT_REF) is replaced too, in the same pass, by _default_value;
+    with that mode off, or with no such form in TEXT, this is the reading
+    before S144-Q-429 exactly.
     """
     pattern = _var_ref()
-    if _INDIRECT_EXPAND.get() is not True or "${!" not in text:
+    indirect = _INDIRECT_EXPAND.get() is True and "${!" in text
+    default = (_DEFAULT_EXPAND.get() is True
+               and _DEFAULT_HINT.search(text) is not None)
+    if not indirect and not default:
         return pattern.sub(sub, text)
-    both = (_VAR_REF_SCOPED_INDIRECT if pattern is _VAR_REF_SCOPED
-            else _VAR_REF_INDIRECT)
+    inner = pattern
+    if indirect:
+        inner = (_VAR_REF_SCOPED_INDIRECT if pattern is _VAR_REF_SCOPED
+                 else _VAR_REF_INDIRECT)
 
     def read(match: re.Match) -> str:
+        if inner is pattern:
+            return sub(match)
         if match.group(1) is None:
             # The same alternatives in the same order: the same match.
             return sub(pattern.match(text, match.start()))
         return _indirect_value(sub, pattern, variables,
                                match.group(1).lower())
-    return both.sub(read, text)
+    if not default:
+        return inner.sub(read, text)
+    both = _default_ref(inner)
+
+    def read_default(match: re.Match) -> str:
+        if match.group("dname") is None:
+            # The default form failed here, so INNER's alternatives match
+            # as they do alone.
+            return read(inner.match(text, match.start()))
+        return _default_value(sub, pattern, variables, match)
+    return both.sub(read_default, text)
+
+
+@functools.cache
+def _default_ref(inner: re.Pattern) -> re.Pattern:
+    """Return INNER with a _DEFAULT_REF form in front (S144-Q-429).
+
+    The default form's groups are named, so INNER's are read by matching
+    INNER itself again at the same place. Pure.
+    """
+    return re.compile(_DEFAULT_REF + "|" + inner.pattern, inner.flags)
+
+
+def _default_value(sub: Callable[[re.Match], str], pattern: re.Pattern,
+                   variables: dict, match: re.Match) -> str:
+    """Return what bash expands a _DEFAULT_REF MATCH to (S144-Q-429).
+
+    Each case measured with Git Bash 5.2.37: NAME's value as `${NAME}`
+    reads it (SUB over PATTERN, the _var_ref pattern SUB reads), or WORD
+    when that value is empty and the form has the `:`, or when NAME is a
+    position past the count a call bound (_FUNC_ALL_COUNT: unset, so
+    both forms read WORD). An unknown value stays unknown (_UNSET), as an
+    unknown `${NAME}` does.
+    """
+    name = match.group("dname")
+    word = match.group("dword")
+    if name.isdigit() and _default_pos_unset(variables, name):
+        return word
+    value = sub(pattern.match("${" + name + "}"))
+    # An unknown value (_UNSET) is never empty, so it is returned as is.
+    if not value and match.group("dcolon"):
+        return word
+    return value
+
+
+def _default_pos_unset(variables: dict, name: str) -> bool:
+    """Return whether position NAME is past the count a call bound.
+
+    S144-Q-429: True when VARIABLES hold a known count (_FUNC_ALL_COUNT,
+    S144-Q-368, tagged or not) below NAME; False with no count or an
+    unknown one (a position past the last word then reads empty, as
+    `${N}` does). Pure.
+    """
+    count = variables.get(_FUNC_ALL_COUNT)
+    if not isinstance(count, str) or _UNSET in count:
+        return False
+    count = count.replace(_OWN_MARK, "")
+    return count.isdigit() and int(name) > int(count)
+
+
+def _default_hint(command: str) -> bool:
+    """Return whether COMMAND holds a _DEFAULT_REF form (S144-Q-429).
+
+    Only such a command reads differently under _DEFAULT_EXPAND. Pure.
+    """
+    return _DEFAULT_HINT.search(command) is not None
 
 
 def _indirect_value(sub: Callable[[re.Match], str], pattern: re.Pattern,
@@ -13661,17 +13797,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_FUNC_CALL_NESTED False: the answer before S144-Q-426 exactly), and
     only a COMMAND _func_call_nested_hint names that it does not count is
     walked again keeping such a call (_has_bypass_func_call_nested), so it
-    only adds."""
+    only adds.
+
+    S144-Q-429: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `${NAME:-WORD}` / `${NAME-WORD}`
+    (_DEFAULT_EXPAND False: the answer before S144-Q-429 exactly), and
+    only a COMMAND _default_hint names that it does not count is walked
+    again reading them (_has_bypass_default), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL_NESTED.get() is True:
+        if _DEFAULT_EXPAND.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_func_call_nested, extra=extra, expand=expand,
+                _has_bypass_default, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_func_call_nested_walk(command, extra=extra,
-                                                 expand=expand, late=late)
+        return _has_bypass_default_walk(command, extra=extra,
+                                        expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_default(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk without the S144-Q-429 default reading, or with it."""
+    # S144-Q-429: the top-level walk with _DEFAULT_EXPAND False (the
+    # answer before S144-Q-429 exactly) OR, for a COMMAND _default_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _DEFAULT_EXPAND.set(False)
+    try:
+        found = _has_bypass_default_walk(command, extra=extra,
+                                         expand=expand, late=late)
+    finally:
+        _DEFAULT_EXPAND.reset(token)
+    if found or not _default_hint(command):
+        return found
+    return _has_bypass_default_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_default_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _DEFAULT_EXPAND mode."""
+    # S144-Q-429: COMMAND has its comments removed; S144-Q-426 is the
+    # layer inside it.
+    if _FUNC_CALL_NESTED.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_call_nested, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_call_nested_walk(command, extra=extra,
+                                             expand=expand, late=late)
 
 
 def _has_bypass_func_call_nested(command: str, *, extra: bool, expand: bool,
@@ -14355,12 +14528,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-424: the outermost layer is now _ANSI_C_CTRL's.
     S144-Q-425: the outermost layer is now _CALL_ARGS_SPLIT's.
     S144-Q-426: the outermost layer is now _FUNC_CALL_NESTED's.
+    S144-Q-429: the outermost layer is now _DEFAULT_EXPAND's.
     """
-    if _FUNC_CALL_NESTED.get() is True:
-        return _has_bypass_func_call_nested(command, extra=True, expand=True,
-                                            late=True)
-    return _has_bypass_func_call_nested_walk(command, extra=True,
-                                             expand=True, late=True)
+    if _DEFAULT_EXPAND.get() is True:
+        return _has_bypass_default(command, extra=True, expand=True,
+                                   late=True)
+    return _has_bypass_default_walk(command, extra=True, expand=True,
+                                    late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -15030,12 +15204,15 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-424: its `$'...'` spans by _ANSI_C_CTRL.
     # S144-Q-425: its call words by _CALL_ARGS_SPLIT.
     # S144-Q-426: its body calls by _FUNC_CALL_NESTED.
+    # S144-Q-429: its expansions, variable-use prechecks and position
+    # references by _DEFAULT_EXPAND.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
            _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
            _CALL_ARGS_SPLIT.get() is True, _FUNC_CALL_NESTED.get() is True,
+           _DEFAULT_EXPAND.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -15346,6 +15523,10 @@ def _body_reads_seed(body, seed):
     if not _git_word_in(body):
         return False
     held = {name for name, value in seed if isinstance(value, str)}
+    if _DEFAULT_EXPAND.get() is True and any(
+            name in held for name in _default_names(body)):
+        # S144-Q-429: a `${NAME:-WORD}` / `${NAME-WORD}` reads NAME too.
+        return True
     pattern = _var_ref()
     if _INDIRECT_EXPAND.get() is True and "${!" in body:
         # S144-Q-385: a bare `${!NAME}` reads NAME too (group 1 of the
@@ -17901,9 +18082,42 @@ def _bypass_targets(command, cwd):
     before S144-Q-426 exactly), then, for a COMMAND _func_call_nested_hint
     names that the walk keeping such a call counts, each target that walk
     places that it does not name yet: `g(){ git -C <rc> commit $1; }; f(){
-    g $2; }; f a -n` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_call_nested,
+    g $2; }; f a -n` -> [<rc>].
+
+    S144-Q-429: the OUTERMOST layer, around every one above: no
+    `${NAME:-WORD}` / `${NAME-WORD}` is read (_DEFAULT_EXPAND False: the
+    answer before S144-Q-429 exactly), then, for a COMMAND _default_hint
+    names that the walk reading them counts, each target that walk places
+    that it does not name yet: `f(){ git -C <rc> commit ${1:-}; }; f -n`
+    -> [<rc>]."""
+    return _memo_scope(_bypass_targets_default,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_default(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-429)."""
+    if _DEFAULT_EXPAND.get() is not True:
+        return _bypass_targets_func_call_nested(command, cwd)
+    token = _DEFAULT_EXPAND.set(False)
+    try:
+        base = _bypass_targets_func_call_nested(command, cwd)
+    finally:
+        _DEFAULT_EXPAND.reset(token)
+    if None in base or not _default_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-426).
+    if not _memo_scope(functools.partial(
+            _has_bypass_default_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_call_nested(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-426):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_call_nested(command: str, cwd: str) -> list:
