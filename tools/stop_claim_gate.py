@@ -4385,6 +4385,58 @@ def _call_local_scope(func: functools.partial, *, scoped: bool) -> object:
         _LOCAL_SCOPE.reset(token)
 
 
+# S144-Q-437: whether a `local` behind a leading plain `(` that closes in
+# the same statement (`( local C='git -C <rc> commit -n' )`, its RAW text:
+# _paren_closed_here) is read as outside a function body, where bash
+# refuses it, so nothing is held for a later statement. S144-Q-383's
+# called-body walk reached `f(){ ( local C=<git> ); $C; }; f` that way
+# (S144-Q-354 already refuses the head-glued statement), and S144-Q-331's
+# reading reached a body statement leading with such a `(` (`f(){ D=1; (
+# local C=<git> ); $C; }; f`): over-counts, since bash keeps nothing a
+# subshell sets (measured with Git Bash 5.2.37: each runs nothing). Only
+# a `local` is skipped: a plain assignment and a `declare` there stay
+# held (over-counts, fail closed: the walk models no subshell scope,
+# S144-Q-355). True skips; False never (the walk before S144-Q-437). It
+# only removes counts, so it is no OR layer; it moves _has_bypass, so the
+# memo key reads it.
+_PAREN_LOCAL_CLOSED = contextvars.ContextVar(
+    "stop_claim_gate_paren_local_closed", default=True)
+# S144-Q-437: the one bare statement whose `local` _declare_assigned skips
+# (None: none), so a walk nested inside it reads its own as before.
+_PAREN_LOCAL_SKIP = contextvars.ContextVar("stop_claim_gate_paren_local_skip",
+                                           default=None)
+
+
+def _paren_closed_here(raw: str) -> bool:
+    """Return whether RAW leads with a `(` that closes in it (S144-Q-437).
+
+    A plain `(` (_SUB_OPEN: not `((`, not `( )`) after leading blanks,
+    whose rest leaves a `)` unmatched (_paren_balance: quoted text and a
+    backslash's next character skipped). Pure.
+    """
+    text = raw.lstrip()
+    opened = _SUB_OPEN.match(text)
+    return opened is not None and bool(_paren_balance(text[opened.end():])[1])
+
+
+def _assigned_in_scope(statement: str, variables: dict, raw: str, *,
+                       scope: bool) -> bool:
+    """Return _assigned(STATEMENT, VARIABLES) in local scope when SCOPE.
+
+    S144-Q-437: with _PAREN_LOCAL_CLOSED True and RAW (STATEMENT's text
+    before _bare) leading with a `(` that closes in it, a `local` in
+    STATEMENT is not read (_PAREN_LOCAL_SKIP names STATEMENT).
+    """
+    if (_PAREN_LOCAL_CLOSED.get() is not True
+            or not _paren_closed_here(raw)):
+        return _in_local_scope(scope, _assigned, statement, variables)
+    token = _PAREN_LOCAL_SKIP.set(statement)
+    try:
+        return _in_local_scope(scope, _assigned, statement, variables)
+    finally:
+        _PAREN_LOCAL_SKIP.reset(token)
+
+
 # S144-Q-330: whether the walks also replay, at a bash function call, the
 # assignments of the `{ ... }` body it calls (_func_calls, _func_replay),
 # so the value the walk holds is the one bash runs (`f(){ C='git -C <rc>
@@ -7102,8 +7154,27 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
                     text = "\n".join((*lead, text))
                 lines.append(text)
             continue
-        lines.append(rest)
+        lines.append(_func_closed_line(statement, rest))
     return "\n".join(line for line in lines if line.strip())
+
+
+def _func_closed_line(statement: str, rest: str) -> str:
+    """Return the body-text line for STATEMENT, REST past its heads.
+
+    S144-Q-437: under _PAREN_LOCAL_CLOSED, a statement holding a `local`
+    word (_LOCAL_HINT) whose raw text past its heads leads with a `(`
+    that closes in it (_paren_closed_here) keeps that raw text, so the
+    body's walk sees the `(` close (_bare dropped the `)`, and `f(){ (
+    local C=<git> )` read as an open `( local C=<git>`); else REST. Only
+    such a statement: a subshell body's own `(` or `)` can sit in the raw
+    text (`g()` then `( $C )`; `g() ( ( $C ) )`), which REST drops, and
+    for a `local` either reading holds nothing past the statement. Pure.
+    """
+    if (_PAREN_LOCAL_CLOSED.get() is not True
+            or _LOCAL_HINT.search(rest) is None):
+        return rest
+    raw, _opened = _past_heads(statement.strip())
+    return raw if _paren_closed_here(raw) else rest
 
 
 def _func_nested_kept(state: dict, called: str, depth: int, *,
@@ -7951,7 +8022,9 @@ def _declare_assigned(statement, variables):
     live = _NAMEREF_LIVE.get()
     # S144-Q-331: a `local` too, inside a function body (_LOCAL_SCOPE).
     # S144-Q-349: a bare `-n` operand too, unless the reading is off.
-    read = _declare_reads(statement, local=_LOCAL_SCOPE.get() is True,
+    # S144-Q-437: but not behind a `(` that closes in the statement.
+    read = _declare_reads(statement, local=_LOCAL_SCOPE.get() is True
+                          and _PAREN_LOCAL_SKIP.get() != statement,
                           bare=live is not False)
     mode = _DECLARE_ASSIGN.get()
     if read is None or mode is False:
@@ -14979,6 +15052,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_CALL_SUB.get() is True, _FUNC_PAREN_CALL.get() is True,
            _FUNC_SPLIT_BODY.get() is True, _FUNC_CALL_ARGS.get() is True,
            _SPLIT_SUBSHELL.get() is True, _FUNC_CALL_SHIFT.get() is True,
+           _PAREN_LOCAL_CLOSED.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -15181,7 +15255,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             # S144-Q-318: or glued to a bash function head (S144-Q-354: or
             # behind a plain `(` there, read from the raw STATEMENT;
             # S144-Q-372: and behind a keyword head the same way).
-            if (not _in_local_scope(scope, _assigned, bare, variables)
+            # S144-Q-437: not a `local` behind a `(` it closes.
+            if (not _assigned_in_scope(bare, variables, statement,
+                                       scope=scope)
                     and not _in_local_scope(scope, _keyword_assigned, bare,
                                             variables, statement)):
                 _in_local_scope(scope, _func_assigned, bare, variables,
@@ -17087,7 +17163,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # leaves the own-words target in place.
         only = only and len(targets) > placed_before
         # S144-Q-331: a `local` is read inside a function body.
-        if _in_local_scope(scope, _assigned, statement, variables):
+        # S144-Q-437: not one behind a `(` the statement closes.
+        if _assigned_in_scope(statement, variables, text, scope=scope):
             # `$out = git push --no-verify` (PowerShell) RUNS what it assigns.
             # S144-Q-261 (b): the late pass reaches the command an
             # assignment runs through its bodies, walked above.

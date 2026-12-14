@@ -87,19 +87,14 @@ NOW_AT_RC = [
     f"f(){{ ( local C={_GIT}; $C ) >/dev/null; }}; f",
     f"f(){{ ( local C={_GIT}; $C ) && :; }}; f",
 ]
-# S144-Q-436: S144-Q-383's called-body `local` reading holds a value a
-# closed subshell assigned, so these two count (over-counts, fail closed).
-# Strict xfails until S144-Q-437 fixes the gate; an XPASS means it landed:
-# drop the mark. Reverses if: bash is measured running either one.
-_Q437 = pytest.mark.xfail(
-    strict=True, reason="S144-Q-437: S144-Q-383 reads a `local` a closed "
-    "subshell assigned in a called body")
 NO_BYPASS = [
-    # The subshell closes in the statement that assigns.
-    pytest.param(f"f(){{ ( local C={_GIT} ); $C; }}; f", marks=_Q437),
+    # The subshell closes in the statement that assigns (S144-Q-437: the
+    # first and fourth, which S144-Q-383's called-body `local` reading
+    # over-counted, are no bypass again).
+    f"f(){{ ( local C={_GIT} ); $C; }}; f",
     f"f(){{ ( local C={_GIT} ) ; }}; f; $C",
     f"f(){{ ( C={_GIT} ); }}; f; $C",
-    pytest.param(f"f() ( ( local C={_GIT} ); $C ); f", marks=_Q437),
+    f"f() ( ( local C={_GIT} ); $C ); f",
     # Outside a function bash refuses `local`.
     f"( local C={_GIT}; $C )",
     f"f(){{ :; }}; ( local C={_GIT}; $C )",
