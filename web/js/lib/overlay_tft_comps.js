@@ -470,9 +470,10 @@ function _badges(doc) {
 // Builds the card once into a panel body and returns the node refs the painter
 // updates in place. Nothing here is ever rebuilt (focus survival).
 function _build(doc, body, handlers) {
+  // S144-U-818: the card is NOT a second group. Its panel mount (#ovt-planner,
+  // a role="group") is named "Comp Book" by the registered label, so a group
+  // here was read as a nested twin of the same name.
   const root = _el(doc, "div", "ovc-root");
-  root.setAttribute("role", "group");
-  root.setAttribute("aria-label", TITLE);
 
   const head = _el(doc, "div", "ovt-head");
   const title = _el(doc, "span", "ovt-title", TITLE);

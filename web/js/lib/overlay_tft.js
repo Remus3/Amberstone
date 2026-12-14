@@ -812,6 +812,7 @@ export function registerTftOverlayPanel(spec) {
   if (!/^w-tft-[a-z0-9-]+$/.test(id) || !/^ovt-[a-z0-9-]+$/.test(mountId)) return false;
   if (typeof s.render !== "function") return false;
   if (Object.values(TFT_MOUNT_IDS).includes(mountId)) return false;
+  const label = typeof s.label === "string" && s.label ? s.label : id;
   const ok = registerOverlayWidget({
     id,
     sel: "#" + mountId,
@@ -819,14 +820,17 @@ export function registerTftOverlayPanel(spec) {
     y: s.y,
     w: s.w,
     tier: typeof s.tier === "string" ? s.tier : "ambient",
-    label: typeof s.label === "string" && s.label ? s.label : id,
+    label,
     game: "tft",
     // RC-HOTKEY-HINTS: passed through as named; registerOverlayWidget keeps a
     // known action only, so a picker gets its reminder and garbage gets none.
     hotkey: s.hotkey,
   });
   if (!ok) return false;
-  _extraPanels.set(id, { mountId, render: s.render });
+  // S144-U-818: the mount is a role="group" (_ensureMount); the registered
+  // label (the TFT menu's name for it) names it, as the built-ins name theirs
+  // on every render.
+  _extraPanels.set(id, { mountId, render: s.render, label });
   return true;
 }
 
@@ -880,6 +884,7 @@ export function renderTftOverlay(st) {
     for (const [, p] of _extraPanels) {
       const r = _ensureMount(doc, p.mountId, null);
       created = created || r.created;
+      if (r.el.getAttribute("aria-label") !== p.label) r.el.setAttribute("aria-label", p.label);
       let ok = true;
       try {
         p.render(_body(r.el), m, st);

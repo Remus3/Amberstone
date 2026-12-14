@@ -7390,3 +7390,27 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: unchanged. The brackets now paint as designed.
   - No MUST-FIX.
 - Reverses if: the card frame loses its brackets (the body is then a plain choice, not a fix), or a History card must scroll its head with the rows in a way the body cannot.
+
+### S144-U-818 (session 144 uiux cycle 764, 2026-12-14): every TFT overlay panel is a named group, and the Comp Book is named once
+- Taken: the cycle 762 / 763 NEXT CANDIDATE (the overlay `#ovt-board` / `#ovt-planner` Tab stops at 1920x920 and the unnamed `#ovt-planner` group), re-measured at the overlay sizes first.
+- Measured at HEAD (headless, `?ui_mock=1&mode=tft|tft_round|tft_live&overlay=1`):
+  - At 1920x1080 and at 2560x1440 (ovscale 1.333) no TFT panel scrolls and the Tab walk stops only on the launcher. So the scroll-box stops are not a baseline defect.
+  - At every size, `#ovt-planner` (the Comp Book card) was the one role="group" on the overlay with no name. The planner hook mount (`overlay_tft.js` `_ensureMount`) sets role="group", and only the three built-ins name theirs on render ("TFT vitals" / "TFT board" / "TFT lobby HP"). Inside it, the card's `.ovc-root` was a second group the card named "Comp Book" itself.
+  - On a window short enough that overlay_layout clamps a panel (the `--ovx-maxh` floor of 140, `.ovx-widget` overflow-y auto; 1920x920 and 1280x720), Chromium makes the clamped `#ovt-board` and `#ovt-planner` scrolling Tab stops. The board stop read "TFT board"; the planner stop had no name.
+- Ruling: a panel added through `registerTftOverlayPanel` gets its mount named by its registered label (the TFT menu's name for it) on every render, as the built-ins do. The Comp Book card's `.ovc-root` is no longer a group. The clamped-panel Tab stop stays on purpose: content past the bound must be keyboard-scrollable (axe scrollable-region-focusable), so it is named, not removed. Alternatives:
+  - (a) Name only the inner card and drop role="group" from extra mounts. The drag handle and the hotkey reminder sit in the mount, outside the card, so they would fall outside the named group.
+  - (b) Name both. A screen reader then reads "Comp Book, group" twice, nested.
+  - (c) Make the clamped panels overflow hidden. Content past the bound would become unreachable by keyboard.
+- Not changed: geometry, type and colour (attribute-only change; no stylesheet selects on `[role]`).
+- Pins: new `tests/snapshot_panels/test_overlay_tft_panels_named_s144u818.py` (9 cases).
+  - On three TFT fixtures at 1920x1080 and 2560x1440: no displayed group or region is unnamed; the three shown TFT mounts are groups; exactly one group is named "Comp Book" (Playwright role locator) and it is `#ovt-planner`.
+  - At 1920x920: the Tab walk reaches at least one scrolling panel stop, and every non-control stop carries a name.
+  - Red at HEAD: 9 of 9. The live-half digest row set `js_lib.txt` is re-captured for the two edited files.
+- 5-phase audit (headless; 1920x1080, 2560x1440 ovscale 1.333, 1920x920):
+  - STRUCTURE: panel rects unchanged; no new overflow.
+  - TYPOGRAPHY: unchanged.
+  - HIT-TARGETS: no control added or moved; the clamped stops are now named.
+  - ASCII: 0 non-ASCII and 0 CR bytes in touched files.
+  - HIERARCHY: unchanged (the card's painted title was already aria-hidden, the frame names it).
+  - No MUST-FIX.
+- Reverses if: the planner hook stops giving extra panels a role="group" mount (then naming it is moot), or the Comp Book card needs to be its own landmark apart from its frame.
