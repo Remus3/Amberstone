@@ -52,6 +52,15 @@ test_per_spell_cc_registry_wave9 ``WAVE_EIGHT_AUGMENTED_CHAMPS`` was the
 checked it. It stays, now read by a test that they are wave-1 keys still in
 the registry, so its row has no dead name.
 
+S144-P-1155 adds three more agents/daemon_slayer/tests modules:
+test_unique_passive_dedup_flip_rm187 ``TRINITY`` (never read in any commit;
+its Sheen-tie note stays as a comment), test_conditional_block_index_s232_saturation
+``_snap`` (a cache-reset loader never called in any commit; the ``ult_rates``,
+``reset_form_index_cache`` and ``DataSnapshot`` imports only it used go with
+it), and test_passive_text_ddragon_sync_rm804 ``_HUBRIS_IDS``, read once by
+the Eminence-follows-Meraki loop until RM-808 (a) moved the SR row to the
+CommunityDragon data and that loop spelled its two ids instead.
+
 The pin parses each module (no import, so no side effects) and checks that
 each dead name is no longer bound at top level and no longer a whole token in
 its file, while the names the tests do read stay bound and read.
@@ -103,6 +112,14 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
                                                                                      ("_ALLY_DOC", "_RESIST_SRC")),
     "agents/daemon_slayer/tests/test_per_spell_cc_registry_wave9.py": ((), ("WAVE_EIGHT_AUGMENTED_CHAMPS",
                                                                             "WAVE_ONE_KEYS")),
+    # S144-P-1155
+    "agents/daemon_slayer/tests/test_unique_passive_dedup_flip_rm187.py": (("TRINITY",),
+                                                                          ("SHEEN", "DIVINE_SUNDERER")),
+    "agents/daemon_slayer/tests/test_conditional_block_index_s232_saturation.py": (
+        ("_snap", "ult_rates", "reset_form_index_cache", "DataSnapshot"),
+        ("_SHIPPED_CONDITIONALS", "_DS_DIR")),
+    "agents/daemon_slayer/tests/test_passive_text_ddragon_sync_rm804.py": (("_HUBRIS_IDS",),
+                                                                          ("UNMODELED_DEFENSIVE_ONLY", "_TAG")),
 }
 
 

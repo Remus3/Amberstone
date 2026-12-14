@@ -113,8 +113,6 @@ REVIEWED: dict[str, tuple[str, tuple[float, ...], str | None]] = {
 # half (test_dawncore_first_light_ap_rm808b.py).
 UNMODELED_DEFENSIVE_ONLY = ("443079", "447100", "447110")
 
-_HUBRIS_IDS = ("6697", "226697", "126697")
-
 _TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"\s+")
 
