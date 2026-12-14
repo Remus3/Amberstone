@@ -25,22 +25,22 @@
     "kind": "hard",
     "rule": "Trinket slot allows exactly 1.",
     "items": [
-      "Stealth Ward", "Farsight Alteration", "Oracle Lens", "Scrying Orb",
-      "Yellow Trinket", "Warding Totem"
+      "Stealth Ward", "Farsight Alteration", "Oracle Lens", "Scarecrow Effigy",
+      "Scrying Orb", "Yellow Trinket", "Warding Totem"
     ]
   },
 
   "lifeline_passive": {
     "kind": "hard",
-    "rule": "Riot enforces: only 1 item with the 'Lifeline' passive can be equipped. Hexdrinker is omitted here because lifeline_upgrade allows Hexdrinker → Maw upgrade chain.",
+    "rule": "Riot enforces: only 1 item with the 'Lifeline' passive can be equipped. Hexdrinker is omitted here because lifeline_upgrade allows Hexdrinker -> Maw upgrade chain.",
     "items": ["Maw of Malmortius", "Sterak's Gage"]
   },
 
   "tear_built": {
     "kind": "hard",
-    "rule": "Riot rule: only 1 Tear-built item per inventory (each consumes the Tear stack mechanic).",
+    "rule": "Riot rule: only 1 Tear-built item per inventory (each consumes the Tear stack mechanic). Tear of the Goddess itself is left to the tear_path_ad / tear_path_ap / winter_path chains, so owning a Tear never blocks its own upgrade.",
     "items": [
-      "Tear of the Goddess", "Manamune", "Muramana",
+      "Manamune", "Muramana",
       "Archangel's Staff", "Seraph's Embrace",
       "Winter's Approach", "Fimbulwinter"
     ]
@@ -94,48 +94,42 @@
   "tear_path_ad": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Tear→Manamune→Muramana is the AD upgrade chain.",
+    "rule": "Tear->Manamune->Muramana is the AD upgrade chain.",
     "items": ["Tear of the Goddess", "Manamune", "Muramana"]
   },
 
   "tear_path_ap": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Tear→Archangel's Staff→Seraph's Embrace is the AP upgrade chain.",
+    "rule": "Tear->Archangel's Staff->Seraph's Embrace is the AP upgrade chain.",
     "items": ["Tear of the Goddess", "Archangel's Staff", "Seraph's Embrace"]
   },
 
   "winter_path": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Tear→Winter's Approach→Fimbulwinter (tank Tear chain).",
+    "rule": "Tear->Winter's Approach->Fimbulwinter (tank Tear chain).",
     "items": ["Tear of the Goddess", "Winter's Approach", "Fimbulwinter"]
   },
 
   "lifeline_upgrade": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Hexdrinker → Maw of Malmortius is the upgrade path; both are 'Lifeline' items.",
+    "rule": "Hexdrinker -> Maw of Malmortius is the upgrade path; both are 'Lifeline' items.",
     "items": ["Hexdrinker", "Maw of Malmortius"]
   },
 
   "stopwatch_upgrade": {
     "kind": "hard",
     "upgrade_chain": true,
-    "rule": "Stopwatch upgrades to Zhonya's Hourglass (or Seeker's Armguard intermediate). Only 1 active.",
-    "items": ["Commencing Stopwatch", "Stopwatch", "Seeker's Armguard", "Zhonya's Hourglass"]
+    "rule": "Seeker's Armguard upgrades to Zhonya's Hourglass; owning Zhonya's makes a Seeker's Armguard redundant.",
+    "items": ["Seeker's Armguard", "Zhonya's Hourglass"]
   },
 
   "qss_active": {
     "kind": "functional",
     "rule": "QSS-style cleanse actives - only one can be on cooldown at a time effectively, and game caps duplicate uniques.",
     "items": ["Quicksilver Sash", "Mercurial Scimitar", "Banshee's Veil"]
-  },
-
-  "stopwatch_active": {
-    "kind": "hard",
-    "rule": "Riot rule: only 1 Stopwatch-derived active item.",
-    "items": ["Commencing Stopwatch", "Stopwatch", "Zhonya's Hourglass", "Seeker's Armguard"]
   },
 
   "doran_blade": {
@@ -158,13 +152,21 @@
 
   "support_quest": {
     "kind": "hard",
-    "rule": "Riot rule: only 1 support quest item per inventory.",
+    "rule": "Riot rule: only 1 support quest item per inventory. These are the finished items Bounty of Worlds upgrades into.",
     "items": [
-      "Spectral Sickle", "Spellthief's Edge", "Steel Shoulderguards", "Relic Shield",
-      "Black Mist Scythe", "Bloodsong",
-      "Bandleglass Mirror", "Solstice Sleigh",
-      "Runesteel Spaulders", "Targon's Buckler",
-      "Frostfang", "Harrowing Crescent"
+      "Celestial Opposition", "Dream Maker", "Zaz'Zak's Realmspike",
+      "Solstice Sleigh", "Bloodsong"
+    ]
+  },
+
+  "support_quest_path": {
+    "kind": "hard",
+    "upgrade_chain": true,
+    "rule": "World Atlas -> Runic Compass -> Bounty of Worlds -> one finished support item. A later tier makes an earlier one redundant.",
+    "items": [
+      "World Atlas", "Runic Compass", "Bounty of Worlds",
+      "Celestial Opposition", "Dream Maker", "Zaz'Zak's Realmspike",
+      "Solstice Sleigh", "Bloodsong"
     ]
   },
 
