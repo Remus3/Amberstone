@@ -291,11 +291,18 @@ function _renderEvents() {
     const section = document.getElementById("replay-events-section");
     if (section) section.style.minHeight = "";
   }
+  // S144-U-776: an emptied list is aria-hidden, so the empty line is the
+  // one thing the section says (not "Timeline, list, 0 items" beside it);
+  // not [hidden], which would drop the section's flex gap and move the
+  // empty line. Guard:
+  // tests/snapshot_panels/test_replay_list_table_names_s144u776.py.
   if (!events.length && !flags.length) {
     _RE.rowsHtml = "";
     list.innerHTML = "";
+    list.setAttribute("aria-hidden", "true");
     empty.hidden = false;
   } else {
+    list.removeAttribute("aria-hidden");
     empty.hidden = true;
     // Rebuilt only on a fetch resolve (never on a timer), matching the
     // pre-RM-638 render; the delegated seek listeners survive the rebuild.

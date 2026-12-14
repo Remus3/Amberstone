@@ -1647,8 +1647,13 @@
       </div>
       <div class="view-section-body replay-body" id="replay-body">
         <aside class="replay-list-pane">
-          <div class="replay-list-head">RECENT MATCHES</div>
-          <ul class="replay-match-list" id="replay-match-list">
+          <!-- S144-U-776: each Replay list is named by its own head, the
+               scoreboard by aria-label (it has no head), and the "T"
+               column speaks "Team"; replay_events.js aria-hides an
+               emptied timeline list. -->
+          <div class="replay-list-head" id="replay-list-h">RECENT MATCHES</div>
+          <ul class="replay-match-list" id="replay-match-list"
+              aria-labelledby="replay-list-h">
             <li class="home-empty">loading...</li>
           </ul>
         </aside>
@@ -1709,7 +1714,7 @@
           </figure>
           <section class="replay-events-section" id="replay-events-section" hidden>
             <header class="replay-events-head">
-              <span class="replay-events-title">Timeline</span>
+              <span class="replay-events-title" id="replay-events-h">Timeline</span>
               <div class="replay-events-filters">
                 <label class="replay-events-filter">
                   <input type="checkbox" id="replay-evt-items">items
@@ -1724,17 +1729,18 @@
               </div>
             </header>
             <p class="replay-events-hint" id="replay-events-hint" hidden></p>
-            <ol class="replay-events-list" id="replay-events-list"></ol>
+            <ol class="replay-events-list" id="replay-events-list"
+                aria-labelledby="replay-events-h" aria-hidden="true"></ol>
             <div class="replay-events-empty" id="replay-events-empty" hidden>
               No timeline events for this match.
             </div>
           </section>
           </div>
           <div class="replay-grid-wrap">
-            <table class="replay-grid">
+            <table class="replay-grid" aria-label="Scoreboard at the selected time">
               <thead>
                 <tr>
-                  <th class="replay-col-team">T</th>
+                  <th class="replay-col-team" aria-label="Team">T</th>
                   <th class="replay-col-champ">Champion</th>
                   <th class="replay-col-name">Player</th>
                   <th class="replay-col-num">Lvl</th>
