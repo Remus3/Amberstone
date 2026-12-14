@@ -7414,3 +7414,28 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: unchanged (the card's painted title was already aria-hidden, the frame names it).
   - No MUST-FIX.
 - Reverses if: the planner hook stops giving extra panels a role="group" mount (then naming it is moot), or the Comp Book card needs to be its own landmark apart from its frame.
+
+### S144-U-819 (session 144 uiux cycle 765, 2026-12-14): a TFT overlay panel at its default place is whole on a screen smaller than the design field
+
+- Taken from the cycle 764 FUTURE (sub-1 ovscale). The 0.667 the filing named is out of band: `web/js/main.js` ignores an ovscale outside [0.8, 1.6], and the shell clamps to the same band (`rc-shell/src/overlay_state.js` OVERLAY_SCALE_MIN 0.8). The real defect is at the clamp itself.
+- Defect, measured headless (`?ui_mock=1&mode=tft&overlay=1`):
+  - The overlay window is the full display and ovscale = min(W/1920, H/1080), clamped at 0.8. A display under 1536x864 DIP (a 1366x768 laptop, a 1080p laptop at 150 percent = 1280x720 DIP, 1440x900, 1280x1024) gets a field SMALLER than 1920x1080 (1366x768 -> 1707.5 x 960 design px).
+  - The TFT defaults are authored in 1920x1080 design px, and `_applyPos` only keeps 48 px grabbable. At 1366x768 the board painted at x 1181-1523, y 691-803 (157 px off the right, 35 off the bottom); the Comp Book's bottom sat at 781 (13 px off) and it was clamped to a 138 px scroll box holding 211 px of content. 1280x720, 1440x900 and 1280x1024 were off the same way.
+- Ruling: a TFT panel on its DEFAULT place whose box sits in the far (right / bottom) half of the design field keeps its gap to the far edge of the real field (`overlay_layout.js` `_fitDefault`, applied in `_posFor`). Left / top defaults, any field at or above 1920x1080, and any place the operator dropped are untouched. `_posFor` feeds both the paint and the drag origin, so a drag still starts where the panel is drawn. Alternatives:
+  - (a) Clamp every box wholly on screen in `_applyPos`. That also moves operator drops, which the 48 px rule deliberately allows half off screen.
+  - (b) Scale every default proportionally to the field. It moves the left-edge HUD under the launcher / ON-OFF icon.
+  - (c) Raise or drop the shell's 0.8 floor. rc-shell is outside this lane, and the floor is a readability decision.
+- Scope: TFT entries only (`game: "tft"`; they carry their design width). The League set has centred defaults (w-lead, w-choices, w-nextbuy) that would need a three-zone rule and measured widths: FUTURE.
+- Pins:
+  - New `tests/snapshot_panels/test_overlay_tft_defaults_on_small_field_s144u819.py` (7 cases): at 1366x768, 1280x720, 1440x900 and 1280x1024 with ovscale 0.8 every displayed TFT mount and the launcher lie wholly in the window with no overlap; at 1920x1080 and 2560x1440 (1.333) each mount paints at its registry default times the zoom; an operator drop is kept as stored. Red at HEAD: the 4 small-field cases.
+  - `web/js/lib/overlay_layout.test.mjs`: `_fitDefault` near / far half, at or above design, garbage in, never negative.
+  - `test_overlay_tft_panels_named_s144u818.py` case 3 reached its clamped Tab stop at 1920x920 through the defaults, which now fit there. It now seeds the old default places as operator drops, the way a clamp is reached after this fix.
+  - The live-half digest `js_lib.txt` is re-captured for overlay_layout.js.
+- 5-phase audit (headless; 1366x768, 1280x720 and 1440x900 at ovscale 0.8, and 1920x1080):
+  - STRUCTURE: every TFT panel is whole on screen; the board and Comp Book are no longer clamped (scrollHeight == clientHeight: 143 and 211); no document overflow.
+  - TYPOGRAPHY: unchanged (position-only change; smallest leaf 11 design px, as at HEAD).
+  - HIT-TARGETS: no control added; the drag handles are now on screen.
+  - ASCII: 0 non-ASCII and 0 CR bytes in the touched files.
+  - HIERARCHY: unchanged.
+  - No MUST-FIX.
+- Reverses if: the shell's ovscale floor goes away (the field is then never under design), or the TFT defaults move to window-fraction placement.

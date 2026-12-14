@@ -576,11 +576,52 @@ function _persist() {
   }, 400);
 }
 
+// S144-U-819: the design field every default (x,y) is authored on.
+const DESIGN_W = 1920;
+const DESIGN_H = 1080;
+
+// The live field in design px (the window divided by the body zoom).
+function _fieldWH() {
+  try {
+    const z = _bodyZoom() || 1;
+    return {
+      W: (window.innerWidth / z) || DESIGN_W,
+      H: (window.innerHeight / z) || DESIGN_H,
+    };
+  } catch (_e) {
+    return { W: DESIGN_W, H: DESIGN_H }; // no window (node): the design field
+  }
+}
+
+// S144-U-819: one axis of a DEFAULT place on a field SMALLER than design. The
+// shell clamps ovscale at 0.8 (rc-shell overlay_state.js OVERLAY_SCALE_MIN), so
+// a display under 1536x864 DIP gets a field under 1920x1080 (1366x768 -> 1707.5
+// x 960) and _applyPos keeps only 48 px on screen: the TFT board default ran
+// 157 px off the right of a 1366x768 screen. A box in the far (right / bottom)
+// half keeps its gap to the far edge; a near-half box, and every field at or
+// above design, is returned unchanged. Pure, so it is unit-testable.
+function _fitDefault(v, size, design, field) {
+  if (!Number.isFinite(v) || !Number.isFinite(field) || !(field < design)) return v;
+  const s = Number.isFinite(size) && size > 0 ? size : 0;
+  if (v + s / 2 <= design / 2) return v;
+  return Math.max(0, Math.round(v - (design - field)));
+}
+
 function _posFor(w) {
   const saved = _layout[w.id] || {};
+  let x = Number.isFinite(saved.x) ? saved.x : w.x;
+  let y = Number.isFinite(saved.y) ? saved.y : w.y;
+  // S144-U-819: TFT panels only (they carry their design width `w`; the League
+  // set has centred defaults and no width, a FUTURE row). An operator's drop is
+  // never moved: only an axis still on its default is fitted.
+  if (w.game === "tft" && (!Number.isFinite(saved.x) || !Number.isFinite(saved.y))) {
+    const f = _fieldWH();
+    if (!Number.isFinite(saved.x)) x = _fitDefault(w.x, w.w, DESIGN_W, f.W);
+    if (!Number.isFinite(saved.y)) y = _fitDefault(w.y, 0, DESIGN_H, f.H);
+  }
   return {
-    x: Number.isFinite(saved.x) ? saved.x : w.x,
-    y: Number.isFinite(saved.y) ? saved.y : w.y,
+    x,
+    y,
     hidden: saved.hidden === true,
     scale: Number.isFinite(saved.scale) ? saved.scale : 1,
     // Per-panel opacity (operator 2026-06-28): a 0.3-1.0 multiplier so each cue
@@ -1725,6 +1766,7 @@ export const _internals = {
   _midDrag,
   _clampXY,
   _effectiveXY,
+  _fitDefault,
   MIN_VISIBLE,
   LS_KEY,
   _posFor,

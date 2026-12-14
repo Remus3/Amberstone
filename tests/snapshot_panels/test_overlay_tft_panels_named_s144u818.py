@@ -23,8 +23,10 @@ fixtures, once the Comp Book card is shown:
   2. exactly one group is named "Comp Book" (the accessible-name computation
      Playwright's role locator runs), and it is the #ovt-planner mount - the
      frame the drag handle and the hotkey reminder sit in;
-  3. on a clamped window (1920x920), every Tab stop that is not a native
-     control or a role'd control (the scrolling panel stops) carries a name.
+  3. on a clamped window (1920x920, the board and Comp Book dropped low by
+     the operator - S144-U-819 fits the defaults there), every Tab stop that
+     is not a native control or a role'd control (the scrolling panel stops)
+     carries a name.
 
 The clamped-panel Tab stop itself is kept on purpose: a panel whose content
 runs past its bound has to be keyboard-scrollable (the axe rule
@@ -38,6 +40,8 @@ Measured on this branch after the fix (s144 cycle 764): 0 unnamed groups and
 one "Comp Book" group on all three fixtures at both sizes; at 1920x920 the two
 clamped stops are named "TFT board" and "Comp Book". Before: 9 of 9 red.
 """
+import json
+
 import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
@@ -64,15 +68,25 @@ _STOP = """() => { const a = document.activeElement;
           scroller: a.scrollHeight > a.clientHeight
             && /auto|scroll/.test(getComputedStyle(a).overflowY)}; }"""
 
+# S144-U-819: on a 1920x920 field the TFT DEFAULTS now keep their gap to the
+# bottom edge and fit unclamped, so the clamp is reached the way an operator
+# reaches it: panels dropped low (the old default places, stored as drops).
+_DROPPED_LOW = {"w-tft-board": {"x": 1476, "y": 864},
+                "w-tft-planner": {"x": 12, "y": 836}}
+
 _NATIVE = {"BUTTON", "INPUT", "SELECT", "A", "TEXTAREA", "SUMMARY"}
 
 
-def _open(pw_browser, mock_server, mode, w, h, q):
+def _open(pw_browser, mock_server, mode, w, h, q, layout=None):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(ignore_https_errors=True,
                                  viewport={"width": w, "height": h})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if layout is not None:
+        page.add_init_script(
+            "localStorage.setItem('rc-overlay-layout', "
+            + json.dumps(json.dumps(layout)) + ");")
     page.goto(f"{mock_server.url}/?ui_mock=1&mode={mode}&overlay=1{q}",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
@@ -106,7 +120,7 @@ def test_every_tft_overlay_group_is_named_and_the_comp_book_once(
 
 @pytest.mark.parametrize("mode", MODES)
 def test_a_clamped_tft_panel_tab_stop_has_a_name(mode, mock_server, pw_browser):
-    ctx, page = _open(pw_browser, mock_server, mode, 1920, 920, "")
+    ctx, page = _open(pw_browser, mock_server, mode, 1920, 920, "", _DROPPED_LOW)
     try:
         page.keyboard.press("Shift")
         stops = []

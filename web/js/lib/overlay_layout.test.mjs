@@ -145,3 +145,25 @@ test("_giveBackOrder tries the drop-first keys a later drop made room for", () =
   assert.deepStrictEqual(_giveBackOrder(["capgap", "threats"], null), []);
   assert.deepStrictEqual(_giveBackOrder([], first), []);
 });
+
+// S144-U-819: a DEFAULT place on a field smaller than the 1920x1080 design
+// field keeps its gap to the far edge when the box sits in the far half.
+test("_fitDefault keeps a far-half default's gap to the far edge on a small field", () => {
+  const { _fitDefault } = _internals;
+  // TFT board (x 1476, w 428) on a 1366x768 screen at ovscale 0.8 (W 1707.5).
+  assert.strictEqual(_fitDefault(1476, 428, 1920, 1707.5), 1264);
+  // Its 16 px gap to the right edge is kept (to within the 0.5 px rounding).
+  assert.ok(_fitDefault(1476, 428, 1920, 1707.5) + 428 <= 1707.5 - 15.5);
+  // Bottom half on H 960: 864 -> 744.
+  assert.strictEqual(_fitDefault(864, 0, 1080, 960), 744);
+  // Near half (left / top) is never moved.
+  assert.strictEqual(_fitDefault(70, 296, 1920, 1707.5), 70);
+  assert.strictEqual(_fitDefault(10, 0, 1080, 960), 10);
+  // A field at or above design is never touched (2560x1440 at 1.333, 16:10).
+  assert.strictEqual(_fitDefault(1476, 428, 1920, 1920.48), 1476);
+  assert.strictEqual(_fitDefault(864, 0, 1080, 1200), 864);
+  // Garbage in: the value is returned as is; the result never goes negative.
+  assert.strictEqual(_fitDefault(1476, 428, 1920, NaN), 1476);
+  assert.strictEqual(_fitDefault(1900, 0, 1920, 100), 80);
+  assert.strictEqual(_fitDefault(1000, 0, 1920, 10), 0);
+});
