@@ -6013,13 +6013,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // resolved Primary == another's Primary AND it's not FILL/UNSELECTED,
     // mark BOTH as conflicting. Self-involvement -> 'self' (red); two
     // other members conflicting (no self) -> 'other' (orange).
+    // S144-U-831: keyed by the member's index in lobby.members, never by
+    // its name key - two teammates can share riot_id || summoner_name
+    // (a game name with no tag line), and a name key then lent one
+    // twin's conflict to the other.
     const conflictMap = new Map();
     let selfHasConflict = false;
     {
       // Build a list of {key, primary, isSelf} for every party member.
       const probe = [];
-      members.forEach((m) => {
-        const key = m.riot_id || m.summoner_name || ("idx-" + probe.length);
+      members.forEach((m, idx) => {
+        const key = idx;
         const primary = m.is_self
           ? _LV.prefPrimary
           : _lvMemberLanes(m).first;
@@ -6117,11 +6121,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         pSecondary = lanes.second;
       }
       // s162 v15: conflict check populated by the outer-loop pre-pass
-      // (computed once per render, not per row). conflictMap keys are
-      // member-keys (riot_id || summoner_name); values are 'self' (red)
-      // or 'other' (orange) or null.
-      const memberKeyForConflict = m.riot_id || m.summoner_name || ("idx-" + slot);
-      const conflictKind = (typeof conflictMap !== "undefined") ? conflictMap.get(memberKeyForConflict) : null;
+      // (computed once per render, not per row). S144-U-831: conflictMap
+      // keys are member indexes, and slot IS this member's index; values
+      // are 'self' (red) or 'other' (orange), absent = no conflict.
+      const conflictKind = conflictMap.get(slot) || null;
       const prefIcon = (slot, lane, isPrimary) => {
         const conflictCls = (isPrimary && conflictKind)
           ? (conflictKind === "self" ? " is-conflict-self" : " is-conflict-other")
