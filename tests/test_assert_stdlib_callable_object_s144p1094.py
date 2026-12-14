@@ -8,10 +8,10 @@ binding to resolve. Measured 2026-12-13 with ruff 0.17.3, ``ruff check --isolate
 probe module holding every shape below: only S101 (a bare ``assert`` exists) and PT009 (a unittest spelling) fire,
 so nothing names the truthy subject and a new one lands unseen.
 
-This holds slices (a) and (b) of the split row S144-P-1094 (cut from S144-P-1093, which did not converge): stdlib
-and builtin subjects (a), and a bare name bound to a module-level def or class of the same file (b). A
-``self.m`` / ``cls.m`` / ``C.m`` method or any attribute chain on a def or class (slice c) is not resolved here at
-all.
+This holds all three slices of the split row S144-P-1094 (cut from S144-P-1093, which did not converge): stdlib
+and builtin subjects (a), a bare name bound to a module-level def or class of the same file (b), and a
+``self.m`` / ``cls.m`` / ``C.m`` method subject (c). No other attribute chain on a def or class (``helper.x``,
+``Box.m.n``, an inherited ``self.m``) is resolved.
 
 The subject is read off ``assert X``, ``assert X, msg``, ``assert X is not None``, ``<any>.assertTrue(X)`` and
 ``<any>.assertIsNotNone(X)``. ``X`` is a name or an attribute chain on a name, and it is flagged when it RESOLVES,
@@ -39,7 +39,22 @@ flagged):
   tree share a name with some def or class, and every one of them is bound at least twice in its file). The one
   blind spot this slice accepts: ANOTHER module that rebinds this module's def to a falsy value
   (``mod.helper = None``) before the assertion runs is not seen; the tree has no hit, so no tree assertion leans
-  on it, and a new one would still read as a dropped call.
+  on it, and a new one would still read as a dropped call. A class name is bound only when its whole body has run,
+  so an assertion inside the class's own body (a NameError, never the class) is left alone.
+- (c) ``self.m`` / ``cls.m`` read directly in the body of a method (never in a nested def, lambda, decorator,
+  default or annotation) whose FIRST parameter is ``self`` / ``cls`` and is bound nowhere else in that method, the
+  method undecorated or decorated by a bare ``@classmethod`` the file never rebinds; and ``C.m`` on a ``C`` that
+  passes slice (b)'s class rule. In both, the class holding ``m`` is plain (no decorator, no keyword, so no
+  metaclass, and no base but an unrebound ``object``), ``m`` is an undecorated ``def`` / ``async def`` statement of
+  that class's own body (not under an ``if``), EVERY binding of the name ``m`` anywhere in the file is an
+  undecorated def directly in some class body (so a property, a ``m = None`` in a subclass, a local or a module
+  global of that name leaves it alone), no class of the file defines or stores ``__getattr__`` /
+  ``__getattribute__``, and nothing in the file stores, deletes or names in a string ``__class__`` / ``__bases__``
+  (``self.__class__ = other`` swaps the class ``m`` is looked up on). The instance and class gates below (an attribute store, a string constant or a keyword
+  naming ``m``, any ``__dict__`` / ``vars()``) cover the instance-dict overrides. The cross-module limit this slice
+  accepts: a SUBCLASS defined in another module that overrides ``m`` with a falsy value, another module storing
+  ``obj.m``, or a caller passing a non-instance as ``self`` (``C.t(other)``) is not seen; the tree has no hit, so no
+  tree assertion leans on it, and a new one would still read as a dropped call.
 
 Every link of a chain before the last must be a module or a class, so a chain through an instance
 (``sys.stdout.write``, which ``contextlib.redirect_stdout(None)`` or pythonw makes fail) is never resolved.
@@ -58,10 +73,12 @@ string constant in the file, read as a dotted path's last part (``setattr(os.pat
 ``monkeypatch.setattr('os.path.exists', None)``, ``mock.patch('os.path.exists', None)``,
 ``patch.object(os.path, 'exists', None)``). The scan under-reports by design.
 
-Measured 2026-12-13, for slices (a) and (b) alike: no hit across the tree (``tests/_repo_walk``, the vendored
+Measured 2026-12-13, for slices (a), (b) and (c) alike (550 single-link attribute subjects, 2 of them naming a method
+def of their file, both on a non-parameter local): no hit across the tree (``tests/_repo_walk``, the vendored
 ``ops/fleet_kit/`` left out as MAIN's), so the baseline is EMPTY and stays empty. ``test_scanner_is_live`` proves each shape is reported and each
 near-miss legal spelling is quiet - every shape the S144-P-1093 verifier rounds R1-R3 and the S144-P-1094 (a)
-verifier reproduced as a false positive is one of them - so an empty tree result is a claim about the tree and not
+verifier reproduced as a false positive is one of them, and so is the class-body self-reference slice (b) flagged
+until slice (c) - so an empty tree result is a claim about the tree and not
 about the pattern.
 """
 from __future__ import annotations
@@ -211,7 +228,19 @@ class _Bindings(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_DEFS = (*_FUNCS, ast.ClassDef)
+# A def of either name in any class of the file can make an attribute read return anything, and a store of
+# __class__ / __bases__ swaps the class an instance or a class looks a method up on.
+_ATTR_HOOKS = ("__getattr__", "__getattribute__", "__class__", "__bases__")
+
+
+def _bound_by(node: ast.AST) -> int:
+    """The last line of the statement that binds a name: a class name is bound only once its whole body has run, so
+    an assertion inside the body reads an unbound name (NameError), never the class."""
+    if isinstance(node, ast.ClassDef):
+        return node.end_lineno or node.lineno
+    return node.lineno  # type: ignore[attr-defined]
 
 
 def _unconditional_bindings(tree: ast.Module) -> set[int]:
@@ -289,22 +318,69 @@ class _Resolver:
         self.bindings.visit(tree)
         self.run_on_import = _unconditional_bindings(tree)
         self.shadowed = shadowed
+        self.parent: dict[int, ast.AST] = {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                self.parent[id(child)] = node
+
+    def _plain_class(self, node: ast.AST) -> bool:
+        """``node`` is an undecorated class with no keyword and no base but an unrebound ``object``: its metaclass is
+        ``type`` and its MRO is itself and ``object``."""
+        return (isinstance(node, ast.ClassDef) and not node.decorator_list and not node.keywords
+                and "object" not in self.bindings.by_name
+                and all(isinstance(base, ast.Name) and base.id == "object" for base in node.bases))
 
     def _plain_def(self, node: ast.AST, text: str) -> str | None:
         """Why the module-level def or class ``node`` is always true, or None unless it is undecorated and (for a
-        class) takes no keyword and no base but an unrebound ``object``, so its metaclass is ``type``."""
+        class) plain (``_plain_class``)."""
         if not isinstance(node, _DEFS) or node.decorator_list:
             return None
         if isinstance(node, ast.ClassDef):
-            if node.keywords or "object" in self.bindings.by_name:
-                return None
-            if not all(isinstance(base, ast.Name) and base.id == "object" for base in node.bases):
+            if not self._plain_class(node):
                 return None
             return f"class {text} is a class object, always true - the call or the instance was dropped"
         return f"def {text} is a function object, always true - the call was dropped"
 
-    def resolve(self, subject: ast.AST, line: int) -> str | None:
-        """Why ``subject`` is always true, or None when it cannot be proven from the module alone."""
+    def _method_def(self, cls: ast.ClassDef, attr: str) -> bool:
+        """Slice (c): ``attr`` is an undecorated def of ``cls``'s own body, every binding of the name ``attr``
+        anywhere in the file is an undecorated def directly in some class body, no class of the file defines
+        ``__getattr__`` / ``__getattribute__``, and the file stores no ``__class__`` / ``__bases__``."""
+        if any(hook in self.bindings.by_name or hook in self.bindings.attr_names for hook in _ATTR_HOOKS):
+            return False
+        if not any(isinstance(stmt, _FUNCS) and stmt.name == attr for stmt in cls.body):
+            return False
+        return all(isinstance(b, _FUNCS) and not b.decorator_list and isinstance(self.parent.get(id(b)), ast.ClassDef)
+                   for b in self.bindings.by_name.get(attr, []))
+
+    def _method_subject(self, root: str, attr: str, anchor: ast.AST, text: str) -> str | None:
+        """Slice (c): why ``root.attr`` read in the method that directly holds ``anchor`` is always true, ``root``
+        being that method's first parameter (``self``, or ``cls`` under a bare ``@classmethod``) and ``attr`` a
+        method def of its plain class; None otherwise."""
+        below, method = anchor, self.parent.get(id(anchor))
+        while method is not None and not isinstance(method, (*_FUNCS, ast.Lambda, ast.ClassDef)):
+            below, method = method, self.parent.get(id(method))
+        if not isinstance(method, _FUNCS) or not any(stmt is below for stmt in method.body):
+            return None  # a decorator, default or annotation runs in the enclosing scope, not the method
+        cls = self.parent.get(id(method))
+        if not isinstance(cls, ast.ClassDef) or not self._plain_class(cls) or not self._method_def(cls, attr):
+            return None
+        if method.decorator_list:
+            deco = method.decorator_list
+            if not (len(deco) == 1 and isinstance(deco[0], ast.Name) and deco[0].id == "classmethod"
+                    and "classmethod" not in self.bindings.by_name):
+                return None
+        params = [*method.args.posonlyargs, *method.args.args]
+        if not params or params[0].arg != root:
+            return None
+        local = _Bindings()
+        local.visit(method)
+        if local.by_name.get(root) != [params[0]]:
+            return None  # the first parameter is rebound, shadowed or declared global / nonlocal in the method
+        return f"{text} is a method object, always true - the call was dropped"
+
+    def resolve(self, subject: ast.AST, line: int, anchor: ast.AST | None = None) -> str | None:
+        """Why ``subject`` is always true, or None when it cannot be proven from the module alone. ``anchor`` is the
+        assertion node, which places a ``self.m`` / ``cls.m`` subject in its method."""
         if self.bindings.dynamic:
             return None
         chain: list[str] = []
@@ -320,16 +396,26 @@ class _Resolver:
             return None  # rebound or patched somewhere in the file - it can be falsy
         text = ast.unparse(subject)
         binds = self.bindings.by_name.get(root, [])
+        if len(chain) == 1 and anchor is not None:
+            reason = self._method_subject(root, chain[0], anchor, text)
+            if reason:
+                return reason
         if not binds:
             obj = _walk_chain(getattr(builtins, root, None), chain)
             if obj is not None and _always_true_object(obj):
                 return f"builtin {text} is always true - the call was dropped"
             return None
-        if not all(id(b) in self.run_on_import and b.lineno < line for b in binds):  # type: ignore[attr-defined]
+        if not all(id(b) in self.run_on_import and _bound_by(b) < line for b in binds):
             return None
         if any(isinstance(b, _DEFS) for b in binds):
-            # slice (b): the one binding of a bare name is a module-level def or class; a chain is slice (c)
-            return self._plain_def(binds[0], text) if len(binds) == 1 and not chain else None
+            if len(binds) != 1:
+                return None
+            if not chain:  # slice (b): the one binding of a bare name is a module-level def or class
+                return self._plain_def(binds[0], text)
+            # slice (c): C.m on a module-level plain class C whose own body defs m; a longer chain is not resolved
+            if len(chain) == 1 and self._plain_class(binds[0]) and self._method_def(binds[0], chain[0]):
+                return f"{text} is a function object, always true - the call was dropped"
+            return None
         targets = {_import_target(b, root) for b in binds}
         if len(targets) != 1 or None in targets:
             return None
@@ -367,7 +453,7 @@ def scan_tree(tree: ast.Module, shadowed: frozenset[str] = frozenset()) -> list[
         if not isinstance(subject, (ast.Name, ast.Attribute)):
             continue
         resolver = resolver or _Resolver(tree, shadowed)
-        reason = resolver.resolve(subject, node.lineno)
+        reason = resolver.resolve(subject, node.lineno, node)
         if reason:
             hits.append((node.lineno, reason))
     return sorted(set(hits))
@@ -448,6 +534,33 @@ def test_scanner_is_live():
                                      "def t():\n    assert helper\n",
         "module-level assert below the def": "def helper():\n    return 0\nassert helper\n",
         "class with a msg": "class Box:\n    pass\ndef t():\n    assert Box, 'msg'\n",
+        # slice (c): self.m / cls.m / C.m naming an undecorated def of a plain class
+        "self method": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "self method assertTrue": "class T:\n    def ready(self):\n        return 0\n    def test(self):\n"
+                                  "        self.assertTrue(self.ready)\n",
+        "self method is not None": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n"
+                                   "        assert self.ready is not None\n",
+        "self method with a msg": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n"
+                                  "        assert self.ready, 'msg'\n",
+        "async self method": "class C:\n    async def ready(self):\n        return 0\n    async def t(self):\n"
+                             "        assert self.ready\n",
+        "self method below its use": "class C:\n    def t(self):\n        assert self.ready\n"
+                                     "    def ready(self):\n        return 0\n",
+        "first parameter not named self": "class C:\n    def ready(self):\n        return 0\n    def t(me):\n"
+                                          "        assert me.ready\n",
+        "self method of an object-based class": "class C(object):\n    def ready(self):\n        return 0\n"
+                                                "    def t(self):\n        assert self.ready\n",
+        "self method of a class nested in a def": "def outer():\n    class C:\n        def ready(self):\n"
+                                                  "            return 0\n        def t(self):\n"
+                                                  "            assert self.ready\n    return C\n",
+        "method overridden by a def in a subclass": "class C:\n    def ready(self):\n        return 0\n"
+                                                    "    def t(self):\n        assert self.ready\n"
+                                                    "class D(C):\n    def ready(self):\n        return 1\n",
+        "cls method in a classmethod": "class C:\n    def ready(self):\n        return 0\n    @classmethod\n"
+                                       "    def t(cls):\n        assert cls.ready\n",
+        "class-qualified method": "class Box:\n    def m(self):\n        return 0\ndef t():\n    assert Box.m\n",
+        "class-qualified method assertTrue": "class Box:\n    def m(self):\n        return 0\nclass T:\n"
+                                             "    def test(self):\n        self.assertTrue(Box.m)\n",
     }
     for label, src in flagged.items():
         assert scan_source(src), f"scanner missed {label!r}"
@@ -466,8 +579,6 @@ def test_scanner_is_live():
         "builtin rebound by a type param": "def t[callable]():\n    assert callable\n",
         "builtin constant": "def t():\n    assert __debug__\n",
         "a name": "def t(x):\n    assert x\n",
-        "self method (slice c)": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n"
-                                 "        assert self.ready\n",
         "import only inside a def": "def f():\n    import os\ndef t():\n    assert os.path.exists\n",
         "import in a def and at module level": "import os\ndef f():\n    import os\n    return os\n"
                                                 "def t():\n    assert os.path.exists\n",
@@ -585,14 +696,66 @@ def test_scanner_is_live():
                                      "    assert helper\n",
         "def rebound by exec": "def helper():\n    return 0\ndef t():\n    exec('helper = None')\n    assert helper\n",
         "def under a star import": "def helper():\n    return 0\nfrom mylib import *\ndef t():\n    assert helper\n",
+        "class asserting itself in its body": "class Box:\n    x = 1\n    assert Box\n",
         "def attribute chain (slice c)": "def helper():\n    return 0\ndef t():\n    assert helper.__wrapped__\n",
-        "class attribute chain (slice c)": "class Box:\n    def m(self):\n        return 0\ndef t():\n"
-                                           "    assert Box.m\n",
         "def rebound by walrus": "def helper():\n    return 0\ndef t():\n    (helper := None)\n    assert helper\n",
         "pytest fixture taken as a parameter": "import pytest\n@pytest.fixture\ndef calls():\n    return []\n"
                                                  "def t(calls):\n    assert calls\n",
         "def and an import of one name":"from mylib import helper\ndef helper():\n    return 0\ndef t():\n"
                                          "    assert helper\n",
+        # slice (c) near-misses: each leaves a self.m / cls.m / C.m subject alone
+        "self method called": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready()\n",
+        "not self method": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert not self.ready\n",
+        "self method is None": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready is None\n",
+        "self method chain": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready.__func__\n",
+        "decorated class method subject": "import dataclasses\n@dataclasses.dataclass\nclass C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "method of a class with a base": "from mylib import Base\nclass C(Base):\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "method of a class with a metaclass": "class C(metaclass=Meta):\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "method of a class with a keyword": "class C(flag=True):\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "property": "class C:\n    @property\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "staticmethod subject": "class C:\n    @staticmethod\n    def ready():\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "decorated test method": "import pytest\nclass C:\n    def ready(self):\n        return 0\n    @pytest.mark.slow\n    def t(self):\n        assert self.ready\n",
+        "staticmethod holding the assert": "class C:\n    def ready(self):\n        return 0\n    @staticmethod\n    def t(self):\n        assert self.ready\n",
+        "classmethod rebound in the file": "classmethod = staticmethod\nclass C:\n    def ready(self):\n        return 0\n    @classmethod\n    def t(cls):\n        assert cls.ready\n",
+        "__getattr__ in the class": "class C:\n    def ready(self):\n        return 0\n    def __getattr__(self, name):\n        return None\n    def t(self):\n        assert self.ready\n",
+        "__getattribute__ in another class": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\nclass D(C):\n    def __getattribute__(self, name):\n        return None\n",
+        "__getattribute__ stored as an attribute": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\nC.__getattribute__ = lambda self, name: None\n",
+        "non-def binding in a subclass": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\nclass D(C):\n    ready = None\n",
+        "method defined under if in the class": "import sys\nclass C:\n    if sys.platform:\n        def ready(self):\n            return 0\n    def t(self):\n        assert self.ready\n",
+        "class-level name only": "class C:\n    ready = None\n    def t(self):\n        assert self.ready\n",
+        "method of another class only": "class D:\n    def ready(self):\n        return 0\nclass C:\n    def t(self):\n        assert self.ready\n",
+        "instance attribute store": "class C:\n    def ready(self):\n        return 0\n    def setup(self):\n        self.ready = None\n    def t(self):\n        assert self.ready\n",
+        "setattr on self by name": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        setattr(self, 'ready', None)\n        assert self.ready\n",
+        "instance __dict__ write": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        self.__dict__['ready'] = None\n        assert self.ready\n",
+        "vars of self": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        vars(self).update(ready=None)\n        assert self.ready\n",
+        "keyword named like the method": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        print(ready=1)\n        assert self.ready\n",
+        "local named like the method": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        ready = None\n        assert self.ready\n",
+        "module global named like the method": "ready = None\nclass C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\n",
+        "self rebound in the method": "class C:\n    def ready(self):\n        return 0\n    def t(self, other):\n        self = other\n        assert self.ready\n",
+        "self shadowed by a comprehension": "class C:\n    def ready(self):\n        return 0\n    def t(self, xs):\n        assert [self for self in xs]\n        assert self.ready\n",
+        "assert in a nested def": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        def inner():\n            assert self.ready\n        inner()\n",
+        "assert in a nested def that takes self": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        def inner(self):\n            assert self.ready\n        inner(1)\n",
+        "assertTrue in a lambda": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        f = lambda: self.assertTrue(self.ready)\n        f()\n",
+        "assertTrue in a default": "class Outer:\n    def ready(self):\n        return 0\n    def o(self):\n        class C:\n            def ready(self):\n                return 0\n            def t(self, x=self.assertTrue(self.ready)):\n                return x\n        return C\n",
+        "subject not the first parameter": "class C:\n    def ready(self):\n        return 0\n    def t(self, other):\n        assert other.ready\n",
+        "module-level function with a self parameter": "def ready():\n    return 0\ndef t(self):\n    assert self.ready\n",
+        "assert in the class body": "class C:\n    def ready(self):\n        return 0\n    assert C.ready\n",
+        "method with no parameters": "class C:\n    def ready(self):\n        return 0\n    def t():\n        assert self.ready\n",
+        "method with only *args": "class C:\n    def ready(self):\n        return 0\n    def t(*args):\n        assert args.ready\n",
+        "class-qualified method of a rebound class": "class Box:\n    def m(self):\n        return 0\nBox = None\ndef t():\n    assert Box.m\n",
+        "class-qualified method of a decorated class": "import dataclasses\n@dataclasses.dataclass\nclass Box:\n    def m(self):\n        return 0\ndef t():\n    assert Box.m\n",
+        "class-qualified method of a class with a base": "from mylib import Base\nclass Box(Base):\n    def m(self):\n        return 0\ndef t():\n    assert Box.m\n",
+        "class-qualified property": "class Box:\n    @property\n    def m(self):\n        return 0\ndef t():\n    assert Box.m\n",
+        "class-qualified class attribute": "class Box:\n    m = None\ndef t():\n    assert Box.m\n",
+        "class-qualified method under if": "class Box:\n    def m(self):\n        return 0\nif True:\n    Box = None\ndef t():\n    assert Box.m\n",
+        "class-qualified method store": "class Box:\n    def m(self):\n        return 0\ndef t():\n    Box.m = None\n    assert Box.m\n",
+        "class-qualified method above the class": "assert Box.m\nclass Box:\n    def m(self):\n        return 0\n",
+        "class nested in a def, qualified": "def outer():\n    class Box:\n        def m(self):\n            return 0\n    assert Box.m\n",
+        "__class__ store on self": "class C:\n    def ready(self):\n        return 0\n    def t(self, o):\n        self.__class__ = o\n        assert self.ready\n",
+        "__class__ set by name": "class C:\n    def ready(self):\n        return 0\n    def t(self, o):\n        object.__setattr__(self, '__class__', o)\n        assert self.ready\n",
+        "__bases__ store": "class C:\n    def ready(self):\n        return 0\n    def t(self):\n        assert self.ready\nclass D(C):\n    pass\nD.__bases__ = (object,)\n",
+        "__class__ store, class-qualified": "class Box:\n    def m(self):\n        return 0\ndef t(b, o):\n    b.__class__ = o\n    assert Box.m\n",
+        "class-qualified method with __getattr__": "class Box:\n    def m(self):\n        return 0\n    def __getattr__(self, name):\n        return None\ndef t():\n    assert Box.m\n",
     }
     for label, src in quiet.items():
         assert not scan_source(src), f"scanner flagged legal {label!r}: {scan_source(src)}"
