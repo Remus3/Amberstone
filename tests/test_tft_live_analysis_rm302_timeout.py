@@ -23,6 +23,7 @@ raises, so it never reaches that handler at all - which is exactly why the
 test below models the HANG rather than an exception. Handing this suite a
 pre-built exception would have been vacuous.
 """
+import ast
 import json
 import logging
 import math
@@ -223,6 +224,33 @@ def _mk(tmpdir, messages):
     obj._round_start_time = 0.0
     obj._scanned_planning = False
     return obj
+
+
+# The module this row owns. tests/test_vision_request_timeout_rm314.py sweeps
+# its own three files for an untimed `messages.create` and leaves this one out
+# of `_OWNED` (it is RM-302's), so the sweep for this file lives here.
+_TLA_SOURCE = _ROOT / "tft" / "tft_live_analysis.py"
+
+
+def _create_sites(source):
+    """Return (sites, untimed) for every `<x>.messages.create(...)` call.
+
+    `untimed` lists the line numbers of the calls with no `timeout=` keyword.
+    """
+    sites, untimed = 0, []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (isinstance(func, ast.Attribute) and func.attr == "create"):
+            continue
+        owner = func.value
+        if not (isinstance(owner, ast.Attribute) and owner.attr == "messages"):
+            continue
+        sites += 1
+        if not any(kw.arg == "timeout" for kw in node.keywords):
+            untimed.append(node.lineno)
+    return sites, untimed
 
 
 class TftLiveAnalysisTimeoutTest(unittest.TestCase):
@@ -434,6 +462,35 @@ class TftLiveAnalysisTimeoutTest(unittest.TestCase):
         self.assertLessEqual(
             t, 120.0,
             "the bound is too loose to fix the silence this row is about")
+
+    def test_rm302f_no_new_untimed_messages_create_in_the_module(self):
+        """Fail on a THIRD, untimed `messages.create` in the module.
+
+        rm302c drives the two named fallback sites, so a new direct call
+        elsewhere in tft/tft_live_analysis.py would pass it, and the RM-314
+        sweep does not read this file. A new site with no `timeout=` is how
+        the defect got in, so sweep the source for every call.
+        """
+        sites, untimed = _create_sites(_TLA_SOURCE.read_text(encoding="utf-8"))
+        # Non-vacuity: a sweep that matched nothing would pass silently.
+        self.assertEqual(
+            sites, 2,
+            f"expected the 2 fallback messages.create sites in "
+            f"{_TLA_SOURCE.name}, found {sites} - the sweep no longer matches "
+            "the code, or a site was added (give it timeout=_MODEL_TIMEOUT_S "
+            "and update this count)")
+        self.assertEqual(untimed, [],
+                         f"messages.create with no timeout= at lines {untimed}")
+
+    def test_rm302g_sweep_flags_an_untimed_call(self):
+        """The sweep itself: a timed call passes, an untimed one is named."""
+        src = (
+            "def f(c):\n"
+            "    c.messages.create(model='m', timeout=5)\n"
+            "    c.messages.create(model='m')\n"
+            "    c.other.create(model='m')\n"
+        )
+        self.assertEqual(_create_sites(src), (2, [3]))
 
 
 if __name__ == "__main__":

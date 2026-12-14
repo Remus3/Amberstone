@@ -115,7 +115,9 @@ RELAY_COACH_TIMEOUT_S = 10
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The three files this row owns. `tft/tft_live_analysis.py` is RM-302 and is
-# deliberately absent.
+# deliberately absent: its own untimed-create sweep is
+# test_rm302f_no_new_untimed_messages_create_in_the_module in
+# tests/test_tft_live_analysis_rm302_timeout.py.
 _OWNED = (
     "modes/shared_vision.py",
     "tft/tft_vision_reader.py",
