@@ -1896,6 +1896,25 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   tell the two paths apart for that champion. The PREDICATE, EVIDENCE and SUBSTITUTION lines above
   stand unchanged; still graded only after a producer lands. Live probe 2026-12-03T18:10-06:00:
   RC `:8888` `/api/state` curl status 000, `:2999` allgamedata 000, no League process; no game.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 265, S144-G-193, read at `57d4b0148b`;
+  NOT a tick).** The cycle-249 block above was read at ENGINE `1.292.0` / patch `16.23.1`; the s186 C1
+  bump (`3617283640`) moved DS to `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`,
+  `agents/daemon_slayer/__init__.py`). The verdict HOLDS. (1) Cites that MOVED, all in
+  `agents/daemon_slayer/server.py` (+2): `_route_antitank` `:2703` (was `:2701`), `if item_ids:`
+  `:2738` (was `:2736`) -> `compute_antitank_live(` `:2741` (was `:2739`), static
+  `compute_antitank(` `:2748` (was `:2746`), route table entry `:3265` (was `:3263`). Cites that
+  HOLD: `antitank.py:732` / `:829`, `core/ds_antitank_hint.py:98`,
+  `dashboard/_deterministic_coaching.py:1383`, `core/ds_coach_shadow.py:128`,
+  `core/ds_capability_gap.py:106`, `core/build_order_variants.py:258`, `core/comp_coverage.py:348`.
+  `git grep` of `/anti-tank` and `compute_antitank_live` in `*.py` / `*.js` / `*.mjs` outside
+  `agents/daemon_slayer/` and `tests/`: still 0 hits, so still no producer. (2) NUMBERS REPRODUCE
+  in-process (`DataSnapshot.load()`, patch `16.24.1`; compute half only, DS `:8860` not answering):
+  static -> live L11 Darius 0.455 -> 0.455 (["3071"], PERCENT_PEN, shreds_resist True), Gwen 0.85 ->
+  0.915 (["3089"]; ARAM same), Kog'Maw 0.926 -> 0.952 (["3089"]; top_kind SHRED -> MAX_HP), Vi 1.11
+  -> 1.16293 and Camille 0.745 -> 0.7918304 (["3071"]), Vayne 0.95 -> 0.95 (control) - identical to
+  cycles 123 and 249. PREDICATE, EVIDENCE and SUBSTITUTION above stand unchanged. Live probe
+  2026-12-13T20:57-06:00: `:8888` `/api/state` 000, `:2999` allgamedata 000, `:8860` 000, no League
+  process; no game.
 - **G2-23** `[NEW ROW 2026-07-18 - 12 seam obligations that had NO checklist row]` Item-side
   survivability/burst seam BATTERY. All twelve shipped default-OFF between 2026-07-10 and 2026-07-14
   with an OWED operator flip-eyeball recorded ONLY in the live-flip ledger below. They share one
