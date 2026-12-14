@@ -6,7 +6,7 @@ Key functions:
   enemy_damage_profile()   - % AD vs % AP of the enemy team
   validate_item()          - flags bad purchases (Collector vs tanks, MR vs AD team, etc.)
   suggest_items()          - ordered list of recommended items with reason
-  aram_item_priority()     - ARAM-specific item priorities
+  comp_context_str()       - the COMPOSITION ANALYSIS prompt block
 
 Live caller: comp_context_str is the comp_context_fn of the SR/ARAM worker
 (app/__init__.py -> core/sr_aram_worker.py), so its string lands in the
@@ -52,12 +52,6 @@ LETHALITY_ITEMS = {
     "The Collector",
 }
 
-# Items with % armor pen (better vs tanks)
-ARMOR_PEN_ITEMS = {
-    "Lord Dominik's Regards", "Mortal Reminder", "Serylda's Grudge",
-    "Last Whisper", "Void Staff",  # Void Staff is % magic pen
-}
-
 # Items that provide mana - usually bad on non-mana champions
 MANA_ITEMS = {
     "Archangel's Staff", "Banshee's Veil", "Catalyst of Aeons",
@@ -72,12 +66,6 @@ MANA_ITEMS = {
 GW_ITEMS = {
     "Chempunk Chainsword", "Executioner's Calling", "Mortal Reminder",
     "Shadowflame", "Thornmail", "Oblivion Orb",
-}
-
-# Items particularly strong in ARAM (constant combat, no recalling)
-ARAM_STRONG = {
-    "Immortal Shieldbow", "Ravenous Hydra", "Heartsteel",
-    "Warmog's Armor", "Spirit Visage", "Death's Dance", "Sterak's Gage",
 }
 
 
