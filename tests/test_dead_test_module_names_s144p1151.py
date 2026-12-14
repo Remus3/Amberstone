@@ -18,6 +18,21 @@ each module was its own only reader:
   tests/test_pre_release_name_scrub_doc_claims_s144p934.py ``_FLAT``: never
   read in any commit of their file.
 
+S144-P-1154 adds six more from the same scan, none read in any commit of its
+file except ``_REPO`` in tests/test_ds_log_file_handler_rm2092.py, whose two
+readers became ``runtime_paths.state_root()`` at acd5619d60 (s185 C47);
+its ``Path`` import goes with it:
+tests/test_item_hydra_active_burst_r113.py ``_STRIDE_SR`` (Stridebreaker 6631
+is still pinned through ``_HYDRA_080_IDS``), tests/test_tls_noverify_census_s144p313.py
+``_LOCAL``, tests/test_loop_controller_code_reload.py ``_REPO``,
+tests/test_last_match_by_ts.py ``ROOT`` and
+tests/snapshot_panels/test_overlay_widget_fixed_size.py ``VW`` (the render test
+checks the viewport bottom and a fixed width, never the 1920 right edge).
+tests/test_mia_reachability.py ``EXTENT`` was the same shape but marked a weak
+guard, as ``_JOKE_NAMES`` did: the ring math is checked at abs=0.01, so a
+producer extent of 15000 still passed. It stays, now read by a pin on both
+producers' ``_SR_MAP_EXTENT``, so its row has no dead name.
+
 The pin parses each module (no import, so no side effects) and checks that
 each dead name is no longer bound at top level and no longer a whole token in
 its file, while the names the tests do read stay bound and read.
@@ -39,6 +54,14 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tests/test_build_insights_skill_tab_dom.py": (("VIEW_ID",), ("PANEL_JS", "SKILL_MOCK")),
     "tests/test_sibling_sweep_main_slot_rm789.py": (("_Z",), ("_D", "_MAIN_LEAF")),
     "tests/test_pre_release_name_scrub_doc_claims_s144p934.py": (("_FLAT",), ("_HEAD", "_STATUS")),
+    # S144-P-1154
+    "tests/test_item_hydra_active_burst_r113.py": (("_STRIDE_SR",), ("_RAVENOUS_SR", "_PROFANE_SR")),
+    "tests/test_tls_noverify_census_s144p313.py": (("_LOCAL",), ("_CENSUS", "_LOOPBACK_HOSTS")),
+    "tests/test_ds_log_file_handler_rm2092.py": (("_REPO", "Path"), ("_DS_LOGGER", "_ds_file_handlers")),
+    "tests/test_loop_controller_code_reload.py": (("_REPO",), ("_fake_src",)),
+    "tests/test_last_match_by_ts.py": (("ROOT",), ("_make_db",)),
+    "tests/snapshot_panels/test_overlay_widget_fixed_size.py": (("VW",), ("VH",)),
+    "tests/test_mia_reachability.py": ((), ("EXTENT", "_track")),
 }
 
 

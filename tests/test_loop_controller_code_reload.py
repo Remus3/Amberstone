@@ -43,8 +43,6 @@ from pathlib import Path
 
 import pytest
 
-_REPO = Path(__file__).resolve().parent.parent
-
 
 @pytest.fixture
 def lc():

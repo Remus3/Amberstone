@@ -47,7 +47,6 @@ from agents.daemon_slayer.engine import build_champion
 _TIAMAT = "3077"          # 75% AD, SR only (no Arena mirror)
 _RAVENOUS_SR = "3074"
 _PROFANE_SR = "6698"
-_STRIDE_SR = "6631"
 _HYDRA_080_IDS = (
     "3074", "223074",     # Ravenous Hydra + Arena mirror
     "6698", "226698",     # Profane Hydra + Arena mirror

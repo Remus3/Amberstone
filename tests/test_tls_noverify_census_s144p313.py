@@ -34,8 +34,6 @@ import pytest
 from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_check
 
-_LOCAL = "local"
-
 # file -> (verify-off sites, what the peer is). Exact: a new site, or a removed one, fails until the row is updated.
 _CENSUS: dict[str, tuple[int, str]] = {
     "core/lcu_events.py": (2, "LCU websocket on the game host (self-signed Riot cert)"),

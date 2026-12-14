@@ -47,6 +47,15 @@ def _track(**kw):
 # -- ring math -----------------------------------------------------------
 
 
+def test_extent_is_both_producers_sr_map_extent():
+    # The ring tests below check cx / cy at abs=0.01, so a drifted extent
+    # (15000 maps x=7400 to 0.493) still passes them; pin the constant itself.
+    from core import champion_movespeed
+
+    assert mia._SR_MAP_EXTENT == EXTENT
+    assert champion_movespeed._SR_MAP_EXTENT == EXTENT
+
+
 def test_origin_mapping_center_bot_half():
     # x=7400 (mid), z=3700 (bot quarter) -> cx=0.5, cy=1-0.25=0.75 (y-down).
     out = compute_mia({"Ahri": _track()}, "sr", 310.0)

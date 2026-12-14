@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import logging
 import os
-from pathlib import Path
 
 import pytest
 
@@ -29,7 +28,6 @@ from agents.daemon_slayer.data_loader import SnapshotNotFound
 from core import log_rotation, runtime_paths
 from tests import _fleet_guard_config
 
-_REPO = Path(__file__).resolve().parents[1]
 _DS_LOGGER = "daemon_slayer.server"
 
 

@@ -5,7 +5,6 @@ on-screen + clickable, no widget spills past the 1080 viewport bottom, and the
 widget box width is fixed.
 """
 VH = 1080
-VW = 1920
 
 
 def test_overlay_slider_on_screen_and_widgets_capped(mock_server, pw_browser):
