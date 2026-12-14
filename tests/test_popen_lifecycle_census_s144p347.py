@@ -18,7 +18,9 @@ the declaration against the enclosing function's AST:
   stream with no reader is the hang), so the child can only outlive the caller harmlessly. A
   stream is read by keyword or by position, and it is piped when ``PIPE`` or its value ``-1``
   appears anywhere in the argument (a conditional included); a ``**`` or ``*`` splat is unread, so
-  it refuses DETACHED (S144-P-1145).
+  it refuses DETACHED (S144-P-1145). A name in a stream argument is followed to the innermost
+  scope that binds it (then outward to the module) and read through every binding there, and
+  through the names those bindings use (S144-P-1146).
 - OWNED: the handle is stored on an attribute (``self.proc = Popen(...)``) for another method
   to stop, and some method of the class the spawn sits in (the module when there is no class)
   calls ``.wait(`` / ``.communicate(`` / ``.terminate(`` / ``.kill(`` on that same attribute
@@ -43,8 +45,11 @@ called, and a subclass or another object stopping it does not count); the
 handle match is by expression, so a name rebound to another object before its ``.wait(`` still
 counts, a handle passed to a helper that reaps it does not, nor does one bound by tuple unpacking,
 into a subscript or through a second name (``q = p``), and a reap made on only one branch
-counts as if it ran on every path (the read is not path-sensitive); a stream argument that is a
-name (``stdout=fh``) is read as not ``PIPE``, the name is not followed to its binding.
+counts as if it ran on every path (the read is not path-sensitive); a stream name is followed
+through ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as`` and a parameter default
+only: one bound by a parameter with no default, a ``for`` target, tuple unpacking or an import
+is read as not ``PIPE``, ``global`` / ``nonlocal`` are not honoured, and a binding counts
+wherever it sits in its scope, before or after the spawn.
 """
 from __future__ import annotations
 
@@ -157,8 +162,78 @@ def _method_calls(scope: ast.AST, handles: set[str]) -> set[str]:
 _STREAM_SLOTS = (3, 4, 5)  # Popen(args, bufsize, executable, stdin, stdout, stderr, ...)
 
 
-def _names_a_pipe(value: ast.expr) -> bool:
-    """``PIPE`` (an attribute or an imported name) or its value ``-1`` anywhere in ``value``."""
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def _scope_chain(node: ast.AST, parents: dict[ast.AST, ast.AST], tree: ast.AST) -> list[ast.AST]:
+    """Return the function / lambda scopes around ``node``, innermost first, then the module."""
+    chain: list[ast.AST] = []
+    cur = parents.get(node)
+    while cur is not None:
+        if isinstance(cur, _SCOPES):
+            chain.append(cur)
+        cur = parents.get(cur)
+    return [*chain, tree]
+
+
+def _own_nodes(scope: ast.AST) -> list[ast.AST]:
+    """Return the nodes of ``scope`` itself, not of a function, lambda or class nested in it."""
+    out: list[ast.AST] = []
+    todo = list(ast.iter_child_nodes(scope))
+    while todo:
+        n = todo.pop()
+        out.append(n)
+        if not isinstance(n, (*_SCOPES, ast.ClassDef)):
+            todo.extend(ast.iter_child_nodes(n))
+    return out
+
+
+def _parameters(scope: ast.AST) -> dict[str, ast.expr | None]:
+    """Map each parameter of a function or lambda ``scope`` to its default (None when it has none)."""
+    if not isinstance(scope, _SCOPES):
+        return {}
+    a = scope.args
+    positional = [*a.posonlyargs, *a.args]
+    defaults = [None] * (len(positional) - len(a.defaults)) + list(a.defaults)
+    pairs = [*zip(positional, defaults), *zip(a.kwonlyargs, a.kw_defaults)]
+    pairs += [(x, None) for x in (a.vararg, a.kwarg) if x is not None]
+    return {arg.arg: default for arg, default in pairs}
+
+
+def _bound_values(scope: ast.AST, name: str) -> tuple[bool, list[ast.expr]]:
+    """Report whether ``scope`` binds ``name``, and the value expression of each binding it can read.
+
+    Read: ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as`` (the context expression)
+    and a parameter default. A parameter with no default, a ``for`` target, tuple unpacking and the
+    like bind the name with no readable value (S144-P-1146).
+    """
+    params = _parameters(scope)
+    bound = name in params
+    values = [params[name]] if params.get(name) is not None else []
+    for n in _own_nodes(scope):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == name:
+            bound = True
+        if isinstance(n, ast.Assign):
+            targets = n.targets
+        elif isinstance(n, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and n.value is not None:
+            targets = [n.target]
+        else:
+            targets = []
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+            values.append(n.value)
+        elif isinstance(n, ast.withitem) and isinstance(
+                n.optional_vars, ast.Name) and n.optional_vars.id == name:
+            values.append(n.context_expr)
+    return bound, values
+
+
+def _names_a_pipe(value: ast.expr, chain: list[ast.AST] | None = None,
+                  seen: frozenset[tuple[int, str]] = frozenset()) -> bool:
+    """``PIPE`` (an attribute or an imported name) or its value ``-1`` anywhere in ``value``.
+
+    With a scope ``chain``, every other name in ``value`` is followed to the innermost scope
+    that binds it and read through each binding there, recursively (S144-P-1146).
+    """
     for n in ast.walk(value):
         if (isinstance(n, ast.Attribute) and n.attr == "PIPE") or (
                 isinstance(n, ast.Name) and n.id == "PIPE"):
@@ -168,21 +243,32 @@ def _names_a_pipe(value: ast.expr) -> bool:
             return True
         if isinstance(n, ast.Constant) and n.value == -1:
             return True
+        if chain and isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            for i, scope in enumerate(chain):
+                bound, values = _bound_values(scope, n.id)
+                if not bound:
+                    continue
+                key = (id(scope), n.id)
+                if key not in seen and any(
+                        _names_a_pipe(v, chain[i:], seen | {key}) for v in values):
+                    return True
+                break
     return False
 
 
-def _pipes_a_stream(call: ast.Call) -> bool:
+def _pipes_a_stream(call: ast.Call, chain: list[ast.AST] | None = None) -> bool:
     """True unless every stream argument is proven not ``PIPE`` (S144-P-1145).
 
     A ``**`` or ``*`` splat carries streams the AST cannot read, so it counts as piped; a stream
-    passed by position (stdin / stdout / stderr slots) is read like the keyword.
+    passed by position (stdin / stdout / stderr slots) is read like the keyword; a name in a
+    stream argument is followed through ``chain`` to its bindings (S144-P-1146).
     """
     if any(kw.arg is None for kw in call.keywords) or any(
             isinstance(a, ast.Starred) for a in call.args):
         return True
     values = [kw.value for kw in call.keywords if kw.arg in ("stdin", "stdout", "stderr")]
     values += [a for i, a in enumerate(call.args) if i in _STREAM_SLOTS]
-    return any(_names_a_pipe(v) for v in values)
+    return any(_names_a_pipe(v, chain) for v in values)
 
 
 def _stored_on_attribute(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> set[str]:
@@ -217,7 +303,7 @@ def _facts(source: str) -> list[set[str]]:
             held.add("WAITED")
         if calls & {"terminate", "kill"}:
             held.add("TERMINATED")
-        if not _pipes_a_stream(n):
+        if not _pipes_a_stream(n, _scope_chain(n, parents, tree)):
             held.add("DETACHED")
         attrs = _stored_on_attribute(n, parents)
         if attrs and _method_calls(_owner_scope(n, parents, tree), attrs) & {
@@ -399,6 +485,51 @@ def test_detached_reads_every_spelling_of_a_pipe():
     )
     for spawn in unpiped:
         assert "DETACHED" in _facts(head + spawn + "\n")[0], spawn
+
+
+def test_detached_follows_a_stream_name_to_its_binding():
+    """S144-P-1146: a stream passed as a NAME is followed to the binding it reads.
+
+    ``out = subprocess.PIPE; Popen(..., stdout=out)`` passed as DETACHED, because a name in a
+    stream argument was read as not ``PIPE``: a piped child with no reader, filed as
+    fire-and-forget. The name is followed in the innermost scope that binds it, then outward to
+    the module, through further names.
+    """
+    piped = (
+        ("import subprocess\ndef f():\n    out = subprocess.PIPE\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        "import subprocess\nOUT = subprocess.PIPE\ndef f():\n    subprocess.Popen(['x'], stdout=OUT)\n",
+        "import subprocess\ndef f(out=subprocess.PIPE):\n    subprocess.Popen(['x'], stdout=out)\n",
+        "import subprocess\ndef f(*, out=-1):\n    subprocess.Popen(['x'], stdout=out)\n",
+        "import subprocess\ndef f():\n    out: int = -1\n    subprocess.Popen(['x'], stdin=out)\n",
+        ("import subprocess\ndef f(cond):\n    out = subprocess.PIPE if cond else None\n"
+         "    subprocess.Popen(['x'], stderr=out)\n"),
+        ("import subprocess\nBASE = subprocess.PIPE\ndef f():\n    out = BASE\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\ndef f(cond):\n    out = None\n    if cond:\n        out = subprocess.PIPE\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\ndef f():\n    out = subprocess.PIPE\n    def g():\n"
+         "        subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\ndef f():\n    out = subprocess.PIPE\n"
+         "    subprocess.Popen(['x'], None, None, None, out)\n"),
+    )
+    for src in piped:
+        assert "DETACHED" not in _facts(src)[0], src
+    unpiped = (
+        ("import subprocess\ndef f(log):\n    with open(log, 'ab') as fh:\n"
+         "        subprocess.Popen(['x'], stdout=fh, stderr=subprocess.STDOUT)\n"),
+        "import subprocess\ndef f(log):\n    fh = open(log, 'ab')\n    subprocess.Popen(['x'], stdout=fh)\n",
+        "import subprocess\ndef f(fh):\n    subprocess.Popen(['x'], stdout=fh)\n",
+        # the local binding shadows the module's PIPE one; another function's binding is not seen
+        ("import subprocess\nout = subprocess.PIPE\ndef f():\n    out = None\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        ("import subprocess\ndef g():\n    out = subprocess.PIPE\ndef f(out=None):\n"
+         "    subprocess.Popen(['x'], stdout=out)\n"),
+        # a self-referencing binding terminates
+        "import subprocess\ndef f(out=None):\n    out = out or None\n    subprocess.Popen(['x'], stdout=out)\n",
+    )
+    for src in unpiped:
+        assert "DETACHED" in _facts(src)[0], src
 
 
 def test_a_reap_or_stop_counts_only_on_the_spawned_handle():
