@@ -160,8 +160,28 @@
 
   "qss_active": {
     "kind": "functional",
-    "rule": "QSS-style cleanse actives - only one can be on cooldown at a time effectively, and game caps duplicate uniques.",
-    "items": ["Quicksilver Sash", "Mercurial Scimitar", "Banshee's Veil"]
+    "upgrade_chain": true,
+    "rule": "Quicksilver cleanse is a unique effect, so a second Quicksilver item adds nothing. Quicksilver Sash upgrades to Mercurial Scimitar; owning Mercurial makes a Quicksilver Sash redundant.",
+    "items": ["Quicksilver Sash", "Mercurial Scimitar"]
+  },
+
+  "annul_spell_shield": {
+    "kind": "functional",
+    "rule": "Annul is a unique passive, so a second Annul item adds no second spell shield. Banshee's Veil and Edge of Night both grant the Spell Shield that blocks the next enemy Ability.",
+    "items": ["Banshee's Veil", "Edge of Night"]
+  },
+
+  "annul_upgrade": {
+    "kind": "functional",
+    "upgrade_chain": true,
+    "rule": "Verdant Barrier (Annul) upgrades to Banshee's Veil; owning Banshee's makes a Verdant Barrier redundant.",
+    "items": ["Verdant Barrier", "Banshee's Veil"]
+  },
+
+  "annul_verdant_vs_edge": {
+    "kind": "functional",
+    "rule": "Verdant Barrier and Edge of Night both carry Annul and Edge of Night does not build from Verdant Barrier, so either one makes the other redundant.",
+    "items": ["Verdant Barrier", "Edge of Night"]
   },
 
   "doran_blade": {
