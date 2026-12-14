@@ -8388,6 +8388,28 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   operator-gated under FOUR RULES rule 2 (it re-ranks every build holding Randuin's, and Randuin's leads
   the SR tank order partly on this credit, ehp.py:545-547); which figure the constant is meant to be
   (population, era, crit-heavy) is the same framing decision the AA half left open.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 286, 2026-12-14, source read at `f4c5f1d24`;
+  S144-G-214; NOT a tick).** The cycle-163 block was read at `75c5ddd56`; the verdict and the
+  "Not actually live-gated" CANDIDATE status HOLD, every number identical. (1) DISK UNCHANGED: the
+  main checkout's `data/rewind_history.db`, sha256 prefix `99bd1ec2a446e716` before and after the
+  run, size 1,870,598,144 B, mtime 2026-09-20; newest `matches.fetched_at` 2026-07-21 UTC over 2,966
+  matches (read separately, `mode=ro`, as the evidence contract asks), so nothing has accrued since
+  the cycle-163 run. (2) PROBE RE-RUN 2026-12-14 07:46 -06:00: `python tools/gated_g715_crit_share.py
+  --json` exit 0, `ready` `READY`; 272,573 rows (51 empty, 0 bad JSON), 253,504 kills with physical
+  damage, 47,495 with a crit. Pooled `aa_share` 0.3996 (anchor still reproduces), pooled
+  `crit_share` 0.0892, `crit_of_aa` 0.2233; CLASSIC 0.0816 (35,410), ARAM 0.0849 (199,438), CHERRY
+  0.1301 (15,159); era (re-summed from `by_patch`, physical-weighted) 13.x 0.0528, 14.x 0.0797, 15.x
+  0.0936, 16.x 0.1539 (7,790 kills); crit-heavy 0.2707; per-kill mean 0.0562, p50 0.0, p82 0.0618,
+  p90 0.2294; 0.5 at percentile 0.9707, 5.61x pooled; crit-named non-crit-attack 0.0007. (3) CITES:
+  the three default-ON flags still sit at ehp.py:1457 / :1458 / :1464 and :3282 / :3283 / :3284;
+  the constants at :551 (crit) and :599 (AA); the helpers at :554 / :602 / :648; the Randuin's-leads
+  comment at :543-550 (the cited :545-547 falls inside it). Only drift: Randuin's
+  `crit_damage_reduction=0.30` moved _effects_data.py:3068 -> :3072 (the Arena mirror 223143 carries
+  the same 0.30 at :4882). The one ehp.py commit since `75c5ddd56` (`34c041b0c`, S144-D-550..556,
+  mode-type hardening, 2 lines) touches no crit or AA seam. `core/death_recap.py:10-11` still says
+  the Live Client exposes only `ChampionKill` (no per-hit damage), so no game can drain this half.
+  Moving 0.5 stays operator-gated (FOUR RULES rule 2); a human still decides the move to "Not
+  actually live-gated".
 - **G7-16** `[HOLD]` (was G15) HZ-A v4 laning-table regen + shadow validation - blocked on a real ALIVE
   laning tick existing (zero today) + the 190MB monolith-vs-shard commit decision. SOURCE: BACKLOG.md:54.
   **AGE RE-CHECK (lane 9 s144 cycle 162, 2026-11-11, source read at `42ccc2a04`; S144-G-157; NOT a
