@@ -31,7 +31,8 @@ WHAT IS MEASURED:
   - every fixture member's position_preferences has exactly the keys
     `_slim_lobby_member` emits for a synthetic raw LCU member;
   - under /?ui_mock=1#lobby every teammate row paints the fixture's two
-    lanes as icons (alt = LANE_LABELS), the self row unchanged;
+    lanes as icons (alt = "<Slot> lane: <LANE_NAMES word>", S144-U-827),
+    the self row unchanged;
   - on the polled path (ui_mock off, /api/state served) with members
     built by `_slim_lobby_member` itself from raw LCU members, teammate
     lanes paint as icons, and a teammate whose primary equals the
@@ -47,9 +48,10 @@ from tests.snapshot_panels.test_lobby_render_stability import _open_lobby_stabil
 _ROOT = Path(__file__).resolve().parents[2]
 _FIXTURE = _ROOT / "web" / "data" / "ui_mock" / "lobby.json"
 
-# web/js/main.js LANE_LABELS (the alt text of a lane icon).
-_LANE_LABELS = {"TOP": "TOP", "JUNGLE": "JUNGLE", "MIDDLE": "MIDDLE",
-                "BOTTOM": "BOTTOM", "UTILITY": "SUPPORT", "FILL": "FILL"}
+# web/js/main.js LANE_NAMES (the word in a lane icon's alt, S144-U-827:
+# "Primary lane: Jungle"; it was the uppercase LANE_LABELS before).
+_LANE_LABELS = {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Middle",
+                "BOTTOM": "Bottom", "UTILITY": "Support", "FILL": "Fill"}
 
 _SELF_SID = 1001
 
@@ -119,8 +121,8 @@ def test_mock_lobby_paints_teammate_lanes(mock_server, pw_browser):
     assert mates, rows
     for m, r in mates:
         prefs = m["position_preferences"]
-        want = [_LANE_LABELS[prefs["first_preference"]],
-                _LANE_LABELS[prefs["second_preference"]]]
+        want = ["Primary lane: " + _LANE_LABELS[prefs["first_preference"]],
+                "Secondary lane: " + _LANE_LABELS[prefs["second_preference"]]]
         got = [c["alt"] if c["tag"] == "img" else c["text"]
                for c in r["cells"]]
         assert got == want, (m["riot_id"], r)
@@ -156,12 +158,17 @@ def test_polled_lobby_paints_teammate_lanes_and_conflict(mock_server,
     assert not errors, errors[:3]
     by_name = {r["name"]: r for r in rows}
     jg = by_name["MateJg"]["cells"]
-    assert [c["alt"] for c in jg] == ["JUNGLE", "TOP"], jg
+    assert [c["alt"] for c in jg] == ["Primary lane: Jungle",
+                                      "Secondary lane: Top"], jg
     assert not any(c["conflict"] for c in jg), jg
     mid = by_name["MateMid"]["cells"]
-    assert [c["alt"] for c in mid] == ["MIDDLE", "SUPPORT"], mid
+    assert [c["alt"] for c in mid] == [
+        "Primary lane: Middle, same as your primary lane",
+        "Secondary lane: Support"], mid
     assert mid[0]["conflict"] and not mid[1]["conflict"], mid
     me = by_name["SelfMid"]["cells"]
-    assert [c["alt"] for c in me] == ["MIDDLE", "BOTTOM"], me
+    assert [c["alt"] for c in me] == [
+        "Primary lane: Middle, conflicts with a party member",
+        "Secondary lane: Bottom"], me
     assert me[0]["conflict"], me
     assert conflict is True

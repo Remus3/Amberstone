@@ -6125,12 +6125,15 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const conflictCls = (isPrimary && conflictKind)
           ? (conflictKind === "self" ? " is-conflict-self" : " is-conflict-other")
           : "";
+        // S144-U-827: one name for alt / aria-label, title and data-tt.
+        const name = escapeHtml(_lvPrefName(slot, lane, isPrimary ? conflictKind : null, !!m.is_self));
         if (!lane || lane === "UNSELECTED") {
-          return `<span class="lv-party-pref-empty${conflictCls}" title="${slot} pref - none set" data-tt="${slot} pref - none set">-</span>`;
+          // role="img" so the "-" span may carry its name (aria-label is
+          // prohibited on a role-less span, S144-U-353).
+          return `<span class="lv-party-pref-empty${conflictCls}" role="img" aria-label="${name}" title="${name}" data-tt="${name}">-</span>`;
         }
         const url  = LANE_ICONS[lane] || "";
-        const lbl  = LANE_LABELS[lane] || lane;
-        return `<img class="lv-party-pref-icon${conflictCls}" src="${url}" alt="${lbl}" title="${slot}: ${lbl}" data-tt="${slot}: ${lbl}" />`;
+        return `<img class="lv-party-pref-icon${conflictCls}" src="${url}" alt="${name}" title="${name}" data-tt="${name}" />`;
       };
       const section1 =
         '<span class="lv-party-section-name">' +
@@ -6402,6 +6405,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const conflict = (slot === "primary" && _LV.laneConflict)
       ? ", conflicts with a party member" : "";
     return head + (LANE_NAMES[pref] || "not set") + conflict;
+  }
+  // S144-U-827: a party row's lane cell is named with the trigger's
+  // words ("Primary lane: Jungle"), never "Primary: JUNGLE" from the
+  // uppercase LANE_LABELS, and its conflict outline (s162 v15) is named
+  // too. conflictKind is the _renderPartyMembers conflictMap value:
+  // "self" = the operator's primary is involved, "other" = two
+  // teammates share one. Only a primary carries a conflict.
+  function _lvPrefName(slot, lane, conflictKind, isSelf) {
+    const head = slot + " lane: ";
+    const word = (lane && lane !== "UNSELECTED") ? (LANE_NAMES[lane] || lane) : "not set";
+    let conflict = "";
+    if (slot === "Primary" && conflictKind) {
+      if (isSelf) conflict = ", conflicts with a party member";
+      else if (conflictKind === "self") conflict = ", same as your primary lane";
+      else conflict = ", conflicts with another party member";
+    }
+    return head + word + conflict;
   }
   function _renderLanePref(slot, pref, noLcuData) {
     const btn = document.getElementById(slot === "primary" ? "lv-lane-primary" : "lv-lane-secondary");
