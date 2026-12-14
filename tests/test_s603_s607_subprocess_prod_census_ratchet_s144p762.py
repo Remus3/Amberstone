@@ -80,6 +80,7 @@ _CENSUS = {
     ('S603', 'tools/build_python_embed.py'): 1,
     ('S603', 'tools/build_shell.py'): 3,
     ('S603', 'tools/bytecode_hygiene.py'): 1,
+    ('S603', 'tools/census_pins_for.py'): 1,
     ('S603', 'tools/ci_impact_selector.py'): 3,
     ('S603', 'tools/ci_watchdog.py'): 1,
     ('S603', 'tools/claude_quota_watch.py'): 1,
@@ -242,8 +243,8 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 112, "S607": 73}
-    assert len(_CENSUS) == 122
+    assert dict(per_rule) == {"S603": 113, "S607": 73}  # S144-Q-431 +1 S603 (census_pins_for)
+    assert len(_CENSUS) == 123
 
 
 def test_s603_sites_never_ask_for_a_shell():
@@ -262,7 +263,7 @@ def test_s603_sites_never_ask_for_a_shell():
                         f"{rel}:{row} passes shell= other than a literal False"
                     )
         checked += 1
-    assert checked == 112
+    assert checked == 113
 
 
 def test_s607_executable_vocabulary_is_closed():
