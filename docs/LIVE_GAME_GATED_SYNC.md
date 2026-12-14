@@ -7620,6 +7620,36 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   not a drain row: re-run the report after the ingest has caught up, and decide on the delta's
   confidence, never on a game count. Filed as S144-G-139 (re-word this row's gate to the delta
   bound; measure why `rewind_live_writer` landed no match after 2026-07-20).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 282, 2026-12-14, source read at `18021bca6`;
+  S144-G-210; NOT a tick).** The cycle-148 block was read at `4704d777b`; all four findings and the
+  verdict HOLD with every number identical, two line cites drifted, and one reader change landed
+  that a future re-measure must respect. (1) THRESHOLD STILL MET: the same in-memory call (no
+  `--out`; db opened `mode=ro`) over the main checkout's `data/ds_calibration.jsonl` (7,193,805 B,
+  sha256 prefix `64841972ab4a084b`, mtime 2026-08-02) and `data/rewind_history.db` gives `ticks`
+  10469, `coverage.games_in_log` 110, `games_joined` 50 (`games_unjoined` 60) - by `queue_id`: 420
+  x25 (14 wins), 400 x17, 1750 x4, 1700 x2, null x2. `MIN_BUCKET_N = 20` moved to
+  `core/ds_calibration_agreement.py:79` (was `:78`). (2) STILL NOT A VERDICT: `SR/dps` n=299 follow
+  0.2341 delta_shrunk +0.0677, `SR/unknown` n=96 -0.0926, `ARENA/dps` n=26 -0.0185, 3 cells below
+  min_n - identical. (3) PRODUCER STILL SILENT: newest `ts` 2026-08-02T17:32:38 local, oldest
+  2026-05-05; callers unchanged (`coaches/aram_coach.py:1131`, `coaches/arena_coach.py:734`,
+  `coaches/brawl_coach.py:426`, `coach_integration/_coach.py:335`); `log_ds_run` moved to
+  `core/ds_calibration.py:206` (was `:63`). NEW since the prior read (`aa86c7a8b`, S144-Q-123, not
+  an ancestor of `4704d777b`): the writer now rotates at `core/log_rotation.py:70`
+  `DEFAULT_MAX_BYTES` (5 MiB, 2 backups) and `load_records` (`core/ds_calibration_agreement.py`)
+  walks `log_generations` (`core/ds_calibration.py:54`). The base file is ALREADY past 5 MiB with no
+  `.1` / `.2` on disk, so the first coach tick of the next game rotates it to `.1`. EVIDENCE
+  CONTRACT for the re-run: count rows through `load_records` / the report tool, never by reading the
+  base file alone, or ~10,469 rows vanish and read as a reset. (4) OUTCOME FEED STILL STALLED: newest
+  `matches.game_creation_ts` 2026-07-21T03:27Z UTC (2026-07-20 local), newest queue 420 game
+  2026-07-01T04:22Z UTC (2026-06-30 local), 2,966 match rows; db mtime 2026-09-20. The live-writer
+  call site is unchanged at frozen `app/_game_lifecycle.py:222-223`. Unlanded lane edits: the only
+  one to the calibration modules or the report tool is `c42398416` (S144-P-563, a one-line
+  `Path.open` spelling in `core/ds_calibration_agreement.py`, behaviour-neutral), carried by
+  `lane/repo-backup-s158` alone; `lane/true-audit` carries `2443316c2` on
+  `lib/rewind_live_writer.py` (the never-raises contract on the legacy path), which does not by
+  itself explain the post-07-20 gap (still NOT measured). VERDICT and S144-G-139 stand
+  unchanged. Live at this read (2026-12-14T05:36-06:00): no game (`:8888` and `:2999` curl 000, no
+  League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-07** (was G7) `post_game_score` LR retrain at N>=20 real timelines (`core/post_game_score.py:220`).
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 147, S144-G-136, source read at `cf4681e61`; no game
   up; NOT a tick).** The accrual threshold was met before the row was filed, so this is not a rail
