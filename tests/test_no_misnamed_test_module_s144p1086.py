@@ -57,10 +57,10 @@ def scan_source(src: str) -> list[str]:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if node.name.startswith("test") and not _is_fixture(node):
                 hits.append(node.name)
-        elif isinstance(node, ast.ClassDef) and (node.name.startswith("Test") or node.bases):
-            if any(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test")
-                   for item in node.body):
-                hits.append(node.name)
+        elif (isinstance(node, ast.ClassDef) and (node.name.startswith("Test") or node.bases)
+              and any(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                      and item.name.startswith("test") for item in node.body)):
+            hits.append(node.name)
     return sorted(set(hits))
 
 

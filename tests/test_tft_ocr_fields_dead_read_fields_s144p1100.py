@@ -66,9 +66,9 @@ def _dead_references(source: str) -> list[tuple[int, str]]:
                 hits.append((node.lineno, f"{base.id}.{_DEAD}"))
             elif ast.unparse(base) == _MODULE:
                 hits.append((node.lineno, f"{_MODULE}.{_DEAD}"))
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if f"{_MODULE}:{_DEAD}" in node.value:
-                hits.append((node.lineno, repr(node.value)))
+        elif (isinstance(node, ast.Constant) and isinstance(node.value, str)
+              and f"{_MODULE}:{_DEAD}" in node.value):
+            hits.append((node.lineno, repr(node.value)))
     return hits
 
 
