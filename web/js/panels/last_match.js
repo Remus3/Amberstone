@@ -2119,7 +2119,7 @@ function _renderTftLastMatch(data) {
   }).join("") : `<li class="lm-tft-note">no traits recorded</li>`;
   const augs = (Array.isArray(m.augments) ? m.augments : []).map(_tftText).filter(Boolean);
   const augHtml = (m.augments_recorded && augs.length)
-    ? `<ul class="lm-tft-traits">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
+    ? `<ul class="lm-tft-traits" aria-labelledby="lm-tft-h-augments">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
     : `<p class="lm-tft-note">Not recorded by the client for this game.</p>`;
   const lobbyRows = (Array.isArray(m.lobby) ? m.lobby : []).filter(_tftIsRow).map((p) => {
     const units = (Array.isArray(p.units) ? p.units : []).filter(_tftIsRow)
@@ -2134,6 +2134,11 @@ function _renderTftLastMatch(data) {
     const pl = place === null ? "?" : _ordinal(place);
     return `<li data-local="${isMe ? "1" : "0"}">${_escHtml(`${pl}${who}${lvl} - ${units || "no board"}`)}</li>`;
   }).join("");
+  // S144-U-773: each list is named by the h3 of its own section, so moving
+  // by list lands on "Final board", "Traits" or "Lobby", not a bare "list".
+  // A head names a list only when its section holds one: Augments only when
+  // the client recorded augments (its id is set on the DOM below), HP curve
+  // never. Ids only; no CSS reads them.
   host.innerHTML = `
     <div class="lm-tft-hero" data-top="${top ? "1" : "0"}">
       <span class="lm-tft-place">${_escHtml(placeTxt)}</span>
@@ -2141,12 +2146,12 @@ function _renderTftLastMatch(data) {
     </div>
     <dl class="lm-tft-facts" aria-label="Match facts">${factsHtml}</dl>
     <section class="lm-tft-section">
-      <h3>Final board</h3>
-      <ul class="lm-tft-board">${boardHtml}</ul>
+      <h3 id="lm-tft-h-board">Final board</h3>
+      <ul class="lm-tft-board" aria-labelledby="lm-tft-h-board">${boardHtml}</ul>
     </section>
     <section class="lm-tft-section">
-      <h3>${tiersKnown ? "Traits" : "Traits (unit counts)"}</h3>
-      <ul class="lm-tft-traits" data-list="traits">${traitsHtml}</ul>
+      <h3 id="lm-tft-h-traits">${tiersKnown ? "Traits" : "Traits (unit counts)"}</h3>
+      <ul class="lm-tft-traits" data-list="traits" aria-labelledby="lm-tft-h-traits">${traitsHtml}</ul>
     </section>
     <section class="lm-tft-section">
       <h3>Augments</h3>
@@ -2157,9 +2162,12 @@ function _renderTftLastMatch(data) {
       <p class="lm-tft-note">Not recorded yet - per-round history is not captured.</p>
     </section>
     <section class="lm-tft-section">
-      <h3>Lobby</h3>
-      <ul class="lm-tft-lobby">${lobbyRows || '<li class="lm-tft-note">no lobby recorded</li>'}</ul>
+      <h3 id="lm-tft-h-lobby">Lobby</h3>
+      <ul class="lm-tft-lobby" aria-labelledby="lm-tft-h-lobby">${lobbyRows || '<li class="lm-tft-note">no lobby recorded</li>'}</ul>
     </section>`;
+  const augList = host.querySelector('ul[aria-labelledby="lm-tft-h-augments"]');
+  const augH3 = augList ? augList.closest(".lm-tft-section").querySelector("h3") : null;
+  if (augH3) augH3.id = "lm-tft-h-augments";
   // S144-U-382: an unknown fact keeps its visible "-" but hides it from a
   // screen reader, which hears a visually hidden "not recorded" instead.
   host.querySelectorAll('.lm-tft-facts .lm-tft-fact-value[data-empty="1"]').forEach((dd) => {
