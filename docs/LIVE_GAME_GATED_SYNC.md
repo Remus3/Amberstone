@@ -8332,6 +8332,27 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   fix for THIS game. Precondition, stated before any game: `launcher_status.json` top `state` reads
   `running` (`:1730-1731`) and `curl -sk https://127.0.0.1:8888/api/state` answers 200 BEFORE the
   game starts; else start RC first and use the new `started_at`, and record both times in the tick.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 275, 2026-12-14, source read at `e00fdafa7`;
+  S144-G-203; NOT a tick).** The cycle-100 block was read at `7f361a92e`; the verdict and every
+  predicate above HOLD, only line cites drifted. Re-derived: `_since_filter`
+  `tools/arena_shadow_report.py:535` HOLDS (still a plain string compare, `r["ts"] >= since` `:545`),
+  `FLIP_GATE = 0.70` `:97` HOLDS; `_arena_artifact_is_blank` `dashboard/_deterministic_coaching.py:1484`
+  (was 1474); rule 1 `core/arena_action_rule.py:109-110` HOLDS; `USE_RELAY = False`
+  `coaches/arena_coach.py:1203` (was 1202); `_VISION_INTERVAL = 20.0` `:442` (was 441); `_top_state`
+  `ops/launcher/service_host.py:1897` (was 1718), its `running` return `:1909-1910` (was 1730-1731);
+  `4d07738aa` committer time still 2026-10-25T01:28:48-05:00 = the tool's 06:28:48Z.
+  Idle re-run (2026-12-14 ~08:10Z, no game; `:8888` /api/state empty body, `:2999` curl 000; DS
+  `:8860` 1.293.0 / 16.24.1 / 173): `python tools/gated_g717_arena_readback.py --samples 1
+  --interval 0` exit 1 INCOMPLETE; restart PASS (cutoff 2026-12-14T03:36:56Z); camp NOT_SEEN (0/1
+  snapshots; the coaching file is still the 2026-07-21T03:17:31Z one); cohort 0 rows; report
+  NO_DATA `awaiting_accrual`, 617 left out; anvil NO_ROW (`data/anvil_shadow.jsonl` still ABSENT).
+  `data/arena_coach_shadow.jsonl` still 617 rows, last `ts` 2026-07-21T03:17:06Z: zero Arena rows
+  accrued since the RM-868 fix, so the post-fix cohort has never had a single sample.
+  **The DEAD-RC TRAP REPRODUCES at this read:** `health.json` reads `alive` true, `pid` 19832,
+  `started_at` 2026-12-14T03:36:56Z (file mtime 04:54:18Z), but that pid is not running and
+  `launcher_status.json` top `state` reads `halted` (`updated` 2026-12-14T04:54:18Z). So tonight's
+  `restart` PASS is again the last run's start, not a live RC; the precondition above (launcher
+  `running` + `:8888` 200 before the game) is the only guard, and it is unchanged.
 - **G7-18** (was G18) ORUN5 grade-fold refinement (`assume_carry_share_grade` default-OFF at
   `core/post_game_rubric.py:410`, OR-gated with the existing carry_efficiency fold). Shipped headless
   byte-identical OFF (full-dict equality across 7 role/stat fixtures). The live default-ON flip = pass
