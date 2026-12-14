@@ -61,13 +61,19 @@
   "antiheal_finished": {
     "kind": "functional",
     "rule": "Anti-heal effect doesn't stack across sources - pick the one that fits your slot priority.",
-    "items": ["Mortal Reminder", "Chempunk Chainsword", "Morellonomicon"]
+    "items": ["Mortal Reminder", "Chempunk Chainsword", "Morellonomicon", "Chemtech Putrifier"]
   },
 
   "antiheal_executioners_vs_ap": {
     "kind": "functional",
-    "rule": "Executioner's Calling adds no anti-heal once Morellonomicon is owned, and the reverse.",
-    "items": ["Executioner's Calling", "Morellonomicon"]
+    "rule": "Executioner's Calling adds no anti-heal once an AP Wounds item (Morellonomicon, Chemtech Putrifier) is owned, and the reverse.",
+    "items": ["Executioner's Calling", "Morellonomicon", "Chemtech Putrifier"]
+  },
+
+  "antiheal_orb_vs_ad": {
+    "kind": "functional",
+    "rule": "Oblivion Orb adds no anti-heal once an AD Wounds item (Mortal Reminder, Chempunk Chainsword) is owned, and the reverse.",
+    "items": ["Oblivion Orb", "Mortal Reminder", "Chempunk Chainsword"]
   },
 
   "antiheal_tank": {
@@ -96,6 +102,13 @@
     "upgrade_chain": true,
     "rule": "Oblivion Orb upgrades to Morellonomicon; both share grievous wounds, only one needed.",
     "items": ["Oblivion Orb", "Morellonomicon"]
+  },
+
+  "antiheal_ap_putrifier_path": {
+    "kind": "functional",
+    "upgrade_chain": true,
+    "rule": "Oblivion Orb upgrades to Chemtech Putrifier; both share grievous wounds, only one needed.",
+    "items": ["Oblivion Orb", "Chemtech Putrifier"]
   },
 
   "tear_path_ad": {

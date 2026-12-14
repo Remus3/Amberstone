@@ -21,6 +21,9 @@ chain ("antiheal_ad_path", the new "antiheal_ad_chempunk_path",
 "antiheal_ap_path"); "antiheal_executioners_vs_ap" keeps the one
 cross-path pair the old groups held (Executioner's Calling and
 Morellonomicon). "antiheal_ap" goes. Truth is the current DS patch catalog.
+S144-P-1163 later added Chemtech Putrifier as a fourth finished item, its
+Oblivion Orb chain and the mirrored Orb-against-AD pairs
+(tests/test_item_exclusions_putrifier_s144p1163.py).
 """
 from __future__ import annotations
 
