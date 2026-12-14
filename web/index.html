@@ -1666,7 +1666,10 @@
             <li class="home-empty">loading...</li>
           </ul>
         </aside>
-        <main class="replay-main-pane">
+        <!-- S144-U-780: the detail pane is a named region, not a second
+             <main> (a <main> may not sit inside a <section>, and the page
+             already has its top-level one). -->
+        <div class="replay-main-pane" role="region" aria-label="Selected match">
           <div class="replay-meta-row">
             <div class="replay-meta" id="replay-meta">Select a match from the list &lt;-</div>
             <div class="replay-clock" id="replay-clock">-</div>
@@ -1763,7 +1766,7 @@
               </tbody>
             </table>
           </div>
-        </main>
+        </div>
       </div>
     </section>
 

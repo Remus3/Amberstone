@@ -33,6 +33,20 @@ def _read(p: Path) -> str:
     return p.read_text(encoding="utf-8")
 
 
+def _div_end(html: str, start: int) -> int:
+    """Index of the </div> closing the <div> that opens at start. Comments
+    are blanked to equal-length spaces first, so a tag named in a comment
+    never counts and the indexes stay those of html."""
+    flat = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), html,
+                  flags=re.S)
+    depth = 0
+    for m in re.finditer(r"<div\b|</div>", flat[start:]):
+        depth += 1 if m.group(0) == "<div" else -1
+        if depth == 0:
+            return start + m.start()
+    raise AssertionError("unclosed <div>")
+
+
 def _section(html: str) -> str:
     # The lane container is a div (a nested <section> would end the naive
     # view-replay slice in tests/test_replay_events_panel_dom.py early); it
@@ -44,8 +58,10 @@ def _section(html: str) -> str:
 class MountTests(unittest.TestCase):
     def test_lane_inside_replay_main_pane_and_hidden_by_default(self):
         html = _read(INDEX_HTML)
-        pane_at = html.index('<main class="replay-main-pane">')
-        pane_end = html.index("</main>", pane_at)
+        # S144-U-780: the pane is a <div role="region">, not a nested
+        # <main>, so its end is found by div depth (comments stripped).
+        pane_at = html.index('<div class="replay-main-pane"')
+        pane_end = _div_end(html, pane_at)
         sec_at = html.index('id="replay-video-section"')
         self.assertTrue(pane_at < sec_at < pane_end, "lane is outside the Replay main pane")
         open_tag = re.search(r'<div[^>]*id="replay-video-section"[^>]*>', html).group(0)
