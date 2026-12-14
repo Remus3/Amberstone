@@ -17,7 +17,9 @@ the declaration against the enclosing function's AST:
 - DETACHED: fire-and-forget by design; none of stdin / stdout / stderr is ``PIPE`` (a piped
   stream with no reader is the hang), so the child can only outlive the caller harmlessly.
 - OWNED: the handle is stored on an attribute (``self.proc = Popen(...)``) for another method
-  to stop.
+  to stop, and some method of the class the spawn sits in (the module when there is no class)
+  calls ``.wait(`` / ``.communicate(`` / ``.terminate(`` / ``.kill(`` on that same attribute
+  (S144-P-1144).
 - A row may name several classes; every named class must hold.
 
 Measured 2026-11-07 over the git index (alias-aware AST): every direct ``Popen`` call is a row in
@@ -32,8 +34,9 @@ docstring mentions (moon_vision_server.py, tools/inbox_responder_procs.py) are p
 calls, and are not seen. Stated limits: a DIRECT call through the module, an import alias or
 ``from subprocess import Popen`` only; a reference passed or stored and called later is counted
 (``_REFERENCES``) but its lifecycle is not read; ``asyncio.create_subprocess_*`` and
-``os.spawn*`` are not covered (none in non-test code, probed 2026-11-07); whether the OTHER
-method that owns an OWNED handle actually stops it is not proven (named in the row reason); the
+``os.spawn*`` are not covered (none in non-test code, probed 2026-11-07); an OWNED stop is read
+as present in the class, not proven to run (nothing checks that the stopping method is ever
+called, and a subclass or another object stopping it does not count); the
 handle match is by expression, so a name rebound to another object before its ``.wait(`` still
 counts, a handle passed to a helper that reaps it does not, nor does one bound by tuple unpacking,
 into a subscript or through a second name (``q = p``), and a reap made on only one branch
@@ -157,9 +160,20 @@ def _pipes_a_stream(call: ast.Call) -> bool:
     return False
 
 
-def _stored_on_attribute(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> bool:
+def _stored_on_attribute(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> set[str]:
+    """The loaded ``ast.dump`` of each attribute the Popen is assigned to (empty when none)."""
     p = parents.get(call)
-    return isinstance(p, ast.Assign) and any(isinstance(t, ast.Attribute) for t in p.targets)
+    if not isinstance(p, ast.Assign):
+        return set()
+    return {_load(ast.dump(t)) for t in p.targets if isinstance(t, ast.Attribute)}
+
+
+def _owner_scope(node: ast.AST, parents: dict[ast.AST, ast.AST], tree: ast.AST) -> ast.AST:
+    """The innermost class around ``node``, else the module (S144-P-1144)."""
+    cur = parents.get(node)
+    while cur is not None and not isinstance(cur, ast.ClassDef):
+        cur = parents.get(cur)
+    return cur if cur is not None else tree
 
 
 def _facts(source: str) -> list[set[str]]:
@@ -180,7 +194,9 @@ def _facts(source: str) -> list[set[str]]:
             held.add("TERMINATED")
         if not _pipes_a_stream(n):
             held.add("DETACHED")
-        if _stored_on_attribute(n, parents):
+        attrs = _stored_on_attribute(n, parents)
+        if attrs and _method_calls(_owner_scope(n, parents, tree), attrs) & {
+                "wait", "communicate", "terminate", "kill"}:
             held.add("OWNED")
         out.append(held)
     return out
@@ -311,7 +327,8 @@ def test_detector_classifies_each_shape():
               "    p = Popen(['x'], stdin=-1)\n    p.kill()\n")
     assert "TERMINATED" in _facts(killed)[0]
     owned = ("import subprocess\nclass C:\n    def go(self):\n"
-             "        self.p = subprocess.Popen(['x'], stderr=subprocess.PIPE)\n")
+             "        self.p = subprocess.Popen(['x'], stderr=subprocess.PIPE)\n"
+             "    def stop(self):\n        self.p.terminate()\n")
     held = _facts(owned)[0]
     assert "OWNED" in held and "DETACHED" not in held
 
@@ -372,6 +389,38 @@ def test_every_waited_or_terminated_row_reaps_its_own_handle():
     for rel in declared:
         classes = set(_ROWS[rel][0]) & {"WAITED", "TERMINATED"}
         assert classes <= tree[rel][0], rel
+
+
+def test_owned_needs_a_stop_on_the_same_attribute_in_the_class():
+    """S144-P-1144: OWNED holds only when the owning class stops or reaps that same attribute.
+
+    OWNED held for any attribute assignment, so a piped handle stored on ``self.p`` and never
+    waited, terminated or killed by any method passed as owned. The stop may sit in any method of
+    the class the spawn is in (module scope when there is no class), on the bound attribute itself.
+    """
+    spawn = "        self.p = subprocess.Popen(['x'], stdout=subprocess.PIPE)\n"
+    head = "import subprocess\nclass C:\n    def go(self):\n" + spawn
+    never = head + "    def close(self):\n        return self.p.pid\n"
+    assert "OWNED" not in _facts(never)[0]
+    other_attr = head + "    def close(self):\n        self.q.kill()\n        self.p.stdin.close()\n"
+    assert "OWNED" not in _facts(other_attr)[0]
+    other_class = head + "class D:\n    def close(self):\n        self.p.terminate()\n"
+    assert "OWNED" not in _facts(other_class)[0]
+    for stop in ("terminate()", "kill()", "wait(timeout=3)", "communicate(timeout=3)"):
+        stopped = head + f"    def close(self):\n        self.p.{stop}\n"
+        assert "OWNED" in _facts(stopped)[0], stop
+    module = ("import subprocess\ndef go(state):\n    state.p = subprocess.Popen(['x'], stdout=-1)\n"
+              "def stop(state):\n    state.p.kill()\n")
+    assert "OWNED" in _facts(module)[0]
+
+
+def test_every_owned_row_stops_its_own_attribute():
+    """Non-vacuity for S144-P-1144: the production OWNED rows exist and their class stops the handle."""
+    tree = _tree_facts()
+    owned = {rel for rel, (classes, _r) in _ROWS.items() if "OWNED" in classes}
+    assert len(owned) >= 2
+    for rel in owned:
+        assert "OWNED" in tree[rel][0], rel
 
 
 def test_the_docstring_restates_no_count_of_the_rows() -> None:
