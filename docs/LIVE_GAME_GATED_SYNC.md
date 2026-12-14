@@ -7794,6 +7794,30 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   detectors stayed silent, only that nothing was clicked, so "zero fires" is never readable until
   S144-G-148 lands. Phase 3 itself (trimming prose coaches) is a code decision gated on that grading
   and on RM-31's operator scope, never on this log alone.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 278, 2026-12-14, source read at `f8a4d575e`;
+  S144-G-206; NOT a tick).** The cycle-154 block was read at `79f73eaf7`; all three findings, the
+  predicate and the substitution check HOLD. (1) DISK UNCHANGED (read-only over the main checkout):
+  `data/decisions_log.jsonl` sha256 prefix still `fbd7496c05161754`, still 12 rows (9 `coach_choice`,
+  2 `objective_contest` with decide-minus-create 1.4 ms / 6.4 ms, 1 `low_hp_back` at 23.4 s), newest
+  `decided_at_unix` still 2026-05-12, file mtime still 2026-06-21; `data/decisions_heartbeat.json`
+  still `counter` 7, `game_time` 0.0, `detectors` 6, `last_eval_unix` 2026-08-03T23:11:34Z, so the
+  loop has evaluated no fresh snapshot in the 19 weeks since. (2) STILL NO FIRE LEDGER: the only
+  change to `core/decision_detector.py` since is `0fe38103d` (S144-P-680, a ruff D400 docstring
+  split in `reconcile`, +3 lines, no logic), so the six `type` strings stay at `:347` / `:418` /
+  `:477` / `:580` / `:711` / `:770`, `reconcile` at `:863`, `_DEFAULT_POLL_S` `:65`,
+  `_MAX_PER_GAME` / `_MIN_GAP_S` `:113`-`:114`; the cites below `:863` drifted +3:
+  `record_coach_choice` `:892`, `record_choice` `:940`, `DecisionLoop` `:999`, `_apply_rate_cap`
+  `:1073` (its two drops still `_log.debug` at `:1087` / `:1091`), `_loop` `:1098`. The JSONL's
+  only appenders are still `record_coach_choice` (`:932`) and `record_choice` (`:981`);
+  `dashboard/routes_diag.py` `_LOG_PATH` (`:102`) only reads it. A dropped, expired or capped
+  decision still leaves no record, so S144-G-148 is still open and "zero fires" still unreadable.
+  (3) ADR-007 gained a dated Update (`e010124c2`, S144-P-972) that pins six detectors in the
+  registry and states the prose-coach trim has NOT landed (ARAM / Arena / Brawl `_DEBOUNCE_S`
+  loops still run); its "Watch for" skip-rate > 70% retirement metric (`:113`-`:117`) is unchanged
+  and still counts only `choice` `skip`. Phase 3 is therefore still unstarted, not a drain. The
+  PREP predicate and evidence contract above stand unchanged. Live at this read
+  (2026-12-14T03:35-06:00): no game (`:8888` and `:2999` curl 000, no League process, launcher
+  `halted`); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-13** (was G13) E2 umbrella: the DS 3-game live-flip pass (operator-played; rides the gate
   sessions above).
   **RAIL YIELD RE-CHECK 2026-11-11 (lane 9 s144 cycle 156, S144-G-151 slice (a); source read at
