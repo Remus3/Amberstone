@@ -5124,6 +5124,12 @@ _FUNC_ALL_DEFAULT_SCAN = re.compile(
     r"'[^']*'|(?<!\\)\$\{([@*])(:?-[^}'\"$`\\]*)\}")
 # S144-Q-361: a positional reference anywhere (the hint's precheck).
 _FUNC_ARGS_HINT = re.compile(r"\$\{?[1-9]")
+# S144-Q-452: a position a default form names (_func_pos_refs), past 9
+# too: bash reads `${10:--n}` as position 10, unset past the count a call
+# bound (measured with Git Bash 5.2.37: `f(){ git -C <rc> commit
+# ${10:--n}; }; f` runs the commit in <rc>). No leading zero, as
+# _FUNC_ARGS_HINT reads none (`${0}` / `${00}` are the shell name).
+_FUNC_DEFAULT_POS = re.compile(r"[1-9][0-9]*")
 # S144-Q-361: a position the caller held none for (restored by removal).
 _FUNC_POS_NONE = object()
 
@@ -6191,14 +6197,15 @@ def _func_pos_refs(text: str) -> bool:
 
     S144-Q-368: or, under _FUNC_CALL_ALL, every position (_func_all_refs).
     S144-Q-429: or, under _DEFAULT_EXPAND, a position in a default form
-    (`${1:-WORD}`, _default_names). S144-Q-449: or, under both, a
+    (`${1:-WORD}`, _default_names; S144-Q-452: past 9 too,
+    _FUNC_DEFAULT_POS). S144-Q-449: or, under both, a
     `${@:-WORD}` / `${@-WORD}` (`*` too, _FUNC_ALL_DEFAULT_SCAN). Pure.
     """
     return (any(match.group(1) or match.group(2)
                 for match in _FUNC_POS_REF.finditer(text))
             or (_FUNC_CALL_ALL.get() is True and _func_all_refs(text))
             or (_DEFAULT_EXPAND.get() is True
-                and any(name in _FUNC_POSITIONS
+                and any(_FUNC_DEFAULT_POS.fullmatch(name)
                         for name in _default_names(text)))
             or (_DEFAULT_EXPAND.get() is True and _FUNC_CALL_ALL.get() is True
                 and any(match.group(1)
