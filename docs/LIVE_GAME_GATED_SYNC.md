@@ -7730,6 +7730,31 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   row names is still open headless code. VERDICT: row stands as written (settled headless,
   background accrual only); the residual's accrual premise is stalled with the rewind ingest
   (S144-G-139 (b) owns that cause). No game state moves this row.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 284, 2026-12-14, source read at `4747d5b4b`;
+  S144-G-212; NOT a tick).** The cycle-149 block was read at `6051a971a`; every count and the verdict
+  HOLD with every number identical, and three line cites drifted by one line. (1) DENSITY
+  RE-DERIVED over the main checkout's `data/rewind_history.db` opened `mode=ro&immutable=1`, with
+  the match set from `tools/replay_matchup_validate.py:177` `select_sr_match_ids` (667 ids) and the
+  same clean-1v1 lane rule as `extract_lane_pairs`, keyed (lane, sorted champion pair): **2,144
+  distinct matchups, 63 (2.9%) at n>=5, 4 at n>=10, median n=1, max n=12**; ranked q420 alone
+  1,702 distinct, 46 at n>=5, 1 at n>=10, max n=10. The DB still holds 2966 matches, 667 CLASSIC
+  (516 queue 420, 141 queue 400), all with `has_timeline` 1; newest CLASSIC `game_creation_ts` is
+  still 2026-07-21 03:27 UTC and the db mtime is 2026-09-20, so the ingest stall G7-06 records
+  still holds. (2) CROSS-REF RE-RUN in memory, no md write: `tools/hz_mismatch_diagnose.py:441`
+  `rewind_cross_ref` over `data/hz_choice_shadow.jsonl` (still 58,806 records, newest `ts`
+  2026-08-02 22:34 UTC, file mtime 2026-08-06) through its `conn=` seam with a read-only
+  connection: 667 SR matches scanned at `_REWIND_MIN_SAMPLES = 3` (`:98`), 4,057 ARAM and 3 client
+  records excluded; of 13 classes **11 read insufficient_data** and 2 read disagree on the same
+  thin support (`hold->trade` 1 of 6 matchups over 4 lane games, `trade->hold` 2 of 10 over 5); the
+  SR mismatch side still sums to 24 matchup entries. (3) CITE DRIFT: `rewind_cross_ref` is now
+  `:441` (was `:442`), `_REWIND_MIN_SAMPLES` `:98` (was `:99`), and the un-`mode=ro` open `:477`
+  (was `:478`); all three come from `4e146bd3d` (S144-P-570) deleting the unread
+  `_REWIND_EXCLUDED_MODES` constant, behaviour-neutral. (4) POOLING STILL NOT BUILT: grep `pool`
+  over both tools still has no hit. No live lane branch carries an unlanded edit to either tool
+  (only the stale `lane/repo-backup-s158` shows that same one-line deletion). VERDICT unchanged:
+  settled headless, background accrual only, accrual premise stalled with the rewind ingest. Live
+  at this read (2026-12-14T06:44-06:00): no game (`:8888` and `:2999` curl 000, no League
+  process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-09** (was G9) Draft-Elo pairwise WR corpus densification - **DENSITY MEASURED 2026-07-18; this
   is NOT a drain-session row.** SETTLED HEADLESS: **8,188 distinct cross-team champion pairs observed,
   covering 55.0% of the C(173,2) = 14,878 possible pairs, but EXACTLY ONE pair reaches n>=20.** Median
