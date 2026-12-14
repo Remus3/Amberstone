@@ -6983,6 +6983,31 @@ waits on the RM-875 wiring.)
   residual: only the index-to-level mapping and the on-screen level read; the cycle-146 READY
   predicate stands unchanged, and the HOLD re-tag PROPOSAL and S144-G-135 stand. Nothing ticked; no
   count moved.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 270, S144-G-198, read at `300dc67d8`;
+  NOT a tick; no game, RC :8888 answering curl 000 and :2999 empty at 2026-12-13T23:32-06:00; DS
+  :8860 `/health` reports patch `16.24.1`, ENGINE `1.293.0`).** The cycle-254 block above was read at
+  `16.23.1` / `1.292.0`; DS has since moved to `16.24.1`, ENGINE `1.293.0` (`3617283640`,
+  `data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS and the
+  census reproduces exactly. (1) REPRODUCES: the tracked `16.24.1` `arena_augments.json` has 225
+  records, 208 of them with a `MaxLevel` key inside `dataValues` (1.0 x62, 2.0 x103, 3.0 x43); the 17
+  without include the same three Crafting records (`CraftingAugmentSlot`, `CraftingSellAugment`,
+  `CraftingPrisStatAnvil`); one record key set (the same ten keys), zero record-level keys containing
+  "level", 1024 dataValues entries that are all 7-element lists plus 13 scalar, and 147 augments whose
+  lists differ along the list. The `augments` list is parsed-equal to the `16.23.1` copy; only the
+  top-level `patch` and `fetched_at` differ, so this patch bump also moved no augment data. (2) CITES
+  UNCHANGED, SEAM UNCHANGED: no commit since `55e42af2d` touches `agents/daemon_slayer/augments.py`
+  or `augment_formula_eval.py` (the last is still `3618daca6`), so the "stack/level" comment is still
+  `augments.py:93-94`, `_v` `augments.py:95` (`idx: int = 0`), `compute_augment_stats`
+  `augments.py:333`, `StatContext.level_index` `augment_formula_eval.py:149`, read at `:244` inside
+  `_level_index` (`:242`). `git grep` over tracked non-test `.py` / `.js` / `.mjs` still names neither
+  `MaxLevel` nor `AugmentLevel`; the only non-test `StatContext(` construction is still `_EMPTY_CTX`
+  (`augment_formula_eval.py:152`); `tests/test_arena_s2_augment_leveling.py` still does not exist. So
+  every Arena game still runs the level-0 path. (3) S144-G-184 STILL OPEN: ADR-010 is unchanged since
+  `5bf3c0165`, and its line 194 still says "The tree carries no evidence either way" on the Level-Up
+  schema, while the census in (1) is that evidence, now on two consecutive patches. (4) STILL
+  LIVE-GATED, same residual: only the index-to-level mapping and the on-screen level read; the
+  cycle-146 READY predicate stands unchanged, and the HOLD re-tag PROPOSAL and S144-G-135 stand.
+  Nothing ticked; no count moved.
 - **G5-11** Focus-board Arena team layout - the GATE 5 verification RM-844 / RM-854 left owed ("shadow-only
   ... until a gated row verifies it in GATE 5", `BACKLOG.md` RM-844). Filed and READIED 2026-10-27 by lane 9 PREP (s144 cycle 11,
   source read at `d257c4f43`; NOT a tick). The shadow column (`core/arena_coach_shadow.py:139`
