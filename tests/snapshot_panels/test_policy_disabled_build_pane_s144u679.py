@@ -76,8 +76,8 @@ def _open(pw_browser, mock_server, data, overlay=False):
               + "#active-match",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('phase InProgress') >= 0"
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'"
         " && document.querySelectorAll("
         "'#am-build-body > div[data-call-line=build]').length > 0",
         timeout=10_000)

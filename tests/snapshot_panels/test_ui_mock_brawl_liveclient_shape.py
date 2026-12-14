@@ -185,8 +185,8 @@ def test_overlay_stats_panel_reads_the_producer_values(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.body.dataset.shell === 'overlay'"
-            " && (document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0", timeout=10_000)
+            " && (document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'", timeout=10_000)
         page.wait_for_function(
             "(() => { const m = document.getElementById('am-statspanel');"
             " return !!m && !m.hidden; })()", timeout=10_000)

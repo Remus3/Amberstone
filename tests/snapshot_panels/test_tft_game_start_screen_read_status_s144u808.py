@@ -106,7 +106,7 @@ def test_recorded_game_start_screen_read_is_not_called_live(mock_server, pw_brow
                                 ["HP", "100"], ["GOLD", "0"]]
         assert page.evaluate(
             "() => document.getElementById('am-sub').innerText"
-        ) == "TFT - stage 1-3 - phase InProgress"
+        ) == "TFT - stage 1-3"
         # The status line fits its row: no clipped or wrapped status text
         # at the 1920 baseline.
         fit = page.evaluate(

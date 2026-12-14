@@ -71,8 +71,8 @@ def _render(pw_browser, mock_server, data, query=""):
         page.goto(mock_server.url + "/" + query + "#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0"
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'"
             " && document.querySelector('#view-active-match .am-map-shell')",
             timeout=10_000)
         # Two state ticks: long enough for a poll the tick would issue.

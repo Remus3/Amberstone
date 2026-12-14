@@ -71,8 +71,8 @@ def _render(pw_browser, mock_server, mode, twin_override=None):
                   + "#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0"
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'"
             " && (document.getElementById('am-call-body')?.textContent"
             " || '').trim().length > 0",
             timeout=10_000)

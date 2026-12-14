@@ -122,8 +122,8 @@ def _open(pw_browser, mock_server, mode: str, scale: str = "1080p",
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     page.wait_for_function(_WAIT_TFT_FIELD, timeout=10_000)

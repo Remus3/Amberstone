@@ -107,13 +107,14 @@ def test_audit_page_subtitle_clock_reads_the_live_clock(
         page.goto(mock_server.url + f"/?ui_mock=1&mode={flag}#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0", timeout=10_000)
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'", timeout=10_000)
         sub = page.evaluate("document.getElementById('am-sub').textContent")
     finally:
         ctx.close()
     parts = sub.split(" - ")
-    assert len(parts) >= 4, sub
+    # MODE - champion - clock (S144-U-832 dropped the "- phase" tail).
+    assert len(parts) == 3, sub
     assert parts[2] == want, f"{flag}: subtitle {sub!r}, live clock {want!r}"
     assert lc.get("game_time") in (None, _mmss(lc["game_time_s"])), (
         flag, lc.get("game_time"))

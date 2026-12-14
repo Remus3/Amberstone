@@ -1,7 +1,7 @@
 // web/js/panels/active_match_sub_clock.test.mjs
 //
 // S144-U-661: the Active Match subtitle clock (#am-sub, "ARENA - Vayne -
-// 18:28 - phase InProgress").
+// 18:28"; S144-U-832 dropped the "- phase InProgress" tail).
 //
 // Every coach serves game_time_s (seconds): coaches/_base_coach.py
 // mirror_live_stats maps the coach state's game_seconds onto it, and the

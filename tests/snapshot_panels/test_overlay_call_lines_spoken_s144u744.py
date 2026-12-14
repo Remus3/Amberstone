@@ -123,8 +123,8 @@ def _open(pw_browser, mock_server, coach, overlay=True):
     page.goto(mock_server.url + "/" + query + ("" if overlay else "#active-match"),
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
-        "(document.querySelector('#am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0"
+        "(document.querySelector('#am-sub')?.dataset.amState || '')"
+        " === 'live'"
         " && document.querySelectorAll("
         "'#am-call-body > div[data-call-line=\"objective\"]').length > 0",
         timeout=10_000)

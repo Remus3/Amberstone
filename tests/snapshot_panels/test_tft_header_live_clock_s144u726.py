@@ -64,8 +64,8 @@ def _read(pw_browser, mock_server, data, mode, need_sub):
             " && (document.getElementById('game-time-val')?.textContent || '')"
             ".trim() !== ''")
     if need_sub:
-        wait += (" && (document.getElementById('am-sub')?.textContent || '')"
-                 ".indexOf('phase InProgress') >= 0")
+        wait += (" && (document.getElementById('am-sub')?.dataset.amState || '')"
+                 " === 'live'")
     try:
         page.goto(mock_server.url + "/#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
@@ -100,7 +100,7 @@ def test_league_header_and_subtitle_follow_a_newer_live_clock(
     data["liveclient"] = {"game_time_s": 1110, "game_time": "18:30"}
     got = _read(pw_browser, mock_server, data, "arena", need_sub=True)
     assert got == {"clock": "18:30",
-                   "sub": "ARENA - Vayne - 18:30 - phase InProgress"}, got
+                   "sub": "ARENA - Vayne - 18:30"}, got
 
 
 def test_no_live_clock_keeps_the_coach_clock(mock_server, pw_browser):
@@ -108,4 +108,4 @@ def test_no_live_clock_keeps_the_coach_clock(mock_server, pw_browser):
     got = _read(pw_browser, mock_server, _load(_FIX / "arena_served.json"),
                 "arena", need_sub=True)
     assert got == {"clock": "18:27",
-                   "sub": "ARENA - Vayne - 18:27 - phase InProgress"}, got
+                   "sub": "ARENA - Vayne - 18:27"}, got

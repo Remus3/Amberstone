@@ -99,7 +99,7 @@ def _envelope(family):
 
 
 _LIVE = {f: "() => { const s = document.getElementById('am-sub');"
-            " return !!s && s.textContent.indexOf('InProgress') >= 0; }"
+            " return !!s && s.dataset.amState === 'live'; }"
          for f in LEAGUE}
 _LIVE["tft"] = ("() => { const h = document.getElementById('ovt-hud');"
                 " return !!h && !h.hidden; }")

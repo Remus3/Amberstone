@@ -98,7 +98,7 @@ test("descriptive TFT state renders as fixed STAGE / LEVEL / HP / GOLD rows", ()
   assert.strictEqual(m.hasData, true);
   assert.deepStrictEqual(m.rows, [["STAGE", "3-2"], ["LEVEL", "6"], ["HP", "64"], ["GOLD", "32"]]);
   assert.deepStrictEqual(m.status, ["TFT LIVE DATA", "Live"]);
-  assert.match(m.sub, /^TFT - stage 3-2 - phase InProgress$/);
+  assert.match(m.sub, /^TFT - stage 3-2$/);
 });
 
 test("stage from separate stage + round numbers", () => {
@@ -277,7 +277,7 @@ test("board + lobby reach the model; placement joins the sub line", () => {
   assert.deepStrictEqual(m.players[1], { place: 2, hp: 84, you: true });
   assert.deepStrictEqual(m.players[7], { place: 8, hp: 0, you: false });
   assert.strictEqual(m.place, 2);
-  assert.strictEqual(m.sub, "TFT - 2nd of 8 - phase InProgress");
+  assert.strictEqual(m.sub, "TFT - 2nd of 8");
   // HP cell stays data-driven from coach.health; STAGE / LEVEL / GOLD stay "-"
   assert.deepStrictEqual(m.rows, [["STAGE", "-"], ["LEVEL", "-"], ["HP", "84"], ["GOLD", "-"]]);
 });
@@ -448,7 +448,7 @@ test("S144-U-812: coach values under a served none block are never called Live",
   assert.deepStrictEqual(m.status, ["TFT LIVE DATA", NO_SOURCE_LINE]);
   assert.notStrictEqual(m.status[1], "Live");
   // The sub line names no live feed either way; only the status changes.
-  assert.strictEqual(m.sub, "TFT - stage 1-3 - phase InProgress");
+  assert.strictEqual(m.sub, "TFT - stage 1-3");
 });
 
 test("S144-U-812: the none line keys on the served block only", () => {
@@ -564,7 +564,8 @@ test("S144-U-717 dashboard strip names only a stage the game has", () => {
   for (const sr of STAGE_LEGAL) {
     const m = amLiveFallbackModel("tft", "InProgress", { stage_round: sr, level: 5 });
     assert.strictEqual(m.rows[0][1], sr, sr);
-    assert.match(m.sub, new RegExp(`stage ${sr} -`), sr);
+    // S144-U-832: the stage may now end the line (no "- phase" tail).
+    assert.match(m.sub, new RegExp(`stage ${sr}( - |$)`), sr);
   }
   for (const sr of STAGE_ILLEGAL) {
     const m = amLiveFallbackModel("tft", "InProgress", { stage_round: sr, level: 5 });
@@ -708,7 +709,7 @@ test("S144-U-720 a local row with a placement but unknown HP gives the placement
   assert.strictEqual(m.place, 3);
   // S144-U-721: a two-row lobby is no lobby size for a 3rd place; the
   // placement stands alone, never "3rd of 2"
-  assert.strictEqual(m.sub, "TFT - 3rd - phase InProgress");
+  assert.strictEqual(m.sub, "TFT - 3rd");
   assert.strictEqual(m.rows[2][1], "-");
   assert.strictEqual(m.hpBand, "");
   assert.strictEqual(m.hasData, true);
@@ -719,20 +720,20 @@ test("S144-U-721 the sub line names \"of <n>\" only when the lobby rows are an h
     { standing: i + 1, health: 90 - i * 10, you: i + 1 === you }));
   const sub = (p) => amLiveFallbackModel("tft", "InProgress", p).sub;
   // a whole lobby, any size 2..8, at or above the placement: "<place> of <n>"
-  assert.strictEqual(sub({ standing: 2, tft_players: lobby(8, 2) }), "TFT - 2nd of 8 - phase InProgress");
-  assert.strictEqual(sub({ standing: 3, tft_players: lobby(3, 3) }), "TFT - 3rd of 3 - phase InProgress");
-  assert.strictEqual(sub({ standing: 1, tft_players: lobby(2, 1) }), "TFT - 1st of 2 - phase InProgress");
+  assert.strictEqual(sub({ standing: 2, tft_players: lobby(8, 2) }), "TFT - 2nd of 8");
+  assert.strictEqual(sub({ standing: 3, tft_players: lobby(3, 3) }), "TFT - 3rd of 3");
+  assert.strictEqual(sub({ standing: 1, tft_players: lobby(2, 1) }), "TFT - 1st of 2");
   // a partial lobby smaller than the placement: never "3rd of 2" / "8th of 7"
-  assert.strictEqual(sub({ standing: 3, tft_players: lobby(2, 0) }), "TFT - 3rd - phase InProgress");
-  assert.strictEqual(sub({ standing: 8, tft_players: lobby(7, 0) }), "TFT - 8th - phase InProgress");
+  assert.strictEqual(sub({ standing: 3, tft_players: lobby(2, 0) }), "TFT - 3rd");
+  assert.strictEqual(sub({ standing: 8, tft_players: lobby(7, 0) }), "TFT - 8th");
   // one row is no lobby ("1st of 1")
-  assert.strictEqual(sub({ standing: 1, tft_players: lobby(1, 1) }), "TFT - 1st - phase InProgress");
+  assert.strictEqual(sub({ standing: 1, tft_players: lobby(1, 1) }), "TFT - 1st");
   // no lobby at all: no guessed "of 8" (the Post Game Review rule, S144-U-450)
-  assert.strictEqual(sub({ standing: 4 }), "TFT - 4th - phase InProgress");
-  assert.strictEqual(sub({ standing: 4, tft_players: [] }), "TFT - 4th - phase InProgress");
+  assert.strictEqual(sub({ standing: 4 }), "TFT - 4th");
+  assert.strictEqual(sub({ standing: 4, tft_players: [] }), "TFT - 4th");
   // the sub line's n is the LOBBY head's M ("<alive> of <M> alive")
   for (let n = 2; n <= 8; n += 1) {
     const m = amLiveFallbackModel("tft", "InProgress", { standing: 2, tft_players: lobby(n, 2) });
-    assert.strictEqual(m.sub, `TFT - 2nd of ${m.players.length} - phase InProgress`);
+    assert.strictEqual(m.sub, `TFT - 2nd of ${m.players.length}`);
   }
 });

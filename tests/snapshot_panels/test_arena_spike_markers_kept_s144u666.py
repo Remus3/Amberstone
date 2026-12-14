@@ -113,8 +113,8 @@ def _render(pw_browser, mock_server, data, query):
         page.goto(mock_server.url + "/" + query + "#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0"
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'"
             " && document.querySelectorAll('#am-spike-markers .spm-cell')"
             ".length === 6",
             timeout=15_000)

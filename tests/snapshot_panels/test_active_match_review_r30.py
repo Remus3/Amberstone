@@ -18,7 +18,7 @@ logic is unchanged. This guards: the new wrappers exist, the roster is no
 longer an absolute overlay, and the map figure is height-capped (demoted).
 
 Drive path mirrors test_active_match_view.py:
-  /?ui_mock=1&mode=<mode>#active-match  (wait on the #am-sub InProgress stamp)
+  /?ui_mock=1&mode=<mode>#active-match  (wait on the #am-sub data-am-state live stamp)
 """
 from pathlib import Path
 
@@ -45,7 +45,7 @@ def _open(pw_browser, mock_server, mode, w=1920, h=1080):
     )
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
     # Map shell builds on the active-match render; wait for it to attach.

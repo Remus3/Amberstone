@@ -156,7 +156,7 @@ def test_real_tft_row_renders_the_honest_tft_fallback(mock_server, pw_browser):
         assert page.evaluate("document.body.dataset.view") == "active-match"
         assert page.locator("#view-active-match").is_visible()
         assert _text(page, "am-sub") == (
-            "TFT - phase InProgress - live data unavailable"
+            "TFT - Game in progress - live data unavailable"
         )
         head = page.locator(_FALLBACK_HEAD)
         assert head.get_attribute("role") == "status"
@@ -575,7 +575,7 @@ def test_eliminated_player_strip_reads_out(mock_server, pw_browser):
             ["HP", "OUT", False], ["GOLD", "-", True],
         ]
         # no lobby rows in this payload, so no lobby size to name (S144-U-721)
-        assert _text(page, "am-sub") == "TFT - stage 5-2 - 8th - phase InProgress"
+        assert _text(page, "am-sub") == "TFT - stage 5-2 - 8th"
         clipped = page.evaluate(
             "() => [...document.querySelectorAll('#am-call-body .am-tft-stat-value')]"
             ".filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)")
@@ -604,7 +604,7 @@ def test_placeholder_hp_beside_lobby_you_row_is_not_out(mock_server, pw_browser)
         _wait_fallback(page, "tft")
         page.wait_for_function(
             "() => (document.getElementById('am-sub') || {}).textContent"
-            " === 'TFT - stage 3-2 - 3rd of 3 - phase InProgress'",
+            " === 'TFT - stage 3-2 - 3rd of 3'",
             timeout=_LIVE_TICK_MS,
         )
         assert _stat_cells(page) == [
@@ -633,7 +633,7 @@ def test_start_sentinel_hp_falls_through_to_coach_health(mock_server, pw_browser
         _wait_fallback(page, "tft")
         page.wait_for_function(
             "() => (document.getElementById('am-sub') || {}).textContent"
-            " === 'TFT - stage 1-2 - phase InProgress'",
+            " === 'TFT - stage 1-2'",
             timeout=_LIVE_TICK_MS,
         )
         assert _stat_cells(page) == [
@@ -797,7 +797,9 @@ def test_stage_outside_the_game_structure_reads_no_stage(mock_server, pw_browser
             if want == "-":
                 assert "stage" not in sub, (sr, sub)
             else:
-                assert sub.startswith(f"TFT - stage {want} - "), (sr, sub)
+                # S144-U-832: the stage may end the line (no "- phase" tail).
+                assert (sub == f"TFT - stage {want}"
+                        or sub.startswith(f"TFT - stage {want} - ")), (sr, sub)
             assert page.evaluate(_OVERLAY_STAGE_JS, data["coach"]) == want, sr
         finally:
             page.close()
@@ -965,9 +967,9 @@ def test_lobby_row_with_unknown_hp_keeps_its_placement(mock_server, pw_browser):
 
 
 @pytest.mark.parametrize(("rows", "standing", "want"), [
-    (8, 5, "TFT - stage 4-6 - 5th of 8 - phase InProgress"),
-    (2, 3, "TFT - stage 4-6 - 3rd - phase InProgress"),
-    (7, 8, "TFT - stage 4-6 - 8th - phase InProgress"),
+    (8, 5, "TFT - stage 4-6 - 5th of 8"),
+    (2, 3, "TFT - stage 4-6 - 3rd"),
+    (7, 8, "TFT - stage 4-6 - 8th"),
 ])
 def test_sub_line_names_a_lobby_size_only_when_the_lobby_holds_the_placement(
         mock_server, pw_browser, rows, standing, want):

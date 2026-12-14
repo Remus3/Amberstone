@@ -21,9 +21,10 @@ _amMockLoad() (`function _amMockLoad`), which fetches the mode's fixture
 from `const AM_MOCK_FIXTURES` in web/js/panels/active_match.js (e.g.
 /data/ui_mock/active_match_sr.json) and re-fires renderActiveMatch(coach,
 {mode, lcuPhase: phase, liveclient}). phase=InProgress -> the isLive
-render fills the CALL pane and stamps "phase InProgress" into #am-sub. We wait on that text because the
-pre-fetch placeholder render carries an empty phase, so the signal only
-fires once the fixture's coach data has actually rendered.
+render fills the CALL pane and stamps data-am-state="live" on #am-sub
+(S144-U-832). We wait on that stamp because the pre-fetch placeholder
+render carries an empty phase, so the signal only fires once the
+fixture's coach data has actually rendered.
 
 Asserts per mode: the view mounts, the live coach line renders in the CALL
 pane, the mode's static map mounts with the right alt (#am-map-img
@@ -64,12 +65,12 @@ def _open_active_match(pw_browser, mock_server, mode):
     url = mock_server.url + f"/?ui_mock=1&mode={mode}#active-match"
     page.goto(url, wait_until="domcontentloaded", timeout=15_000)
     # Wait for the async mock render to land the live coach payload: the
-    # isLive branch stamps "phase InProgress" into #am-sub (the pre-fetch
-    # placeholder render carries an empty phase, so this only fires once
+    # isLive branch stamps data-am-state="live" on #am-sub (S144-U-832; the
+    # pre-fetch placeholder render carries an empty phase, so this only fires once
     # the fixture's coach data has rendered).
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
     return ctx, page, errors

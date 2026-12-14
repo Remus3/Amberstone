@@ -91,8 +91,8 @@ def _page(pw_browser, mock_server, viewport, query, data):
     page.goto(mock_server.url + "/?ui_mock=1&mode=tft" + query,
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     return ctx, page, errors
@@ -144,7 +144,7 @@ def test_dashboard_none_block_paints_the_pre_p0_unavailable_state(mock_server, p
     pre_p0 = _dash(pw_browser, mock_server, None)
     # The read is not blind: it carries the Unavailable sub, status and the
     # four "-" cells (test_tft_ui_mock_active_match.py _EXPECT["tft"]).
-    assert "TFT - phase InProgress - live data unavailable" in served["text"]
+    assert "TFT - Game in progress - live data unavailable" in served["text"]
     assert "Unavailable - no live feed from the TFT client yet." in served["text"]
     assert [c[0].split("\n")[:2] for c in served["cells"]] == [
         ["STAGE", "-"], ["LEVEL", "-"], ["HP", "-"], ["GOLD", "-"]]

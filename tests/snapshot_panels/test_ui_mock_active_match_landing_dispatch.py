@@ -98,8 +98,8 @@ def test_mayhem_overlay_widgets_paint_at_landing_with_no_envelope(
     try:
         page.wait_for_function(
             "document.body.dataset.shell === 'overlay'"
-            " && (document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0", timeout=10_000)
+            " && (document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'", timeout=10_000)
         # Past the 2 s fallback-poll tick and well inside the 5.4 s the
         # envelope used to take, so the paint is the landing's.
         page.wait_for_timeout(2_500)
@@ -121,8 +121,8 @@ def test_aram_balance_grid_is_live_at_landing_with_no_envelope(
         pw_browser, mock_server.url + "/?ui_mock=1&mode=aram#active-match")
     try:
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0", timeout=10_000)
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'", timeout=10_000)
         page.wait_for_timeout(2_500)
         got = page.evaluate(_STATE_JS)
         assert got["ab"] == "live", got

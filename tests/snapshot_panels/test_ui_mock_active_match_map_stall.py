@@ -203,8 +203,8 @@ def _open(pw_browser, mock_server, feed, mode="mayhem", fresh=_FRESH,
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     page.wait_for_function(

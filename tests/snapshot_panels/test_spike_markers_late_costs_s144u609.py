@@ -152,8 +152,8 @@ def _measure(mock_server, pw_browser, case):
                   timeout=15_000)
         page.wait_for_function(
             "document.querySelector('#am-sub') && "
-            "document.querySelector('#am-sub').textContent"
-            ".indexOf('InProgress') >= 0",
+            "document.querySelector('#am-sub').dataset.amState"
+            " === 'live'",
             timeout=10_000,
         )
         # Steady: the strip has not moved for _STEADY_MS.

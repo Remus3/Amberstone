@@ -1524,7 +1524,9 @@ export function amLiveFallbackModel(mode, phase, payload) {
     parts.push(lobbyN >= 2 && lobbyN >= place
       ? `${amOrdinal(place)} of ${lobbyN}` : amOrdinal(place));
   }
-  parts.push("phase InProgress");
+  // S144-U-832: no raw LCU enum ("- phase InProgress"). A stage or a
+  // placement already says a game is running; with neither, say it in words.
+  if (!stage && !place) parts.push("Game in progress");
   if (!hasData) parts.push("live data unavailable");
   return {
     kind: "tft",
@@ -1624,12 +1626,42 @@ export function amIdleSubLine(mode, phase) {
   return parts.join(" - ");
 }
 
+// S144-U-832: the #am-sub line while a game is live. It used to end in the
+// raw LCU enum ("SR - Jinx - 31:20 - phase InProgress", and "ARENA - Vayne -
+// - - phase InProgress" before a clock). Now: the mode, the champion and the
+// clock, the parts it has; the clock is the proof the game is running, so
+// without one the line says "Game in progress" in words. A missing champion
+// or clock ("" / "-" / not a string) adds no segment, never a bare "-".
+export function amLiveSubLine(mode, champion, clock) {
+  const word = (v) => {
+    const s = typeof v === "string" ? v.trim() : "";
+    return s && s !== "-" ? s : "";
+  };
+  const m = word(mode);
+  const parts = [m ? m.toUpperCase() : "GAME"];
+  const champ = word(champion);
+  const time = word(clock);
+  if (champ) parts.push(champ);
+  if (time) parts.push(time);
+  else parts.push("Game in progress");
+  return parts.join(" - ");
+}
+
+// S144-U-832: the state the #am-sub line paints, as data-am-state on the
+// line: "live" while a game is running (the feed line or the no-feed
+// fallback), "idle" between games. Tests and tools wait on this attribute,
+// never on the painted words, so the words can change without them.
+function _amStampSubState(sub, st) {
+  if (sub && sub.dataset.amState !== st) sub.dataset.amState = st;
+}
+
 // Paint a fallback model into the three panes. Each pane is rebuilt only when its
 // own text changes (signature on the node), so a 2 s state tick is a no-op - no
 // churn, no focus loss, no layout jump.
 function _amRenderLiveFallback(fb, p, ctx) {
   const sub = _AM.sub();
   if (sub && sub.textContent !== fb.sub) sub.textContent = fb.sub;
+  _amStampSubState(sub, "live");
 
   const call = _AM.callBody();
   if (call) {
@@ -2053,14 +2085,14 @@ export function renderActiveMatch(payload, ctx) {
   const sub = _AM.sub();
   if (sub) {
     if (isLive) {
-      const champ = p.champion || "-";
-      const time = _amSubClock(p, ctx && ctx.liveclient);
-      sub.textContent = `${mode.toUpperCase()} - ${champ} - ${time} - phase ${phase}`;
+      // S144-U-832: mode, champion and clock, never the LCU enum.
+      sub.textContent = amLiveSubLine(mode, p.champion, _amSubClock(p, ctx && ctx.liveclient));
     } else {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
       sub.textContent = amIdleSubLine(mode, phase);
     }
+    _amStampSubState(sub, isLive ? "live" : "idle");
   }
 
   // Step 1 placeholders - surface a few raw fields so the user can

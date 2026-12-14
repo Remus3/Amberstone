@@ -21,7 +21,7 @@ S144-U-220).
    not load". A feed that does know the enemies still paints its counts.
 
 Drive path: /?ui_mock=1&mode=mayhem#active-match with an empty /api/state;
-the landed render stamps "phase InProgress" into #am-sub.
+the landed render stamps data-am-state="live" on #am-sub.
 """
 import json
 
@@ -76,8 +76,8 @@ def _open(pw_browser, mock_server, vision):
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     # The first vision poll fires on the map build; wait until it has
@@ -98,7 +98,7 @@ def test_mayhem_ui_mock_renders_the_aram_view_of_the_fixture(
         assert page.locator("#view-active-match").is_visible()
         assert page.evaluate(
             "document.getElementById('am-sub').textContent"
-        ) == "ARAM - Ziggs - 9:47 - phase InProgress"
+        ) == "ARAM - Ziggs - 9:47"
         call = page.evaluate(
             "document.getElementById('am-call-body').innerText"
         )

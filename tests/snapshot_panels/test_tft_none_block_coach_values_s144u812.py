@@ -113,7 +113,7 @@ def test_dashboard_none_block_with_coach_values_is_not_called_live(
                                           ["HP", "100"], ["GOLD", "0"]]
         assert page.evaluate(
             "() => document.getElementById('am-sub').innerText"
-        ) == "TFT - stage 1-3 - phase InProgress"
+        ) == "TFT - stage 1-3"
         fit = page.evaluate(
             f"() => {{ const h = document.querySelector({json.dumps(_HEAD)});"
             " return [h.scrollWidth <= h.clientWidth + 1,"

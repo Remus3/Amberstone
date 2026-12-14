@@ -73,8 +73,8 @@ def _read_clocks(pw_browser, mock_server, fixture, mode):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             f"document.body.dataset.mode === '{mode}'"
-            " && (document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('phase InProgress') >= 0"
+            " && (document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'"
             " && (document.getElementById('game-time-val')?.textContent || '')"
             ".trim() !== ''",
             timeout=10_000,
@@ -92,9 +92,9 @@ def _read_clocks(pw_browser, mock_server, fixture, mode):
 
 @pytest.mark.parametrize(("fixture", "mode", "want", "sub"), [
     ("arena_served", "arena", "18:27",
-     "ARENA - Vayne - 18:27 - phase InProgress"),
+     "ARENA - Vayne - 18:27"),
     ("aram_served", "aram", "17:07",
-     "ARAM - Caitlyn - 17:07 - phase InProgress"),
+     "ARAM - Caitlyn - 17:07"),
 ])
 def test_header_and_subtitle_read_the_game_clock(
         fixture, mode, want, sub, mock_server, pw_browser):
@@ -115,8 +115,8 @@ def test_arena_twin_subtitle_reads_its_own_liveclient_clock(
         page.goto(mock_server.url + "/?ui_mock=1&mode=arena_live#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0", timeout=10_000)
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'", timeout=10_000)
         sub = page.evaluate(
             "document.getElementById('am-sub').textContent.trim()")
     finally:
@@ -124,7 +124,7 @@ def test_arena_twin_subtitle_reads_its_own_liveclient_clock(
         ctx.close()
     assert not errors, errors[:3]
     assert sub == (
-        f"ARENA - Vayne - {twin['liveclient']['game_time']} - phase InProgress")
+        f"ARENA - Vayne - {twin['liveclient']['game_time']}")
 
 
 def test_tft_header_clock_reads_the_overlay_vitals_clock(

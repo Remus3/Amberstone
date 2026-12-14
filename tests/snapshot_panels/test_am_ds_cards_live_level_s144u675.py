@@ -64,8 +64,8 @@ def _render(pw_browser, mock_server, query):
         page.goto(mock_server.url + "/" + query + "#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0",
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'",
             timeout=15_000)
         deadline = 0
         while deadline < 30 and not (asked["relscore"] and asked["knobs"]

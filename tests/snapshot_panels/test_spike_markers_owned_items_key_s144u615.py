@@ -149,8 +149,8 @@ def measured(mock_server, pw_browser):
                   timeout=15_000)
         page.wait_for_function(
             "document.querySelector('#am-sub') && "
-            "document.querySelector('#am-sub').textContent"
-            ".indexOf('InProgress') >= 0",
+            "document.querySelector('#am-sub').dataset.amState"
+            " === 'live'",
             timeout=10_000,
         )
         out["a_ok"] = _wait_dps(page, 3, timeout_s=10.0)

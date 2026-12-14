@@ -143,7 +143,7 @@ def _close(ctx, page, errors):
 # The page is live: League names the champion in the sub line with phase
 # InProgress; TFT shows its HUD.
 _LIVE = {f: "() => { const s = document.getElementById('am-sub');"
-            " return !!s && s.textContent.indexOf('InProgress') >= 0; }"
+            " return !!s && s.dataset.amState === 'live'; }"
          for f in LEAGUE}
 _LIVE["tft"] = ("() => { const h = document.getElementById('ovt-hud');"
                 " return !!h && !h.hidden; }")
