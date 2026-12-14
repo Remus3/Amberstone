@@ -128,9 +128,10 @@ class HeaderCssViewVisibilityTests(unittest.TestCase):
         )
 
     def test_hide_main_grid_rule_present(self) -> None:
-        # body[data-view="build-insights"] main -> display:none
+        # body[data-view="build-insights"] .coaching-grid -> display:none
+        # (S144-U-785 (a): keyed on the class, not the main type selector)
         self.assertIn(
-            'body[data-view="build-insights"] main',
+            'body[data-view="build-insights"] .coaching-grid',
             self.text,
             "header.css missing the hide-main rule for build-insights",
         )

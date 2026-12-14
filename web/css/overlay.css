@@ -142,8 +142,8 @@ body[data-shell="overlay"] .view-section:not(#view-active-match) {
 /* 3. The wrappers collapse to nothing - they only HOLD the widget mounts, which
  * section 4 lifts to position:fixed. No backing, no flow, no chrome. */
 body[data-shell="overlay"] #view-active-match,
-body[data-shell="overlay"] main,
-body[data-shell="overlay"] main > #right-now,
+body[data-shell="overlay"] .coaching-grid,
+body[data-shell="overlay"] .coaching-grid > #right-now,
 body[data-shell="overlay"] #right-now .panel-body,
 body[data-shell="overlay"] #view-active-match .am-grid {
   display: block !important;
@@ -163,7 +163,7 @@ body[data-shell="overlay"] #right-now > .panel-head {
   display: none !important;
 }
 /* Non-widget children of the right-now body + the dashboard panels stay hidden. */
-body[data-shell="overlay"] main > .panel {
+body[data-shell="overlay"] .coaching-grid > .panel {
   display: none !important;
 }
 body[data-shell="overlay"] #right-now .panel-body > *:not(#rn-lead):not(#rn-choices):not(#rn-callouts) {

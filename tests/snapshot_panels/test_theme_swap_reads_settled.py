@@ -2738,4 +2738,3 @@ def test_focus_ring_modules_hold_their_sheet():
         assert src.count("page.add_style_tag(content=_NO_MOTION)") == 1, name
         assert src.index("add_style_tag(content=_NO_MOTION)") < src.index(
             "def _measure("), name
-

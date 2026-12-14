@@ -54,6 +54,10 @@ hidden word that names a no-icon summoner spell slot in the build row.
 S144-U-786 raised champ_select_view.css 250 bytes (117553): the
 span.csv-build-spell-swap wrapper rule that carries the adaptive-summoner
 swap badge, since the img it used to sit on draws no ::after.
+S144-U-785 (a) raised overlay.css 30 bytes (71622) and header.css 120
+bytes (186205): the top-level coaching grid is keyed on its
+.coaching-grid class instead of the `main` type selector (3 overlay
+selectors, 12 per-view hide selectors), so it can stop being a <main>.
 """
 import re
 import subprocess
@@ -67,9 +71,9 @@ CAP_BYTES = 60 * 1024
 # Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
-    "web/css/overlay.css": 71592,
+    "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 117553,
-    "web/css/panels/header.css": 186085,
+    "web/css/panels/header.css": 186205,
     "web/css/panels/last_match.css": 70130,
 }
 

@@ -3,8 +3,12 @@
  * MAP STATE moved from left to right. (2026-04-26) MAP STATE column
  * widened to 1fr per user - matches the NEXT/STATS column on the left
  * (its original sizing before the swap). Center column kept at 1.1fr
- * for the wider RIGHT NOW / ITEM BUILD copy. */
-main {
+ * for the wider RIGHT NOW / ITEM BUILD copy.
+ * S144-U-785 (a): keyed on the .coaching-grid class of the top-level
+ * "Coaching panels" element, never on the `main` type selector, so the
+ * element can stop being a <main> landmark with no computed-style change
+ * (tests/snapshot_panels/test_coaching_grid_class_key_s144u785.py). */
+.coaching-grid {
   display: grid;
   grid-template-columns: 1fr 1.1fr 1fr;
   grid-template-rows: 1fr 1fr;

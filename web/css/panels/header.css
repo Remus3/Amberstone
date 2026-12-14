@@ -840,18 +840,18 @@ header .pill-sr { text-transform: none; color: var(--text); }
  * above it and the review got a 245px band at 1920x920. Guard (reads the
  * list from state.js): tests/snapshot_panels/
  * test_historical_pgr_hides_coaching_main.py. */
-body[data-view="home"] main,
-body[data-view="lobby"] main,
-body[data-view="active-match"] main,
-body[data-view="session"] main,
-body[data-view="history"] main,
-body[data-view="user-builds"] main,
-body[data-view="build-insights"] main,
-body[data-view="settings"] main,
-body[data-view="champ-select"] main,
-body[data-view="last-match"] main,
-body[data-view="historical-pgr"] main,
-body[data-view="replay"] main { display: none; }
+body[data-view="home"] .coaching-grid,
+body[data-view="lobby"] .coaching-grid,
+body[data-view="active-match"] .coaching-grid,
+body[data-view="session"] .coaching-grid,
+body[data-view="history"] .coaching-grid,
+body[data-view="user-builds"] .coaching-grid,
+body[data-view="build-insights"] .coaching-grid,
+body[data-view="settings"] .coaching-grid,
+body[data-view="champ-select"] .coaching-grid,
+body[data-view="last-match"] .coaching-grid,
+body[data-view="historical-pgr"] .coaching-grid,
+body[data-view="replay"] .coaching-grid { display: none; }
 /* S144-U-780: the Replay detail pane is a <div role="region">, no longer
  * a nested <main>, so the selector above no longer reaches it and the
  * s220 PGR S5 un-hide that followed here is gone; .replay-main-pane

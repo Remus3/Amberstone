@@ -55,17 +55,17 @@ c821d26812fc587f8f7552032be97a5bcbf8341fa412db19659ef80c5d8f07e2  web/css/panels
 
 c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels/duration_winrate.css
 
-aebe3d7919dff8433ae04568fe2d6cb650691f3fc60f452eeb183ba1c57b653e  web/css/panels/grid.css
+965894a0896bfd9d54bbf59657a9598a3bc6f13491b8e8909ef1a115ac574e4d  web/css/panels/grid.css
 
 7d8de1b00b0ba4715a4a3e8825a782cc3f796bd393b27ee02ed907b7423b8ebf  web/css/panels/home.css
 
-c272e97bd1b30007a4e10269a5ab3e01833cb90fe851b203db8d489e0f0cea34  web/css/panels/input_activity.css
+5e495f4291d08e7ca8c9cfcd8ce930a080206cc7d1d922f8edf283ef59461480  web/css/panels/input_activity.css
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 
 51475be6b8fb18a9062665b5ebac2e3f7a8b87e42fa9bbd6edf4b878ae48184f  web/css/panels/last_match.css
 
-cef3039001f6df529eae42ebd1e91c3816610883696cf37a2f8311c7e2188422  web/css/panels/map_state.css
+740749e7e97e133829885355f82c3f2f59d3307c8d97ce7917f4fbc57160adf8  web/css/panels/map_state.css
 
 ef77149fff6a74703ab1d50b6d61481b75394cfedf054b5d98a53553613a7357  web/css/panels/next.css
 
