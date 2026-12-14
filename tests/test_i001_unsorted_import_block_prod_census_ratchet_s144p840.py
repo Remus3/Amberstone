@@ -266,8 +266,10 @@ _FROZEN_ROWS = {
 # (core.dashboard_origin); re-derived by this file's own measure, no row moved.
 # s190 C1b: tft/tft_live_analysis.py (2 sites) sorted in code (ruff --select I001 --fix, that file only),
 # its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
-_STATEMENTS = {"ImportFrom": 959, "Import": 447, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2534
+# s144 S144-P-1103: -1 `import` line (weakref) in the core/resource_manager.py top
+# import block, left unused when its never-called thread registry went; its row stays 1.
+_STATEMENTS = {"ImportFrom": 959, "Import": 446, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2533
 _MODULE_LEVEL = 177
 _NESTED = 100
 
