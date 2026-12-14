@@ -198,14 +198,18 @@ _COACH_ROWS = _cases(default_on=False)
 def coach_cfg(tmp_path, monkeypatch):
     """Redirect coach_settings.json to tmp_path (core/cost_tracker.py
     `_COACH_CFG`, written by `set_coach_disabled`) and hand the route a
-    tracker whose persistence is the real method against that path."""
+    tracker whose persistence is the real method against that path.
+
+    s144 true-audit cycle 658: a real CostTracker reading that same file,
+    because the route now answers from the tracker's gates_state() (the gate
+    truth), not from the list set_coach_disabled returns."""
     from core import cost_tracker
 
     cfg = tmp_path / "coach_settings.json"
     monkeypatch.setattr(cost_tracker, "_COACH_CFG", cfg)
-    fake = types.SimpleNamespace(
-        set_coach_disabled=lambda mode, disabled:
-            cost_tracker.CostTracker.set_coach_disabled(None, mode, disabled))
+    fake = cost_tracker.CostTracker(
+        config_provider=lambda: cost_tracker.read_json_dict(cfg, default={}),
+        spend_dir=tmp_path / "spend")
     monkeypatch.setattr(cost_tracker, "get_tracker", lambda: fake)
     real = cost_tracker.Path(cost_tracker.__file__).resolve().parent.parent
     assert cfg.resolve() != (real / "config" / "coach_settings.json").resolve()
