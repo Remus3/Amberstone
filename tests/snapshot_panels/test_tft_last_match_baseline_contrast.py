@@ -18,6 +18,12 @@ hextech, 4.92 arcane, 4.98 ember, 5.10 bloodmoon, 5.11 moonlit, 5.35
 terminal. The next lowest, .lm-tft-fact-label, reads 6.37 or more. The last
 lobby row ends at y=907 of 920; no text box is clipped horizontally.
 
+CORRECTED S144-U-816 (cycle 762): "907 of 920" was measured against the
+window, but the footer owns 878..920 and the Last Match view's scroll box
+ends at 878, so the 7th and 8th lobby rows were under the footer. The
+bound below is now the footer's top. Fixed by the two-column Lobby
+(test_tft_pgr_lobby_above_footer_s144u816.py).
+
 Checked per theme: the page booted on that theme; every visible text node
 in #lm-tft resolves an opaque surface and reaches 4.5:1; no block-level
 text box is cut horizontally (an inline box always reads scrollWidth ==
@@ -75,6 +81,8 @@ _MEASURE = """async () => {
     lastHeadBottom: heads.length
       ? heads[heads.length - 1].getBoundingClientRect().bottom : null,
     vh: window.innerHeight,
+    footerTop: (document.querySelector('footer')
+      ? document.querySelector('footer').getBoundingClientRect().top : null),
     pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
   };
 }"""
@@ -149,8 +157,11 @@ def test_tft_pgr_reads_whole_at_the_920_baseline(
     assert not cut, (theme, cut)
     assert got["lobbyRows"] == 8
     assert got["lastHead"] == "Lobby"
-    assert got["lastHeadBottom"] <= got["vh"], got["lastHeadBottom"]
-    assert got["lastRowBottom"] <= got["vh"], (
+    # S144-U-816: the visible bottom is the footer's top, not the window's.
+    assert got["footerTop"] is not None
+    floor = min(got["vh"], got["footerTop"])
+    assert got["lastHeadBottom"] <= floor, got["lastHeadBottom"]
+    assert got["lastRowBottom"] <= floor, (
         f"{theme}: the last lobby row ends at {got['lastRowBottom']}, "
-        f"below the {got['vh']} px baseline")
+        f"below the footer top / {got['vh']} px baseline ({floor})")
     assert got["pageOverflow"] <= 0, got["pageOverflow"]

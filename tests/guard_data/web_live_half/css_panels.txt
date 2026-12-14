@@ -63,7 +63,7 @@ c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 
-51475be6b8fb18a9062665b5ebac2e3f7a8b87e42fa9bbd6edf4b878ae48184f  web/css/panels/last_match.css
+2fd767501b1fdc09f92152d9dbe4672aecc5158bee37d82069628f633bc4ed96  web/css/panels/last_match.css
 
 740749e7e97e133829885355f82c3f2f59d3307c8d97ce7917f4fbc57160adf8  web/css/panels/map_state.css
 

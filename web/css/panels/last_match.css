@@ -167,6 +167,19 @@
   color: var(--text);
   font-weight: 600;
 }
+/* S144-U-816: one column ran rows 7-8 under the footer at 1920x920. Two
+ * columns from 1440 px, 1-4 left and 5-8 right; DOM order stays 1st..8th. */
+@media (min-width: 1440px) {
+  .lm-tft-lobby {
+    display: grid;
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    column-gap: var(--space-4);
+    row-gap: 2px;
+    align-items: start;
+  }
+}
 .lm-tft-note {
   margin: 0;
   font-size: var(--fs-xs);
