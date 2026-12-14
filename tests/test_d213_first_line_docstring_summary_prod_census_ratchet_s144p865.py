@@ -1060,7 +1060,7 @@ _CENSUS = {
     'tools/start_daemon_slayer.py': 5,
     'tools/stamp_version.py': 4,
     'tools/start_ds_matchdb_mcp.py': 4,
-    'tools/stop_claim_gate.py': 479,
+    'tools/stop_claim_gate.py': 489,
     'tools/strip_em_dashes.py': 4,
     'tools/strip_smart_quotes.py': 2,
     'tools/strip_u2500.py': 2,
@@ -1094,9 +1094,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 932, 'FunctionDef': 6324, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7530, 'r"""': 84}
-_COLUMNS = {0: 932, 4: 6250, 8: 432}
+_OWNERS = {'Module': 932, 'FunctionDef': 6334, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7540, 'r"""': 84}
+_COLUMNS = {0: 932, 4: 6260, 8: 432}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1177,13 +1177,17 @@ def test_census_totals():
     # s144 S144-Q-431: +2 tools/census_pins_for.py (module + _run docstrings).
     # s144 S144-Q-437: +3 tools/stop_claim_gate.py (_paren_closed_here,
     # _assigned_in_scope, _func_closed_line; repo style D212), on purpose.
-    assert sum(_CENSUS.values()) == 7614
+    # s144 S144-Q-428: +10 tools/stop_claim_gate.py: +5 inherited from
+    # S144-Q-429 (1410b3de12 moved no pin) and +5 for S144-Q-428's
+    # _func_redef_record, _func_redef_view, _func_self_redef_hint,
+    # _func_redef_note, _func_redef_apply (repo style D212), on purpose.
+    assert sum(_CENSUS.values()) == 7624
     assert len(_CENSUS) == 1032
     assert sum(1 for n in _CENSUS.values() if n == 1) == 148
-    assert max(_CENSUS.values()) == 479
-    assert _CENSUS["tools/stop_claim_gate.py"] == 479
+    assert max(_CENSUS.values()) == 489
+    assert _CENSUS["tools/stop_claim_gate.py"] == 489
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 273
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2014
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2024
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 253
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2093
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -1241,7 +1245,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7614
+    assert total == 7624
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

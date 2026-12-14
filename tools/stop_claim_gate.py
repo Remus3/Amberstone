@@ -4642,13 +4642,77 @@ def _func_define(state: dict, kind: str, name: str, body: object) -> None:
     A `{` body ("func") under NAME in "defs", replacing an earlier one
     and dropping a subshell one; S144-Q-357 (a): a subshell body
     (_SUB_FUNC) under NAME in "subdefs" (an earlier `{` body is kept:
-    fail closed). Any other frame defines nothing.
+    fail closed). Any other frame defines nothing. S144-Q-428: under
+    _FUNC_SELF_REDEF the closed frame's redefinitions are recorded too
+    (_func_redef_record; STATE's frames are the enclosing ones).
     """
+    if _FUNC_SELF_REDEF.get() is True:
+        _func_redef_record(state, kind, name, body)
     if kind == "func":
         state["defs"][name] = tuple(body)
         state.setdefault("subdefs", {}).pop(name, None)
     elif kind == _SUB_FUNC:
         state.setdefault("subdefs", {})[name] = tuple(body)
+
+
+def _func_redef_record(state: dict, kind: str, name: str,
+                       body: object) -> None:
+    """Record in STATE the redefinitions a closing frame makes (S144-Q-428).
+
+    STATE's frames are the frames enclosing the one closing (KIND, NAME,
+    BODY). A "func" body whose innermost enclosing function-body frame is
+    a "func" body of the same NAME is held for that frame ("redefopen",
+    keyed by its index in the frames); the frame at the closing index
+    hands what it holds to "redefs" under its NAME when it is a "func"
+    body (the inner body bash defines when the outer one runs), and a
+    "func" body that holds none drops NAME from "redefs". Pure but for
+    STATE.
+    """
+    frames = state["frames"]
+    held = state.setdefault("redefopen", {}).pop(len(frames), None)
+    if kind != "func":
+        return
+    redefs = state.setdefault("redefs", {})
+    if held is not None:
+        redefs[name] = held
+    else:
+        redefs.pop(name, None)
+    for index in range(len(frames) - 1, -1, -1):
+        outer_kind, outer_name, _outer = frames[index]
+        if outer_kind in _FUNC_BODY_KINDS:
+            if outer_kind == "func" and outer_name == name:
+                state["redefopen"][index] = tuple(body)
+            return
+
+
+def _func_redef_view(state: dict, name: str) -> dict:
+    """Return STATE, or a copy reading NAME as its redefinition.
+
+    S144-Q-428: under _FUNC_SELF_REDEF, when STATE holds a redefinition
+    of NAME ("redefs", _func_redef_record), a shallow copy of STATE whose
+    "defs" holds it under NAME: a call of NAME read inside NAME's own
+    body runs the inner body bash defined there. Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return state
+    redef = state.get("redefs", {}).get(name)
+    if redef is None:
+        return state
+    return {**state, "defs": {**state["defs"], name: redef}}
+
+
+def _func_self_redef_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _FUNC_SELF_REDEF.
+
+    S144-Q-428: only a COMMAND naming one function head name at least
+    twice (_FUNC_LONE, a bash `NAME()` or `function NAME` head) does,
+    and only with the mode on. Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return False
+    names = [match.group(1) or match.group(2)
+             for match in _FUNC_LONE.finditer(command)]
+    return len(names) != len(set(names))
 
 
 def _func_sub_closes(state: dict, text: str) -> None:
@@ -4982,6 +5046,24 @@ _FUNC_CALL_NESTED = contextvars.ContextVar(
     "stop_claim_gate_func_call_nested", default=True)
 # S144-Q-426: the function heads a nested call needs (caller and callee).
 _FUNC_NESTED_HEADS = 2
+# S144-Q-428: whether a `{` body closed directly inside an open `{` body
+# of the SAME name is recorded as that outer body's redefinition
+# ("redefs", _func_redef_record), so a body text read for the outer name
+# resolves a call of that name to the inner body (_func_body_text), the
+# call-time body walk gets the inner body under that name
+# (_func_call_texts), and a top-level call of the outer name leaves the
+# inner body defined for the statements after it (_func_calls). The outer
+# body's close REPLACED the inner definition, so `f(){ f(){ git -C <rc>
+# commit $1; }; f $2; }; f a -n` read `f $2` as the outer body again and
+# was a miss (measured with Git Bash 5.2.37: the commit runs in <rc>).
+# True records; False never (the reading before S144-Q-428). It moves
+# _has_bypass, so the memo key reads it; a top-level _has_bypass of a
+# command _func_self_redef_hint names is the walk without it OR the walk
+# with it (_has_bypass_self_redef, the OUTERMOST layer), and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer, _bypass_targets_self_redef).
+_FUNC_SELF_REDEF = contextvars.ContextVar("stop_claim_gate_func_self_redef",
+                                          default=True)
 # S144-Q-361: the positions bound, as variable names (bash reads `$10` as
 # `${1}0`; the walk reads it as the name "10", never bound).
 _FUNC_POSITIONS = tuple("123456789")
@@ -6033,6 +6115,37 @@ def _func_calls(state, statement, *, chained: bool = False):
     name = _func_ps_case_name(state, name)
     _func_paren_record(state, text, name)
     return name if name in state["defs"] else None
+
+
+def _func_redef_note(state: dict, name: "str | None") -> None:
+    """Note in STATE a call of NAME that runs a redefinition (S144-Q-428).
+
+    Under _FUNC_SELF_REDEF, a call (_func_calls' answer, NAME) of a name
+    STATE defines and holds a redefinition of ("redefs"), made outside
+    every body being defined (bash runs it, and so the nested
+    definition), sets "redefnext" for _func_redef_apply, which the next
+    _func_call_read runs first. Pure but for STATE.
+    """
+    if (_FUNC_SELF_REDEF.get() is True and name in state["defs"]
+            and name in state.get("redefs", {})
+            and not any(kind in _FUNC_BODY_KINDS
+                        for kind, _name, _body in state["frames"])):
+        state["redefnext"] = name
+
+
+def _func_redef_apply(state: dict) -> None:
+    """Define the inner body a call left pending in STATE (S144-Q-428).
+
+    A call of a name whose body redefines it ("redefnext", set by
+    _func_redef_note) leaves the inner body ("redefs") defined under the name
+    for every statement after the call (bash ran the nested definition),
+    and the name holds no redefinition any more. Pure but for STATE.
+    """
+    name = state.pop("redefnext", None)
+    redefs = state.get("redefs", {})
+    if name is not None and name in redefs:
+        state["defs"][name] = redefs.pop(name)
+        state.setdefault("subdefs", {}).pop(name, None)
 
 
 def _func_replay(state, name, variables, depth=0,
@@ -7140,14 +7253,18 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
     subshell body; and, under _FUNC_CALL_SUB, a call to a name only a
     subshell body defines is replaced by that body's text too.
     S144-Q-360: a statement continuation entries follow is one line with
-    them glued on (_func_glued), never replaced by a called body. Pure.
+    them glued on (_func_glued), never replaced by a called body.
+    S144-Q-428: a call read in NAME's `{` body resolves through
+    _func_redef_view (NAME's own name: the inner body NAME defines). Pure.
     """
     lines = []
     subdefs = (state.get("subdefs", {})
                if _FUNC_CALL_SUB.get() is True else {})
+    statements = _func_statements(state, name, sub=sub, marks=True)
+    if not sub:
+        state = _func_redef_view(state, name)
     # S144-Q-344: nothing past an unconditional `return`.
-    for statement, glued in _func_glued(
-            _func_statements(state, name, sub=sub, marks=True)):
+    for statement, glued in _func_glued(statements):
         if glued:
             lines.append(statement)
             continue
@@ -7246,12 +7363,17 @@ def _func_call_read(state: dict, statement: str,
     on to _func_calls. S144-Q-357 (b): under _FUNC_CALL_PREFIX, ON_CALL
     then gets the body's text behind the call's prefix assignments too
     (_func_body_text with prefix), when it differs. S144-Q-357 (c): so do
-    the texts of a call inside `( ... )` ("parencall").
+    the texts of a call inside `( ... )` ("parencall"). S144-Q-428: the
+    inner body a call of the last statement defined is defined first
+    (_func_redef_apply), and a call STATEMENT makes of a name whose body
+    redefines it is noted for the next one (_func_redef_note).
     """
+    _func_redef_apply(state)
     if on_subs is not None:
         # S144-Q-343: STATE still holds only the functions defined before.
         on_subs(state, statement)
     name = _func_calls(state, statement, chained=chained)
+    _func_redef_note(state, name)
     if name is not None and _FUNC_CALL_BODY.get() is True:
         _func_call_texts(state, name, on_call, sub=False)
     # S144-Q-357 (a): a subshell body it calls (no name: no replay).
@@ -7279,17 +7401,30 @@ def _func_call_texts(state: dict, name: str, on_call: functools.partial,
     args = (state.get("args")
             if _func_pos_bindable(state, name, sub=sub) else None)
     body = _func_body_text(state, name, sub=sub)
-    if body:
-        _func_on_call(on_call, body, args)
+    lead, text = state.get("prefix", ()), ""
     if _FUNC_CALL_PREFIX.get() is True:
-        lead = state.get("prefix", ())
         text = _func_body_text(state, name, prefix=True, sub=sub)
         if text:
             text = "\n".join((*lead, text))
+    # S144-Q-428: the body's walk gets the inner body NAME's own body
+    # defines under NAME (_func_redef_view), only while it is handed on.
+    view = state if sub else _func_redef_view(state, name)
+    outer = state["defs"].get(name, _FUNC_POS_NONE)
+    if view is not state:
+        state["defs"][name] = view["defs"][name]
+    try:
+        if body:
+            _func_on_call(on_call, body, args)
         if text and text != body:
             # S144-Q-361: a prefix word reads the caller's positions.
             _func_on_call(on_call, text,
                           None if _func_pos_refs(" ".join(lead)) else args)
+    finally:
+        if view is not state:
+            if outer is _FUNC_POS_NONE:
+                state["defs"].pop(name, None)
+            else:
+                state["defs"][name] = outer
 
 
 def _func_on_call(on_call: functools.partial, text: str,
@@ -13803,17 +13938,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run reading no `${NAME:-WORD}` / `${NAME-WORD}`
     (_DEFAULT_EXPAND False: the answer before S144-Q-429 exactly), and
     only a COMMAND _default_hint names that it does not count is walked
-    again reading them (_has_bypass_default), so it only adds."""
+    again reading them (_has_bypass_default), so it only adds.
+
+    S144-Q-428: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run recording no body's redefinition of its own
+    name (_FUNC_SELF_REDEF False: the answer before S144-Q-428 exactly),
+    and only a COMMAND _func_self_redef_hint names that it does not count
+    is walked again recording them (_has_bypass_self_redef), so it only
+    adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _DEFAULT_EXPAND.get() is True:
+        if _FUNC_SELF_REDEF.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_default, extra=extra, expand=expand,
+                _has_bypass_self_redef, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_default_walk(command, extra=extra,
-                                        expand=expand, late=late)
+        return _has_bypass_self_redef_walk(command, extra=extra,
+                                           expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_self_redef(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the S144-Q-428 redefinition, or with it."""
+    # S144-Q-428: the top-level walk with _FUNC_SELF_REDEF False (the
+    # answer before S144-Q-428 exactly) OR, for a COMMAND
+    # _func_self_redef_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_SELF_REDEF.set(False)
+    try:
+        found = _has_bypass_self_redef_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_SELF_REDEF.reset(token)
+    if found or not _func_self_redef_hint(command):
+        return found
+    return _has_bypass_self_redef_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_self_redef_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_SELF_REDEF mode."""
+    # S144-Q-428: COMMAND has its comments removed; S144-Q-429 is the
+    # layer inside it.
+    if _DEFAULT_EXPAND.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_default, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_default_walk(command, extra=extra,
+                                    expand=expand, late=late)
 
 
 def _has_bypass_default(command: str, *, extra: bool, expand: bool,
@@ -14529,12 +14702,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-425: the outermost layer is now _CALL_ARGS_SPLIT's.
     S144-Q-426: the outermost layer is now _FUNC_CALL_NESTED's.
     S144-Q-429: the outermost layer is now _DEFAULT_EXPAND's.
+    S144-Q-428: the outermost layer is now _FUNC_SELF_REDEF's.
     """
-    if _DEFAULT_EXPAND.get() is True:
-        return _has_bypass_default(command, extra=True, expand=True,
-                                   late=True)
-    return _has_bypass_default_walk(command, extra=True, expand=True,
-                                    late=True)
+    if _FUNC_SELF_REDEF.get() is True:
+        return _has_bypass_self_redef(command, extra=True, expand=True,
+                                      late=True)
+    return _has_bypass_self_redef_walk(command, extra=True, expand=True,
+                                       late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -15206,13 +15380,14 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-426: its body calls by _FUNC_CALL_NESTED.
     # S144-Q-429: its expansions, variable-use prechecks and position
     # references by _DEFAULT_EXPAND.
+    # S144-Q-428: its body calls by _FUNC_SELF_REDEF.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
            _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
            _CALL_ARGS_SPLIT.get() is True, _FUNC_CALL_NESTED.get() is True,
-           _DEFAULT_EXPAND.get() is True,
+           _DEFAULT_EXPAND.get() is True, _FUNC_SELF_REDEF.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -18089,9 +18264,42 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-429 exactly), then, for a COMMAND _default_hint
     names that the walk reading them counts, each target that walk places
     that it does not name yet: `f(){ git -C <rc> commit ${1:-}; }; f -n`
-    -> [<rc>]."""
-    return _memo_scope(_bypass_targets_default,
+    -> [<rc>].
+
+    S144-Q-428: the OUTERMOST layer, around every one above: no body's
+    redefinition of its own name is recorded (_FUNC_SELF_REDEF False: the
+    answer before S144-Q-428 exactly), then, for a COMMAND
+    _func_self_redef_hint names that the walk recording them counts, each
+    target that walk places that it does not name yet: `f(){ f(){ git -C
+    <rc> commit $1; }; f $2; }; f a -n` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_self_redef,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_self_redef(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-428)."""
+    if _FUNC_SELF_REDEF.get() is not True:
+        return _bypass_targets_default(command, cwd)
+    token = _FUNC_SELF_REDEF.set(False)
+    try:
+        base = _bypass_targets_default(command, cwd)
+    finally:
+        _FUNC_SELF_REDEF.reset(token)
+    if None in base or not _func_self_redef_hint(command):
+        return base
+    # The walk recording them must count COMMAND by itself, not ORed with
+    # the walk without it (as for S144-Q-429).
+    if not _memo_scope(functools.partial(
+            _has_bypass_self_redef_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_default(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-429):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_default(command: str, cwd: str) -> list:

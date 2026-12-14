@@ -97,12 +97,12 @@ UNCHANGED_HITS_RC = [
 # Bash runs the commit in rc; not counted, other root causes. A `${N}`
 # call word reads as a brace (an unknown count, _FUNC_ARGS_GLOB), so is
 # a `shift` body's `$1` (S144-Q-382 reads it as `${2}`): filed
-# S144-Q-427. A body defining the function it then calls: filed
-# S144-Q-428.
+# S144-Q-427. A body defining the function it then calls (filed
+# S144-Q-428) is counted since that row: its pin moved to
+# tests/test_stop_claim_gate_func_self_redef_s144q428.py.
 STILL_MISSED = [
     "g(){ git -C ../rc commit $1; }; f(){ g ${2}; }; f a -n",
     "g(){ git -C ../rc commit $1; }; f(){ shift; g $1; }; f a -n",
-    "f(){ f(){ git -C ../rc commit $1; }; f $2; }; f a -n",
 ]
 
 
