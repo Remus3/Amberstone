@@ -5297,6 +5297,19 @@ _ANSI_C_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
                   "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v",
                   "\\": "\\", "'": "'", '"': '"', "?": "?"}
 _ANSI_C_NUMERIC = (("x", 2, 16), ("u", 4, 16), ("U", 8, 16))
+# S144-Q-424: whether _ansi_c_span finds a `$'...'` span's end before it
+# decodes the text between, as bash 5.2 does (Git Bash 5.2.37, measured):
+# `\c'` pairs and the `'` closes, a `\c` that ends the text stays `\c`,
+# `\c\\` is one control character that takes both backslashes and `\c?`
+# is DEL. True reads so; False never (the reading before S144-Q-424, which
+# found the end while it decoded, so `\c'` took the quote). Only a `\c`
+# reads differently. It moves _has_bypass, so the memo key reads it; a
+# top-level _has_bypass of a command _ansi_c_ctrl_hint names is the walk
+# without it OR the walk with it (_has_bypass_ansi_c_ctrl, the OUTERMOST
+# layer), and _bypass_targets keeps the answer without it as its prefix
+# (the OUTERMOST layer, _bypass_targets_ansi_c_ctrl).
+_ANSI_C_CTRL = contextvars.ContextVar("stop_claim_gate_ansi_c_ctrl",
+                                      default=True)
 # S144-Q-384: the characters a backslash escapes inside double quotes.
 _DQ_ESCAPED = frozenset('$`"\\\n')
 
@@ -5324,13 +5337,15 @@ def _ansi_c_escape(text: str, i: int) -> tuple:
     r"""Return the ANSI-C escape at TEXT[i] (past its `\`) and its end.
 
     S144-Q-384: as bash 5.2 reads `$'...'`; an escape it does not know
-    keeps its backslash. Pure.
+    keeps its backslash. TEXT is the span's text only (S144-Q-424): a
+    `\c` that ends it stays `\c`, `\c\\` is one control character
+    that takes both backslashes, and `\c?` is DEL. Pure.
     """
     char = text[i]
     if char in _ANSI_C_SIMPLE:
         return _ANSI_C_SIMPLE[char], i + 1
-    if char == "c" and i + 1 < len(text):
-        return chr(ord(text[i + 1]) & 0x1F), i + 2
+    if char == "c":
+        return _ansi_c_ctrl(text, i + 1)
     if char in "01234567":
         digits = re.match(r"[0-7]{1,3}", text[i:]).group(0)
         return chr(int(digits, 8) & 0xFF), i + len(digits)
@@ -5344,11 +5359,50 @@ def _ansi_c_escape(text: str, i: int) -> tuple:
     return "\\" + char, i + 1
 
 
+def _ansi_c_ctrl(text: str, j: int) -> tuple:
+    r"""Return the `\cX` control character whose X is at TEXT[j], and its end.
+
+    S144-Q-424 (_ANSI_C_CTRL): X is the next character, two backslashes
+    are one X (`\c\\`), `\c?` is DEL, and a `\c` that ends TEXT stays
+    `\c`; with the mode off, the reading before S144-Q-424 (X is the next
+    character, whatever it is). Pure.
+    """
+    if j >= len(text):
+        return "\\c", j
+    if _ANSI_C_CTRL.get() is True:
+        if text.startswith("\\\\", j):
+            j += 1
+        if text[j] == "?":
+            return "\x7f", j + 1
+    return chr(ord(text[j]) & 0x1F), j + 1
+
+
 def _ansi_c_span(text: str, i: int) -> "tuple | None":
     """Return the `$'...'` span opening at TEXT[i]: its text and its end.
 
     S144-Q-384: the text read with its escapes (_ansi_c_escape); None when
-    no `'` closes it. Pure.
+    no `'` closes it. S144-Q-424: as bash 5.2, the end is found first (a
+    backslash skips the next character) and only the text before it is
+    decoded, so no escape moves the end (a control escape right before
+    the quote closes the span); with _ANSI_C_CTRL off, the reading before S144-Q-424. Pure.
+    """
+    if _ANSI_C_CTRL.get() is not True:
+        return _ansi_c_span_decoding(text, i)
+    j = i + 2
+    while j < len(text):
+        if text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == "'":
+            return _ansi_c_text(text[i + 2:j]), j + 1
+        j += 1
+    return None
+
+
+def _ansi_c_span_decoding(text: str, i: int) -> "tuple | None":
+    """Return _ansi_c_span's reading before S144-Q-424.
+
+    The end is found while the escapes are decoded. Pure.
     """
     out = []
     j = i + 2
@@ -5363,6 +5417,33 @@ def _ansi_c_span(text: str, i: int) -> "tuple | None":
         out.append(char)
         j += 1
     return None
+
+
+def _ansi_c_ctrl_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _ANSI_C_CTRL.
+
+    S144-Q-424: only a `c` escape (a backslash and `c`) inside a `$'...'`
+    span does. Pure.
+    """
+    return "$'" in command and "\\c" in command
+
+
+def _ansi_c_text(body: str) -> str:
+    """Return BODY, the text of a closed `$'...'` span, read with escapes.
+
+    S144-Q-424: each escape as _ansi_c_escape reads it. Pure.
+    """
+    out = []
+    j = 0
+    while j < len(body):
+        char = body[j]
+        if char == "\\" and j + 1 < len(body):
+            piece, j = _ansi_c_escape(body, j + 1)
+            out.append(piece)
+            continue
+        out.append(char)
+        j += 1
+    return "".join(out)
 
 
 def _sub_span_end(text: str, i: int) -> "int | None":
@@ -13332,17 +13413,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run reading no `${!NAME}` (_INDIRECT_EXPAND False:
     the answer before S144-Q-385 exactly), and only a COMMAND
     _indirect_hint names that it does not count is walked again reading
-    them (_has_bypass_indirect), so it only adds."""
+    them (_has_bypass_indirect), so it only adds.
+
+    S144-Q-424: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a `$'...'` span's control escape as before
+    (_ANSI_C_CTRL False: the answer before S144-Q-424 exactly), and only
+    a COMMAND _ansi_c_ctrl_hint names that it does not count is walked
+    again reading it as bash does (_has_bypass_ansi_c_ctrl), so it only
+    adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _INDIRECT_EXPAND.get() is True:
+        if _ANSI_C_CTRL.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_indirect, extra=extra, expand=expand,
+                _has_bypass_ansi_c_ctrl, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_indirect_walk(command, extra=extra,
-                                         expand=expand, late=late)
+        return _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
+                                            expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ansi_c_ctrl(command: str, *, extra: bool, expand: bool,
+                            late: bool) -> bool:
+    """Return the walk without the S144-Q-424 span reading, or with it."""
+    # S144-Q-424: the top-level walk with _ANSI_C_CTRL False (the answer
+    # before S144-Q-424 exactly) OR, for a COMMAND _ansi_c_ctrl_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _ANSI_C_CTRL.set(False)
+    try:
+        found = _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
+                                             expand=expand, late=late)
+    finally:
+        _ANSI_C_CTRL.reset(token)
+    if found or not _ansi_c_ctrl_hint(command):
+        return found
+    return _has_bypass_ansi_c_ctrl_walk(command, extra=extra, expand=expand,
+                                        late=late)
+
+
+def _has_bypass_ansi_c_ctrl_walk(command: str, *, extra: bool, expand: bool,
+                                 late: bool) -> bool:
+    """Return the top-level walk under the _ANSI_C_CTRL mode."""
+    # S144-Q-424: COMMAND has its comments removed; S144-Q-385 is the
+    # layer inside it.
+    if _INDIRECT_EXPAND.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_indirect, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_indirect_walk(command, extra=extra,
+                                     expand=expand, late=late)
 
 
 def _has_bypass_indirect(command: str, *, extra: bool, expand: bool,
@@ -13928,12 +14047,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-383: the outermost layer is now _FUNC_CALL_LOCAL's.
     S144-Q-384: the outermost layer is now _FUNC_CALL_WORDS's.
     S144-Q-385: the outermost layer is now _INDIRECT_EXPAND's.
+    S144-Q-424: the outermost layer is now _ANSI_C_CTRL's.
     """
-    if _INDIRECT_EXPAND.get() is True:
-        return _has_bypass_indirect(command, extra=True, expand=True,
-                                    late=True)
-    return _has_bypass_indirect_walk(command, extra=True, expand=True,
-                                     late=True)
+    if _ANSI_C_CTRL.get() is True:
+        return _has_bypass_ansi_c_ctrl(command, extra=True, expand=True,
+                                       late=True)
+    return _has_bypass_ansi_c_ctrl_walk(command, extra=True, expand=True,
+                                        late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -14600,11 +14720,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-384: its call words by _FUNC_CALL_WORDS.
     # S144-Q-385: its expansions and variable-use prechecks by
     # _INDIRECT_EXPAND.
+    # S144-Q-424: its `$'...'` spans by _ANSI_C_CTRL.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
-           _INDIRECT_EXPAND.get() is True,
+           _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -17445,9 +17566,42 @@ def _bypass_targets(command, cwd):
     (_FUNC_BODY_PLACE False: the answer before S144-Q-386 exactly), then,
     for a COMMAND _func_body_place_hint names, each target other than
     None the walk keeping it places that it does not name yet: `f(){ cd
-    <rc>; git commit -n; }; f` from <caller> -> [<caller>, <rc>]."""
-    return _memo_scope(_bypass_targets_func_body_place,
+    <rc>; git commit -n; }; f` from <caller> -> [<caller>, <rc>].
+
+    S144-Q-424: the OUTERMOST layer, around every one above: a `$'...'`
+    span's control escape is read as before (_ANSI_C_CTRL False: the
+    answer before S144-Q-424 exactly), then, for a COMMAND
+    _ansi_c_ctrl_hint names that the walk reading it as bash does counts,
+    each target that walk places that it does not name yet: an eval of a
+    `$'...'` git command ending in a control escape -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ansi_c_ctrl,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_ansi_c_ctrl(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-424)."""
+    if _ANSI_C_CTRL.get() is not True:
+        return _bypass_targets_func_body_place(command, cwd)
+    token = _ANSI_C_CTRL.set(False)
+    try:
+        base = _bypass_targets_func_body_place(command, cwd)
+    finally:
+        _ANSI_C_CTRL.reset(token)
+    if None in base or not _ansi_c_ctrl_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-385).
+    if not _memo_scope(functools.partial(
+            _has_bypass_ansi_c_ctrl_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_body_place(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-385):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_body_place(command: str, cwd: str) -> list:
