@@ -284,7 +284,9 @@ class TftFixtureTests(unittest.TestCase):
     Real TFT shape: the standalone TFT client has nothing on :2999, and the
     no-feed fallback (active_match.js amLiveFallbackModel) reads stage /
     level / health / gold off the coach payload. The Unavailable fixture is
-    the pre-S134-P0 row as served (liveclient {}); the populated one carries
+    the pre-S134-P0 row as served (liveclient {}) plus the "none"
+    coach.tft_live block the current server stamps (S144-U-811); the
+    populated one carries
     the standalone summary the current server serves beside its vision-only
     coach.tft_live block (S144-U-810). The rendered page is pinned by
     tests/snapshot_panels/test_tft_ui_mock_active_match.py.
@@ -344,6 +346,24 @@ class TftFixtureTests(unittest.TestCase):
         for key in ("stage_round", "stage", "round", "level", "hp", "health",
                     "gold"):
             self.assertNotIn(key, coach, key)
+
+    def test_unavailable_fixture_carries_the_served_none_block(self) -> None:
+        # S144-U-811: the current server stamps coach.tft_live on every TFT
+        # envelope (dashboard/_state_builder.py); a TFT game whose standalone
+        # client RC does not detect gets the "none" block beside liveclient
+        # {}. The expected value is the producer's own output for an
+        # in-game TFT-queue LCU snapshot with no client process. The rest of
+        # the row stays the recorded pre-P0 payload; the render equivalence
+        # (block vs no block) is tests/snapshot_panels/
+        # test_tft_unavailable_mock_none_block_s144u811.py.
+        from tft import tft_standalone
+
+        want = tft_standalone.tft_live_status(
+            {"phase": "InProgress", "game_queue_mode": "TFT"}, running=False)
+        self.assertEqual(want["source"], "none")
+        data = _load_fixture("active_match_tft.json")
+        self.assertEqual((data.get("coach") or {}).get("tft_live"), want)
+        self.assertEqual(data.get("liveclient"), {})
 
     def test_live_fixture_uses_the_tft_coach_file_key_set(self) -> None:
         coach = _load_fixture("active_match_tft_live.json").get("coach") or {}

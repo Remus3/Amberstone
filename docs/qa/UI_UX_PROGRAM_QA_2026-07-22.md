@@ -7286,3 +7286,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - ASCII: 0 non-ASCII and 0 CR bytes in the 3 touched files.
   - HIERARCHY: unchanged. The dashboard status still reads "Screen read - board and lobby after the first round".
 - Reverses if: `standalone_liveclient_summary` changes its key set, or the server stops serving it beside a standalone `coach.tft_live`.
+
+### S144-U-811 - the ui_mock tft (Unavailable) fixture carries the served "none" provenance block, and it paints the pre-P0 Unavailable state (s144 uiux cycle 758)
+
+- Target: cycle 757's NEXT CANDIDATE (target order 1, ui_mock fixtures): current-shape provenance for `web/data/ui_mock/active_match_tft.json`.
+- Finding: the current server stamps `coach.tft_live` on EVERY TFT envelope (`dashboard/_state_builder.py`, `tft/tft_standalone.py` `tft_live_status`). A TFT game whose standalone client RC does not detect gets `{source none, live_api false, eog false, line "TFT: no live data source."}` beside `liveclient {}`. The fixture was the verbatim pre-P0 row with no block, so no audit page carried that served shape.
+  - No recorded row of that shape exists: the 7 runs under `<main>/ops/runtime/tft_qa/` have only pre-P0 rows (no block) and `tft_standalone` rows. The value source is the producer.
+- Ruling: refresh the fixture to the served shape (add the producer's "none" block; the rest of the row stays the recorded payload) rather than add a `tft_none` mode. Why: the only difference between the pre-P0 row and the current served row is that block, and a second mode would duplicate a whole fixture and its route plumbing for one key.
+- Measured on the headless render: the block paints nothing new. Both readers (`active_match.js` `_amTftVisionOnly`, `overlay_tft.js` `_visionOnly`) key on `source "tft_standalone"`; with no TFT data the dashboard status never consults the block, and the overlay tag keys on `liveclient.source` first.
+- Pins:
+  - `tests/test_active_match_mock_fixtures.py` `test_unavailable_fixture_carries_the_served_none_block` compares against `tft_live_status` itself (in-game TFT-queue LCU, no client process).
+  - `tests/snapshot_panels/test_tft_unavailable_mock_none_block_s144u811.py`: the dashboard (1920x920) and the overlay (1080p, 1440p ovscale 1.333) paint identical text, cells and widget boxes with the block as without it. The dashboard read carries the Unavailable sub, status and four "-" cells; the overlay has a positive control (the vision-only block beside the standalone liveclient tags "SCREEN READ").
+  - Red before the refresh: 2 tests (the producer pin and the on-disk block check).
+- 5-phase audit, on the headless render: STRUCTURE scrollWidth == clientWidth at 1920x920, 1920x1080 and 2560x1440; TYPOGRAPHY unchanged (status 22px, strip values 29px dashboard / 14px overlay, same classes); HIT-TARGETS 0 focusables in the status head, no control added; ASCII 0 non-ASCII / 0 CR in the touched files; HIERARCHY unchanged. No MUST-FIX.
+- FUTURE (filed, not fixed): a "none" block WITH coach TFT values (for example a stale coach file while RC detects no client) would read "Live" on the dashboard while the overlay paints no tag. Not recorded in any run, so not fixed here; needs a reachability measurement first.
+- Reverses if: `tft_live_status` changes the "none" block, or a reader starts keying on `source "none"`.
