@@ -440,7 +440,7 @@ the FILE, not the HTTP route, so it is **unaffected** by MC deletion.
 Stated plainly rather than guessed.
 
 1. **Which "two sibling monitors" the operator means.** `ROADMAP.md:39` and
-   `WAKEUP_NOTES.md:29` both say "MC and two sibling monitors can go" and neither
+   an old WAKEUP_NOTES entry both say "MC and two sibling monitors can go" and neither
    names them. Nothing in RC's tree identifies them, and reading a sibling
    repository is out of bounds for this task. **This analysis covers Mission
    Control only.** The two sibling monitors are un-analysed and their removal is

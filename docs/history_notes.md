@@ -49,6 +49,14 @@
 
 ---
 
+# 2026-12-13 - session 193: fix-forward of the s192 /done push red (LEDGER 2137)
+
+- ci 49097003267 / docs-guards 49097003206 on 8517d6d850 red on 2 doc tests; fixed by doc text only (tracker pin moved, ROADMAP.md 230 lines).
+- What's next: read the s193 push CI; check ci 49097003267 for other failures; nightly; agent6 sanitizer annotation (operator-gated).
+- Do NOT redo: the pin/ROADMAP fix; never edit the _KNOWN_BROKEN baseline.
+
+---
+
 # 2026-12-13 - session 192: s191 push CI green, P4 silent skip, P3 HTTPError leak, P6 CLAUDE.md trim (LEDGER 2136)
 
 - s191 push CI all green (ci 48984142738, docs-guards 48984142846). Nightly 48950952910 failed on the pre-fix head: confirm the next nightly.
