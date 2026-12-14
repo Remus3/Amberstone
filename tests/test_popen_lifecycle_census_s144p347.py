@@ -52,7 +52,9 @@ only: one bound by a parameter with no default, a ``for`` target, tuple unpackin
 is read as not ``PIPE``, ``global`` / ``nonlocal`` are not honoured, a binding counts
 wherever it sits in its scope, before or after the spawn, and a spawn in a default, a decorator
 or a base list is read in the scope of the ``def`` / ``class`` it belongs to, not the one
-Python evaluates it in.
+Python evaluates it in (a name in a parameter default IS read where Python evaluates it); a
+comprehension is not read as a scope, so its own targets bind in the scope around it and, in a
+class body, it sees the names that body binds, which Python hides from it.
 """
 from __future__ import annotations
 
@@ -207,16 +209,18 @@ def _parameters(scope: ast.AST) -> dict[str, ast.expr | None]:
     return {arg.arg: default for arg, default in pairs}
 
 
-def _bound_values(scope: ast.AST, name: str) -> tuple[bool, list[ast.expr]]:
-    """Report whether ``scope`` binds ``name``, and the value expression of each binding it can read.
+def _bound_values(scope: ast.AST, name: str) -> tuple[bool, list[ast.expr], ast.expr | None]:
+    """Report whether ``scope`` binds ``name``, the value of each body binding it can read, and the default.
 
     Read: ``=``, an annotated or augmented ``=``, ``:=``, ``with ... as`` (the context expression)
-    and a parameter default. A parameter with no default, a ``for`` target, tuple unpacking and the
-    like bind the name with no readable value (S144-P-1146).
+    and a parameter default, returned apart because it is evaluated outside ``scope``
+    (S144-P-1148). A parameter with no default, a ``for`` target, tuple unpacking and the like bind
+    the name with no readable value (S144-P-1146).
     """
     params = _parameters(scope)
     bound = name in params
-    values = [params[name]] if params.get(name) is not None else []
+    default = params.get(name)
+    values: list[ast.expr] = []
     for n in _own_nodes(scope):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == name:
             bound = True
@@ -231,15 +235,18 @@ def _bound_values(scope: ast.AST, name: str) -> tuple[bool, list[ast.expr]]:
         elif isinstance(n, ast.withitem) and isinstance(
                 n.optional_vars, ast.Name) and n.optional_vars.id == name:
             values.append(n.context_expr)
-    return bound, values
+    return bound, values, default
 
 
 def _names_a_pipe(value: ast.expr, chain: list[ast.AST] | None = None,
-                  seen: frozenset[tuple[int, str]] = frozenset()) -> bool:
+                  seen: frozenset[tuple[int, str]] = frozenset(),
+                  parents: dict[ast.AST, ast.AST] | None = None) -> bool:
     """``PIPE`` (an attribute or an imported name) or its value ``-1`` anywhere in ``value``.
 
     With a scope ``chain``, every other name in ``value`` is followed to the innermost scope
-    that binds it and read through each binding there, recursively (S144-P-1146).
+    that binds it and read through each binding there, recursively (S144-P-1146). A parameter
+    default is read in the chain of the ``def`` / ``lambda`` itself, a class body first when it
+    sits directly in one, as Python evaluates it (S144-P-1148).
     """
     for n in ast.walk(value):
         if (isinstance(n, ast.Attribute) and n.attr == "PIPE") or (
@@ -252,18 +259,23 @@ def _names_a_pipe(value: ast.expr, chain: list[ast.AST] | None = None,
             return True
         if chain and isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
             for i, scope in enumerate(chain):
-                bound, values = _bound_values(scope, n.id)
+                bound, values, default = _bound_values(scope, n.id)
                 if not bound:
                     continue
                 key = (id(scope), n.id)
-                if key not in seen and any(
-                        _names_a_pipe(v, chain[i:], seen | {key}) for v in values):
+                if key in seen:
+                    break
+                outer = (_scope_chain(scope, parents, chain[-1]) if parents is not None
+                         else chain[i + 1:])
+                if any(_names_a_pipe(v, chain[i:], seen | {key}, parents) for v in values) or (
+                        default is not None and _names_a_pipe(default, outer, seen | {key}, parents)):
                     return True
                 break
     return False
 
 
-def _pipes_a_stream(call: ast.Call, chain: list[ast.AST] | None = None) -> bool:
+def _pipes_a_stream(call: ast.Call, chain: list[ast.AST] | None = None,
+                    parents: dict[ast.AST, ast.AST] | None = None) -> bool:
     """True unless every stream argument is proven not ``PIPE`` (S144-P-1145).
 
     A ``**`` or ``*`` splat carries streams the AST cannot read, so it counts as piped; a stream
@@ -275,7 +287,7 @@ def _pipes_a_stream(call: ast.Call, chain: list[ast.AST] | None = None) -> bool:
         return True
     values = [kw.value for kw in call.keywords if kw.arg in ("stdin", "stdout", "stderr")]
     values += [a for i, a in enumerate(call.args) if i in _STREAM_SLOTS]
-    return any(_names_a_pipe(v, chain) for v in values)
+    return any(_names_a_pipe(v, chain, parents=parents) for v in values)
 
 
 def _stored_on_attribute(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> set[str]:
@@ -310,7 +322,7 @@ def _facts(source: str) -> list[set[str]]:
             held.add("WAITED")
         if calls & {"terminate", "kill"}:
             held.add("TERMINATED")
-        if not _pipes_a_stream(n, _scope_chain(n, parents, tree)):
+        if not _pipes_a_stream(n, _scope_chain(n, parents, tree), parents):
             held.add("DETACHED")
         attrs = _stored_on_attribute(n, parents)
         if attrs and _method_calls(_owner_scope(n, parents, tree), attrs) & {
@@ -564,6 +576,39 @@ def test_detached_reads_a_class_body_binding_only_from_that_class_body():
          "    go = lambda: subprocess.Popen(['x'], stdout=out)\n"),
         ("import subprocess\nclass A:\n    out = subprocess.PIPE\n    class B:\n"
          "        subprocess.Popen(['x'], stdout=out)\n"),
+    )
+    for src in unpiped:
+        assert "DETACHED" in _facts(src)[0], src
+
+
+def test_detached_reads_a_parameter_default_in_the_scope_that_evaluates_it():
+    """S144-P-1148: a parameter default is evaluated where the ``def`` / ``lambda`` sits, not inside it.
+
+    Its names were followed from the function's own scope outward, so a class-body ``out = PIPE``
+    read through ``def m(self, o=out)`` was never seen and the piped child passed as DETACHED, as did
+    ``def f(out=out)`` over a module ``out = PIPE`` (the default named its own parameter); and a
+    body binding of the same name was read into the default, which Python never does.
+    """
+    piped = (
+        ("import subprocess\nclass C:\n    out = subprocess.PIPE\n    def m(self, o=out):\n"
+         "        subprocess.Popen(['x'], stdout=o)\n"),
+        ("import subprocess\nclass C:\n    out = -1\n    def m(self, *, o=out):\n"
+         "        subprocess.Popen(['x'], stdin=o)\n"),
+        ("import subprocess\nclass C:\n    out = subprocess.PIPE\n"
+         "    go = lambda o=out: subprocess.Popen(['x'], stderr=o)\n"),
+        "import subprocess\nout = subprocess.PIPE\ndef f(out=out):\n    subprocess.Popen(['x'], stdout=out)\n",
+    )
+    for src in piped:
+        assert "DETACHED" not in _facts(src)[0], src
+    unpiped = (
+        # the function's own body binding is not visible to its default
+        ("import subprocess\nout = None\ndef f(o=out):\n    out = subprocess.PIPE\n"
+         "    subprocess.Popen(['x'], stdout=o)\n"),
+        ("import subprocess\nclass C:\n    out = None\n    def m(self, o=out):\n"
+         "        out = subprocess.PIPE\n        subprocess.Popen(['x'], stdout=o)\n"),
+        # a default in a def nested in a function reads that function's binding, not the class's
+        ("import subprocess\nclass C:\n    out = subprocess.PIPE\n    def m(self):\n"
+         "        out = None\n        def g(o=out):\n            subprocess.Popen(['x'], stdout=o)\n"),
     )
     for src in unpiped:
         assert "DETACHED" in _facts(src)[0], src
