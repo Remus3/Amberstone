@@ -7439,3 +7439,42 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: unchanged.
   - No MUST-FIX.
 - Reverses if: the shell's ovscale floor goes away (the field is then never under design), or the TFT defaults move to window-fraction placement.
+
+### S144-U-820 (session 144 uiux cycle 766, 2026-12-14): a League overlay widget at its default place is whole on a screen smaller than the design field
+
+- Defect (measured headless at HEAD 01e6174199, `?ui_mock=1&mode=<sr|aram|arena>&overlay=1&ovscale=0.8`): this is the League half of S144-U-819.
+  - 1366x768 (field 1707.5 x 960): w-stats (`#am-statspanel`) painted to x 1520 on a 1366 window, 154 px off the right. w-objgauges painted to x 1536, 170 px off.
+  - 1280x720 (field 1600 x 900): w-stats 154 px off, w-objgauges 192 off, and the ARAM grid (w-arambalance) 56 px off the right.
+  - 1440x900 and 1280x1024: w-stats and w-objgauges off the same way.
+  - Of the data-gated cues, w-callouts (x 1486 + 210) ran past a 1600 px field. w-choices (y 815) sat under the 140 px maxh floor on a 900 px field.
+- Ruling: `_fitDefault` cuts the design field into THIRDS by the box centre and now serves the League set and the TFT set alike (`_posFor`, any registry default):
+  - near third (left / top): unchanged;
+  - far third (right / bottom): keeps its gap to the far edge (the S144-U-819 rule);
+  - middle third: keeps its offset from the field centre (half the shift).
+  - The box width is the registry `w` times the panel scale. Every League entry now carries `w`, the width overlay.css paints it at.
+  - A TALL widget's y is never fitted: 600 -> 480 on H 960 would flip w-build from bottom-anchored to top-anchored.
+  - Operator drops and fields at or above 1920x1080 are untouched. The TFT outcomes are identical (every TFT default is near or far).
+- Alternatives:
+  - (a) The S144-U-819 two-half rule applied to League. Modelled from the registry and the overlay.css widths, it moved w-nextbuy (centre 1175) the whole 212.5 px and left w-choices (centre 865) in place, laying next buy over the A/B choices at 1366x768.
+  - (b) Proportional centre (centre at the same fraction of the field). The choices-to-next-buy gap shrank from 40 to 6 px at 1366x768 and overlapped by 12 at 1600.
+  - (c) Fit only a box that crosses the edge. w-stats moved and w-arambalance (abutting it at design) did not, so they overlapped in ARAM.
+  - (d) Read the width from the mount's computed style. It is not available in node, and a data-gated mount can be display:none. The registry `w` plus a CSS-equality pin was chosen instead.
+- Geometric limit (FUTURE, not a fit defect): on a 1600 px field (1280x720, 1280x1024 at 0.8) w-ovds starts at 490 (right of w-build) and w-ovds 260 + w-arambalance 620 + w-stats 240 = 1120 px. That is past the 1110 px left, so the ARAM grid overlaps w-ovds by 20 px under any horizontal rule. Next buy to callouts (middle to far) pinches by 14 px there. Both need a vertical move or a narrower-field layout. They are pinned as the only allowed exceptions.
+- Pins:
+  - New `tests/snapshot_panels/test_overlay_league_defaults_on_small_field_s144u820.py` (20 cases):
+    - every displayed League widget is whole in the window at 4 small fields x sr / aram / arena, with no overlap (the one 1600 px exception named);
+    - every registry default, data-gated ones included, fits its CSS width in the field, the choices / next buy 40 px gap is kept, and next buy clears callouts at 1707.5 px and wider;
+    - nothing moves at 1920x1080 or 2560x1440 (1.333);
+    - an operator drop is kept;
+    - registry `w` == overlay.css width.
+    - Red at HEAD: 17 of 20.
+  - `web/js/lib/overlay_layout.test.mjs`: the middle-third and boundary cases, and every League entry carries `w`. The old "never negative" case moved from x 1000 (now middle third) to x 1500.
+  - The live-half digest `js_lib.txt` is re-captured.
+- 5-phase audit (headless; sr and aram at 1366x768 and 1280x720 with ovscale 0.8, and at 1920x1080):
+  - STRUCTURE: every displayed League widget is whole on screen, with no document overflow (0 / 0) and no JS errors. w-ovds still self-scrolls at the small fields: unmoved near-third panel, the same as HEAD.
+  - TYPOGRAPHY: unchanged (position-only change).
+  - HIT-TARGETS: no control added; every drag handle is now on screen (w-stats handle 1335-1355 on a 1366 window).
+  - ASCII: 0 non-ASCII and 0 CR bytes in the touched files.
+  - HIERARCHY: unchanged.
+  - No MUST-FIX.
+- Reverses if: the shell's ovscale floor goes away, or the overlay moves to a layout solver / window-fraction placement.

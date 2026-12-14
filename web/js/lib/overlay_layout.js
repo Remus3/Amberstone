@@ -57,10 +57,14 @@ const WIDGETS = [
   // (920,540 -> 340,600) moved OFF the center combat column - they were rendering
   // over the champion / top play lane in-game. The rest keep the near-eye anchors;
   // drag still overrides per-widget (Ctrl+Shift+A then drag; Alt+Shift+R resets).
-  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, tier: "ambient", label: "Macro Lead" },
-  { id: "w-call", sel: "#view-active-match .am-pane-call", x: 180, y: 130, tier: "primary", label: "Coach Call" },
-  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, tier: "urgent", label: "A/B Choices" },
-  { id: "w-callouts", sel: "#rn-callouts", x: 1486, y: 780, tier: "ambient", label: "Callouts" },
+  // S144-U-820: `w` is the width overlay.css paints each widget at (its
+  // --ovx-w, else the .ovx-widget 210 px default); _fitDefault needs it to tell
+  // which third of the field a box sits in. tests/snapshot_panels/
+  // test_overlay_league_defaults_on_small_field_s144u820.py pins it to the CSS.
+  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, w: 210, tier: "ambient", label: "Macro Lead" },
+  { id: "w-call", sel: "#view-active-match .am-pane-call", x: 180, y: 130, w: 210, tier: "primary", label: "Coach Call" },
+  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, w: 210, tier: "urgent", label: "A/B Choices" },
+  { id: "w-callouts", sel: "#rn-callouts", x: 1486, y: 780, w: 210, tier: "ambient", label: "Callouts" },
   // w-threat (Threat / CDs, .am-pane-cd) removed 2026-07-05 (operator): the enemy
   // CD ledger guessed at cooldowns the Live Client API does not expose - not needed.
   // S144-U-282: y is a LOWER-HALF flag for this TALL widget, not a top edge.
@@ -72,12 +76,12 @@ const WIDGETS = [
   // the bottom-anchored path at every H below 1200: bottom 16 px, growing upward
   // with its content. tests/test_overlay_default_layout_collision.py models the
   // grown box and keeps it clear of w-call.
-  { id: "w-build", sel: "#view-active-match .am-pane-build", x: 70, y: 600, tier: "ambient", label: "Build", tall: true },
+  { id: "w-build", sel: "#view-active-match .am-pane-build", x: 70, y: 600, w: 412, tier: "ambient", label: "Build", tall: true },
   // 2026-07-27 collision sweep (see the registry recheck note below): 430 put
   // this 210px column 52px UNDER w-build's 412px box (right edge 482) for 537px
   // of height, which truncated build text in-game. 490 clears that edge by 8px
   // and is still left of the centre combat column.
-  { id: "w-ovds", sel: "#am-pane-ovds", x: 490, y: 80, tier: "ambient", label: "DS Controls" },
+  { id: "w-ovds", sel: "#am-pane-ovds", x: 490, y: 80, w: 260, tier: "ambient", label: "DS Controls" },
   // New doctrine cue (OVERLAY_DOCTRINE section 4). Data-gated (its renderer
   // un-hides the mount only when actionable) + coach-core. Mounted as a direct
   // am-grid child (NOT inside a pane) so position:fixed is viewport-relative, not
@@ -99,7 +103,7 @@ const WIDGETS = [
   // gutter, and its bottom ran into w-build. The peripheral upper-right edge is
   // the only slot that fits 240x240 without entering the combat column or the
   // minimap (top ~y 720).
-  { id: "w-stats", sel: "#am-statspanel", x: 1670, y: 220, tier: "ambient", label: "Stats" },
+  { id: "w-stats", sel: "#am-statspanel", x: 1670, y: 220, w: 240, tier: "ambient", label: "Stats" },
   // OQ16 (OQ3 variant A): peripheral objective gauge cluster (DRAKE/BARON/
   // ELDER ring dials, panels/objective_gauges.js). Display-only + data-gated
   // (SR in-game only); peripheral right-edge default, clear of the minimap
@@ -110,7 +114,7 @@ const WIDGETS = [
   // y 400 -> 90 as well: a 288px-wide box cannot sit RIGHT of the ARAM grid
   // (1670 + 288 > 1920), so it clears that grid by staying ABOVE its y 290 top
   // instead. Still the peripheral right edge, still well clear of the minimap.
-  { id: "w-objgauges", sel: "#am-obj-gauges", x: 1632, y: 90, tier: "ambient", label: "Objective Gauges" },
+  { id: "w-objgauges", sel: "#am-obj-gauges", x: 1632, y: 90, w: 288, tier: "ambient", label: "Objective Gauges" },
   // NEXT BUY rule lines (panels/next_buy.js): gold-to-next-DS-item + the free
   // trinket upgrade. Display-only + data-gated (a live game with a build path).
   // 2026-07-27 collision sweep: "low-left under the Stats panel" put its
@@ -118,7 +122,7 @@ const WIDGETS = [
   // populated build module rendered straight through it. Moved to the free
   // low-centre-right strip, which is the side the in-game gold / shop readout
   // actually lives on and is above the ability bar.
-  { id: "w-nextbuy", sel: "#am-next-buy", x: 1010, y: 790, tier: "ambient", label: "Next Buy" },
+  { id: "w-nextbuy", sel: "#am-next-buy", x: 1010, y: 790, w: 330, tier: "ambient", label: "Next Buy" },
   // ARAM balance grid (panels/aram_balance.js). Promoted OUT of the BUILD pane
   // to its own widget 2026-07-20 (operator): once the champion-resolution fix
   // made it actually populate, its ~11 rows pushed META BUILD / the DS item row
@@ -152,7 +156,7 @@ const WIDGETS = [
   // off-screen default pair, so the claim cannot rot again. The one exempt
   // pair is w-arambalance vs w-objgauges (ARAM-only vs SR-only, so they can
   // never paint together).
-  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, tier: "ambient", label: "ARAM Balance" },
+  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, tier: "ambient", label: "ARAM Balance" },
 ];
 
 // TFT widget set (S134 N9, docs/TFT_PROGRAM.md 4.3). The WIDGETS above are the
@@ -597,27 +601,39 @@ function _fieldWH() {
 // shell clamps ovscale at 0.8 (rc-shell overlay_state.js OVERLAY_SCALE_MIN), so
 // a display under 1536x864 DIP gets a field under 1920x1080 (1366x768 -> 1707.5
 // x 960) and _applyPos keeps only 48 px on screen: the TFT board default ran
-// 157 px off the right of a 1366x768 screen. A box in the far (right / bottom)
-// half keeps its gap to the far edge; a near-half box, and every field at or
-// above design, is returned unchanged. Pure, so it is unit-testable.
+// 157 px off the right of a 1366x768 screen. S144-U-820 (the League set) cut
+// the field into THIRDS by the box centre: a near-third (left / top) box is
+// unchanged, a far-third (right / bottom) box keeps its gap to the far edge,
+// and a middle-third box keeps its offset from the field's centre (half the
+// shift). The middle zone is what keeps a row of cues apart: the League bottom
+// row is w-choices (centre 865), w-nextbuy (1175) and w-callouts (1591), and
+// moving next buy the whole shift while the A/B choices stayed put laid one
+// over the other; two middle boxes keep their gap exactly. Every field at or
+// above design is returned unchanged. Pure, so it is unit-testable.
 function _fitDefault(v, size, design, field) {
   if (!Number.isFinite(v) || !Number.isFinite(field) || !(field < design)) return v;
   const s = Number.isFinite(size) && size > 0 ? size : 0;
-  if (v + s / 2 <= design / 2) return v;
-  return Math.max(0, Math.round(v - (design - field)));
+  const c = v + s / 2;
+  const d = design - field;
+  if (c <= design / 3) return v;
+  if (c >= (design * 2) / 3) return Math.max(0, Math.round(v - d));
+  return Math.max(0, Math.round(v - d / 2));
 }
 
 function _posFor(w) {
   const saved = _layout[w.id] || {};
   let x = Number.isFinite(saved.x) ? saved.x : w.x;
   let y = Number.isFinite(saved.y) ? saved.y : w.y;
-  // S144-U-819: TFT panels only (they carry their design width `w`; the League
-  // set has centred defaults and no width, a FUTURE row). An operator's drop is
-  // never moved: only an axis still on its default is fitted.
-  if (w.game === "tft" && (!Number.isFinite(saved.x) || !Number.isFinite(saved.y))) {
+  // S144-U-819 (TFT) + S144-U-820 (League): an axis still on its default is
+  // fitted to a field smaller than design; an operator's drop is never moved.
+  // The box width is the registry `w` (the CSS width) times the panel scale. A
+  // TALL widget's y is a lower-half flag that _applyPos bottom-anchors, so it
+  // is never fitted (600 -> 480 on H 960 would flip it to top-anchored).
+  if (!Number.isFinite(saved.x) || !Number.isFinite(saved.y)) {
     const f = _fieldWH();
-    if (!Number.isFinite(saved.x)) x = _fitDefault(w.x, w.w, DESIGN_W, f.W);
-    if (!Number.isFinite(saved.y)) y = _fitDefault(w.y, 0, DESIGN_H, f.H);
+    const k = Number.isFinite(saved.scale) && saved.scale > 0 ? saved.scale : 1;
+    if (!Number.isFinite(saved.x)) x = _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W);
+    if (!Number.isFinite(saved.y) && !TALL_IDS.has(w.id)) y = _fitDefault(w.y, 0, DESIGN_H, f.H);
   }
   return {
     x,

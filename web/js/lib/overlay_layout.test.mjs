@@ -165,5 +165,36 @@ test("_fitDefault keeps a far-half default's gap to the far edge on a small fiel
   // Garbage in: the value is returned as is; the result never goes negative.
   assert.strictEqual(_fitDefault(1476, 428, 1920, NaN), 1476);
   assert.strictEqual(_fitDefault(1900, 0, 1920, 100), 80);
-  assert.strictEqual(_fitDefault(1000, 0, 1920, 10), 0);
+  assert.strictEqual(_fitDefault(1500, 0, 1920, 10), 0);
+});
+
+// S144-U-820: the field is cut into thirds by the box centre. A middle-third
+// box keeps its offset from the field's centre (half the shift), so a row of
+// middle cues moves together and keeps its gaps exactly.
+test("_fitDefault keeps a middle-third default's offset from the centre on a small field", () => {
+  const { _fitDefault } = _internals;
+  // w-nextbuy (x 1010, w 330, centre 1175) on W 1707.5: 1010 - 106.25 -> 904.
+  assert.strictEqual(_fitDefault(1010, 330, 1920, 1707.5), 904);
+  // w-choices (x 760, w 210, centre 865) -> 654; it ends at 864, the design
+  // gap of 40 to next buy kept.
+  assert.strictEqual(_fitDefault(760, 210, 1920, 1707.5), 654);
+  // w-callouts (x 1486, w 210, centre 1591) is far-third: keeps its right gap.
+  assert.strictEqual(_fitDefault(1486, 210, 1920, 1707.5), 1274);
+  // w-arambalance (x 1050, w 620, centre 1360) is far-third too, so it moves
+  // with w-stats (x 1670), which it abuts at design.
+  assert.strictEqual(_fitDefault(1050, 620, 1920, 1707.5), 838);
+  assert.strictEqual(_fitDefault(1670, 240, 1920, 1707.5), 1458);
+  // The third boundaries: centre 640 is near, centre 1280 is far.
+  assert.strictEqual(_fitDefault(535, 210, 1920, 1600), 535);
+  assert.strictEqual(_fitDefault(1175, 210, 1920, 1600), 855);
+  // Never negative in the middle zone either.
+  assert.strictEqual(_fitDefault(700, 400, 1920, 10), 0);
+});
+
+// S144-U-820: _posFor fits every registry default (League and TFT alike) by
+// its registry width, so every League entry carries one.
+test("League registry entries carry the width _fitDefault reads", () => {
+  for (const w of _internals.WIDGETS) {
+    assert.ok(Number.isFinite(w.w) && w.w > 0, `${w.id} has no registry width`);
+  }
 });
