@@ -6994,3 +6994,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (SHOULD-FIX, not taken): a served party card carries no `last_match`, so a real member row's RECENT cell reads "-" at full text brightness (class `lv-mc-result-` with an empty suffix). The placeholder row's "-" reads dim. This is pre-existing on the live dashboard.
 - Still open: S144-U-798 (b), the `top8` fixture shape.
 - Reverses if: the operator wants the mock page's Mains card to follow the live envelope's lobby, or wants a mock lobby other than a party of 3.
+
+### S144-U-798 (b), first half - the ui_mock Lobby fixture's top8 is the served /api/top8 row shape (s144 uiux cycle 746)
+
+- Defect: `lobby.json` `top8` was the pre-`/api/top8` row shape (`games`, `main_role`, `online`). `_renderTop8` reads `games_with_me`, `preferred_role`, `is_online`, `user_tag`, `rank {tier, division, lp}` and `summoner_level`, so any read of those rows paints "-" games, "-" role and every row offline.
+- Shipped (data only): the seven rows are now exactly what `dashboard/routes_lobby_aux.py` `_sanitize_top8_entry` serves (each row survives it unchanged); no puuid; every riot_id is in `main.js` `_TOP8_FAKE_RIOT_IDS`. Coverage: one empty slot, one unranked row (`summoner_level` 31), two tagged rows, both online states, and two lobby members (Brawler, WardBot). Pin `tests/snapshot_panels/test_lobby_top8_ui_mock_fixture_s144u798b.py`.
+- Not shipped, and why (adjudicated this cycle): the page READ was built and measured, then set aside (stash `s144-leftover-s144u746-4a6b61`).
+  - Read rule built: an envelope `lcu.top8` wins; else on `?ui_mock=1` a page-local copy of `lobby.json` `top8`; `_top8Save` never POSTs it or writes localStorage; Invite on a mock row sends no LCU command (an alert says so); in-party keys through `_lobbyResolveLcu`. Its own 4 pins passed.
+  - It exposed a real layout defect: with 7 filled rows the Lobby view scrolls 61 px at the 1920x920 baseline (`.lv-top8-search` bottom 929.3 px; `test_lobby_card_containment` baseline). Filled rows are taller than the 39 px the header.css slack note assumes, so a live operator with a full Top 8 gets the same scroll. Filed S144-U-801.
+  - 47 lobby pins failed with the read on (containment, mode-menu fit, popup-on-scroll from the overflow; render_stability, roster dimming, placeholder contrast, focus ring from openers that seed `/api/top8` on the mock page). Re-seating them and fixing the overflow is not one unit. Filed S144-U-800 behind S144-U-801.
+- Ruling (mock precedence on MY TOP 8, for S144-U-800): envelope `lcu.top8` > `lobby.json` `top8` > the `/api/top8` store; a `lobby.json` without a `top8` key keeps the live path, which is the seam the store-seeding pins should use.
+- 5-phase audit: no rendered change this cycle (the page does not read the list), so no render audit was owed; ASCII 0 non-ASCII / 0 CR bytes.
+- Reverses if: the operator wants the mock page's Top 8 to show the real stored list, or the S144-U-801 measurement finds filled rows at 39 px.
