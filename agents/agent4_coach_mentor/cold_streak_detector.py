@@ -28,6 +28,19 @@ a champion name is one printable line capped at 64 chars; the payload is
 strict JSON, and its message template is 7-bit ASCII (" -> ", not an
 arrow glyph). ``modes`` may be one mode string; None means every
 supported mode; a non-iterable or a non-str element is skipped.
+
+Second pass (s144 true-audit cycle 651, S144-T-2649): the cooldown file
+is read only up to ``_MAX_FILE_BYTES`` (a larger one reads as empty,
+like a corrupt one), and each save keeps only the stamps still inside
+the retention window (the longer of the cooldown in use and
+``_RETAIN``), at most ``_MAX_ENTRIES`` of them, newest first, so the file
+no longer carries every key ever filed. A non-finite, non-numeric or
+negative ``delta_floor`` or ``cooldown_hours`` uses the module default
+(a NaN or huge cooldown raised out of the pass, a negative one disabled
+the cooldown, a NaN delta floor filed every entry), the cooldown is
+capped at ``_MAX_COOLDOWN_HOURS``, and ``sample_floor`` must be a
+positive int (a bool or a fractional float is not) or the default is
+used (a str one raised TypeError out of the pass).
 """
 from __future__ import annotations
 
@@ -61,6 +74,16 @@ COOLDOWN_HOURS = 24
 _FUTURE_SKEW = timedelta(minutes=5)
 _MAX_NAME = 64
 _MAX_ABS = 1e12
+# timedelta(hours=x) overflows past ~2.4e10 hours; a century cap is far
+# beyond any real cooldown and keeps the cutoff arithmetic finite.
+_MAX_COOLDOWN_HOURS = 24.0 * 366 * 100
+# Cooldown store bounds: the file is read at most this many bytes (a
+# larger one reads as empty, like a corrupt one); a save keeps stamps no
+# older than the longer of the cooldown in use and _RETAIN, at most
+# _MAX_ENTRIES of them, newest first.
+_MAX_FILE_BYTES = 1 << 20
+_MAX_ENTRIES = 2048
+_RETAIN = timedelta(days=7)
 _CTRL_OR_SPACE = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029]+")
 
 # What kda_trends can raise on a drifted mode DB or aggregates row (it is
@@ -91,10 +114,21 @@ def _load_cooldowns() -> dict[str, str]:
     read or parse error so a corrupt file doesn't block fresh advisories;
     an entry whose stamp is not a parseable string is dropped."""
     try:
-        data = json.loads(COOLDOWN_FILE.read_text(encoding="utf-8"))
+        with COOLDOWN_FILE.open("rb") as fh:
+            raw = fh.read(_MAX_FILE_BYTES + 1)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, RecursionError) as e:
+    except OSError as e:
+        logger.warning("cooldown file unreadable (%s); treating as empty",
+                       type(e).__name__)
+        return {}
+    if len(raw) > _MAX_FILE_BYTES:
+        logger.warning("cooldown file over %d bytes; treating as empty",
+                       _MAX_FILE_BYTES)
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as e:
         # ValueError covers JSONDecodeError and UnicodeDecodeError.
         logger.warning("cooldown file unreadable (%s); treating as empty",
                        type(e).__name__)
@@ -108,6 +142,21 @@ def _load_cooldowns() -> dict[str, str]:
         if dt is not None and dt <= horizon:
             out[str(k)] = v
     return out
+
+
+def _pruned(cooldowns: dict[str, str], now: datetime,
+            retain: timedelta) -> dict[str, str]:
+    """Keep the stamps inside ``retain`` of ``now``, newest first."""
+    # At most _MAX_ENTRIES survive; the kept ones stay in file order.
+    cutoff = now - retain
+    live = []
+    for k, v in cooldowns.items():
+        dt = _parse_stamp(v)
+        if dt is not None and dt >= cutoff:
+            live.append((dt, k))
+    live.sort(reverse=True)
+    keep = {k for _, k in live[:max(0, _MAX_ENTRIES)]}
+    return {k: v for k, v in cooldowns.items() if k in keep}
 
 
 def _save_cooldowns(cooldowns: dict[str, str]) -> None:
@@ -151,6 +200,19 @@ def _name(v: Any) -> Optional[str]:
         return None
     s = _CTRL_OR_SPACE.sub(" ", v).strip()[:_MAX_NAME].rstrip()
     return s or None
+
+
+def _number_or(v: object, default: float) -> float:
+    """Return ``v`` as a finite non-negative knob, else ``default``."""
+    f = _finite(v)
+    return default if f is None or f < 0 else f
+
+
+def _sample_floor_or(v: object, default: int) -> int:
+    """Return ``v`` as a positive int sample floor, else ``default``."""
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return default
+    return v
 
 
 def _clean_entry(entry: Any) -> Optional[dict]:
@@ -200,6 +262,10 @@ def detect_and_file(
         modes = tuple(m for m in modes if isinstance(m, str))
     except TypeError:
         modes = ()
+    delta_floor = _number_or(delta_floor, COLD_DELTA_FLOOR)
+    sample_floor = _sample_floor_or(sample_floor, COLD_SAMPLE_FLOOR)
+    cooldown_hours = min(_number_or(cooldown_hours, COOLDOWN_HOURS),
+                         _MAX_COOLDOWN_HOURS)
     cooldowns = _load_cooldowns()
     now = datetime.now(timezone.utc)
     filed: list[dict] = []
@@ -262,7 +328,9 @@ def detect_and_file(
         # keep their stamps - otherwise each is re-filed every pass.
         if filed:
             try:
-                _save_cooldowns(cooldowns)
+                _save_cooldowns(_pruned(
+                    cooldowns, now,
+                    max(timedelta(hours=cooldown_hours), _RETAIN)))
             except OSError as e:
                 logger.warning("cooldown save failed (%s); %d advisory "
                                "stamp(s) not persisted",
