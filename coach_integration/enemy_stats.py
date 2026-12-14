@@ -23,6 +23,7 @@ mirroring the existing FlatHPPoolMod cache, then per-coach
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import numbers
@@ -115,6 +116,13 @@ _COMP_HP_SCALE_LO = 0.85
 _COMP_HP_SCALE_HI = 1.30
 _TANKY_ARCHETYPES = frozenset({"tank", "bruiser"})
 
+# Most entries read from ``enemy_champions`` or ``enemy_levels``. A live comp
+# is 5 (SR / ARAM / Brawl) and an Arena lobby at most 14 enemies, so 16 never
+# truncates a real roster; it stops a runaway iterable (a generator over a
+# broken feed) from being drained in full on the coach tick, each drained name
+# paying an archetype lookup. Same bound as core.zoi_capability.
+MAX_ROSTER_ENTRIES = 16
+
 
 def _env_comp_hp_lean() -> bool:
     """Read the ``RC_COMP_HP_LEAN`` live-flip gate (default OFF).
@@ -159,7 +167,8 @@ def _comp_names(enemy_champions: object) -> list[str]:
     A one-shot iterable (a generator) is read a single time here, so the tank
     count, the no-comp guard and the AD/AP split all see the same comp. A bare
     string is one name, never its letters. Non-str entries and blanks are
-    dropped; a non-iterable comp reads as empty. The ``"?"`` placeholder live
+    dropped; a non-iterable comp reads as empty. At most
+    ``MAX_ROSTER_ENTRIES`` entries are read. The ``"?"`` placeholder live
     callers write for a missing ``championName`` is kept here and simply never
     resolves (``_resolved_count``), like any other unknown name.
     """
@@ -169,7 +178,9 @@ def _comp_names(enemy_champions: object) -> list[str]:
         items: list = [enemy_champions]
     else:
         try:
-            items = list(enemy_champions)  # type: ignore[call-overload]
+            items = list(itertools.islice(
+                enemy_champions, MAX_ROSTER_ENTRIES,  # type: ignore[call-overload]
+            ))
         except TypeError:
             return []
     names: list[str] = []
@@ -275,7 +286,9 @@ def _ad_ap_share(factors: Optional[dict]) -> tuple[float, float]:
     """Enemy (ad_share, ap_share) from the comp factors; hybrids split evenly.
 
     No comp, an all-unknown comp, or a junk / negative count -> 0.5 / 0.5, so
-    the pair is always a split in [0, 1] that sums to 1.
+    the pair is always a split in [0, 1] that sums to 1. The counts are scaled
+    by their largest before they are summed: two finite counts near the float
+    limit (1e308 + 1e308) once summed to ``inf`` and split to 0.0 / 0.0.
     """
     if factors is None:
         return 0.5, 0.5
@@ -286,7 +299,10 @@ def _ad_ap_share(factors: Optional[dict]) -> tuple[float, float]:
         if val is None or val < 0:
             return 0.5, 0.5
         counts.append(val)
-    ad_n, ap_n, hybrid_n = counts
+    top = max(counts)
+    if top <= 0:
+        return 0.5, 0.5
+    ad_n, ap_n, hybrid_n = (c / top for c in counts)
     ad = ad_n + 0.5 * hybrid_n
     ap = ap_n + 0.5 * hybrid_n
     tot = ad + ap
@@ -318,12 +334,15 @@ def _enemy_level_list(enemy_levels: object) -> list[float]:
 
     Zero is the Live Client placeholder and is dropped (pre-hardening
     behaviour); so are negatives, NaN / inf, bools and non-numbers. A str,
-    bytes or a non-iterable reads as no levels.
+    bytes or a non-iterable reads as no levels. At most
+    ``MAX_ROSTER_ENTRIES`` entries are read.
     """
     if enemy_levels is None or isinstance(enemy_levels, (str, bytes)):
         return []
     try:
-        items = list(enemy_levels)  # type: ignore[call-overload]
+        items = list(itertools.islice(
+            enemy_levels, MAX_ROSTER_ENTRIES,  # type: ignore[call-overload]
+        ))
     except TypeError:
         return []
     out: list[float] = []
