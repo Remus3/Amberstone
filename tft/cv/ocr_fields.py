@@ -1233,11 +1233,6 @@ def read_frame(img, *, profile: Profile | None = None, engine: OcrEngine | None 
     return FrameRead(out, lay, prof.key, size)
 
 
-def read_fields(img, **kwargs) -> dict:
-    """``read_frame(...).fields``: field name -> FieldValue."""
-    return read_frame(img, **kwargs).fields
-
-
 # ---------------------------------------------------------------------------
 # Accuracy-harness adapter (tools/tft_cv_accuracy.py --extractor tft.cv.ocr_fields:extract)
 

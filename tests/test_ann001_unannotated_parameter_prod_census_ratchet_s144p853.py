@@ -445,7 +445,7 @@ _CENSUS = {
     "scripts/tft_patch_delta.py": 26,
     "tft/assets/icon_cache.py": 76,
     "tft/cv/layout.py": 5,
-    "tft/cv/ocr_fields.py": 29,
+    "tft/cv/ocr_fields.py": 28,
     "tft/cv/profile.py": 17,
     "tft/engine/compare.py": 1,
     "tft/engine/comps.py": 14,
@@ -597,7 +597,7 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5497, "kwonly": 551}
+_KINDS = {"plain": 5496, "kwonly": 551}
 _ASYNC = 13
 _METHODS = 610
 _NESTED = 263
@@ -699,7 +699,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6048
+    assert sum(_CENSUS.values()) == 6047
     assert len(_CENSUS) == 530
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -738,7 +738,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6048
+    assert total == 6047
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -759,7 +759,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6048
+    assert len(found) == 6047
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():
