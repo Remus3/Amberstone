@@ -110,14 +110,14 @@ def test_session_fixture_rows_render_armed_with_the_stored_time(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.querySelectorAll('#session-matches li"
-            ".history-match-row').length > 0", timeout=10_000)
+            " > .history-match-row').length > 0", timeout=10_000)
         got = page.evaluate("""() => {
           const t = (id) => (document.getElementById(id) || {}).textContent;
           return {
             window: t('session-window'), games: t('session-games'),
             grades: t('session-grades'), modes: t('session-modes'),
             rows: [...document.querySelectorAll(
-              '#session-matches li.history-match-row')].map((li) => ({
+              '#session-matches li > .history-match-row')].map((li) => ({
                 role: li.getAttribute('role'),
                 time: (li.querySelector('.hmr-time') || {}).textContent,
               })),

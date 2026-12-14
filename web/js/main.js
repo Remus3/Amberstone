@@ -2285,7 +2285,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (matchUl) {
           matchUl.innerHTML = "";
           (d.matches || []).forEach((m) => {
-            const li = document.createElement("li");
+            // S144-U-779: a wired row is the control inside a bare <li>.
+            const { item, row: li } = _matchRowShell(_textOf(m.timestamp));
             li.className = "history-match-row";
             const grade = _gradeKey(m.grade);
             li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
@@ -2296,7 +2297,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             // historical PGR (keyed on the row timestamp; S144-U-462: only
             // an honest-text timestamp arms the link).
             _wireMatchRowToHistoricalPgr(li, _textOf(m.timestamp));
-            matchUl.appendChild(li);
+            matchUl.appendChild(item);
           });
           if (!matchUl.children.length) matchUl.innerHTML = '<li class="home-empty">no matches in session</li>';
         }
@@ -2681,13 +2682,33 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       })
       .catch(() => {});
   }
+  // S144-U-779: the list item of a Session / History MATCHES row. A row
+  // with an honest-text timestamp opens its match (HIST1,
+  // _wireMatchRowToHistoricalPgr gives it role=button), and an explicit
+  // role on the <li> itself replaced its listitem role, so both MATCHES
+  // lists owned no item (Chromium AX: Session 6 buttons, 0 listitems; axe
+  // `list`). Such a row is an inner <div> that fills a bare <li>, and the
+  // row class, data-*, result classes, role, tabindex and listeners all go
+  // on the div, so every .history-match-row rule paints the same box (the
+  // S144-U-778 session-row shape). A row with no timestamp opens nothing,
+  // is no control, and stays the plain <li> row it was. Returns the <li>
+  // to append (item) and the element to fill and wire (row). Guard:
+  // tests/snapshot_panels/test_match_rows_listitems_s144u779.py.
+  function _matchRowShell(ts) {
+    const item = document.createElement("li");
+    if (!ts) return { item, row: item };
+    const row = document.createElement("div");
+    item.appendChild(row);
+    return { item, row };
+  }
   // LIFT 4: single source of truth for a History match <li>. Both the
   // session-click path (_historyRenderMatches) and the global filtered
   // path (_historyApplyFilters) build rows through here so they are
   // byte-identical. Stamps data-result (win/loss) PLUS data-champion /
   // .mode / .grade so the client-side filter can match on the dataset.
+  // S144-U-779: returns the <li>; a wired row is the <div> inside it.
   function _historyMatchRowEl(m) {
-    const li = document.createElement("li");
+    const { item, row: li } = _matchRowShell(_textOf(m.timestamp));
     li.className = "history-match-row";
     // s218 v6: stamp timestamp on the row so the Recent-5 deep-link
     // (sessionStorage "rc-history-focus-ts") can scroll + highlight
@@ -2727,7 +2748,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // PGR (keyed on the row timestamp; S144-U-462: only an honest-text
     // timestamp arms the link).
     _wireMatchRowToHistoricalPgr(li, _textOf(m.timestamp));
-    return li;
+    return item;
   }
   function _historyRenderMatches(session) {
     const ul = document.getElementById("history-match-list");

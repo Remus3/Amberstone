@@ -75,7 +75,8 @@ _ROWS = """(listSel) => {
     return w;
   };
   const rows = Array.from(
-    list.querySelectorAll(":scope > .history-match-row")
+    // S144-U-779: a wired row is the control inside its <li>.
+    list.querySelectorAll(":scope > li > .history-match-row, :scope > .history-match-row")
   ).map((li) => {
     const cs = getComputedStyle(li);
     const r = li.getBoundingClientRect();
@@ -135,7 +136,7 @@ def test_match_row_time_holds_the_right_edge(
         else:
             list_sel = "#session-matches"
         page.wait_for_selector(
-            f"{list_sel} > .history-match-row", timeout=10_000
+            f"{list_sel} .history-match-row", timeout=10_000
         )
         page.evaluate(_SETTLE)
         m = page.evaluate(_ROWS, list_sel)
@@ -250,7 +251,7 @@ def test_the_wrap_reaches_match_rows_only(mock_server, pw_browser, vp):
     ctx, page, errors = _open(pw_browser, mock_server, "session", vp)
     try:
         page.wait_for_selector(
-            "#session-matches > .history-match-row", timeout=10_000
+            "#session-matches > li > .history-match-row", timeout=10_000
         )
         page.wait_for_selector(
             "#session-champs > .history-match-row", timeout=10_000
@@ -258,7 +259,7 @@ def test_the_wrap_reaches_match_rows_only(mock_server, pw_browser, vp):
         page.evaluate(_SETTLE)
         champs = page.evaluate(_WRAP_STATE, "#session-champs > .history-match-row")
         matches = page.evaluate(
-            _WRAP_STATE, "#session-matches > .history-match-row"
+            _WRAP_STATE, "#session-matches > li > .history-match-row"
         )
         page.goto(
             mock_server.url + "/?ui_mock=1#history",
@@ -267,11 +268,11 @@ def test_the_wrap_reaches_match_rows_only(mock_server, pw_browser, vp):
         page.wait_for_selector(".history-session-row", timeout=10_000)
         page.click(".history-session-row")
         page.wait_for_selector(
-            "#history-match-list > .history-match-row", timeout=10_000
+            "#history-match-list > li > .history-match-row", timeout=10_000
         )
         page.evaluate(_SETTLE)
         history = page.evaluate(
-            _WRAP_STATE, "#history-match-list > .history-match-row"
+            _WRAP_STATE, "#history-match-list > li > .history-match-row"
         )
         flex_end = page.evaluate(_FLEX_END)
     finally:

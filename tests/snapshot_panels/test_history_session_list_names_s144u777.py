@@ -72,11 +72,11 @@ _STATIC = """() => {
 def _ax(ctx, page, expr):
     """Chromium's node for the element expr evaluates to: (role, name,
     listitem children, row children), or None when the accessibility tree
-    ignores it. A row is a listitem or a role=button row (the History
-    match rows are role=button <li>s, HIST1; that they are not listitems is
-    S144-U-778 slice 2, filed. The session rows are list items since
-    S144-U-778 slice 1, pinned by
-    test_history_session_rows_listitems_s144u778.py)."""
+    ignores it. A row is a listitem or a role=button row. Every row of
+    these lists is a list item now: the session rows since S144-U-778
+    (test_history_session_rows_listitems_s144u778.py), the History and
+    Session match rows since S144-U-779
+    (test_match_rows_listitems_s144u779.py)."""
     cdp = ctx.new_cdp_session(page)
     obj = cdp.send("Runtime.evaluate", {"expression": expr})["result"]
     assert obj.get("objectId"), f"no element for {expr}"
@@ -181,14 +181,16 @@ def test_history_match_list_name_follows_the_picked_session(history):
     # (uppercase), so "4g" in the DOM is "4G" in the name.
     assert name.casefold() == " ".join(head.split()).casefold(), (got, head)
     assert name.startswith("MATCHES") and _FIRST_DATE in name, got
-    assert rows == _FIRST_GAMES, got
+    # S144-U-779: every match row is a list item holding its control.
+    assert _items == rows == _FIRST_GAMES, got
 
 
 def test_session_lists_are_named_by_their_heads(session):
     ctx, page = session
     got = _ax(ctx, page, "document.getElementById('session-matches')")
     assert got is not None, "session match list ignored"
-    assert got[:2] == ("list", "MATCHES") and got[3] == _S_MATCHES, got
+    # S144-U-779: every match row is a list item holding its control.
+    assert got[:2] == ("list", "MATCHES") and got[2] == got[3] == _S_MATCHES, got
     shown = page.evaluate(
         "(() => { const c = document.getElementById('session-champs-card');"
         " return !!c && !c.hidden && getComputedStyle(c).display !== 'none'; })()")

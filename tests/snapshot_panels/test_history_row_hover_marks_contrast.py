@@ -130,10 +130,11 @@ def _open(page, url, view, ready):
 _CALM = ("*, *::before, *::after { transition: none !important;"
          " animation: none !important; }")
 # view: (row selector the scan hovers, grade letters it re-classes through).
+# S144-U-779: a wired match row is the control inside a bare <li>.
 _SCANS = {
     "session-rows": ("#history-session-list .history-session-row", ()),
-    "history": ("#history-match-list > li.history-match-row", _GRADES),
-    "session": ("#session-matches > li.history-match-row", _GRADES),
+    "history": ("#history-match-list > li > .history-match-row", _GRADES),
+    "session": ("#session-matches > li > .history-match-row", _GRADES),
 }
 
 
