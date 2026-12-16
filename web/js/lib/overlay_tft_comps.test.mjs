@@ -173,7 +173,7 @@ const mod = await import(url.pathToFileURL(MODULE_FILE).href);
 const {
   compCardModel, createCompsController, registerTftCompsPanel,
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
-  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE,
+  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE, COMPUTED_WORDS,
 } = mod;
 const layout = await import(url.pathToFileURL(path.join(HERE, "overlay_layout.js")).href);
 const tftMod = await import(url.pathToFileURL(path.join(HERE, "overlay_tft.js")).href);
@@ -1132,12 +1132,17 @@ test("DOM: a computed carry paints 'name*' items and the '*calc' note; an observ
   assert.deepStrictEqual(items, ["Gargoyle Stoneplate*", "Warmog's Armor*", "-"]);
   assert.ok(visText(t.body).includes(COMPUTED_NOTE));
   const note = t.body.querySelector(".ovc-carry-note");
-  assert.ok(/computed/.test(note.getAttribute("aria-label")));
+  // S144-U-855: the key is aria-hidden; a clipped words span says its meaning
+  assert.strictEqual(note.getAttribute("aria-hidden"), "true");
+  const words = t.body.querySelector(".ovc-calc-words");
+  assert.ok(words && !words.hidden && words.textContent === COMPUTED_WORDS);
+  assert.ok(/^starred items computed/.test(COMPUTED_WORDS));
   const o = mountCtl();
   o.render();
   await flush();
   o.render();
   assert.ok(!visText(o.body).includes(COMPUTED_NOTE));
+  assert.ok(o.body.querySelector(".ovc-calc-words").hidden);
   assert.ok(o.body.querySelectorAll(".ovc-item").every((e) => !e.textContent.endsWith("*")));
   assert.ok(/^[\x00-\x7f]*$/.test(INFERRED_TEXT + COMPUTED_MARK + COMPUTED_NOTE));
 });

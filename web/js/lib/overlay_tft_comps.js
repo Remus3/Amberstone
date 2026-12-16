@@ -67,7 +67,9 @@ export const SOURCE_LABELS = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", 
 export const INFERRED_TEXT = "INFERRED";
 export const COMPUTED_MARK = "*";
 export const COMPUTED_NOTE = "*calc";
-const COMPUTED_ARIA = "* items computed from component data, not seen on a board";
+// S144-U-855: what the "*calc" key means, in words, for a screen reader. The
+// key is aria-hidden; these words ride a clipped .ovc-sr span right after it.
+export const COMPUTED_WORDS = "starred items computed from component data, not seen on a board";
 // S144-U-853: what each source badge code means, in words, for the ACTIVE
 // rows' accessible names (the rows are the card's only focus stops). The
 // dashboard twin's glosses (web/js/panels/tft_comps.js SOURCE_GLOSS), so a
@@ -582,8 +584,12 @@ function _build(doc, body, handlers) {
   const carryName = _el(doc, "span", "ovc-carry-name", DASH);
   const carryCost = _el(doc, "span", "ovc-carry-cost", DASH);
   const carryNote = _el(doc, "span", "ovc-carry-note", COMPUTED_NOTE);
-  carryNote.setAttribute("aria-label", COMPUTED_ARIA);
+  // S144-U-855: the key is a plain span, so browse mode read "*calc" and an
+  // aria-label on it never reached the tree; the words span says the meaning
+  carryNote.setAttribute("aria-hidden", "true");
   carryNote.hidden = true;
+  const calcWords = _el(doc, "span", "ovc-sr ovc-calc-words", COMPUTED_WORDS);
+  calcWords.hidden = true;
   carry.appendChild(carryName);
   carry.appendChild(carryCost);
   card.appendChild(carry);
@@ -597,6 +603,7 @@ function _build(doc, body, handlers) {
   // S144-U-837: the "*calc" key ends the items row, after the starred items it
   // explains, so the carry row above stays one whole line.
   itemsEl.appendChild(carryNote);
+  itemsEl.appendChild(calcWords);
   card.appendChild(itemsEl);
   const stagesEl = _el(doc, "dl", "ovc-stages");
   const stages = {};
@@ -656,7 +663,7 @@ function _build(doc, body, handlers) {
   body.appendChild(root);
   return {
     root, head, title, headInf, status, card, cardBadge, cardInf, cardWords, cardLabel, cardSample,
-    carryName, carryCost, carryNote, items,
+    carryName, carryCost, carryNote, calcWords, items,
     stages, traits, brief, briefHead, briefRows, list, clear, rowsEl, more, rows: new Map(), doc,
   };
 }
@@ -773,6 +780,7 @@ function _paint(dom, m, handlers) {
     _setAttr(dom.carryName, "title", s.carry.name);
     _setText(dom.carryCost, s.carry.cost === null ? DASH : `${s.carry.cost}-cost`);
     _setHidden(dom.carryNote, !s.carry.computed);
+    _setHidden(dom.calcWords, !s.carry.computed);
     for (let i = 0; i < dom.items.length; i += 1) _setText(dom.items[i], s.carry.item_text[i]);
     for (const [key] of CARD_STAGES) {
       _setText(dom.stages[key], s.stage_text[key]);
