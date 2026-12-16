@@ -41,7 +41,7 @@ ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/loc
 
 77a3612f5d8c0dfe84f8a9f11c9a592a3f2fe570be84ed3799bcefb09dd26d22  web/js/lib/lol_descriptions.js
 
-fef5f736823e4aa20e6d9251e7837cb01d121b202f050bd2fe1cb62a4c2bb265  web/js/lib/mode_words.js
+18e29432f9b45a704bd72bf1fc36aa217eb0bb7c722d0dd68d62929e7b6ec350  web/js/lib/mode_words.js
 
 0bf6b850e377b08dd9d1835a190abe74262b5d4b3f03155e807df29dddbceb27  web/js/lib/next_buy_model.js
 
@@ -64,6 +64,8 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 acc09b9738d2f108082f13742b7ae129221a9c44d57674ee393306dd4e236f69  web/js/lib/overlay_tft_comps.js
 
 7aaccad7203994d1bd42d679cf4f86b6a473215fcb5f44fd13b95ab8d5161317  web/js/lib/overlay_tooltip.js
+
+33d14157ec79937268a67096f3a05d572189d945827c80ae860d04cb5e2266e7  web/js/lib/queue_names.js
 
 861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
 

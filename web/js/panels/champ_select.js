@@ -12,6 +12,7 @@ import { championTags, preloadChampionTags } from '../lib/champion_tags.js';
 import { fetchBuildOrder, getCachedBuildOrder } from './build_order.js';
 import { archetypeChipHtml } from './archetype_chip.js';
 import { dedupFetch } from '../lib/dedup_fetch.js';
+import { queueLabel } from '../lib/queue_names.js';
 import { findLocalCell } from '../lib/local_cell.js';
 import {
   fetchCcBlendedEhpThreat, getCachedCcBlendedEhpThreat,
@@ -418,35 +419,14 @@ function _csvDetectMode(cs) {
   return "sr";
 }
 
-// s209: queue_id -> human label for the CS sub-line. Mirrors the agent's
-// `_LOBBY_QUEUE_NAMES` map in lcu/snapshot_shape.py (tools/lcu_agent.py
-// re-exports it) - the agent
-// forwards `queue_name` on the lobby envelope but not the champ-select
-// envelope, so the dashboard needs its own local mapping. Unknown IDs
-// fall through to "queue <N>" for visibility.
-const _CSV_QUEUE_NAMES = {
-  400:  "Normal Draft",
-  420:  "Ranked Solo/Duo",
-  430:  "Normal Blind",
-  440:  "Ranked Flex",
-  450:  "ARAM",
-  480:  "Swiftplay",
-  490:  "Quickplay",
-  700:  "Clash",
-  900:  "URF",
-  920:  "Poro King",
-  1020: "One for All",
-  1300: "Nexus Blitz",
-  1400: "Ultimate Spellbook",
-  1700: "Arena",
-  1710: "Arena",
-  1750: "Arena",  // Live Arena 3x6 (CHERRY mapId 30) - 2026-05-24 #89.
-  2400: "ARAM Mayhem",
-};
-function _csvQueueLabel(queueId) {
-  const q = queueId | 0;
-  return _CSV_QUEUE_NAMES[q] || (q ? "queue " + q : "");
-}
+// s209: queue_id -> human label for the CS sub-line. The agent forwards
+// `queue_name` on the lobby envelope but not the champ-select envelope, so
+// the dashboard labels the id itself. S144-U-901: the label is the one
+// shared table's (lib/queue_names.js queueLabel), so champ select, the Replay
+// list and the Active Match idle line name a queue the same way (this map
+// used to call 900 "URF" and paint "queue 1900" / "queue 2401"). Unknown
+// ids still fall through to "queue <N>" for visibility.
+const _csvQueueLabel = queueLabel;
 
 // s209: rune-tree icon paths. Files live at data/icons/runes/<slug>.png
 // and ride the numeric-prefix convention DDragon ships them with. The

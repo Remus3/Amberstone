@@ -1,5 +1,6 @@
 // Dev panel - Settings view (incl. spend gates), replay scrubber + past-match minimap.
 import { el, releaseBody } from '../lib/helpers.js';
+import { queueLabel } from '../lib/queue_names.js';
 import { ITEMS, _resolveChampId, champDisplayName } from '../lib/items_index.js';
 import { applyTheme, saveTheme, readStoredTheme, queryTheme, DEFAULT_THEME } from '../lib/theme.js';
 // s220 PGR S5: Match-V5 timeline event ribbon for the Replay view.
@@ -280,13 +281,11 @@ function _replayMockLoad() {
 function _replayIsMock() {
   return document.body && document.body.dataset.uiMock === "1";
 }
-function _replayQueueLabel(q) {
-  return ({
-    400:"Normal Draft",420:"Ranked Solo",430:"Normal Blind",
-    440:"Ranked Flex",450:"ARAM",700:"Clash",900:"ARURF",
-    920:"Poro King",1700:"Arena",1750:"Arena",1900:"URF",2400:"ARAM Mayhem",
-  })[q] || ("queue " + q);
-}
+// S144-U-901: the Replay row's queue label is the one shared table's
+// (lib/queue_names.js), the label champ select paints; this list used to
+// keep its own map ("Ranked Solo", no 1020 / 1300 / 1400 / Mayhem-variant
+// rows, so "queue 1020").
+const _replayQueueLabel = queueLabel;
 function _replayDurStr(s) {
   const m = Math.floor(s / 60), ss = s % 60;
   return `${m}:${String(ss).padStart(2,"0")}`;

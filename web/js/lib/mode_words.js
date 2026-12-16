@@ -12,11 +12,12 @@
 // not in ("BRAWL" for a URF game). The game's own gameMode (the Live Client
 // gameData.gameMode, or the LCU match detail's gameMode) refines the word.
 //
-// The words are the queue names champ_select.js _CSV_QUEUE_NAMES uses,
-// upper-cased; ARURF, which has no row there, is the word
-// lib/bench_cohort.js _WHO uses. GAMEMODEX has no game name RC tracks and
-// keeps the folded word. First used by active_match.js amLiveSubLine
+// The words are the queue names lib/queue_names.js QUEUE_NAMES holds,
+// upper-cased (S144-U-901: one table for champ select, Replay and these).
+// GAMEMODEX has no game name RC tracks and keeps the folded word. First used by active_match.js amLiveSubLine
 // (S144-U-892 / S144-U-894), now shared with the Post Game Review.
+
+import { QUEUE_NAMES, queueIdOf } from "./queue_names.js";
 
 const _FOLDED_GAME_MODE = Object.freeze({
   aram: Object.freeze({ KIWI: "ARAM MAYHEM" }),
@@ -57,39 +58,25 @@ export function foldedModeWord(mode, gameMode) {
 // into that mode; the words are the live line's (foldedModeWord above), and
 // 900 / 1900 are ARURF / URF as core/queue_modes.py and the Replay list name
 // them. Pinned against core/queue_modes.py by
-// tests/snapshot_panels/test_am_sub_idle_queue_words_s144u899.py.
-const _ROTATING_QUEUES = {
-  900: "ARURF",
-  1020: "ONE FOR ALL",
-  1400: "ULTIMATE SPELLBOOK",
-  1900: "URF",
-};
-const _MAYHEM = "ARAM MAYHEM";
+// tests/snapshot_panels/test_am_sub_idle_queue_words_s144u899.py. S144-U-901:
+// the words are QUEUE_NAMES' (lib/queue_names.js), upper-cased; this table
+// only says which queue folds into which mode.
+const _ROTATING = [900, 1020, 1400, 1900];
+const _MAYHEM_SET = [2400, 2401, 2403, 2405, 2410, 2450];
 
-function _nullProto(rows) {
-  return Object.freeze(Object.assign(Object.create(null), rows));
+function _words(ids) {
+  const rows = Object.create(null);
+  for (const q of ids) rows[q] = QUEUE_NAMES[q].toUpperCase();
+  return Object.freeze(rows);
 }
 
 export const FOLDED_QUEUE_WORDS = Object.freeze({
-  sr: _nullProto(_ROTATING_QUEUES),
-  aram: _nullProto({
-    920: "PORO KING",
-    2400: _MAYHEM, 2401: _MAYHEM, 2403: _MAYHEM, 2405: _MAYHEM, 2410: _MAYHEM, 2450: _MAYHEM,
-  }),
+  sr: _words(_ROTATING),
+  aram: _words([920, ..._MAYHEM_SET]),
   // Nexus Blitz (1300) has no pre-game mode in core/queue_modes.py, so it is
   // named only once RC reads the game as "brawl".
-  brawl: _nullProto({ ..._ROTATING_QUEUES, 1300: "NEXUS BLITZ" }),
+  brawl: _words([..._ROTATING, 1300]),
 });
-
-// An id is a positive safe integer or its plain decimal string (some LCU
-// builds emit ids as JSON strings, RM-313); anything else is null.
-const _DECIMAL_ID = /^[1-9][0-9]{0,8}$/;
-
-function _queueId(v) {
-  if (typeof v === "number") return Number.isSafeInteger(v) && v > 0 ? v : null;
-  if (typeof v === "string" && _DECIMAL_ID.test(v)) return Number(v);
-  return null;
-}
 
 function _obj(v) {
   return v && typeof v === "object" && !Array.isArray(v) ? v : null;
@@ -102,7 +89,7 @@ function _obj(v) {
 export function foldedQueueWord(mode, queueId) {
   const m = _token(mode).toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(FOLDED_QUEUE_WORDS, m)) return "";
-  const q = _queueId(queueId);
+  const q = queueIdOf(queueId);
   if (q === null) return "";
   const word = FOLDED_QUEUE_WORDS[m][q];
   return typeof word === "string" ? word : "";
@@ -115,9 +102,9 @@ export function lcuQueueId(lcu) {
   const l = _obj(lcu);
   if (!l) return null;
   const cs = _obj(l.champ_select);
-  const fromCs = cs ? _queueId(cs.queue_id) : null;
+  const fromCs = cs ? queueIdOf(cs.queue_id) : null;
   if (fromCs !== null) return fromCs;
   const lobby = _obj(l.lobby);
   if (!lobby || lobby.is_custom === true) return null;
-  return _queueId(lobby.queue_id);
+  return queueIdOf(lobby.queue_id);
 }

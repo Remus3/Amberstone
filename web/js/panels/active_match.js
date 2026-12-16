@@ -1651,10 +1651,9 @@ export function amIdleSubLine(mode, phase, queueId) {
 // S144-U-894: RC also folds the rotating modes into its own "brawl"
 // (core/game_snapshot.py), and "BRAWL" is the name of a different Riot mode
 // RC never touches, so a URF game read "BRAWL - Smolder - 11:00". The words
-// are the queue names champ_select.js _CSV_QUEUE_NAMES already uses
-// (upper-cased); ARURF, which has no row there, is the word
-// lib/bench_cohort.js _WHO uses. GAMEMODEX has no game name RC tracks and
-// keeps "BRAWL".
+// are the queue names champ select paints (lib/queue_names.js since
+// S144-U-901), upper-cased. GAMEMODEX has no game name RC tracks and keeps
+// "BRAWL".
 //
 // S144-U-895: the map moved to lib/mode_words.js foldedModeWord, so the Post
 // Game Review names the same game with the same words.
