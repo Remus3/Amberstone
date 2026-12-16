@@ -32,7 +32,8 @@ function _settingsRefresh() {
       if (onSet) onSet(el.checked);
     });
   };
-  cb("set-voice-on", "rc-voice-on");
+  // S144-U-877: set-voice-on and set-voice-name are main.js
+  // setupVoiceToggle's (the live voice state, never the stored key).
   cb("set-force-flash-snowball", "rc-force-flash-snowball");
   cb("set-zen", "rc-zen", (v) => { document.body.dataset.zen = v ? "1" : ""; });
   // UI scale v2 (2026-05-23, docs/UI_SCALE_SPEC_V2.md): the page-zoom

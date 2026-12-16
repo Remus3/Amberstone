@@ -8908,6 +8908,15 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   (function setupVoiceToggle() {
     const btn = document.getElementById("voice-toggle");
     const picker = document.getElementById("voice-picker");
+    // S144-U-877: the Settings view's Voice group (web/index.html) is the
+    // same voice. Its picker was an empty select no script filled, and its
+    // box only wrote rc-voice-on, which nothing reads back (voice starts
+    // off on every load), so ticking it did nothing. Both are driven here:
+    // the Settings picker carries the footer picker's options and choice,
+    // and the Settings box shows and toggles the live on / off state.
+    const setOn = document.getElementById("set-voice-on");
+    const setPicker = document.getElementById("set-voice-name");
+    const pickers = [picker, setPicker].filter(Boolean);
     if (!btn) return;
     const synth = window.speechSynthesis || null;
     const supported = !!(synth && typeof synth.speak === "function");
@@ -8933,7 +8942,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return u;
     }
     function populatePicker() {
-      if (!picker || !synth) return;
+      if (!pickers.length || !synth) return;
       _voices = synth.getVoices() || [];
       // Sort: en-* voices first, then alpha by name.
       _voices.sort((a, b) => {
@@ -8942,27 +8951,33 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (ae !== be) return ae - be;
         return (a.name || "").localeCompare(b.name || "");
       });
-      picker.innerHTML = "";
-      const def = document.createElement("option");
-      def.value = ""; def.textContent = "(default)";
-      picker.appendChild(def);
-      _voices.forEach(v => {
-        const opt = document.createElement("option");
-        opt.value = v.name;
-        opt.textContent = `${v.name} \u00b7 ${v.lang}${v.default ? " \u2605" : ""}`;
-        if (v.name === chosenName) opt.selected = true;
-        picker.appendChild(opt);
-      });
-      if (!_voices.length) {
-        def.textContent = "(no voices loaded yet)";
+      for (const p of pickers) {
+        p.innerHTML = "";
+        const def = document.createElement("option");
+        def.value = ""; def.textContent = "(default)";
+        p.appendChild(def);
+        _voices.forEach(v => {
+          const opt = document.createElement("option");
+          opt.value = v.name;
+          opt.textContent = `${v.name} \u00b7 ${v.lang}${v.default ? " \u2605" : ""}`;
+          if (v.name === chosenName) opt.selected = true;
+          p.appendChild(opt);
+        });
+        if (!_voices.length) {
+          def.textContent = "(no voices loaded yet)";
+        }
       }
     }
-    if (picker && synth) {
+    if (pickers.length && synth) {
       populatePicker();
       // Voice list often loads asynchronously; refire when it changes.
       synth.onvoiceschanged = populatePicker;
-      picker.addEventListener("change", () => {
-        chosenName = picker.value || "";
+      const onPick = (e) => {
+        chosenName = e.target.value || "";
+        // S144-U-877: a pick in either picker shows in the other.
+        for (const p of pickers) {
+          if (p !== e.target && p.value !== chosenName) p.value = chosenName;
+        }
         try { localStorage.setItem("rc-voice-name", chosenName); } catch (_) {}
         if (on) {
           // Speak a sample with the new voice immediately.
@@ -8973,7 +8988,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             synth.speak(makeUtterance(sample));
           } catch (_) {}
         }
-      });
+      };
+      for (const p of pickers) p.addEventListener("change", onPick);
     }
     function paint() {
       if (!supported) {
@@ -8981,12 +8997,32 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         btn.title = "Voice unsupported in this browser";
         btn.disabled = true;
         if (picker) picker.style.display = "none";
+        // S144-U-877: the Settings controls are off too, and the picker
+        // says why instead of being an empty list.
+        if (setOn) { setOn.checked = false; setOn.disabled = true; }
+        if (setPicker) {
+          setPicker.disabled = true;
+          if (!setPicker.options.length) {
+            const o = document.createElement("option");
+            o.value = ""; o.textContent = "(voice not supported in this browser)";
+            setPicker.appendChild(o);
+          }
+        }
         return;
       }
       btn.textContent = on ? "\ud83d\udd0a VOICE" : "\ud83d\udd07 VOICE";
       btn.title = on ? "Voice on - speaks Right Now headline changes" : "Voice off";
       btn.classList.toggle("active", on);
       if (picker) picker.style.display = on ? "" : "none";
+      if (setOn && setOn.checked !== on) setOn.checked = on;
+    }
+    // S144-U-877: the Settings box turns voice on or off as the footer
+    // button does (its change carries the new state; the click toggles).
+    if (setOn) {
+      setOn.addEventListener("change", () => {
+        if (supported && setOn.checked !== on) btn.click();
+        else paint();
+      });
     }
     btn.addEventListener("click", () => {
       if (!supported) return;
