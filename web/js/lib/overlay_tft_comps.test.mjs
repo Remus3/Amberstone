@@ -1495,3 +1495,60 @@ test("S144-U-865: a pick made after a rollback, then a third, keeps the newest w
   assert.strictEqual(seen.length, 1);
   assert.ok(seen[0].includes("KDA 4"), `an older stored pick repainted over a pending newer pick: ${seen[0]}`);
 });
+
+// --- S144-U-866: a read that STARTS while a pick's POST is out, and the POST is then refused ----------
+// (the cycle-808 verifier's unpinned interleaving: the S144-U-863 failed-POST test starts its read
+// BEFORE the pick). The card shows exactly one pick at every step, never the refused one, and ends on
+// the pick the server holds.
+
+const onePick = (t, msg) => {
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1, `${msg}: ${seen.length} rows pressed`);
+  return seen[0];
+};
+
+test("S144-U-866: a read started during a POST that is then refused lands after the refusal on the stored pick", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } }); // a read starts while the POST is out
+  assert.ok(onePick(t, "pending").includes("Yone line"), "the optimistic pick is painted");
+  await srv.release("POST", true); // refused; the post-pick reload queues behind the read
+  assert.ok(onePick(t, "after refusal").includes("Ahri line"), "rolled back to the stored pick");
+  await srv.release("GET"); // the read made while the POST was out
+  assert.ok(onePick(t, "after the in-flight read").includes("Ahri line"));
+  await srv.release("GET"); // the queued read after the refusal
+  assert.ok(onePick(t, "after the follow-up read").includes("Ahri line"));
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+  assert.deepStrictEqual(srv.posts, ["l-0be63f1a98"]);
+  assert.strictEqual(srv.pick, "op-ahri-line", "the server never stored the refused pick");
+});
+
+test("S144-U-866: a read started during a POST that lands BEFORE the refusal keeps the pick, then the refusal rolls back", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await srv.release("GET"); // the read lands while the POST is still out: not trusted over the pick
+  assert.ok(onePick(t, "read before refusal").includes("Yone line"), "a read made during the POST kept the pick");
+  await srv.release("POST", true);
+  assert.ok(onePick(t, "after refusal").includes("Ahri line"), "rolled back to the stored pick");
+  await srv.release("GET"); // the post-pick read: the stored pick
+  assert.ok(onePick(t, "after the follow-up read").includes("Ahri line"));
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+});
+
+test("S144-U-866: a pick changed elsewhere while the refused POST was out is the card's pick once a read after it lands", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  srv.pick = "c-5d21e8a0b4"; // the dashboard picks another comp while the overlay POST is out
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } }); // this read already carries it
+  await srv.release("POST", true);
+  assert.ok(!onePick(t, "after refusal").includes("Yone line"), "the refused pick is never shown as Selected");
+  await srv.release("GET"); // the read made while the POST was out
+  assert.ok(!onePick(t, "after the in-flight read").includes("Yone line"));
+  await srv.release("GET"); // a clean read after the refusal is the truth
+  assert.ok(onePick(t, "after the follow-up read").includes("KDA 4 + Arcanist 2"), "the clean read was not adopted");
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+});
