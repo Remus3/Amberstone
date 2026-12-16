@@ -2224,6 +2224,29 @@ function _csvCompVerdictHtml() {
 // QA 2026-07-03 slice A (A2+A7): the ban-suggestion fetch + the dual-score
 // HURTS-THEM / HELPS-US toggle wire were removed with the ghost wrappers.
 
+// S144-U-908: queue_id -> the mode the CC chips (/api/cc-blended-ehp-threat,
+// /api/cc-conditional-pressure) and the TEAM ANALYSIS verdict ask for. ONE
+// copy: the three hand-kept maps it replaces named SR only for 400 / 420 /
+// 430 / 700 and sent ARAM for every other Rift queue (440 Ranked Flex, 480,
+// 490, 710, the bot queues, the rotating 900 / 1020 / 1400 / 1900), where
+// agents/daemon_slayer/cc_pressure.py applies the per-champion aramTenacity
+// balance; and they sent ARAM for the Mayhem variants where 2400 sends KIWI.
+// The family is the core-pinned table (lib/cs_adaptation.js CS_ADAPT_MODE,
+// the same read as _csvQueueFamily); the ARAM Mayhem set is KIWI; any other
+// queue the dashboard names (lib/queue_names.js: the Rift queues, the
+// rotating modes, Nexus Blitz) is SR, identity tenacity, as no ARAM balance
+// applies there. A queue neither names (none, unknown, junk) keeps the old
+// ARAM default, the routes' own.
+function _csvCcMode(cs) {
+  const fam = _csvQueueFamily(cs);
+  if (fam === "arena") return "ARENA";
+  if (fam === "aram") {
+    return queueName(cs.queue_id) === "ARAM Mayhem" ? "KIWI" : "ARAM";
+  }
+  if (fam === "sr" || queueName(cs && cs.queue_id)) return "SR";
+  return "ARAM";
+}
+
 // 2026-05-22 (item 139 carry (a)): FIRST dashboard UI consumer of
 // cc_blended_ehp. Calls /api/cc-blended-ehp-threat with the operator's
 // current ally + enemy rosters, then renders the threat-balance chip
@@ -2253,16 +2276,9 @@ function _csvRenderCcBlendedEhpThreat(cs) {
     block.hidden = true;
     return;
   }
-  // Map queue_id to mode. ARAM (450), KIWI/Mayhem (2400), Arena
-  // (1750 live, 1700/1710 legacy) all benefit from the chip; SR (420
-  // ranked / 400 normal) computes cleanly at identity tenacity. The
-  // backend accepts any of these and defaults to ARAM if absent.
-  let mode = "ARAM";
-  const q = cs.queue_id | 0;
-  if (q === 2400) mode = "KIWI";
-  else if (q === 1700 || q === 1710 || q === 1750) mode = "ARENA";
-  else if (q === 420 || q === 400 || q === 430 || q === 700) mode = "SR";
-  else if (q === 450 || q === 920) mode = "ARAM";
+  // S144-U-908: the queue -> CC route mode is _csvCcMode, shared with the
+  // conditional chip and the TEAM ANALYSIS verdict.
+  const mode = _csvCcMode(cs);
 
   fetchCcBlendedEhpThreat(allyNames, enemyNames, mode, _csvScheduleRender);
   const payload = getCachedCcBlendedEhpThreat(allyNames, enemyNames, mode);
@@ -2299,13 +2315,8 @@ function _csvRenderCcConditionalPressure(cs) {
     block.hidden = true;
     return;
   }
-  // Map queue_id to mode (same mapping as _csvRenderCcBlendedEhpThreat).
-  let mode = "ARAM";
-  const q = cs.queue_id | 0;
-  if (q === 2400) mode = "KIWI";
-  else if (q === 1700 || q === 1710 || q === 1750) mode = "ARENA";
-  else if (q === 420 || q === 400 || q === 430 || q === 700) mode = "SR";
-  else if (q === 450 || q === 920) mode = "ARAM";
+  // S144-U-908: the same queue -> mode as the blended chip and the verdict.
+  const mode = _csvCcMode(cs);
 
   fetchCcConditionalPressure(allyNames, enemyNames, mode, _csvScheduleRender);
   const payload = getCachedCcConditionalPressure(allyNames, enemyNames, mode);
@@ -2361,21 +2372,14 @@ function _csvTaSetOpen(v) {
   catch (_) {}
 }
 
-// Roster + mode derivation shared by the cluster verdict. Mirrors the
-// chip renderers' own derivations (KIWI stays correct for the CC
-// backends - queue 2400 carries a distinct tenacity model there).
+// Roster + mode derivation shared by the cluster verdict. The mode is the
+// chips' own (_csvCcMode), so the verdict reads the cache key they filled.
 function _csvTaContext(cs) {
   const allyIds = (cs && cs.my_team || [])
     .map((p) => (p && (p.championId | 0)) || 0).filter((x) => x > 0);
   const enemyIds = (cs && cs.their_team || [])
     .map((p) => (p && (p.championId | 0)) || 0).filter((x) => x > 0);
-  let ccMode = "ARAM";
-  const q = cs ? (cs.queue_id | 0) : 0;
-  if (q === 2400) ccMode = "KIWI";
-  else if (q === 1700 || q === 1710 || q === 1750) ccMode = "ARENA";
-  else if (q === 420 || q === 400 || q === 430 || q === 700) ccMode = "SR";
-  else if (q === 450 || q === 920) ccMode = "ARAM";
-  return { allyIds, enemyIds, ccMode };
+  return { allyIds, enemyIds, ccMode: _csvCcMode(cs) };
 }
 
 // Deterministic verdict rule (documented; strongest signal wins):
