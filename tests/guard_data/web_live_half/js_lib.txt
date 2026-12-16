@@ -59,7 +59,7 @@ ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/ove
 
 b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/overlay_priority.js
 
-98befc8fca582cc6bcd506e23ee8d7d58db2c06dfaf997872bc5047baf5125fa  web/js/lib/overlay_settings.js
+37fd8f2cb2b98585b623b20aa2f3b9c065cb3430b0d5ab0f6be9804263e37d50  web/js/lib/overlay_settings.js
 
 9c993417e68d47698a236399383e42838c7b089140c57fbdb59c35357848d57a  web/js/lib/overlay_tft.js
 

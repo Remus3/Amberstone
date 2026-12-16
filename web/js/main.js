@@ -99,6 +99,8 @@ import { showPlayerGpi } from './panels/player_gpi.js';
 // RC2 4.2: overlay auto-hide (idle recede). Inert unless ?overlay=1.
 import { initOverlayIdle } from './lib/overlay_idle.js';
 import { initOverlayLayout } from './lib/overlay_layout.js';
+// S144-U-932: the stored global overlay opacity is painted at the shell stamp.
+import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
@@ -139,6 +141,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         document.body.style.setProperty("--rc-overlay-scale", String(s));
       }
     }
+    // S144-U-932: paint the stored global opacity from the first frame, the
+    // value the #ovset-opacity slider shows. Before this only a slider write set
+    // the var, so a reloaded plain-browser overlay painted at 1 under a slider
+    // reading less. No-op inside the rc-shell (its window opacity is the authority).
+    applyOverlayPageOpacity();
   }
 
   // DS2 theme swap. Precedence (web/js/lib/theme.js resolveBootTheme):
