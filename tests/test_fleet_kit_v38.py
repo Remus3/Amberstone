@@ -14,9 +14,11 @@ docs/FLEET_KIT_ADOPTION.md.
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tomllib
@@ -235,29 +237,67 @@ def test_v38_archive_auto_moves_old_dated_records_and_never_a_carried_one(tmp_pa
 _NO_CONFIG = "--isolated"
 
 
-def _ruff(*extra):
+def _need_ruff():
+    """Skip where ruff is absent (the docs-guards job), so an unread kit never passes.
+
+    The ci `check` job sets RC_REQUIRE_RUFF=1 on its own step, which turns the skip into
+    a failure there.
+    """
+    if importlib.util.find_spec("ruff") is None:
+        why = "ruff is not installed here, so the kit was not linted"
+        if os.environ.get("RC_REQUIRE_RUFF") == "1":
+            pytest.fail(why)
+        pytest.skip(why)
+
+
+def _run_ruff(*args):
     out = subprocess.run(
-        [sys.executable, "-m", "ruff", "check", "--no-cache", "--output-format", "json",
-         *extra, str(KIT)],
+        [sys.executable, "-m", "ruff", "check", "--no-cache", *args, str(KIT)],
         capture_output=True, text=True, encoding="utf-8", timeout=120, cwd=str(ROOT),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
     assert out.returncode in (0, 1), out.stderr[-400:]
-    return [(Path(f["filename"]).name, f["code"]) for f in json.loads(out.stdout or "[]")]
+    return out.stdout
+
+
+def _findings(*args):
+    rows = json.loads(_run_ruff("--output-format", "json", *args))
+    return [(Path(f["filename"]).name, f["code"]) for f in rows]
 
 
 def test_v38_the_whole_kit_is_ruff_clean_under_the_defaults_and_rc_config():
-    assert _ruff(_NO_CONFIG) == []
-    assert _ruff("--config", str(ROOT / "ruff.toml")) == []
+    _need_ruff()
+    for config in ([_NO_CONFIG], ["--config", str(ROOT / "ruff.toml")]):
+        linted = {Path(ln).name for ln in _run_ruff("--show-files", *config).splitlines()}
+        assert set(V38_CHANGED) <= linted, "ruff does not scan the kit, so a clean run is empty"
+        assert _findings(*config) == []
+
+
+def _kit_exemptions(cfg):
+    """List the ruff.toml entries that exempt the kit by name or exclude its directory."""
+    lint = cfg.get("lint", {})
+    hits = []
+    for table in ("per-file-ignores", "extend-per-file-ignores"):
+        hits += [k for k in {**cfg.get(table, {}), **lint.get(table, {})} if "fleet_kit" in k]
+    for key in ("exclude", "extend-exclude"):
+        for pattern in [*cfg.get(key, []), *lint.get(key, [])]:
+            bare = pattern.removesuffix("/**").removesuffix("/*").rstrip("/")
+            if "fleet_kit" in pattern or any(
+                    fnmatch.fnmatch(p, bare) for p in ("ops", "ops/fleet_kit", "fleet_kit")):
+                hits.append(pattern)
+    return hits
 
 
 def test_v38_ruff_toml_carries_no_kit_exemption():
-    with (ROOT / "ruff.toml").open("rb") as fh:
-        cfg = tomllib.load(fh)
-    assert not [k for k in cfg["lint"]["per-file-ignores"] if "fleet_kit" in k]
-    assert not [p for p in cfg["lint"]["exclude"] if "fleet_kit" in p]
-    shown = subprocess.run(
-        [sys.executable, "-m", "ruff", "check", "--show-files", str(KIT)],
-        capture_output=True, text=True, encoding="utf-8", timeout=120, cwd=str(ROOT),
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
-    linted = {Path(ln).name for ln in shown.stdout.splitlines()}
-    assert set(V38_CHANGED) <= linted, "ruff does not scan the kit, so a clean run proves nothing"
+    cfg = tomllib.loads((ROOT / "ruff.toml").read_text(encoding="utf-8"))
+    assert cfg["lint"]["per-file-ignores"] and cfg["lint"]["exclude"], "read the wrong tables"
+    assert _kit_exemptions(cfg) == []
+
+
+@pytest.mark.parametrize("text", [
+    '[lint.per-file-ignores]\n"ops/fleet_kit/*.py" = ["BLE001"]',
+    '[lint.extend-per-file-ignores]\n"ops/fleet_kit/**" = ["B"]',
+    '[lint]\nexclude = ["ops/fleet_kit"]',
+    'extend-exclude = ["ops/**"]',
+])
+def test_v38_an_exemption_put_back_in_ruff_toml_is_seen(text):
+    assert len(_kit_exemptions(tomllib.loads(text))) == 1

@@ -475,6 +475,13 @@ jobs:
       - name: ruff lint
         run: ruff check .
 
+      - name: fleet kit ruff-clean asserted, not skipped
+        run: |
+          # docs-guards has no ruff, so these guards skip there. This job has it
+          # (hash-pinned): RC_REQUIRE_RUFF=1 turns a missing ruff into a failure.
+          RC_REQUIRE_RUFF=1 pytest tests/test_fleet_kit_v38.py -k ruff \
+            -q --tb=short --timeout=300
+
       - name: DS feed provenance index in sync - a stale row hides a copy-forward
         run: |
           # data/daemon_slayer/ds_feed_index.json stores, per shipped patch
