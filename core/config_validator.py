@@ -437,14 +437,19 @@ _RC_CONFIG_SPEC = _ConfigSpec(
 # existing config that still carries it validates unchanged; an unlisted key
 # would not be flagged either, but listing it keeps its type documented.
 # S144-P-1235: `disabled_coaches` is the coach / API-gate kill-switch list
-# core/cost_tracker.py reads (merged with ops/rc_config.json) and
-# set_coach_disabled writes back here, so this file owns it.
-# tests/test_cost_tracker_config_keys_s144p1235.py pins every key the cost
-# tracker reads as declared by exactly one of the two specs.
+# core/cost_tracker.py reads from this file only (S144-P-1238: never from
+# ops/rc_config.json) and set_coach_disabled writes back here, so this file
+# owns it. tests/test_cost_tracker_config_keys_s144p1235.py pins every key the
+# cost tracker reads as declared by exactly one of the two specs.
+# S144-P-1240: `obs` (the OBS publisher / recorder / highlight-reel block the
+# example config ships) and `live_metrics_enabled` (core/live_metrics.py, on
+# only for a JSON true) were read but declared nowhere, so a wrong type was
+# never reported. tests/test_coach_settings_keys_s144p1240.py pins every key a
+# reader reads as declared here.
 _COACH_SETTINGS_SPEC = _ConfigSpec(
         rel_path="config/coach_settings.json",
         required_keys=["model", "debounce_seconds", "timeout", "max_tokens"],
-        optional_keys=["tft_pbe", "disabled_coaches"],
+        optional_keys=["tft_pbe", "disabled_coaches", "obs", "live_metrics_enabled"],
         field_types={
             "model":            "string",
             "debounce_seconds": "number",
@@ -452,6 +457,8 @@ _COACH_SETTINGS_SPEC = _ConfigSpec(
             "max_tokens":       "integer",
             "tft_pbe":          "boolean",
             "disabled_coaches": "array",
+            "obs":              "object",
+            "live_metrics_enabled": "boolean",
         },
         is_optional_file=False,
 )

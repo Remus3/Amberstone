@@ -85,6 +85,10 @@ Owns:
 - `disabled_coaches` (coach and API-gate kill-switch list; read by
   `core/cost_tracker.py` and written back by its `set_coach_disabled`;
   S144-P-1235)
+- `obs` (OBS WebSocket / recorder block; read by `core/obs_publisher.py`
+  and `core/highlight_reel.py`; S144-P-1240)
+- `live_metrics_enabled` (live-metrics capture switch, on only for a JSON
+  true; read by `core/live_metrics.py`; S144-P-1240)
 - `tft_pbe` - RETIRED by RM-292 (b) (2026-10-25): nothing reads it. It used
   to route TFT to the PBE coach through the dead `coaches/__init__.py`
   loader; that loader and the PBE coach were deleted. A legacy config that
