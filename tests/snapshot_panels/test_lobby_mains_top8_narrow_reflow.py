@@ -6,15 +6,17 @@ fit the view and no value in them is cut (s144 lane uiux, RM-1776;
 RM-1775 did the QUEUE and PARTY cards, pinned by
 test_lobby_narrow_reflow.py).
 
-Data. The ui_mock lobby fixture's `mains` and `top8` keys never reach the
-renderers (_renderMains reads state.latest.lcu.main_champs, _top8Load reads
-state.latest.lcu.top8 or /api/top8), so under plain ?ui_mock=1 both cards
-show placeholders and hide this defect. Here the mock /api/state carries a
-Top 8 and a YOUR MAINS list in the dashboard/routes_lobby_aux.py response
-shapes: a 16-character Riot ID name (the Riot ID name cap), a ranked entry
-with LP, an unranked one ("LVL 412 : Unranked"), a tag, five empty slots,
-and four mains with three-digit game counts. Every Riot ID is synthetic
-(RM-906).
+Data. The mock /api/state carries a Top 8 and a YOUR MAINS list in the
+dashboard/routes_lobby_aux.py response shapes: a 16-character Riot ID name
+(the Riot ID name cap), a ranked entry with LP, an unranked one ("LVL 412 :
+Unranked"), a tag, five empty slots, and four mains, two with three-digit
+game counts. Every Riot ID is synthetic (RM-906). When this file was
+written the ui_mock lobby fixture reached neither card; since S144-U-797
+and S144-U-798 (b) web/data/ui_mock/lobby.json carries its own main_champs
+and top8, which _renderMains and _top8Load paint whenever the state
+envelope carries none. The state rows win whenever they are present, and
+S144-U-886 pins that the page measured here drew THIS file's rows (the
+mains in _MAINS order, the three named Top 8 rows), never the fixture's.
 
 Measured before the fix (headless Chromium): the nine-track TOP 8 row
 shrank every cell - the rank pill showed 93 of its 157 px at 640, 52 at
@@ -45,6 +47,7 @@ cards keep the desktop templates.
 import json
 
 import pytest
+from playwright.sync_api import TimeoutError as PwTimeout
 
 from tests.snapshot_panels import _webfont_stub
 from tests.snapshot_panels.conftest import _WS_STUB
@@ -210,18 +213,22 @@ _READ = """() => {
 
 # RM-2041 (s154), two host facts this module used to read.
 #
-# 1. The YOUR MAINS rows have two sources: the fixture's lcu.main_champs and
+# 1. The YOUR MAINS rows had two sources: this file's lcu.main_champs and
 # the /api/mains hydrate (dashboard/routes_lobby_aux.py). When the champion
-# index lands before the first state envelope, _renderMains (web/js/main.js)
-# finds no lcu.main_champs and fires the hydrate; the plain mock answers it {},
-# and if that reply lands after the lcu-fed render, its callback draws the
-# empty placeholder over the four rows until the next state poll, seconds
-# later. On Windows the state lands first and the hydrate never fires; on the
-# hosted Linux runner it raced: run 42427610342 read no rows at 480 and 320,
-# run 42427673121 none at 480 (delaying the state 400 ms and the hydrate
-# 1200 ms on Windows wipes the rows for about 5 s). The live server answers
-# /api/mains with the mains themselves, so here it answers with the same four:
-# whichever source lands last draws the same rows.
+# index landed before the first state envelope, _renderMains (web/js/main.js)
+# found no lcu.main_champs and fired the hydrate; the plain mock answered it
+# {}, and a reply landing after the lcu-fed render drew the empty placeholder
+# over the four rows (hosted Linux runs 42427610342 and 42427673121), so this
+# file used to answer /api/mains with its own four. S144-U-797 ended that
+# race: under ?ui_mock=1 _renderMains paints lobby.json main_champs and never
+# asks /api/mains (pinned by test_lobby_mains_ui_mock_fixture_s144u797.py),
+# and RM-2045 makes a late reply stand down. The second source is now
+# lobby.json's own four rows (Vayne, Tristana, Vladimir, Jinx), painted when
+# the champion index lands before the state; the state's rows win at the
+# next refresh. S144-U-886 removed the dead /api/mains route and makes the
+# wait below hold out for THIS file's rows, by name and in order, so the
+# narrow contract is never measured on the fixture's rows (with the state's
+# main_champs removed, the module went 39 passed, 2 xfailed on them).
 #
 # 2. The RECENT KDA and the OVERALL W - L are set in "SF Mono", Consolas,
 # monospace, which the RM-1078 stub does not cover: Consolas on Windows,
@@ -230,8 +237,12 @@ _READ = """() => {
 # 320 (a 0.6em mono face on Windows reads the same 66 / 69). So every host
 # gets a stub face as "SF Mono" with Consolas's advance (1126 / 2048 em, 550
 # units): the glyph widths Windows draws, from a font the test serves.
-_MAINS_REPLY = json.dumps({"ok": True, "puuid": "",
-                           "main_champs": _MAINS["champions"]})
+# S144-U-886: the champion names of the shown YOUR MAINS rows, in order,
+# read from each row's icon alt (_renderMainChamps writes c.name there).
+_OWN_NAMES = ",".join(c["name"] for c in _MAINS["champions"])
+_OWN_ROWS = """() => Array.from(document.querySelectorAll(
+    "#lv-mainchamps-list .lv-mc-row .lv-mc-champ img"))
+  .map((i) => i.alt).join(",")"""
 _MONO_ADVANCE = 550
 _MONO_URL = "/__rm2041__/mono-stub.ttf"
 
@@ -299,8 +310,6 @@ def _read(pw_browser, url, size):
     page.add_init_script(_MONO_FACE)
     page.route("**" + _MONO_URL, lambda route: route.fulfill(
         status=200, body=_MONO_TTF, content_type="font/ttf"))
-    page.route("**/api/mains*", lambda route: route.fulfill(
-        status=200, body=_MAINS_REPLY, content_type="application/json"))
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     try:
@@ -309,22 +318,31 @@ def _read(pw_browser, url, size):
         # S144-U-798: the ui_mock lobby is a party of 3, so PARTY MAINS
         # opens; this file measures the YOUR MAINS rows.
         page.click("#lv-mc-tab-you")
-        page.wait_for_function(
-            "document.body.dataset.view === 'lobby'"
-            " && document.querySelectorAll('#lv-top8-list .lv-top8-name')"
-            ".length === 3"
-            " && document.querySelectorAll('#lv-mainchamps-list .lv-mc-copy')"
-            ".length === 4"
-            " && document.querySelectorAll('.lobby-members-list"
-            " .lobby-member-row[data-member-idx]').length >= 2",
-            timeout=10_000,
-        )
+        try:
+            page.wait_for_function(
+                "document.body.dataset.view === 'lobby'"
+                " && document.querySelectorAll('#lv-top8-list .lv-top8-name')"
+                ".length === 3"
+                " && document.querySelectorAll("
+                "'#lv-mainchamps-list .lv-mc-copy').length === 4"
+                " && (" + _OWN_ROWS + ")() === " + json.dumps(_OWN_NAMES)
+                + " && document.querySelectorAll('.lobby-members-list"
+                " .lobby-member-row[data-member-idx]').length >= 2",
+                timeout=10_000,
+            )
+        except PwTimeout:
+            pytest.fail(
+                f"{size}: YOUR MAINS never drew this file's rows "
+                f"{_OWN_NAMES!r}; it shows {page.evaluate(_OWN_ROWS)!r}")
         page.evaluate(_SETTLE)
         got = page.evaluate(_READ)
         mono = page.evaluate(_MONO_USED)
+        own = page.evaluate(_OWN_ROWS)
     finally:
         ctx.close()
     assert not errors, f"page errors at {size}: {errors[:3]}"
+    assert own == _OWN_NAMES, (
+        f"{size}: the measured YOUR MAINS rows are not this file's: {own!r}")
     assert mono == {"cells": 8, "named": True, "loaded": True,
                     "draws": True}, (
         f"{size}: the SF Mono stand-in did not draw the mains: {mono}")
