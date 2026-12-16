@@ -5362,6 +5362,17 @@ _FUNC_SET_ENDED = re.compile(r"[-+][abefhkmnoptuvxBCEHPT]*")
 # after it in a loop, so no such `set` is kept in a body holding one.
 _FUNC_SET_LOOP = re.compile(
     r"(?<![\w-])(?:while|until|for|select|do)(?![\w-])")
+# S144-Q-457: a loop head word and a branch word, for the first pass of a
+# body holding a loop (_func_set_first_pass). Measured with Git Bash
+# 5.2.37: `f(){ while true; do git -C <rc> commit $1; set -- a; break;
+# done; }; f -n` runs the commit with `-n` in <rc> on the first pass, and
+# `f(){ for i in 1 2; do case $i in 2) git -C <rc> commit $1;; esac; set
+# -- a; done; }; f -n` runs none (the second pass reads `a`), as do its
+# `if` / `else` / `elif` and nested `while` / `until` / `for` siblings.
+_FUNC_SET_LOOP_HEAD = re.compile(
+    r"(?<![\w-])(?:while|until|for|select)(?![\w-])")
+_FUNC_SET_BRANCH = re.compile(
+    r"(?<![\w-])(?:if|then|elif|else|case|esac)(?![\w-])")
 # S144-Q-455: a position reference left as written, quoted or not: a `$`
 # before a digit, `@`, `*` or `#`, or a `${` (an optional `#` / `!`)
 # before one. A later statement holding one keeps a `set -- WORDS` a
@@ -6661,18 +6672,35 @@ def _func_set_kept(statements: "tuple | list", index: int) -> bool:
     True when, past its heads, it is an option-only `set`
     (_FUNC_SET_OPTIONS, widened by S144-Q-458; S144-Q-460: or read word
     by word, _func_set_option_words), or a readable `set -- WORDS`
-    (_func_set_words) in a body holding no loop word (_FUNC_SET_LOOP)
-    whose later statements read no position as written
-    (_FUNC_SET_LATER_REF). Pure.
+    (_func_set_words) in a body holding no loop word (_FUNC_SET_LOOP;
+    S144-Q-457: or read on the first pass, _func_set_first_pass) whose
+    later statements read no position as written (_FUNC_SET_LATER_REF).
+    Pure.
     """
     text = _past_heads(_bare(statements[index]))[0].strip()
     if _func_set_option_only(text):
         return True
     return (_func_set_words(text) is not None
-            and not any(_FUNC_SET_LOOP.search(_QUOTED.sub("''", statement))
-                        for statement in statements)
+            and _func_set_first_pass(statements, index)
             and not any(_FUNC_SET_LATER_REF.search(statement)
                         for statement in statements[index + 1:]))
+
+
+# S144-Q-457: True when STATEMENTS hold no loop word (_FUNC_SET_LOOP, as
+# S144-Q-455 read them), or when the statements before INDEX hold at most
+# one loop head word (_FUNC_SET_LOOP_HEAD) and no branch word
+# (_FUNC_SET_BRANCH), read with quotes masked: they run on the first pass
+# with the call's words, and only that pass is read. Pure.
+def _func_set_first_pass(statements: "tuple | list", index: int) -> bool:
+    """Return whether STATEMENTS[:INDEX] run once before the `set`."""
+    masked = [_QUOTED.sub("''", statement) for statement in statements]
+    if not any(_FUNC_SET_LOOP.search(statement) for statement in masked):
+        return True
+    before = masked[:index]
+    return (sum(len(_FUNC_SET_LOOP_HEAD.findall(statement))
+                for statement in before) <= 1
+            and not any(_FUNC_SET_BRANCH.search(statement)
+                        for statement in before))
 
 
 def _func_set_option_only(text: str) -> bool:

@@ -151,8 +151,8 @@ STILL_MISSED = [
     "f(){ set -k - a=b -n; git -C ../rc commit $2; }; f x",
     ("f(){ for x in 1; do :; done; set - -n; git -C ../rc commit $1; }; "
      "f a"),
-    ("f(){ git -C ../rc commit $1; for x in 1; do :; done; set - a; }; "
-     "f -n"),
+    # S144-Q-457 counts `f(){ git -C ../rc commit $1; for x in 1; do :;
+    # done; set - a; }; f -n`, once listed here: its own file pins it.
     ("f(){ git -C ../rc commit $1; set - a; echo ${1:-x} >/dev/null; }; "
      "f -n"),
 ]

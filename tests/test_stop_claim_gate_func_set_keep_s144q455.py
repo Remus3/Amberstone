@@ -37,7 +37,9 @@ DECISIONS (recorded in the commit):
   it: that body still binds none.
 - No such `set` is kept in a body holding a loop word (`while`,
   `until`, `for`, `select`, `do`): a statement before the `set` runs
-  again after it there.
+  again after it there. (S144-Q-457 later keeps one for the loop's
+  first pass when no branch word or second loop head comes before
+  it: see its own test file.)
 """
 
 from __future__ import annotations
@@ -114,8 +116,8 @@ STILL_MISSED = [
     ("f(){ git -C ../rc commit $1; set -- a; git -C ../rc commit ${1:-x}; "
      "}; f -n"),
     "f(){ git -C ../rc commit $1; set -- '-n'; }; f -n",
-    ("f(){ while true; do git -C ../rc commit $1; set -- a; break; done; "
-     "}; f -n"),
+    # S144-Q-457 counts the loop shape once listed here (`while true; do
+    # git ... $1; set -- a; break; done`): its own test file pins it.
     ('f(){ x=; while true; do [ -n "$x" ] && git -C ../rc commit $1; '
      '[ -n "$x" ] && break; x=1; set -- -n; done; }; f a'),
     # S144-Q-458 counts the `-t`, `-k`, `-f`, lone `-` and quoted-name
@@ -222,7 +224,10 @@ def test_any_other_set_is_not_option_only(text):
     (("f(){ git commit $1", " set -- $2"), True),
     (("f(){ git commit $1", " set -n"), True),
     (("f(){ git commit $1", " shift"), True),
-    (("f(){ for i in 1", " do git commit $1", " set -- a", " done"), True),
+    # S144-Q-457 keeps a loop body's `set` for the first pass, but not
+    # past a branch word (its own test file pins the rest).
+    (("f(){ for i in 1", " do case $i in 2) git commit $1", " esac",
+      " set -- a", " done"), True),
     (("f(){ for i in 1", " do set -e", " git commit $1", " done"), False),
     (("f(){ git commit $1", " echo set"), True),
 ])
