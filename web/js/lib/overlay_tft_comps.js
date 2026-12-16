@@ -308,6 +308,16 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-root { display: flex; flex-direction: column; gap: 2px; min-width: 0; }",
   P + ".ovc-root [hidden] { display: none; }",
   P + ".ovc-root .ovt-head { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 5px; }",
+  // S144-U-836: the pick card and the brief hide the title head (s182 C5 N5),
+  // but the display: flex above tied ".ovc-root [hidden]" and came later, so
+  // the head painted anyway and the brief read "COMP BOOK" over "Comp Book -
+  // 7 comps". The child rule outranks it. The card or brief that follows then
+  // starts under the planner's hotkey hint (overlay.css .ovx-hotkey-hint: one
+  // --fs-ov-sigil line at top 6 px, the widget's own top pad) plus a 2 px gap,
+  // the lane the hidden head used to lend it.
+  P + ".ovc-root > .ovt-head[hidden] { display: none; }",
+  P + ".ovc-root > .ovt-head[hidden] ~ .ovc-card,",
+  P + ".ovc-root > .ovt-head[hidden] ~ .ovc-brief { margin-top: calc(var(--fs-ov-sigil) + 2px); }",
   P + ".ovc-status {",
   "  padding: 4px 6px; border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9);",
   "  color: rgba(var(--ovx-text), 0.85); font-size: var(--fs-ov-chip); line-height: 1.3;",
@@ -511,6 +521,8 @@ function _build(doc, body, handlers) {
   // s182 C5 N5: INFERRED rides the card's own metadata line (the in-card title
   // head is dropped on the pick card - the widget frame already labels it - to
   // free the ~20 px the 13 px payload needs within the 228 px slot, M1).
+  // S144-U-836: the head only really hides since U-836, and the card keeps a
+  // --fs-ov-sigil + 2 px lane for the hotkey hint, so the measured saving is 6 px.
   const cardInf = _infBadge(doc);
   const cardLabel = _el(doc, "span", "ovc-label", DASH);
   const cardSample = _el(doc, "span", "ovc-sample", DASH);
