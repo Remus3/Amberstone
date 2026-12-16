@@ -1632,13 +1632,25 @@ export function amIdleSubLine(mode, phase) {
 // clock, the parts it has; the clock is the proof the game is running, so
 // without one the line says "Game in progress" in words. A missing champion
 // or clock ("" / "-" / not a string) adds no segment, never a bare "-".
-export function amLiveSubLine(mode, champion, clock) {
+//
+// S144-U-892: RC folds ARAM Mayhem (Live Client gameMode KIWI, queue 2400)
+// into its ARAM mode, so a Mayhem game read "ARAM - Ziggs - 9:47" while
+// champ select had just called it MAYHEM. gameMode is the feed's own
+// gameData.gameMode (liveclient.game_mode); it only refines the mode word
+// where RC folded the mode, and never replaces a mode RC did not fold.
+const _AM_SUB_GAME_MODE = { aram: { KIWI: "ARAM MAYHEM" } };
+
+export function amLiveSubLine(mode, champion, clock, gameMode) {
   const word = (v) => {
     const s = typeof v === "string" ? v.trim() : "";
     return s && s !== "-" ? s : "";
   };
   const m = word(mode);
-  const parts = [m ? m.toUpperCase() : "GAME"];
+  const folds = Object.prototype.hasOwnProperty.call(_AM_SUB_GAME_MODE, m.toLowerCase())
+    ? _AM_SUB_GAME_MODE[m.toLowerCase()] : null;
+  const gm = word(gameMode).toUpperCase();
+  const named = folds && Object.prototype.hasOwnProperty.call(folds, gm) ? folds[gm] : "";
+  const parts = [named || (m ? m.toUpperCase() : "GAME")];
   const champ = word(champion);
   const time = word(clock);
   if (champ) parts.push(champ);
@@ -2086,7 +2098,10 @@ export function renderActiveMatch(payload, ctx) {
   if (sub) {
     if (isLive) {
       // S144-U-832: mode, champion and clock, never the LCU enum.
-      sub.textContent = amLiveSubLine(mode, p.champion, _amSubClock(p, ctx && ctx.liveclient));
+      // S144-U-892: the feed's gameMode names a Mayhem game.
+      const _lc = ctx && ctx.liveclient;
+      const _gm = (_lc && typeof _lc === "object") ? _lc.game_mode : null;
+      sub.textContent = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc), _gm);
     } else {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".

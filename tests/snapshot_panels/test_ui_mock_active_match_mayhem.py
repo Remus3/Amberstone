@@ -10,7 +10,8 @@ S144-U-220).
    KIWI, which RC maps to MODE_ARAM, so the page is the ARAM render: the
    header reads ARAM, the per-lane ward strip is hidden, the DS matchup grid
    and the THREATS strip list the five CHAOS champions and never the
-   operator's ORDER side.
+   operator's ORDER side. Its live sub-line names the game "ARAM MAYHEM"
+   from the feed's gameMode (S144-U-892).
 
 2. Map status. With /api/vision-state answering {} (what
    dashboard/routes_diag.py _serve_vision_state sends when no vision state
@@ -98,7 +99,7 @@ def test_mayhem_ui_mock_renders_the_aram_view_of_the_fixture(
         assert page.locator("#view-active-match").is_visible()
         assert page.evaluate(
             "document.getElementById('am-sub').textContent"
-        ) == "ARAM - Ziggs - 9:47"
+        ) == "ARAM MAYHEM - Ziggs - 9:47"  # S144-U-892
         call = page.evaluate(
             "document.getElementById('am-call-body').innerText"
         )

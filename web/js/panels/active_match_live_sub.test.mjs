@@ -54,3 +54,34 @@ test("the TFT no-feed line drops the enum too", () => {
   const other = amLiveFallbackModel("client", "InProgress", {});
   assert.ok(!/InProgress/.test(other.sub), other.sub);
 });
+
+// S144-U-892: RC folds ARAM Mayhem (Live Client gameMode KIWI) into its ARAM
+// mode; the feed's gameMode names the game on the live line.
+test("a Mayhem game (gameMode KIWI) reads ARAM MAYHEM", () => {
+  assert.strictEqual(amLiveSubLine("aram", "Ziggs", "9:47", "KIWI"), "ARAM MAYHEM - Ziggs - 9:47");
+  assert.strictEqual(amLiveSubLine("ARAM", "Ziggs", "9:47", " kiwi "), "ARAM MAYHEM - Ziggs - 9:47");
+  assert.strictEqual(amLiveSubLine("aram", "Ziggs", "-", "KIWI"), "ARAM MAYHEM - Ziggs - Game in progress");
+});
+
+test("a plain ARAM game, or no gameMode, keeps ARAM", () => {
+  for (const gm of ["ARAM", "", "-", null, undefined, 7, {}, "toString", "__proto__"]) {
+    assert.strictEqual(amLiveSubLine("aram", "Ziggs", "9:47", gm), "ARAM - Ziggs - 9:47", String(gm));
+  }
+});
+
+test("gameMode never renames a mode RC did not fold, and never fills a missing mode", () => {
+  assert.strictEqual(amLiveSubLine("sr", "Jinx", "18:42", "KIWI"), "SR - Jinx - 18:42");
+  assert.strictEqual(amLiveSubLine("arena", "Vayne", "18:27", "CHERRY"), "ARENA - Vayne - 18:27");
+  assert.strictEqual(amLiveSubLine("brawl", "Smolder", "11:00", "URF"), "BRAWL - Smolder - 11:00");
+  assert.strictEqual(amLiveSubLine("-", "Ziggs", "9:47", "KIWI"), "GAME - Ziggs - 9:47");
+  assert.strictEqual(amLiveSubLine(null, null, null, "KIWI"), "GAME - Game in progress");
+});
+
+test("no gameMode input leaks the enum, the word phase or a bare dash segment", () => {
+  const odd = [null, undefined, "", "-", 0, {}, "toString", "__proto__", "KIWI", "kiwi"];
+  for (const m of ["aram", "sr", "-", null, "toString", "__proto__"]) for (const g of odd) {
+    const s = amLiveSubLine(m, "Ziggs", "9:47", g);
+    assert.ok(!/phase|InProgress|KIWI/i.test(s), s);
+    assert.ok(!s.split(" - ").some((seg) => seg.trim() === "-" || seg.trim() === ""), s);
+  }
+});

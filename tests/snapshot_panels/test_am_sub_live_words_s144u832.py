@@ -46,7 +46,8 @@ _CASES = (
     ("aram", "ARAM - Senna - 12:18"),
     ("arena", "ARENA - Jinx - 7:24"),
     ("arena_live", "ARENA - Vayne - 18:27"),
-    ("mayhem", "ARAM - Ziggs - 9:47"),
+    # S144-U-892: the Mayhem feed (gameMode KIWI) names its game.
+    ("mayhem", "ARAM MAYHEM - Ziggs - 9:47"),
     ("complete", "SR - Jinx - 31:20"),
     ("brawl", "BRAWL - Smolder - 11:00"),
     ("tft", "TFT - Game in progress - live data unavailable"),
