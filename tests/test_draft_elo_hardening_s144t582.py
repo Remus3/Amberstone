@@ -116,10 +116,11 @@ def test_known_points_unchanged():
                         rel_tol=1e-12)
 
 
-def test_draft_winrate_with_nan_side_is_finite_json():
+def test_route_composition_with_nan_side_is_finite_json():
+    # dashboard/routes_draft_elo.py composes rating_to_winrate(team_score(...)).
     ally = de.DraftSide(champ_ratings=(NAN,), pair_ratings=())
     enemy = de.DraftSide(champ_ratings=(INF,), pair_ratings=(-INF,))
-    p = de.draft_winrate(ally, enemy)
+    p = de.rating_to_winrate(de.team_score(ally, enemy))
     assert p == 0.5
     json.dumps(p, allow_nan=False)
 

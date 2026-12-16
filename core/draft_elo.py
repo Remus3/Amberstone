@@ -175,12 +175,6 @@ def team_score(ally: DraftSide, enemy: DraftSide) -> float:
     return ally.total - (sum(enemy.champ_ratings) + sum(enemy.pair_ratings))
 
 
-def draft_winrate(ally: DraftSide, enemy: DraftSide,
-                  scale: float = _LOG_SCALE) -> float:
-    """One-shot: ``rating_to_winrate(team_score(...))``."""
-    return rating_to_winrate(team_score(ally, enemy), scale=scale)
-
-
 # Helpful enumerators for the route layer. Kept here so the math module
 # stays the single source-of-truth for the 5-champ assumption.
 

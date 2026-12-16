@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -77,6 +77,16 @@ One more joined in S144-P-1181, from the same scan:
   the reason alone to decide whether the log carries a traceback; the test
   pins the line's shape through the decorator.
 
+One more joined in S144-P-1183, from the same scan:
+
+- core/draft_elo.py ``draft_winrate``: added in 367ca76393 with the module
+  as a one-shot ``rating_to_winrate(team_score(...))`` and never called
+  outside tests/test_draft_elo.py and tests/test_draft_elo_hardening_s144t582.py
+  (``git log -S`` names that commit and the S144-T-582 hardening alone).
+  dashboard/routes_draft_elo.py, the module's only scoring consumer, calls
+  ``team_score`` and ``rating_to_winrate`` itself because it also returns
+  the team rating; the tests pin that composition instead.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -119,6 +129,7 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("coach_status_text",),
         ("classify_coach_error", "_degrade", "safe_coach_output"),
     ),
+    "core/draft_elo.py": (("draft_winrate",), ("team_score", "rating_to_winrate", "winrate_to_rating", "DraftSide")),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -202,3 +213,6 @@ def test_token_scanner_controls():
     assert _token_hits("s = sco.coach_status_text('ARAM', exc)") == ["coach_status_text"]
     assert _token_hits("reason = classify_coach_error(exc)") == []
     assert _token_hits("def coach_status_text_v2(m, e):") == []
+    assert _token_hits("wr = draft_elo.draft_winrate(ally, enemy)") == ["draft_winrate"]
+    assert _token_hits("predicted_wr = draft_elo.rating_to_winrate(team_rating)") == []
+    assert _token_hits("def test_draft_winrate_is_finite():") == []
