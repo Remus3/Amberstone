@@ -3,8 +3,8 @@ the Phase 3 supervisor.
 
 Behavior-preserving split (s243) of agents/supervisor.py - see that
 module's split note. Leaf module: depends only on the stdlib and
-core.log_rotation, core.log_scrub and core.polled_json (each
-stdlib-only). Do NOT add
+core.local_hosts, core.log_rotation, core.log_scrub and core.polled_json
+(each stdlib-only). Do NOT add
 imports of agents.supervisor / _supervisor_http / _supervisor_ephemeral
 here - that would create a cycle. The public surface is re-exported by
 agents.supervisor; import from there (not this module) in tests/callers.

@@ -81,12 +81,8 @@ _H = "Host: 127.0.0.1:8888"
      "Referer: https://127.0.0.1:8888/home"),
     ("Host: [::1]:8888", "Origin: https://[::1]:8888"),
     ("Host: localhost:8888", "Origin: https://LOCALHOST:8888"),
-    ("Host: rc-host:8888", "Origin: https://rc-host:8888"),
     ("Host: rc-host:8888", "Origin: https://127.0.0.1:8888"),
     ("Host: 127.0.0.1:8888", "Origin: https://localhost:9999"),
-    ("Host: 192.0.2.10:8888", "Origin: https://192.0.2.10:8888"),
-    ("Host: rc-host.example-tailnet.ts.net",
-     "Origin: https://rc-host.example-tailnet.ts.net"),
 ])
 def test_legitimate_pages_pass(lines):
     assert _handler._same_origin_ok(_parsed(*lines)) is True
@@ -108,6 +104,12 @@ def test_a_script_caller_with_no_origin_or_referer_passes(lines):
     (_H, "Referer: http://evil.example/x"),
     (_H, "Origin: https://127.0.0.1:8888", "Referer: http://evil.example/x"),
     ("Host: rc-host:8888", "Origin: https://192.0.2.10:8888"),
+    # Loopback only (operator order 2026-12-08): a configured or LAN name is
+    # not a page this machine serves, even when Origin equals Host.
+    ("Host: rc-host:8888", "Origin: https://rc-host:8888"),
+    ("Host: 192.0.2.10:8888", "Origin: https://192.0.2.10:8888"),
+    ("Host: rc-host.example-tailnet.ts.net",
+     "Origin: https://rc-host.example-tailnet.ts.net"),
     ("Host: rebind.example", "Origin: http://rebind.example"),
     ("Origin: https://127.0.0.1:8888",),
     ("Host: [::1", "Origin: https://127.0.0.1:8888"),
