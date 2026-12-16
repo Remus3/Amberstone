@@ -1139,3 +1139,45 @@ test("DOM: a computed carry paints 'name*' items and the '*calc' note; an observ
   assert.ok(o.body.querySelectorAll(".ovc-item").every((e) => !e.textContent.endsWith("*")));
   assert.ok(/^[\x00-\x7f]*$/.test(INFERRED_TEXT + COMPUTED_MARK + COMPUTED_NOTE));
 });
+
+test("S144-U-853: a row's name says its source in words, never the badge code, and no '-' sample", async () => {
+  const { compRowName } = mod;
+  const words = {
+    PINNED: "pinned by you",
+    "OWN-HISTORY": "from your own games",
+    CLUSTER: "from past lobbies",
+    UNTESTED: "from set data, not played yet",
+  };
+  assert.strictEqual(
+    compRowName({ label: "Yone line", source_label: "CLUSTER", inferred: false, sample_text: "9 games, avg place 3.9" }),
+    "Yone line, from past lobbies, 9 games, avg place 3.9");
+  assert.strictEqual(
+    compRowName({ label: "KDA 4", source_label: "OWN-HISTORY", inferred: true, sample_text: "only 2 games, avg place 4.5" }),
+    "KDA 4, from your own games, inferred, only 2 games, avg place 4.5");
+  // an UNTESTED row's sample is the code itself; it adds no segment
+  assert.strictEqual(
+    compRowName({ label: "KDA 6", source_label: "UNTESTED", inferred: false, sample_text: "UNTESTED" }),
+    "KDA 6, from set data, not played yet");
+  // a measured comp with no readable sample says nothing for it, never "-"
+  assert.strictEqual(
+    compRowName({ label: "Ahri line", source_label: "PINNED", inferred: false, sample_text: "-" }),
+    "Ahri line, pinned by you");
+  // the painted rows, every source in the mock
+  const p = readMock();
+  p.book.comps[3].sample = null;
+  const t = mountCtl({ payload: withSelected(p, null), active: true });
+  t.render();
+  await flush();
+  t.render();
+  const rows = t.body.querySelectorAll(".ovc-row");
+  const srcs = new Set();
+  for (const row of rows) {
+    const src = row.querySelector(".ovc-badge").getAttribute("data-src");
+    srcs.add(src);
+    const aria = row.getAttribute("aria-label");
+    assert.ok(aria.includes(words[src]), aria);
+    assert.ok(!/\b(PINNED|OWN-HISTORY|CLUSTER|UNTESTED)\b/.test(aria), aria);
+    assert.ok(!aria.split(", ").includes("-"), aria);
+  }
+  assert.deepStrictEqual([...srcs].sort(), Object.keys(words).sort(), "every source is painted");
+});

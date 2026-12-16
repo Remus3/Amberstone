@@ -69,6 +69,17 @@ export const COMPUTED_MARK = "*";
 export const COMPUTED_NOTE = "*calc";
 const INFERRED_ARIA = "inferred trait data, from patch notes or your own matches";
 const COMPUTED_ARIA = "* items computed from component data, not seen on a board";
+// S144-U-853: what each source badge code means, in words, for the ACTIVE
+// rows' accessible names (the rows are the card's only focus stops). The
+// dashboard twin's glosses (web/js/panels/tft_comps.js SOURCE_GLOSS), so a
+// Tab user hears "from past lobbies", never "CLUSTER" or "own dash history".
+// The badge text the eye reads stays the code.
+const SOURCE_WORDS = Object.freeze({
+  PINNED: "pinned by you",
+  "OWN-HISTORY": "from your own games",
+  CLUSTER: "from past lobbies",
+  UNTESTED: "from set data, not played yet",
+});
 export const STATUS_TEXT = Object.freeze({
   loading: "Comp Book loading",
   warming: "Comp Book loading",
@@ -653,8 +664,19 @@ function _paintRow(row, r) {
   _setText(top.children[1], r.sample_text);
   _setText(row.children[1], r.label);
   _setAttr(row, "aria-pressed", r.is_selected ? "true" : "false");
-  const inf = r.inferred ? `, ${INFERRED_TEXT.toLowerCase()}` : "";
-  _setAttr(row, "aria-label", `${r.label}, ${r.source_label}${inf}, ${r.sample_text}`);
+  _setAttr(row, "aria-label", compRowName(r));
+}
+
+// S144-U-853: "<label>, <source in words>[, inferred][, <sample>]". An
+// UNTESTED row's sample IS the code, and a "-" sample says nothing, so
+// neither adds a segment.
+export function compRowName(r) {
+  const parts = [r.label, SOURCE_WORDS[r.source_label] || SOURCE_WORDS.UNTESTED];
+  if (r.inferred) parts.push(INFERRED_TEXT.toLowerCase());
+  if (r.source_label !== "UNTESTED" && r.sample_text && r.sample_text !== DASH) {
+    parts.push(r.sample_text);
+  }
+  return parts.join(", ");
 }
 
 // Keyed reconcile: a row node lives as long as its comp_id is in the list, and
