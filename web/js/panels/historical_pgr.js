@@ -29,6 +29,7 @@ import { requestView } from '../lib/state.js';
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 // S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
 import { foldedModeWord } from '../lib/mode_words.js';
+import { matchFamily } from '../lib/match_family.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
 // the Arena pair; S144-U-533 pins every entry to DDragon summoner.json).
@@ -228,8 +229,10 @@ function _setHero(m, enriched) {
   }
   if (heroBox) heroBox.dataset.grade = (g && g !== "-") ? g : "";
   if (result) {
-    const queueId = enriched && enriched.queue_id;
-    const isArenaSubteamMode = (queueId === 1700 || queueId === 1710 || queueId === 1750);
+    // S144-U-911: the shared family read (a CHERRY game with no queue id is
+    // Arena here too), as in last_match.js.
+    const isArenaSubteamMode = !!enriched
+      && matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) === "arena";
     if (enriched && enriched.win != null && !isArenaSubteamMode) {
       const won = !!enriched.win;
       let label = won ? "VICTORY" : "DEFEAT";
@@ -369,10 +372,7 @@ function _setHeroScore(enriched) {
 // 100 / 200 half of the lobby; team_id stands in when no subteam is sent.
 // Returns null outside Arena.
 function _tcArenaSides(enriched, roster) {
-  const queueId = enriched.queue_id || 0;
-  const gameMode = _modeText(enriched.game_mode).toUpperCase();
-  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  if (!isArena) return null;
+  if (matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) !== "arena") return null;
   const me = roster.find((r) => r && r.is_me) || null;
   const mySub = me ? (Number(me.subteam_id) || 0) : 0;
   const sideOf = mySub > 0

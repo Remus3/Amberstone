@@ -37,6 +37,7 @@ import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions
 import { requestView } from '../lib/state.js';
 // s220 PGR S2: phases-that-mattered (WPA decomposition of the timeline).
 import { fetchAndRenderPhases, clearPhases } from './post_game_phases.js';
+import { matchFamily } from '../lib/match_family.js';
 // Item 275 PGR S2: "your build, graded by your career" - career item-WPA
 // + skill-WPA chips on this match's actual loadout.
 import { renderPgrBuildWpa } from './pgr_build_wpa.js';
@@ -840,8 +841,10 @@ function _setHero(m, enriched) {
   // has 4 sub-teams and `win` semantics differ; suppress there until
   // we model subteam_placement.
   if (result) {
-    const queueId = enriched && enriched.queue_id;
-    const isArenaSubteamMode = (queueId === 1700 || queueId === 1710 || queueId === 1750);
+    // S144-U-911: the family read the rest of the review makes (a CHERRY
+    // game with no queue id is Arena here too).
+    const isArenaSubteamMode = !!enriched
+      && matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) === "arena";
     if (enriched && enriched.win != null && !isArenaSubteamMode) {
       const won = !!enriched.win;
       let label = won ? "VICTORY" : "DEFEAT";
@@ -877,10 +880,7 @@ function _setHero(m, enriched) {
 // placed in the top half of the lobby won (all 2414 recorded map-30 rows).
 // Returns null outside Arena. historical_pgr.js carries the same helper.
 function _tcArenaSides(enriched, roster) {
-  const queueId = enriched.queue_id || 0;
-  const gameMode = _modeText(enriched.game_mode).toUpperCase();
-  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  if (!isArena) return null;
+  if (matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) !== "arena") return null;
   const me = roster.find((r) => r && r.is_me) || null;
   const mySub = me ? (Number(me.subteam_id) || 0) : 0;
   const sideOf = mySub > 0
@@ -1257,18 +1257,13 @@ function _pgrDialBand(value) {
 }
 
 // Task 7 (spec 7.2): mode inference from the last-match `m` for
-// profile_ref.mode - the same queue_id/game_mode heuristic _setPhases
-// uses elsewhere in this file (isAram/isArena/isSr).
+// profile_ref.mode. S144-U-911: lib/match_family.js matchFamily, the read
+// _setChart and _tcArenaSides make (the store row's mode stands in for a
+// missing enriched game mode).
 function _pgrInferMode(m) {
   const enriched = m && m.enriched;
-  const queueId = (enriched && enriched.queue_id) || 0;
-  const gameMode = (_modeText(enriched && enriched.game_mode)
-                    || _modeText(m && m.mode)).toUpperCase();
-  const isAram = queueId === 450 || queueId === 2400 || gameMode === "ARAM" || gameMode === "KIWI";
-  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  if (isAram) return "aram";
-  if (isArena) return "arena";
-  return "sr";
+  const gameMode = _modeText(enriched && enriched.game_mode) || _modeText(m && m.mode);
+  return matchFamily(enriched && enriched.queue_id, gameMode);
 }
 
 // Task 7 (spec 7.2): the empty/failure-path model - rendered whenever
@@ -1663,11 +1658,12 @@ function _setChart(enriched) {
   if (pending) pending.hidden = true;
 
   // Build rows. Suppress mode-irrelevant rows.
-  const queueId = enriched.queue_id || 0;
-  const gameMode = _modeText(enriched.game_mode).toUpperCase();
-  const isAram   = queueId === 450 || queueId === 2400 || gameMode === "ARAM" || gameMode === "KIWI";
-  const isArena  = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  const isSr     = !isAram && !isArena;
+  // S144-U-911: the family from the core-pinned queue table, so a 720 / 920 /
+  // Mayhem-variant game with a blank game mode and no map id is not drawn
+  // the Rift's pit rows.
+  const family   = matchFamily(enriched.queue_id, _modeText(enriched.game_mode));
+  const isArena  = family === "arena";
+  const isSr     = family === "sr";
 
   const myTid = enriched.team_id;
   const roster = enriched.roster || [];
