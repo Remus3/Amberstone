@@ -50,18 +50,13 @@ const _PBW_TS = Object.create(null);
 const _PBW_SIG = Object.create(null);
 const _PBW_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 
-// queue_id -> personal-build mode (the route's lowercase vocabulary).
-// Mirrors ds_relscore.js _DSR_MODE_MAP but lowercased for /api/personal-build.
-const _PBW_MODE_MAP = {
-  450: "aram", 920: "aram", 2400: "aram",
-  1750: "arena", 1700: "arena", 1710: "arena",
-  400: "sr", 420: "sr", 430: "sr", 440: "sr",
-  830: "sr", 840: "sr", 850: "sr",
-};
-
-export function pbwModeForQueue(queueId) {
-  return _PBW_MODE_MAP[queueId | 0] || "sr";
-}
+// S144-U-910: the mode is the caller's (champ select passes its layout mode,
+// _csvDetectMode, already the route's sr | aram | arena vocabulary). The
+// hand-kept queue_id -> mode table (_PBW_MODE_MAP) and pbwModeForQueue are
+// gone: the table read ids through `| 0`, so " 450" / "0450" / "450.0" /
+// "0x1c2" asked aram and " 1750" asked arena on a draft champ select lays
+// out as SR, and it was a third copy of the queue families that already
+// disagreed with core/queue_modes.py (no 720, no Mayhem variants).
 
 function _cacheKey(champ, mode) {
   return [champ, mode].join("|");
@@ -287,6 +282,5 @@ export const __test = {
   _usualSet,
   _usualBuildInsight,
   _isAnswer,
-  pbwModeForQueue,
   _PBW_TTL_MS,
 };

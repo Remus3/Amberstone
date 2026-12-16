@@ -312,13 +312,20 @@ def test_mounts_and_markup_the_grader_reads_exist():
     assert "const BO_SLOTS = 7;" in _src(BO_JS)
 
 
-def test_pbw_mode_map_matches_the_page():
-    m = re.search(r"const _PBW_MODE_MAP = \{(.*?)\};", _src(PBW_JS), re.S)
-    pairs = {int(k): v for k, v in re.findall(r"(\d+):\s*\"(\w+)\"", m.group(1))}
-    assert pairs == g.PBW_MODE_MAP
-    # the snippet's own non-sr subset agrees with the page map
-    snip = {int(k): v for k, v in re.findall(r"(\d+): \"(\w+)\"", g.SNIPPET)}
-    assert snip == {k: v for k, v in pairs.items() if v != "sr"}
+def test_pbw_mode_is_the_layout_mode():
+    # S144-U-910: the card asks champ select's layout mode, and the snippet
+    # reads that same mode off the section, never a queue table of its own.
+    body = re.search(r"function _csvRenderPersonalBuild\(cs\) \{(.*?)\n\}",
+                     _src(CS_JS), re.S).group(1)
+    assert "const mode = _csvDetectMode(cs);" in body
+    assert "fetchPersonalBuild(champ, mode," in body
+    assert "section.dataset.csMode = mode;" in _src(CS_JS)
+    assert "const _PBW_MODE_MAP" not in _src(PBW_JS)
+    assert "function pbwModeForQueue" not in _src(PBW_JS)
+    assert "pbwModeForQueue" not in _src(CS_JS)
+    assert "csView.dataset.csMode" in g.SNIPPET
+    assert "PBW_MODES" not in g.SNIPPET
+    assert not hasattr(g, "PBW_MODE_MAP")
 
 
 def test_detect_mode_mirrors_csv_detect_mode():

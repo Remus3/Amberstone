@@ -34,7 +34,7 @@ import {
 // items they win with from rewind_history.db. Backend routes_personal_build.
 import {
   fetchPersonalBuild, getCachedPersonalBuild,
-  getPersonalBuildCacheCount, renderPersonalBuild, pbwModeForQueue,
+  getPersonalBuildCacheCount, renderPersonalBuild,
 } from './personal_build.js';
 // Haiku-to-ZERO 2026-07-23: deterministic five-layer draft-quality score for
 // the committed ally comp (optionally vs the enemy comp). SR-draft-only - the
@@ -2626,8 +2626,9 @@ function _csvRenderCapabilityGap(cs) {
 // 2026-06-25: personal best-build card. Reads the operator's OWN locked
 // champion (cs.my_champion -> resolveChampNames) and renders, per completed
 // item they win with on it, the win-rate lift vs their own baseline inside the
-// #csv-personal-build block. Mode comes from cs.queue_id (the route's
-// lowercase sr|aram|arena vocabulary). Mirrors _csvRenderCooldownWatch but on
+// #csv-personal-build block. Mode is the layout's own (_csvDetectMode, the
+// route's lowercase sr|aram|arena vocabulary; S144-U-910: never a second
+// queue table, so a junk id the layout reads as SR asks sr). Mirrors _csvRenderCooldownWatch but on
 // the operator's own-pick side. Hidden until a champion is locked + the
 // personal sample clears the backend threshold. Read-only.
 function _csvRenderPersonalBuild(cs) {
@@ -2645,7 +2646,7 @@ function _csvRenderPersonalBuild(cs) {
     block.hidden = true;
     return;
   }
-  const mode = pbwModeForQueue(cs.queue_id);
+  const mode = _csvDetectMode(cs);
   fetchPersonalBuild(champ, mode, _csvScheduleRender);
   const payload = getCachedPersonalBuild(champ, mode);
   renderPersonalBuild(block, payload);

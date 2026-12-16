@@ -96,15 +96,6 @@ MAX_RE = re.compile(r"^Max: [QWER]( > [QWER])*$")
 ULT_RE = re.compile(r"^Ult: [0-9]+(/[0-9]+)*$")
 CARDS = ("ds_skill_order", "personal_build", "build_seq")
 
-# web/js/panels/personal_build.js _PBW_MODE_MAP (pinned by the tests); any other
-# queue falls back to "sr", as pbwModeForQueue does.
-PBW_MODE_MAP = {
-    450: "aram", 920: "aram", 2400: "aram",
-    1750: "arena", 1700: "arena", 1710: "arena",
-    400: "sr", 420: "sr", 430: "sr", 440: "sr",
-    830: "sr", 840: "sr", 850: "sr",
-}
-
 SNIPPET = r"""async () => {
   const $ = (id) => document.getElementById(id);
   const txt = (el) => (el ? el.textContent : null);
@@ -145,9 +136,11 @@ SNIPPET = r"""async () => {
       }
     } catch (_) {}
   }
-  const PBW_MODES = { 450: "aram", 920: "aram", 2400: "aram", 1750: "arena",
-    1700: "arena", 1710: "arena" };
-  const pbwMode = lcu ? (PBW_MODES[lcu.queue_id] || "sr") : null;
+  // S144-U-910: the card asks the layout's own mode (champ_select.js
+  // _csvDetectMode, stamped as the section's data-cs-mode), so read that,
+  // never a second queue table.
+  const csView = $("view-champ-select");
+  const pbwMode = lcu ? ((csView && csView.dataset.csMode) || "sr") : null;
   // the PAGE'S OWN cache: same URL as the page's import, so the same module instance
   let dsso_payload = null, pbw_payload = null, cache_error = null;
   if (slug) {
