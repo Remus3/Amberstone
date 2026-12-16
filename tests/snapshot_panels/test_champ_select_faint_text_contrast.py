@@ -23,8 +23,9 @@ is not. All of them now take --text-dim, the next tier up, and stay dimmer
 than the primary text they label (the TEAM ANALYSIS verdict), so the
 hierarchy holds.
 
-The loading strip is held by an /api/build-order route answering 503 (a
-failed POST caches nothing, so the strip stays on "computing..."); the
+The loading strip is held by an /api/build-order route that never answers
+(S144-U-945: a failed POST now reads "unavailable", so a 503 no longer
+holds "computing..."); the
 landed strip by a synthetic ok payload routed to the same POST. The
 fixture's own picks drive champion and mode, as in test_champ_select_view.py.
 """
@@ -85,9 +86,10 @@ def _measure(mock_server, pw_browser, theme, ready):
             status=200, content_type="application/json",
             body=json.dumps(_ORDER)))
     else:
-        # A failed POST caches nothing, so the strip holds "computing...".
-        page.route("**/api/build-order*", lambda r: r.fulfill(
-            status=503, content_type="application/json", body="{}"))
+        # A POST that never answers holds the strip on "computing..."
+        # (S144-U-945: a failed POST now reads "unavailable" instead; the
+        # 45 s abort is past this read).
+        page.route("**/api/build-order*", lambda r: None)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     try:

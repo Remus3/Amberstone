@@ -58,8 +58,9 @@ TRAPS the grader encodes (measured in source 2026-10-30, before any game):
   (The ``_csvComputeSig`` render gate does NOT cause this: ``_csvScheduleRender``
   clears the section signature before every post-fetch re-render.)
 - The strip's ``empty`` state ("no ordered build") is unreachable from the
-  fetch path (``build_order.js`` caches only an ok, non-empty order), so a
-  route that answers no order leaves ``computing...`` up for good. A strip
+  fetch path (``build_order.js`` caches only an ok, non-empty order). Since
+  S144-U-945 a route that fails or answers no order reads ``failed``
+  ("build order unavailable right now"), INCONCLUSIVE like ``empty``. A strip
   still ``loading`` is INCONCLUSIVE, never FAIL: the page's build-order cache
   key needs the archetype, which the snippet cannot read.
 - SR ONLY: ``renderChampSelectView`` calls ``_csvRenderSuggestions`` (which
@@ -361,9 +362,15 @@ def grade_seq(card: dict, slug, mode, page_age) -> tuple[str, str]:
     state = card.get("state")
     if state == "loading":
         return "INCONCLUSIVE", (f"{name}: still 'computing...' at page age {page_age:.0f} s "
-                                "(the route may have answered no order; see RM-1163)")
+                                "(the request may still be out; a failed one reads "
+                                "'unavailable' since S144-U-945)")
     if state == "empty":
         return "INCONCLUSIVE", f"{name}: 'no ordered build' (data state, not a render fault)"
+    if state == "failed":
+        # S144-U-945: the route failed (refused, non-2xx, no usable row or
+        # hung past the abort): an engine / route state, not a render fault.
+        return "INCONCLUSIVE", (f"{name}: 'build order unavailable right now' "
+                                "(the /api/build-order request failed)")
     shown = _shown(card.get("box"))
     if shown is None:
         return "INCONCLUSIVE", f"{name}: box not captured"

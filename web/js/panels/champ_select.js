@@ -8,8 +8,9 @@ import { itemTooltipHtml, keystoneTooltipHtml, preloadLolDescriptions } from '..
 import { championTags, preloadChampionTags } from '../lib/champion_tags.js';
 // QA 2026-07-03 slice A (B6+B7): the standalone DS-vs-Enemy-Comp card was
 // merged into the build chooser as a compact ordered-sequence strip; the
-// strip reuses the /api/build-order data path via these two exports.
-import { fetchBuildOrder, getCachedBuildOrder } from './build_order.js';
+// strip reuses the /api/build-order data path via these exports
+// (buildOrderFailed: S144-U-945, the strip's "unavailable" state).
+import { fetchBuildOrder, getCachedBuildOrder, buildOrderFailed } from './build_order.js';
 import { archetypeChipHtml } from './archetype_chip.js';
 import { dedupFetch } from '../lib/dedup_fetch.js';
 import { queueLabel, queueIdOf, queueName, isDraftQueue } from '../lib/queue_names.js';
@@ -3643,7 +3644,21 @@ function _csvBuildSeqStripHtml(champion, dsMode, archetype, enemies, variants) {
   if (!champion || champion === "-" || !dsMode) return "";
   const data = getCachedBuildOrder(champion, dsMode, archetype, enemies);
   if (!data) {
-    fetchBuildOrder(champion, dsMode, archetype, _csvScheduleRender, enemies);
+    // S144-U-945: a failed request re-renders the strip too (onFail), and a
+    // key whose last request failed with no retry out reads "unavailable".
+    // Before, only a good answer re-rendered, so a refused, 5xx, no-order or
+    // hung POST left "computing..." up for good. The ask comes first, so a
+    // retry the backoff lets through reads "computing..." while it is out.
+    // Guard: tests/snapshot_panels/test_champ_select_build_order_failed_s144u945.py.
+    fetchBuildOrder(champion, dsMode, archetype, _csvScheduleRender, enemies,
+      _csvScheduleRender);
+    if (buildOrderFailed(champion, dsMode, archetype, enemies)) {
+      return `
+      <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="failed">
+        <span class="csv-boseq-tag">ORDERED SEQUENCE</span>
+        <span class="csv-boseq-msg">build order unavailable right now</span>
+      </div>`;
+    }
     return `
       <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="loading">
         <span class="csv-boseq-tag">ORDERED SEQUENCE</span>

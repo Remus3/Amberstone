@@ -13,7 +13,7 @@ eb96d7c8afbfb23f5d4120b430094001c95c6c8dfe19b7e1672f44b662cfa15d  web/js/panels/
 
 f7df887797f1392e946df0c38d936b40279cb702d060f016f932e949c1db9b3c  web/js/panels/build_insights.js
 
-648336c2e9c79c08fdc03e018f8f9a50e3cd5f044de23fcca09fc8c87777702a  web/js/panels/build_order.js
+fd74bf00be8bf43e4bf38bb2a202ccc5afc9d9d999ab7a39a7125945a7df3300  web/js/panels/build_order.js
 
 7f51e6601ff5208d099c8437bb38e2768608a243a8acb29a1392702c2c121225  web/js/panels/callouts.js
 

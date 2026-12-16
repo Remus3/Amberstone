@@ -393,3 +393,87 @@ test("a synchronous fetch throw releases the key into backoff", async (t) => {
   bo.fetchBuildOrder("Ahri", "SR", "", null, []);
   assert.strictEqual(calls.length, 1);
 });
+
+// S144-U-945: a failed request tells its caller. Before, fail() only stamped
+// the backoff, so the champ-select strip that asked was never re-rendered and
+// read "computing..." for good after a refused, non-2xx, unusable or hung
+// request. onFail fires once per failed request (never on success, never for
+// a request dropped by _resetBuildOrder), and buildOrderFailed reads the
+// key's last outcome for the renderer.
+test("S144-U-945: onFail fires once per failure and buildOrderFailed reads it", async (t) => {
+  useClock(t);
+  const calls = installFetch();
+  const bo = await fresh();
+  let landed = 0;
+  let failed = 0;
+  const onLand = () => { landed += 1; };
+  const onFail = () => { failed += 1; };
+  assert.strictEqual(bo.buildOrderFailed("Ahri", "SR", "", []), false, "never asked");
+  // a non-2xx reply
+  bo.fetchBuildOrder("Ahri", "SR", "", onLand, [], onFail);
+  assert.strictEqual(bo.buildOrderFailed("Ahri", "SR", "", []), false, "in flight");
+  answer(calls[0], { ok: false }, false);
+  await flush();
+  assert.strictEqual(failed, 1);
+  assert.strictEqual(landed, 0);
+  assert.strictEqual(bo.buildOrderFailed("Ahri", "SR", "", []), true);
+  // inside the backoff no request starts, and no second onFail fires
+  bo.fetchBuildOrder("Ahri", "SR", "", onLand, [], onFail);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(failed, 1);
+  // after the backoff a retry is in flight: not failed while it is out
+  t.mock.timers.tick(bo.BO_FAIL_BACKOFF_MS + 1);
+  bo.fetchBuildOrder("Ahri", "SR", "", onLand, [], onFail);
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(bo.buildOrderFailed("Ahri", "SR", "", []), false);
+  // a good answer clears it and never calls onFail
+  answer(calls[1], { ok: true, order: [row("3020", 1)] });
+  await flush();
+  assert.strictEqual(landed, 1);
+  assert.strictEqual(failed, 1);
+  assert.strictEqual(bo.buildOrderFailed("Ahri", "SR", "", []), false);
+  // a rejected fetch (connection refused)
+  bo.fetchBuildOrder("Lux", "SR", "", onLand, [], onFail);
+  calls[2].reject(new TypeError("Failed to fetch"));
+  await flush();
+  assert.strictEqual(failed, 2);
+  assert.strictEqual(bo.buildOrderFailed("Lux", "SR", "", []), true);
+  // an ok reply with no usable row
+  bo.fetchBuildOrder("Zed", "SR", "", onLand, [], onFail);
+  answer(calls[3], { ok: true, order: [] });
+  await flush();
+  assert.strictEqual(failed, 3);
+  assert.strictEqual(bo.buildOrderFailed("Zed", "SR", "", []), true);
+  // a hung request: onFail on the timeout, once, even after the abort lands
+  bo.fetchBuildOrder("Ashe", "SR", "", onLand, [], onFail);
+  t.mock.timers.tick(bo.BO_FETCH_TIMEOUT_MS + 1);
+  await flush();
+  assert.strictEqual(failed, 4);
+  assert.strictEqual(bo.buildOrderFailed("Ashe", "SR", "", []), true);
+  assert.strictEqual(landed, 1);
+});
+
+test("S144-U-945: a request dropped by _resetBuildOrder never calls onFail", async (t) => {
+  useClock(t);
+  const calls = installFetch();
+  const bo = await fresh();
+  let failed = 0;
+  bo.fetchBuildOrder("Ahri", "SR", "", null, [], () => { failed += 1; });
+  bo._resetBuildOrder();
+  answer(calls[0], { ok: false }, false);
+  await flush();
+  assert.strictEqual(failed, 0);
+  assert.strictEqual(bo.buildOrderFailed("Ahri", "SR", "", []), false);
+});
+
+test("S144-U-945: an onFail that throws still backs the key off", async (t) => {
+  useClock(t);
+  const calls = installFetch();
+  const bo = await fresh();
+  bo.fetchBuildOrder("Ahri", "SR", "", null, [], () => { throw new Error("boom"); });
+  answer(calls[0], { ok: false }, false);
+  await flush();
+  assert.strictEqual(bo.buildOrderFailed("Ahri", "SR", "", []), true);
+  bo.fetchBuildOrder("Ahri", "SR", "", null, []);
+  assert.strictEqual(calls.length, 1, "backing off");
+});
