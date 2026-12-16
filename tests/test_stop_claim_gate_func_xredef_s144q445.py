@@ -21,6 +21,9 @@ DECISIONS (recorded in the commit):
   enclosing function body is a `{` body of ANOTHER name R, while some
   further enclosing `{` body carries NAME, is held for R; when R closes it
   is recorded as R's redefinition of NAME ("xredefs", R -> {NAME: body}).
+  S144-Q-465 (b) dropped the carrier condition (a later top-level body of
+  NAME replaces the flat one too); a call of R runs a redefinition only
+  while the body differs from the one defined (_func_redef_runner).
 - A body text read for R, and R's call-time body walk, resolve NAME to
   that body (_func_redef_view), position-insensitive as S144-Q-428 is
   (only adds: fail closed).
@@ -161,7 +164,9 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
 
 def test_the_inner_body_is_recorded_for_the_body_that_runs_it():
     state = _state(*ROW_STATEMENTS)
-    assert set(state["xredefs"]) == {"g"}
+    # S144-Q-465 (b): f's body defines g, so f's record holds g too.
+    assert set(state["xredefs"]) == {"f", "g"}
+    assert state["xredefs"]["f"] == {"g": (" f $2",)}
     assert set(state["xredefs"]["g"]) == {"f"}
     inner = state["xredefs"]["g"]["f"]
     assert inner[0].endswith("git -C ../rc commit $1")
@@ -171,10 +176,18 @@ def test_the_inner_body_is_recorded_for_the_body_that_runs_it():
     assert not _before(_state, *ROW_STATEMENTS).get("xredefs")
 
 
-def test_a_name_no_enclosing_body_carries_is_no_redefinition():
+def test_a_name_no_enclosing_body_carries_is_recorded_s144q465():
+    # S144-Q-465 (b) reversed this pin: a body of a name no enclosing body
+    # carries is recorded for the body that defines it as well.
     state = _state("f(){ g(){ h(){ git -C ../rc commit $1", " }",
                    " h $2", " }", " g $1 $2", " }")
-    assert not state.get("xredefs")
+    assert state["xredefs"] == {
+        "g": {"h": ("f(){ g(){ h(){ git -C ../rc commit $1",)},
+        "f": {"g": (" h $2",)}}
+    # Each defines the body already defined: no call of g or f runs a
+    # redefinition, so the reads are the old ones.
+    assert gate._func_redef_runner(state, "g") is False
+    assert gate._func_redef_runner(state, "f") is False
 
 
 def test_a_later_definition_of_the_runner_drops_its_redefinitions():

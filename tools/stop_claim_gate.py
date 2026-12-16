@@ -4669,13 +4669,15 @@ def _func_redef_record(state: dict, kind: str, name: str,
     STATE.
 
     S144-Q-445: a "func" body whose innermost enclosing function-body
-    frame is a "func" body of ANOTHER name, while a further enclosing
-    "func" body carries NAME (the outer close replaces the inner
-    definition), is held for that innermost frame under NAME
-    ("xredefopen"); the frame at the closing index hands what it holds to
-    "xredefs" under its NAME (NAME -> {held name: body}) when it is a
-    "func" body, and a "func" body that holds none drops NAME from
-    "xredefs".
+    frame is a "func" body of ANOTHER name is held for that innermost
+    frame under NAME ("xredefopen"); the frame at the closing index hands
+    what it holds to "xredefs" under its NAME (NAME -> {held name: body})
+    when it is a "func" body, and a "func" body that holds none drops
+    NAME from "xredefs". S144-Q-465 (b): whether or not a further
+    enclosing "func" body carries NAME: the flat definition of NAME may
+    be replaced by a later one too (`h(){ f(){ ...; }; }; f(){ h; }; f;
+    f -n` runs the inner f), so the call of the innermost body defines
+    it again.
 
     S144-Q-464 (d): the innermost enclosing frame may be a subshell body
     (_SUB_FUNC) of another name too; a closing subshell body hands what
@@ -4710,10 +4712,7 @@ def _func_redef_record(state: dict, kind: str, name: str,
         if outer_kind in _FUNC_BODY_KINDS:
             if outer_kind == "func" and outer_name == name:
                 state["redefopen"][index] = tuple(body)
-            elif outer_name != name and any(
-                    carrier_kind == "func" and carrier_name == name
-                    for carrier_kind, carrier_name, _body
-                    in frames[:index]):
+            elif outer_name != name:
                 state["xredefopen"].setdefault(index, {})[name] = (
                     tuple(body))
             return
@@ -4758,13 +4757,18 @@ def _func_redef_runner(state: dict, name: str, path: tuple = ()) -> bool:
     the inner body, which defines none. S144-Q-464 (c): so does a call
     of a name whose `{` body calls a runner (_func_redef_callees), to
     _FUNC_CALL_DEPTH; PATH holds the names whose bodies are being read
-    (a call of one of them is recursion: no runner). Pure.
+    (a call of one of them is recursion: no runner). S144-Q-465 (b): a
+    redefinition of another name counts only while it differs from the
+    body STATE defines for that name (a call defining the same body
+    again changes nothing). Pure.
     """
     if _FUNC_SELF_REDEF.get() is not True:
         return False
     redef = state.get("redefs", {}).get(name)
+    xredef = state.get("xredefs", {}).get(name) or {}
     if ((redef is not None and state["defs"].get(name) != redef)
-            or state.get("xredefs", {}).get(name)):
+            or any(state["defs"].get(target) != body
+                   for target, body in xredef.items())):
         return True
     if (name in path or len(path) + 1 >= _FUNC_CALL_DEPTH
             or not (state.get("redefs")

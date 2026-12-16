@@ -99,9 +99,9 @@ STILL_MISSED = [
     # (S144-Q-445's rule), though f's call defines g again first.
     "f(){ g(){ f(){ git -C ../rc commit $1; }; }; g; f $2; };"
     " g(){ :; }; f a -n",
-    # h defines f at the top level (no enclosing body carries f), so its
-    # definition is no recorded redefinition.
-    "h(){ f(){ git -C ../rc commit $1; }; }; f(){ h; }; f; f -n",
+    # The second shape (h defines f with no enclosing body carrying f)
+    # counts since S144-Q-465 (b): pinned in
+    # tests/test_stop_claim_gate_func_redef_uncarried_s144q465.py.
 ]
 
 
