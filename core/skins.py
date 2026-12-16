@@ -153,19 +153,6 @@ def skins_for(champion: str, *, detail_dir: Path | None = None) -> list[dict]:
     return out
 
 
-def skin_count(champion: str, *, detail_dir: Path | None = None) -> int:
-    """Number of skins excluding the default (num 0)."""
-    return sum(1 for s in skins_for(champion, detail_dir=detail_dir) if s["num"] > 0)
-
-
-def skin_name(skin_id, champion: str, *, detail_dir: Path | None = None) -> str | None:
-    sid = _int_id(skin_id)
-    for s in skins_for(champion, detail_dir=detail_dir):
-        if s["id"] == sid:
-            return s["name"]
-    return None
-
-
 def chromas_for(skin_id, *, cache: Path | None = None) -> list[dict]:
     """[{id, name}] chromas of a skin from the CDragon cache, [] if absent."""
     sid = _int_id(skin_id)

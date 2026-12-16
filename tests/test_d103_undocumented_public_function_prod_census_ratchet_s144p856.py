@@ -96,7 +96,6 @@ _CENSUS = {
     "core/resolved_wr.py": 2,
     "core/riot_api_cache.py": 4,
     "core/self_cast_log.py": 3,
-    "core/skins.py": 1,
     "core/vision_profiles.py": 1,
     "core/vision_tesseract.py": 1,
     "core/vision_tracker.py": 1,
@@ -476,14 +475,14 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1170
-_FILES = 418
+_TOTAL = 1169
+_FILES = 417
 _TOP_DIRS = {
-    "tools": 677, "ops": 178, "scripts": 87, "core": 64, "docs": 52, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 677, "ops": 178, "scripts": 87, "core": 63, "docs": 52, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1170, "module_level": 1168, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
-    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1024,
+    "name_token": 1169, "module_level": 1167, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1023,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.

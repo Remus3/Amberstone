@@ -321,7 +321,7 @@ _CENSUS = {
     "core/sgp_client.py": 4,
     "core/skill_point_tracker.py": 6,
     "core/skill_wpa.py": 1,
-    "core/skins.py": 4,
+    "core/skins.py": 3,
     "core/smoothed_rates_101qq.py": 1,
     "core/snowball_elasticity.py": 2,
     "core/sr_aram_worker.py": 1,
@@ -693,13 +693,13 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1971
+_TOTAL = 1970
 _FILES = 630
 _TOP_DIRS = {
-    "core": 598, "tools": 529, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 597, "tools": 529, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1971, "function": 1970, "async_function": 1, "module_level": 1890,
+    "docstring_node": 1970, "function": 1969, "async_function": 1, "module_level": 1889,
     "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1206, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 

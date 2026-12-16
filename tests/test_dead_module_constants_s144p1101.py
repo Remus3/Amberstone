@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -140,6 +140,16 @@ One more joined in S144-P-1190, from the same scan:
   ops/rc_transactional_deploy.py, tools/liveclient_relay.py) reach other
   names.
 
+Two more joined in S144-P-1192, from the same scan:
+
+- core/skins.py ``skin_count`` / ``skin_name``: added in 6742eb9e04 with the
+  s156 skins reader and never called outside tests/test_skins_s156.py
+  (``git log -S`` names that commit alone). dashboard/routes_skins.py, the
+  only consumer of the module, reads ``skins_for`` and ``chromas_for`` and
+  counts the non-default rows of the list it already holds, so a skin count
+  or a skin name reaches a reader through the ``/api/skins`` payload
+  (``count``, ``skins[].name``), never through these helpers.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -199,6 +209,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "core/runtime_paths.py": (
         ("is_relocated",),
         ("state_root_override", "state_root", "install_root", "state_path"),
+    ),
+    "core/skins.py": (
+        ("skin_count", "skin_name"),
+        ("skins_for", "chromas_for", "selected_skin_from_lcu", "refresh_cdragon_cache", "_NAME_RE"),
     ),
 }
 # module -> names gone from that module only (another module binds the same
