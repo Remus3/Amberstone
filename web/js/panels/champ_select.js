@@ -468,9 +468,14 @@ function _csvTreeIcon(treeName) {
 // of mid-rebrand assets with "Temp" / "Veteran" prefixes that haven't
 // been renamed back. Keep this map small - add entries only when a
 // concrete file mismatch is observed.
+// S144-U-878: the two newest keystones shipped under their asset names
+// (data/icons/runes/); the derived slugs asked for files that do not
+// exist, so their icons 404ed and hid on every build row and rune page.
 const _CSV_KEYSTONE_SLUG_OVERRIDES = {
   "Lethal Tempo": "LethalTempoTemp",
   "Aftershock":   "VeteranAftershock",
+  "Stormraider's Surge": "StormraidersSurgeRuneIcon2",
+  "Deathfire Touch":     "DEATHFIRE_TOUCH_KEYSTONE",
 };
 // Keystone slug - TitleCase each word + strip spaces. ("Press the Attack"
 // -> "PressTheAttack", "Grasp of the Undying" -> "GraspOfTheUndying").

@@ -2221,6 +2221,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* S144-U-878: on a build row 200 px is the pill's minimum. The fixed
+ * pill cut "Lethal Tempo (On-Hit)" (212 / 198 px); it now grows to one
+ * line while the meta holds it, else wraps inside (never elides). */
+.csv-build-meta > .csv-build-badge {
+  width: max-content;
+  min-width: min(var(--csv-badge-w), 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .csv-build-badge-onhit       { color: #67e8f9; background: #082f3a; border-color: #1e6b80; }
 .csv-build-badge-crit        { color: #fca5a5; background: #2a1010; border-color: #b8410c; }
 .csv-build-badge-ap          { color: #c4b5fd; background: #1f1a30; border-color: #6d4ed1; }
@@ -2317,6 +2328,12 @@
   overflow: hidden;
   height: 2.3em;
   min-width: 0;
+  /* S144-U-878: a hidden (failed) icon never moves the name into the
+   * 30 px disc column. */
+  grid-column: 2;
+}
+.csv-build-rune-main > .csv-build-rune-keystone {
+  grid-column: 1;
 }
 /* s209 v2: stack summoners vertically - D (slot 0) on top of F (slot 1)
  * - matches the in-client layout the operator sees alongside the build.

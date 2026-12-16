@@ -89,6 +89,9 @@ last match (every served PARTY MAINS card) reads its "-" RECENT result in
 S144-U-817 raised header.css 618 bytes (192086): a History card's content
 scrolls in a .history-card-body, so the card never clips or scrolls its
 corner brackets and the ALL GAMES card is no unnamed Tab stop.
+S144-U-878 raised champ_select_view.css 597 bytes (118150): a build row
+badge grows to its label (never cut) and the keystone name keeps its
+column when the icon fails to load.
 """
 import re
 import subprocess
@@ -103,7 +106,7 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 71622,
-    "web/css/panels/champ_select_view.css": 117553,
+    "web/css/panels/champ_select_view.css": 118150,
     "web/css/panels/header.css": 192086,
     "web/css/panels/last_match.css": 70535,
 }
