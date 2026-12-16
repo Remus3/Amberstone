@@ -615,6 +615,9 @@ def _validate_feature_flags() -> ValidationResult:
         for feat, decision in block.items():
             if feat not in _FEATURE_FLAGS_MATRIX[key]:
                 issues.append(f"WARNING: unknown feature '{feat}' in mode '{key}'")
+                # The runtime skips an unknown feature before reading its
+                # decision, so that decision is never an error (S144-P-1246).
+                continue
             # str check first: a JSON list / object is unhashable and would
             # raise TypeError on set membership (S144-P-1245).
             if not isinstance(decision, str) or decision not in _FEATURE_FLAGS_DECISIONS:
