@@ -47,9 +47,10 @@ def imports_compare(rel: str, src: str) -> bool:
             if node.level == 0:
                 if node.module == DOTTED or (node.module == "tft.engine" and "compare" in names):
                     return True
-            elif node.level == 1 and in_package:
-                if node.module == "compare" or (node.module is None and "compare" in names):
-                    return True
+            elif node.level == 1 and in_package and (
+                node.module == "compare" or (node.module is None and "compare" in names)
+            ):
+                return True
         elif isinstance(node, ast.Constant) and node.value == DOTTED:
             return True
     return False
