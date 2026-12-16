@@ -4667,9 +4667,19 @@ def _func_redef_record(state: dict, kind: str, name: str,
     body (the inner body bash defines when the outer one runs), and a
     "func" body that holds none drops NAME from "redefs". Pure but for
     STATE.
+
+    S144-Q-445: a "func" body whose innermost enclosing function-body
+    frame is a "func" body of ANOTHER name, while a further enclosing
+    "func" body carries NAME (the outer close replaces the inner
+    definition), is held for that innermost frame under NAME
+    ("xredefopen"); the frame at the closing index hands what it holds to
+    "xredefs" under its NAME (NAME -> {held name: body}) when it is a
+    "func" body, and a "func" body that holds none drops NAME from
+    "xredefs".
     """
     frames = state["frames"]
     held = state.setdefault("redefopen", {}).pop(len(frames), None)
+    xheld = state.setdefault("xredefopen", {}).pop(len(frames), None)
     if kind != "func":
         return
     redefs = state.setdefault("redefs", {})
@@ -4677,11 +4687,22 @@ def _func_redef_record(state: dict, kind: str, name: str,
         redefs[name] = held
     else:
         redefs.pop(name, None)
+    xredefs = state.setdefault("xredefs", {})
+    if xheld:
+        xredefs[name] = xheld
+    else:
+        xredefs.pop(name, None)
     for index in range(len(frames) - 1, -1, -1):
         outer_kind, outer_name, _outer = frames[index]
         if outer_kind in _FUNC_BODY_KINDS:
             if outer_kind == "func" and outer_name == name:
                 state["redefopen"][index] = tuple(body)
+            elif outer_kind == "func" and any(
+                    carrier_kind == "func" and carrier_name == name
+                    for carrier_kind, carrier_name, _body
+                    in frames[:index]):
+                state["xredefopen"].setdefault(index, {})[name] = (
+                    tuple(body))
             return
 
 
@@ -4691,14 +4712,20 @@ def _func_redef_view(state: dict, name: str) -> dict:
     S144-Q-428: under _FUNC_SELF_REDEF, when STATE holds a redefinition
     of NAME ("redefs", _func_redef_record), a shallow copy of STATE whose
     "defs" holds it under NAME: a call of NAME read inside NAME's own
-    body runs the inner body bash defined there. Pure.
+    body runs the inner body bash defined there. S144-Q-445: and whose
+    "defs" holds each body NAME's own body defines under a name an
+    enclosing body carries ("xredefs"), under that name. Pure.
     """
     if _FUNC_SELF_REDEF.get() is not True:
         return state
     redef = state.get("redefs", {}).get(name)
-    if redef is None:
+    xredef = state.get("xredefs", {}).get(name)
+    if redef is None and not xredef:
         return state
-    return {**state, "defs": {**state["defs"], name: redef}}
+    defs = {**state["defs"], **(xredef or {})}
+    if redef is not None:
+        defs[name] = redef
+    return {**state, "defs": defs}
 
 
 def _func_self_redef_hint(command: str) -> bool:
@@ -6951,10 +6978,13 @@ def _func_redef_note(state: dict, name: "str | None") -> None:
     STATE defines and holds a redefinition of ("redefs"), made outside
     every body being defined (bash runs it, and so the nested
     definition), sets "redefnext" for _func_redef_apply, which the next
-    _func_call_read runs first. Pure but for STATE.
+    _func_call_read runs first. S144-Q-445: so does a call of a name
+    whose body defines another name's body ("xredefs"). Pure but for
+    STATE.
     """
     if (_FUNC_SELF_REDEF.get() is True and name in state["defs"]
-            and name in state.get("redefs", {})
+            and (name in state.get("redefs", {})
+                 or state.get("xredefs", {}).get(name))
             and not any(kind in _FUNC_BODY_KINDS
                         for kind, _name, _body in state["frames"])):
         state["redefnext"] = name
@@ -6966,11 +6996,19 @@ def _func_redef_apply(state: dict) -> None:
     A call of a name whose body redefines it ("redefnext", set by
     _func_redef_note) leaves the inner body ("redefs") defined under the name
     for every statement after the call (bash ran the nested definition),
-    and the name holds no redefinition any more. Pure but for STATE.
+    and the name holds no redefinition any more. S144-Q-445: each body
+    the name's body defines under another name ("xredefs") is defined
+    under that name too; the name keeps them (each call defines them
+    again). Pure but for STATE.
     """
     name = state.pop("redefnext", None)
+    if name is None:
+        return
+    for target, body in state.get("xredefs", {}).get(name, {}).items():
+        state["defs"][target] = body
+        state.setdefault("subdefs", {}).pop(target, None)
     redefs = state.get("redefs", {})
-    if name is not None and name in redefs:
+    if name in redefs:
         state["defs"][name] = redefs.pop(name)
         state.setdefault("subdefs", {}).pop(name, None)
 
@@ -8235,10 +8273,13 @@ def _func_call_texts(state: dict, name: str, on_call: functools.partial,
             text = "\n".join((*lead, text))
     # S144-Q-428: the body's walk gets the inner body NAME's own body
     # defines under NAME (_func_redef_view), only while it is handed on.
+    # S144-Q-445: and each body it defines under another name too.
     view = state if sub else _func_redef_view(state, name)
-    outer = state["defs"].get(name, _FUNC_POS_NONE)
-    if view is not state:
-        state["defs"][name] = view["defs"][name]
+    outer = {key: state["defs"].get(key, _FUNC_POS_NONE)
+             for key, value in view["defs"].items()
+             if state["defs"].get(key, _FUNC_POS_NONE) is not value}
+    for key in outer:
+        state["defs"][key] = view["defs"][key]
     try:
         if body:
             _func_on_call(on_call, body, args)
@@ -8247,11 +8288,11 @@ def _func_call_texts(state: dict, name: str, on_call: functools.partial,
             _func_on_call(on_call, text,
                           None if _func_pos_refs(" ".join(lead)) else args)
     finally:
-        if view is not state:
-            if outer is _FUNC_POS_NONE:
-                state["defs"].pop(name, None)
+        for key, value in outer.items():
+            if value is _FUNC_POS_NONE:
+                state["defs"].pop(key, None)
             else:
-                state["defs"][name] = outer
+                state["defs"][key] = value
 
 
 def _func_on_call(on_call: functools.partial, text: str,
@@ -8406,6 +8447,13 @@ _FUNC_SUB_SDEFS = contextvars.ContextVar("stop_claim_gate_func_sub_sdefs",
 # S144-Q-376: the variables key that hands a body's walk the subshell
 # bodies defined before it, as _FUNC_SUB_KEY hands the `{` bodies.
 _FUNC_SUB_SDEFS_KEY = "\x00funcsdefs\x00"
+# S144-Q-445: the variables key that hands a body's walk, under
+# _FUNC_SELF_REDEF, the redefinitions the functions it is handed make
+# (_func_call_state's "redefs" and "xredefs", _func_redef_record), so a
+# call in it of a name whose body redefines a name is read as at the top
+# level (`f(){ g(){ f(){ git -C <rc> commit $1; }; f $2; }; g $1 $2; };
+# f a -n`: the walk of f's body calls g, whose body redefines f).
+_FUNC_SUB_REDEFS_KEY = "\x00funcredefs\x00"
 
 
 def _func_sub_sdefs_hint(command: str) -> bool:
@@ -8484,7 +8532,33 @@ def _func_sub_vars(state: "dict | None", body: str,
     sdefs = _func_sub_sdefs(state)
     if sdefs:
         seeded[_FUNC_SUB_SDEFS_KEY] = tuple(sdefs.items())
+    # S144-Q-445: and whose _FUNC_SUB_REDEFS_KEY holds STATE's
+    # redefinitions, under _FUNC_SELF_REDEF, when it has any.
+    redefs = _func_sub_redefs(state)
+    if redefs:
+        seeded[_FUNC_SUB_REDEFS_KEY] = redefs
     return seeded
+
+
+def _func_sub_redefs(state: dict) -> tuple:
+    """Return STATE's redefinitions as a hashable seed value (S144-Q-445).
+
+    Under _FUNC_SELF_REDEF, ("redefs", its (name, body) items) and
+    ("xredefs", its (name, ((target, body), ...)) items), each only when
+    STATE holds any; () otherwise. Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return ()
+    found = []
+    redefs = state.get("redefs")
+    if redefs:
+        found.append(("redefs", tuple(redefs.items())))
+    xredefs = {name: held for name, held in state.get("xredefs", {}).items()
+               if held}
+    if xredefs:
+        found.append(("xredefs", tuple(
+            (name, tuple(held.items())) for name, held in xredefs.items())))
+    return tuple(found)
 
 
 def _func_sub_defining(state: dict, statement: str) -> bool:
@@ -8542,6 +8616,13 @@ def _func_sub_load(state: "dict | None", variables: dict) -> "dict | None":
     sdefs = variables.pop(_FUNC_SUB_SDEFS_KEY, None)
     if sdefs and state is not None:
         state.setdefault("subdefs", {}).update(sdefs)
+    # S144-Q-445: and its redefinitions (the key is always removed too).
+    redefs = dict(variables.pop(_FUNC_SUB_REDEFS_KEY, None) or ())
+    if redefs and state is not None:
+        state.setdefault("redefs", {}).update(redefs.get("redefs", ()))
+        xredefs = state.setdefault("xredefs", {})
+        for name, held in redefs.get("xredefs", ()):
+            xredefs[name] = dict(held)
     return state
 
 
