@@ -8,8 +8,9 @@ r"""S144-P-978 - the task, file and reader claims in ADR-011 are pinned against 
     unregistered those tasks; the rc-shell service host (``ops/launcher/services.json``) starts all three, and
     ``docs/ARCHITECTURE.md`` says so in its agent table.
   * Decision 1 lists seven readers of ``core.game_host.GAME_HOST`` and says a flip needs no change "to nine files".
-    Thirteen non-test modules import it today; the vision relay and frame modules, the OBS recorder, the hotkey
-    listener, the TFT icon cache and a gated probe are among the ones the list never named.
+    Twelve non-test modules import it today; the vision relay and frame modules, the OBS recorder, the hotkey
+    listener, the TFT icon cache and a gated probe are among the ones the list never named, and one the list does
+    name (``coaches/_base_coach.py``) stopped importing it when its unused :2999 reader went (S144-P-1105).
   * "Peer stays as the sole cross-Claude peer" and "the Peer bridge" were true on 2026-06-20; the bridge is
     decommissioned (ADR-012).
 
@@ -21,7 +22,8 @@ and that every fact the Update states is read from the code, never from the reco
   * ``ops/launcher/services.json`` lists ``lcu_agent``, ``liveclient_relay`` and ``hotkey_listener`` with argv
     ``tools/<name>.py``, and no registered-task name from the record is claimed to be live;
   * ``core/game_host.py`` defaults to loopback and reads ``RC_GAME_HOST``; each module the original Decision 1
-    names still imports ``GAME_HOST``; the importer census (non-test modules importing ``core.game_host``) equals
+    names still imports ``GAME_HOST`` except the one the Update names as dropped; the importer census (non-test
+    modules importing ``core.game_host``) equals
     the set the Update names, so a new reader or a dropped one fails here until the Update is refreshed;
   * the self-heal numbers the 2026-06-02 section quotes (stale after 2 s, one attempt per 1.5 s) are the
     constants in ``vision_server/_relay.py``, and a remote ``GAME_HOST`` disables the self-read.
@@ -39,13 +41,14 @@ from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 _ADR = "docs/adr/ADR-011-one-pc-consolidation.md"
 _NAMED_READERS = (
     "game_reader/poller.py",
-    "coaches/_base_coach.py",
     "lcu/lcu_client.py",
     "lcu/lcu_pregame.py",
     "lcu/lcu_postgame_collector.py",
     "dashboard/builders.py",
     "tft/tft_state_reader.py",
 )
+# Named by Decision 1, no longer an importer (S144-P-1105 removed its only use); the Update must say so.
+_DROPPED_READERS = ("coaches/_base_coach.py",)
 _AGENTS = ("lcu_agent", "liveclient_relay", "hotkey_listener")
 
 
@@ -114,6 +117,15 @@ def test_game_host_defaults_to_loopback_from_the_env_var():
 def test_every_reader_the_decision_names_still_imports_game_host():
     missing = [rel for rel in _NAMED_READERS if not _imports_game_host(rel)]
     assert not missing, missing
+    assert len(_NAMED_READERS) + len(_DROPPED_READERS) == 7  # Decision 1 names seven readers
+
+
+def test_a_dropped_reader_is_named_as_dropped_in_the_update():
+    upd = _update_section(_read(_ADR))
+    for rel in _DROPPED_READERS:
+        assert (REPO_ROOT / rel).is_file(), rel
+        assert not _imports_game_host(rel), f"{rel} imports game_host again: move it back to _NAMED_READERS"
+        assert f"`{rel}`, no longer imports it" in upd, rel
 
 
 def test_the_update_names_exactly_the_importer_census():

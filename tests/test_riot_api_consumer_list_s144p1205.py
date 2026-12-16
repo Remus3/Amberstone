@@ -29,7 +29,7 @@ import ast
 import functools
 import re
 
-import core.riot_api as riot_api
+from core import riot_api
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix
 
 LIST_HEAD = "Importers (every production module that imports core.riot_api):"

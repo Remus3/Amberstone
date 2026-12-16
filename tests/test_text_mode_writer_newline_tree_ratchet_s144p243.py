@@ -443,7 +443,7 @@ def test_codecs_open_with_an_encoding_is_quiet_and_without_one_is_a_hit(tmp_path
         with codecs.open(str(enc), "w", encoding="utf-8") as fh:
             fh.write("a\nb\n")
         bare = tmp_path / "bare.txt"
-        with codecs.open(str(bare), "w") as fh:
+        with codecs.open(str(bare), "w", encoding=None) as fh:  # None = the default: plain text mode
             fh.write("a\nb\n")
     assert enc.read_bytes() == b"a\nb\n"
     assert bare.read_bytes() == ("a" + os.linesep + "b" + os.linesep).encode()
