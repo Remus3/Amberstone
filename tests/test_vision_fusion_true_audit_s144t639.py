@@ -111,7 +111,7 @@ class _Indexy:
 
 @pytest.mark.parametrize(
     "flag",
-    [Decimal("NaN"), Decimal("0"), b"false", b"true", bytearray(b"1"), [0],
+    [Decimal("NaN"), Decimal(0), b"false", b"true", bytearray(b"1"), [0],
      ["x"], {"a": 1}, (), object(), _NoFloat(), _Floaty(0.0),
      _Floaty(float("nan")), Decimal("sNaN")],
     ids=_stable_id,
@@ -125,7 +125,7 @@ def test_non_flag_live_stale_reads_fresh(flag):
 
 @pytest.mark.parametrize(
     "flag",
-    [Decimal("1"), Decimal("-2.5"), Decimal("Infinity"), Fraction(1, 2),
+    [Decimal(1), Decimal("-2.5"), Decimal("Infinity"), Fraction(1, 2),
      Fraction(10 ** 400, 1), _Floaty(1.0), _Indexy()],
     ids=_stable_id,
 )

@@ -105,9 +105,9 @@ def _stem_kind(stem: str) -> str:
 
 
 def _clean(v: object) -> str:
-    """Render str(v) as one printable ASCII line.
+    r"""Render str(v) as one printable ASCII line.
 
-    Control and non-ASCII characters are escaped (\\n, \\x1b, \\u4e2d), so a
+    Control and non-ASCII characters are escaped (\n, \x1b, \u4e2d), so a
     value cannot add a line.
     """
     return "".join(c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii")

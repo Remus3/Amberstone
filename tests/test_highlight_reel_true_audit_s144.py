@@ -247,7 +247,7 @@ def test_sidecar_deleted_during_the_cut_is_not_resurrected(tmp_path):
     assert not (p.parent / "NA1_1001" / "deaths.mp4").exists()
 
 
-@pytest.mark.parametrize("body", ["[]", "\"x\"", "5", "null"])
+@pytest.mark.parametrize("body", ["[]", '"x"', "5", "null"])
 def test_sidecar_turned_non_object_during_the_cut_is_an_error(tmp_path, body):
     p = _write_side(tmp_path, _sidecar([_death(300)], offset=0.0))
     ff, fp = _tools(tmp_path)

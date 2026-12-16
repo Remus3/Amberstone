@@ -68,7 +68,7 @@ class _Lcu:
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch):
+def recorded_ids(monkeypatch):
     ss._reset_mastery_cache_for_tests()
     ss._reset_summoner_lookup_cache_for_tests()
     noted: list = []
@@ -118,26 +118,26 @@ def test_char_custom_lobby_queue_minus_one_kept():
     assert lobby["is_custom"] is True
 
 
-def test_char_real_in_game_session(_clean):
+def test_char_real_in_game_session(recorded_ids):
     lcu = _in_game({"gameId": _GAME_ID,
                     "queue": {"id": 1100, "gameMode": "TFT"}})
     out = ss.shape_snapshot(lcu, {})
     assert out["game_id"] == str(_GAME_ID)
     assert out["game_queue_id"] == 1100
     assert out["game_queue_mode"] == "TFT"
-    assert _clean == [str(_GAME_ID)]
+    assert recorded_ids == [str(_GAME_ID)]
 
 
-def test_char_numeric_string_game_id_kept(_clean):
+def test_char_numeric_string_game_id_kept(recorded_ids):
     out = ss.shape_snapshot(_in_game({"gameId": "123456", "queue": {}}), {})
     assert out["game_id"] == "123456"
-    assert _clean == ["123456"]
+    assert recorded_ids == ["123456"]
 
 
-def test_char_zero_game_id_not_stamped(_clean):
+def test_char_zero_game_id_not_stamped(recorded_ids):
     out = ss.shape_snapshot(_in_game({"gameId": 0, "queue": {}}), {})
     assert "game_id" not in out
-    assert _clean == []
+    assert recorded_ids == []
 
 
 def test_char_arena_probe_fires_on_int_queue():
@@ -231,19 +231,19 @@ def test_t2574_non_finite_champion_id_skips_only_that_row(cid):
     True, False, 1.5, -5, "abc", {"a": 1}, [1], 1e30, "-5", "1_0",
     "\u0661\u0662", _INF, _NAN, 2**64, str(2**64),
 ])
-def test_t2575_junk_game_id_not_stamped(gid, _clean):
+def test_t2575_junk_game_id_not_stamped(gid, recorded_ids):
     out = ss.shape_snapshot(_in_game({"gameId": gid, "queue": {}}), {})
     assert "game_id" not in out
-    assert _clean == []
+    assert recorded_ids == []
     _strict_json(out)
 
 
-def test_t2575_over_long_digit_string_game_id_does_not_raise(_clean):
+def test_t2575_over_long_digit_string_game_id_does_not_raise(recorded_ids):
     # int() of a str past the 4300-digit limit raises ValueError; the
     # digit-count cap refuses it first.
     out = ss.shape_snapshot(_in_game({"gameId": "9" * 5000, "queue": {}}), {})
     assert "game_id" not in out
-    assert _clean == []
+    assert recorded_ids == []
 
 
 @pytest.mark.parametrize(("qid", "want"), [

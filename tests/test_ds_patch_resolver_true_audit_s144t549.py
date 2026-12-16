@@ -1,9 +1,9 @@
-"""True-audit s144t549: core/ds_patch_resolver.py, the shared DS patch fallback.
+r"""True-audit s144t549: core/ds_patch_resolver.py, the shared DS patch fallback.
 
 Every DS reader that finds ``data/daemon_slayer/current.txt`` missing or empty
 asks this module which patch directory to read. Measured defects at HEAD:
 
-* S144-T-2166 - ``is_patch_name`` used ``\\d``, which matches every Unicode
+* S144-T-2166 - ``is_patch_name`` used ``\d``, which matches every Unicode
   decimal digit, so an Arabic-Indic or fullwidth directory name was a patch
   name here while ``core/ops_panels`` and ``core/patch_impact`` (``[0-9]``)
   call it invalid.

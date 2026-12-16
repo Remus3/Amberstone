@@ -22,7 +22,6 @@ Everything runs against tmp_path; the tracked reports dir is never touched.
 from __future__ import annotations
 
 import io
-import os
 import sys
 from pathlib import Path
 
@@ -157,7 +156,7 @@ def test_symlink_is_never_followed(reports, tmp_path, capsys):
     outside = _outside(tmp_path)
     link = reports / "link.md"
     try:
-        os.symlink(str(outside / "secret.md"), str(link))
+        link.symlink_to(outside / "secret.md")
     except (OSError, NotImplementedError):
         pytest.skip("this account cannot create a symlink")
     assert tool.main(["--apply"]) == 1

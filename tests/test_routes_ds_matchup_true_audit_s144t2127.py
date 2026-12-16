@@ -206,7 +206,7 @@ def champs_file(tmp_path, monkeypatch):
 
 def test_id_map_path_is_the_ddragon_mirror():
     root = _MODULE.resolve().parent.parent
-    assert rt._DDRAGON_CHAMPIONS == root / "data" / "meta" / "ddragon_champions.json"
+    assert root / "data" / "meta" / "ddragon_champions.json" == rt._DDRAGON_CHAMPIONS
 
 
 def test_id_map_missing_file_is_retried_once_it_appears(champs_file):

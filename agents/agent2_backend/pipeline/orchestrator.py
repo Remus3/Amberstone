@@ -189,6 +189,7 @@ class PipelineOrchestrator:
 
         Raises:
             ValueError: the bundle has no champion map.
+
         """
         champions = self.ddragon().champions()
         # DDragon's champion.json has shape {"data": {"Ahri": {...}, ...}}.
@@ -269,6 +270,7 @@ class PipelineOrchestrator:
 
         Raises:
             ValueError: ``mode`` is unsupported or has no scraper mapping.
+
         """
         if mode not in SUPPORTED_MODES:
             raise ValueError(f"unsupported mode: {mode}")

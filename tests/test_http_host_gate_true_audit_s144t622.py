@@ -1,4 +1,4 @@
-"""Second lane 8 true-audit pass of ``core/http_host_gate.py`` (s144 cycle 622).
+r"""Second lane 8 true-audit pass of ``core/http_host_gate.py`` (s144 cycle 622).
 
 The first pass (cycle 69) audited what the gate does AFTER it refuses. This
 pass read the three readers that turn header and config TEXT into the values
@@ -8,8 +8,8 @@ measured on HEAD by calling the real function:
 S144-T-2559  ``host_header_hostname`` ran ``str.strip()`` on the Host value.
     That trims every Unicode whitespace character, and header values are
     latin-1 decoded, so U+0085 (NEL), U+00A0 (NBSP), VT, FF and the ASCII
-    separators U+001C..U+001F were eaten: ``"\\x1clocalhost"`` and
-    ``"localhost\\x85"`` read as ``localhost`` and passed the gate, and a
+    separators U+001C..U+001F were eaten: ``"\x1clocalhost"`` and
+    ``"localhost\x85"`` read as ``localhost`` and passed the gate, and a
     value made only of them read as an EMPTY Host (passed as Host-less).
     The docstring promises that whitespace and control bytes never reach a
     comparison. RFC 9110 5.6.3 trims OWS = SP / HTAB only, which is what

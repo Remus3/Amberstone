@@ -265,6 +265,7 @@ def _window_minutes(text: str) -> int:
 
     Raises:
         argparse.ArgumentTypeError: the text is not one.
+
     """
     try:
         n = int(text)
@@ -282,6 +283,7 @@ def _dashboard_root(text: str) -> str:
 
     Raises:
         argparse.ArgumentTypeError: the text is not one.
+
     """
     raw = text.strip()
     parts = urllib.parse.urlsplit(raw)

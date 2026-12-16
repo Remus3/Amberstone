@@ -1,4 +1,4 @@
-"""Second lane 8 true-audit pass of ``core/liveclient_coerce.py`` (s144 cycle 634).
+r"""Second lane 8 true-audit pass of ``core/liveclient_coerce.py`` (s144 cycle 634).
 
 The first pass (RM-1042, tests/test_liveclient_coerce_true_audit_s144.py)
 closed the int-string-limit raise, the repeated-index phantom row and the
@@ -14,7 +14,7 @@ real code:
   re-nested upstream field the warning exists to surface.
 * S144-T-2598: ``as_bool`` trimmed padding with ``str.strip()``, which also
   eats NBSP, ideographic space, NEL and the C0 separators U+001C..U+001F, so
-  ``"\\u3000True"`` or ``"True\\x1e"`` read as a real flag although no such
+  ``"\u3000True"`` or ``"True\x1e"`` read as a real flag although no such
   wire shape is documented (the module already refuses 1/0 for that reason).
 """
 from __future__ import annotations

@@ -52,6 +52,7 @@ def _lockfile_port_and_password(lockfile: Path) -> tuple[int, str]:
 
     Raises:
         ValueError: the port field is not a TCP port.
+
     """
     _name, _pid, port, pw, _proto = Path(lockfile).read_text(encoding="utf-8").split(":")
     # The port is spliced into the request URL: "1@host" would move the request,
@@ -141,6 +142,7 @@ def _limit_arg(text: str) -> int:
 
     Raises:
         argparse.ArgumentTypeError: the text is not one.
+
     """
     # 0 skipped the LIMIT clause and SQLite reads LIMIT -n as no limit, so both
     # read the WHOLE table.

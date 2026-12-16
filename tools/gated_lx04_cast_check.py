@@ -272,7 +272,9 @@ def truth_from_db(db: Path, stem: str, cid: str) -> tuple[str, Optional[dict], O
         return "db_error", None, None
     finally:
         conn.close()
-    if parts and "champion_name" not in parts[0].keys():
+    # sqlite3.Row: ``in`` on the row itself would test the values.
+    columns = parts[0].keys() if parts else ["champion_name"]
+    if "champion_name" not in columns:
         return "db_error", None, facts
     mine = [p for p in parts if cid and canonical(p["champion_name"]) == cid]
     if len(mine) != 1:

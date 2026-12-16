@@ -82,8 +82,8 @@ def _make_mh(app: Path, rows: list[dict]) -> None:
         " timestamp TEXT, mode TEXT, champion TEXT, grade TEXT,"
         " game_time_s INTEGER, kills INTEGER, deaths INTEGER,"
         " assists INTEGER, kda_str TEXT, label TEXT, raw_data TEXT)")
-    for r in rows:
-        r = {**_GOOD, **r}
+    for row in rows:
+        r = {**_GOOD, **row}
         conn.execute(
             "INSERT INTO matches (timestamp, mode, champion, grade,"
             " game_time_s, kills, deaths, assists, kda_str, label, raw_data)"
@@ -95,7 +95,7 @@ def _make_mh(app: Path, rows: list[dict]) -> None:
 
 
 def _make_rewind(app: Path, rows: list[tuple]) -> None:
-    """rows = (champion, win, kills, deaths, assists)."""
+    """Insert ``rows`` of (champion, win, kills, deaths, assists)."""
     conn = sqlite3.connect(str(app / "data" / "rewind_history.db"))
     conn.execute(
         "CREATE TABLE matches (match_id TEXT, game_creation_ts INTEGER,"

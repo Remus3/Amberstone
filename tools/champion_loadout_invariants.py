@@ -134,6 +134,7 @@ def _snapshot_records(path: Path) -> dict:
 
     Raises:
         ValueError: the file has no ``data`` mapping.
+
     """
     doc = json.loads(path.read_bytes().decode("utf-8-sig"))
     data = doc.get("data") if isinstance(doc, dict) else None
@@ -168,6 +169,7 @@ def load_item_facts() -> dict[str, ItemFacts]:
 
     Raises:
         ValueError: the snapshot has no named item (``_snapshot_records``).
+
     """
     global _facts_cache
     path = _DS_DATA_DIR / _current_patch() / "items.json"
@@ -220,6 +222,7 @@ def marksman_champions() -> set[str]:
 
     Raises:
         ValueError: the snapshot has no champion record.
+
     """
     global _marksman_cache
     path = _DS_DATA_DIR / _current_patch() / "champions.json"
@@ -283,6 +286,7 @@ def _row_names(items: object) -> list:
 
     Raises:
         TypeError: ``items`` is not a list or tuple.
+
     """
     if not isinstance(items, (list, tuple)):
         msg = f"classify_row: items must be a list of names, got {type(items).__name__}"

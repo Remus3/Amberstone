@@ -106,8 +106,8 @@ def test_s144t2643_both_pivots_in_one_lobby(db):
 def test_s144t2643_live_kaisa_vs_two_tanks_keeps_reapers_toll_first(
         cold, monkeypatch):
     path, _src = aia._resolve_build_path("Kai'Sa")
-    if not path or not any(aia._is_anti_tank(i) for i in path[:2]):
-        pytest.skip("live Kai'Sa arena entry changed shape")
+    assert path, "no tracked Kai'Sa arena entry"
+    assert any(aia._is_anti_tank(i) for i in path[:2]), path
     monkeypatch.setattr(aia, "_load_tags",
                         lambda: {"Malphite": ["Tank"], "Ornn": ["Tank"]})
     out = aia.recompute_arena_build("Kai'Sa", [], 0, _TANKS, 100)

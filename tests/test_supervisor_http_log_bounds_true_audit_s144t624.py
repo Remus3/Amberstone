@@ -187,7 +187,7 @@ def test_char_the_real_analyzer_echoes_the_mode_into_its_error():
     """Why S144-T-2567 is reachable: the real Analyzer puts the client's
     whole ``mode`` into the ValueError ``_send_error`` logs."""
     from agents.agent4_coach_mentor.analyzer import Analyzer
-    with pytest.raises(ValueError, match="unsupported mode: q{5000}") as info:
+    with pytest.raises(ValueError, match=r"unsupported mode: q{5000}") as info:
         Analyzer("q" * 5000)
     assert len(str(info.value)) > 5000
 

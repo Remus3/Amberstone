@@ -38,6 +38,7 @@ _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "do
 _SITES = {
     "agents/_supervisor_common.py": 3,
     "core/operator_notify.py": 1,
+    "dashboard/routes_recordings.py": 1,
     "ops/launcher/first_run.py": 3,
     "ops/launcher/service_host.py": 1,
     "ops/launcher/update_cycle.py": 1,
@@ -51,10 +52,15 @@ _SITES = {
     "tools/inbox_responder_runner.py": 1,
     "tools/rc_facts.py": 1,
     "tools/sibling_name_sweep.py": 1,
+    # s144 true-audit: the manifest lock, both closed in a finally
+    "tools/slice_orchestrator.py": 2,
 }
 
 # (file, function) -> who closes the descriptor. Every row names a real owner.
 _NAMED = {
+    ("dashboard/routes_recordings.py", "_open_checked"): (
+        "returns the checked descriptor; the one caller (_stream) hands it straight to an "
+        "open(fd) `with`, and the changed-file branch closes it before raising"),
     ("ops/launcher/first_run.py", "hold_dir"): (
         "two os.open calls; the descriptor goes into a HeldDir whose close() runs os.close, and "
         "the not-a-directory branch closes it before returning None"),

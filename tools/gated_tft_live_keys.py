@@ -268,6 +268,7 @@ def tracked_sources(root: Path) -> list[str]:
 
     Raises:
         Refused: git is missing, fails or overruns ``GIT_TIMEOUT_S``.
+
     """
     try:
         proc = subprocess.run(["git", "ls-files", "-z"], cwd=str(root), capture_output=True,
@@ -314,6 +315,7 @@ def verdict(snaps: list[dict[str, Any]], cen: dict[str, Any], need: int,
     Raises:
         ValueError: ``need`` is below 1 (0 rounds would meet it: a PASS on no
             evidence).
+
     """
     if need < 1:
         msg = f"need must be at least 1, got {need}"
@@ -375,6 +377,7 @@ def _parse_since(text: str | None) -> float | None:
 
     Raises:
         Refused: the text is unparsable or unrepresentable.
+
     """
     if not text:
         return None
@@ -392,6 +395,7 @@ def _check_args(a: argparse.Namespace) -> None:
 
     Raises:
         Refused: ``--need`` or ``--interval`` is out of range.
+
     """
     if a.need < 1:
         msg = f"--need {a.need} must be at least 1"

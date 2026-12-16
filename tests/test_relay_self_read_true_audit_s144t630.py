@@ -25,6 +25,7 @@ import urllib.request
 
 import pytest
 
+from tests._module_view import bind_urlopen
 from vision_server import _http, _relay
 
 
@@ -67,7 +68,7 @@ def relay(monkeypatch):
 def _serve(monkeypatch, resp):
     def _urlopen(req, context=None, timeout=None):
         return resp
-    monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
+    bind_urlopen(monkeypatch, _relay, _urlopen)
 
 
 # -- characterization (green before the change) -----------------------------
@@ -84,13 +85,13 @@ class TestSelfReadCharacterization:
     def test_connection_refused_is_none(self, relay, monkeypatch):
         def _urlopen(req, context=None, timeout=None):
             raise urllib.error.URLError(ConnectionRefusedError(10061, "refused"))
-        monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
+        bind_urlopen(monkeypatch, _relay, _urlopen)
         assert relay._fetch_liveclient_direct() is None
 
     def test_http_404_is_none(self, relay, monkeypatch):
         def _urlopen(req, context=None, timeout=None):
             raise urllib.error.HTTPError(relay._LIVE_API_URL, 404, "nf", {}, None)
-        monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
+        bind_urlopen(monkeypatch, _relay, _urlopen)
         assert relay._fetch_liveclient_direct() is None
 
     def test_non_empty_upload_is_cached(self, relay):

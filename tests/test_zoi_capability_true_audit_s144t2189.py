@@ -106,8 +106,7 @@ def test_archetype_of_looks_up_stripped_name(monkeypatch):
 
 def test_archetype_of_padded_real_name_matches_bare():
     bare = zc.archetype_of("Ahri")
-    if bare is None:
-        pytest.skip("DDragon champion tags absent in this checkout")
+    assert bare is not None
     assert zc.archetype_of(" Ahri ") == bare
 
 
@@ -151,7 +150,6 @@ def test_every_tagged_ddragon_champion_resolves_to_a_curve():
     """Only an unknown name is neutral: every champion with DDragon tags has a curve."""
     tags = zc._load_champion_tags()
     tagged = sorted(k for k, v in tags.items() if v)
-    if not tagged:
-        pytest.skip("DDragon champion tags absent in this checkout")
+    assert tagged
     unresolved = [k for k in tagged if zc.archetype_of(k) is None]
     assert unresolved == []

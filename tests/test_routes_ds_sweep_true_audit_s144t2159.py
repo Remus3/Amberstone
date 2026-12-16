@@ -21,6 +21,7 @@ defects were measured on the route before this slice:
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -197,5 +198,4 @@ def test_id_map_of_a_non_dict_document_is_empty(champs_file) -> None:
 
 def test_module_is_ascii() -> None:
     for path in (rt.__file__, __file__):
-        with open(path, "rb") as fh:
-            fh.read().decode("ascii")
+        Path(path).read_bytes().decode("ascii")

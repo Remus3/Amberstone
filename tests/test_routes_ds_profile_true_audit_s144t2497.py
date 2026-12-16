@@ -1,21 +1,21 @@
-"""GET /api/ds-profile never dies on, resolves, echoes or caches a junk query
+r"""GET /api/ds-profile never dies on, resolves, echoes or caches a junk query
 (s144 true-audit cycle 608, S144-T-2497..2501).
 
 Defects measured at lane/true-audit f2a90b5412 with the route's own
 ``_serve_ds_profile`` and a stub handler:
 
   * S144-T-2497 - ``_resolve_champion`` used ``str.isdigit()``, which is True
-    for any Unicode digit: ``champion=\\u00b2`` (superscript two) reached
+    for any Unicode digit: ``champion=\u00b2`` (superscript two) reached
     ``int()`` and raised ValueError, and a 5000-digit ASCII key raised
     ValueError past ``int``'s 4300-digit limit - both a 500 "see logs" for
-    a malformed query. ``champion=\\u0666\\u0667`` (Arabic-Indic 67) was
+    a malformed query. ``champion=\u0666\u0667`` (Arabic-Indic 67) was
     read as LCU key 67 and answered Vayne's profile.
   * S144-T-2498 - a non-numeric champion was taken verbatim at any length
     and in any script: a 60000-char value was echoed whole in the
     no_profile reply and kept as a response-cache key (up to 256 such keys
     resident), and a control character or a non-ASCII name was echoed.
   * S144-T-2499 - ``mode`` was upper-cased before the supported-set test,
-    so the non-ASCII ``\\u017fr`` (long s) folded to "SR" and was accepted.
+    so the non-ASCII ``\u017fr`` (long s) folded to "SR" and was accepted.
   * S144-T-2500 - the DDragon id map admitted a bool ``key`` (True -> 1), a
     float key (67.9 -> 67) and a non-string or non-slug ``id`` (a dict's
     repr became a champion slug and entered the axis-maxima universe).

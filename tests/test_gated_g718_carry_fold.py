@@ -13,6 +13,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from core.post_game_rubric import compute_role_grade
 from dashboard import routes_post_game_rubric as route
 from tools import gated_g718_carry_fold as g
@@ -294,12 +296,9 @@ def test_cli_output_is_strict_json_on_an_infinite_row(tmp_path, capsys):
 def test_empty_match_id_is_a_usage_error_not_a_corpus_run(tmp_path, capsys):
     root = _make_root(tmp_path)
     for bad in ("", "   "):
-        try:
+        with pytest.raises(SystemExit) as exc:
             g.main(["--root", str(root), "--json", "--match-id", bad])
-        except SystemExit as exc:
-            assert exc.code == 2
-        else:
-            raise AssertionError(f"--match-id {bad!r} ran")
+        assert exc.value.code == 2
         assert capsys.readouterr().out == ""
 
 

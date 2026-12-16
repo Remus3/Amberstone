@@ -1,4 +1,4 @@
-"""gated_lx07_recap_check.py - grade live death-recap rows for the LX-07 drain.
+r"""gated_lx07_recap_check.py - grade live death-recap rows for the LX-07 drain.
 
 LX-07 (RM-608) asks three things of ONE real game played with
 ``RC_DEATH_RECAP=1`` in the RC process: does an own death write a row to
@@ -70,7 +70,7 @@ non-bool int equal to it (two unknown ids matched); a capture whose
 ``allPlayers`` is not a list is read as an empty roster instead of raising;
 a row nested deeper than ``MAX_ROW_DEPTH`` is torn instead of a
 RecursionError; a row behind crash-left NUL padding is recovered and counted
-(``nul_padded``); lines split on ``\\n`` only; ``schema`` must be the int
+(``nul_padded``); lines split on ``\n`` only; ``schema`` must be the int
 ``ROW_SCHEMA`` (``true`` and ``1.0`` passed); a junk DDragon mirror reads as
 no champions instead of raising.
 """

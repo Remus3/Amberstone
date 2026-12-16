@@ -160,7 +160,7 @@ def _read_key_file(root: Path | str | None) -> tuple[str, str | None]:
         # An explicit stat, not Path.is_file(): is_file() answers False for
         # a folder at the key path, so a PRESENT but unusable key path read
         # as the quiet no-key state instead of being warned.
-        if not stat.S_ISREG(os.stat(p).st_mode):
+        if not stat.S_ISREG(p.stat().st_mode):
             return "", "is not a regular file"
         with p.open("rb") as fh:
             raw = fh.read(MAX_KEY_FILE_BYTES + 1)

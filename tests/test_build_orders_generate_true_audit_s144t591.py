@@ -1,4 +1,4 @@
-"""True-audit s144t591: tools/daemon_slayer_build_orders_generate.py.
+r"""True-audit s144t591: tools/daemon_slayer_build_orders_generate.py.
 
 The generator writes the FLAT, TRACKED build-order tables
 ``data/daemon_slayer/<patch>/build_orders_<mode>.json`` that the
@@ -10,7 +10,7 @@ with a traceback where a stated exit code was promised.
   table with a one-champion table and exited 0.
 * S144-T-2388 ``current.txt`` was trusted verbatim: ``../..`` or an absolute
   path built the output directory outside the DS root, and a UTF-8 BOM built a
-  ``\\ufeff16.x`` directory beside the real one.
+  ``\ufeff16.x`` directory beside the real one.
 * S144-T-2389 a missing, unreadable, non-UTF-8 or non-JSON champion registry
   raised a traceback instead of returning EXIT_NO_ROSTER.
 * S144-T-2390 ``--dry-run`` reported a zero-cell run as success (exit 0), so a

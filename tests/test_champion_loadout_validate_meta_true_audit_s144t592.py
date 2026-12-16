@@ -228,7 +228,7 @@ def test_backup_never_overwrites_an_earlier_one(target, monkeypatch):
 
     class _Clock(datetime.datetime):
         @classmethod
-        def now(cls, tz=None):
+        def now(cls, _tz=None):
             return fixed
 
     monkeypatch.setattr(vm, "_dt", types.SimpleNamespace(

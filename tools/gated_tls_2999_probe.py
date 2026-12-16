@@ -111,7 +111,9 @@ _TLS_ATTRS = frozenset({"urlopen", "build_opener", "install_opener", "HTTPSHandl
 # (_build_direct_opener) to the plain-http :8889 relay; the loop moved into
 # _tick(). The _ssl_ctx statements and the https-then-http LIVE_URLS order
 # are unchanged, so relay_context() holds.
-_RELAY_TLS_SHA256 = "c044daf1017d5f0b588d48cdc7fbfcba85a6cb53d0da3976e5dca43f4f57126a"
+# Re-pinned at the s197 true-audit landing: only docstrings and one scheme
+# membership literal (tuple to set) changed, so relay_context() holds.
+_RELAY_TLS_SHA256 = "0a941d4806846325bd9902e5baf6d9aaf185304474c2ff7564c0765439efced9"
 # :2999 exists only for a League game; TFT's standalone client serves none.
 _LEAGUE_MODES = {"sr", "aram", "arena", "brawl", "jade"}
 _LEAGUE_EXE = "League of Legends.exe"

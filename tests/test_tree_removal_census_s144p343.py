@@ -128,6 +128,7 @@ _UNLINK_CEILING = {
     "tools/build_shell.py": 1,  # C45b: _remove drops a stale staged rc-shell file before the re-copy
     "tools/bytecode_hygiene.py": 1,  # RM-705: --apply removes the regenerable .pyc residue the dry run listed
     "tools/champion_loadout_sweep_item_s8.py": 1,  # S144-T-1214: a failed exclusive create removes the torn file it just made
+    "tools/champion_loadout_validate_meta.py": 1,  # s144 true-audit: a failed exclusive create removes the torn backup it just made
     "tools/ci_watchdog.py": 1,  # RM-718 (c): prune_attempts drops dead <run_id>.txt attempt counters it wrote
     "tools/dev_cli.py": 1,
     "tools/inbox_responder_runner.py": 5,

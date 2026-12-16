@@ -81,7 +81,6 @@ def test_icon_hash_skips_a_png_declaring_a_huge_edge_undecoded(tmp_path, monkeyp
 
     def _spy(*args, **kwargs):
         calls.append(1)
-        return None
 
     monkeypatch.setattr(cv2, "imdecode", _spy)
     assert vap.icon_hash(p) is None

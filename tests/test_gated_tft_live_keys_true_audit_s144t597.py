@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._module_view import bind_subprocess
 from tools import gated_tft_live_keys as g
 
 T0 = 1_800_000_000.0
@@ -190,8 +191,8 @@ def test_tracked_sources_is_bounded(monkeypatch):
         seen.update(kw)
         return subprocess.CompletedProcess(a, 0, stdout=b"a.py\0", stderr=b"")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
-    assert g.tracked_sources(Path(".")) == ["a.py"]
+    bind_subprocess(monkeypatch, g, run=fake_run)
+    assert g.tracked_sources(Path()) == ["a.py"]
     assert 0 < seen["timeout"] <= 300
 
 
@@ -203,7 +204,7 @@ def test_main_refuses_when_the_census_cannot_list_files(tmp_path, monkeypatch, c
     def boom(*a, **kw):
         raise exc
 
-    monkeypatch.setattr(g.subprocess, "run", boom)
+    bind_subprocess(monkeypatch, g, run=boom)
     assert g.main(["--data-root", str(tmp_path)]) == 3
     cap = capsys.readouterr()
     assert "census" in cap.err and "verdict" not in cap.out

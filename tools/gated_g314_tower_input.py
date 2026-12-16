@@ -422,6 +422,7 @@ class _Parser(argparse.ArgumentParser):
 
         Raises:
             SystemExit: always.
+
         """
         if message:
             sys.stderr.write(message)

@@ -273,7 +273,7 @@ def test_cooldown_remaining_is_a_float_in_zero_to_the_cap(
 
 @pytest.mark.parametrize(
     "snapshot",
-    [lambda: None, lambda: [], lambda: {}, lambda: 1 / 0,
+    [lambda: None, list, dict, lambda: 1 / 0,
      lambda: RA.no_such_attribute],
 )
 def test_an_unreadable_snapshot_falls_back_to_wait_s(

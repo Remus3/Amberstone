@@ -16,6 +16,7 @@ import urllib.error
 import pytest
 
 import tools.liveclient_relay as relay
+from tests._module_view import bind_urlopen
 
 class _NoLiveUpload:
     def open(self, *a, **k):
@@ -120,7 +121,7 @@ class TestPayload:
                 reads.append(n)
                 return b"[]"
 
-        monkeypatch.setattr(relay.urllib.request, "urlopen", lambda *a, **k: _Resp())
+        bind_urlopen(monkeypatch, relay, lambda *a, **k: _Resp())
         payload, status = relay._try_one("http://127.0.0.1:2999/x")
         assert payload is None
         assert status == "payload is not a JSON object"
@@ -156,7 +157,7 @@ class TestUploadAck:
 
     def test_server_error_token_raises(self, reply):
         reply(b'{"error": "bad_body"}')
-        with pytest.raises(relay._UploadRejectedError, match="^bad_body$"):
+        with pytest.raises(relay._UploadRejectedError, match=r"^bad_body$"):
             relay.upload(b"{}")
 
     @pytest.mark.parametrize("body", [
@@ -165,7 +166,7 @@ class TestUploadAck:
     ])
     def test_unreadable_or_odd_reply_is_not_echoed(self, reply, body):
         reply(body)
-        with pytest.raises(relay._UploadRejectedError, match="^unreadable reply$"):
+        with pytest.raises(relay._UploadRejectedError, match=r"^unreadable reply$"):
             relay.upload(b"{}")
 
 

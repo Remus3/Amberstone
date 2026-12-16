@@ -105,14 +105,14 @@ _last_good: Optional[bool] = None
 _last_problem: Optional[str] = None
 
 
-class _DuplicateKey(ValueError):
+class _DuplicateKeyError(ValueError):
     """A JSON object names one key twice (RC's writer never does)."""
 
 
 def _no_duplicate_keys(pairs: list) -> dict:
     keys = [k for k, _ in pairs]
     if len(set(keys)) != len(keys):
-        raise _DuplicateKey
+        raise _DuplicateKeyError
     return dict(pairs)
 
 
@@ -140,15 +140,14 @@ def _parse(raw: bytes) -> tuple[Optional[bool], str]:
     """(the stored bool, "") or (None, the corrupt kind)."""
     if len(raw) > _MAX_BYTES:
         return None, "corrupt: too large"
-    if raw.startswith(_UTF8_BOM):
-        raw = raw[len(_UTF8_BOM):]
+    raw = raw.removeprefix(_UTF8_BOM)
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None, "corrupt: not UTF-8"
     try:
         data = json.loads(text, object_pairs_hook=_no_duplicate_keys)
-    except _DuplicateKey:
+    except _DuplicateKeyError:
         return None, "corrupt: duplicate key"
     except (ValueError, RecursionError):
         # RecursionError: a deeply nested document exhausts the decoder's

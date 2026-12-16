@@ -193,9 +193,9 @@ def test_int_past_float_range_is_no_reading_not_overflow(tmp_path, capsys):
     assert snap["game_time_s"] is None
     assert snap["spawn_times"] == [65.0] and snap["anchor_times"] == [65.0]
     f = tmp_path / "big.json"
-    body = '{"liveclient": {"game_time_s": 200, "minion_spawn_events": ' \
-           '[{"spawn_at_s": 65}, {"spawn_at_s": 1' + "0" * 400 + '}], ' \
-           '"minion_events": [{"at_s": 65}]}}'
+    body = ('{"liveclient": {"game_time_s": 200, "minion_spawn_events": '
+            '[{"spawn_at_s": 65}, {"spawn_at_s": 1' + "0" * 400 + '}], '
+            '"minion_events": [{"at_s": 65}]}}')
     f.write_text(body, encoding="utf-8")
     assert g245.main(["stream", str(f), "--json"]) == 0
     assert _strict(capsys.readouterr().out)["verdict"] == "ONCE"
@@ -325,7 +325,7 @@ def test_clock_arguments_are_ascii_bounded_and_ordered(capsys):
                {"anchor_s": 65.0, "spawns": [65.0, float("inf")]},
                {"anchor_s": 65.0, "observed": [-3.0]},
                {"anchor_s": 65.0, "observed": [True]}):
-        with pytest.raises(ValueError, match="must be (a number in|after the anchor)"):
+        with pytest.raises(ValueError, match=r"must be (a number in|after the anchor)"):
             g245.grade_clocks(**kw)
 
 

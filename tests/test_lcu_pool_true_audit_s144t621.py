@@ -1,4 +1,4 @@
-"""s144 true-audit cycle 621 - core/lcu_pool.py second pass.
+r"""s144 true-audit cycle 621 - core/lcu_pool.py second pass.
 
 HttpsConnectionPool keeps one socket alive per (host, port) and hands it to
 the next caller. Measured at HEAD (172daf3cec) before this slice:
@@ -15,7 +15,7 @@ the next caller. Measured at HEAD (172daf3cec) before this slice:
       pool would then reuse.
   S144-T-2557  is_idempotent() claims "fail-closed: an unrecognised verb is
       treated as a write", but ran str.strip() and str.upper() with no ASCII
-      gate, so "OPT\\u0131ONS" (dotless i) and "OPTION\\u017f" (long s) read
+      gate, so "OPT\u0131ONS" (dotless i) and "OPTION\u017f" (long s) read
       as OPTIONS, and U+3000 / U+00A0 / U+0085 padding or an ASCII separator
       (U+001C..U+001F, which str.strip() also eats) read as a real verb.
 
@@ -191,13 +191,15 @@ class _EchoHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    do_GET = do_PUT = do_POST = _answer
-
     def log_message(self, *args) -> None:
         pass
 
     def log_error(self, *args) -> None:
         pass
+
+
+for _verb in ("GET", "PUT", "POST"):
+    setattr(_EchoHandler, f"do_{_verb}", _EchoHandler._answer)
 
 
 @pytest.fixture

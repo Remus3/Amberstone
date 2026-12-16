@@ -341,6 +341,7 @@ def _open_checked(real: str, checked: os.stat_result) -> int:
 
     Raises:
         _RefusedError: the file vanished, is locked or is a different file.
+
     """
     try:
         fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))

@@ -41,6 +41,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import dashboard.routes_diag as rd  # noqa: E402
+from tests._module_view import this_thread_only  # noqa: E402
 
 
 def _no_constants(token):
@@ -214,7 +215,8 @@ def test_ocr_passes_the_drop_set_as_fields_and_leaves_the_global_alone():
 
     before = set(vt._DROP_FIELDS)
     h = _H("/api/ocr")
-    with mock.patch.object(urllib.request, "urlopen", _fake_urlopen), \
+    with mock.patch.object(urllib.request, "urlopen",
+                           this_thread_only(_fake_urlopen, urllib.request.urlopen)), \
             mock.patch.object(vt, "read_fast_fields", fake_read), \
             mock.patch.object(vt, "_regions", return_value=dict(_REGIONS)):
         rd._serve_ocr(h)
@@ -229,7 +231,8 @@ def test_ocr_with_every_region_dropped_reads_nothing():
     from core import vision_tesseract as vt
     reader = mock.Mock(return_value={"cs": 1})
     h = _H("/api/ocr")
-    with mock.patch.object(urllib.request, "urlopen", _fake_urlopen), \
+    with mock.patch.object(urllib.request, "urlopen",
+                           this_thread_only(_fake_urlopen, urllib.request.urlopen)), \
             mock.patch.object(vt, "read_fast_fields", reader), \
             mock.patch.object(vt, "_regions",
                               return_value={"cs": (0, 0, 1, 1)}):
@@ -263,7 +266,8 @@ def test_two_concurrent_ocr_calls_leave_the_global_as_they_found_it():
         rd._serve_ocr(_H("/api/ocr"))
 
     try:
-        with mock.patch.object(urllib.request, "urlopen", scoped), \
+        with mock.patch.object(urllib.request, "urlopen",
+                               this_thread_only(scoped, real)), \
                 mock.patch.object(vt, "read_fast_fields", fake_read), \
                 mock.patch.object(vt, "_regions",
                                   return_value=dict(_REGIONS)):

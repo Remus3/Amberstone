@@ -36,6 +36,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests._module_view import bind_urlopen  # noqa: E402
 from tools import rofl_archiver  # noqa: E402
 
 _SECRET = "s3cretLcuPassword"
@@ -71,7 +72,7 @@ class _Resp:
         self.status = status
         self._exc = exc
 
-    def __enter__(self) -> _Resp:
+    def __enter__(self):
         return self
 
     def __exit__(self, *a) -> None:
@@ -90,7 +91,7 @@ def _fake_urlopen(monkeypatch, body: bytes = b"{}", exc: Exception | None = None
         seen.append(req.full_url)
         return _Resp(body, exc=exc)
 
-    monkeypatch.setattr(rofl_archiver.urllib.request, "urlopen", _open)
+    bind_urlopen(monkeypatch, rofl_archiver, _open)
     return seen
 
 

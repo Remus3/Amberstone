@@ -380,6 +380,7 @@ def arm(action: str, target: str, window: Optional[float] = None) -> dict:
         ValueError: the action is not gated, the target is past MAX_TARGET, or
             the window is not finite and above zero.
         TypeError: the window is a bool or not a real number.
+
     """
     if action not in GATED_ACTIONS:
         msg = "only a gated action can be armed"

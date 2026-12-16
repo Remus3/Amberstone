@@ -38,6 +38,7 @@ import pytest
 
 import core.liveclient_cache as lcc
 import modes.shared_vision as sv
+from tests._module_view import this_thread_only
 
 
 def _ap(**kw):
@@ -273,7 +274,8 @@ def _serve(monkeypatch, body):
         assert timeout == sv._FRAME_TIMEOUT
         return _Resp(raw)
 
-    monkeypatch.setattr(urllib.request, "urlopen", _open)
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        this_thread_only(_open, urllib.request.urlopen))
     monkeypatch.setattr(sv, "_fail_streak", 0)
 
 
@@ -321,7 +323,7 @@ def _direct_reader(reply_text):
 
 
 @pytest.fixture
-def _open_budget(monkeypatch):
+def open_budget(monkeypatch):
     from core import cost_tracker
 
     monkeypatch.setattr(
@@ -340,19 +342,19 @@ def _ready(monkeypatch, reply_text):
 
 
 @pytest.mark.parametrize("reply", ["[1, 2]", "NaN", "42", '"text"', "```json\n[{}]\n```"])
-def test_read_of_a_non_object_direct_reply_is_none(monkeypatch, _open_budget, reply):
+def test_read_of_a_non_object_direct_reply_is_none(monkeypatch, open_budget, reply):
     reader = _ready(monkeypatch, reply)
     assert reader.read(state_summary="s1") is None
     assert reader.last() == {"prev": 1}
     assert reader._last_result is None
 
 
-def test_read_of_an_object_direct_reply_is_still_served(monkeypatch, _open_budget):
+def test_read_of_an_object_direct_reply_is_still_served(monkeypatch, open_budget):
     reader = _ready(monkeypatch, '```json\n{"gold": 10, "is_augment_select": true}\n```')
     out = reader.read(state_summary="s1")
     assert out == {"gold": 10, "is_augment_select": True, "augment_select": True}
     assert reader.last() is out
 
 
-def test_extract_still_hands_a_non_object_to_an_override(_open_budget):
+def test_extract_still_hands_a_non_object_to_an_override(open_budget):
     assert _direct_reader("[1, 2]")._extract("AAAA") == [1, 2]

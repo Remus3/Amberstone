@@ -107,7 +107,7 @@ def test_a_snapshot_load_failure_is_exit_2_not_a_traceback(ds_root, monkeypatch)
 
     class _Missing:
         @classmethod
-        def load(cls, patch=None, data_root=None):
+        def load(cls, **_kwargs):
             raise SnapshotNotFound("Snapshot file missing: items.json")
 
     monkeypatch.setattr(gen, "DataSnapshot", _Missing)
@@ -324,7 +324,7 @@ def test_load_roster_raises_type_error_on_a_wrong_shape(ds_root, body):
 @pytest.mark.parametrize("body", ["{}", '{"data": {}}', "{not json"])
 def test_load_roster_raises_value_error_on_no_rows_or_bad_json(ds_root, body):
     (ds_root / "16.10.1" / "champions.json").write_text(body, encoding="utf-8")
-    with pytest.raises(ValueError, match="Expecting property name|no champion rows"):
+    with pytest.raises(ValueError, match=r"Expecting property name|no champion rows"):
         gen.load_roster("16.10.1")
 
 

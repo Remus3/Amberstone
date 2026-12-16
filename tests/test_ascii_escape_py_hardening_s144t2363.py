@@ -168,10 +168,10 @@ def test_an_ascii_named_file_is_still_a_clean_exit(tmp_path, capsys):
 def test_mixed_line_endings_are_kept_line_by_line(tmp_path):
     target = tmp_path / "mixed.py"
     target.write_bytes(
-        b"# a \xe2\x86\x92\r\nX = 1\nY = \"\xc3\xa9\"\r\nZ = 2\n")
+        b'# a \xe2\x86\x92\r\nX = 1\nY = "\xc3\xa9"\r\nZ = 2\n')
     assert tool.main(["--apply", str(target)]) == 0
     assert target.read_bytes() == (
-        b"# a ->\r\nX = 1\nY = \"\\xe9\"\r\nZ = 2\n")
+        b'# a ->\r\nX = 1\nY = "\\xe9"\r\nZ = 2\n')
 
 
 def test_a_lone_cr_at_end_of_file_is_not_doubled(tmp_path):

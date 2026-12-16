@@ -334,7 +334,7 @@ def test_run_sample_refuses_an_interval_past_the_cap(interval):
     assert g419.MAX_INTERVAL_S == 60.0 and g419.MAX_SAMPLES == 1800  # the message's numbers
     probed = []
     args = argparse.Namespace(cmd="sample", samples=2, interval=interval, json=False)
-    with pytest.raises(ValueError, match="interval a finite 0..60 s"):
+    with pytest.raises(ValueError, match=r"interval a finite 0\.\.60 s"):
         g419.run(args, probe=lambda: probed.append(1), sleep=lambda _s: None)
     assert probed == []
 

@@ -125,7 +125,7 @@ def test_truncated_live_modules_are_mostly_caught() -> None:
     ".a { color: red;\n",
     ".a { color: red; }\n/* open comment\n",
     ".a { background: url(x.png; }\n",
-    ".a { content: \"}\n",
+    '.a { content: "}\n',
     "}\n.a { color: red; }\n",
 ])
 def test_damaged_css_is_refused(root: Path, src: str) -> None:
@@ -176,6 +176,8 @@ def test_short_rejected_path_is_echoed_whole(root: Path) -> None:
 def test_content_over_twice_the_cap_is_refused_before_normalising(
         root: Path, monkeypatch) -> None:
     class Spy(str):
+        __slots__ = ()
+
         def replace(self, *a, **k):  # noqa: ANN002, ANN003, ANN202
             raise AssertionError("normalised before the size refusal")
 

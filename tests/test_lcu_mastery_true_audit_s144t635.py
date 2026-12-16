@@ -72,6 +72,8 @@ class TestLocalPlayerIsNotAPuuid:
 
 
 class _StripToTraversal(str):
+    __slots__ = ()
+
     def strip(self, *_args):
         return self
 
@@ -80,6 +82,8 @@ class _StripToTraversal(str):
 
 
 class _StripRaises(str):
+    __slots__ = ()
+
     def strip(self, *_args):
         raise RuntimeError("strip")
 

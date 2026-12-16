@@ -37,8 +37,8 @@ def _rows(db: Path) -> list[tuple]:
 
 
 def _lone_surrogate(text: str) -> str:
-    """A str holding a lone surrogate, the way json.loads hands one back
-    for a "\\udXXX" escape (it accepts unpaired surrogates)."""
+    r"""A str holding a lone surrogate, the way json.loads hands one back
+    for a "\udXXX" escape (it accepts unpaired surrogates)."""
     return json.loads(json.dumps(text).replace("SURR", "\\ud800"))
 
 

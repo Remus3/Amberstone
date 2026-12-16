@@ -125,7 +125,6 @@ def _stub_ds(monkeypatch):
 
     def _dispatch(**kw):
         seen.append(kw)
-        return None
 
     monkeypatch.setattr("core.daemon_slayer_resolver.resolve_inventory",
                         lambda items, mode=None: [])

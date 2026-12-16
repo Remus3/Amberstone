@@ -107,7 +107,7 @@ def _run(box: dict, args: str, *, exited: bool = False, exit_code="0",
     return subprocess.run(
         [_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
          "Bypass", "-Command", command],
-        cwd=box["cwd"], env=env, capture_output=True, text=True, timeout=120,
+        cwd=box["cwd"], env=env, capture_output=True, text=True, timeout=120, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
@@ -172,7 +172,7 @@ def test_real_file_entry_exits_nonzero_on_a_bad_argument(tmp_path):
          "Bypass", "-File", str(box["loop"] / "launch_queue_loop.ps1"),
          "-Cycles", "0"],
         cwd=box["cwd"], env={**os.environ, "LOCALAPPDATA": str(box["lad"])},
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=120, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert done.returncode != 0
     assert "Cycles" in done.stderr

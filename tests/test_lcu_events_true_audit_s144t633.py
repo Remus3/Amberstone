@@ -215,7 +215,7 @@ def test_a_port_that_is_not_an_int_is_refused(port):
 
 @pytest.mark.parametrize("port", [0, -1, 65536, 10**30])
 def test_a_port_outside_1_to_65535_is_refused(port):
-    with pytest.raises(ValueError, match="1..65535"):
+    with pytest.raises(ValueError, match=r"1\.\.65535"):
         _BUS("127.0.0.1", port, "pw")
 
 

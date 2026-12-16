@@ -1,10 +1,10 @@
-"""S144-T-2674..2675: second true-audit pass of core/draft_meta_freshness.py.
+r"""S144-T-2674..2675: second true-audit pass of core/draft_meta_freshness.py.
 
 First pass: tests/test_draft_meta_freshness_hardening_s144.py (S144-T-740).
 Each test below marked RED was red against the module at the start of this
 pass:
 
-- S144-T-2674: a padded ``updated`` stamp (" 2026-05-15 ", "2026-05-15\\n",
+- S144-T-2674: a padded ``updated`` stamp (" 2026-05-15 ", "2026-05-15\n",
   what a hand edit or a PowerShell write leaves) read as an unknown date, so
   ``age_days`` and ``source_updated`` went None, while the SAME padding on
   ``patch`` is accepted and stripped (the module's own canonicalisation rule).

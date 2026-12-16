@@ -1,4 +1,4 @@
-"""S144-T-2369..2374: tools/strip_u2500.py rewrites only what it was granted, and its exit code tells the truth.
+r"""S144-T-2369..2374: tools/strip_u2500.py rewrites only what it was granted, and its exit code tells the truth.
 
 The tool rewrites operator-granted files in place (it exists to sweep FROZEN files), so a path it should not touch
 or a failure it does not report is the whole risk. Measured before this fix:
@@ -14,7 +14,7 @@ or a failure it does not report is the whole risk. Measured before this fix:
   and no totals were printed.
 - S144-T-2373: a path listed twice was counted twice (a dry-run reported 2 files and a doubled pre-count for one
   file).
-- S144-T-2374: the _HARD_SKIP_FROZEN check compared the raw argument string, so ``./x`` or ``sub\\x`` walked
+- S144-T-2374: the _HARD_SKIP_FROZEN check compared the raw argument string, so ``./x`` or ``sub\x`` walked
   past a hard-skipped ``x``.
 
 Every test points the tool's ROOT at a fresh directory under tmp_path; no tracked file is read or written.
@@ -83,18 +83,14 @@ def test_a_directory_is_refused_as_not_a_file(root, monkeypatch, capsys):
 # S144-T-2370 - symlinks -----------------------------------------------------------------------------------------
 
 
-def _symlink_or_skip(link: Path, target: Path) -> None:
-    try:
-        os.symlink(target, link)
-    except (OSError, NotImplementedError) as exc:  # Windows without the symlink privilege
-        pytest.skip(f"symlink not creatable here: {exc}")
-
-
 def test_symlink_is_refused_and_neither_link_nor_target_changes(root, monkeypatch, capsys):
     target = root / "real.py"
     target.write_bytes(_SRC)
     link = root / "link.py"
-    _symlink_or_skip(link, target)
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):  # Windows without the symlink privilege
+        pytest.skip("this account cannot create a symlink")
     assert _run(monkeypatch, "--allow-frozen", "link.py") == 2
     assert link.is_symlink()
     assert target.read_bytes() == _SRC

@@ -31,7 +31,6 @@ Findings pinned here, each measured on the pre-audit file:
 """
 from __future__ import annotations
 
-import os
 import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone, tzinfo
@@ -148,10 +147,7 @@ def test_t2376_ordinary_day_and_utc_now():
 
 def test_t2376_naive_now_uses_the_os_offset_at_midnight():
     noon = datetime(2026, 3, 8, 12, 0)
-    at_midnight = datetime(2026, 3, 8).astimezone().utcoffset()
-    at_noon = noon.astimezone().utcoffset()
-    if at_midnight == at_noon:
-        pytest.skip("this box's zone has no DST change on 2026-03-08")
+    # Discriminates only in a zone with a DST change on 2026-03-08; holds in all.
     expected = datetime(2026, 3, 8).astimezone().astimezone(timezone.utc).isoformat()
     assert common._start_of_today_iso(noon) == expected
 
@@ -262,4 +258,4 @@ def test_module_is_ascii_lf():
     raw = Path(common.__file__).read_bytes()
     assert raw.isascii()
     assert b"\r" not in raw
-    assert os.path.basename(common.__file__) == "_adaptation_common.py"
+    assert Path(common.__file__).name == "_adaptation_common.py"

@@ -21,6 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests._module_view import bind_urlopen  # noqa: E402
 from tools import recover_match_via_match_v5 as mod  # noqa: E402
 
 
@@ -262,7 +263,7 @@ class _Resp(io.BytesIO):
 
 
 def test_post_ingest_ok(monkeypatch):
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Resp(b'{"ok": true}'))
+    bind_urlopen(monkeypatch, mod, lambda *a, **k: _Resp(b'{"ok": true}'))
     assert mod._post_ingest("P1", {"gameId": 1}, "https://127.0.0.1:8888") == (200, '{"ok": true}')
 
 
@@ -279,7 +280,7 @@ def test_post_ingest_unreachable_dashboard_is_status_zero(monkeypatch, exc):
     def _raise(*a, **k):
         raise exc
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise)
+    bind_urlopen(monkeypatch, mod, _raise)
     status, body = mod._post_ingest("P1", {"gameId": 1}, "https://127.0.0.1:8888")
     assert status == 0
     assert "unreachable" in body
@@ -290,7 +291,7 @@ def test_post_ingest_http_error_non_utf8_body_is_replaced(monkeypatch):
     def _raise(*a, **k):
         raise urllib.error.HTTPError("u", 400, "Bad", {}, io.BytesIO(b"\xff\xfe bad"))
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise)
+    bind_urlopen(monkeypatch, mod, _raise)
     status, body = mod._post_ingest("P1", {"gameId": 1}, "https://127.0.0.1:8888")
     assert status == 400
     assert "bad" in body
@@ -298,7 +299,7 @@ def test_post_ingest_http_error_non_utf8_body_is_replaced(monkeypatch):
 
 def test_post_ingest_body_is_capped(monkeypatch):
     big = b"a" * (mod._BODY_CAP * 4)
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Resp(big))
+    bind_urlopen(monkeypatch, mod, lambda *a, **k: _Resp(big))
     status, body = mod._post_ingest("P1", {"gameId": 1}, "https://127.0.0.1:8888")
     assert status == 200
     assert body == "a" * mod._BODY_CAP + " ...[truncated]"
@@ -310,7 +311,7 @@ def test_bounded_text_cuts_at_the_cap():
 
 
 def test_post_ingest_success_body_non_utf8_never_raises(monkeypatch):
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Resp(b"\xff\xfe"))
+    bind_urlopen(monkeypatch, mod, lambda *a, **k: _Resp(b"\xff\xfe"))
     status, _body = mod._post_ingest("P1", {"gameId": 1}, "https://127.0.0.1:8888")
     assert status == 200
 
@@ -391,7 +392,7 @@ def test_main_unreachable_dashboard_exits_one(monkeypatch, tmp_path, capsys):
     def _raise(*a, **k):
         raise urllib.error.URLError(ConnectionRefusedError(10061, "refused"))
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise)
+    bind_urlopen(monkeypatch, mod, _raise)
     monkeypatch.setattr(sys, "argv", [
         "x", "--row-id", "1", "--riot-name", "n", "--riot-tag", "t", "--db", str(db), "--match-id", "NA1_1",
     ])

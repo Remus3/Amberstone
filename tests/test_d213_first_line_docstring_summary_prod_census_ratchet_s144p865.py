@@ -1097,7 +1097,7 @@ _FROZEN_ROWS = {
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
 _OWNERS = {'Module': 931, 'FunctionDef': 6197, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7404, 'r"""': 82}
+_PREFIXES = {'"""': 7402, 'r"""': 84}
 _COLUMNS = {0: 931, 4: 6116, 8: 439}
 
 

@@ -96,17 +96,13 @@ def load_jsonl(path) -> list[dict]:
     core.vision_routing._log_ocr_shadow promises on write."""
     out: list[dict] = []
     try:
-        fh = Path(path).open("rb")
-    except OSError:
-        return out
-    with fh:
-        try:
+        with Path(path).open("rb") as fh:
             for raw in _iter_lines(fh):
                 rec = _parse_line(raw)
                 if rec is not None:
                     out.append(rec)
-        except OSError:
-            pass
+    except OSError:
+        return out
     return out
 
 
@@ -115,6 +111,7 @@ def _iter_lines(fh: BinaryIO) -> Iterator[bytes]:
 
     Yields:
         One raw line, its newline included.
+
     """
     while True:
         chunk = fh.readline(MAX_LINE_BYTES + 1)
@@ -173,6 +170,7 @@ def _check_gate(gate: object) -> float:
 
     Raises:
         ValueError: the gate is not a number from 0 to 1.
+
     """
     if (isinstance(gate, bool) or not isinstance(gate, (int, float))
             or not 0.0 <= gate <= 1.0):
@@ -186,6 +184,7 @@ def _check_min_samples(min_samples: object) -> int:
 
     Raises:
         ValueError: it is not an int of at least 1.
+
     """
     if (isinstance(min_samples, bool) or not isinstance(min_samples, int)
             or min_samples < 1):
@@ -341,6 +340,7 @@ def _gate_arg(text: str) -> float:
 
     Raises:
         argparse.ArgumentTypeError: the text is not one.
+
     """
     try:
         return _check_gate(float(text))
@@ -354,6 +354,7 @@ def _min_samples_arg(text: str) -> int:
 
     Raises:
         argparse.ArgumentTypeError: the text is not one.
+
     """
     try:
         return _check_min_samples(int(text))

@@ -200,8 +200,7 @@ class ModeNormalisationTests(unittest.TestCase):
             if aram.total_cc_seconds != sr.total_cc_seconds:
                 probe = champ
                 break
-        if probe is None:
-            self.skipTest("no probe champion carries an ARAM tenacity lift")
+        self.assertIsNotNone(probe, "no probe champion carries an ARAM tenacity lift")
         self.assertEqual(enemy_cc_threat_line([probe], " ARAM "),
                          enemy_cc_threat_line([probe], "ARAM"))
 

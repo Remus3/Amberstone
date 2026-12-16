@@ -1,4 +1,4 @@
-"""True-audit (lane 8, s144 cycle 584) of ops/loop/launch_mdclean.ps1.
+r"""True-audit (lane 8, s144 cycle 584) of ops/loop/launch_mdclean.ps1.
 
 The launcher arms the md-cleanup loop: it binds the ONE Claude window titled
 config.mdclean.json `claude_window_title`, kills this checkout's stale AHK
@@ -10,14 +10,14 @@ foreground-typing AHK bridges on one desktop interleave keystrokes.
                placeholder the public-flip name scrub left in place of the
                real sibling name, so it matched nothing and the loop armed on
                top of a typing sibling bridge. A foreign bridge is now any
-               AutoHotkey process running an `ops\\loop\\*.ahk` script from
+               AutoHotkey process running an `ops\loop\*.ahk` script from
                a tree other than this checkout (config-free: no sibling name).
   S144-T-2344  The stale-bridge kill matched the literal checkout name
-               `*Riot Commander\\ops\\loop*`, so from any other checkout path
+               `*Riot Commander\ops\loop*`, so from any other checkout path
                the old bridge survived beside the new one, and unlike its
                model launch_loop.ps1 it never killed this checkout's prior
                loop_controller.py, so two controllers drove one window. Both
-               kills are now scoped to `<root>\\ops\\loop\\`, derived at run
+               kills are now scoped to `<root>\ops\loop\`, derived at run
                time.
   S144-T-2345  Every destructive step (sentinel delete, bridge kill) ran
                BEFORE the window bind could refuse, so a mistyped title
@@ -174,7 +174,7 @@ def _run(box: dict, args: str = "", *, windows: str = _ONE_WINDOW,
     return subprocess.run(
         [_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
          "Bypass", "-Command", command],
-        cwd=tmp, env=env, capture_output=True, text=True, timeout=300,
+        cwd=tmp, env=env, capture_output=True, text=True, timeout=300, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
@@ -208,9 +208,9 @@ def test_arms_on_the_one_titled_claude_owned_window(tmp_path):
     done = _run(box)
     assert done.returncode == 0, done.stdout + done.stderr
     # pid 99 also owns a window titled RC Exec but is not a claude process.
-    assert (box["ctl"] / "target_hwnd.txt").read_text().strip() == "111"
-    assert (box["ctl"] / "target_pid.txt").read_text().strip() == "10"
-    assert (box["ctl"] / "ahk_mode.txt").read_text().strip() == "live"
+    assert (box["ctl"] / "target_hwnd.txt").read_text(encoding="utf-8").strip() == "111"
+    assert (box["ctl"] / "target_pid.txt").read_text(encoding="utf-8").strip() == "10"
+    assert (box["ctl"] / "ahk_mode.txt").read_text(encoding="utf-8").strip() == "live"
     spawns = _lines(box, "spawn.txt")
     assert len(spawns) == 2, spawns
     assert "claude_gui_bridge.ahk" in spawns[0]
@@ -283,7 +283,7 @@ def test_deferred_waiter_gives_up_after_eight_hours(tmp_path):
     assert len(_lines(box, "sleep.txt")) == 480
     assert not _armed(box)
     assert not _lines(box, "spawn.txt")
-    note = (box["ctl"] / "mdclean_waiter_timeout.txt").read_text()
+    note = (box["ctl"] / "mdclean_waiter_timeout.txt").read_text(encoding="utf-8")
     assert "NOT armed" in note
 
 
@@ -296,7 +296,7 @@ def test_stop_dropped_while_the_waiter_waits_cancels_the_arm(tmp_path):
     assert not _armed(box)
     assert not _lines(box, "spawn.txt")
     assert (box["ctl"] / "STOP").exists(), "the operator's STOP was deleted"
-    assert "STOP" in (box["ctl"] / "mdclean_waiter_timeout.txt").read_text()
+    assert "STOP" in (box["ctl"] / "mdclean_waiter_timeout.txt").read_text(encoding="utf-8")
 
 
 def test_stop_dropped_during_the_final_settle_also_cancels(tmp_path):
@@ -360,7 +360,7 @@ def test_refusal_happens_before_any_destructive_step(tmp_path, case):
     assert not _lines(box, "spawn.txt")
     assert not _armed(box)
     assert needle in done.stderr, done.stderr
-    assert "NOT armed" in (box["ctl"] / "mdclean_waiter_timeout.txt").read_text()
+    assert "NOT armed" in (box["ctl"] / "mdclean_waiter_timeout.txt").read_text(encoding="utf-8")
 
 
 def test_mistyped_parameter_is_refused(tmp_path):
@@ -412,7 +412,7 @@ def test_script_is_ascii_lf_and_parses_under_powershell_51():
              "if ($e.Count) { $e | ForEach-Object { $_.Message }; exit 1 }")
     done = subprocess.run(
         [_powershell(), "-NoProfile", "-NonInteractive", "-Command", probe],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=120, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert done.returncode == 0, done.stdout + done.stderr
 

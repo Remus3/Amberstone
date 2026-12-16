@@ -246,7 +246,7 @@ _EMPTY_SHAPES = [
 def test_unusable_items_snapshot_raises_valueerror(tmp_path, monkeypatch, doc):
     _point_at(monkeypatch, _make_root(tmp_path, items=doc))
     monkeypatch.setattr(inv, "_facts_cache", None)
-    with pytest.raises(ValueError, match="items.json"):
+    with pytest.raises(ValueError, match=r"items\.json"):
         inv.load_item_facts()
 
 
@@ -257,7 +257,7 @@ def test_unusable_champions_snapshot_raises_valueerror(
         tmp_path, monkeypatch, doc):
     _point_at(monkeypatch, _make_root(tmp_path, champs=doc))
     monkeypatch.setattr(inv, "_marksman_cache", None)
-    with pytest.raises(ValueError, match="champions.json"):
+    with pytest.raises(ValueError, match=r"champions\.json"):
         inv.marksman_champions()
 
 

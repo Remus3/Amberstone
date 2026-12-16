@@ -1,4 +1,4 @@
-"""True-audit (s144 cycle 623) of dashboard._handler._same_origin_ok.
+r"""True-audit (s144 cycle 623) of dashboard._handler._same_origin_ok.
 
 ``_same_origin_ok`` is the same-origin rule for every state-changing POST on
 the :8888 dashboard (``Handler._csrf_ok``) and the :8890 supervisor
@@ -15,7 +15,7 @@ Defects measured on HEAD by calling the real function on a head parsed by
 * S144-T-2563 - ``urlsplit`` is lenient where a browser's Origin / Referer is
   not: it drops TAB / CR / LF anywhere and strips leading C0 controls, reads
   ``//host`` with no scheme, reads the host after a userinfo ``@`` and never
-  checks the port, so ``http://127.0.0.\\t1``, ``\\x1fhttp://127.0.0.1``,
+  checks the port, so ``http://127.0.0.\t1``, ``\x1fhttp://127.0.0.1``,
   ``//127.0.0.1``, ``http://evil.example@127.0.0.1`` and a port padded with
   NBSP all read as a clean loopback name and passed.
 * S144-T-2564 - the ``do_POST CSRF reject`` warning logged the Origin,
@@ -202,7 +202,7 @@ def test_source_hostname_contract(src, is_origin, want):
 
 def test_source_hostname_raises_value_error_on_an_unparseable_value():
     for src in ("https://[::1", "http://127.0.0.1:99999", "http://h:x"):
-        with pytest.raises(ValueError, match="IPv6|[Pp]ort"):
+        with pytest.raises(ValueError, match=r"IPv6|[Pp]ort"):
             _handler._source_hostname(src, is_origin=True)
 
 

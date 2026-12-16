@@ -64,6 +64,7 @@ def patch_key(name: str) -> tuple[int, ...]:
     Raises:
         ValueError: ``name`` is not a patch name (``is_patch_name``); arbitrary
             dotted text is refused rather than keyed (``int(" 22")`` is 22).
+
     """
     if not is_patch_name(name):
         msg = f"not a patch name: {name!a:.40}"
@@ -82,6 +83,7 @@ def _check_require(require: str | None) -> str | None:
         TypeError: ``require`` is neither a str nor None.
         ValueError: ``require`` is empty, ``.`` / ``..``, or holds a path
             separator, a drive / stream colon or a NUL.
+
     """
     if require is None:
         return None

@@ -109,6 +109,7 @@ class ScreenReadVision(GameVisionReader):
 
         Raises:
             _NoApiKeyError: no usable Anthropic key was given.
+
         """
         if not self._has_key:
             raise _NoApiKeyError

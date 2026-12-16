@@ -409,6 +409,7 @@ def upload(data: bytes) -> None:
 
     Raises:
         _UploadRejectedError: the reply is not an ``ok`` acknowledgement.
+
     """
     req = urllib.request.Request(
         _upload_url(), data=data, method="POST",
