@@ -1,4 +1,4 @@
 {
-  "_doc": "Per-host lane worktree base. Copy to ops/lane_worktrees.json (gitignored) and set base to this tree's folder under the machine's shared sidecar root. Read by ops/loop/lane_launcher.py; env RC_LANE_WORKTREE_BASE wins; empty or absent falls back to the kit's sidecar RC/Worktree folder, then <repo parent>/rc-worktrees unless that parent is a drive root (then it refuses, MAIN ORDER 2145). A machine path never goes in a tracked file.",
+  "_doc": "Per-host lane worktree base. Copy to ops/lane_worktrees.json (gitignored) and set base to this tree's folder under the machine's shared sidecar root. Read by ops/loop/lane_launcher.py resolve_worktree_base, which reads base and no other key; env RC_LANE_WORKTREE_BASE wins; an empty base, or a missing, unreadable or non-object file, counts as absent and falls back to the kit's sidecar RC/Worktree folder, then <repo parent>/rc-worktrees unless that parent is a drive root (then it refuses, MAIN ORDER 2145). A machine path never goes in a tracked file. Keys pinned to the reader by tests/test_lane_worktrees_example_keys_s144p1254.py.",
   "base": ""
 }
