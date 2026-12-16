@@ -265,7 +265,9 @@ class _PolicyCache:
                 if feat not in _KNOWN_FEATURES.get(key, set()):
                     _log.warning("feature_policy: unknown feature %r in mode %r", feat, key)
                     continue
-                if dec not in _VALID_DECISIONS:
+                # str check first: a JSON list / object is unhashable, and the
+                # TypeError would escape _try_load (S144-P-1245).
+                if not isinstance(dec, str) or dec not in _VALID_DECISIONS:
                     return None, (
                         f"invalid decision {dec!r} for {key}.{feat}"
                         f" (expected 'allow' or 'disabled')"
