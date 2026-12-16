@@ -24,6 +24,11 @@ from dashboard.builders_lcu_enrich import (
 )
 from core import carry_benchmarks as _carry_benchmarks
 from core.carry_share import dmg_share_pct, gold_share_pct
+# _as_id is the module's own documented id parser (its input contract), the
+# one mode_key_from_queue_id applies; reused so the rotating-queue check
+# reads an id exactly as the family lookup did.
+from core.queue_modes import _as_id as _queue_id_of
+from core.queue_modes import mode_key_from_queue_id
 
 # match_history.db mode strings -> the Match-V5 game_mode keys the carry
 # benchmark corpus (rewind_history.db) groups on. Used only when the row
@@ -121,19 +126,45 @@ ARENA_TEAM_ROW = {
 }
 
 
-_ARENA_QUEUES = (1700, 1710, 1750)
+# S144-U-917: a game's family comes from the core-pinned queue table
+# (core/queue_modes.py mode_key_from_queue_id: an int, an integral float or
+# a plain decimal string; junk reads unmapped, never raises), OR the LCU
+# game-mode word. The hand-kept lists this replaced missed Swiftplay (480,
+# game mode SWIFTPLAY), Legend of the Poro King (920, KINGPORO), ARAM Clash
+# (720), every ARAM Mayhem variant and a string queue id. The rotating Rift
+# modes the core table also files under "sr" keep the S144-U-498 "other"
+# bucket: they run no SR objective checks.
+_ARAM_GAME_MODES = frozenset({"ARAM", "KIWI", "KINGPORO"})
+_SR_GAME_MODES = frozenset({"CLASSIC", "SWIFTPLAY"})
+_ARENA_GAME_MODES = frozenset({"CHERRY"})
+_ROTATING_RIFT_QUEUES = frozenset({900, 1020, 1400, 1900})
 
 
-def _is_arena_game(enriched: dict | None, mode: str = "") -> bool:
+def _word(value: object) -> str:
+    """Return a mode word as trimmed upper-case text ('' for a non-str)."""
+    return value.strip().upper() if isinstance(value, str) else ""
+
+
+def _queue_family(queue_id: object) -> str:
+    """Return the core table's family for a queue id ('' when unmapped)."""
+    # sr / aram / arena / tft / jade. A rotating Rift mode (ARURF, One for
+    # All, Ultimate Spellbook, URF) reads '' here, not sr.
+    fam = mode_key_from_queue_id(queue_id) or ""
+    if fam == "sr" and _queue_id_of(queue_id) in _ROTATING_RIFT_QUEUES:
+        return ""
+    return fam
+
+
+def _is_arena_game(enriched: dict | None, mode: object = "") -> bool:
     """True for an Arena game: the store row's mode ARENA, or an Arena
     queue / CHERRY game mode on whatever enrichment exists (S144-U-505:
     an Arena game gets ARENA_TEAM_ROW with or without enrichment)."""
-    if (mode or "").upper() == "ARENA":
+    if _word(mode) == "ARENA":
         return True
     if not isinstance(enriched, dict):
         return False
-    return ((enriched.get("queue_id") or 0) in _ARENA_QUEUES
-            or (enriched.get("game_mode") or "").upper() == "CHERRY")
+    return (_queue_family(enriched.get("queue_id")) == "arena"
+            or _word(enriched.get("game_mode")) in _ARENA_GAME_MODES)
 
 
 # The "No team-level red flags" why lists only the checks the game's mode
@@ -151,30 +182,39 @@ _NO_FLAGS_CHECKED = {
 }
 
 
-def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a: int) -> list[dict]:
+def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
+                                      op_a: int, mode: object = "") -> list[dict]:
     """Team-level "what went wrong" signals derived from LCU enrichment.
 
     enriched.teams provides:  win, first_blood, first_tower, first_baron,
       first_dragon, first_inhibitor, baron_kills, dragon_kills, tower_kills,
       inhibitor_kills, rift_herald_kills, horde_kills, bans.
 
-    Heuristics per mode bucket:
-      - SR (queueId 400/420/430/440):
+    `mode` is the store row's own mode word (core/match_db.py SR / ARAM /
+    ARENA / BRAWL / TFT); only ARENA is read, as in _is_arena_game.
+
+    Heuristics per mode bucket (S144-U-917: the family is the core-pinned
+    queue table's, else the game-mode word - see _queue_family):
+      - SR (a core-table Rift queue other than the rotating modes, or
+        CLASSIC / SWIFTPLAY game mode):
           objective-control + soul + baron + tower diff
-      - ARAM / Mayhem (queueId 450 / 2400 / KIWI mode):
+      - ARAM family (a core-table ARAM queue: 450 / 720 / 920 / the 2400
+        Mayhem set; or ARAM / KIWI / KINGPORO game mode):
           tower diff + KDA disparity (only rift to push on)
-      - Arena (queueId 1750 live, 1700/1710 legacy / CHERRY mode):
+      - Arena (a core-table Arena queue, CHERRY game mode or the store
+        word ARENA):
           no team heuristics (two-player teams, no single enemy team);
           one ARENA_TEAM_ROW line says so instead of an empty column
-      - Other: degrade gracefully to operator-side death/KDA proxies.
+      - Other (URF / ARURF / One for All / Ultimate Spellbook, unknown):
+          first blood / first tower + roster aggregates + operator proxies.
 
     Each emitted item is {text, why} - `why` backs the tooltip on hover.
     """
     out: list[dict] = []
 
-    queue_id  = enriched.get("queue_id") or 0
-    game_mode = (enriched.get("game_mode") or "").upper()
-    if _is_arena_game(enriched):
+    family    = _queue_family(enriched.get("queue_id"))
+    game_mode = _word(enriched.get("game_mode"))
+    if _is_arena_game(enriched, mode):
         # Arena has no single enemy team to compare against, so the
         # team-level heuristics below are not run; the right + chronic
         # sections still fire on operator-side stats. Checked BEFORE the
@@ -191,10 +231,10 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
     if not me or not opp:
         return out
 
-    is_aram    = (queue_id in (450, 2400)
-                  or game_mode in ("ARAM", "KIWI"))
-    is_sr      = (queue_id in (400, 420, 430, 440)
-                  or (game_mode == "CLASSIC" and not is_aram))
+    is_aram    = (family == "aram"
+                  or game_mode in _ARAM_GAME_MODES)
+    is_sr      = (family == "sr"
+                  or (game_mode in _SR_GAME_MODES and not is_aram))
 
     # -- First-objective losses (works in SR + ARAM) --------------------
     if opp.get("first_blood") and not me.get("first_blood"):
@@ -422,8 +462,9 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
     # change from death / KDA proxies to the Arena line on ingest.
     enriched = current.get("enriched") if isinstance(current, dict) else None
     if isinstance(enriched, dict) and enriched.get("teams"):
-        wrong_team.extend(_compute_wrong_team_from_enriched(enriched, k, d, a))
-    elif _is_arena_game(enriched, current.get("mode") or ""):
+        wrong_team.extend(_compute_wrong_team_from_enriched(
+            enriched, k, d, a, mode=current.get("mode")))
+    elif _is_arena_game(enriched, current.get("mode")):
         wrong_team.append(dict(ARENA_TEAM_ROW))
     else:
         wrong_team.append({

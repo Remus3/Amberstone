@@ -167,7 +167,7 @@ _CENSUS = {
     'dashboard/_state_builder.py': 5,
     'dashboard/builders.py': 2,
     'dashboard/builders_home.py': 1,
-    'dashboard/builders_last_match.py': 7,
+    'dashboard/builders_last_match.py': 4,  # S144-U-917: three hand-kept queue / mode tuples now read the core table
     'dashboard/routes_build_plan.py': 2,
     'dashboard/routes_coach_choice.py': 1,
     'dashboard/routes_dictionary.py': 1,
@@ -313,8 +313,8 @@ _CENSUS = {
     'vision_server/_http.py': 3,
 }
 
-_OPERATORS = {"In": 376, "NotIn": 138}
-_TUPLE_SIZES = {2: 374, 3: 79, 4: 41, 5: 15, 6: 3, 7: 1, 22: 1}
+_OPERATORS = {"In": 373, "NotIn": 138}
+_TUPLE_SIZES = {2: 372, 3: 79, 4: 40, 5: 15, 6: 3, 7: 1, 22: 1}
 _MULTILINE_SITES = 15
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -385,10 +385,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 514
+    assert sum(_CENSUS.values()) == 511
     assert len(_CENSUS) == 253
-    assert sum(_OPERATORS.values()) == 514
-    assert sum(_TUPLE_SIZES.values()) == 514
+    assert sum(_OPERATORS.values()) == 511
+    assert sum(_TUPLE_SIZES.values()) == 511
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30
