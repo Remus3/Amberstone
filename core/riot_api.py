@@ -1,5 +1,5 @@
 # arch: Riot Web API client + rate limiter + endpoint wrappers | section=core | frozen=no
-"""Riot Web API client for the FU02 champ-select team-context fan-out.
+"""Riot Web API client: rate limiter, outcome scopes and endpoint wrappers.
 
 Single permitted module for Riot Web API access per ADR-006. Wraps:
 
@@ -22,9 +22,25 @@ Rate limiting is per-process: a dual token bucket sized to Personal-tier
 headline limits (20/s + 100/2min). Method-level limits surfaced by Riot
 in `X-Method-Rate-Limit-Count` are tracked best-effort - on a 429 the
 endpoint is skipped (caller decides retry; the dashboard renders partial
-data anyway). Live-coaching loop must NOT call this module per ADR-006;
-the only consumers are champ-select team-context fan-out + post-game
-timeline review.
+data anyway). The live-coaching loop must NOT call this module (ADR-006:
+the Web API key never drives real-time in-game advisory).
+
+Importers (every production module that imports core.riot_api):
+  - dashboard/routes_team_context.py  (the FU02 champ-select team-context
+    fan-out: rank, mastery, recent matches)
+  - dashboard/routes_scouting.py  (POST /api/scouting, roster solo ranks)
+  - dashboard/_party_mains.py  (pre-game lobby PARTY MAINS)
+  - dashboard/builders_lcu_enrich.py  (post-game Match-V5 timeline)
+  - lib/rewind_live_writer.py  (post-gameEnd match + timeline into the
+    rewind database)
+  - tft/tft_scouting.py  (TFT opponent digest, captured once per game; its
+    own docstring states its ADR-006 envelope)
+  - core/riot_retry.py  (throttle-aware retry for the offline tools, RM-484)
+  - the offline pullers under tools/ and scripts/ (rank and cohort
+    baselines, timeline ingest, replay roster, rofl archive, ladder scout,
+    match recovery, rewind catchup)
+The list is derived from the tree and pinned by
+tests/test_riot_api_consumer_list_s144p1205.py.
 
 Soft-fail invariants:
   - Missing API key file -> log WARNING once, every fn returns None.
