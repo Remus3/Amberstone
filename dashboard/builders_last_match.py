@@ -9,6 +9,7 @@ Payload-boundary slice of the former monolithic `dashboard.builders`
 working without churn. Function bodies are extracted byte-verbatim -
 behavior is pinned by the last-match / quick-review tests.
 """
+import math
 import sqlite3
 
 from dashboard._context import (
@@ -238,6 +239,50 @@ _DEATH_COST_WHY = {
 _CHRONIC_DEATHS_MIN = 3
 _CHRONIC_MODE_LABEL = {"SR": "SR", "ARAM": "ARAM", "ARENA": "Arena",
                        "BRAWL": "rotating-mode"}
+
+
+# The "High team-fight participation" standout keeps its 70 floor and is
+# vetoed when the payload's own KP band (carry_normalized.kp_pct.band, the
+# band the page paints under the KP stat) reads "avg" or "low" (S144-U-927).
+# The ARAM corpus p75 is 73.0 to 77.1, so a 70 to 77 ARAM KP painted
+# "AVG - p50 69" beside the standout: 15 of the 35 benchmarked ARAM games at
+# KP >= 70 in data/match_history.db, measured read-only 2026-12-16. Every SR
+# benchmark p75 is below 70, so no SR game is vetoed; a game with no band
+# (no benchmark, e.g. ARAM Mayhem) keeps the 70 line.
+# _compute_quick_review keeps its own `kp >= 70` test; the floor is named
+# here for the helpers below.
+_KP_STANDOUT_FLOOR = 70
+_KP_BANDS = frozenset({"low", "avg", "high"})
+_KP_VETO_BANDS = frozenset({"avg", "low"})
+
+
+def _kp_bench(current: dict) -> tuple[object, object]:
+    """Return (band, p75) of carry_normalized.kp_pct, None where unreadable."""
+    cn = current.get("carry_normalized")
+    kp = cn.get("kp_pct") if isinstance(cn, dict) else None
+    if not isinstance(kp, dict):
+        return None, None
+    band = kp.get("band") if kp.get("band") in _KP_BANDS else None
+    p75 = kp.get("p75")
+    if isinstance(p75, bool) or not isinstance(p75, (int, float)) \
+            or not math.isfinite(p75):
+        p75 = None
+    return band, p75
+
+
+def _kp_vetoed(current: dict) -> bool:
+    """Return True when the page's own KP band reads avg or low."""
+    return _kp_bench(current)[0] in _KP_VETO_BANDS
+
+
+def _kp_note_item(current: dict, kp: float) -> str:
+    """Return the KP check the "No standout positives" note names."""
+    # The band, not the 70 floor, failed a vetoed KP (S144-U-927).
+    if kp < _KP_STANDOUT_FLOOR or not _kp_vetoed(current):
+        return "KP>=70%"
+    p75 = _kp_bench(current)[1]
+    return ("KP>=70% and above its "
+            + (f"p75 of {p75:g}%" if p75 is not None else "benchmark p75"))
 
 
 def _death_bucket(enriched: object, mode: object = "") -> str:
@@ -513,7 +558,8 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
             "why": f"{int(current.get('cs') or 0)} CS at {cspm:.1f}/min - at "
                    f"or above the 8.0 CS/min standard for SR.",
         })
-    if isinstance(kp, (int, float)) and kp >= 70:
+    if isinstance(kp, (int, float)) and kp >= 70 \
+            and not _kp_vetoed(current):
         right.append({
             "text": f"High team-fight participation ({int(kp)}% KP)",
             "why": f"You took part in {int(kp)}% of team kills - strong "
@@ -534,7 +580,7 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
         if current.get("mode") == "SR":
             ran.append("CS/min>=8")
         if isinstance(kp, (int, float)):
-            ran.append("KP>=70%")
+            ran.append(_kp_note_item(current, kp))
         right.append({
             "text": "No standout positives this match",
             "why": f"None of the v1 thresholds tripped ({', '.join(ran)}, "
