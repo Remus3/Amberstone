@@ -31,7 +31,8 @@ OWN-HISTORY + INFERRED thin-sample worst case at both scales:
   - the carry row is one line, and its name and cost are each one line;
   - the "*calc" key is shown, sits in the items row after the last item, and
     is whole inside that row and the card;
-  - the thin sample reads "only 2 games" on one line inside the card.
+  - the thin sample reads "only 2 games, avg place 4.5" on one line inside the
+    card (S144-U-838 put the place back on the card; it was "only 2 games").
 NEGATIVE control: an observed (not computed) carry shows no "*calc" key.
 """
 import json
@@ -49,7 +50,7 @@ _SCALES = {
     "1080p": ({"width": 1920, "height": 1080}, ""),
     "1440p": ({"width": 2560, "height": 1440}, "&ovscale=1.333"),
 }
-_SOURCES = {"pinned": "7 games", "own_thin": "only 2 games"}
+_SOURCES = {"pinned": "7 games, avg place 3.2", "own_thin": "only 2 games, avg place 4.5"}
 # Anchors: an empty table would make every check below vacuous.
 assert len(_SCALES) == 2 and len(_SOURCES) == 2
 

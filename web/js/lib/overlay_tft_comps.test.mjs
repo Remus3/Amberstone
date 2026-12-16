@@ -344,11 +344,12 @@ test("model: the sample says games and average place in words, singular and part
   assert.strictEqual(say({ games: 6, avg_placement: null, insufficient: true }), "only 6 games");
   assert.strictEqual(say({ games: 0, avg_placement: Number.NaN }), "0 games");
   assert.strictEqual(say({}), "-", "no games count stays the dash");
-  // the PASSIVE pick card's short form: games in words, the place on the ACTIVE row
+  // S144-U-838: the PASSIVE pick card paints the same whole line as the ACTIVE
+  // row; the games-only short form (S144-U-835) is gone
   c.sample = { games: 2, avg_placement: 4.5, insufficient: true };
   const sel = compCardModel(withSelected(p, "op-ahri-line"), {}).selected;
   assert.strictEqual(sel.sample_text, "only 2 games, avg place 4.5");
-  assert.strictEqual(sel.card_sample_text, "only 2 games");
+  assert.ok(!("card_sample_text" in sel), "the short-form field is gone");
   for (const r of compCardModel(withSelected(readMock(), null), {}).list) {
     assert.ok(!/\b\d+g\b/.test(r.sample_text), r.sample_text);
     assert.ok(!r.sample_text.includes("(low)") && !r.sample_text.endsWith(" -"), r.sample_text);
@@ -521,8 +522,9 @@ test("passive card with a pick: label, badge, sample, carry, items, Start / Fina
     "Akali KDA", "Arcanist 4", "Bodyguard 2"]) {
     assert.ok(text.includes(want), `missing "${want}" in: ${text}`);
   }
-  // S144-U-835: the pick card's metadata row says games in words only
-  assert.strictEqual(t.body.querySelector(".ovc-card").querySelector(".ovc-sample").textContent, "6 games");
+  // S144-U-838: the pick card's metadata row says games AND average place
+  assert.strictEqual(t.body.querySelector(".ovc-card").querySelector(".ovc-sample").textContent,
+    "6 games, avg place 3.2");
   assert.strictEqual(zones(t.body).length, 0, "the passive card is fully click-through");
   assert.ok(!IMPERATIVE.test(text));
   assert.ok(!text.toLowerCase().includes(ENGINE.toLowerCase()));

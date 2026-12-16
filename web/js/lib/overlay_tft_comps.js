@@ -25,7 +25,7 @@
 // The four source labels are fixed by the route (R2): PINNED (the operator's
 // own file), OWN-HISTORY, CLUSTER (past lobbies, aggregate) and UNTESTED (the
 // trait-math seeds). UNTESTED never shows a number; a thin own sample says so
-// plainly ("only 2 games").
+// plainly ("only 2 games, avg place 4.5").
 //
 // R1 - STATIC. The card never reads game state: no board fit, no owned-unit
 // highlight, no contest count, no re-ordering. render() takes the TFT overlay
@@ -132,12 +132,13 @@ function _sourceLabel(c) {
 // "2g avg 4.5 (low)" named neither games nor place, and "(low)" said low what.
 // "avg place", not the dashboard's "average place": the ACTIVE row is 178 px
 // wide. A missing average adds no segment, never a "-".
-// gamesOnly: the PASSIVE pick card's form ("6 games", "only 2 games"). Its
-// metadata row holds the badges too, and a worded place does not fit beside
-// PINNED + INFERRED (68 px left) without a second line the 228 px slot does
-// not have (the worst card measured 225 of 226 before S144-U-837 put the carry
-// row on one line); the place rides the ACTIVE row.
-function _sampleText(c, label, gamesOnly = false) {
+// S144-U-838: the PASSIVE pick card paints this same line. S144-U-835 cut it
+// to games only while the worst card used 225 of 226 px. S144-U-837 freed
+// that height, and a line that does not fit beside the badges drops whole to
+// the row's second line (S144-U-835), the line an OWN-HISTORY + INFERRED card
+// already spends, so no card grows past that case (189.9 px at 1080, 251.0 px
+// at 1440, measured).
+function _sampleText(c, label) {
   if (label === "UNTESTED") return "UNTESTED";
   const s = _obj(c.sample);
   const games = _int(s.games, 0, 9999);
@@ -145,7 +146,7 @@ function _sampleText(c, label, gamesOnly = false) {
   const avg = typeof s.avg_placement === "number" && Number.isFinite(s.avg_placement)
     ? s.avg_placement.toFixed(1) : null;
   const n = `${s.insufficient === true ? "only " : ""}${games} ${games === 1 ? "game" : "games"}`;
-  return avg === null || gamesOnly ? n : `${n}, avg place ${avg}`;
+  return avg === null ? n : `${n}, avg place ${avg}`;
 }
 
 function _traits(c) {
@@ -222,8 +223,6 @@ function _selectedModel(c, label, sample) {
     stage_text: stageText,
     traits,
     traits_text: traits.length ? traits.join(", ") : DASH,
-    // S144-U-835: the pick card's own short form; sample_text stays whole
-    card_sample_text: _sampleText(c, label, true),
   };
 }
 
@@ -709,7 +708,7 @@ function _paint(dom, m, handlers) {
     // the whole text on title so a clamped line is never silently lost
     _setAttr(dom.cardLabel, "title", s.label);
     // an UNTESTED comp's badge already says it; the slot then stays empty
-    _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.card_sample_text);
+    _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.sample_text);
     _setText(dom.carryName, s.carry.name);
     // an ellipsised carry name keeps its whole text on title (S144-U-837)
     _setAttr(dom.carryName, "title", s.carry.name);

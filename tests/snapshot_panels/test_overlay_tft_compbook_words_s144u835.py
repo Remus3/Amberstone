@@ -26,10 +26,14 @@ has 68 px left, and the worst-case card already uses 225 of the 228 px slot,
 so a worded place would need a line the slot does not have. .ovc-id wraps,
 so a sample that still does not fit (OWN-HISTORY + INFERRED, 38 px left)
 drops WHOLE to its own line instead of being cut.
+S144-U-838 SUPERSEDES the games-only card: once S144-U-837 freed the slot,
+the pick card paints the same whole line as its ACTIVE row ("6 games, avg
+place 3.2"); a line that does not fit beside the badges still drops whole.
 
 WHAT IS MEASURED (headless Chromium, the painted widget):
-  - the fixture picks' cards read exactly "6 games" (PINNED), "only 2 games"
-    (OWN-HISTORY, INFERRED) and "9 games" (CLUSTER);
+  - the fixture picks' cards read exactly "6 games, avg place 3.2" (PINNED),
+    "only 2 games, avg place 4.5" (OWN-HISTORY, INFERRED) and "9 games, avg
+    place 3.9" (CLUSTER) - S144-U-838;
   - each card sample is one line of text at 11 px or more, inside its row
     and its card, and the widget has no horizontal or vertical clip;
   - every ACTIVE row sample (and its aria-label) has the worded shape, with
@@ -55,11 +59,11 @@ _SCALES = {
     "1440p": ({"width": 2560, "height": 1440}, "&ovscale=1.333"),
 }
 
-# pick -> the exact sample its card paints
+# pick -> the exact sample its card paints (S144-U-838: the whole line)
 _PICKS = {
-    "op-ahri-line": "6 games",
-    "c-5d21e8a0b4": "only 2 games",
-    "l-a41c09d7e2": "9 games",
+    "op-ahri-line": "6 games, avg place 3.2",
+    "c-5d21e8a0b4": "only 2 games, avg place 4.5",
+    "l-a41c09d7e2": "9 games, avg place 3.9",
 }
 # comp -> the full line its ACTIVE row paints
 _ROWS = {
