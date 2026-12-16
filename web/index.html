@@ -1642,7 +1642,7 @@
               <option value="arcane">Arcane</option>
             </select>
           </label>
-          <label class="settings-row" data-tt="Render deterministic mock data on panels that have no live game data. Useful during UI work; default OFF for normal operation. Each panel decides per-render whether to honor body[data-ui-mock] - empty live data + mock toggle ON renders the panel's mock fixture instead of the empty state.">
+          <label class="settings-row" data-tt="Render deterministic mock data on panels that have no live game data. Useful during UI work; default OFF for normal operation. Each panel decides per-render whether to honor body[data-ui-mock] - empty live data + mock toggle ON renders the panel's mock fixture instead of the empty state. A ?ui_mock=1 URL param turns it on for that session only and does not change the saved choice.">
             <input type="checkbox" id="set-ui-mock" />
             <span>Dev UI mock data (panels render fixtures when no live game)</span>
           </label>

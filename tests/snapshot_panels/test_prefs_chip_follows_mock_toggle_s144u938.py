@@ -46,8 +46,11 @@ def _open(ctx, mock_server, seed: bool):
         page.add_init_script(_SEED_ONCE)
     errors: list = []
     page.on("pageerror", lambda err: errors.append(str(err)))
+    # S144-U-941: no ?ui_mock=1 here. The box now shows the SESSION's mock
+    # state, so under the URL flag it reads checked whatever is stored and a
+    # check is a no-op; these cases pin the STORED flag the chip shows.
     page.goto(
-        mock_server.url + "/?ui_mock=1#settings",
+        mock_server.url + "/#settings",
         wait_until="domcontentloaded",
         timeout=15_000,
     )

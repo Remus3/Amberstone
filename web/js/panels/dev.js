@@ -82,6 +82,14 @@ function _settingsRefresh() {
     document.body.dataset.uiMock = v ? "1" : "";
     document.dispatchEvent(new CustomEvent("rc:prefs-changed"));
   });
+  // S144-U-941: the box shows the SESSION's mock state, like the theme
+  // select below shows a ?theme= override. main.js's boot IIFE sets
+  // body[data-ui-mock] from the stored flag OR a session-only ?ui_mock=1
+  // param, and cb() above read the stored flag alone, so URL-forced mock
+  // rendered fixtures beside an unchecked box. Reflecting writes nothing;
+  // a change still applies live and persists.
+  const mockCb = document.getElementById("set-ui-mock");
+  if (mockCb) mockCb.checked = document.body.dataset.uiMock === "1";
   // item 1 Phase 5 (2026-07-11): champ-select auto-push toggles, relocated
   // from the in-panel build-chooser control. INVERTED (checked unless "0") so
   // they default ON - champ_select._csvGetPushFlags reads the SAME 3 flat keys.
