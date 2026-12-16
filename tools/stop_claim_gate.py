@@ -5288,6 +5288,35 @@ _FUNC_SET_REF = re.compile(
     r"|(?P<num>[1-9])|(?P<count>#)|(?P<sign>[@*]))")
 
 
+# S144-Q-455: a `set` that moves no position a function body reads, so
+# S144-Q-361 binds the call's words there (_func_set_kept, under
+# _FUNC_CALL_SHIFT). Measured with Git Bash 5.2.37: `f(){ set -e; git -C
+# <rc> commit $1; }; f -n` and `f(){ git -C <rc> commit $1; set -- a; };
+# f -n` run the commit with `-n` in <rc>; `set -n` / `set -o noexec`
+# runs none, and `set -e a`, `set -e --`, `set -o pipefail x` bind new
+# positions. An option-only `set`: one or more `-X` / `+X` words of the
+# letters listed, or an `-o` / `+o` (the cluster's last letter) with a
+# name listed, and no other word. Left out on purpose, so still a move:
+# `n` / noexec (bash runs nothing), `t` / onecmd, `k` / keyword, `f` /
+# noglob (each changes what bash runs or how it reads a word), every
+# unlisted name, a bare `set`, a lone `-`, a quoted or expanded word.
+_FUNC_SET_OPTIONS = re.compile(
+    r"set(?:[ \t]+(?:[-+][abehmpuvxBCEHPT]*o[ \t]+(?:allexport|errexit"
+    r"|errtrace|functrace|hashall|monitor|noclobber|notify|nounset"
+    r"|pipefail|verbose|xtrace)|[-+][abehmpuvxBCEHPT]+))+[ \t]*")
+# S144-Q-455: a loop word: a statement before a `set -- WORDS` runs again
+# after it in a loop, so no such `set` is kept in a body holding one.
+_FUNC_SET_LOOP = re.compile(
+    r"(?<![\w-])(?:while|until|for|select|do)(?![\w-])")
+# S144-Q-455: a position reference left as written, quoted or not: a `$`
+# before a digit, `@`, `*` or `#`, or a `${` (an optional `#` / `!`)
+# before one. A later statement holding one keeps a `set -- WORDS` a
+# move: S144-Q-447 rewrote every form it reads into the words, so what
+# is left (`${1:-x}`, a reference after an `eval`) would read the call's
+# word where bash reads the set's.
+_FUNC_SET_LATER_REF = re.compile(r"\$(?:[0-9@*#]|\{[#!]?[0-9@*#])")
+
+
 def _func_set_words(text: str) -> "tuple | None":
     """Return the words a `set -- WORDS` TEXT binds, or None (S144-Q-447).
 
@@ -6493,10 +6522,35 @@ def _func_moves(statements: "tuple | list") -> bool:
     """Return whether STATEMENTS may move their positions (S144-Q-361).
 
     True when a _FUNC_POS_MOVE word stands in one, read with quotes
-    masked. Pure.
+    masked. S144-Q-455: under _FUNC_CALL_SHIFT not for a statement
+    _func_set_kept keeps. Pure.
     """
-    return any(_FUNC_POS_MOVE.search(_QUOTED.sub("''", statement))
-               for statement in statements)
+    for index, statement in enumerate(statements):
+        if not _FUNC_POS_MOVE.search(_QUOTED.sub("''", statement)):
+            continue
+        if (_FUNC_CALL_SHIFT.get() is True
+                and _func_set_kept(statements, index)):
+            continue
+        return True
+    return False
+
+
+def _func_set_kept(statements: "tuple | list", index: int) -> bool:
+    """Return whether STATEMENTS[INDEX] moves no position read (S144-Q-455).
+
+    True when, past its heads, it is an option-only `set`
+    (_FUNC_SET_OPTIONS), or a readable `set -- WORDS` (_func_set_words)
+    in a body holding no loop word (_FUNC_SET_LOOP) whose later
+    statements read no position as written (_FUNC_SET_LATER_REF). Pure.
+    """
+    text = _past_heads(_bare(statements[index]))[0].strip()
+    if _FUNC_SET_OPTIONS.fullmatch(text):
+        return True
+    return (_func_set_words(text) is not None
+            and not any(_FUNC_SET_LOOP.search(_QUOTED.sub("''", statement))
+                        for statement in statements)
+            and not any(_FUNC_SET_LATER_REF.search(statement)
+                        for statement in statements[index + 1:]))
 
 
 def _func_pos_refs(text: str) -> bool:

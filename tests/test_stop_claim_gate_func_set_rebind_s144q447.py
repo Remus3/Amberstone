@@ -130,13 +130,11 @@ UNCHANGED_AT_RC = [
     "f(){ set -- -n; git -C ../rc commit -n; }; f a",
     "f(){ set -e; git -C ../rc commit -n; }; f",
 ]
-# Bash runs the commit in rc; not counted, accepted residue: a set word
-# keeps S144-Q-361 from binding the call's own words (a statement before
-# the `set`), and a `set` this row does not read binds none (a quoted or
+# Bash runs the commit in rc; not counted, accepted residue: a `set`
+# this row does not read binds none (a quoted or
 # expanded word, a chained or conditional `set`, a `set` in a subshell or
 # a substitution ends the reading), and `${1:-x}` is no form it rewrites.
 STILL_MISSED = [
-    "f(){ git -C ../rc commit $1; set -- a; }; f -n",
     "f(){ set -- '-n'; git -C ../rc commit $1; }; f a",
     "f(){ set -- -n; set -- $1; git -C ../rc commit $1; }; f a",
     "f(){ true && set -- -n; git -C ../rc commit $1; }; f a",
@@ -146,6 +144,14 @@ STILL_MISSED = [
     ("f(){ set -- -n; echo $(set -- a) >/dev/null; "
      "git -C ../rc commit $1; }; f a"),
     "f(){ set -- -n; git -C ../rc commit ${1:-x}; }; f a",
+]
+
+
+# Was STILL_MISSED here: S144-Q-455 binds the call's words in the
+# statement before a readable `set` no later statement reads around
+# (Git Bash 5.2.37 runs the commit in rc).
+COUNTED_SINCE_S144Q455 = [
+    "f(){ git -C ../rc commit $1; set -- a; }; f -n",
 ]
 
 
@@ -244,6 +250,14 @@ def test_still_missed(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert gate._has_bypass(shape) is False
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+
+
+@pytest.mark.parametrize("shape", COUNTED_SINCE_S144Q455)
+def test_counted_since_s144q455(shape, tmp_path):
+    caller, rc_common = _repos(tmp_path)
+    assert _before(gate._has_bypass, shape) is False
+    assert gate._has_bypass(shape) is True
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 def test_the_hint_names_a_set_word():
