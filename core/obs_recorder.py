@@ -69,7 +69,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
 from core import disk_guard as _dg
-from core.obs_frame_source import loop_settings
+from core.obs_frame_source import loop_settings, session_connect_kwargs
 from core.vod_alignment import AlignmentTracker, Poll
 
 _log = logging.getLogger("rc.obs_recorder")
@@ -287,7 +287,8 @@ async def _default_session_factory(cfg: dict, on_event: Callable[[dict], None]):
         return None
     url = settings["url"]
     try:
-        ws = await websockets.connect(url, open_timeout=4)
+        # S144-P-1259: no system proxy, frame-sized message cap.
+        ws = await websockets.connect(url, **session_connect_kwargs())
     except Exception as exc:  # noqa: BLE001
         _log.debug("OBS recorder connect failed for %s: %s", url, exc)
         return None

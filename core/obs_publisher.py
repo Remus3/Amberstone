@@ -67,7 +67,7 @@ from pathlib import Path
 
 import websockets
 
-from core.obs_frame_source import loop_settings
+from core.obs_frame_source import loop_settings, session_connect_kwargs
 
 _log = logging.getLogger("rc.obs_publisher")
 _APP_DIR = Path(__file__).resolve().parent.parent
@@ -465,7 +465,8 @@ class OBSPublisher:
 
         while not self._stop.is_set():
             try:
-                async with websockets.connect(url, open_timeout=4) as ws:
+                # S144-P-1259: no system proxy, frame-sized message cap.
+                async with websockets.connect(url, **session_connect_kwargs()) as ws:
                     if not await self._identify(ws, password):
                         _log.warning("OBS auth failed; will retry in %ds",
                                      _BACKOFF_AFTER_AUTH_FAIL_S)

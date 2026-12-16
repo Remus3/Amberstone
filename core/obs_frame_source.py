@@ -88,6 +88,8 @@ _CLOSE_TIMEOUT_S = 1.0
 # S144-T-912: a native-resolution JPEG, base64-encoded inside JSON, passes
 # the websockets default 1 MiB cap; 32 MiB still bounds a hostile peer.
 _MAX_MESSAGE_BYTES = 32 * 1024 * 1024
+# S144-P-1259: the long-lived publisher / recorder sessions keep their 4 s open.
+_SESSION_OPEN_TIMEOUT_S = 4.0
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 4455
 _DEFAULT_SOURCE = "Game Capture"
@@ -278,6 +280,20 @@ def _connect_kwargs(timeout_s) -> dict:
     return {
         "open_timeout": min(_clamp_timeout(timeout_s), _OPEN_TIMEOUT_CAP_S),
         "close_timeout": _CLOSE_TIMEOUT_S,
+        "max_size": _MAX_MESSAGE_BYTES,
+        "proxy": None,
+    }
+
+
+# S144-P-1259 (S144-T-919 network half): the publisher loop and the recorder
+# connect with no system proxy and the frame-sized message cap, as the
+# one-shot round trip does, since the keep-warm grab pulls a screenshot over
+# the publisher's session. The open stays bounded at the 4 s both callers
+# already used.
+def session_connect_kwargs() -> dict:
+    """Return websockets.connect options for a long-lived OBS session."""
+    return {
+        "open_timeout": _SESSION_OPEN_TIMEOUT_S,
         "max_size": _MAX_MESSAGE_BYTES,
         "proxy": None,
     }
