@@ -1056,6 +1056,30 @@ function _replayViewWireOnce() {
   try { wireReplayEventsOnce(); } catch (_) {}
   // R30 page-6: let a timeline-row click drive the scrubber above.
   try { setReplaySeekHandler(_replaySeekToClock); } catch (_) {}
+  _replayGridWatchFit();
+}
+// S144-U-890: the scoreboard head is sticky to its nearest scroll container.
+// The wrap scrolls only sideways (RM-1777; it grows with its rows, S144-U-879),
+// so while it is a scroll container the head scrolled away with the pane on a
+// 16-player Arena game. Mark whether the table is wider than the wrap; where
+// it fits, primitives.css clips the wrap instead (not a scroll container), so
+// the head sticks to the pane. Both boxes are watched: a window resize moves
+// the wrap, new rows or names move the table.
+// Guard: tests/snapshot_panels/test_replay_grid_sticky_head_s144u890.py.
+function _replayGridSyncFit(wrap, table) {
+  const wide = table.getBoundingClientRect().width > wrap.clientWidth + 0.5;
+  const mark = wide ? "true" : "false";
+  if (wrap.dataset.xscroll !== mark) wrap.dataset.xscroll = mark;
+}
+function _replayGridWatchFit() {
+  const wrap = document.querySelector(".replay-grid-wrap");
+  const table = wrap && wrap.querySelector("table");
+  if (!table) return;
+  _replayGridSyncFit(wrap, table);
+  if (typeof ResizeObserver !== "function") return;
+  const ro = new ResizeObserver(() => _replayGridSyncFit(wrap, table));
+  ro.observe(wrap);
+  ro.observe(table);
 }
 
 export {

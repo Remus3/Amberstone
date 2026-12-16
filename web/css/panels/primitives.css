@@ -457,6 +457,16 @@ body > header { transition: height 180ms ease; }
   /* S144-U-185: sizes the grid note to the visible pane (cqw below). */
   container-type: inline-size;
 }
+/* S144-U-890: where the table fits (dev.js marks data-xscroll="false") the
+ * wrap clips instead of scrolling. clip is no scroll container, so the
+ * sticky head cells stick to the scrolling pane and stay in view down a
+ * 16-player Arena scoreboard; the rounded clip is kept. Where the table is
+ * wider the wrap keeps overflow: auto and its sideways scroll (RM-1777).
+ * Pin: test_replay_grid_sticky_head_s144u890.py. */
+.replay-grid-wrap[data-xscroll="false"] { overflow: clip; }
+/* The pinned head's inset: the top padding of the box it sticks to, the
+ * pane (padding above) here, the view section below 720 px (rule there). */
+.replay-main-pane { --replay-head-inset: var(--panel-padding); }
 /* S144-U-880: a sideways-scrolling wrap is a Tab stop; it draws the system
  * ring, not the UA one (near-black here). Outer: an inset shadow paints
  * under the opaque sticky head cells and the row tints. The pane's padding
@@ -513,6 +523,9 @@ body > header { transition: height 180ms ease; }
     overflow-x: clip;
     overflow-y: visible;
     padding: var(--panel-padding-comp);
+    /* S144-U-890: the pane no longer scrolls, so the head sticks to the
+     * view section: its top padding (#view-replay, above). */
+    --replay-head-inset: var(--space-4);
   }
 }
 .replay-grid {
@@ -525,7 +538,11 @@ body > header { transition: height 180ms ease; }
   text-align: left;
   padding: var(--space-2) var(--panel-gap-tight);
   background: var(--surface-head);
-  position: sticky; top: 0;
+  /* S144-U-890: a sticky box stops at its scroller's padding edge, so a
+   * top of 0 left the pane's top padding as a strip where rows slid past
+   * above the pinned head. Minus that padding pins it to the visible top
+   * edge. 0 inside the wrap (no padding, no y scroll there). */
+  position: sticky; top: calc(-1 * var(--replay-head-inset, 0px));
   font-size: var(--fs-xs); letter-spacing: 0.1em;
   color: var(--text-dim);
   text-transform: uppercase;
