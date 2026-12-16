@@ -9290,15 +9290,21 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   //     `title` is cleared so Chromium's delayed popup never shadows ours.
   // Event delegation on document.body - catches dynamically-rendered
   // elements too (champion-pill, item tiles, etc.) without re-init.
+  // S144-U-849: a keyboard focus (:focus-visible) shows the same tooltip,
+  // anchored under the focused control instead of at the cursor; focusout,
+  // Escape or a click hides it. The focus path reads a native title and
+  // never strips it, so a screen-reader user keeps the control's name.
   (function initTooltips() {
     const tip = document.createElement("div");
     tip.className = "app-tooltip";
     document.body.appendChild(tip);
     let activeEl = null;
+    let byFocus = false;     // S144-U-849: shown for keyboard focus
     let hideTimer = null;
     const MARGIN = 6;        // viewport-edge breathing room
     const OFFSET = 6;        // gap between cursor and tip (small -> "just beneath cursor")
     let cursorX = 0, cursorY = 0;
+    const TT_SEL = "[title], [data-tt], [data-tt-html]";
 
     function capture(el) {
       if (el.hasAttribute("title")) {
@@ -9328,6 +9334,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // sat in this function is gone - all coords are now in plain
     // viewport CSS pixels.
     function place() {
+      if (byFocus && !(activeEl && activeEl.isConnected)) { hide(); return; }
       tip.style.left = "-9999px"; tip.style.top = "-9999px";
       const tr = tip.getBoundingClientRect();
       const trW = tr.width;
@@ -9337,6 +9344,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // Default: just below-right of the cursor.
       let left = cursorX + OFFSET;
       let top  = cursorY + OFFSET;
+      if (byFocus) {
+        // S144-U-849: under the focused control's left edge; above it
+        // when the viewport has no room below.
+        const ar = activeEl.getBoundingClientRect();
+        left = ar.left;
+        top  = ar.bottom + OFFSET;
+        if (top + trH > vh - MARGIN && ar.top - OFFSET - trH >= MARGIN) {
+          top = ar.top - OFFSET - trH;
+        }
+      }
       // Edge clamp: if the natural position runs off the right or bottom,
       // pull back inside the viewport. Reading order is preserved (still
       // grows down + right whenever there's room) without flipping above
@@ -9348,16 +9365,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       tip.style.left = left + "px";
       tip.style.top  = top  + "px";
     }
-    function show(el) {
+    function show(el, focus) {
       // s162 v9: rich tooltips. If `data-tt-html` is set, render it as
       // rich markup - rebuilt from an allowlist (div / span / b / i / br
       // + class) by lib/helpers.renderTooltipHtml, never via innerHTML, so
       // attribute text cannot execute (CodeQL js/xss-through-dom). Falls
       // back to plain `data-tt`/`title` text-only path otherwise.
+      // S144-U-849: the focus path reads the title without stripping it.
       const html = el.getAttribute("data-tt-html");
-      const text = capture(el);
+      const text = focus
+        ? (el.getAttribute("title") || el.getAttribute("data-tt") || "")
+        : capture(el);
       if (!html && !text) return;
       activeEl = el;
+      byFocus = !!focus;
       if (html) {
         renderTooltipHtml(tip, html);
       } else {
@@ -9368,29 +9389,58 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     function hide() {
       activeEl = null;
+      byFocus = false;
       tip.classList.remove("show");
     }
     // Track cursor continuously - mousemove fires during hover so the tip
     // follows the pointer if the user drags the cursor inside the anchor.
+    // A focus-shown tip stays on its control.
     document.body.addEventListener("mousemove", e => {
       cursorX = e.clientX; cursorY = e.clientY;
-      if (activeEl) place();
+      if (activeEl && !byFocus) place();
     });
     document.body.addEventListener("mouseover", e => {
       cursorX = e.clientX; cursorY = e.clientY;
-      const el = e.target.closest && e.target.closest("[title], [data-tt], [data-tt-html]");
+      const el = e.target.closest && e.target.closest(TT_SEL);
       if (!el || el === activeEl) return;
       clearTimeout(hideTimer);
       show(el);
     });
     document.body.addEventListener("mouseout", e => {
-      const el = e.target.closest && e.target.closest("[title], [data-tt], [data-tt-html]");
+      const el = e.target.closest && e.target.closest(TT_SEL);
       if (!el) return;
+      if (byFocus) return;  // the pointer does not own a focus-shown tip
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, 80);
     });
+    // S144-U-849: keyboard focus. Only a :focus-visible focus shows the
+    // tip, so a mouse click that focuses a control adds no second one.
+    document.addEventListener("focusin", e => {
+      const t = e.target;
+      if (!t || !t.matches || !t.matches(":focus-visible")) return;
+      const el = t.closest && t.closest(TT_SEL);
+      if (!el) return;
+      clearTimeout(hideTimer);
+      show(el, true);
+    });
+    document.addEventListener("focusout", () => {
+      if (!byFocus) return;
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => { if (byFocus) hide(); }, 0);
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && activeEl) hide();
+    }, true);
     // Kill any stuck tip when the anchor scrolls / resizes / user clicks.
-    window.addEventListener("scroll", hide, true);
+    // A focus-shown tip follows its control through a scroll (a Tab stop
+    // scrolled into view must not lose its tip).
+    window.addEventListener("scroll", () => {
+      if (byFocus && activeEl && activeEl.contains(document.activeElement)) {
+        place();
+      } else {
+        hide();
+      }
+    }, true);
     window.addEventListener("resize", hide);
     document.body.addEventListener("click", hide, true);
   })();
