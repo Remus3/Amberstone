@@ -12,7 +12,8 @@ import { championTags, preloadChampionTags } from '../lib/champion_tags.js';
 import { fetchBuildOrder, getCachedBuildOrder } from './build_order.js';
 import { archetypeChipHtml } from './archetype_chip.js';
 import { dedupFetch } from '../lib/dedup_fetch.js';
-import { queueLabel } from '../lib/queue_names.js';
+import { queueLabel, queueIdOf, queueName } from '../lib/queue_names.js';
+import { CS_ADAPT_MODE } from '../lib/cs_adaptation.js';
 import { findLocalCell } from '../lib/local_cell.js';
 import {
   fetchCcBlendedEhpThreat, getCachedCcBlendedEhpThreat,
@@ -411,11 +412,25 @@ let _csvActiveRound = null;
 // flipped 1700 -> 1750 (verified via /lol-game-queues/v1/queues
 // catalog); 1700/1710 retained as legacy aliases for historical match
 // data still in rewind_history.db.
+// S144-U-905: the queue -> sr / aram / arena family is the dashboard's
+// core-pinned table (lib/cs_adaptation.js CS_ADAPT_MODE, held equal to
+// core/queue_modes.py by tests/test_cs_adaptation_queue_parity_true_audit_
+// s144t508.py), not a hand-kept subset: this read ARAM only for 450 / 920 /
+// 2400, so 720 ARAM Clash and the Mayhem variants (2401 / 2403 / 2405 / 2410
+// / 2450) without cs.is_aram got the SR draft layout. A queue the table does
+// not hold (the rotating 900 / 1020 / 1400 / 1900, an unknown id) is null.
+function _csvQueueFamily(cs) {
+  const q = queueIdOf(cs && cs.queue_id);
+  if (q === null) return null;
+  const fam = CS_ADAPT_MODE[q];
+  return typeof fam === "string" ? fam : null;
+}
+
 function _csvDetectMode(cs) {
   if (!cs) return "sr";
-  const q = (cs.queue_id | 0);
-  if (q === 1700 || q === 1710 || q === 1750) return "arena";
-  if (cs.is_aram || q === 450 || q === 920 || q === 2400) return "aram";
+  const fam = _csvQueueFamily(cs);
+  if (fam === "arena") return "arena";
+  if (cs.is_aram || fam === "aram") return "aram";
   return "sr";
 }
 
@@ -4546,9 +4561,14 @@ function _csvResolveRole(cs) {
   // Mayhem is queue 2400 (KIWI), not 920 - 920 is Legend of the Poro
   // King (ARAM-family). Real Mayhem games were falling through to the
   // SR position logic and never showing the MAYHEM badge.
-  if (cs.queue_id === 1700 || cs.queue_id === 1710 || cs.queue_id === 1750) return "ARENA";
-  if (cs.queue_id === 450 || cs.queue_id === 920) return "ARAM";
-  if (cs.queue_id === 2400) return "MAYHEM";
+  // S144-U-905: the family comes from the same table as _csvDetectMode, so
+  // 720 reads ARAM and every Mayhem variant (and a digit-string id) MAYHEM;
+  // the strict 450 / 920 / 2400 checks sent those to the SR position read.
+  const fam = _csvQueueFamily(cs);
+  if (fam === "arena") return "ARENA";
+  if (fam === "aram") {
+    return queueName(cs.queue_id) === "ARAM Mayhem" ? "MAYHEM" : "ARAM";
+  }
   // SR: read assignedPosition from my local cell. S144-T-1714: the -1
   // "no local cell" sentinel (or an absent cell) matches no row.
   const me = findLocalCell(cs);

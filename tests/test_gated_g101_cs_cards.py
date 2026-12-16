@@ -323,10 +323,25 @@ def test_pbw_mode_map_matches_the_page():
 
 def test_detect_mode_mirrors_csv_detect_mode():
     body = re.search(r"function _csvDetectMode\(cs\) \{(.*?)\n\}", _src(CS_JS), re.S).group(1)
-    assert 'q === 1700 || q === 1710 || q === 1750) return "arena"' in body
-    assert 'cs.is_aram || q === 450 || q === 920 || q === 2400) return "aram"' in body
+    assert 'const fam = _csvQueueFamily(cs);' in body
+    assert 'if (fam === "arena") return "arena";' in body
+    assert 'if (cs.is_aram || fam === "aram") return "aram";' in body
+    fam = re.search(r"function _csvQueueFamily\(cs\) \{(.*?)\n\}", _src(CS_JS), re.S).group(1)
+    assert "queueIdOf(cs && cs.queue_id)" in fam and "CS_ADAPT_MODE[q]" in fam
     assert list(starmap(g.detect_mode, ((420, False), (450, False), (1750, True), (400, True), (None, None)))) == \
         ["sr", "aram", "arena", "aram", "sr"]
+    # S144-U-905: 720 and the Mayhem variants are ARAM by the queue id alone; a
+    # digit string reads as its number; a non-integer is no queue.
+    assert [g.detect_mode(q, None) for q in (720, 2401, 2403, 2405, 2410, 2450, "2401", "1750")] == \
+        ["aram"] * 7 + ["arena"]
+    assert [g.detect_mode(q, None) for q in (450.5, "450.5", [450], True, 900, 1900)] == ["sr"] * 6
+
+
+def test_detect_mode_families_match_core_queue_modes():
+    # S144-U-905: the tool's copy of the family sets is core's aram / arena keys.
+    from core.queue_modes import QUEUE_ID_TO_MODE_KEY
+    assert g.ARAM_QUEUES == {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "aram"}
+    assert g.ARENA_QUEUES == {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "arena"}
 
 
 def test_cards_render_only_on_the_sr_path():

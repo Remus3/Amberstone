@@ -240,12 +240,38 @@ def _shown(b) -> bool | None:
     return bool(b.get("visible")) and w > 0 and h > 0
 
 
+# S144-U-905: champ_select.js _csvQueueFamily reads the family from
+# lib/cs_adaptation.js CS_ADAPT_MODE (held equal to core/queue_modes.py); these
+# are that table's aram and arena keys, pinned against core.queue_modes by
+# tests/test_gated_g101_cs_cards.py. This tool runs standalone, so it keeps a
+# copy instead of importing core.
+ARAM_QUEUES = frozenset({450, 720, 920, 2400, 2401, 2403, 2405, 2410, 2450})
+ARENA_QUEUES = frozenset({1700, 1710, 1750})
+_DECIMAL_ID = re.compile(r"[1-9][0-9]{0,8}")
+_MAX_SAFE_INT = 2 ** 53 - 1
+
+
+def _queue_id(v) -> int | None:
+    """lib/queue_names.js queueIdOf: a positive integer or its plain decimal string."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float):
+        if not v.is_integer():
+            return None
+        v = int(v)
+    if isinstance(v, int):
+        return v if 0 < v <= _MAX_SAFE_INT else None
+    if isinstance(v, str) and _DECIMAL_ID.fullmatch(v):
+        return int(v)
+    return None
+
+
 def detect_mode(queue_id, is_aram) -> str:
     """champ_select.js _csvDetectMode: the strip's data-mode."""
-    q = int(queue_id) if _is_num(queue_id) else 0
-    if q in (1700, 1710, 1750):
+    q = _queue_id(queue_id)
+    if q in ARENA_QUEUES:
         return "arena"
-    if is_aram is True or q in (450, 920, 2400):
+    if is_aram is True or q in ARAM_QUEUES:
         return "aram"
     return "sr"
 
