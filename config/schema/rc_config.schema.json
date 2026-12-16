@@ -25,7 +25,9 @@
     "restart_cooldown_seconds",
     "backup_retention_count",
     "deploy_script",
-    "api_key_file"
+    "api_key_file",
+    "daily_budget_usd",
+    "warn_at_fraction"
   ],
 
   "field_types": {
@@ -43,13 +45,17 @@
     "max_restart_attempts":       "integer",
     "restart_window_seconds":     "number",
     "restart_cooldown_seconds":   "number",
-    "backup_retention_count":     "integer"
+    "backup_retention_count":     "integer",
+    "daily_budget_usd":           "number",
+    "warn_at_fraction":           "number"
   },
 
   "_field_notes": {
     "heartbeat_interval_s": "Read by main.py when constructing DevRuntime. Default 1.0s if absent. Not present in the live rc_config.json today - main.py falls back to hardcoded default.",
     "command_poll_interval_s": "Read by main.py when constructing DevRuntime. Default 0.5s if absent. Not present in live rc_config.json today.",
     "heartbeat_timeout": "max_heartbeat_age_seconds (here) is read directly by rc_supervisor.py (FROZEN). Validator covers the non-frozen read path; the frozen read is self-documenting.",
-    "app_cmd": "Must be a list with at least one element. First element is the Python executable."
+    "app_cmd": "Must be a list with at least one element. First element is the Python executable.",
+    "daily_budget_usd": "Daily API spend cap in USD, read by core/cost_tracker.py from its merge of this file and config/coach_settings.json (a copy there wins). Absent or 0 = unlimited; a malformed value is logged and read as unlimited. Not in the shipped file.",
+    "warn_at_fraction": "Fraction of daily_budget_usd at which the cost banner turns warn, read by core/cost_tracker.py. Default 0.75. Not in the shipped file."
   }
 }

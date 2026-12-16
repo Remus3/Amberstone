@@ -373,6 +373,10 @@ def _validate_spec(spec: _ConfigSpec) -> ValidationResult:
 # only reader, ops/rc_file_bridge.py, was deleted with the cross-Claude bridge
 # (ADR-012). tests/test_rc_config_keys_s144p1234.py pins every key the
 # supervisor and main.py read as declared here, and every key here as read.
+# S144-P-1235: daily_budget_usd and warn_at_fraction are the spend cap and the
+# banner warn threshold core/cost_tracker.py reads from its merge of this file
+# and config/coach_settings.json; this file owns them (a malformed cap used to
+# reach float() at call time and read as unlimited, with no boot report).
 _RC_CONFIG_SPEC = _ConfigSpec(
         rel_path="ops/rc_config.json",
         required_keys=[
@@ -387,6 +391,8 @@ _RC_CONFIG_SPEC = _ConfigSpec(
             "max_restart_attempts", "restart_window_seconds",
             "restart_cooldown_seconds",
             "backup_retention_count", "deploy_script", "api_key_file",
+            "daily_budget_usd",           # read by core/cost_tracker.py; absent/0 = unlimited
+            "warn_at_fraction",           # read by core/cost_tracker.py; default 0.75
         ],
         field_types={
             "project_root":               "string",
@@ -404,6 +410,8 @@ _RC_CONFIG_SPEC = _ConfigSpec(
             "restart_window_seconds":     "number",
             "restart_cooldown_seconds":   "number",
             "backup_retention_count":     "integer",
+            "daily_budget_usd":           "number",
+            "warn_at_fraction":           "number",
         },
         is_optional_file=False,
         # RM-363, the RM-161 shape in a second config file. Two frozen-or-not
@@ -427,16 +435,22 @@ _RC_CONFIG_SPEC = _ConfigSpec(
 # its dead loader were deleted. It stays a tolerated optional key so an
 # existing config that still carries it validates unchanged; an unlisted key
 # would not be flagged either, but listing it keeps its type documented.
+# S144-P-1235: `disabled_coaches` is the coach / API-gate kill-switch list
+# core/cost_tracker.py reads (merged with ops/rc_config.json) and
+# set_coach_disabled writes back here, so this file owns it.
+# tests/test_cost_tracker_config_keys_s144p1235.py pins every key the cost
+# tracker reads as declared by exactly one of the two specs.
 _COACH_SETTINGS_SPEC = _ConfigSpec(
         rel_path="config/coach_settings.json",
         required_keys=["model", "debounce_seconds", "timeout", "max_tokens"],
-        optional_keys=["tft_pbe"],
+        optional_keys=["tft_pbe", "disabled_coaches"],
         field_types={
             "model":            "string",
             "debounce_seconds": "number",
             "timeout":          "number",
             "max_tokens":       "integer",
             "tft_pbe":          "boolean",
+            "disabled_coaches": "array",
         },
         is_optional_file=False,
 )

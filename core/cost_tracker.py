@@ -119,7 +119,10 @@ DEFAULT_PRICING = {
     "cache_write_mult": 1.25, "cache_read_mult": 0.10,
 }
 
-# Config keys (looked up first in rc_config.json, then coach_settings.json).
+# Config keys, read from _read_config's merge of ops/rc_config.json and then
+# config/coach_settings.json (a key in both takes the coach_settings value).
+# Owners (S144-P-1235, core/config_validator.py): the budget and warn keys
+# belong to ops/rc_config.json, disabled_coaches to coach_settings.json.
 CFG_DAILY_BUDGET_USD     = "daily_budget_usd"        # None / 0 = unlimited
 CFG_WARN_FRAC            = "warn_at_fraction"        # default 0.75
 CFG_COACH_DISABLED_MODES = "disabled_coaches"        # list[str], lowercase

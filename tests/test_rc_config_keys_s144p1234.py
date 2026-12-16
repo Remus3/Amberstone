@@ -23,9 +23,13 @@ shipped file and the config/CONFIG_AUTHORITY.md ownership list, and declared
 shrinks. An operator file that still carries a retired key validates unchanged: the validator
 does not report a key it does not list, and both readers only ``.get`` the keys they want.
 
-Out of scope, not a reader of this guard: ``core/cost_tracker.py`` reads a MERGE of this file and
-config/coach_settings.json, the two PowerShell watchers read ``$config.<key>`` (project_root,
-runtime_dir, python_exe - all supervisor-read too), and the PKG launcher copies the file whole.
+``core/cost_tracker.py`` reads a MERGE of this file and config/coach_settings.json. Its census
+lives in tests/test_cost_tracker_config_keys_s144p1235.py, which pins each key it reads as
+declared by exactly one of the two specs; here its reads count only toward "every declared key
+is read" (S144-P-1235 declared ``daily_budget_usd`` and ``warn_at_fraction`` here, and their
+only reader is the cost tracker). Out of scope: the two PowerShell watchers read
+``$config.<key>`` (project_root, runtime_dir, python_exe - all supervisor-read too), and the
+PKG launcher copies the file whole.
 """
 
 from __future__ import annotations
@@ -35,11 +39,14 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
-
-import pytest
+from typing import TYPE_CHECKING
 
 from core import config_validator as cv
 from tests._repo_walk import REPO_ROOT
+from tests.test_cost_tracker_config_keys_s144p1235 import cost_tracker_reads
+
+if TYPE_CHECKING:
+    import pytest
 
 _SUPERVISOR = "ops/rc_supervisor.py"
 _MAIN = "main.py"
@@ -133,6 +140,11 @@ def _read_keys() -> set[str]:
     return set().union(*_census().values())
 
 
+def _any_reader_keys() -> set[str]:
+    """Read by the supervisor, main.py or the cost tracker's merged config (S144-P-1235)."""
+    return _read_keys() | cost_tracker_reads()
+
+
 def _spec_keys() -> set[str]:
     return set(cv._RC_CONFIG_SPEC.required_keys) | set(cv._RC_CONFIG_SPEC.optional_keys)
 
@@ -170,13 +182,13 @@ def test_every_read_key_is_declared() -> None:
 
 
 def test_every_declared_key_is_read() -> None:
-    unread = _spec_keys() - _read_keys() - _UNREAD_BASELINE
+    unread = _spec_keys() - _any_reader_keys() - _UNREAD_BASELINE
     assert not unread, f"declared in _RC_CONFIG_SPEC but read by no reader: {sorted(unread)}"
 
 
 def test_unread_baseline_is_exact() -> None:
     """A baseline entry that gained a reader, or left the spec, must leave the baseline."""
-    assert _spec_keys() - _read_keys() == _UNREAD_BASELINE
+    assert _spec_keys() - _any_reader_keys() == _UNREAD_BASELINE
 
 
 def test_read_numeric_keys_are_typed() -> None:
@@ -209,7 +221,7 @@ def test_retired_keys_are_gone() -> None:
     schema = _schema()
     assert not _RETIRED & (set(schema["required_keys"]) | set(schema["optional_keys"]) | set(schema["field_types"]))
     assert not _RETIRED & set(_file())
-    assert not _RETIRED & _read_keys()
+    assert not _RETIRED & _any_reader_keys()
 
 
 def _authority_owned_keys() -> set[str]:

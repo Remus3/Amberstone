@@ -44,6 +44,8 @@ Owns:
 - `backup_retention_count` (deploy backup retention)
 - `deploy_script`, `api_key_file` (supervisor deploy and key paths)
 - `heartbeat_interval_s`, `command_poll_interval_s` (DevRuntime, read by main.py)
+- `daily_budget_usd`, `warn_at_fraction` (API spend cap and its banner warn
+  threshold, read by `core/cost_tracker.py`; S144-P-1235)
 
 S144-P-1234 retired `bridge_poll_interval_seconds`, `image_retention_days` and
 `control_file_retention_hours`: their only reader, `ops/rc_file_bridge.py`, was
@@ -80,6 +82,9 @@ Owns:
 - `debounce_seconds` (minimum interval between coaching calls)
 - `timeout` (Claude API call timeout in seconds)
 - `max_tokens` (max response tokens per coaching call)
+- `disabled_coaches` (coach and API-gate kill-switch list; read by
+  `core/cost_tracker.py` and written back by its `set_coach_disabled`;
+  S144-P-1235)
 - `tft_pbe` - RETIRED by RM-292 (b) (2026-10-25): nothing reads it. It used
   to route TFT to the PBE coach through the dead `coaches/__init__.py`
   loader; that loader and the PBE coach were deleted. A legacy config that
@@ -88,6 +93,9 @@ Owns:
 
 Read by (NOT an exhaustive list - grep `coach_settings.json` before relying on
 it; RM-380): `coach_integration/_coach.py` and others.
+`core/cost_tracker.py` `_read_config` merges `ops/rc_config.json` and then this
+file into one dict, so a spend key placed here shadows the `ops/rc_config.json`
+copy and is not type-checked (the validator checks each key in its owner file).
 Does NOT affect the control plane, supervisor, or self-monitor.
 
 ### config/feature_flags.json - Feature Policy Authority [Phase 1 Step 7]
