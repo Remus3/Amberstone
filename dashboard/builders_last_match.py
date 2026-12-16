@@ -214,6 +214,18 @@ _DEATH_COST_WHY = {
 }
 
 
+# The "Deaths above your average" chronic line compares a game with the
+# window's games of its own store mode word (S144-U-924). Measured read-only
+# in data/match_history.db on 2026-12-16 (243 ARAM rows, median 12 deaths;
+# 83 SR and 28 ARENA rows, median 7), replaying the 20-game window: the
+# mixed-mode median flagged 21.5 pct of ARAM games and 8.4 pct of SR games;
+# a same-mode median with at least 3 games flags 13.2 / 16.9 pct (ARENA
+# 3.6 pct). 3 is the grade-slump line's own floor.
+_CHRONIC_DEATHS_MIN = 3
+_CHRONIC_MODE_LABEL = {"SR": "SR", "ARAM": "ARAM", "ARENA": "Arena",
+                       "BRAWL": "rotating-mode"}
+
+
 def _death_bucket(enriched: object, mode: object = "") -> str:
     """Return 'aram' for an ARAM-family game, else 'sr' (S144-U-923)."""
     # The enrichment's queue id / game mode decides first, by the same tests
@@ -548,14 +560,23 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
 
     # -- my_chronic: repeated patterns across history --------------------
     if history:
-        deaths_hist = sorted(int(r.get("deaths") or 0) for r in history)
-        median_d = deaths_hist[len(deaths_hist) // 2] if deaths_hist else 0
+        # The deaths median reads only the window's games of this game's
+        # own store mode word, and needs _CHRONIC_DEATHS_MIN of them
+        # (S144-U-924; the measured trip rates are at _CHRONIC_MODE_LABEL).
+        cur_word = _word(current.get("mode"))
+        deaths_hist = sorted(int(r.get("deaths") or 0) for r in history
+                             if cur_word and _word(r.get("mode")) == cur_word)
+        median_d = (deaths_hist[len(deaths_hist) // 2]
+                    if len(deaths_hist) >= _CHRONIC_DEATHS_MIN else 0)
         if d > median_d + 3 and median_d > 0:
+            label = _CHRONIC_MODE_LABEL.get(cur_word, cur_word)
             my_chronic.append({
-                "text": f"Deaths above your average ({d} vs ~{median_d} median)",
-                "why": f"Across your last {len(history)} non-TFT games, your "
-                       f"median deaths is {median_d}. This match's {d} is "
-                       f"3+ above that - repeating pattern of overcommitting.",
+                "text": (f"Deaths above your {label} average "
+                         f"({d} vs ~{median_d} median)"),
+                "why": f"Across your last {len(deaths_hist)} {label} games, "
+                       f"your median deaths is {median_d}. This match's {d} "
+                       f"is 3+ above that - repeating pattern of "
+                       f"overcommitting.",
             })
 
         cspm_hist = [float(r.get("cs_per_min") or 0.0) for r in history
