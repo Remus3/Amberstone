@@ -96,6 +96,13 @@ S144-U-881 raised header.css 624 bytes (192710): the MY TOP 8 up / down
 chevrons draw the row's 2 px --accent focus ring (the UA ring read
 1.46-1.67:1 on the arcane row), inset at 840 px and under where the
 stacked chevrons sit 2 px apart.
+S144-U-884 raised overlay.css and last_match.css to the lane tip, the
+s180 case again: S144-U-822 grew overlay.css 488 bytes (72110; the overlay
+ARAM grid's max-height reads var(--ovx-roomh, 320px), the room above the
+bottom-row cues, instead of a 320 px scroll box) and S144-U-824 grew
+last_match.css 189 bytes (70724; .lm-bench-part nowrap, so the Damage
+benchmark line breaks between its two groups, never mid-phrase). Neither
+raised its row.
 """
 import re
 import subprocess
@@ -109,10 +116,10 @@ CAP_BYTES = 60 * 1024
 # Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
-    "web/css/overlay.css": 71622,
+    "web/css/overlay.css": 72110,
     "web/css/panels/champ_select_view.css": 118150,
     "web/css/panels/header.css": 192710,
-    "web/css/panels/last_match.css": 70535,
+    "web/css/panels/last_match.css": 70724,
 }
 
 MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass
