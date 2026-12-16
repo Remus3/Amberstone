@@ -17,7 +17,8 @@ from pathlib import Path
 import pytest
 
 from core import aram_item_interaction_context as ctx
-from core.aram_item_interaction import champion_names_by_id, comp_shape
+from core.aram_comp_verdict import compute_factors
+from core.aram_item_interaction import champion_names_by_id, shape_from_factors
 
 _TOOLS = Path(__file__).resolve().parent.parent / "tools"
 if str(_TOOLS) not in sys.path:
@@ -195,9 +196,16 @@ def _sample_ids() -> list[int]:
     return sorted(names)[:5]
 
 
+def _shape_of(ids: list[int]) -> str:
+    # The shape the precompute keys a cell by: catalog names for the ids,
+    # then the shared factors -> shape mapping.
+    names = champion_names_by_id()
+    return shape_from_factors(compute_factors([names[i] for i in ids]))
+
+
 def test_shape_resolves_from_numeric_ids(tmp_path):
     ids = _sample_ids()
-    shape = comp_shape(ids)
+    shape = _shape_of(ids)
     _point_at(_write(tmp_path, [_cell(shape=shape)]))
     out = ctx.item_interaction_cues(
         ids, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
@@ -209,7 +217,7 @@ def test_shape_resolves_from_display_names(tmp_path):
     ids = _sample_ids()
     names = champion_names_by_id()
     display = [names[i] for i in ids]
-    shape = comp_shape(ids)
+    shape = _shape_of(ids)
     _point_at(_write(tmp_path, [_cell(shape=shape)]))
     out = ctx.item_interaction_cues(
         display, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"

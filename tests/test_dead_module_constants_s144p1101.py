@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211, S144-P-1212).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -219,6 +219,20 @@ Three more joined in S144-P-1211, from the def-line-only scan above:
   three, so they are pinned unbound in their module and absent from every
   tracked .py file, not from every tracked text file.
 
+One more joined in S144-P-1212, from the def-line-only scan above:
+
+- core/aram_item_interaction.py ``comp_shape``: added in 06d43a78f2 with the
+  RM-111 aggregator as an ids-to-shape helper and never called outside
+  tests/test_aram_item_interaction_context.py and
+  tests/test_aram_item_interaction_audit_s144.py (``git log -S`` names that
+  commit alone). ``_match_observations`` resolves the names through
+  ``_team_names`` and calls ``shape_from_factors(compute_factors(names))``
+  itself, because an enemy team with no known champion must read as None,
+  not as the invented ``mixed/fl_none`` bucket the helper returned; the
+  live reader core/aram_item_interaction_context.py resolves display names
+  through its own ``_display_names``. The id-parsing cases now run against
+  ``_team_names``.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -304,6 +318,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("_read_hook_payload_with_reason", "_hook_source", "record_invocation", "main"),
     ),
     "core/obj_participation.py": ((), ("_challenges_objectives", "_coerce_float", "compute_obj_participation")),
+    "core/aram_item_interaction.py": (
+        ("comp_shape",),
+        ("shape_from_factors", "_team_names", "champion_names_by_id", "_match_observations"),
+    ),
 }
 # module -> names gone from that module only (another module binds the same
 # name for its own use, or a dated history doc still names it, so the
@@ -459,3 +477,8 @@ def test_token_scanner_controls():
     assert _token_hits("p = rc_facts._read_hook_payload(stream)") == ["_read_hook_payload"]
     assert _token_hits("payload, why = _read_hook_payload_with_reason()") == []
     assert _token_hits("from tools.rc_facts import _read_hook_payload,") == ["_read_hook_payload"]
+    assert _token_hits("shape = aii.comp_shape(ids)") == ["comp_shape"]
+    assert _token_hits("from core.aram_item_interaction import comp_shape") == ["comp_shape"]
+    assert _token_hits("shape = shape_from_factors(compute_factors(names))") == []
+    assert _token_hits("def comp_shape_v2(ids):") == []
+    assert _token_hits("enemy_comp_shape = None") == []

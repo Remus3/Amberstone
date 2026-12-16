@@ -286,7 +286,11 @@ def shape_from_factors(factors: dict) -> str:
 
 
 def _team_names(champion_ids: Sequence[object]) -> list[str]:
-    """Display names for the ids the catalog knows (others skipped)."""
+    """Display names for the ids the catalog knows (others skipped).
+
+    Unknown or unparseable ids (``None``, a bool, a fractional float, a
+    non-numeric string) are skipped, never raised on.
+    """
     names = champion_names_by_id()
     out: list[str] = []
     for raw in champion_ids or ():
@@ -294,15 +298,6 @@ def _team_names(champion_ids: Sequence[object]) -> list[str]:
         if cid is not None and cid in names:
             out.append(names[cid])
     return out
-
-
-def comp_shape(champion_ids: Sequence[int]) -> str:
-    """Comp shape for a team given Riot champion ids.
-
-    Unknown or unparseable ids (``None``, a bool, a fractional float, a
-    non-numeric string) are skipped, never raised on.
-    """
-    return shape_from_factors(compute_factors(_team_names(champion_ids)))
 
 
 def _timing_bucket(ts_s: float, buckets) -> Optional[str]:
