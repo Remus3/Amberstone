@@ -1,7 +1,7 @@
 # Live-half digests for web/js/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-5da6d89c2c666c2311137b3c310d225c9ac9b518b9a6c1139e3ce6cc958c99bd  web/js/panels/active_match.js
+020c99062bcd88d33c821d5d05e0bc819cd3516ecf4c42df9673d3a165ca9305  web/js/panels/active_match.js
 
 eb96d7c8afbfb23f5d4120b430094001c95c6c8dfe19b7e1672f44b662cfa15d  web/js/panels/aram_balance.js
 
@@ -53,11 +53,11 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 2fb7182b8b149c342d2e60a7224f3ea0985e433976858d9389ec774af2c203f5  web/js/panels/duration_winrate.js
 
-c246ffed93646d8adbec3a81bf5f92669658b83ecc217f4048e0cdc1b2686d09  web/js/panels/historical_pgr.js
+fe1aa548769286ce23bbdc66c787f5a46880511431945e11e045ac77eb3931d5  web/js/panels/historical_pgr.js
 
 119751ee2a51e18c99392b079565e7e52f43154fde93ce38393d3291f5ba6181  web/js/panels/item_build.js
 
-ee2aa4abb4c31063907ea7185165cb33e6b67b78f769d1bd7d6e9e72ad74f101  web/js/panels/last_match.js
+faabe326ceb33f8ac3f09bd156072a4dd5ee400b932b05b33331f83a94627da8  web/js/panels/last_match.js
 
 d20973b9e7700b6869679188b8b39f17f9f037e9528cde8e75fd315e36994ff1  web/js/panels/lobby_duo_synergy.js
 

@@ -57,6 +57,8 @@ import { renderPlayerSnapshot } from './player_snapshot.js';
 import { releaseBody } from '../lib/helpers.js';
 // S144-U-825: the benchmark cohort in words on the Gold% / KP% / Damage tooltips.
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
+// S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
+import { foldedModeWord } from '../lib/mode_words.js';
 
 // Numeric summoner-spell id -> DDragon filename. Covers SR + ARAM common
 // set and the Arena (CHERRY) pair. Source: DDragon summoner.json
@@ -740,6 +742,19 @@ function _modeText(v) {
   return _textOf(v);
 }
 
+// S144-U-895: the mode WORD the meta line and the hero tag paint. RC stores
+// a URF / ARURF / One for All / Nexus Blitz / Ultimate Spellbook game as
+// "BRAWL" (the name of a different Riot mode RC never touches) and ARAM
+// Mayhem as "ARAM"; the LCU gameMode (enriched.game_mode) names the game
+// where RC folded it (lib/mode_words.js), else the stored mode stands. It
+// never fills a missing stored mode. Display only: _lastMatchMode,
+// _pgrInferMode and the phase gate keep reading the stored mode.
+function _modeWord(m, enriched) {
+  const stored = _modeText(m && m.mode);
+  if (!stored) return "";
+  return foldedModeWord(stored, enriched && enriched.game_mode) || stored;
+}
+
 // S144-U-460: the hero's stored champion name, KDA string and grade are TEXT
 // too, read through the same rule: a string with something in it after
 // trimming, painted trimmed, else "". So 5, true, a list or an object never
@@ -750,7 +765,7 @@ function _textOf(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function _setMeta(m, historyCount, _enriched) {
+function _setMeta(m, historyCount, enriched) {
   // s219 v4: trimmed to mode - "X ago" - baseline-count. Duration
   // already lives in the hero stats inline; the "LCU detail ingested"
   // debug callout was operator-noise. The N in "baseline - N prior
@@ -759,7 +774,7 @@ function _setMeta(m, historyCount, _enriched) {
   // SQL clause; once Settings ships a knob it'll propagate here).
   const meta = document.getElementById("lm-meta");
   if (!meta) return;
-  const parts = [_modeText(m.mode), _matchAgo(m.timestamp)];
+  const parts = [_modeWord(m, enriched), _matchAgo(m.timestamp)];
   if (typeof historyCount === "number" && historyCount > 0) {
     parts.push(`baseline - ${historyCount} prior games`);
   }
@@ -807,7 +822,7 @@ function _setHero(m, enriched) {
     champEl.textContent = champion;
     _setChampLink(champEl, name);
   }
-  if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
+  if (modeTag) modeTag.textContent = _modeWord(m, enriched) || "-";
   if (kdaText) kdaText.textContent = _textOf(m.kda_str) || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;

@@ -61,6 +61,8 @@ import {
   fetchDsCombo, getCachedDsCombo, parseSeqInput, renderDsCombo,
 } from './ds_combo.js';
 import { renderDsRelscore } from './ds_relscore.js';
+// S144-U-895: the folded-mode words, shared with the Post Game Review.
+import { foldedModeWord } from '../lib/mode_words.js';
 
 const _AM = {
   sub:        () => document.getElementById("am-sub"),
@@ -1646,16 +1648,9 @@ export function amIdleSubLine(mode, phase) {
 // (upper-cased); ARURF, which has no row there, is the word
 // lib/bench_cohort.js _WHO uses. GAMEMODEX has no game name RC tracks and
 // keeps "BRAWL".
-const _AM_SUB_GAME_MODE = {
-  aram: { KIWI: "ARAM MAYHEM" },
-  brawl: {
-    URF: "URF",
-    ARURF: "ARURF",
-    ONEFORALL: "ONE FOR ALL",
-    NEXUSBLITZ: "NEXUS BLITZ",
-    ULTBOOK: "ULTIMATE SPELLBOOK",
-  },
-};
+//
+// S144-U-895: the map moved to lib/mode_words.js foldedModeWord, so the Post
+// Game Review names the same game with the same words.
 
 export function amLiveSubLine(mode, champion, clock, gameMode) {
   const word = (v) => {
@@ -1663,10 +1658,7 @@ export function amLiveSubLine(mode, champion, clock, gameMode) {
     return s && s !== "-" ? s : "";
   };
   const m = word(mode);
-  const folds = Object.prototype.hasOwnProperty.call(_AM_SUB_GAME_MODE, m.toLowerCase())
-    ? _AM_SUB_GAME_MODE[m.toLowerCase()] : null;
-  const gm = word(gameMode).toUpperCase();
-  const named = folds && Object.prototype.hasOwnProperty.call(folds, gm) ? folds[gm] : "";
+  const named = foldedModeWord(m, gameMode);
   const parts = [named || (m ? m.toUpperCase() : "GAME")];
   const champ = word(champion);
   const time = word(clock);

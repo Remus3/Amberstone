@@ -27,6 +27,8 @@ import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions
 import { requestView } from '../lib/state.js';
 // S144-U-825: the benchmark cohort in words on the KP% / Damage tooltips.
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
+// S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
+import { foldedModeWord } from '../lib/mode_words.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
 // the Arena pair; S144-U-533 pins every entry to DDragon summoner.json).
@@ -159,7 +161,7 @@ function _render(data) {
   _setStatsGrid(m, enriched);
   _setHeroScore(enriched);
   _setTeamComp(enriched);
-  _setMeta(m);
+  _setMeta(m, enriched);
 }
 
 // S144-U-457: the same reader as last_match.js _modeText. The stored mode is
@@ -169,6 +171,14 @@ function _render(data) {
 // paints the no-data "-".
 function _modeText(v) {
   return _textOf(v);
+}
+
+// S144-U-895: the same mode word as last_match.js _modeWord - the game's
+// own name where RC folded it ("URF", never "BRAWL"), else the stored mode.
+function _modeWord(m, enriched) {
+  const stored = _modeText(m && m.mode);
+  if (!stored) return "";
+  return foldedModeWord(stored, enriched && enriched.game_mode) || stored;
 }
 
 // S144-U-460: the same reader as last_match.js _textOf, for the hero's
@@ -181,10 +191,10 @@ function _textOf(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function _setMeta(m) {
+function _setMeta(m, enriched) {
   const meta = document.getElementById("hpgr-meta");
   if (!meta) return;
-  const parts = [_modeText(m.mode), _matchAgo(m.timestamp), "archived match"];
+  const parts = [_modeWord(m, enriched), _matchAgo(m.timestamp), "archived match"];
   meta.textContent = parts.filter(Boolean).join(" - ");
 }
 
@@ -205,7 +215,7 @@ function _setHero(m, enriched) {
     portrait.alt = champion;
   }
   if (champEl) champEl.textContent = champion;
-  if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
+  if (modeTag) modeTag.textContent = _modeWord(m, enriched) || "-";
   if (kdaText) kdaText.textContent = _textOf(m.kda_str) || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;

@@ -41,6 +41,8 @@ ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/loc
 
 77a3612f5d8c0dfe84f8a9f11c9a592a3f2fe570be84ed3799bcefb09dd26d22  web/js/lib/lol_descriptions.js
 
+f7db3ee531893570e173792ab9d7ed025b235b29f3ece3ae8ddd7b40712270e3  web/js/lib/mode_words.js
+
 0bf6b850e377b08dd9d1835a190abe74262b5d4b3f03155e807df29dddbceb27  web/js/lib/next_buy_model.js
 
 ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/overlay_hotkeys.js

@@ -288,7 +288,9 @@ def test_the_brawl_mock_shows_the_benchmarks_and_producer_text(
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    assert r["tag"] == "BRAWL", r
+    # S144-U-895: the stored "BRAWL" reads as the game's own name (enriched
+    # game_mode "URF"), never RC's folded word.
+    assert r["tag"] == "URF", r
     assert r["grade"] == m["grade"], r
     assert r["kp"] == f"{int(m['kp_pct'])}%", r
     assert r["cspm"] == f"{m['cs_per_min']:.1f}", r
