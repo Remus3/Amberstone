@@ -172,12 +172,13 @@ def _config_enabled(cfg: Optional[dict]) -> bool:
             and bool(endpoint.strip()))
 
 
-def _config_text(value) -> str:
-    """A config value as text: a string is kept as is, anything else (null, a
-    number, a boolean, a list, an object) reads as "" - the same as a key left
-    empty (S144-P-1256). `str()` used to turn `"tier_param": null` into the
-    query key "None" and `5` into "5", so the tier rode in a parameter the
-    operator never wrote, while the template promised "empty = tier"."""
+def _config_text(value: object) -> str:
+    """Return a config value as text: a string as is, anything else as ""."""
+    # Null, a number, a boolean, a list or an object reads as "" - the same as
+    # a key left empty (S144-P-1256). `str()` used to turn `"tier_param": null`
+    # into the query key "None" and `5` into "5", so the tier rode in a
+    # parameter the operator never wrote, while the template promised
+    # "empty = tier".
     return value if isinstance(value, str) else ""
 
 

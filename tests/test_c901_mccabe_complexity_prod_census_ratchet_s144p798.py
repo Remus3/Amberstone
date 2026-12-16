@@ -509,8 +509,10 @@ _CENSUS = {
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
 # S144-P-1106: coaches/aram_coach.py Coach._run_vision 19 -> 15 and Coach._run_coach 29 -> 25 (the dead ai_bar /
 # coach_bar reads went, each an if plus an except handler).
+# S144-P-1257: core/obs_publisher.py OBSPublisher._async_loop 14 -> 13 (two try / except config reads went to
+# core.obs_frame_source.loop_settings; one if settings is None came in).
 _SIZES = {
-    21: 16, 18: 24, 12: 103, 13: 98, 11: 142, 14: 67, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 5,
+    21: 16, 18: 24, 12: 103, 13: 99, 11: 142, 14: 66, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 5,
     16: 44, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 57, 24: 13, 19: 18, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }

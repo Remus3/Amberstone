@@ -210,7 +210,7 @@ _GOOD = (
 )
 
 
-@pytest.mark.parametrize("mutant, want", [
+@pytest.mark.parametrize(("mutant", "want"), [
     (_GOOD.replace("doc.get('base')", "doc['base']"), "unresolved"),
     (_GOOD.replace("doc.get('base')", "doc.get(k)"), "unresolved"),
     (_GOOD.replace("doc.get('base')", "doc.keys()"), "unresolved"),

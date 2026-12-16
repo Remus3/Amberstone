@@ -36,8 +36,11 @@ you set source_name to). The publisher updates that source's text every
 `interval_s` seconds.
 
 Resilience:
-* If the `obs` block is absent or `enabled` is false, `start_background()`
-  is a no-op - RC behavior unchanged.
+* If the `obs` block is absent or not an object, or `enabled` is anything
+  but JSON true, `start_background()` is a no-op - RC behavior unchanged.
+* Every value is vetted by `core.obs_frame_source.loop_settings`: an
+  unusable host or port logs a warning and the loop does not start; a
+  junk `interval_s` reads 2.0 and is clamped to 0.5..60 s (S144-P-1257).
 * If OBS isn't running when the daemon starts, the publisher backs off
   10s and retries. Same for connection drops.
 * If the auth handshake fails (wrong password, mismatched protocol),
@@ -64,6 +67,8 @@ from pathlib import Path
 
 import websockets
 
+from core.obs_frame_source import loop_settings
+
 _log = logging.getLogger("rc.obs_publisher")
 _APP_DIR = Path(__file__).resolve().parent.parent
 
@@ -73,13 +78,14 @@ _BACKOFF_AFTER_AUTH_FAIL_S = 15
 
 def _load_obs_config() -> dict:
     """Read the `obs` block from config/coach_settings.json. Returns {} if
-    absent, malformed, or unreadable."""
+    absent, malformed, unreadable or not a JSON object (S144-P-1257)."""
     try:
         cfg_path = _APP_DIR / "config" / "coach_settings.json"
         if not cfg_path.exists():
             return {}
         full = json.loads(cfg_path.read_text(encoding="utf-8"))
-        return (full.get("obs") or {}) if isinstance(full, dict) else {}
+        block = full.get("obs") if isinstance(full, dict) else None
+        return block if isinstance(block, dict) else {}
     except Exception as exc:  # noqa: BLE001
         _log.warning("OBS config read failed: %s", exc)
         return {}
@@ -357,7 +363,9 @@ class OBSPublisher:
         running `asyncio.run(_async_loop)` when no loop exists.
         No-op when disabled or already running."""
         cfg = _load_obs_config()
-        if not cfg.get("enabled"):
+        # S144-P-1257: only a JSON true starts it, as for frame_source and
+        # record.enabled; the string "false" is not a yes.
+        if cfg.get("enabled") is not True:
             _log.debug("OBS publisher disabled (config.obs.enabled=%r)",
                        cfg.get("enabled"))
             return
@@ -437,24 +445,23 @@ class OBSPublisher:
             _log.exception("OBS publisher loop crashed")
 
     async def _async_loop(self, cfg: dict) -> None:
-        host        = cfg.get("host", "127.0.0.1")
-        port        = int(cfg.get("port", 4455))
-        password    = cfg.get("password", "") or ""
-        source_name = cfg.get("source_name", "RC State")
-        interval_s  = float(cfg.get("interval_s", 2.0))
-        url = f"ws://{host}:{port}"
-        # Keep-warm frame lane (spec O) - DEFAULT OFF. When obs.frame_source
-        # is false/absent the loop below is byte-identical to the original.
-        frame_source_on = bool(cfg.get("frame_source"))
-        frame_source_name = str(cfg.get("frame_source_name") or "Game Capture")
-        try:
-            frame_width = int(cfg.get("frame_width", 0) or 0)
-        except (TypeError, ValueError):
-            frame_width = 0
-        try:
-            frame_timeout_s = float(cfg.get("frame_timeout_s", 1.5))
-        except (TypeError, ValueError):
-            frame_timeout_s = 1.5
+        # S144-P-1257 (S144-T-919): one vetted parse, shared with the frame
+        # facade, instead of raw int() / float() / bool() on config values.
+        settings = loop_settings(cfg)
+        if settings is None:
+            _log.warning("OBS publisher not started: unusable host or port "
+                         "in the obs config")
+            return
+        url = settings["url"]
+        password = settings["password"]
+        source_name = settings["source_name"]
+        interval_s = settings["interval_s"]
+        # Keep-warm frame lane (spec O) - DEFAULT OFF. Only a JSON true for
+        # obs.frame_source turns it on, as in the frame facade (S144-T-916).
+        frame_source_on = settings["frame_source_on"]
+        frame_source_name = settings["frame_source_name"]
+        frame_width = settings["frame_width"]
+        frame_timeout_s = settings["frame_timeout_s"]
 
         while not self._stop.is_set():
             try:
