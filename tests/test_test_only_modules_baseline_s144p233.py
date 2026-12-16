@@ -34,12 +34,15 @@ _CODE_PATTERNS = ("*.py", "*.ps1", "*.bat", "*.cmd", "*.sh", "*.yml", "*.yaml", 
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 # module -> why it has no shipped consumer yet. Only shrinks.
+# core/meta_crawl.py left this set without gaining a consumer: it is still unwired
+# (kill-switch gated, not scheduled), but core/queue_modes.py's docstring now names
+# it as an importer (S144-P-1210's guard requires that list), and the loose word
+# match counts a docstring mention. Filed as S144-P-1237 (scan code, not prose).
 _TEST_ONLY_BASELINE = {
     "core/anthropic_client.py": "tracked_anthropic shim; shipped call sites record via cost_tracker directly",
     "core/highlight_reel.py": "RM-639 death-reel clipper; ffmpeg is an external binary the operator installs",
     "core/lcu_mastery.py": "key-free champion mastery for any PUUID via the LCU; consumer not wired",
     "core/mayhem_augment_source.py": "RM-866 Mayhem augment magnitudes from CommunityDragon; surfaces not wired",
-    "core/meta_crawl.py": "participant-graph crawler for event-mode stats; kill-switch gated, not scheduled",
     "core/pro_match_index.py": "marked unwired in its own docstring (RM-1732)",
     "core/provider_cascade.py": "marked unwired in its own docstring (RM-1732)",
     "core/replay_seek.py": "second producer of replay_analysis.Timeline; no live caller yet",
