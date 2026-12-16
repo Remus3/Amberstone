@@ -569,7 +569,7 @@
       },
       {
         "text": "Lost first tower",
-        "why": "Enemy team took the first tower (250g globally + platings + first-tower trinket bounty). Indicates early lane pressure was conceded - common cause: death timer + freeze break."
+        "why": "Enemy team took the first tower. The Howling Abyss has one lane, so the fight moves up to your next tower - common cause: a lost early teamfight or slower waveclear on your side."
       },
       {
         "text": "Death count cost the team (13 deaths)",

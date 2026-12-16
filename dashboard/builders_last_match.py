@@ -182,6 +182,22 @@ _NO_FLAGS_CHECKED = {
 }
 
 
+# The "Lost first tower" why names the game's own map (S144-U-921). The SR
+# line is the original wording and also serves the "other" bucket (URF, One
+# for All and ARURF run on Summoner's Rift). An ARAM-family game is played on
+# the one-lane Howling Abyss: no turret plating, no laning freeze.
+_FIRST_TOWER_WHY = {
+    "sr":   ("Enemy team took the first tower (250g globally + "
+             "platings + first-tower trinket bounty). Indicates "
+             "early lane pressure was conceded - common cause: "
+             "death timer + freeze break."),
+    "aram": ("Enemy team took the first tower. The Howling Abyss has "
+             "one lane, so the fight moves up to your next tower - "
+             "common cause: a lost early teamfight or slower "
+             "waveclear on your side."),
+}
+
+
 def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
                                       op_a: int, mode: object = "") -> list[dict]:
     """Team-level "what went wrong" signals derived from LCU enrichment.
@@ -247,10 +263,7 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
     if opp.get("first_tower") and not me.get("first_tower"):
         out.append({
             "text": "Lost first tower",
-            "why":  ("Enemy team took the first tower (250g globally + "
-                     "platings + first-tower trinket bounty). Indicates "
-                     "early lane pressure was conceded - common cause: "
-                     "death timer + freeze break."),
+            "why":  _FIRST_TOWER_WHY["aram" if is_aram else "sr"],
         })
 
     # -- Tower differential (SR only - ARAM has its own framing below) -
