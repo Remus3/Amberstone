@@ -209,7 +209,8 @@ def main(argv=None) -> int:
     ap.add_argument("--per-account", type=int, default=40,
                     help="ranked matches to request per account")
     ap.add_argument("--source", default="roster", choices=("roster", "ladder"),
-                    help="roster = data/replay_roster.json; "
+                    help="roster = data/replay_roster.json "
+                         "(else data/replay_roster.example.json); "
                          "ladder = data/ladder_role_mains.json")
     ap.add_argument("--queue", type=int, default=420)
     ap.add_argument("--root", help="corpus root")

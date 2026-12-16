@@ -229,7 +229,8 @@ def _open_log_sink(sink: Path):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Pull ranked replays for tracked players into the corpus.")
-    ap.add_argument("--roster", help="roster json (default data/replay_roster.json)")
+    ap.add_argument("--roster", help="roster json (default data/replay_roster.json, "
+                                     "else data/replay_roster.example.json)")
     ap.add_argument("--root", help="corpus root (default the RC_ROFL_Archive dir)")
     ap.add_argument("--role", action="append",
                     help="only this role; repeatable")
