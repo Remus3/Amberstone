@@ -33,6 +33,9 @@ sites are counted, not rewritten.
   ruff's count from the AST and pins the function / method / async split and the per-size histogram.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 430 findings in 292 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -115,7 +118,6 @@ _CENSUS = {
     'core/archetype_mismatch.py': 1,
     'core/archetype_picks.py': 1,
     'core/arena_augment_playline.py': 1,
-    'core/augment_recommender.py': 2,
     'core/build_order.py': 1,
     'core/build_planner/champ_kit_data.py': 1,
     'core/build_planner/planner.py': 1,
@@ -195,7 +197,6 @@ _CENSUS = {
     'docs/_rsc_score/tally_cal.py': 1,
     'game_reader/poller.py': 1,
     'game_reader/snapshot_normalizer.py': 3,
-    'item_advisor.py': 1,
     'lcu/lcu_postgame_collector.py': 2,
     'lcu/lcu_rune_writer.py': 2,
     'lcu/snapshot_shape.py': 1,
@@ -305,6 +306,7 @@ _CENSUS = {
     'tools/gated_g418_jhin_lethality.py': 1,
     'tools/gated_g423_base_capture.py': 1,
     'tools/gated_g505_mode_mods.py': 1,
+    "tools/gated_g718_carry_fold.py": 1,
     'tools/gated_lx02_payload_check.py': 1,
     'tools/gated_lx04_cast_check.py': 1,
     'tools/gated_lx06_events_check.py': 3,
@@ -361,7 +363,7 @@ _CENSUS = {
 # s185 C49: tools/build_portable.py build 25 -> 24 (the copy loops moved to _write_bundle_files).
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
 _SIZES = {
-    13: 80, 14: 63, 15: 51, 16: 42, 17: 36, 18: 17, 19: 25, 20: 16, 21: 11, 22: 15, 23: 9, 24: 13, 25: 5, 26: 5,
+    13: 81, 14: 60, 15: 52, 16: 42, 17: 35, 18: 18, 19: 24, 20: 16, 21: 11, 22: 14, 23: 10, 24: 13, 25: 5, 26: 5,
     27: 4, 28: 5, 29: 3, 30: 5, 31: 2, 32: 2, 33: 1, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
     50: 1, 51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
@@ -466,9 +468,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 432
-    assert len(_CENSUS) == 293
-    assert sum(_SIZES.values()) == 432
+    assert sum(_CENSUS.values()) == 430
+    assert len(_CENSUS) == 292
+    assert sum(_SIZES.values()) == 430
 
 
 def test_every_finding_is_a_branchy_def_and_shape_split_holds():
@@ -492,11 +494,11 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 377, "method": 53, "async method": 2}
+    assert kinds == {"function": 375, "method": 53, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 432
-    assert mains == 51
-    assert sum(1 for n in sizes.elements() if n < 15) == 143
+    assert len(positions) == 430
+    assert mains == 52
+    assert sum(1 for n in sizes.elements() if n < 15) == 141
     assert sum(1 for n in sizes.elements() if n >= 50) == 6
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 18
 

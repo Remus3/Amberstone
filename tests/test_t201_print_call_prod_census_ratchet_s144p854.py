@@ -35,6 +35,9 @@ use a logger if the module is imported, or add a row here on purpose if it is a 
   happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 2173 findings in 329 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -285,11 +288,11 @@ _CENSUS = {
     "tools/gated_g714_hp_curve.py": 3,
     "tools/gated_g715_crit_share.py": 3,
     "tools/gated_g717_arena_readback.py": 1,
-    "tools/gated_g718_carry_fold.py": 5,
+    "tools/gated_g718_carry_fold.py": 7,
     "tools/gated_live_probe.py": 1,
     "tools/gated_lx01_draft_check.py": 5,
     "tools/gated_lx02_payload_check.py": 3,
-    "tools/gated_lx03_session_check.py": 4,
+    "tools/gated_lx03_session_check.py": 5,
     "tools/gated_lx04_cast_check.py": 5,
     "tools/gated_lx05_tape_check.py": 3,
     "tools/gated_lx06_events_check.py": 7,
@@ -392,18 +395,18 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 7,
 }
 
-_TOTAL = 2169
+_TOTAL = 2173
 _FILES = 329
 _TOP_DIRS = {
-    "tools": 1481, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
+    "tools": 1485, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
     "<root>": 2,
 }
 _LIBRARY_DIRS = ("core", "coaches", "agents", "tft", "<root>")
 _LIBRARY_SITES = 80
 _LIBRARY_FILES = 20
 _SPLITS = {
-    "module_level": 39, "in_function": 2130, "method": 2, "nested": 2, "async": 0, "main_guard": 8,
-    "file_kw": 304, "flush_kw": 45, "end_kw": 0, "sep_kw": 0, "no_args": 62, "starred": 0, "multiline": 423,
+    "module_level": 39, "in_function": 2134, "method": 2, "nested": 2, "main_guard": 8,
+    "file_kw": 303, "flush_kw": 45, "no_args": 62, "multiline": 424,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

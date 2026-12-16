@@ -21,6 +21,9 @@ operator: either single-space it, or add a row here on purpose.
   so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1305 findings in 84 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 

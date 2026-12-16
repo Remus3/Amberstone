@@ -37,6 +37,9 @@ annotate it, or add a row here on purpose.
   that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1539 findings in 348 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -416,11 +419,11 @@ _CENSUS = {
 # Exact shape splits over the 1543 sites.
 _ASYNC = 3
 _METHODS = 179
-_NESTED = 175
-_PRIVATE_NAME = 1365
+_NESTED = 174
+_PRIVATE_NAME = 1364
 _PUBLIC_NAME = 175
 _PUBLIC_MODULE_LEVEL_PRIVATE = 18
-_RETURNS_VALUE = 1313
+_RETURNS_VALUE = 1312
 _GENERATORS = 37
 _DECORATED = 25
 
@@ -525,7 +528,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1540
+    assert sum(_CENSUS.values()) == 1539
     assert len(_CENSUS) == 348
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -582,7 +585,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 1540
+    assert total == 1539
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_nested == _NESTED
@@ -606,7 +609,7 @@ def test_the_ann202_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 1540
+    assert len(found) == 1539
 
 
 def test_probe_flags_the_unannotated_private_def_but_not_the_near_misses():

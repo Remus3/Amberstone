@@ -18,6 +18,9 @@ whose body has no docstring (ruff's D106 owns nested classes, so none is nested)
   position, so a site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 234 findings in 125 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 

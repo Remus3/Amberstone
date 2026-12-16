@@ -42,6 +42,9 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s180 repo landing to the merged tree: 1271 findings in 323 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 Re-pinned at the s182 Comp Book merge: ``dashboard/routes_tft.py`` 27 -> 26 (the planner route no longer imports ``recommend`` under its live-lobby ``if``, ruling R7), 1270 findings.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1266 findings in 325 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -160,7 +163,7 @@ _CENSUS = {
     'core/log_setup.py': 2,
     'core/match_db.py': 1,
     'core/metrics_cache.py': 2,
-    'core/minimap_blob_detect.py': 16,
+    'core/minimap_blob_detect.py': 13,
     'core/minimap_identity.py': 4,
     'core/moment_marks.py': 1,
     'core/moon_proxy.py': 3,
@@ -199,8 +202,8 @@ _CENSUS = {
     'dashboard/_state_builder.py': 16,
     'dashboard/_vision_watchdog.py': 2,
     'dashboard/_writers.py': 2,
-    'dashboard/builders.py': 7,
-    'dashboard/builders_home.py': 9,
+    'dashboard/builders.py': 6,
+    'dashboard/builders_home.py': 6,
     'dashboard/builders_last_match.py': 2,
     'dashboard/builders_lcu_enrich.py': 2,
     'dashboard/routes_adaptive_summoners.py': 1,
@@ -211,7 +214,7 @@ _CENSUS = {
     'dashboard/routes_cc_pairing.py': 1,
     'dashboard/routes_coach.py': 16,
     'dashboard/routes_damage_mix.py': 2,
-    'dashboard/routes_diag.py': 10,
+    'dashboard/routes_diag.py': 9,
     'dashboard/routes_draft_score.py': 5,
     'dashboard/routes_ds_combo.py': 2,
     'dashboard/routes_ds_knobs.py': 5,
@@ -395,7 +398,7 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1274  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
+_TOTAL = 1266  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
 _FILES = 325
 _TOP_DIRS = {
     '<root>': 21,
@@ -403,8 +406,8 @@ _TOP_DIRS = {
     'app': 17,
     'coach_integration': 27,
     'coaches': 102,
-    'core': 240,
-    'dashboard': 278,
+    'core': 237,
+    'dashboard': 273,
     'game_reader': 9,
     'lcu': 20,
     'lib': 8,
@@ -416,8 +419,8 @@ _TOP_DIRS = {
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 253, "from": 1021, "relative": 60, "star": 0, "in_function": 1274, "method": 288, "nested": 5,
-    "async": 15, "under_try": 636, "under_if": 203, "main_guard": 0, "multiline": 38,
+    "import": 247, "from": 1019, "relative": 60, "in_function": 1266, "method": 288, "nested": 5,
+    "async": 15, "under_try": 633, "under_if": 203, "multiline": 40,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

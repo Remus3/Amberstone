@@ -38,6 +38,9 @@ annotate it, or add a row here on purpose.
   count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 6049 findings in 530 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -597,11 +600,11 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5500, "kwonly": 551}
+_KINDS = {"plain": 5498, "kwonly": 551}
 _ASYNC = 13
 _METHODS = 610
-_NESTED = 263
-_PRIVATE_NAME = 3777
+_NESTED = 261
+_PRIVATE_NAME = 3775
 _DECORATED = 59
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -699,7 +702,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6051
+    assert sum(_CENSUS.values()) == 6049
     assert len(_CENSUS) == 530
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -738,7 +741,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6051
+    assert total == 6049
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -759,7 +762,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6051
+    assert len(found) == 6049
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():

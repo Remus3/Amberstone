@@ -18,6 +18,9 @@ the DS engine is churn against a hot module with no behaviour change.
   level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 472 findings in 58 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -170,7 +173,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 473
+    assert sum(_CENSUS.values()) == 472
     assert len(_CENSUS) == 58
     assert _CENSUS["agents/daemon_slayer/server.py"] == 203
     assert _CENSUS["agents/daemon_slayer/cc_output.py"] == 71
@@ -191,9 +194,9 @@ def test_every_site_is_a_boolean_positional_argument():
         fn = call.func
         callees[fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "?")] += 1
         checked += 1
-    assert checked == 473
-    assert dict(values) == {False: 295, True: 178}, f"the False / True split moved: {dict(values)}"
-    assert dict(shapes) == {"Name": 437, "Attribute": 36}, f"the callee shape split moved: {dict(shapes)}"
+    assert checked == 472
+    assert dict(values) == {False: 295, True: 177}, f"the False / True split moved: {dict(values)}"
+    assert dict(shapes) == {"Name": 436, "Attribute": 36}, f"the callee shape split moved: {dict(shapes)}"
     assert callees["_opt_bool"] == 203
     assert callees["add"] == 71
 

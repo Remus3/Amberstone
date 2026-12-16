@@ -22,6 +22,9 @@ A NEW finding is either a whitespace slip to fix or another deliberate layout (a
 not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s181 merge to the merged tree (E261 12, E301 27, E303 9, E306 14); counts quoted above are the original measurement, the pinned constants below are authoritative.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 63 findings in 4 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -60,14 +63,7 @@ _CENSUS = {
         "tft/tft_state_reader.py": 5,
         "tools/run_phase2_perf.py": 4,
     },
-    "E303": {
-        "agents/daemon_slayer/ability_dps.py": 2,
-        "lcu/lcu_client.py": 2,
-        "lcu/lcu_rune_writer.py": 1,
-        "ops/loop/lanes.py": 1,
-        "ops/rc_self_monitor.py": 1,
-        "ops/rc_supervisor.py": 2,
-    },
+    "E303": {"agents/agent2_backend/win_reconcile.py": 1, "agents/daemon_slayer/ability_dps.py": 2, "lcu/lcu_client.py": 2, "lcu/lcu_rune_writer.py": 1, "ops/loop/lanes.py": 1, "ops/rc_self_monitor.py": 1, "ops/rc_supervisor.py": 2},
     "E306": {
         "agents/_supervisor_http.py": 1,
         "agents/agent4_coach_mentor/analyzer.py": 1,
@@ -150,8 +146,8 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E261", "E301", "E303", "E306"]
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [12, 27, 9, 14]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [4, 3, 6, 12]
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [12, 27, 10, 14]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [4, 3, 7, 12]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():

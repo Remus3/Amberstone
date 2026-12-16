@@ -18,6 +18,9 @@ The sites are best-effort cleanups, probes and optional-dependency fallbacks, an
   count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 250 findings in 120 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 

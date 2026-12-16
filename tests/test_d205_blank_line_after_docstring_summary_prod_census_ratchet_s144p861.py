@@ -35,6 +35,9 @@ put a blank line after the summary, or add a row here on purpose.
   count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 3091 findings in 598 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -364,7 +367,6 @@ _CENSUS = {
     'dashboard/routes_ds_matchup.py': 2,
     'dashboard/routes_ds_profile.py': 7,
     'dashboard/routes_ds_relscore.py': 6,
-    'dashboard/routes_ds_skill_order.py': 4,
     'dashboard/routes_ds_statcheck.py': 4,
     'dashboard/routes_ds_sweep.py': 5,
     'dashboard/routes_duo_synergy.py': 8,
@@ -542,7 +544,6 @@ _CENSUS = {
     'tools/champion_loadout_autogen.py': 2,
     'tools/champion_loadout_cleanup_pollution_item213.py': 2,
     'tools/champion_loadout_collapse_to_paths.py': 2,
-    'tools/champion_loadout_invariants.py': 3,
     'tools/champion_loadout_sweep_item_s8.py': 1,
     'tools/champion_loadout_validate_meta.py': 3,
     'tools/ci_impact_selector.py': 3,
@@ -663,8 +664,8 @@ _CENSUS = {
     'vision_server/_relay.py': 4,
 }
 
-_TOTAL = 3098
-_FILES = 600
+_TOTAL = 3091
+_FILES = 598
 _TOP_DIRS = {
     '<root>': 26,
     'agents': 151,
@@ -672,7 +673,7 @@ _TOP_DIRS = {
     'coach_integration': 2,
     'coaches': 112,
     'core': 851,
-    'dashboard': 399,
+    'dashboard': 395,
     'docs': 1,
     'game_reader': 15,
     'lcu': 58,
@@ -684,11 +685,11 @@ _TOP_DIRS = {
     'oss': 4,
     'scripts': 84,
     'tft': 223,
-    'tools': 802,
+    'tools': 799,
     'vision_server': 25,
 }
 _SPLITS = {
-    "docstring_node": 3098, "module": 138, "class": 123, "function": 2818, "async_function": 19,
+    "docstring_node": 3091, "module": 138, "class": 123, "function": 2811, "async_function": 19,
     "opens_on_own_line": 143, "raw_prefix": 26,
 }
 

@@ -37,6 +37,9 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 Re-pinned at the s180 repo landing to the merged tree: 744 findings in 438 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 Re-pinned at the s182 merge: ``agents/supervisor.py`` 4 -> 3 (86da0f3c82 retired the cmdkey SMB probe, so the async
 ``start`` method dropped to complexity 10; the row went stale on main before the s182 merge), 740 findings.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 737 findings in 436 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -204,6 +207,7 @@ _CENSUS = {
     "core/patch_impact.py": 2,
     "core/perf_curve.py": 1,
     "core/personal_build_wr.py": 1,
+    "core/pickban_targets.py": 1,
     "core/post_game_score.py": 2,
     "core/precomputed_replay_narrative.py": 4,
     "core/pro_match_index.py": 1,
@@ -246,9 +250,11 @@ _CENSUS = {
     "dashboard/routes_archetype.py": 1,
     "dashboard/routes_ban_suggestions.py": 1,
     "dashboard/routes_build_plan.py": 1,
+    "dashboard/routes_diag.py": 1,
     "dashboard/routes_draft_score.py": 1,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_ds_knobs.py": 1,
+    "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_events.py": 1,
     "dashboard/routes_last_match.py": 2,
     "dashboard/routes_loadout.py": 1,
@@ -426,6 +432,7 @@ _CENSUS = {
     "tools/gated_g506_debounce_lag.py": 1,
     "tools/gated_g601_shell_fresh.py": 2,
     "tools/gated_g715_crit_share.py": 1,
+    "tools/gated_g718_carry_fold.py": 1,
     "tools/gated_lx02_payload_check.py": 1,
     "tools/gated_lx04_cast_check.py": 1,
     "tools/gated_lx06_events_check.py": 3,
@@ -504,8 +511,8 @@ _CENSUS = {
 # s185 C49: tools/build_portable.py build 25 -> 24 (the copy loops moved to _write_bundle_files).
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
 _SIZES = {
-    21: 16, 18: 24, 12: 103, 13: 98, 11: 142, 14: 67, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 6,
-    16: 44, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 13, 19: 19, 25: 9, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
+    21: 16, 18: 25, 12: 105, 13: 98, 11: 142, 14: 66, 17: 44, 22: 15, 23: 11, 41: 1, 20: 22, 78: 1, 29: 6,
+    16: 45, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 54, 24: 13, 19: 19, 25: 9, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
 
@@ -607,9 +614,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 738
+    assert sum(_CENSUS.values()) == 737
     assert len(_CENSUS) == 436
-    assert sum(_SIZES.values()) == 738
+    assert sum(_SIZES.values()) == 737
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -631,17 +638,17 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 637, "method": 94, "async method": 5, "async function": 2}
+    assert kinds == {"function": 636, "method": 94, "async method": 5, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
     assert sizes[11] == 142
-    assert sum(n for s, n in sizes.items() if s <= 12) == 245
+    assert sum(n for s, n in sizes.items() if s <= 12) == 247
     assert sum(n for s, n in sizes.items() if s >= 30) == 32
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
-    assert mains == 71
+    assert mains == 72
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 30
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 283
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 284
 
 
 def test_probe_is_live():

@@ -20,6 +20,9 @@ handlers and agent scripts that are loaded by path, so the sites are counted, no
   cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 87 findings in 28 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -164,7 +167,7 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
     findings = _prod_findings()
     positions = sorted(set(findings))
     chained = sorted(p for p in positions if findings.count(p) > 1)
-    assert (len(findings), len(positions)) == (90, 88)
+    assert (len(findings), len(positions)) == (87, 85)
     assert chained == [("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 31, 52)]
 
     trees: dict[str, ast.Module] = {}

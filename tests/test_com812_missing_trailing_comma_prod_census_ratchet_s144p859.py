@@ -30,6 +30,9 @@ bracket without a trailing comma: add the comma, or add a row here on purpose.
   split, so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so the ruff.toml select list cannot hide a finding.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1456 findings in 368 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -446,14 +449,14 @@ _FROZEN = {
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
 _DIRECTORY_FINDINGS = {
-    "agents": 598, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
+    "agents": 598, "tools": 409, "core": 195, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 24, "scripts": 21,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }
 
 # container kinds a finding position matches (sorted tuple of AST node names) -> count.
 _KIND_SPLIT = {
-    ("Call",): 1271,
+    ("Call",): 1264,
     ("FunctionDef",): 138,
     ("List",): 36,
     ("Dict",): 9,
@@ -565,8 +568,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1465
-    assert len(_CENSUS) == 370
+    assert sum(_CENSUS.values()) == 1456
+    assert len(_CENSUS) == 368
     assert sum(1 for n in _CENSUS.values() if n == 1) == 141
     assert max(_CENSUS.values()) == 76
     assert _CENSUS["agents/daemon_slayer/ehp.py"] == 76

@@ -23,6 +23,9 @@ no behaviour, so the sites are counted, not rewritten. The census includes packa
   ``if`` guards) and the 97 / 25 / 10 / 15 split, so a site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 146 findings in 106 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -228,8 +231,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 147
-    assert len(_CENSUS) == 107
+    assert sum(_CENSUS.values()) == 146
+    assert len(_CENSUS) == 106
 
 
 def test_every_site_is_a_loop_append_and_shape_split_holds():
@@ -243,8 +246,8 @@ def test_every_site_is_a_loop_append_and_shape_split_holds():
         assert in_loop, f"{rel}:{row}:{col} is not a bare .append statement in a for body"
         assert message in (_EXTEND, _COMPREHENSION), message
         split[(message == _EXTEND, guarded)] += 1
-    assert sum(split.values()) == 147
-    assert split == {(True, False): 97, (True, True): 24, (False, False): 10, (False, True): 16}
+    assert sum(split.values()) == 146
+    assert split == {(True, False): 97, (True, True): 24, (False, False): 10, (False, True): 15}
 
 
 def test_probe_is_live():

@@ -34,6 +34,9 @@ Test code is not pinned. The run uses NO config (``--isolated``). Run it under t
 may count differently (S144-P-874 measured the same trap for E272).
 
 Re-pinned at the s180 repo landing to the merged tree: 709 findings in 285 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 732 findings in 292 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -367,7 +370,7 @@ _ASYNC_FUNCTIONS = 4
 # _read_cached_locked documents the OSError it re-raises (S144-T-2218); its
 # ValueError finding stays undocumented on purpose - that raise is caught by
 # the function's own corrupt-store handler and never escapes.
-_SECTION_DOCSTRINGS = 5
+_SECTION_DOCSTRINGS = 6
 
 # The reserved (frozen, byte-pinned or packaged-app) rows, pinned by name so such a file gaining a finding is visible.
 _RESERVED_ROWS = {

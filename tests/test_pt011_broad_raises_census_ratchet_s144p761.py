@@ -22,6 +22,9 @@ test files landed on main after the first pin and were never rows: ``tests/fu01_
 production still carries zero.
 
 Re-pinned at the s180 repo landing: 336 findings in 148 files (test code only; production still zero).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 337 findings in 149 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -140,6 +143,7 @@ _CENSUS = {
     "tests/test_polled_json_fsync_rm263.py": 1,
     "tests/test_polled_json_lane8_cycle24.py": 1,
     "tests/test_port_handoff_true_audit_s144t1030.py": 7,
+    "tests/test_ports_true_audit_s144.py": 1,
     "tests/test_prom_metrics_true_audit_s144t415.py": 17,
     "tests/test_provider_cascade_true_audit_s144.py": 1,
     "tests/test_pth104_pth111_ratchet_s144p544.py": 1,
@@ -250,8 +254,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 336
-    assert len(_CENSUS) == 148
+    assert sum(_CENSUS.values()) == 337
+    assert len(_CENSUS) == 149
 
 
 def test_probe_is_live():

@@ -30,6 +30,9 @@ modules and hundreds of unrelated lines for no behaviour gain, so the sites are 
 
 Test code is not pinned. The run uses NO config (``--isolated``). Run it under the CI ruff (0.17.3); a different ruff
 may count differently (S144-P-874 measured the same trap for E272).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 673 findings in 85 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 

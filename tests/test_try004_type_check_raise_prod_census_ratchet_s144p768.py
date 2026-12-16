@@ -16,6 +16,9 @@ catching a ``TypeError``), so the sites are counted, not rewritten.
   happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 99 findings in 56 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -84,6 +87,7 @@ _CENSUS = {
     "tft/sources/tft_log.py": 1,
     "tft/tft_roll_odds.py": 1,
     "tools/backup_irreplaceable.py": 2,
+    "tools/champion_loadout_invariants.py": 1,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_extract.py": 2,
     "tools/ddragon_mirror_refresh.py": 1,
@@ -178,8 +182,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 98
-    assert len(_CENSUS) == 55
+    assert sum(_CENSUS.values()) == 99
+    assert len(_CENSUS) == 56
 
 
 def test_every_site_is_a_non_type_error_raise_under_a_type_check():
@@ -195,9 +199,9 @@ def test_every_site_is_a_non_type_error_raise_under_a_type_check():
         assert names <= {"isinstance", "callable"}, f"{rel}:{row} the if-test is not a type check: {names}"
         checks["callable" if "callable" in names else "isinstance"] += 1
         checked += 1
-    assert checked == 98
-    assert dict(raised) == {"ValueError": 94, "RuntimeError": 4}, f"the raised-type split moved: {dict(raised)}"
-    assert dict(checks) == {"isinstance": 96, "callable": 2}, f"the type-check split moved: {dict(checks)}"
+    assert checked == 99
+    assert dict(raised) == {"ValueError": 95, "RuntimeError": 4}, f"the raised-type split moved: {dict(raised)}"
+    assert dict(checks) == {"isinstance": 97, "callable": 2}, f"the type-check split moved: {dict(checks)}"
 
 
 def test_probe_is_live():

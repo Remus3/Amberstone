@@ -28,6 +28,9 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 Re-pinned at the s181 merge to the merged tree: 491 findings in 123 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 Re-pinned at the s182 merge: ``agents/supervisor.py`` 1 -> 0 (86da0f3c82 retired the cmdkey SMB probe and its overlong
 log string; the row went stale on main before the s182 merge), 490 findings in 122 files.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 488 findings in 121 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -183,7 +186,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"app/__init__.py", "app/_state_authority.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "agents": 219, "app": 2, "coach_integration": 6, "coaches": 22, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
+    "agents": 219, "app": 2, "coach_integration": 6, "coaches": 20, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
     "ops": 67, ".": 6, "scripts": 22, "tft": 32, "tools": 88,
 }
 

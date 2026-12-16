@@ -24,6 +24,9 @@ Ruff version (S144-P-874): this census is a fact about ruff 0.17.3, the CI pin. 
 is the wrong ruff, not drift, so the pin is NOT moved to it. Run it under the 0.17.3 environment.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 128 findings in 28 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 

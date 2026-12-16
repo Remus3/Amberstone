@@ -18,6 +18,9 @@ the sites are counted, not rewritten.
   handler-count splits, so a site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 110 findings in 91 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -64,7 +67,6 @@ _CENSUS = {
     "core/death_recap.py": 1,
     "core/decision_detector.py": 1,
     "core/ds_capability_gap.py": 4,
-    "core/hot_reload.py": 1,
     "core/hotkeys.py": 1,
     "core/laning_scenario_precompute.py": 1,
     "core/live_game_gate.py": 1,
@@ -83,11 +85,11 @@ _CENSUS = {
     "dashboard/_context.py": 1,
     "dashboard/_deterministic_coaching.py": 1,
     "dashboard/routes_draft_elo.py": 2,
+    "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_pickban.py": 1,
     "dashboard/routes_state.py": 1,
     "dashboard/routes_tft.py": 1,
-    "dashboard/routes_vision_calibrator.py": 1,
     "game_reader/poller.py": 1,
     "lcu/lcu_rune_writer.py": 1,
     "lib/game_data/fetch.py": 1,
@@ -201,8 +203,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 111
-    assert len(_CENSUS) == 92
+    assert sum(_CENSUS.values()) == 110
+    assert len(_CENSUS) == 91
 
 
 def test_every_site_is_a_per_iteration_try():
@@ -224,9 +226,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 111
-    assert dict(loops) == {"For": 104, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 103, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 110
+    assert dict(loops) == {"For": 103, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 102, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 

@@ -21,6 +21,9 @@ or add a row here on purpose.
   character split and the following-character split, so a site cannot change shape under a count that stays level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1248 findings in 33 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
