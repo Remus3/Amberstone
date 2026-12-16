@@ -768,11 +768,20 @@ function _fetchJson(ctl, url, init) {
     .finally(() => { if (timer !== null) clearTimeout(timer); });
 }
 
+// S144-U-862: ctl.wrote counts the picks the server has stored. A book read
+// that went on the wire before the latest one landed may answer with the book
+// from before it, so a caller that needs the book after the pick waits for
+// that read to settle and reads again; it never joins it. (The early reply
+// still paints: it is no older than what is on screen, and the card stays
+// busy until the fresh read lands.)
 function _refresh(ctl) {
   if (ctl.destroyed) return Promise.resolve();
-  if (ctl.inflight) return ctl.inflight;
+  if (ctl.inflight) {
+    if (ctl.inflight.gen === ctl.wrote) return ctl.inflight;
+    return ctl.inflight.then(() => _refresh(ctl));
+  }
   const url = ctl.mock ? COMPBOOK_MOCK_URL : COMPBOOK_URL;
-  ctl.inflight = _fetchJson(ctl, url)
+  const req = _fetchJson(ctl, url)
     .then((data) => {
       if (ctl.destroyed) return;
       if (!_isObj(data)) throw new Error("bad payload");
@@ -794,7 +803,9 @@ function _refresh(ctl) {
       ctl.inflight = null;
       if (!ctl.destroyed) _render(ctl);
     });
-  return ctl.inflight;
+  req.gen = ctl.wrote;
+  ctl.inflight = req;
+  return req;
 }
 
 const PICK_FAILED = "Could not save the selection";
@@ -824,7 +835,10 @@ function _pick(ctl, compId) {
     if (_num(p.set_id) !== null) body.set = p.set_id;
     done = _fetchJson(ctl, COMPBOOK_SELECT_URL, {
       method: "POST", headers, body: JSON.stringify(body),
-    }).then(() => _refresh(ctl));
+    }).then(() => {
+      ctl.wrote += 1; // any book read already on the wire predates this pick
+      return _refresh(ctl);
+    });
   }
   return done
     .catch((e) => {
@@ -863,7 +877,7 @@ export function mountTftCompBook(containerEl, state, opts) {
     ctl = {
       el: containerEl, doc, shell, phase, payload: { status: "warming" }, filter: "ALL",
       pickFailed: false, stale: false, busy: false, sig: "", inflight: null, destroyed: false,
-      rows: new Map(), chips: new Map(), open: new Set(), shut: new Set(), pickedId: null,
+      rows: new Map(), chips: new Map(), open: new Set(), shut: new Set(), pickedId: null, wrote: 0,
       timers, timer: null, activeId: null,
       mock: opts && opts.mock !== undefined ? Boolean(opts.mock) : _isMockPage(doc),
       fetchImpl: (opts && opts.fetchImpl) || ((u, i) => fetch(u, i)),

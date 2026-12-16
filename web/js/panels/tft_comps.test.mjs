@@ -1458,3 +1458,88 @@ test("S144-U-844: the painted head reads 1 comp - Set 18 for a one-comp book", a
   await flush();
   assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "1 comp - Set 18");
 });
+
+// S144-U-862: the read after a pick never trusts a book fetch that was already
+// on the wire when the POST landed. The 60 s refresh (or a phase change) can
+// start a GET just before the pick; the post-pick refresh used to JOIN that
+// in-flight GET, whose reply was read before the server stored the pick, so
+// the card snapped back to the old pick (Selected on the wrong row, Clear
+// selection disabled) until the next 60 s refresh.
+test("S144-U-862: a pick that lands while a refresh is in flight reads a fresh book, not the stale one", async () => {
+  let selected = null;
+  const held = [];
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      // the server reads its state when the request arrives
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      if (held.length === 0 && f.holdNext) {
+        f.holdNext = false;
+        return new Promise((resolve) => held.push(() => resolve({ body: p })));
+      }
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true, set_id: 18, selected_comp_id: selected, version: "x" } };
+    },
+  });
+  const m = mount(f, "match");
+  await flush();
+  const rowOf = (id) => m.sec.byClass("tcb-row").find((r) => r.dataset.compId === id);
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-selected"), "0");
+  // the 60 s refresh starts a GET that the server answers with the pre-pick book
+  f.holdNext = true;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(held.length, 1, "the refresh GET is on the wire");
+  const getsBefore = f.calls.filter((c) => c.url === COMPBOOK_URL).length;
+  rowOf("c-own1").byClass("tcb-pick")[0].click();
+  await flush();
+  assert.ok(f.calls.some((c) => c.url === COMPBOOK_SELECT_URL), "no select POST");
+  held[0](); // the stale reply (read before the POST) lands now
+  await flush();
+  const getsAfter = f.calls.filter((c) => c.url === COMPBOOK_URL).length;
+  assert.ok(getsAfter > getsBefore, "the post-pick read must be a fresh GET, not the in-flight one");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-selected"), "1", "the picked row must read Selected");
+  assert.strictEqual(rowOf("c-own1").byClass("tcb-pick")[0].textContent, "Selected");
+  assert.strictEqual(m.sec.byClass("tcb-clear")[0].getAttribute("aria-disabled"), "false");
+  assert.strictEqual(m.sec.getAttribute("aria-busy"), "false");
+  assert.notStrictEqual(m.sec.byClass("tcb-status")[0].textContent, "Could not save the selection");
+});
+
+test("S144-U-862: after a pick has landed, two refreshes in a row still share one book read", async () => {
+  let selected = null;
+  const held = [];
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      if (f.holdNext) {
+        f.holdNext = false;
+        return new Promise((resolve) => held.push(() => resolve({ body: p })));
+      }
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true, set_id: 18, selected_comp_id: selected, version: "x" } };
+    },
+  });
+  const m = mount(f, "match");
+  await flush();
+  m.sec.byClass("tcb-row").find((r) => r.dataset.compId === "c-own1").byClass("tcb-pick")[0].click();
+  await flush();
+  const gets = () => f.calls.filter((c) => c.url === COMPBOOK_URL).length;
+  const before = gets();
+  f.holdNext = true;
+  m.timers.handlers[0].fn();
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(held.length, 1);
+  assert.strictEqual(gets(), before + 1, "a read started after the pick is shared, not repeated");
+  held[0]();
+  await flush();
+  assert.strictEqual(gets(), before + 1);
+  assert.strictEqual(m.sec.byClass("tcb-row")[0].getAttribute("data-selected"), "1");
+});
