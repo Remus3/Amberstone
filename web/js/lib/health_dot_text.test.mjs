@@ -159,3 +159,37 @@ test("a vision server without its API key says so under the up line", () => {
     assert.ok(line.split(/\s+/).length <= 6, line);
   }
 });
+
+test("a recent RC fault says so under the RC lines, with its age", () => {
+  // S144-U-843: the rollup serves rc_fatal_recent (the flag its yellow reads)
+  // and rc_fatal_age_s (dashboard/routes_state.py _serve_health_all). Before,
+  // the dot went yellow with every line reading healthy.
+  const rc = { alive: true, pid: 4242 };
+  const at = (extra) => healthDotView({ status: "yellow", rc, rc_version: "9.8.7",
+    ...extra }).lines;
+  assert.deepStrictEqual(at({ rc_fatal_recent: true, rc_fatal_age_s: 125.4 })
+    .slice(0, 3),
+  ["Health: needs a look", "RC 9.8.7, process 4242", "RC fault logged 2 min ago"]);
+  assert.ok(at({ rc_fatal_recent: true, rc_fatal_age_s: 12 })
+    .includes("RC fault logged just now"));
+  assert.ok(at({ rc_fatal_recent: true, rc_fatal_age_s: 299.9 })
+    .includes("RC fault logged 4 min ago"));
+  for (const age of [undefined, null, "120", NaN, Infinity]) {
+    assert.ok(at({ rc_fatal_recent: true, rc_fatal_age_s: age })
+      .includes("RC fault logged recently"), String(age));
+  }
+  // Only an explicit true adds the line; the age alone never does.
+  for (const f of [undefined, null, false, "true", 1]) {
+    const lines = at({ rc_fatal_recent: f, rc_fatal_age_s: 120 });
+    assert.ok(!lines.some(ln => ln.startsWith("RC fault")), String(f));
+  }
+  // The fault is read in-process: it shows even when health.json is not read.
+  const unread = healthDotView({ rc_fatal_recent: true, rc_fatal_age_s: 90 })
+    .lines;
+  assert.deepStrictEqual(unread.slice(1, 3),
+    ["RC: not read", "RC fault logged 1 min ago"]);
+  for (const line of at({ rc_fatal_recent: true, rc_fatal_age_s: 125 })) {
+    noRaw(line);
+    assert.ok(line.split(/\s+/).length <= 6, line);
+  }
+});

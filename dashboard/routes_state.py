@@ -661,6 +661,7 @@ def _serve_health_all(h) -> None:
         # the 2026-08-09 outage was a frozen health.json that still read
         # alive=true from a live pid.
         rc_fatal_recent = False
+        rc_fatal_age_s = None
         try:
             from ops.rc_dev_runtime import fatal_stats as _fatal_stats
             rollup["rc_fatal"] = _fatal_stats()
@@ -669,9 +670,16 @@ def _serve_health_all(h) -> None:
                 _age = (datetime.now(timezone.utc)
                         - datetime.fromisoformat(_last)).total_seconds()
                 rc_fatal_recent = _age <= _RC_FATAL_RECENT_S
+                rc_fatal_age_s = round(_age, 1)
         except Exception as e:  # noqa: BLE001
             log.warning("health/all rc fatal probe: %s: %s", type(e).__name__, e)
             rollup["rc_fatal"] = {"error": GENERIC_ERROR}
+        # S144-U-843: serve the flag the verdict below reads, and the fault's
+        # age, so the dot can name WHY it is yellow (web/js/lib/
+        # health_dot_text.js). The window and the clock are the server's; the
+        # client never rebuilds them. None = no fault recorded or unreadable.
+        rollup["rc_fatal_recent"] = rc_fatal_recent
+        rollup["rc_fatal_age_s"] = rc_fatal_age_s
         # RM-282: the coaching-data lock's degradation counters, read
         # IN-PROCESS. Before this they reached a human only as a rate-floored
         # WARNING in logs/, which nothing scrapes; this is the polled channel.

@@ -85,6 +85,23 @@ function _rcLines(j) {
   return out;
 }
 
+// S144-U-843: a DevRuntime fault (ops/rc_dev_runtime.py write_fatal) in the
+// server's recent window turns the rollup yellow; the rollup serves that flag
+// as rc_fatal_recent and the fault's age as rc_fatal_age_s
+// (dashboard/routes_state.py _serve_health_all). Before it was served the dot
+// went yellow with every line reading healthy. Only an explicit true adds the
+// line; the window is the server's, never rebuilt here. The fault is read
+// in-process, so it shows even when the RC heartbeat file is not read.
+function _rcFaultLines(j) {
+  if (j.rc_fatal_recent !== true) return [];
+  const age = j.rc_fatal_age_s;
+  if (typeof age !== "number" || !Number.isFinite(age)) {
+    return ["RC fault logged recently"];
+  }
+  if (age < 60) return ["RC fault logged just now"];
+  return [`RC fault logged ${Math.floor(age / 60)} min ago`];
+}
+
 function _supervisorLines(j) {
   const sup = _readable(j.supervisor);
   if (!sup) return ["Supervisor: not read"];
@@ -158,6 +175,7 @@ export function healthDotView(j) {
     && o.status !== "unknown" ? o.status : "unknown";
   const lines = [_VERDICT[cls]];
   lines.push(..._rcLines(o));
+  lines.push(..._rcFaultLines(o));
   lines.push(..._supervisorLines(o));
   lines.push(..._visionLines(o));
   lines.push(..._dsLines(o));

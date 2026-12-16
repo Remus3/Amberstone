@@ -120,6 +120,8 @@ HEALTH_ALL_ROLLUP = {
     "cost": {"banner": "ok", "today_usd": 0.42},
     "agent6": {"last_outcomes": [], "status": "green"},
     "rc_fatal": {"count": 0, "last_at": None, "recent": []},
+    "rc_fatal_recent": False,
+    "rc_fatal_age_s": None,
     "coaching_data_lock": {"file_lock_failures": 0,
                            "file_lock_release_failures": 0,
                            "thread_lock_timeouts": 0,
