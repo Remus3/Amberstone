@@ -582,6 +582,40 @@ def _build_tft_last_match(rec: dict) -> dict:
             "quick_review": {"right": [], "wrong_team": [], "my_chronic": []}}
 
 
+# S144-U-898: each blob field is read on its own. A blob that is empty,
+# not JSON or not an object reads as all-empty; a field of the wrong type
+# reads as its empty value ([] / "" / {}) and never drops the others (a
+# non-string coach_action used to raise inside one shared try and lose the
+# LCU detail, the tracked puuid and the ingest stamp read after it).
+# ds_picks keeps only its object entries.
+def _blob_fields(raw: object) -> tuple[list, str, dict, str, str]:
+    """Return (ds_picks, coach_action, lcu_detail, puuid, ingested_at)."""
+    import json
+    rd = None
+    if raw:
+        try:
+            rd = json.loads(raw)
+        except Exception:  # noqa: BLE001 - an unreadable blob reads as empty
+            rd = None
+    if not isinstance(rd, dict):
+        rd = {}
+
+    def _text(key: str) -> str:
+        value = rd.get(key)
+        return value.strip() if isinstance(value, str) else ""
+
+    picks = rd.get("daemon_slayer_picks")
+    ds_picks = ([p for p in picks if isinstance(p, dict)]
+                if isinstance(picks, list) else [])
+    lcu_detail = rd.get("lcu_match_detail")
+    if not isinstance(lcu_detail, dict):
+        lcu_detail = {}
+    ingested = rd.get("lcu_ingested_at")
+    return (ds_picks, _text("coach_action"), lcu_detail,
+            _text("tracked_puuid"),
+            ingested if isinstance(ingested, str) else "")
+
+
 def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
     """Post Game Review payload for the Last Match page.
 
@@ -611,7 +645,6 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
       }
 
     """
-    import json
     # s220: baseline window is operator-configurable from the Settings
     # page (localStorage rc-pgr-baseline -> ?baseline= query param).
     # Idempotent, so callers that pre-clamp to build a cache key (the
@@ -661,21 +694,8 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
         (mid, ts, mode, champ, grade, kda_str, dur,
          k, d, a, cs, cspm, gold, gpm, kp, label, raw) = latest
 
-        ds_picks: list = []
-        coach_action: str = ""
-        lcu_detail: dict = {}
-        tracked_puuid: str = ""
-        lcu_ingested_at: str = ""
-        if raw:
-            try:
-                rd = json.loads(raw)
-                ds_picks        = rd.get("daemon_slayer_picks") or []
-                coach_action    = (rd.get("coach_action") or "").strip()
-                lcu_detail      = rd.get("lcu_match_detail") or {}
-                tracked_puuid   = (rd.get("tracked_puuid") or "").strip()
-                lcu_ingested_at = rd.get("lcu_ingested_at") or ""
-            except Exception:  # noqa: BLE001
-                pass
+        (ds_picks, coach_action, lcu_detail, tracked_puuid,
+         lcu_ingested_at) = _blob_fields(raw)
 
         kda_ratio = round((int(k or 0) + int(a or 0)) / max(int(d or 0), 1), 2)
 
