@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -160,6 +160,15 @@ One more joined in S144-P-1195, from the S144-P-1194 scan list:
   landed; the module's only reader of a ``$I`` record, ``index_dirs_contain``,
   calls ``parse_index_record`` itself because it needs the deletion time too.
 
+One more joined in S144-P-1196, from the same scan list:
+
+- core/tft_stage_gate.py ``parse_stage_round``: added with the RM-615 gate
+  (``git log -S`` names only the RM-615 gate commits) and never called
+  outside tests/test_tft_stage_gate_rm615.py. Production reads a stage as
+  integers: tft/tft_live_analysis.py feeds ``StageGate.observe`` and
+  ``pace_floor_from_table``, and the gate judges a read with ``ordinal`` /
+  ``stage_round_of``; no caller ever held a "3-2" label to parse.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -227,6 +236,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "core/recycle_bin.py": (
         ("parse_index_file",),
         ("parse_index_record", "_index_path", "index_dirs_contain", "recycle_checked"),
+    ),
+    "core/tft_stage_gate.py": (
+        ("parse_stage_round",),
+        ("ordinal", "stage_round_of", "pace_floor_from_table", "StageGate"),
     ),
 }
 # module -> names gone from that module only (another module binds the same

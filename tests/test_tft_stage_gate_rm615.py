@@ -29,7 +29,7 @@ Names used, cited at the fix tree:
       UNRATED_SLACK_ROUNDS, WINDOW_READS, SWITCH_MIN_READS, SWITCH_MARGIN,
       PACE_SAFETY, CLOCK_RESET_SLACK_S, CLOCK_RESET_READS, MAX_GAME_S,
       QueueTiming, QUEUE_TIMINGS, QUEUE_VARIANT, UNMEASURED, timing_for,
-      ordinal, stage_round_of, parse_stage_round, pace_floor_from_table,
+      ordinal, stage_round_of, pace_floor_from_table,
       Verdict, StageGate (observe / reset / set_queue / set_pace / rate /
       accepted / timing).
   lcu/snapshot_shape.py  `_LOBBY_QUEUE_NAMES` (the TFT queue names: 1090 Normal, 1100
@@ -93,13 +93,6 @@ def test_ordinal_follows_the_round_structure_and_inverts():
 ])
 def test_ordinal_rejects_reads_outside_the_structure(stage, rnd):
     assert g.ordinal(stage, rnd) is None
-
-
-def test_parse_stage_round_labels():
-    assert g.parse_stage_round("3-2") == (3, 2)
-    assert g.parse_stage_round(" 4 - 6 ") == (4, 6)
-    for bad in ("", "3", "3-", "9-1", "1-5", "a-b", None, 32, "3-2-1", chr(0xB2) + "-1"):
-        assert g.parse_stage_round(bad) is None, bad
 
 
 def test_every_round_of_the_reader_table_is_legal():

@@ -237,19 +237,6 @@ def stage_round_of(o: int) -> Tuple[int, int]:
     return q + 2, r + 1
 
 
-def parse_stage_round(label: object) -> Optional[Tuple[int, int]]:
-    """'3-2' -> (3, 2); None for anything outside the structure."""
-    if not isinstance(label, str):
-        return None
-    parts = label.split("-")
-    if len(parts) != 2:
-        return None
-    s, r = _as_int(parts[0]), _as_int(parts[1])
-    if ordinal(s, r) is None:
-        return None
-    return s, r
-
-
 def pace_floor_from_table(table: object) -> Optional[float]:
     """PACE_SAFETY x the fastest per-round pace (seconds per ordinal step)
     between consecutive entries of a round table shaped like the reader's
