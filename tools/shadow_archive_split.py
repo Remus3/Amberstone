@@ -30,6 +30,13 @@ runs), so the original is reproduced by position, not by concatenation; the
 positions are reported as ``archived_runs`` ([start, length] pairs over the
 original line index) so they can be recorded with the act.
 
+Restore from a recorded act: ``positions_from_runs(archived_runs)`` gives
+the positions back, and ``reinterleave(split_lines(live_bytes),
+split_lines(archive_bytes), positions)`` rebuilds the original bytes from
+the two files as the split left them; rows appended to the live file since
+then come out after the original rows. RM-859's act is recorded as runs
+(LEDGER 1846), so this pair is that act's undo path.
+
 Residual: an append that lands in the microseconds between the final re-read
 and the replace would go to the old inode. The game gate is the guard - every
 shadow writer is gated on a live tick - and on Windows a writer holding the
@@ -163,6 +170,7 @@ def runs(positions: list[int]) -> list[list[int]]:
 
 
 def positions_from_runs(pairs: list[list[int]]) -> list[int]:
+    """Expand recorded [start, length] runs back to positions for reinterleave."""
     return [s + k for s, n in pairs for k in range(n)]
 
 

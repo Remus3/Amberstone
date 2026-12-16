@@ -454,7 +454,7 @@ _CENSUS = {
     "tools/session_checklist.py": 1,
     "tools/session_intent.py": 1,
     "tools/session_steer.py": 1,
-    "tools/shadow_archive_split.py": 3,
+    "tools/shadow_archive_split.py": 2,
     "tools/sibling_name_sweep.py": 3,
     "tools/sibling_sweep_ci.py": 6,
     "tools/slice_orchestrator.py": 9,
@@ -475,14 +475,14 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1169
+_TOTAL = 1168
 _FILES = 417
 _TOP_DIRS = {
-    "tools": 677, "ops": 178, "scripts": 87, "core": 63, "docs": 52, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 676, "ops": 178, "scripts": 87, "core": 63, "docs": 52, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1169, "module_level": 1167, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
-    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1023,
+    "name_token": 1168, "module_level": 1166, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1022,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.
