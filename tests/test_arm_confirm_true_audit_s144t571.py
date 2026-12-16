@@ -298,7 +298,7 @@ def test_an_unpinned_first_confirm_still_replays_an_unpinned_resend():
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"),
                                  0, 0.0, -1.0])
 def test_arm_refuses_a_window_that_is_not_a_finite_positive_number(bad):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="arm window must be finite"):
         armgate.arm("interrupt", "interrupt", bad)
     assert armgate.armed_count() == 0
 
@@ -319,13 +319,13 @@ def test_arm_clamps_an_over_long_window_to_the_cap():
 
 @pytest.mark.parametrize("action", ["steer", "stop", "arm", "", None])
 def test_arm_refuses_an_ungated_action(action):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="only a gated action"):
         armgate.arm(action, "x")
     assert armgate.armed_count() == 0
 
 
 def test_arm_refuses_a_target_past_the_cap():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="target is too long"):
         armgate.arm("fire_lane", "x" * (armgate.MAX_TARGET + 1))
     assert armgate.armed_count() == 0
     assert armgate.arm("fire_lane", "x" * armgate.MAX_TARGET)["arm_token"]

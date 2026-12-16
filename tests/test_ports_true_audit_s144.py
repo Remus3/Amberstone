@@ -31,6 +31,8 @@ import re
 import unittest
 from pathlib import Path
 
+import pytest
+
 from core import ports
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -98,7 +100,7 @@ class NextFreeTakenUnionTests(unittest.TestCase):
         self.assertEqual(ports.next_free("ew", taken=iter([8940, 8941])), 8942)
 
     def test_rc_block_full_after_union_raises(self):
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             ports.next_free("rc", taken=set(ports.RC_BLOCK))
 
 
@@ -106,33 +108,33 @@ class NextFreeTakenValidationTests(unittest.TestCase):
     """S144-T-2458: a junk allocation is refused, never silently ignored."""
 
     def test_str_member_is_refused(self):
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             ports.next_free("rm", taken={"8770"})
 
     def test_bare_str_is_refused_not_iterated_as_characters(self):
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             ports.next_free("rm", taken="8770")
 
     def test_bytes_is_refused(self):
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             ports.next_free("rm", taken=b"8770")
 
     def test_empty_str_and_bytearray_are_refused_not_read_as_nothing_taken(self):
         for junk in ("", b"", bytearray(b"8770"), bytearray()):
-            with self.subTest(junk=repr(junk)), self.assertRaises(TypeError):
+            with self.subTest(junk=repr(junk)), pytest.raises(TypeError):
                 ports.next_free("rm", taken=junk)
 
     def test_float_and_bool_members_are_refused(self):
         for junk in ({8770.0}, {True}, {None}):
-            with self.subTest(junk=repr(junk)), self.assertRaises(TypeError):
+            with self.subTest(junk=repr(junk)), pytest.raises(TypeError):
                 ports.next_free("rm", taken=junk)
 
     def test_bare_int_is_refused_with_a_clear_type_error(self):
-        with self.assertRaisesRegex(TypeError, "taken"):
+        with pytest.raises(TypeError, match="taken"):
             ports.next_free("rm", taken=8770)
 
     def test_junk_member_is_refused_for_rc_too(self):
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             ports.next_free("rc", taken=["8892"])
 
     def test_int_subclass_with_index_is_accepted(self):
@@ -146,17 +148,17 @@ class BlockForTypeTests(unittest.TestCase):
     """S144-T-2459: a non-int port is a TypeError, never a false clear."""
 
     def test_str_port_is_refused(self):
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             ports.block_for("8870")
 
     def test_float_port_is_refused(self):
         for junk in (8870.0, 8870.5, float("nan")):
-            with self.subTest(junk=repr(junk)), self.assertRaises(TypeError):
+            with self.subTest(junk=repr(junk)), pytest.raises(TypeError):
                 ports.block_for(junk)
 
     def test_bool_and_none_are_refused(self):
         for junk in (True, False, None):
-            with self.subTest(junk=repr(junk)), self.assertRaises(TypeError):
+            with self.subTest(junk=repr(junk)), pytest.raises(TypeError):
                 ports.block_for(junk)
 
     def test_int_answers_are_unchanged(self):
@@ -171,14 +173,14 @@ class BlocksReadOnlyTests(unittest.TestCase):
     """S144-T-2460: one importer cannot rewrite every other importer's registry."""
 
     def test_blocks_refuses_item_assignment(self):
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             ports.BLOCKS["rc"] = range(1, 2)
         self.assertEqual(ports.block_for(8888), "rc")
 
     def test_blocks_refuses_deletion_and_insertion(self):
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             del ports.BLOCKS["rc"]
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             ports.BLOCKS["new"] = range(1, 2)
         self.assertFalse(hasattr(ports.BLOCKS, "pop"))
 

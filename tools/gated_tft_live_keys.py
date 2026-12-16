@@ -264,14 +264,17 @@ def is_scanned(rel: str) -> bool:
 def tracked_sources(root: Path) -> list[str]:
     """Tracked files under ``root`` (``git ls-files``) that ``is_scanned``.
 
-    Raises ``Refused`` when git is missing, fails or overruns ``GIT_TIMEOUT_S``:
-    without the file list there is no census, so no verdict.
+    Without the file list there is no census, so no verdict.
+
+    Raises:
+        Refused: git is missing, fails or overruns ``GIT_TIMEOUT_S``.
     """
     try:
         proc = subprocess.run(["git", "ls-files", "-z"], cwd=str(root), capture_output=True,
                               check=True, creationflags=_NO_WINDOW, timeout=GIT_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise Refused(f"census: git ls-files failed in {root} ({type(exc).__name__})") from exc
+        msg = f"census: git ls-files failed in {root} ({type(exc).__name__})"
+        raise Refused(msg) from exc
     names = [n for n in proc.stdout.decode("utf-8", "replace").split("\0") if n]
     return sorted(n for n in names if is_scanned(n))
 
@@ -305,12 +308,16 @@ def verdict(snaps: list[dict[str, Any]], cen: dict[str, Any], need: int,
             since: float | None, head_keys: set[str] | None = None) -> tuple[str, str]:
     """PASS / INCOMPLETE / FAIL and the reason, per the module PREDICATE.
 
-    ``need`` below 1 raises ValueError (0 rounds would meet it: a PASS on no
-    evidence). ``head_keys`` empty (not None) means the HEAD ``_write`` key set
-    could not be read, so a PASS is withheld.
+    ``head_keys`` empty (not None) means the HEAD ``_write`` key set could not
+    be read, so a PASS is withheld.
+
+    Raises:
+        ValueError: ``need`` is below 1 (0 rounds would meet it: a PASS on no
+            evidence).
     """
     if need < 1:
-        raise ValueError(f"need must be at least 1, got {need}")
+        msg = f"need must be at least 1, got {need}"
+        raise ValueError(msg)
     if cen["readers"]:
         r = cen["readers"][0]
         return "FAIL", (f"{len(cen['readers'])} reader(s) of the keys, first "
@@ -364,23 +371,34 @@ def _iso(ts: float | None) -> str | None:
 
 
 def _parse_since(text: str | None) -> float | None:
-    """ISO local time to an epoch; ``Refused`` when unparsable or unrepresentable."""
+    """Return an ISO local time as an epoch, None when empty.
+
+    Raises:
+        Refused: the text is unparsable or unrepresentable.
+    """
     if not text:
         return None
     try:
         ts = datetime.fromisoformat(text).timestamp()
         _iso(ts)  # the report prints it back; Windows refuses years outside 1970-3000
     except (ValueError, OverflowError, OSError) as exc:
-        raise Refused(f"--since {text!r} is not a usable ISO local time") from exc
+        msg = f"--since {text!r} is not a usable ISO local time"
+        raise Refused(msg) from exc
     return ts
 
 
 def _check_args(a: argparse.Namespace) -> None:
-    """Refuse a value that would PASS on nothing or fail only after sampling."""
+    """Refuse a value that would PASS on nothing or fail only after sampling.
+
+    Raises:
+        Refused: ``--need`` or ``--interval`` is out of range.
+    """
     if a.need < 1:
-        raise Refused(f"--need {a.need} must be at least 1")
+        msg = f"--need {a.need} must be at least 1"
+        raise Refused(msg)
     if not (math.isfinite(a.interval) and 0 <= a.interval <= MAX_INTERVAL_S):
-        raise Refused(f"--interval {a.interval} must be between 0 and {MAX_INTERVAL_S:g} s")
+        msg = f"--interval {a.interval} must be between 0 and {MAX_INTERVAL_S:g} s"
+        raise Refused(msg)
 
 
 class _Parser(argparse.ArgumentParser):

@@ -35,6 +35,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+import pytest
+
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -79,7 +81,7 @@ class _Sandbox:
             mock.patch.object(gen, "_DS_DIR", self.ds),
             mock.patch.object(gen, "_CURRENT_TXT", self.current),
             mock.patch.object(gen, "_CHAMPS_PATH", self.champs),
-            mock.patch.object(gen, "archetype_for", lambda _c: "carry"),
+            mock.patch.object(gen, "archetype_for", return_value="carry"),
         ]
 
     def __enter__(self):
@@ -249,7 +251,7 @@ class RosterTests(unittest.TestCase):
     def test_load_champions_raises_the_roster_error_on_a_missing_file(self):
         with TemporaryDirectory() as td, _Sandbox(td) as sb:
             sb.champs.unlink()
-            with self.assertRaises(bop.RosterUnavailableError):
+            with pytest.raises(bop.RosterUnavailableError):
                 gen.load_champions()
 
 

@@ -113,9 +113,9 @@ def test_leading_zero_alias_dir_is_ignored(tmp_path):
                                  "C:t.db", "t.db:ads", "t\x00.db", ""])
 def test_require_that_is_not_one_plain_file_name_is_refused(tmp_path, bad):
     root = _dirs(tmp_path / "ds", "16.20.1")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="require must be"):
         r.newest_patch(root, require=bad)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="require must be"):
         r.fallback_patch(root, require=bad)
 
 
@@ -123,7 +123,7 @@ def test_absolute_require_is_refused(tmp_path):
     root = _dirs(tmp_path / "ds", "16.20.1")
     outside = tmp_path / "outside.db"
     outside.write_bytes(b"x")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="require must be"):
         r.newest_patch(root, require=str(outside))
 
 
@@ -138,7 +138,7 @@ def test_parent_relative_require_no_longer_matches_every_dir(tmp_path):
     """The measured escape: ../current.txt exists beside every patch dir."""
     root = _dirs(tmp_path / "ds", "16.20.1", "16.21.1")
     (root / "current.txt").write_text("16.21.1", encoding="utf-8")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="require must be"):
         r.newest_patch(root, require="../current.txt")
 
 
@@ -167,12 +167,12 @@ def test_patch_key_orders_numerically():
 @pytest.mark.parametrize("bad", ["16. 22", " 16.22.1", "16.22.1 ", "16_22", "16.022.1",
                                  "\u0661\u0666.\u0662", "", "16"])
 def test_patch_key_refuses_a_non_patch_name(bad):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not a patch name"):
         r.patch_key(bad)
 
 
 def test_patch_key_refuses_a_non_str():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not a patch name"):
         r.patch_key(16.22)  # type: ignore[arg-type]
 
 

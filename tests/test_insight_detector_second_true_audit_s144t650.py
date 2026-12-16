@@ -93,7 +93,7 @@ def test_integral_float_scope_keys_like_the_int(cd_file, monkeypatch):
         "worst_hour:aram:hour=5"]
 
 
-@pytest.mark.parametrize("value, shown", [
+@pytest.mark.parametrize(("value", "shown"), [
     (True, "?"), (None, "?"), ({"a": 1}, "?"), ([1, 2], "?"),
     (float("nan"), "?"), (2.5, "2.5"), ("long", "long"),
     ("x" * 5000, "x" * 64), ("a\nb", "a b"), (10 ** 30, "?"),

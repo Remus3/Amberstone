@@ -261,7 +261,11 @@ def verify_participant(detail, puuid):
 
 
 def _window_minutes(text: str) -> int:
-    """Parse --window-min: whole minutes in _WINDOW_MIN_MIN.._WINDOW_MAX_MIN."""
+    """Parse --window-min: whole minutes in _WINDOW_MIN_MIN.._WINDOW_MAX_MIN.
+
+    Raises:
+        argparse.ArgumentTypeError: the text is not one.
+    """
     try:
         n = int(text)
     except ValueError:
@@ -274,7 +278,11 @@ def _window_minutes(text: str) -> int:
 
 
 def _dashboard_root(text: str) -> str:
-    """Parse --dashboard: an https://host[:port] root with nothing else in it."""
+    """Parse --dashboard: an https://host[:port] root with nothing else in it.
+
+    Raises:
+        argparse.ArgumentTypeError: the text is not one.
+    """
     raw = text.strip()
     parts = urllib.parse.urlsplit(raw)
     try:

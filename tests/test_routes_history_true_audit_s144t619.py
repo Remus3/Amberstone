@@ -66,7 +66,7 @@ def _history(query: str):
 
 # -- characterization: valid / ASCII-padded input is unchanged ------------
 
-@pytest.mark.parametrize("query,expected", [
+@pytest.mark.parametrize(("query", "expected"), [
     ("?mode=aram", "ARAM"),
     ("?mode=SR", "SR"),
     ("?mode=Arena", "ARENA"),
@@ -85,7 +85,7 @@ def test_home_mode_absent_or_unknown_is_none(query):
     assert rh._parse_home_mode(f"/api/home/summary{query}") is None
 
 
-@pytest.mark.parametrize("query,expected", [
+@pytest.mark.parametrize(("query", "expected"), [
     ("?scope=all", "all"),
     ("?scope=ALL", "all"),
     ("?scope=%20Season%20", "season"),

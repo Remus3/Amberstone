@@ -294,7 +294,7 @@ def test_tolerance_must_be_finite_non_negative_and_below_half_a_wave():
     # and nan / negative matched none.
     import pytest
     for bad in (float("inf"), float("nan"), -1.0, g245.MAX_TOLERANCE_S, 1e9):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="tolerance must be finite"):
             g245.grade_clocks(65.0, observed=[100.0], tolerance_s=bad)
     assert g245.grade_clocks(65.0, observed=[125.0], tolerance_s=0.0)["verdict"] == "BOTH_MATCH"
     for bad in ("inf", "nan", "-1", "10", "1e400"):
@@ -325,7 +325,7 @@ def test_clock_arguments_are_ascii_bounded_and_ordered(capsys):
                {"anchor_s": 65.0, "spawns": [65.0, float("inf")]},
                {"anchor_s": 65.0, "observed": [-3.0]},
                {"anchor_s": 65.0, "observed": [True]}):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="must be (a number in|after the anchor)"):
             g245.grade_clocks(**kw)
 
 

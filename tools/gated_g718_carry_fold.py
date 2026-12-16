@@ -78,7 +78,7 @@ def data_root(root: Path = _ROOT) -> Path:
 
 
 def ro_uri(db: Path) -> str | None:
-    """A read-only sqlite URI for ``db`` that creates no file, or None.
+    """Return a read-only sqlite URI for ``db`` that creates no file, or None.
 
     Percent-encoded by ``dashboard._context._ro_uri`` (an f-string
     ``file:{path}`` let a '#' end the path and a '%41' decode). With no
@@ -98,13 +98,13 @@ def ro_uri(db: Path) -> str | None:
     return uri if (wal or journal) else uri + "&immutable=1"
 
 
-def _dump(obj: Any, indent: int | None = None) -> str:
+def _dump(obj: object, indent: int | None = None) -> str:
     """Strict JSON: a NaN or inf raises instead of printing a non-JSON token."""
     return json.dumps(obj, indent=indent, allow_nan=False)
 
 
 def load_puuids(state_path: Path) -> tuple[str, ...]:
-    """(current, stale) operator ids from the rewind state file; () when absent.
+    """Return (current, stale) operator ids from the rewind state file; () when absent.
 
     ValueError covers a JSONDecodeError and an int past the digit limit;
     RecursionError a too-deep document. Each reads as an absent state.
@@ -121,7 +121,7 @@ def load_puuids(state_path: Path) -> tuple[str, ...]:
 
 
 def route_stats(row: dict) -> dict:
-    """The exact stats dict the route's ``_build`` makes from its row."""
+    """Return the exact stats dict the route's ``_build`` makes from its row."""
     return {
         "kills": row["kills"],
         "deaths": row["deaths"],
@@ -158,7 +158,7 @@ def team_shares(conn: sqlite3.Connection, match_id: str,
     return gold, kp
 
 
-def _amount(value: Any) -> int:
+def _amount(value: object) -> int:
     """One gold / kills / assists cell as the route counts it, floored at 0."""
     return max(0, _count(value))
 

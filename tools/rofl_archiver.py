@@ -48,7 +48,11 @@ _MAX_TCP_PORT = 65535
 
 
 def _lockfile_port_and_password(lockfile: Path) -> tuple[int, str]:
-    """(port, password) from an LCU lockfile; errors quote no field (S144-T-2359)."""
+    """(port, password) from an LCU lockfile; errors quote no field (S144-T-2359).
+
+    Raises:
+        ValueError: the port field is not a TCP port.
+    """
     _name, _pid, port, pw, _proto = Path(lockfile).read_text(encoding="utf-8").split(":")
     # The port is spliced into the request URL: "1@host" would move the request,
     # and its Basic auth, off loopback. Digits only, and a real TCP port.
@@ -133,7 +137,11 @@ def _db_rows(db_path, limit=None):
 
 
 def _limit_arg(text: str) -> int:
-    """--limit: a whole number of at least 1 (S144-T-2358)."""
+    """--limit: a whole number of at least 1 (S144-T-2358).
+
+    Raises:
+        argparse.ArgumentTypeError: the text is not one.
+    """
     # 0 skipped the LIMIT clause and SQLite reads LIMIT -n as no limit, so both
     # read the WHOLE table.
     try:

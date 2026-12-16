@@ -451,13 +451,13 @@ def test_help_still_exits_0(capsys):
 
 
 def test_grade_shadow_refuses_a_naive_or_inverted_window():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="UTC offset"):
         g242.grade_shadow([_hit()], datetime(2026, 1, 2, 18, 0))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="UTC offset"):
         g242.grade_shadow([_hit()], _SINCE, datetime(2026, 1, 2, 19, 0))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="--until is before --since"):
         g242.grade_shadow([_hit()], _SINCE, datetime(2026, 1, 2, 17, 0, tzinfo=timezone.utc))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="UTC offset"):
         g242.grade_shadow([_hit()], "2026-01-02T18:00:00+00:00")
     assert g242.grade_shadow([_hit()], _SINCE, _SINCE.replace(minute=5))["verdict"] == "MACRO_SEEN"
 

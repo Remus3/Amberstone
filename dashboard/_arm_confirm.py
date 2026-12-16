@@ -286,10 +286,12 @@ def _mono() -> float:
 # same rule window_s() applies to the environment knob.
 def _checked_window(window: object) -> float:
     if isinstance(window, bool) or not isinstance(window, (int, float)):
-        raise TypeError("arm window must be a real number of seconds")
+        msg = "arm window must be a real number of seconds"
+        raise TypeError(msg)
     val = float(window)
     if not math.isfinite(val) or val <= 0:
-        raise ValueError("arm window must be finite and > 0")
+        msg = "arm window must be finite and > 0"
+        raise ValueError(msg)
     return min(val, MAX_WINDOW_S)
 
 
@@ -380,10 +382,12 @@ def arm(action: str, target: str, window: Optional[float] = None) -> dict:
         TypeError: the window is a bool or not a real number.
     """
     if action not in GATED_ACTIONS:
-        raise ValueError("only a gated action can be armed")
+        msg = "only a gated action can be armed"
+        raise ValueError(msg)
     target_s = str(target or "")
     if len(target_s) > MAX_TARGET:
-        raise ValueError("arm target is too long")
+        msg = "arm target is too long"
+        raise ValueError(msg)
     win = _checked_window(window if window is not None else window_s())
     mono = _mono()
     token = _mint()

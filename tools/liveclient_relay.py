@@ -170,7 +170,7 @@ def _upload_url_problem(url: str) -> str | None:
         host = parts.hostname
     except ValueError:
         return "not a parseable URL"
-    if parts.scheme not in ("http", "https"):
+    if parts.scheme not in {"http", "https"}:
         return "scheme must be http or https"
     if not host:
         return "no host"
@@ -183,7 +183,7 @@ def _upload_url_problem(url: str) -> str | None:
 # the X-RC-Token header). The upload carries the token, so it never goes
 # through a proxy.
 def _build_direct_opener() -> urllib.request.OpenerDirector:
-    """An opener that never sends a request through a proxy."""
+    """Return an opener that never sends a request through a proxy."""
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -349,7 +349,7 @@ def _payload_problem(body: bytes) -> str | None:
 
 
 def fetch_live() -> bytes | None:
-    """The :2999 snapshot as checked bytes, or None (no game, or a failure)."""
+    """Return the :2999 snapshot as checked bytes, or None (no game, or a failure)."""
     last_err = ""
     for url in LIVE_URLS:
         payload, status = _try_one(url)
@@ -405,7 +405,11 @@ _REPLY_TOKEN_RE = re.compile(r"[a-z_ ]{1,40}")
 # REFUSED in a 200 body (``{"error": "bad_body"}``) counted as delivered.
 # S144-T-2350: sent through ``_DIRECT``, never a configured proxy.
 def upload(data: bytes) -> None:
-    """POST one snapshot; raise unless the vision server acknowledged it."""
+    """POST one snapshot; raise unless the vision server acknowledged it.
+
+    Raises:
+        _UploadRejectedError: the reply is not an ``ok`` acknowledgement.
+    """
     req = urllib.request.Request(
         _upload_url(), data=data, method="POST",
         headers={"X-RC-Token": _token.value,

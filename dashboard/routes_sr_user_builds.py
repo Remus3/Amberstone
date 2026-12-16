@@ -178,7 +178,13 @@ def _serve_user_builds_get(h) -> None:
 
 def _serve_user_builds_post(h, payload) -> None:
     try:
-        from coaches.sr_user_builds import MAX_CHAMPION_LEN, add, delete, list_for, update
+        from coaches.sr_user_builds import (
+            MAX_CHAMPION_LEN,
+            add,
+            delete,
+            list_for,
+            update,
+        )
         # AUDIT 2026-08-30 (lane 8 cycle 22, W3): this went straight to
         # payload.get(), so a JSON list, string, number or null raised
         # AttributeError and the blanket handler below answered 500 - a server

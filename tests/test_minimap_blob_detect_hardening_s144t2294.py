@@ -402,7 +402,7 @@ def test_detect_junk_knob_is_type_error(kw):
     {"min_px": -1}, {"max_px": -1}, {"champ_min_px": -5}, {"max_per_team": -1},
 ])
 def test_detect_negative_knob_is_value_error(kw):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be >= 0, got -"):
         mbd.detect_team_dots(np.zeros((20, 20, 3), dtype=np.uint8), **kw)
 
 

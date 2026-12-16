@@ -106,7 +106,7 @@ def _scheduler_lock(scheduler: object) -> contextlib.AbstractContextManager:
     # it from inside the block that holds it.
     lock = getattr(scheduler, "_lock", None)
     if callable(getattr(lock, "__enter__", None)) and callable(
-        getattr(lock, "__exit__", None)
+        getattr(lock, "__exit__", None),
     ):
         return lock
     return contextlib.nullcontext()

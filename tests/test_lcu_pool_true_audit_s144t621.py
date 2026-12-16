@@ -100,7 +100,7 @@ def test_char_poller_header_shape_is_sent_unchanged():
     assert f.sent == [("GET", "/s", None, hdrs)]
 
 
-@pytest.mark.parametrize("value,body", [
+@pytest.mark.parametrize(('value', 'body'), [
     ("4", b"abcd"), (" 4 ", b"abcd"), ("4", bytearray(b"abcd")), ("0", None), ("0", b""),
 ])
 def test_char_content_length_matching_the_body_is_accepted(value, body):
@@ -131,7 +131,7 @@ class _Boom:
         raise AssertionError("factory reached on a self-framed request")
 
 
-@pytest.mark.parametrize("headers,body", [
+@pytest.mark.parametrize(('headers', 'body'), [
     ({"Transfer-Encoding": "chunked"}, b"abc"),
     ({"transfer-encoding": "chunked"}, None),
     ({"TRANSFER-ENCODING": "identity"}, b"abc"),
@@ -143,7 +143,7 @@ def test_t2556_transfer_encoding_and_upgrade_are_refused(headers, body):
     assert pool.request("127.0.0.1", 5000, "PUT", "/a", headers=headers, body=body) is None
 
 
-@pytest.mark.parametrize("value,body", [
+@pytest.mark.parametrize(('value', 'body'), [
     ("0", b"abcd"), ("5", b"abcd"), ("3", b"abcd"), ("5", None), ("1", b""),
     ("+4", b"abcd"), ("04", b"abcd"), ("4, 4", b"abcd"), ("-4", b"abcd"), ("", b"abcd"),
     ("\u0664", b"abcd"),

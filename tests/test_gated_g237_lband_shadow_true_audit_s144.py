@@ -57,7 +57,7 @@ def _run(*args, env=None, opt=()):
 # an int past float range, TypeError / ValueError from float() on a non-number
 # cs / level, TypeError iterating a truthy non-list bands or hashing a list /
 # dict mode or band for a frozenset test), killing the whole run.
-@pytest.mark.parametrize("row, needle", [
+@pytest.mark.parametrize(("row", "needle"), [
     (_row(game_time_s=10 ** 400), "outside the 10:00 window"),
     (_row(bands=[_band(value=10 ** 400)]), "not a finite number"),
     (_row(cs=10 ** 400, bands=[_band(value=70.0)]), "cs <int> out of vocabulary"),

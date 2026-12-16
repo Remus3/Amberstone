@@ -90,7 +90,7 @@ def _base_dir() -> Path | None:
 
 
 def _db(mode: str) -> Path | None:
-    """The mode's SQLite file when it exists as a regular file, else None."""
+    """Return the mode's SQLite file when it exists as a regular file, else None."""
     if not isinstance(mode, str) or mode not in SUPPORTED_MODES:
         return None
     base = _base_dir()
@@ -129,7 +129,7 @@ def _start_of_today_iso(now: datetime | None = None) -> str:
     # midnight (a fixed-offset tzinfo keeps that one offset).
     from datetime import datetime, timezone
     if now is None:
-        now = datetime.now()
+        now = datetime.now(timezone.utc).astimezone().replace(tzinfo=None)
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if midnight.tzinfo is None:
         # The OS rules for the midnight wall clock, not now's offset.

@@ -185,8 +185,10 @@ def _names(value: object) -> list[str]:
 
 
 def _split_phrase(names: list[str]) -> bool:
-    """True when `names` - every name the prompt carries, in prompt order -
-    spell an injection phrase together that no single name holds.
+    """Return True when `names` together spell a phrase no single name holds.
+
+    `names` is every name the prompt carries, in prompt order; the phrase is
+    an injection phrase.
 
     `_name` cleans each name on its own, but the prompt joins them (", "
     inside a field, a label line between fields), so ["Ignore all",
@@ -196,16 +198,19 @@ def _split_phrase(names: list[str]) -> bool:
     is non-word text like it (the labels hold no word any pattern needs), so
     a phrase the prompt carries is a phrase this check sees. The names are
     already clean, which clean_iter leaves as they are, so any change it
-    makes is a cross-name match."""
+    makes is a cross-name match.
+    """
     return len(names) > 1 and _psan_clean_iter(names, max_len=sys.maxsize) != names
 
 
 def prompt_names_split_phrase(my_champion: str, my_team: list[str],
                               their_team: list[str], bench_line: list[str]) -> bool:
     """`_split_phrase` over the names in the order the prompt carries them.
+
     `bench_line` is the bench only when the prompt has a bench line (ARAM),
     else empty. Shared with dashboard/routes_coach.py `_pick_view`, so the
-    route refuses exactly the bodies coach_pick refuses."""
+    route refuses exactly the bodies coach_pick refuses.
+    """
     return _split_phrase([my_champion, *my_team, *their_team, *bench_line])
 
 

@@ -132,7 +132,8 @@ def crop_to_plan(img, plan):
 
     Anything but a dict with ``"mode": "windowed"`` and a valid ``bbox``
     (four Win32-range ints, right > left, bottom > top) returns ``img``
-    unchanged rather than raising (S144-T-2668)."""
+    unchanged rather than raising (S144-T-2668).
+    """
     if not isinstance(plan, dict) or plan.get("mode") != "windowed":
         return img
     bbox = plan.get("bbox")

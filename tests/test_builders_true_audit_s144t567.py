@@ -115,7 +115,7 @@ def _strict(obj) -> str:
 
 # -- S144-T-2258: junk count cells ---------------------------------------
 
-@pytest.mark.parametrize("field, value", [
+@pytest.mark.parametrize(("field", "value"), [
     ("dur", "abc"),
     ("k", "abc"),
     ("d", float("inf")),
@@ -298,7 +298,7 @@ def test_live_client_probe_asks_https_with_a_noverify_context(
 
 # -- S144-T-2263: supervisor row -------------------------------------------
 
-@pytest.mark.parametrize("alive, ok", [
+@pytest.mark.parametrize(("alive", "ok"), [
     (True, True), ("false", False), ("true", False), (1, False),
     (None, False), (False, False),
 ])

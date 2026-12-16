@@ -94,7 +94,7 @@ _RESULT_TO_WIN = {"WIN": 1, "LOSS": 0}
 
 
 def _in_band(dt: datetime) -> bool:
-    """True when ``dt`` (naive or aware) sits in the plausible-year band."""
+    """Return True when ``dt`` (naive or aware) sits in the plausible-year band."""
     return _MIN_YEAR <= dt.year <= _MAX_YEAR
 
 

@@ -317,7 +317,9 @@ def grade(samples: list[dict], log: list[tuple[datetime, str]], slow: list[tuple
         elif not budget_ok:
             v, note = "INCONCLUSIVE", "budget / kill-switch not asserted (--budget-ok)"
         elif not trace_ok:
-            v, note = "INCONCLUSIVE", "no usable --trace file (missing, unreadable or a slow call it cannot place): a slow coach call cannot be ruled out"
+            v, note = "INCONCLUSIVE", (
+                "no usable --trace file (missing, unreadable or a slow call it"
+                " cannot place): a slow coach call cannot be ruled out")
         elif slack := get_slack(s, lag, LAG_BOUND_S):
             v, note = "INCONCLUSIVE", slack
         else:

@@ -209,7 +209,7 @@ def test_cap_applies_after_strip(store):
 
 # -- S144-T-2255: default action keys on PRESENCE, as documented ------------
 
-@pytest.mark.parametrize("build,want", [
+@pytest.mark.parametrize(("build", "want"), [
     ({}, "build.label required"),
     ([], "build object required"),
     (0, "build object required"),

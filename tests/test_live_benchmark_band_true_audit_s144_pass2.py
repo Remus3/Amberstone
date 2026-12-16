@@ -116,7 +116,7 @@ def test_g2_band_matches_the_median_it_is_shown_with(monkeypatch):
     assert "bottom quartile" in out[0]["line"]
 
 
-@pytest.mark.parametrize("value,band", [(59, "below-p25"), (60, "p25-p50"),
+@pytest.mark.parametrize(("value", "band"), [(59, "below-p25"), (60, "p25-p50"),
                                         (75, "p50-p75"), (90, "above-p75")])
 def test_g2_local_bucket_matches_rank_value_semantics(monkeypatch, value, band):
     _install(monkeypatch)

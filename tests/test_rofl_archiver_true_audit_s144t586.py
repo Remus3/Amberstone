@@ -208,7 +208,7 @@ def test_limit_one_is_accepted_and_bounds_the_rows(tmp_path):
 @pytest.mark.parametrize("port", ["1@evil.example", "evil.example", "0", "70000", "", "12 34", "+5"])
 def test_bad_lockfile_port_is_refused_without_echoing_the_lockfile(tmp_path, port):
     lock = _lockfile(tmp_path, port=port)
-    with pytest.raises(ValueError) as ei:
+    with pytest.raises(ValueError, match="port field is not a TCP port") as ei:
         rofl_archiver.LcuReplayClient(lock)
     msg = str(ei.value)
     assert _SECRET not in msg

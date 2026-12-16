@@ -78,6 +78,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import operator
 import ssl
 import sys
 import time
@@ -312,7 +313,7 @@ def check_tower(game: list[dict], start: float) -> dict:
             kills[(ev["down_at_s"], ev["name"])] = ev
     if not kills:
         return {"state": "NO_RESULT", "reason": "no turret fell in the sampled window"}
-    first = min(kills.values(), key=lambda e: e["down_at_s"])
+    first = min(kills.values(), key=operator.itemgetter("down_at_s"))
     d = first["down_at_s"]
     side = side_of(first.get("name"))
     fresh = [s for s in game if _fresh(s, start)]
@@ -417,7 +418,11 @@ class _Parser(argparse.ArgumentParser):
     """argparse whose usage errors exit REFUSED, never 2 (the writer FAIL code)."""
 
     def exit(self, status: int = 0, message: str | None = None) -> None:
-        """Exit 0 on --help, REFUSED on any error."""
+        """Exit 0 on --help, REFUSED on any error.
+
+        Raises:
+            SystemExit: always.
+        """
         if message:
             sys.stderr.write(message)
         raise SystemExit(REFUSED if status else 0)

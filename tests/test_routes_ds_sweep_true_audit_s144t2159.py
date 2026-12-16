@@ -96,7 +96,7 @@ def test_junk_champion_is_a_fixed_400_never_a_500(computed, token) -> None:
     assert computed == [], "a refused champion never reaches the engine"
 
 
-@pytest.mark.parametrize("token,want", [
+@pytest.mark.parametrize(("token", "want"), [
     ("Caitlyn", "Caitlyn"),
     ("NotAChampionXYZ", "NotAChampionXYZ"),
     ("9999999", "9999999"),    # an unresolvable long key stays a no_points slug

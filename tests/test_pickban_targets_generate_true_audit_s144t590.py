@@ -191,7 +191,7 @@ def test_a_nan_cell_never_reaches_the_table(monkeypatch):
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_serialize_refuses_a_non_finite_number(bad):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not JSON compliant"):
         gen._serialize({"x": bad})
 
 
@@ -324,7 +324,7 @@ def test_load_roster_raises_type_error_on_a_wrong_shape(ds_root, body):
 @pytest.mark.parametrize("body", ["{}", '{"data": {}}', "{not json"])
 def test_load_roster_raises_value_error_on_no_rows_or_bad_json(ds_root, body):
     (ds_root / "16.10.1" / "champions.json").write_text(body, encoding="utf-8")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Expecting property name|no champion rows"):
         gen.load_roster("16.10.1")
 
 

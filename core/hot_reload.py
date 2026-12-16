@@ -363,7 +363,7 @@ _COMPILE_ERRORS = (
 _COMPILE_MSG_CAP = 160
 
 
-def _compile_error(root: Path, rel: str) -> Optional[str]:
+def _compile_error(root: Path, rel: str) -> str | None:
     """Return None if ``root/rel`` compiles, else a capped one-line reason."""
     # In memory, so no .pyc is written (S144-T-2271); the filename is the
     # repo-relative path, so no checkout path reaches the log or status file.

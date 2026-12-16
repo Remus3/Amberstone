@@ -292,7 +292,7 @@ def _js_balance_problem(s: str) -> str | None:
         if c in " \t\r\n":
             i += 1
             continue
-        regex_ok = (prev == "" or prev in _REGEX_AFTER_PUNCT
+        regex_ok = (not prev or prev in _REGEX_AFTER_PUNCT
                     or word in _REGEX_AFTER_WORD)
         hit = _js_literal_end(s, i, stack, regex_ok=regex_ok)
         if hit is not None:

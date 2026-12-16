@@ -138,7 +138,7 @@ def test_a_padded_first_sight_stores_the_stripped_name():
 
 # --------------------------------------- S144-T-2678 one champion, two names
 
-@pytest.mark.parametrize("first,second", [
+@pytest.mark.parametrize(("first", "second"), [
     ("Lee Sin", "LeeSin"),
     ("Kai'Sa", "KaiSa"),
     ("Dr. Mundo", "DrMundo"),

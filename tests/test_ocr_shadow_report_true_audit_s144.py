@@ -184,18 +184,18 @@ def test_main_refuses_min_samples_below_one(tmp_path, n, capsys):
 
 @pytest.mark.parametrize("gate", [math.nan, math.inf, -0.1, 1.01, True, "0.9", None])
 def test_library_refuses_a_bad_gate(gate):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="gate must be a number"):
         rep.summarize_fields([], gate=gate, min_samples=1)
 
 
 @pytest.mark.parametrize("n", [0, -1, 1.0, True, "5", None])
 def test_library_refuses_bad_min_samples(n):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="min_samples must be an integer"):
         rep.summarize_fields([], gate=0.9, min_samples=n)
 
 
 def test_build_report_validates_before_reading(tmp_path):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="gate must be a number"):
         rep.build_report(tmp_path / "n.jsonl", gate=math.nan)
 
 

@@ -290,12 +290,13 @@ def _parse_haiku(raw: str) -> dict:
     }
 
 
-def _prompt_field(value: Any, cap: int = _FIELD_CAP) -> str:
+def _prompt_field(value: object, cap: int = _FIELD_CAP) -> str:
     """One stored value as a prompt-safe single line, "?" when empty.
 
     The store is hand-editable and its labels, runes and items were written
     by the model, so a value may carry a newline, an override phrase or any
-    length (S144-T-2624)."""
+    length (S144-T-2624).
+    """
     return clean(value, max_len=cap) or "?"
 
 
@@ -306,7 +307,8 @@ def _build_history_block(history: list[dict]) -> str:
     capped on its own, then the lines go through clean_iter, which also
     catches an override phrase split across two fields, two items or two
     attempts - the caller joins the lines with a newline, the separator
-    clean_iter checks with (S144-T-2624)."""
+    clean_iter checks with (S144-T-2624).
+    """
     if not history:
         return "  (none - this is the first attempt)"
     lines = []

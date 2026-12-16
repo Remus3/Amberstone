@@ -88,7 +88,7 @@ def _num(v: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
-def _usable_key(v: Any) -> bool:
+def _usable_key(v: object) -> bool:
     """Return True for a config_key that can carry game.cfg's value.
 
     That is a non-blank str, not the ``unknown`` fallback.
@@ -104,7 +104,7 @@ def _stem_kind(stem: str) -> str:
     return "gameid"
 
 
-def _clean(v: Any) -> str:
+def _clean(v: object) -> str:
     """Render str(v) as one printable ASCII line.
 
     Control and non-ASCII characters are escaped (\\n, \\x1b, \\u4e2d), so a
@@ -114,7 +114,7 @@ def _clean(v: Any) -> str:
                    for c in str(v))
 
 
-def _scrub(obj: Any) -> Any:
+def _scrub(obj: object) -> object:
     """Return a copy with every non-finite float replaced by None (strict JSON)."""
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else None

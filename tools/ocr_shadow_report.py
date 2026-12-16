@@ -111,7 +111,11 @@ def load_jsonl(path) -> list[dict]:
 
 
 def _iter_lines(fh: BinaryIO) -> Iterator[bytes]:
-    """Yield each line of a binary file, skipping one longer than MAX_LINE_BYTES."""
+    """Yield each line of a binary file, skipping one longer than MAX_LINE_BYTES.
+
+    Yields:
+        One raw line, its newline included.
+    """
     while True:
         chunk = fh.readline(MAX_LINE_BYTES + 1)
         if not chunk:
@@ -165,18 +169,28 @@ def _row_matched(rec: dict) -> bool:
 
 
 def _check_gate(gate: object) -> float:
-    """Return the gate as a float, or raise ValueError unless it is a number from 0 to 1."""
+    """Return the gate as a float.
+
+    Raises:
+        ValueError: the gate is not a number from 0 to 1.
+    """
     if (isinstance(gate, bool) or not isinstance(gate, (int, float))
             or not 0.0 <= gate <= 1.0):
-        raise ValueError(f"gate must be a number from 0 to 1, got {gate!r:.40}")
+        msg = f"gate must be a number from 0 to 1, got {gate!r:.40}"
+        raise ValueError(msg)
     return float(gate)
 
 
 def _check_min_samples(min_samples: object) -> int:
-    """Return min_samples, or raise ValueError unless it is an int of at least 1."""
+    """Return min_samples unchanged.
+
+    Raises:
+        ValueError: it is not an int of at least 1.
+    """
     if (isinstance(min_samples, bool) or not isinstance(min_samples, int)
             or min_samples < 1):
-        raise ValueError(f"min_samples must be an integer of at least 1, got {min_samples!r:.40}")
+        msg = f"min_samples must be an integer of at least 1, got {min_samples!r:.40}"
+        raise ValueError(msg)
     return min_samples
 
 
@@ -323,19 +337,29 @@ def _print_human(report: dict) -> None:
 
 
 def _gate_arg(text: str) -> float:
-    """Parse --gate: a number from 0 to 1."""
+    """Parse --gate: a number from 0 to 1.
+
+    Raises:
+        argparse.ArgumentTypeError: the text is not one.
+    """
     try:
         return _check_gate(float(text))
     except ValueError:
-        raise argparse.ArgumentTypeError(f"must be a number from 0 to 1, got {text!r:.40}") from None
+        msg = f"must be a number from 0 to 1, got {text!r:.40}"
+        raise argparse.ArgumentTypeError(msg) from None
 
 
 def _min_samples_arg(text: str) -> int:
-    """Parse --min-samples: an integer of at least 1."""
+    """Parse --min-samples: an integer of at least 1.
+
+    Raises:
+        argparse.ArgumentTypeError: the text is not one.
+    """
     try:
         return _check_min_samples(int(text))
     except ValueError:
-        raise argparse.ArgumentTypeError(f"must be an integer of at least 1, got {text!r:.40}") from None
+        msg = f"must be an integer of at least 1, got {text!r:.40}"
+        raise argparse.ArgumentTypeError(msg) from None
 
 
 def main(argv: Optional[list[str]] = None) -> int:

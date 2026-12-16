@@ -112,11 +112,11 @@ class _DuplicateKey(ValueError):
 def _no_duplicate_keys(pairs: list) -> dict:
     keys = [k for k, _ in pairs]
     if len(set(keys)) != len(keys):
-        raise _DuplicateKey("duplicate key")
+        raise _DuplicateKey
     return dict(pairs)
 
 
-def _note_problem(kind: str, fallback: bool) -> None:
+def _note_problem(kind: str, *, fallback: bool) -> None:
     """Log a read problem once per distinct kind until a good read re-arms it.
 
     ``fallback`` names what the caller answers: the last known value (True)
@@ -136,7 +136,7 @@ def _read_raw() -> bytes:
         return fh.read(_MAX_BYTES + 1)
 
 
-def _parse(raw: bytes) -> "tuple[Optional[bool], str]":
+def _parse(raw: bytes) -> tuple[Optional[bool], str]:
     """(the stored bool, "") or (None, the corrupt kind)."""
     if len(raw) > _MAX_BYTES:
         return None, "corrupt: too large"
@@ -177,12 +177,12 @@ def is_enabled() -> bool:
         return _DEFAULT_ENABLED
     except OSError as exc:
         memo = _last_good
-        _note_problem(f"read failed: {type(exc).__name__}", memo is not None)
+        _note_problem(f"read failed: {type(exc).__name__}", fallback=memo is not None)
         return _DEFAULT_ENABLED if memo is None else memo
     val, kind = _parse(raw)
     if val is None:
         _last_good = _DEFAULT_ENABLED
-        _note_problem(kind, False)
+        _note_problem(kind, fallback=False)
         return _DEFAULT_ENABLED
     _last_good = val
     _last_problem = None

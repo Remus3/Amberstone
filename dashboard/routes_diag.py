@@ -89,7 +89,7 @@ def _json_bytes(obj: object) -> bytes:
 
 
 def _str_options(raw: object) -> list:
-    """A pending decision's options, or [] when they are malformed (S144-T-2211).
+    """Return a pending decision's options, or [] when they are malformed (S144-T-2211).
 
     The pending file is RC-authored, but list_pending only checks each
     entry's id. A str "safe" used to become set("safe"), so choice "s" was

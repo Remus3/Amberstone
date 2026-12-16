@@ -338,6 +338,9 @@ def _open_checked(real: str, checked: os.stat_result) -> int:
     is refused, never streamed. G3: a file that vanished in between is 404
     no_video and a locked one (OBS still writing, a sharing violation) is
     503 video_unavailable, not a generic 500 with a traceback.
+
+    Raises:
+        _RefusedError: the file vanished, is locked or is a different file.
     """
     try:
         fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))

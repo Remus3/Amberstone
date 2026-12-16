@@ -132,7 +132,7 @@ def _reports(viols):
 # S144-T-2400: current.txt is one patch name, else the newest patch dir.
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("raw,want", [
+@pytest.mark.parametrize(("raw", "want"), [
     (b"16.10.1\n", "16.10.1"),
     (b"  16.10.1  \r\n", "16.10.1"),
     (b"\xef\xbb\xbf16.10.1\n", "16.10.1"),
@@ -273,7 +273,7 @@ def test_failed_load_is_not_cached(tmp_path, monkeypatch):
     r = _make_root(tmp_path, items={})
     _point_at(monkeypatch, r)
     monkeypatch.setattr(inv, "_facts_cache", None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no non-empty 'data' mapping"):
         inv.load_item_facts()
     _write_json(r / _NEWEST / "items.json", {"data": _ITEMS})
     assert "infinity edge" in inv.load_item_facts()
@@ -286,7 +286,7 @@ def test_empty_items_snapshot_never_reads_as_a_clean_row(
     _point_at(monkeypatch, _make_root(tmp_path, items={}))
     monkeypatch.setattr(inv, "_facts_cache", None)
     monkeypatch.setattr(inv, "_marksman_cache", None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no non-empty 'data' mapping"):
         inv.classify_row("Malphite", "sr", "tank", ["Infinity Edge"],
                          attackrange=125.0)
 
@@ -296,7 +296,7 @@ def test_non_json_snapshot_raises_valueerror(tmp_path, monkeypatch):
     (r / _NEWEST / "items.json").write_bytes(b"{not json")
     _point_at(monkeypatch, r)
     monkeypatch.setattr(inv, "_facts_cache", None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Expecting property name"):
         inv.load_item_facts()
 
 
@@ -425,7 +425,7 @@ def test_junk_attackrange_is_melee(root, rng):
     assert viols == []
 
 
-@pytest.mark.parametrize("rng,fires", [
+@pytest.mark.parametrize(("rng", "fires"), [
     (525, True), (350.0, True), (349.9, False), (0, False),
 ])
 def test_ranged_floor_characterization(root, rng, fires):

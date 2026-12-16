@@ -185,7 +185,11 @@ class PipelineOrchestrator:
 
     def champion_roster(self) -> list[str]:
         """Return the current champion list (as Riot champion IDs - e.g. ``Ahri``,
-        ``XinZhao``). Uses the most recent cached DDragon bundle."""
+        ``XinZhao``). Uses the most recent cached DDragon bundle.
+
+        Raises:
+            ValueError: the bundle has no champion map.
+        """
         champions = self.ddragon().champions()
         # DDragon's champion.json has shape {"data": {"Ahri": {...}, ...}}.
         # A malformed bundle is a ValueError naming it, not an AttributeError
@@ -262,6 +266,9 @@ class PipelineOrchestrator:
     ) -> dict:
         """Scrape all (or selected) champions for a mode and write the
         aggregated coach-cache JSON to ``data/coach_cache/<mode>.json``.
+
+        Raises:
+            ValueError: ``mode`` is unsupported or has no scraper mapping.
         """
         if mode not in SUPPORTED_MODES:
             raise ValueError(f"unsupported mode: {mode}")

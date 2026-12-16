@@ -130,7 +130,11 @@ _marksman_cache: tuple[Path, set[str]] | None = None
 # fact axis passes on nothing (S144-T-2402). A missing or unreadable file
 # raises OSError.
 def _snapshot_records(path: Path) -> dict:
-    """Return the ``data`` mapping of one DDragon-shaped snapshot file."""
+    """Return the ``data`` mapping of one DDragon-shaped snapshot file.
+
+    Raises:
+        ValueError: the file has no ``data`` mapping.
+    """
     doc = json.loads(path.read_bytes().decode("utf-8-sig"))
     data = doc.get("data") if isinstance(doc, dict) else None
     if not isinstance(data, dict):
@@ -160,8 +164,10 @@ def load_item_facts() -> dict[str, ItemFacts]:
 
     Facts are OR-merged across every id sharing the name (the 22/44-prefixed
     arena aliases carry the same identity with arena-tuned stats). A
-    malformed record or field is skipped; a snapshot with no named item
-    raises ValueError (``_snapshot_records``).
+    malformed record or field is skipped.
+
+    Raises:
+        ValueError: the snapshot has no named item (``_snapshot_records``).
     """
     global _facts_cache
     path = _DS_DATA_DIR / _current_patch() / "items.json"
@@ -211,6 +217,9 @@ def marksman_champions() -> set[str]:
     silently drops the exemption and the sweep strips the rows it exists
     to keep (S144-T-2402). Zero Marksman champions among real records is
     legal.
+
+    Raises:
+        ValueError: the snapshot has no champion record.
     """
     global _marksman_cache
     path = _DS_DATA_DIR / _current_patch() / "champions.json"
@@ -270,7 +279,11 @@ def _is_tank_stat_stick(f: ItemFacts) -> bool:
 # characters and report a row nobody looked at as clean (S144-T-2405). A
 # non-text entry folds to "" under _norm and matches no axis (S144-T-2404).
 def _row_names(items: object) -> list:
-    """Return one row's item list, refusing anything but a list or tuple."""
+    """Return one row's item list, refusing anything but a list or tuple.
+
+    Raises:
+        TypeError: ``items`` is not a list or tuple.
+    """
     if not isinstance(items, (list, tuple)):
         msg = f"classify_row: items must be a list of names, got {type(items).__name__}"
         raise TypeError(msg)

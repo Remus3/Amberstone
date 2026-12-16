@@ -513,7 +513,7 @@ def _load_exclusions():
 # would otherwise be read one character per item. Non-str and blank entries
 # are dropped. upgrade_chain is on only for a JSON true (a "false" string is
 # truthy), and a non-str kind / rule reads as its default.
-def _exclusion_group(row: object) -> dict | None:
+def _exclusion_group(row: object) -> "dict | None":
     """Return one normalised exclusion group, or None for an unusable row."""
     if not isinstance(row, dict) or not isinstance(row.get("items"), list):
         return None
