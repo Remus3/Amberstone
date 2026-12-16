@@ -1,7 +1,7 @@
 # Live-half digests for web/css/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-ea0b7b57cce7e079b406751a7b0571ae5a26c23b800535682d02c83071b1792f  web/css/panels/active_match.css
+c92f5d55a2a71b9bf8f1371fd8899cfb54a9fb7de342733a330d576f5cf7dfc7  web/css/panels/active_match.css
 
 49dbc9604d10dbfb33084465593f1132029e44892e58292004cb8a3577addb5c  web/css/panels/aram_balance.css
 
@@ -105,7 +105,7 @@ c2300909f54b4394e5ba2c61d94042b8eb0833b70e11d533482abf675355cb2d  web/css/panels
 
 ef16d5e1d85d05da4f8d056b34b17cc2f8d161767f168921c5a685475c0eaae0  web/css/panels/playstyle_labels.css
 
-a294eb94365fff8b21d6028a16f48b1903b350fa40c5a0b4f62c6f8efd8b3751  web/css/panels/primitives.css
+a248c4d055e2eecf3ee1045009d449e8e9243aece0cbdcbf32a1f5a445afc815  web/css/panels/primitives.css
 
 ece991bae676f1905ec0d60796217afbd24a97d2507a54766a188cd737561a58  web/css/panels/replay_events.css
 

@@ -70,6 +70,10 @@ export const COMPUTED_NOTE = "*calc";
 // S144-U-855: what the "*calc" key means, in words, for a screen reader. The
 // key is aria-hidden; these words ride a clipped .ovc-sr span right after it.
 export const COMPUTED_WORDS = "starred items computed from component data, not seen on a board";
+// S144-U-888: what each starred item's "*" means, for a screen reader. The
+// star is an aria-hidden span; this word rides a clipped .ovc-sr span right
+// after the item, so the tree reads "Gargoyle Stoneplate computed".
+export const COMPUTED_ITEM_WORD = "computed";
 // S144-U-853: what each source badge code means, in words, for the ACTIVE
 // rows' accessible names (the rows are the card's only focus stops). The
 // dashboard twin's glosses (web/js/panels/tft_comps.js SOURCE_GLOSS), so a
@@ -209,6 +213,7 @@ function _selectedModel(c, label, sample) {
   const srcs = Array.isArray(k.item_sources) ? k.item_sources : [];
   const items = [];
   const itemText = [];
+  const itemCalc = [];
   let computed = false;
   for (let i = 0; i < ITEM_SLOTS; i += 1) {
     const name = _ascii(names[i], NAME_MAX) || DASH;
@@ -216,6 +221,7 @@ function _selectedModel(c, label, sample) {
     computed = computed || calc;
     items.push(name);
     itemText.push(calc ? name + COMPUTED_MARK : name);
+    itemCalc.push(calc);
   }
   const stages = {};
   const stageText = {};
@@ -229,7 +235,7 @@ function _selectedModel(c, label, sample) {
     label: _label(c),
     source_label: label,
     sample_text: sample,
-    carry: { name: _carryName(c), cost: _int(k.cost, 1, 9), items, item_text: itemText, computed },
+    carry: { name: _carryName(c), cost: _int(k.cost, 1, 9), items, item_text: itemText, item_calc: itemCalc, computed },
     inferred: _inferred(c),
     stages,
     stage_text: stageText,
@@ -596,9 +602,22 @@ function _build(doc, body, handlers) {
   const itemsEl = _el(doc, "div", "ovc-items");
   const items = [];
   for (let i = 0; i < ITEM_SLOTS; i += 1) {
-    const it = _el(doc, "span", "ovc-item", DASH);
-    items.push(it);
+    // S144-U-888: the star was part of the item's text, so a screen reader
+    // read "Gargoyle Stoneplate*" (the symbol name, or nothing). The name and
+    // the star are now two spans - the eye's text is unchanged - the star is
+    // aria-hidden, and a clipped words span after the item says "computed".
+    const it = _el(doc, "span", "ovc-item");
+    const name = _el(doc, "span", "ovc-item-name", DASH);
+    const mark = _el(doc, "span", "ovc-item-mark", "");
+    mark.setAttribute("aria-hidden", "true");
+    mark.hidden = true;
+    it.appendChild(name);
+    it.appendChild(mark);
+    const words = _el(doc, "span", "ovc-sr ovc-item-words", COMPUTED_ITEM_WORD);
+    words.hidden = true;
+    items.push({ el: it, name, mark, words });
     itemsEl.appendChild(it);
+    itemsEl.appendChild(words);
   }
   // S144-U-837: the "*calc" key ends the items row, after the starred items it
   // explains, so the carry row above stays one whole line.
@@ -781,7 +800,16 @@ function _paint(dom, m, handlers) {
     _setText(dom.carryCost, s.carry.cost === null ? DASH : `${s.carry.cost}-cost`);
     _setHidden(dom.carryNote, !s.carry.computed);
     _setHidden(dom.calcWords, !s.carry.computed);
-    for (let i = 0; i < dom.items.length; i += 1) _setText(dom.items[i], s.carry.item_text[i]);
+    for (let i = 0; i < dom.items.length; i += 1) {
+      const slot = dom.items[i];
+      const calc = s.carry.item_calc[i] === true;
+      _setText(slot.name, s.carry.items[i]);
+      // empty as well as hidden, so the item's textContent stays "<name>*" /
+      // "<name>", the text the eye reads
+      _setText(slot.mark, calc ? COMPUTED_MARK : "");
+      _setHidden(slot.mark, !calc);
+      _setHidden(slot.words, !calc);
+    }
     for (const [key] of CARD_STAGES) {
       _setText(dom.stages[key], s.stage_text[key]);
       _setAttr(dom.stages[key], "title", s.stage_text[key]);

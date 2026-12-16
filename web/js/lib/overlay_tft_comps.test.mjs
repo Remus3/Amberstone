@@ -173,7 +173,7 @@ const mod = await import(url.pathToFileURL(MODULE_FILE).href);
 const {
   compCardModel, createCompsController, registerTftCompsPanel,
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
-  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE, COMPUTED_WORDS,
+  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE, COMPUTED_WORDS, COMPUTED_ITEM_WORD,
 } = mod;
 const layout = await import(url.pathToFileURL(path.join(HERE, "overlay_layout.js")).href);
 const tftMod = await import(url.pathToFileURL(path.join(HERE, "overlay_tft.js")).href);
@@ -1145,6 +1145,37 @@ test("DOM: a computed carry paints 'name*' items and the '*calc' note; an observ
   assert.ok(o.body.querySelector(".ovc-calc-words").hidden);
   assert.ok(o.body.querySelectorAll(".ovc-item").every((e) => !e.textContent.endsWith("*")));
   assert.ok(/^[\x00-\x7f]*$/.test(INFERRED_TEXT + COMPUTED_MARK + COMPUTED_NOTE));
+});
+
+test("S144-U-888: a computed item's star is aria-hidden and a words span after it says 'computed'", async () => {
+  const t = mountCtl({ payload: withSelected(readMock(), "s-92d4a6c801") });
+  t.render();
+  await flush();
+  t.render();
+  const items = t.body.querySelectorAll(".ovc-item");
+  assert.strictEqual(items.length, 3, "an empty items row would pass the loop below");
+  const sib = (e) => e.parentNode.children[e.parentNode.children.indexOf(e) + 1];
+  for (const [i, calc] of [[0, true], [1, true], [2, false]]) {
+    const mark = items[i].querySelector(".ovc-item-mark");
+    const words = sib(items[i]);
+    assert.strictEqual(mark.getAttribute("aria-hidden"), "true");
+    assert.strictEqual(mark.hidden, !calc);
+    assert.strictEqual(mark.textContent, calc ? COMPUTED_MARK : "");
+    assert.ok(words.classList.contains("ovc-sr") && words.classList.contains("ovc-item-words"));
+    assert.strictEqual(words.hidden, !calc);
+    assert.strictEqual(words.textContent, COMPUTED_ITEM_WORD);
+  }
+  assert.strictEqual(COMPUTED_ITEM_WORD, "computed");
+  // a switch to an observed pick takes every star and word away
+  const o = mountCtl();
+  o.render();
+  await flush();
+  o.render();
+  const seen = o.body.querySelectorAll(".ovc-item");
+  assert.strictEqual(seen.length, 3);
+  assert.ok(seen.every((e) => e.querySelector(".ovc-item-mark").hidden));
+  assert.ok(o.body.querySelectorAll(".ovc-item-words").every((w) => w.hidden));
+  assert.ok(seen.every((e) => !e.textContent.endsWith(COMPUTED_MARK)));
 });
 
 test("S144-U-853: a row's name says its source in words, never the badge code, and no '-' sample", async () => {
