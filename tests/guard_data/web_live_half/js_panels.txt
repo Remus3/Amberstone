@@ -27,7 +27,7 @@ e56ad2b048174d8ff581f56a3fc1265642adf1446504ae11f8d4c89be3fe8592  web/js/panels/
 
 da7935397d50325950a83f01a00538020728830daa7fc0213759bafc0a5fd70a  web/js/panels/coach_decisions.js
 
-bd4c7dc1ac17bc0d60bec1185ad4619f3cc3f6f741caadb6be837a91f1c083b6  web/js/panels/dev.js
+8022ee13386ea63441d3c3f49f8eb4be44a022e9f8cb02bb00b4b15846eca415  web/js/panels/dev.js
 
 59cfe064debced34143ced52b82b34e0814597ef2e440dfd3b9b60da16eefd47  web/js/panels/draft_elo.js
 
@@ -57,7 +57,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 119751ee2a51e18c99392b079565e7e52f43154fde93ce38393d3291f5ba6181  web/js/panels/item_build.js
 
-a18d1c816297e442b57b311c06296e59676b86a74f5dbea6df0075af622fea84  web/js/panels/last_match.js
+96b17862b2b757f3c05767869a2a3c935fee31354e1c249a12d8bfee15fd1eda  web/js/panels/last_match.js
 
 d20973b9e7700b6869679188b8b39f17f9f037e9528cde8e75fd315e36994ff1  web/js/panels/lobby_duo_synergy.js
 

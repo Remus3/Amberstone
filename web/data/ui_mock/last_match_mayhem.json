@@ -1,0 +1,586 @@
+{
+  "mock": true,
+  "note": "Mock fixture for the Post Game Review (Last Match) view - ARAM Mayhem variant (queue 2400, game mode KIWI, map 12, S144-U-920). Activated by ?ui_mock=1&mode=mayhem. The payload is exactly dashboard.builders_last_match._build_last_match() over a store holding one real recorded Mayhem game the way performance_tracker.save_rating stored it (mode ARAM, Caitlyn 13/13/15, 17:13, CS 50 at 2.9, unspent gold 286 at 17 per minute, KP 55, grade D), with match.enriched built by the real dashboard.builders_lcu_enrich._enrich_from_lcu() over a synthetic LCU detail carrying that game's own numbers: four augments per player, every rune id 0, no ban phase. Quick Review baseline: the same real run of 20 non-TFT games the SR / ARAM / Brawl pins use. Every name, puuid and the game id are synthetic and the stamps are moved to a synthetic date (RM-906). No Mayhem benchmark table exists, so carry_normalized has no bench key. Pinned by tests/snapshot_panels/test_ui_mock_mayhem_last_match_s144u920.py.",
+  "found": true,
+  "match": {
+    "id": 9006,
+    "timestamp": "2026-10-27 11:17:13",
+    "mode": "ARAM",
+    "champion": "Caitlyn",
+    "grade": "D",
+    "kda_str": "13/13/15",
+    "kda_ratio": 2.15,
+    "duration_s": 1033,
+    "kills": 13,
+    "deaths": 13,
+    "assists": 15,
+    "cs": 50,
+    "cs_per_min": 2.9,
+    "gold": 286,
+    "gold_per_min": 17.0,
+    "kp_pct": 55.0,
+    "gold_share_pct": 20.6,
+    "label": "BELOW - focus on one area at a time",
+    "coach_action": "POKE PHASE",
+    "ds_picks": [],
+    "lcu_ingested_at": "2026-10-27T11:18:20",
+    "enriched": {
+      "champion_id": 51,
+      "team_id": 100,
+      "win": false,
+      "champ_level": 18,
+      "spell1_id": 4,
+      "spell2_id": 32,
+      "items": [
+        6676,
+        2523,
+        3046,
+        3153,
+        6672,
+        1043,
+        0
+      ],
+      "runes": {
+        "keystone": 0,
+        "primary_style": 0,
+        "sub_style": 0,
+        "primary": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "secondary": [
+          0,
+          0
+        ]
+      },
+      "damage": {
+        "dealt_to_champs": 30824,
+        "physical_to_champs": 29298,
+        "magic_to_champs": 893,
+        "true_to_champs": 632,
+        "taken": 28312,
+        "self_mitigated": 8008,
+        "to_objectives": 4264,
+        "to_turrets": 4264
+      },
+      "support": {
+        "total_heal": 1833,
+        "heal_on_teammates": 0,
+        "shield_on_teammates": 0,
+        "heal_plus_shield": 0,
+        "units_healed": 1
+      },
+      "arena_augments": [
+        2072,
+        1328,
+        1133,
+        1048,
+        0,
+        0
+      ],
+      "vision": {
+        "score": 0,
+        "wards_placed": 0,
+        "wards_killed": 0,
+        "control_wards": 0
+      },
+      "roster": [
+        {
+          "participant_id": 1,
+          "team_id": 100,
+          "champion_id": 9,
+          "game_name": "SampleOne",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 3,
+          "deaths": 12,
+          "assists": 18,
+          "cs": 14,
+          "gold": 13896,
+          "damage_to_champs": 21080,
+          "damage_taken": 26325,
+          "vision_score": 5,
+          "champ_level": 17,
+          "items": [
+            3118,
+            3157,
+            3020,
+            3089,
+            1058,
+            3145,
+            3330
+          ],
+          "summoner1": 4,
+          "summoner2": 21,
+          "augments": [
+            1030,
+            2132,
+            1211,
+            1018,
+            0,
+            0
+          ],
+          "win": false,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 2,
+          "team_id": 100,
+          "champion_id": 50,
+          "game_name": "SampleTwo",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 3,
+          "deaths": 12,
+          "assists": 20,
+          "cs": 16,
+          "gold": 13973,
+          "damage_to_champs": 9722,
+          "damage_taken": 68324,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            6657,
+            3111,
+            3116,
+            3065,
+            4633,
+            1031,
+            2052
+          ],
+          "summoner1": 4,
+          "summoner2": 32,
+          "augments": [
+            1041,
+            2137,
+            1020,
+            2087,
+            0,
+            0
+          ],
+          "win": false,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 3,
+          "team_id": 100,
+          "champion_id": 24,
+          "game_name": "SampleThree",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 17,
+          "deaths": 17,
+          "assists": 19,
+          "cs": 21,
+          "gold": 17913,
+          "damage_to_champs": 38148,
+          "damage_taken": 52594,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            3078,
+            3111,
+            6610,
+            3053,
+            3091,
+            3161,
+            2052
+          ],
+          "summoner1": 14,
+          "summoner2": 4,
+          "augments": [
+            1058,
+            1063,
+            1068,
+            1332,
+            0,
+            0
+          ],
+          "win": false,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 4,
+          "team_id": 100,
+          "champion_id": 51,
+          "game_name": "SamplePlayer",
+          "tag_line": "MOCK",
+          "is_me": true,
+          "kills": 13,
+          "deaths": 13,
+          "assists": 15,
+          "cs": 58,
+          "gold": 16583,
+          "damage_to_champs": 30824,
+          "damage_taken": 28312,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            6676,
+            2523,
+            3046,
+            3153,
+            6672,
+            1043,
+            0
+          ],
+          "summoner1": 4,
+          "summoner2": 32,
+          "augments": [
+            2072,
+            1328,
+            1133,
+            1048,
+            0,
+            0
+          ],
+          "win": false,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 5,
+          "team_id": 100,
+          "champion_id": 203,
+          "game_name": "SampleFive",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 15,
+          "deaths": 12,
+          "assists": 16,
+          "cs": 65,
+          "gold": 18324,
+          "damage_to_champs": 32206,
+          "damage_taken": 31578,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            6672,
+            3031,
+            3006,
+            3153,
+            3091,
+            3065,
+            2052
+          ],
+          "summoner1": 4,
+          "summoner2": 6,
+          "augments": [
+            1019,
+            1079,
+            1336,
+            1225,
+            0,
+            0
+          ],
+          "win": false,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 6,
+          "team_id": 200,
+          "champion_id": 68,
+          "game_name": "MockFoeA",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 16,
+          "deaths": 12,
+          "assists": 28,
+          "cs": 27,
+          "gold": 17144,
+          "damage_to_champs": 44709,
+          "damage_taken": 29569,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            6653,
+            3157,
+            4645,
+            3116,
+            3008,
+            4633,
+            2052
+          ],
+          "summoner1": 4,
+          "summoner2": 6,
+          "augments": [
+            1045,
+            1129,
+            1238,
+            1332,
+            0,
+            0
+          ],
+          "win": true,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 7,
+          "team_id": 200,
+          "champion_id": 90,
+          "game_name": "MockFoeB",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 1,
+          "deaths": 11,
+          "assists": 35,
+          "cs": 57,
+          "gold": 15221,
+          "damage_to_champs": 21763,
+          "damage_taken": 27274,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            3070,
+            3118,
+            6653,
+            2503,
+            3089,
+            0,
+            2052
+          ],
+          "summoner1": 21,
+          "summoner2": 4,
+          "augments": [
+            1030,
+            1390,
+            1074,
+            1045,
+            0,
+            0
+          ],
+          "win": true,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 8,
+          "team_id": 200,
+          "champion_id": 79,
+          "game_name": "MockFoeC",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 12,
+          "deaths": 12,
+          "assists": 24,
+          "cs": 25,
+          "gold": 15714,
+          "damage_to_champs": 24776,
+          "damage_taken": 46155,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            3152,
+            4645,
+            6655,
+            3003,
+            3145,
+            3113,
+            2052
+          ],
+          "summoner1": 32,
+          "summoner2": 4,
+          "augments": [
+            2006,
+            1311,
+            1375,
+            1041,
+            0,
+            0
+          ],
+          "win": true,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 9,
+          "team_id": 200,
+          "champion_id": 112,
+          "game_name": "MockFoeD",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 20,
+          "deaths": 7,
+          "assists": 35,
+          "cs": 21,
+          "gold": 18200,
+          "damage_to_champs": 66804,
+          "damage_taken": 20087,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            228002,
+            2503,
+            3158,
+            4645,
+            3165,
+            0,
+            2052
+          ],
+          "summoner1": 4,
+          "summoner2": 32,
+          "augments": [
+            1156,
+            2083,
+            1084,
+            1389,
+            0,
+            0
+          ],
+          "win": true,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        },
+        {
+          "participant_id": 10,
+          "team_id": 200,
+          "champion_id": 523,
+          "game_name": "MockFoeE",
+          "tag_line": "MOCK",
+          "is_me": false,
+          "kills": 17,
+          "deaths": 9,
+          "assists": 25,
+          "cs": 86,
+          "gold": 17900,
+          "damage_to_champs": 33673,
+          "damage_taken": 24341,
+          "vision_score": 0,
+          "champ_level": 18,
+          "items": [
+            6676,
+            3006,
+            3031,
+            3153,
+            6672,
+            0,
+            2052
+          ],
+          "summoner1": 32,
+          "summoner2": 4,
+          "augments": [
+            1225,
+            1356,
+            2010,
+            1115,
+            0,
+            0
+          ],
+          "win": true,
+          "subteam_id": 0,
+          "subteam_placement": 0
+        }
+      ],
+      "teams": [
+        {
+          "team_id": 100,
+          "win": false,
+          "first_blood": false,
+          "first_tower": false,
+          "first_baron": false,
+          "first_dragon": false,
+          "first_inhibitor": true,
+          "baron_kills": 0,
+          "dragon_kills": 0,
+          "tower_kills": 4,
+          "inhibitor_kills": 1,
+          "rift_herald_kills": 0,
+          "horde_kills": 0,
+          "bans": []
+        },
+        {
+          "team_id": 200,
+          "win": true,
+          "first_blood": true,
+          "first_tower": true,
+          "first_baron": false,
+          "first_dragon": false,
+          "first_inhibitor": false,
+          "baron_kills": 0,
+          "dragon_kills": 0,
+          "tower_kills": 4,
+          "inhibitor_kills": 1,
+          "rift_herald_kills": 0,
+          "horde_kills": 0,
+          "bans": []
+        }
+      ],
+      "game_id": 9006,
+      "game_mode": "KIWI",
+      "queue_id": 2400,
+      "map_id": 12,
+      "game_duration_s": 1033,
+      "game_creation_ts": 1793116800000,
+      "game_creation_date": "2026-10-27T16:00:00.000Z",
+      "game_version": "16.15.801.3452",
+      "end_of_game_result": "GameComplete",
+      "ended_in_surrender": false,
+      "ended_in_early_surrender": false
+    },
+    "dmg_share_pct": 23.4,
+    "carry_normalized": {
+      "bench_key": null,
+      "kp_pct": {
+        "value": 55.0,
+        "p25": null,
+        "p50": null,
+        "p75": null,
+        "n": null,
+        "band": null
+      },
+      "gold_share_pct": {
+        "value": 20.6,
+        "p25": null,
+        "p50": null,
+        "p75": null,
+        "n": null,
+        "band": null
+      },
+      "dmg_share_pct": {
+        "value": 23.4,
+        "p25": null,
+        "p50": null,
+        "p75": null,
+        "n": null,
+        "band": null
+      }
+    },
+    "match_id": "MOCK_9006"
+  },
+  "history_count": 20,
+  "quick_review": {
+    "right": [
+      {
+        "text": "No standout positives this match",
+        "why": "None of the v1 thresholds tripped (S/A grade, KDA>=3, CS/min>=8, KP>=70%, or 10+ kills with <=5 deaths)."
+      }
+    ],
+    "wrong_team": [
+      {
+        "text": "Lost first blood",
+        "why": "Enemy team took first blood - early gold + tempo advantage. Worth reviewing the lane / fight that opened the match in the deep Review page."
+      },
+      {
+        "text": "Lost first tower",
+        "why": "Enemy team took the first tower (250g globally + platings + first-tower trinket bounty). Indicates early lane pressure was conceded - common cause: death timer + freeze break."
+      },
+      {
+        "text": "Death count cost the team (13 deaths)",
+        "why": "13 deaths is a 10+ threshold. Even with the objectives + team aggregates above, each personal death is gold + 30+s map pressure handed back."
+      }
+    ],
+    "my_chronic": [
+      {
+        "text": "Recent grade slump (12/20 at D/F)",
+        "why": "12 of your last 20 games graded D or F - a third+ of recent matches in the weak-performance tier. Worth a focused review session."
+      }
+    ]
+  }
+}

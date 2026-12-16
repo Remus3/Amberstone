@@ -67,7 +67,7 @@ acc09b9738d2f108082f13742b7ae129221a9c44d57674ee393306dd4e236f69  web/js/lib/ove
 
 7aaccad7203994d1bd42d679cf4f86b6a473215fcb5f44fd13b95ab8d5161317  web/js/lib/overlay_tooltip.js
 
-91df8b2e7ec1c4e695cd34b2a02733541a44226e8ecb565a7ba8a5722c203747  web/js/lib/queue_names.js
+b1e30c295421c0aa5a881c7d0582c53e3d1d14eff77825beb3bea686b4b30396  web/js/lib/queue_names.js
 
 861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
 

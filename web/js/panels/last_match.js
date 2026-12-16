@@ -474,6 +474,10 @@ function _lmMockUrl() {
     // inactive trait chips.
     else if (m === "tft_merged") url = "/data/ui_mock/last_match_tft_merged.json";
     else if (m === "brawl") url = "/data/ui_mock/last_match_brawl.json";
+    // S144-U-920: an ARAM Mayhem game (queue 2400, game mode KIWI, stored
+    // as ARAM): augments and no rune page, the one mock whose ARAM roster
+    // widens to the augment column.
+    else if (m === "mayhem") url = "/data/ui_mock/last_match_mayhem.json";
   } catch (_) {}
   return url;
 }
