@@ -16,9 +16,44 @@ import { loadReviewPlayer } from './review_player.js';
 import { _itemIconUrl } from './last_match.js';
 
 // -- Settings view (2026-04-26) -----------------------------------
+// S144-U-937: the Settings selects whose key another control also writes -
+// [select id, localStorage key, value when the key is absent or holds no
+// option of the select]. rc-pgr-rank-tier is written by the Post Game Review
+// inline select (last_match.js) and by the overlay DS Settings
+// (lib/overlay_settings.js writeBenchmarkRankTier, a SECOND window of the
+// origin inside rc-shell); rc-lobby-party-default by the lobby Party toggle
+// (main.js). The wiring below runs once, so these are re-read on every
+// Settings show and on a native storage event from another window.
+const _SHARED_SELECTS = [
+  ["set-pgr-rank-tier", "rc-pgr-rank-tier", ""],
+  ["set-lobby-party-default", "rc-lobby-party-default", "open"],
+];
+
+// Reflect the stored value into each shared select (only the one whose key
+// is `key`, or all of them when `key` is null: a Settings show, or a storage
+// event from localStorage.clear()). A stored value the select has no option
+// for reads as the fallback, never a blank select. Never throws.
+function _reflectSharedSelects(key) {
+  for (const [id, k, fallback] of _SHARED_SELECTS) {
+    if (key != null && key !== k) continue;
+    const sel = document.getElementById(id);
+    if (!sel) continue;
+    let v = null;
+    try { v = localStorage.getItem(k); } catch (_) {}
+    const known = v !== null && Array.from(sel.options).some((o) => o.value === v);
+    const want = known ? v : fallback;
+    if (sel.value !== want) sel.value = want;
+  }
+}
+
 function _settingsRefresh() {
+  _reflectSharedSelects(null);
   if (window.__settingsWired) return;
   window.__settingsWired = true;
+  window.addEventListener("storage", (e) => {
+    if (e && e.storageArea && e.storageArea !== window.localStorage) return;
+    _reflectSharedSelects(e ? e.key : null);
+  });
   const get = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; }};
   const setLS = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
   const cb = (id, key, onSet, invert) => {
@@ -52,11 +87,11 @@ function _settingsRefresh() {
   // s220: Post Game Review knobs. Rank-tier writes the SAME
   // localStorage key the PGR page's inline dropdown uses
   // (rc-pgr-rank-tier) - Settings is the canonical home, the two stay
-  // in sync via the shared key. Baseline window (rc-pgr-baseline) is
+  // in sync via the shared key (its value is set by _reflectSharedSelects
+  // above). Baseline window (rc-pgr-baseline) is
   // read by last_match.js and passed to /api/last-match?baseline=.
   const pgrTier = document.getElementById("set-pgr-rank-tier");
   if (pgrTier) {
-    pgrTier.value = get("rc-pgr-rank-tier") || "";
     pgrTier.addEventListener("change", () => {
       setLS("rc-pgr-rank-tier", pgrTier.value);
     });
@@ -80,10 +115,10 @@ function _settingsRefresh() {
   // same key - last-write-wins, survives reload. Per the operator's
   // choice this is NOT auto-pushed to LCU on lobby entry; it's just the
   // persisted preference. (The lobby Auto Accept checkbox in this same
-  // card is agent-CONFIG-backed and wired in main.js, not here.)
+  // card is agent-CONFIG-backed and wired in main.js, not here.) Its value
+  // is set by _reflectSharedSelects above.
   const lpd = document.getElementById("set-lobby-party-default");
   if (lpd) {
-    lpd.value = get("rc-lobby-party-default") || "open";
     lpd.addEventListener("change", () => { setLS("rc-lobby-party-default", lpd.value); });
   }
 

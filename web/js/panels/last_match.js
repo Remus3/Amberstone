@@ -346,6 +346,19 @@ export function wireLastMatchOnce() {
       try { localStorage.setItem(_RANK_LS_KEY, rankSel.value); } catch (_) {}
       _renderRankCompare(rankSel.value);
     });
+    // S144-U-937: another window of the origin (the rc-shell overlay's DS
+    // Settings rank selector) writes the same key; the native storage event
+    // reaches only OTHER windows, so follow it here - the select and the
+    // tier-average cells - instead of waiting for the next data render.
+    window.addEventListener("storage", (e) => {
+      if (e && e.storageArea && e.storageArea !== window.localStorage) return;
+      if (e && e.key != null && e.key !== _RANK_LS_KEY) return;
+      let v = "";
+      try { v = localStorage.getItem(_RANK_LS_KEY) || ""; } catch (_) {}
+      if (!Array.from(rankSel.options).some((o) => o.value === v)) v = "";
+      if (rankSel.value !== v) rankSel.value = v;
+      _renderRankCompare(v);
+    });
   }
 
   // s220 PGR S4: Tab nav (Build / Graph / AI Analysis + Review-nav).
