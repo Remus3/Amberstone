@@ -236,20 +236,24 @@ def test_a_data_tt_control_inside_a_titled_one_lifts_the_title(
         ctx.close()
 
 
-def test_a_child_with_no_words_leaves_the_parent_title(mock_server,
-                                                        pw_browser):
+def test_a_child_with_no_words_shows_the_parent_words(mock_server,
+                                                      pw_browser):
     ctx, page, errors = _start(mock_server, pw_browser)
     try:
-        # data-tt="" shows no app tip, so the lift has no tip to protect:
-        # the parent's title stays the one tooltip there is.
+        # S144-U-874 supersedes this cycle's first rule (the parent's
+        # title stayed as the browser's tooltip): a data-tt="" child is
+        # no tooltip node, so the parent's words show as the app tip and
+        # its title is lifted. (Pins on that: the S144-U-874 file.)
         _host(page, _nest('title="Outer words"', 'data-tt=""'))
         _away(page)
         b = _box(page, "#i")
         x, y = b["x"] + 10, b["y"] + 10
         page.mouse.move(x, y)
+        _shown(page, "Outer words")
+        assert _native(page, x, y) == ""
+        assert _titles(page, ["o"]) == [None]
+        _away(page)
         page.wait_for_timeout(300)
-        assert _tip(page)["shown"] is False
-        assert _native(page, x, y) == "Outer words"
         assert _titles(page, ["o"]) == ["Outer words"]
         assert errors == []
     finally:

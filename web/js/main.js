@@ -9347,7 +9347,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           el.setAttribute("data-tt", t);
         }
         restoredAs.delete(el);
-        el.removeAttribute("title");
+        if (t) el.removeAttribute("title");  // S144-U-875: "" stays
         // S144-U-856: a re-lift (the panel retitled a lifted control)
         // rewrites the aria-description this code set; a panel's own
         // description is still never touched.
@@ -9454,6 +9454,28 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         capture(a);
       }
     }
+    // S144-U-874: the control a hover or focus on `node` belongs to. A
+    // node with no words (data-tt="", data-tt-html="") is no tooltip node,
+    // the same as an untitled one: walk on up to the nearest node with
+    // words, so its tip shows (and its title is lifted) instead of the
+    // browser's own tooltip. A title="" node stops the walk: the HTML "no
+    // advisory text", so show() finds no words there, as the browser does.
+    // S144-U-875: and a hover keeps that title="" (capture never strips
+    // an empty title), so a titled ancestor's words never reach the
+    // browser's own tooltip over it, and the panel's "" is not lost.
+    function tipTarget(node) {
+      let el = node && node.closest ? node.closest(TT_SEL) : null;
+      while (el) {
+        dropStaleCopy(el);
+        if (el.hasAttribute("title") || el.getAttribute("data-tt") ||
+            el.getAttribute("data-tt-html")) {
+          return el;
+        }
+        const up = el.parentElement;
+        el = up ? up.closest(TT_SEL) : null;
+      }
+      return null;
+    }
     // Put back every lifted title the pointer is no longer inside.
     function restoreLeft(into) {
       for (const el of Array.from(lifted)) {
@@ -9523,7 +9545,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const text = focus
         ? (el.getAttribute("title") || el.getAttribute("data-tt") || "")
         : capture(el);
-      if (!html && !text) return;
+      if (!html && !text) return false;
       activeEl = el;
       byFocus = !!focus;
       watchTitle(el);  // S144-U-856: a new title re-reads the shown tip
@@ -9534,6 +9556,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
       tip.classList.add("show");
       requestAnimationFrame(place);
+      return true;
     }
     function hide() {
       activeEl = null;
@@ -9560,7 +9583,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (lifted.size) restoreLeft(e.target);
         hide();
       }
-      const el = e.target.closest && e.target.closest(TT_SEL);
+      const el = tipTarget(e.target);
       if (!el) return;
       if (el === activeEl) {
         // S144-U-873: a move inside the shown control (from its label
@@ -9573,9 +9596,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         liftAncestors(el);
         return;
       }
-      clearTimeout(hideTimer);
-      show(el);
-      if (activeEl === el) liftAncestors(el);
+      // S144-U-876: a control with no words (title="") cancelled the
+      // hide its neighbour's mouseout armed, so the neighbour's tip stayed
+      // up over it. Only a tip that shows takes the pending hide away.
+      if (show(el)) {
+        clearTimeout(hideTimer);
+        liftAncestors(el);
+      }
     });
     document.body.addEventListener("mouseout", e => {
       if (lifted.size) restoreLeft(e.relatedTarget);
@@ -9590,10 +9617,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     document.addEventListener("focusin", e => {
       const t = e.target;
       if (!t || !t.matches || !t.matches(":focus-visible")) return;
-      const el = t.closest && t.closest(TT_SEL);
+      const el = tipTarget(t);
       if (!el) return;
-      clearTimeout(hideTimer);
-      show(el, true);
+      // S144-U-876: a Tab onto a control with no words lets the last
+      // focus tip go (the focusout hide stays armed).
+      if (show(el, true)) clearTimeout(hideTimer);
     });
     document.addEventListener("focusout", () => {
       if (!byFocus) return;
