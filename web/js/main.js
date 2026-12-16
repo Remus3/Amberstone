@@ -9440,6 +9440,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       el.setAttribute("title", t);
       restoredAs.set(el, t);
     }
+    // S144-U-872: a titled control inside a titled control (a Home match
+    // card's item icon). A pointer that lands straight on the inner one
+    // lifted only its title; with it gone, the nearest titled ancestor's
+    // words became the browser's own tooltip beside the app tip. Lift
+    // every titled ancestor too, as crossing its own area first does, up
+    // to a title="" (no advisory text, so nothing above it can show).
+    // restoreLeft puts each back once the pointer is out of it.
+    function liftAncestors(el) {
+      for (let a = el.parentElement; a; a = a.parentElement) {
+        if (!a.hasAttribute("title")) continue;
+        if (!a.getAttribute("title")) return;
+        capture(a);
+      }
+    }
     // Put back every lifted title the pointer is no longer inside.
     function restoreLeft(into) {
       for (const el of Array.from(lifted)) {
@@ -9549,13 +9563,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const el = e.target.closest && e.target.closest(TT_SEL);
       if (!el) return;
       if (el === activeEl) {
+        // S144-U-873: a move inside the shown control (from its label
+        // span onto its own padding, or back in within the 80 ms) fires
+        // a mouseout that armed the hide; keep the tip up.
+        if (!byFocus) clearTimeout(hideTimer);
         // Back inside the shown control: lift a title put back on the
         // way out, so the browser's tooltip does not double the app tip.
         if (el.hasAttribute("title")) capture(el);
+        liftAncestors(el);
         return;
       }
       clearTimeout(hideTimer);
       show(el);
+      if (activeEl === el) liftAncestors(el);
     });
     document.body.addEventListener("mouseout", e => {
       if (lifted.size) restoreLeft(e.relatedTarget);
