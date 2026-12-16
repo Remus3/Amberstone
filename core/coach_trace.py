@@ -204,9 +204,16 @@ def record_enemy_target(
     burn valuation consumes is otherwise invisible in the trace (only the final
     item ranking shows). Recording ``base_max_hp`` (flat curve) alongside
     ``applied_max_hp`` (post comp-scale) + ``hp_scale`` + ``tanky_count`` lets a
-    test - or the ops trace tab - confirm exactly which modifier was applied for
-    a given comp. Best-effort; reuses the ``append`` ring buffer + ``extra``.
-    A value that is not a finite number is recorded as None, never raised.
+    test confirm exactly which modifier was applied for a given comp.
+    Best-effort; reuses the ``append`` ring buffer + ``extra``. A value that is
+    not a finite number is recorded as None, never raised.
+
+    No production code calls it (S144-P-1213): the DSV5 seam commit that added
+    it never wired it into coach_integration/enemy_stats.py, where the scale is
+    applied, so a live run writes no ``kind: enemy_target`` record and the ops
+    trace tab has none to show; only tests call it. A live check reads the
+    applied modifier off the ``EnemyStats`` that ``compute_enemy_stats``
+    returns instead (``hp_scale``, ``tanky_count``, ``max_hp``).
     """
     try:
         champ = _truncate(champion, 64)
