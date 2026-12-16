@@ -143,11 +143,13 @@ def test_no_local_queue_table_in_the_panels(panel):
 # --- painted --------------------------------------------------------------
 
 _CS_CASES = (
-    (1900, False, "SR DRAFT . URF"),
-    (900, False, "SR DRAFT . ARURF"),
+    # S144-U-904: "SR DRAFT" only for a draft queue (420); a rotating or
+    # unknown queue reads "SR".
+    (1900, False, "SR . URF"),
+    (900, False, "SR . ARURF"),
     (2401, True, "ARAM . ARAM Mayhem"),
     (420, False, "SR DRAFT . Ranked Solo/Duo"),
-    (4242, False, "SR DRAFT . queue 4242"),
+    (4242, False, "SR . queue 4242"),
 )
 
 

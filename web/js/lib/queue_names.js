@@ -76,6 +76,22 @@ export function queueName(queueId) {
   return typeof name === "string" ? name : "";
 }
 
+// S144-U-904: the Rift queues with a ban-and-pick draft. Champ select says
+// "SR DRAFT" only for these; a blind, quick, bot or rotating Rift queue
+// (430 / 480 / 490 / the Co-op vs AI set / 900 / 1020 / 1400 / 1900) and an
+// unknown or missing id read plain "SR". Pinned against core/queue_modes.py
+// and the upstream queue catalog snapshot (every id here is a
+// kSummonersRift "sr" queue) by
+// tests/snapshot_panels/test_champ_select_mode_word_s144u904.py.
+// A frozen array (a frozen Set still takes .add); lookups use a private Set.
+export const DRAFT_QUEUE_IDS = Object.freeze([400, 420, 440, 700, 710]);
+const _DRAFT_SET = new Set(DRAFT_QUEUE_IDS);
+
+export function isDraftQueue(queueId) {
+  const q = queueIdOf(queueId);
+  return q !== null && _DRAFT_SET.has(q);
+}
+
 // The painted label: the queue's name, "queue <id>" for a real id the table
 // does not name (so an unknown queue stays visible), "" for no id.
 export function queueLabel(queueId) {

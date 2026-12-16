@@ -155,5 +155,8 @@ def test_control_sr_and_rotating_queues_stay_sr(queue_id, mock_server,
                                                  pw_browser):
     out = _open_read(mock_server, pw_browser, queue_id)
     assert out["mode"] == "sr", out
-    assert out["sub"].startswith("SR DRAFT . "), out
+    # S144-U-904: the word says DRAFT only for a draft queue; the rotating
+    # 900 / 1900 read "SR . ", the layout stays SR either way.
+    want = "SR DRAFT . " if queue_id == 420 else "SR . "
+    assert out["sub"].startswith(want), out
     assert out["bench"] == 0 and out["pickban"] != "", out

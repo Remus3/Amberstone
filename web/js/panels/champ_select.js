@@ -12,7 +12,7 @@ import { championTags, preloadChampionTags } from '../lib/champion_tags.js';
 import { fetchBuildOrder, getCachedBuildOrder } from './build_order.js';
 import { archetypeChipHtml } from './archetype_chip.js';
 import { dedupFetch } from '../lib/dedup_fetch.js';
-import { queueLabel, queueIdOf, queueName } from '../lib/queue_names.js';
+import { queueLabel, queueIdOf, queueName, isDraftQueue } from '../lib/queue_names.js';
 import { CS_ADAPT_MODE } from '../lib/cs_adaptation.js';
 import { findLocalCell } from '../lib/local_cell.js';
 import {
@@ -928,7 +928,12 @@ export function renderChampSelectView(lcu) {
   // "FINALIZATION" -> "Finalization", etc.). Raw shouty-snake-case
   // looked like a debug log line in the live sub-line.
   const bits = [];
-  const modeLabel = { sr: "SR DRAFT", aram: "ARAM", arena: "ARENA" }[mode] || "";
+  // S144-U-904: "SR DRAFT" only for a queue with a draft (lib/queue_names.js
+  // DRAFT_QUEUE_IDS); a blind, quick, bot or rotating Rift queue, or an
+  // unknown / missing id, reads "SR" - "SR DRAFT . URF" contradicted itself.
+  const modeLabel = (mode === "sr")
+    ? (isDraftQueue(cs.queue_id) ? "SR DRAFT" : "SR")
+    : ({ aram: "ARAM", arena: "ARENA" }[mode] || "");
   if (modeLabel) bits.push(modeLabel);
   if (cs.queue_id) bits.push(_csvQueueLabel(cs.queue_id));
   if (cs.phase) bits.push(_csvHumanPhase(cs.phase));
