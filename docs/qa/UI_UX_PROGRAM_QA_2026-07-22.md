@@ -8449,3 +8449,10 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x1080 and 1920x920): only the hover note (the row's `data-tt-html`) changed. The row text, order, box and tokens are unchanged, and the row is visible at both heights. STRUCTURE / HIERARCHY - #lm-qr-wrong still reads Lost first blood, Lost first tower, Death count. TYPOGRAPHY / HIT-TARGETS - untouched. ASCII - 0 non-ASCII bytes, LF only in every touched file. No page error. No MUST-FIX.
 - Pins: `tests/test_pgr_first_tower_why_family_s144u921.py` (producer: 7 ARAM-family cases, 5 Rift-bucket controls, both mocks; 15 failed before the fix) and `tests/snapshot_panels/test_pgr_first_tower_why_render_s144u921.py` (Mayhem and URF renders at 1080 / 920; 4 failed before the fix).
 - Reverses if: Riot adds turret plating to the Howling Abyss, or a mode moves between the ARAM and Rift buckets in core/queue_modes.py (then the bucket test follows the table).
+
+### S144-U-922 - the capture recipe sheet names the ARAM Mayhem Post Game Review mock (s144 uiux cycle 861)
+- Finding: S144-U-920 added `mode === "mayhem"` to `_lmMockUrl` in `web/js/panels/last_match.js` without a line in `docs/UI_CAPTURE_RECIPES.md`, so `tests/test_ui_capture_recipes_doc_claims_s144p940.py::test_every_last_match_mock_mode_and_fixture_is_named` failed on lane/uiux ("the page has no ?mode=mayhem#last-match recipe"; 1 failed, 6 passed before the fix).
+- Ruling: the sheet lists `https://127.0.0.1:8888/?ui_mock=1&mode=mayhem#last-match` beside the other Post Game Review mocks and names `web/data/ui_mock/last_match_mayhem.json` (10p, mapId 12, queue 2400, KIWI, stored as ARAM, four augments per roster row, no rune page) and its pin `tests/snapshot_panels/test_ui_mock_mayhem_last_match_s144u920.py`. Every value was read from the fixture and the mock map, not from the page.
+- 5-phase audit: doc-only, no rendered page changed (Tier-0). ASCII / LF: 0 non-ASCII bytes, no CR in both touched files.
+- Pins: the existing guard, now 7 passed.
+- Reverses if: `_lmMockUrl` drops or renames the mayhem mode (the guard then fails the other way and the line goes).

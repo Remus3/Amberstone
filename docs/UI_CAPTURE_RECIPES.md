@@ -119,6 +119,7 @@ Mock per mode (`_lmMockUrl` in `web/js/panels/last_match.js`; with no
 - TFT:   `https://127.0.0.1:8888/?ui_mock=1&mode=tft#last-match`
 - TFT, merged record: `https://127.0.0.1:8888/?ui_mock=1&mode=tft_merged#last-match`
 - Brawl: `https://127.0.0.1:8888/?ui_mock=1&mode=brawl#last-match`
+- ARAM Mayhem: `https://127.0.0.1:8888/?ui_mock=1&mode=mayhem#last-match`
 
 Fixtures:
 - `web/data/ui_mock/last_match_sr.json` (10p Ranked Solo mapId 11
@@ -134,6 +135,11 @@ Fixtures:
 - `web/data/ui_mock/last_match_brawl.json` (10p URF mapId 11 queue 900,
   match mode "BRAWL"; pinned by
   `tests/snapshot_panels/test_brawl_last_match_view.py`)
+- `web/data/ui_mock/last_match_mayhem.json` (10p ARAM Mayhem mapId 12
+  queue 2400 KIWI, stored as mode "ARAM"; four augments on every roster
+  row and no rune page, so the loadout card and the ARAM roster take
+  their augment branch; S144-U-920, pinned by
+  `tests/snapshot_panels/test_ui_mock_mayhem_last_match_s144u920.py`)
 
 ## Notes
 
