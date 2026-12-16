@@ -9535,6 +9535,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     });
     document.body.addEventListener("mouseover", e => {
       cursorX = e.clientX; cursorY = e.clientY;
+      // S144-U-860: a re-render that REMOVES the hovered control fires no
+      // mouseout on it; Chrome only fires mouseover on whatever is under
+      // the resting pointer now. An untitled node there returned early
+      // below, so the tip stayed up naming a control that is gone (and
+      // followed the pointer). Hide a tip whose control left the page
+      // first, and put back the titles the pointer has left (the removed
+      // node's included).
+      if (activeEl && !activeEl.isConnected) {
+        if (lifted.size) restoreLeft(e.target);
+        hide();
+      }
       const el = e.target.closest && e.target.closest(TT_SEL);
       if (!el) return;
       if (el === activeEl) {
