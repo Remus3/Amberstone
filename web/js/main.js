@@ -8242,6 +8242,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     } catch (_) {}
   })();
 
+  // "Reset saved prefs": the footer chip click and the Shift+R key (both
+  // labelled so) run this one reset. S144-U-938: it also clears rc-ui-mock,
+  // the one flag the chip shows; without it the reload painted the chip
+  // straight back. S144-U-940: Shift+R now clears the same set (it left
+  // rc-ui-mock, so the chip came back after a Shift+R reset).
+  function _resetSavedPrefs() {
+    try {
+      localStorage.removeItem("rc-zen");
+      localStorage.removeItem("rc-header-lock");
+      localStorage.removeItem("rc-ui-mock");
+    } catch (_) {}
+    window.location.reload();
+  }
+
   // Footer prefs chip - shows the dev mock-data flag when the operator
   // is running with it ON. Recomputed from live state on each call so
   // a toggle updates the chip immediately rather than reflecting the
@@ -8275,16 +8289,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       chip.type = "button";
       chip.className = "prefs-chip";
       chip.title = "click to reset saved prefs";
-      chip.addEventListener("click", () => {
-        // S144-U-938: the reset also clears rc-ui-mock, the one flag the
-        // chip shows; without it the reload painted the chip straight back.
-        try {
-          localStorage.removeItem("rc-zen");
-          localStorage.removeItem("rc-header-lock");
-          localStorage.removeItem("rc-ui-mock");
-        } catch (_) {}
-        window.location.reload();
-      });
+      chip.addEventListener("click", _resetSavedPrefs);
       anchor.parentNode.insertBefore(chip, anchor);
     }
     chip.textContent = flags.join(" \u00b7 ");
@@ -8434,17 +8439,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // branches that call preventDefault still call it. The autorepeat Escape
     // never gets here unconsumed (escape_layers.js); Ctrl+K and the keybind
     // toast are safe to repeat.
-    // Shift+R resets saved preferences (zen) + reloads. The zoom key
+    // Shift+R resets saved preferences (_resetSavedPrefs: zen, header
+    // lock, dev mock-data flag) + reloads. The zoom key
     // was retired in UI scale v2 (2026-05-23); body { zoom } is gone
     // from base.css and no code path writes rc-zoom anymore.
-    if (e.shiftKey && (e.key === "R" || e.key === "r")) {
+    // S144-U-940: the bare chord only, as for A / F / Z / H / ? below.
+    // Ctrl+Shift+R is the browser's hard reload and Alt+Shift+R the
+    // overlay's reset-layout binding; neither may wipe the saved prefs.
+    if (e.shiftKey && (e.key === "R" || e.key === "r")
+        && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (_letterShortcutsYield(e.target)) return;
       if (e.repeat) return;
-      try {
-        localStorage.removeItem("rc-zen");
-        localStorage.removeItem("rc-header-lock");
-      } catch (_) {}
-      window.location.reload();
+      _resetSavedPrefs();
       return;
     }
     // A triggers the ANALYZE NOW footer button - quick kickoff.
