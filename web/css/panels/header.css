@@ -1634,6 +1634,12 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-top8-reorder-btn:last-child::before  { top: 0; }
 .lv-top8-reorder-btn:hover { color: var(--info); border-color: var(--info); }
 .lv-top8-reorder-btn:disabled { opacity: 0.3; cursor: default; }
+/* S144-U-881: the chevrons had no :focus-visible rule and drew the UA ring
+ * (1.46-1.67:1 on the row, arcane). Same ring as the row's invite / remove
+ * (.lv-member-action, RM-1249); at 840px and under it is drawn inset (see
+ * that media block). Pin:
+ * tests/snapshot_panels/test_lobby_top8_reorder_focus_ring_s144u881.py */
+.lv-top8-reorder-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lv-top8-spacer-reorder { width: 26px; }
 .lv-top8-spacer-remove  { width: 26px; }
 .lv-top8-spacer-dot     { width: 14px; }   /* s162 v10: replaces removed online dot in search row */
@@ -2488,6 +2494,9 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   .lv-top8-reorder { gap: 2px; }
   .lv-top8-reorder-btn:first-child::before { bottom: -1px; }
   .lv-top8-reorder-btn:last-child::before { top: -1px; }
+  /* S144-U-881: the stacked chevrons sit 2px apart, so an outer ring
+   * (reach 3px) would paint over the other one; inset, reach 0. */
+  .lv-top8-reorder-btn:focus-visible { outline-offset: -2px; }
 }
 @media (max-width: 400px) {
   .lv-mainchamps-list[data-tab="you"] .lv-mc-row,

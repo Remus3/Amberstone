@@ -92,6 +92,10 @@ corner brackets and the ALL GAMES card is no unnamed Tab stop.
 S144-U-878 raised champ_select_view.css 597 bytes (118150): a build row
 badge grows to its label (never cut) and the keystone name keeps its
 column when the icon fails to load.
+S144-U-881 raised header.css 624 bytes (192710): the MY TOP 8 up / down
+chevrons draw the row's 2 px --accent focus ring (the UA ring read
+1.46-1.67:1 on the arcane row), inset at 840 px and under where the
+stacked chevrons sit 2 px apart.
 """
 import re
 import subprocess
@@ -107,7 +111,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 71622,
     "web/css/panels/champ_select_view.css": 118150,
-    "web/css/panels/header.css": 192086,
+    "web/css/panels/header.css": 192710,
     "web/css/panels/last_match.css": 70535,
 }
 
