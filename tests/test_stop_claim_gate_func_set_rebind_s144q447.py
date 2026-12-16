@@ -278,8 +278,11 @@ def test_a_set_of_known_words_is_read(text, words):
     assert gate._func_set_words(text) == words
 
 
+# S144-Q-462 reads `set -e -- a` and `set a b` (each binds its words in
+# Git Bash 5.2.37): pinned in tests/test_stop_claim_gate_func_set_ended_
+# s144q462.py, no longer here.
 @pytest.mark.parametrize("text", [
-    "set -n", "set -e -- a", "set a b", "set -- '-n'", 'set -- "-n"',
+    "set -n", "set -- '-n'", 'set -- "-n"',
     "set -- $1", "set -- ${x}", "set -- a*", "set -- a?", "set -- [a]",
     "set -- {a,b}", "set -- a=b", "set -- #a", "set -- ~", "set -- if",
     "set -- a\\b", "set -- `x`", "set -- a;b", "builtin set -- a",

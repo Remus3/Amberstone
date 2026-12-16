@@ -5246,7 +5246,8 @@ _FUNC_SHIFT_REF = re.compile(
     r"'[^']*'|\$\{([1-9][0-9]*)\}|\$([1-9])(?!\w)"
     r"|\$\{([@*])(?::([1-9]\d?)" + _FUNC_ALL_LENGTH + r")?\}|\$([@*])")
 # S144-Q-382: the hint's word: a `shift`, or a `${@:N}` / `${*:N}`.
-# S144-Q-447: or a `set` (_func_set_words reads `set -- WORDS`).
+# S144-Q-447: or a `set` (_func_set_words reads `set -- WORDS`;
+# S144-Q-462: and `set - WORDS`, `set -e WORDS`).
 _FUNC_SHIFT_HINT = re.compile(
     r"(?<![\w-])(?:shift|set)(?![\w-])|\$\{[@*]:")
 # S144-Q-447: whether an unconditional `set -- WORDS` in a bash function
@@ -5347,6 +5348,16 @@ _FUNC_SET_OPTION_WORD = re.compile(
 # it stays a move. `-n` / `-o noexec`, `r` and an `i` past the check
 # stay a move too.
 _FUNC_SET_VALID_LETTERS = frozenset("abefhkmnoprtuvxBCEHPT")
+# S144-Q-462: a flag word _func_set_names reads before a `set`'s bound
+# words: a lone `+` or letters of _FUNC_SET_OPTION_LETTERS and `n` (an
+# `-n` is not read, a `+n` is). Measured with Git Bash 5.2.37: `f(){ set
+# -o - -n; git -C <rc> commit $1; }; f a`, `set - -n`, `set -e -- -n`
+# and `set -e a -n` (with `$2`) run the commit with `-n` in <rc>; bash
+# applies the flags in turn, then binds the words after a lone `-` (when
+# any is left), after a `--`, or from the first word that is not a flag
+# word. `r`, `i`, `-n`, `-o noexec`, an unknown name and a quoted flag
+# word are not read, so such a `set` binds none, as before.
+_FUNC_SET_ENDED = re.compile(r"[-+][abefhkmnoptuvxBCEHPT]*")
 # S144-Q-455: a loop word: a statement before a `set -- WORDS` runs again
 # after it in a loop, so no such `set` is kept in a body holding one.
 _FUNC_SET_LOOP = re.compile(
@@ -5365,16 +5376,66 @@ def _func_set_words(text: str) -> "tuple | None":
 
     TEXT is a statement past its heads; None unless it is exactly a `set
     --` with known words (_FUNC_SET_WORD, each word _FUNC_SET_PLAIN and
-    no reserved word). Pure.
+    no reserved word). S144-Q-462: or a `set` whose bound words follow
+    flag words bash applies (_func_set_ended). Pure.
     """
     match = _FUNC_SET_WORD.fullmatch(text)
-    if match is None:
-        return None
-    words = tuple(match.group(1).split())
-    if all(_FUNC_SET_PLAIN.fullmatch(word) and word not in _FUNC_RESERVED
-           for word in words):
+    words = (tuple(match.group(1).split()) if match is not None
+             else _func_set_ended(text))
+    if words is not None and all(
+            _FUNC_SET_PLAIN.fullmatch(word) and word not in _FUNC_RESERVED
+            for word in words):
         return words
     return None
+
+
+# S144-Q-462: None unless bash's check passes (_func_set_refused) and each
+# flag word before the bound words is one bash applies that moves nothing
+# else (_func_set_names): the words after a lone `-` (when any is left)
+# or a `--`, or from the first word that is not a flag word
+# (_func_set_bound_at). Pure.
+def _func_set_ended(text: str) -> "tuple | None":
+    """Return the words a `set` TEXT binds past its flags (S144-Q-462)."""
+    words = re.split(r"[ \t]+", text.strip(" \t"))
+    if words[0] != "set" or _func_set_refused(words[1:]):
+        return None
+    index = _func_set_bound_at(words)
+    if index is None or (index == len(words) and words[-1] == "-"):
+        return None
+    return tuple(words[index:])
+
+
+def _func_set_bound_at(words: list) -> "int | None":
+    """Return where the `set` WORDS bind, past its flags (S144-Q-462)."""
+    index = 1
+    while index < len(words):
+        word = words[index]
+        if word in {"-", "--"} or word[:1] not in {"-", "+"}:
+            return index + (word in {"-", "--"})
+        taken = _func_set_names(word, words, index + 1)
+        if taken is None:
+            return None
+        index += 1 + taken
+    return None
+
+
+def _func_set_names(word: str, words: list, at: int) -> "int | None":
+    """Return how many of WORDS from AT the flag WORD takes (S144-Q-462)."""
+    if not _FUNC_SET_ENDED.fullmatch(word) or (
+            word[0] == "-" and "n" in word):
+        return None
+    taken = 0
+    for letter in word[1:]:
+        if letter != "o":
+            continue
+        name = words[at + taken] if at + taken < len(words) else ""
+        if name[:1] in {"", "-", "+"}:
+            continue
+        if name not in _FUNC_SET_OPTION_NAMES and (
+                name != "noexec" or word[0] == "-"):
+            return None
+        taken += 1
+    return taken
 
 
 def _func_set_lost(statement: str) -> bool:
