@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -107,6 +107,16 @@ One more joined in S144-P-1185, from the same scan:
   ``resolve`` reads ``_HARDCODED_FALLBACK`` itself; the test pins that
   table's keys instead.
 
+One more joined in S144-P-1187, from the same scan:
+
+- core/lead_projection.py ``level_curve_modes``: added in 332994f3c9 (the
+  RM-158 residual per-mode levelling curve) as ``tuple(_LEVEL_CURVE)`` and
+  never called outside tests/test_lead_projection_level_curve.py (``git log
+  -S`` names that commit and its follow-up 7336f0bb17, both of which only
+  added test calls). Production asks ``level_curve_is_registered`` (the
+  refusal gate) and ``level_curve`` (the fail-soft read), and both read
+  ``_LEVEL_CURVE`` themselves; the test iterates that table instead.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -154,6 +164,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "agents/_minimap_bbox.py": (
         ("supported_modes",),
         ("resolve", "load_persisted", "parse_http_override", "_HARDCODED_FALLBACK"),
+    ),
+    "core/lead_projection.py": (
+        ("level_curve_modes",),
+        ("level_curve", "level_curve_is_registered", "_LEVEL_CURVE", "level_benchmark", "minutes_for_level"),
     ),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
@@ -247,3 +261,6 @@ def test_token_scanner_controls():
     assert _token_hits("modes = mb.supported_modes()") == ["supported_modes"]
     assert _token_hits("bbox = _resolve_minimap_bbox(mode)") == []
     assert _token_hits("def supported_modes_v2():") == []
+    assert _token_hits("for mode in lp.level_curve_modes():") == ["level_curve_modes"]
+    assert _token_hits("ok = lp.level_curve_is_registered(mode)") == []
+    assert _token_hits("base, rate = level_curve(mode)") == []

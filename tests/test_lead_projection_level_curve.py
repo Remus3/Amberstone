@@ -40,6 +40,14 @@ import core.laning_scenario_precompute as lsp  # noqa: E402
 from core import lead_projection as lp  # noqa: E402
 
 
+def _registered_modes() -> tuple:
+    # The modes with a curve of their own: the table level_curve_is_registered
+    # reads. Anchored so a loop over it can never run empty.
+    modes = tuple(lp._LEVEL_CURVE)
+    assert {"SR", "ARAM", "ARENA"} <= set(modes), modes
+    return modes
+
+
 class LevelCurveRegistrationTests(unittest.TestCase):
     """Every shipped mode owns a curve; an unshipped one is NOT registered."""
 
@@ -146,7 +154,7 @@ class PerModeCurveTests(unittest.TestCase):
                 self.assertGreater(lp.level_benchmark(minutes, "ARENA"), sr)
 
     def test_every_registered_rate_is_positive_and_finite(self) -> None:
-        for mode in lp.level_curve_modes():
+        for mode in _registered_modes():
             base, rate = lp.level_curve(mode)
             with self.subTest(mode=mode):
                 self.assertGreater(rate, 0.0)
@@ -155,14 +163,14 @@ class PerModeCurveTests(unittest.TestCase):
                 self.assertLessEqual(base, 18.0)
 
     def test_minutes_for_level_is_strictly_increasing_per_mode(self) -> None:
-        for mode in lp.level_curve_modes():
+        for mode in _registered_modes():
             seq = [lp.minutes_for_level(lvl, mode) for lvl in (6, 11, 16)]
             with self.subTest(mode=mode):
                 self.assertEqual(seq, sorted(seq))
                 self.assertEqual(len(set(seq)), len(seq))
 
     def test_floors_at_zero_below_the_mode_base(self) -> None:
-        for mode in lp.level_curve_modes():
+        for mode in _registered_modes():
             with self.subTest(mode=mode):
                 self.assertEqual(lp.minutes_for_level(0, mode), 0.0)
                 self.assertEqual(lp.minutes_for_level(1, mode), 0.0)
@@ -278,7 +286,7 @@ class MaxLevelClampTests(unittest.TestCase):
     """
 
     def test_benchmark_never_exceeds_max_level(self) -> None:
-        for mode in lp.level_curve_modes():
+        for mode in _registered_modes():
             for minutes in (0.0, 20.0, 35.0, 60.0, 600.0):
                 with self.subTest(mode=mode, minutes=minutes):
                     self.assertLessEqual(
@@ -302,7 +310,7 @@ class MaxLevelClampTests(unittest.TestCase):
                 )
 
     def test_minutes_for_level_clamps_above_max(self) -> None:
-        for mode in lp.level_curve_modes():
+        for mode in _registered_modes():
             with self.subTest(mode=mode):
                 self.assertEqual(
                     lp.minutes_for_level(25, mode), lp.minutes_for_level(18, mode)
