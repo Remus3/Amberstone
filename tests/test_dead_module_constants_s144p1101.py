@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211, S144-P-1212, S144-P-1216, S144-P-1220).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211, S144-P-1212, S144-P-1216, S144-P-1220, S144-P-1221).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -255,6 +255,17 @@ One more joined in S144-P-1220, from the def-line-only scan above:
   reading the refused head; the tests now read the head through
   ``launch_argv``, the function that decides it.
 
+One more joined in S144-P-1221, from the def-line-only scan above:
+
+- agents/daemon_slayer/augments.py ``list_augments_by_rarity``: added in
+  c306f56d48 (DS Phase 6, Arena augments) and never called outside
+  agents/daemon_slayer/tests/test_augments.py (``git log -S`` names that
+  commit alone; no route, scorer, MCP tool or gitignored script reads it).
+  Every engine reader resolves augments one at a time through
+  ``resolve_augment`` / ``Augment.from_record``; the test now splits the
+  snapshot's arena augments by their ``rarity`` field itself, the data
+  property it checks.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -351,6 +362,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tools/truth_gate.py": (
         ("refused_head",),
         ("launch_argv", "_resolve_head", "run_suite_fresh"),
+    ),
+    "agents/daemon_slayer/augments.py": (
+        ("list_augments_by_rarity",),
+        ("Augment", "resolve_augment", "compute_augment_stats", "RARITY_SILVER", "RARITY_HERO"),
     ),
 }
 # module -> names gone from that module only (another module binds the same
@@ -519,3 +534,9 @@ def test_token_scanner_controls():
     assert _token_hits("from tools.truth_gate import refused_head, split_cmd") == ["refused_head"]
     assert _token_hits("argv, head = launch_argv(split_cmd(cmd))") == []
     assert _token_hits("def test_refused_head_literal_path(monkeypatch):") == []
+    assert _token_hits("hero = augments.list_augments_by_rarity(snap, 4)") == ["list_augments_by_rarity"]
+    assert _token_hits("from agents.daemon_slayer.augments import list_augments_by_rarity") == [
+        "list_augments_by_rarity"
+    ]
+    assert _token_hits("aug = resolve_augment(entry, snapshot)") == []
+    assert _token_hits("def list_augments_by_rarity_v2(snap):") == []

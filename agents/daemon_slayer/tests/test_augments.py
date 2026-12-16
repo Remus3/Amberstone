@@ -9,7 +9,6 @@ from agents.daemon_slayer.augments import (
     RARITY_PRISMATIC,
     RARITY_SILVER,
     compute_augment_stats,
-    list_augments_by_rarity,
 )
 from agents.daemon_slayer.data_loader import DataSnapshot
 
@@ -63,11 +62,18 @@ class AugmentDataLayerTests(unittest.TestCase):
         ]
         self.assertGreaterEqual(len(with_calcs), 30)
 
+    def _by_rarity(self, rarity: int) -> list[Augment]:
+        return [
+            Augment.from_record(rec)
+            for rec in self.snap.arena_augments_by_id.values()
+            if rec.get("rarity") == rarity
+        ]
+
     def test_rarity_split(self) -> None:
-        silver = list_augments_by_rarity(self.snap, RARITY_SILVER)
-        gold = list_augments_by_rarity(self.snap, RARITY_GOLD)
-        prism = list_augments_by_rarity(self.snap, RARITY_PRISMATIC)
-        hero = list_augments_by_rarity(self.snap, RARITY_HERO)
+        silver = self._by_rarity(RARITY_SILVER)
+        gold = self._by_rarity(RARITY_GOLD)
+        prism = self._by_rarity(RARITY_PRISMATIC)
+        hero = self._by_rarity(RARITY_HERO)
         self.assertGreater(len(silver), 50)
         self.assertGreater(len(gold), 50)
         self.assertGreater(len(prism), 30)

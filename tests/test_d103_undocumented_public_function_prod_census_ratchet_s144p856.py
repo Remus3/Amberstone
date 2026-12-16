@@ -64,7 +64,7 @@ _CENSUS = {
     "agents/agent2_backend/pipeline/orchestrator.py": 4,
     "agents/agent2_backend/win_reconcile.py": 1,
     "agents/agent4_coach_mentor/analyzer.py": 3,
-    "agents/daemon_slayer/augments.py": 2,
+    "agents/daemon_slayer/augments.py": 1,
     "agents/daemon_slayer/cli.py": 2,
     "agents/daemon_slayer/stats.py": 1,
     "agents/supervisor.py": 1,
@@ -475,14 +475,14 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1168
+_TOTAL = 1167
 _FILES = 417
 _TOP_DIRS = {
-    "tools": 676, "ops": 178, "scripts": 87, "core": 63, "docs": 52, "tft": 52, "agents": 21, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 676, "ops": 178, "scripts": 87, "core": 63, "docs": 52, "tft": 52, "agents": 20, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1168, "module_level": 1166, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
-    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1022,
+    "name_token": 1167, "module_level": 1165, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1021,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.
