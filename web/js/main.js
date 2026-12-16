@@ -77,6 +77,8 @@ import { createLobbyDuoSynergy, lobbyDuoSynergyHtml } from './panels/lobby_duo_s
 import './panels/coach_decisions.js';
 import { _settingsRefresh, renderSpendGates, _replayViewWireOnce, _replayViewRefresh } from './panels/dev.js';
 import { renderBuildInsights } from './panels/build_insights.js';
+// S144-U-896: the folded-mode words (S144-U-895), for the match-row names.
+import { foldedModeWord } from './lib/mode_words.js';
 // HZ-D1: overlay-shell change-pulse hook (inert unless ?overlay=1).
 import { initOverlayPulse } from './overlay_pulse.js';
 // Task 6 (spec 7.1): Home player-snapshot adapter over the Task-5
@@ -2294,7 +2296,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             li.className = "history-match-row";
             const grade = _gradeKey(m.grade);
             li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
-              `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_textOf(m.mode) || "?")}</span>` +
+              `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
               `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
               `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
             // HIST1: clicking a Session match row opens its detached
@@ -2686,6 +2688,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       })
       .catch(() => {});
   }
+  // S144-U-896: the mode word a Session / History match row paints after the
+  // champion. The store files an ARAM Mayhem game under "ARAM" and a URF /
+  // One for All / ... game under "BRAWL"; the row's game_mode (the stored LCU
+  // gameMode, dashboard/builders.py _load_match_rows) names that game
+  // ("ARAM MAYHEM", "URF"). The stored mode stays the authority and the
+  // filter key: a game_mode never renames a mode RC did not fold.
+  // Guard: tests/snapshot_panels/test_match_row_mode_words_s144u896.py.
+  function _matchRowModeWord(m) {
+    const stored = _textOf(m.mode);
+    return foldedModeWord(stored, m.game_mode) || stored;
+  }
   // S144-U-779: the list item of a Session / History MATCHES row. A row
   // with an honest-text timestamp opens its match (HIST1,
   // _wireMatchRowToHistoricalPgr gives it role=button), and an explicit
@@ -2744,7 +2757,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     li.dataset.mode = modeT;
     li.dataset.grade = grade;
     li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
-      `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(modeT || "?")}</span>` +
+      `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
       badge +
       `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
       `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;

@@ -9,6 +9,7 @@ Payload-boundary slice of the former monolithic `dashboard.builders`
 working without churn. Function bodies are extracted byte-verbatim -
 behavior is pinned by the dashboard panel snapshot + home tests.
 """
+import re
 import sqlite3
 
 from dashboard._context import (
@@ -90,6 +91,32 @@ def _lcu_queue_subtype(raw_data: str | None) -> str | None:
     except (TypeError, ValueError):
         return None
     return _QUEUE_SUBTYPE.get(qid)
+
+
+# S144-U-896: a Riot gameMode token as the LCU match detail stores it
+# ("CLASSIC", "ARAM", "KIWI", "URF", "CHERRY"): letters, digits and "_" only.
+_GAME_MODE_TOKEN = re.compile(r"[A-Za-z0-9_]{1,32}")
+
+
+def _lcu_game_mode(raw_data: str | None) -> str | None:
+    """The Riot gameMode stored in a match row's ``lcu_match_detail`` blob
+    (S144-U-896), trimmed, or None for a pre-ingest row, a blob that is not
+    a JSON object, or a value that is not a gameMode token. The match lists
+    read it to name a game RC folded into one of its own modes (KIWI under
+    "ARAM", URF under "BRAWL"); the stored mode stays the row's mode."""
+    if not raw_data:
+        return None
+    import json
+    try:
+        rd = json.loads(raw_data)
+    except Exception:  # noqa: BLE001
+        return None
+    detail = rd.get("lcu_match_detail") if isinstance(rd, dict) else None
+    gm = detail.get("gameMode") if isinstance(detail, dict) else None
+    if not isinstance(gm, str):
+        return None
+    gm = gm.strip()
+    return gm if _GAME_MODE_TOKEN.fullmatch(gm) else None
 
 
 def _lcu_match_stats(raw_data: str | None) -> dict | None:

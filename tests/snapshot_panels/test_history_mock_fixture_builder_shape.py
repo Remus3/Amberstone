@@ -51,10 +51,10 @@ TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 SCOPES = ("14d", "season", "prior_season", "all")
 ROWS = "#history-session-list .history-session-row"
 
-# dashboard/builders.py `_load_match_rows` row keys.
+# dashboard/builders.py `_load_match_rows` row keys (game_mode: S144-U-896).
 ROW_KEYS = {
     "timestamp", "mode", "champion", "grade", "kda", "duration_s",
-    "kills", "deaths", "assists", "label", "win", "result",
+    "kills", "deaths", "assists", "label", "win", "result", "game_mode",
 }
 SESSION_KEYS = {
     "games", "started_at", "last_at", "time_played_s", "total_kda",

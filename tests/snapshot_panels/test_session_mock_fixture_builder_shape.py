@@ -43,10 +43,10 @@ TIMES = chr(0xD7)  # the grade-count separator, U+00D7
 DOT = chr(0xB7)  # the mode-count separator, U+00B7
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 
-# dashboard/builders.py `_load_match_rows` row keys.
+# dashboard/builders.py `_load_match_rows` row keys (game_mode: S144-U-896).
 ROW_KEYS = {
     "timestamp", "mode", "champion", "grade", "kda", "duration_s",
-    "kills", "deaths", "assists", "label", "win", "result",
+    "kills", "deaths", "assists", "label", "win", "result", "game_mode",
 }
 SUMMARY_KEYS = (
     "games", "started_at", "last_at", "time_played_s", "total_kda",
