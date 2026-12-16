@@ -76,11 +76,12 @@ UNCHANGED_AT_RC = [
     'g(){ git -C ../rc commit $1; }; f(){ g "${@:2}"; }; f a -n',
     'g(){ git -C ../rc commit $1; }; f(){ shift; g "$@"; }; f a -n',
 ]
-# Bash runs the commit in rc; not counted, other root causes. A `set --`
-# in a body binds no position (S144-Q-361 reads it as a move and binds
-# none; filed S144-Q-447). S144-Q-448 reads the `${@:N:L}` length form
-# this list held (its own test file).
-STILL_MISSED = [
+# Bash runs the commit in rc; other root causes, missed by this row. A
+# `set --` in a body bound no position (S144-Q-361 reads it as a move and
+# binds none); S144-Q-447 reads a `set -- WORDS` of known words, so these
+# now count (its own test file). S144-Q-448 reads the `${@:N:L}` length
+# form this list held (its own test file).
+COUNTED_SINCE_S144Q447 = [
     "g(){ git -C ../rc commit $1; }; f(){ set -- -n; g ${@}; }; f a",
     "g(){ git -C ../rc commit $1; }; f(){ set -- -n; g $@; }; f a",
 ]
@@ -162,11 +163,15 @@ def test_an_unchanged_shape_counted_before(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_still_missed(shape, tmp_path):
+@pytest.mark.parametrize("shape", COUNTED_SINCE_S144Q447)
+def test_a_set_shape_counts_since_s144q447(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    assert gate._has_bypass(shape) is True
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    # Not by this row: with S144-Q-382's mode off (no `set` read) it is
+    # still a miss.
+    assert _with(gate._FUNC_CALL_SHIFT, False, gate._has_bypass,
+                 shape) is False
 
 
 BOUND = {"#": "2", "1": "a", "2": "-n"}

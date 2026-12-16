@@ -5246,7 +5246,139 @@ _FUNC_SHIFT_REF = re.compile(
     r"'[^']*'|\$\{([1-9][0-9]*)\}|\$([1-9])(?!\w)"
     r"|\$\{([@*])(?::([1-9]\d?)" + _FUNC_ALL_LENGTH + r")?\}|\$([@*])")
 # S144-Q-382: the hint's word: a `shift`, or a `${@:N}` / `${*:N}`.
-_FUNC_SHIFT_HINT = re.compile(r"(?<![\w-])shift(?![\w-])|\$\{[@*]:")
+# S144-Q-447: or a `set` (_func_set_words reads `set -- WORDS`).
+_FUNC_SHIFT_HINT = re.compile(
+    r"(?<![\w-])(?:shift|set)(?![\w-])|\$\{[@*]:")
+# S144-Q-447: whether an unconditional `set -- WORDS` in a bash function
+# body rebinds the positions its later statements read (`g(){ git -C <rc>
+# commit $1; }; f(){ set -- -n; g ${@}; }; f a` and `f(){ set -- a -n;
+# git -C <rc> commit $2; }; f x`: measured with Git Bash 5.2.37, bash
+# runs the commit with `-n` in <rc> for each; the walk bound no position
+# in a body holding a `set` word, S144-Q-361). Read where S144-Q-382
+# reads a `shift` (_func_shift_entry, under _FUNC_CALL_SHIFT), for KNOWN
+# words only: a `set -- WORDS` statement (_FUNC_SET_WORD), each word plain
+# (_FUNC_SET_PLAIN: no quote, expansion, glob, brace, `=`, `#` or `~`,
+# whose text the walk would read other than bash reads a position's
+# value) and no reserved word. The `set` statement stays in the body (so
+# S144-Q-361 still binds no position there and a reference this reading
+# leaves as written reads as before); each later statement of that body
+# reads the words in place of its position references (_func_set_text).
+# A later `shift` S144-Q-382 reads drops words (none past the last: bash's
+# `shift` then fails); a later statement that may move the positions in
+# any other way (_FUNC_SET_LOST) ends the reading until the next readable
+# `set --`. Any other `set` still binds none.
+_FUNC_SET_WORD = re.compile(r"set[ \t]+--((?:[ \t]+[^ \t\n]+)*)[ \t]*")
+_FUNC_SET_PLAIN = re.compile(r"[A-Za-z0-9_./:@%+,-]+")
+# S144-Q-447: a word that may move a body's positions other than as the
+# reading reads them: `set`, `shift`, `eval`, `source` or `.`, anywhere
+# in the statement (quoted or not: `eval 'set -- a'`).
+_FUNC_SET_LOST = re.compile(
+    r"(?<![\w.-])(?:set|shift|eval|source|\.)(?![\w.-])")
+# S144-Q-447: text whose position references _func_set_text leaves as
+# written: a command or process substitution, a backquote, an ANSI-C
+# quote, a here-document (each reads its quotes in its own way).
+_FUNC_SET_OPAQUE = re.compile(r"\$\(|`|\$'|<<|[<>]\(")
+# S144-Q-447: a position reference _func_set_text reads at a `$`:
+# `${N}`, `${#}`, `${@}` / `${*}` with an optional `:N` / `:N:L` slice (as
+# _FUNC_ALL_FROM_REF), `$N` (one digit, as bash reads it), `$#`, `$@`,
+# `$*`.
+_FUNC_SET_REF = re.compile(
+    r"\$(?:\{(?:(?P<bnum>[1-9]\d*)|(?P<bcount>#)|(?P<bsign>[@*])"
+    r"(?::(?P<start>[1-9]\d?)(?::(?P<length>0|[1-9]\d?))?)?)\}"
+    r"|(?P<num>[1-9])|(?P<count>#)|(?P<sign>[@*]))")
+
+
+def _func_set_words(text: str) -> "tuple | None":
+    """Return the words a `set -- WORDS` TEXT binds, or None (S144-Q-447).
+
+    TEXT is a statement past its heads; None unless it is exactly a `set
+    --` with known words (_FUNC_SET_WORD, each word _FUNC_SET_PLAIN and
+    no reserved word). Pure.
+    """
+    match = _FUNC_SET_WORD.fullmatch(text)
+    if match is None:
+        return None
+    words = tuple(match.group(1).split())
+    if all(_FUNC_SET_PLAIN.fullmatch(word) and word not in _FUNC_RESERVED
+           for word in words):
+        return words
+    return None
+
+
+def _func_set_lost(statement: str) -> bool:
+    """Return whether STATEMENT may move its positions (S144-Q-447).
+
+    True when a _FUNC_SET_LOST word stands anywhere in it. Pure.
+    """
+    return bool(_FUNC_SET_LOST.search(statement))
+
+
+def _func_set_value(match: re.Match, words: tuple, *,
+                    quoted: bool) -> "str | None":
+    """Return the text the reference MATCH reads under WORDS (S144-Q-447).
+
+    QUOTED tells whether it stands inside double quotes; None leaves it
+    as written (a double-quoted `$@` with no word, which bash passes as
+    no word at all). Pure.
+    """
+    number = match.group("num") or match.group("bnum")
+    if number:
+        index = int(number)
+        return words[index - 1] if index <= len(words) else ""
+    if match.group("count") or match.group("bcount"):
+        return str(len(words))
+    sign = match.group("sign") or match.group("bsign")
+    picked = words[int(match.group("start") or 1) - 1:]
+    if match.group("length") is not None:
+        picked = picked[:int(match.group("length"))]
+    if quoted and sign == "@":
+        # Each word its own: `"x$@y"` is `"xa" "by"`.
+        return '" "'.join(picked) if picked else None
+    return " ".join(picked)
+
+
+def _func_set_text(text: str, words: tuple) -> str:
+    """Return TEXT with its positions read as WORDS (S144-Q-447).
+
+    Each reference _FUNC_SET_REF reads outside single quotes and not
+    behind a backslash reads the words (_func_set_value); a `$$` is the
+    shell's own pid, never a reference. TEXT itself when it holds text
+    _FUNC_SET_OPAQUE names. Pure.
+    """
+    if _FUNC_SET_OPAQUE.search(text):
+        return text
+    out = []
+    quoted = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            out.append(text[index:index + 2])
+            index += 2
+            continue
+        if char == "'" and not quoted:
+            end = text.find("'", index + 1)
+            end = len(text) if end < 0 else end + 1
+            out.append(text[index:end])
+            index = end
+            continue
+        if char == '"':
+            quoted = not quoted
+        elif char == "$":
+            if text.startswith("$$", index):
+                out.append("$$")
+                index += 2
+                continue
+            match = _FUNC_SET_REF.match(text, index)
+            value = (None if match is None
+                     else _func_set_value(match, words, quoted=quoted))
+            if value is not None:
+                out.append(value)
+                index = match.end()
+                continue
+        out.append(char)
+        index += 1
+    return "".join(out)
 
 
 def _func_all_ref() -> re.Pattern:
@@ -5327,18 +5459,29 @@ def _func_shift_entry(state: dict, frames: list, body: list, text: str,
     checked once, so a body of many `shift`s costs linear time), the
     entry keeps `:` for it and the offset grows by N (1 when none is
     given). A no-op with the mode off.
+    S144-Q-447: read the same way, a `set -- WORDS` of known words
+    (_func_set_words) is kept in the entry as written and each later
+    entry reads those words (_func_set_text; STATE holds them too, None
+    while no such `set` is read); a `shift` this reads drops words (none
+    when it asks for more than there are), and any other statement that
+    may move the positions (_func_set_lost) drops the words read.
     """
     if _FUNC_CALL_SHIFT.get() is not True:
         return
     shifts = state.setdefault("shifts", {})
     held = shifts.get(id(body))
-    offset, checked, flat = (held[1:] if held is not None and held[0] is body
-                             else (0, 0, True))
-    entry = _func_shift_text(body[-1], offset)
+    offset, checked, flat, words = (
+        held[1:] if held is not None and held[0] is body
+        else (0, 0, True, None))
+    raw = body[-1]
+    entry = (_func_shift_text(raw, offset) if words is None
+             else _func_set_text(raw, words))
     move = _FUNC_SHIFT_WORD.fullmatch(text)
+    rebind = _func_set_words(text) if move is None else None
+    read = False
     # The innermost frame a function body: BODY is then its own (the
     # caller appends to the innermost body frame).
-    if (move is not None and not chained
+    if ((move is not None or rebind is not None) and not chained
             and frames[-1][0] in _FUNC_BODY_KINDS):
         opener = frames[-1][0] == _SUB_FUNC
         while flat and checked < len(body):
@@ -5346,12 +5489,20 @@ def _func_shift_entry(state: dict, frames: list, body: list, text: str,
                               opens=int(opener and not checked))
             checked += 1
         cut = entry.rstrip().rfind(text.strip())
-        if flat and cut >= 0:
+        if flat and move is not None and cut >= 0:
             entry = entry[:cut] + ":" + entry[cut + len(text.strip()):]
-            offset += int(move.group(1) or 1)
+            count = int(move.group(1) or 1)
+            offset += count
+            if words is not None and count <= len(words):
+                words = words[count:]
+            read = True
+        elif flat and rebind is not None:
+            words, read = rebind, True
+    if words is not None and not read and _func_set_lost(raw):
+        words = None
     body[-1] = entry
-    if offset or checked:
-        shifts[id(body)] = (body, offset, checked, flat)
+    if offset or checked or words is not None:
+        shifts[id(body)] = (body, offset, checked, flat, words)
 
 
 def _func_all_hint(command: str) -> bool:
