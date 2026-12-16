@@ -67,3 +67,27 @@ test("no line carries 'phase', a bare dash segment or a CamelCase enum", () => {
     }
   }
 });
+
+// S144-U-899: a folded queue names the game in place of RC's mode word, as
+// the live line does from the feed's gameMode (S144-U-892 / S144-U-894).
+test("a folded queue names the game before and after it", () => {
+  assert.strictEqual(amIdleSubLine("aram", "Lobby", 2400),
+    "ARAM MAYHEM - In the lobby - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("sr", "Matchmaking", 1020),
+    "ONE FOR ALL - In queue - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("sr", "ChampSelect", 1900),
+    "URF - Champ select - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("aram", "GameStart", 920),
+    "PORO KING - Game loading - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("brawl", "EndOfGame", 1400),
+    "ULTIMATE SPELLBOOK - Game over - waiting for the next game");
+});
+
+test("a queue never renames a mode it was not folded into, nor fills none", () => {
+  assert.strictEqual(amIdleSubLine("sr", "Lobby", 420), "SR - In the lobby - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("aram", "Lobby", 450), "ARAM - In the lobby - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("sr", "Lobby", 2400), "SR - In the lobby - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("client", "Lobby", 2400), "In the lobby - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("sr", "Lobby", null), "SR - In the lobby - waiting for in-game data");
+  assert.strictEqual(amIdleSubLine("sr", "Lobby", "toString"), "SR - In the lobby - waiting for in-game data");
+});

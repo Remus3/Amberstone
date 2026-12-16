@@ -46,3 +46,78 @@ export function foldedModeWord(mode, gameMode) {
   const gm = _token(gameMode).toUpperCase();
   return Object.prototype.hasOwnProperty.call(folds, gm) ? folds[gm] : "";
 }
+
+// S144-U-899: the pre-game half. Before a game RC's mode is derived from the
+// LCU queue id (dashboard/_state_builder.py _preflip_mode_from_lcu over
+// core/queue_modes.py QUEUE_ID_TO_MODE_KEY), which folds too: Poro King and
+// the ARAM Mayhem set into "aram", the rotating queues into "sr". In game and
+// after it RC routes the rotating queues to its own "brawl". So the
+// between-games line read "ARAM" for a Mayhem lobby and "SR" / "BRAWL" for a
+// One for All one. The queue id refines the word only where that queue folds
+// into that mode; the words are the live line's (foldedModeWord above), and
+// 900 / 1900 are ARURF / URF as core/queue_modes.py and the Replay list name
+// them. Pinned against core/queue_modes.py by
+// tests/snapshot_panels/test_am_sub_idle_queue_words_s144u899.py.
+const _ROTATING_QUEUES = {
+  900: "ARURF",
+  1020: "ONE FOR ALL",
+  1400: "ULTIMATE SPELLBOOK",
+  1900: "URF",
+};
+const _MAYHEM = "ARAM MAYHEM";
+
+function _nullProto(rows) {
+  return Object.freeze(Object.assign(Object.create(null), rows));
+}
+
+export const FOLDED_QUEUE_WORDS = Object.freeze({
+  sr: _nullProto(_ROTATING_QUEUES),
+  aram: _nullProto({
+    920: "PORO KING",
+    2400: _MAYHEM, 2401: _MAYHEM, 2403: _MAYHEM, 2405: _MAYHEM, 2410: _MAYHEM, 2450: _MAYHEM,
+  }),
+  // Nexus Blitz (1300) has no pre-game mode in core/queue_modes.py, so it is
+  // named only once RC reads the game as "brawl".
+  brawl: _nullProto({ ..._ROTATING_QUEUES, 1300: "NEXUS BLITZ" }),
+});
+
+// An id is a positive safe integer or its plain decimal string (some LCU
+// builds emit ids as JSON strings, RM-313); anything else is null.
+const _DECIMAL_ID = /^[1-9][0-9]{0,8}$/;
+
+function _queueId(v) {
+  if (typeof v === "number") return Number.isSafeInteger(v) && v > 0 ? v : null;
+  if (typeof v === "string" && _DECIMAL_ID.test(v)) return Number(v);
+  return null;
+}
+
+function _obj(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+}
+
+// The name of the game for a folded queue, or "" when there is none: the
+// mode is not one RC folds a queue into, or the queue does not fold into it.
+// A queue never renames a mode it was not folded into, and never fills a
+// missing mode.
+export function foldedQueueWord(mode, queueId) {
+  const m = _token(mode).toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(FOLDED_QUEUE_WORDS, m)) return "";
+  const q = _queueId(queueId);
+  if (q === null) return "";
+  const word = FOLDED_QUEUE_WORDS[m][q];
+  return typeof word === "string" ? word : "";
+}
+
+// The queue id the served /api/state.lcu block carries: champ select's
+// first, then a non-custom lobby's - the order _preflip_mode_from_lcu reads
+// them in. null when neither carries a usable id.
+export function lcuQueueId(lcu) {
+  const l = _obj(lcu);
+  if (!l) return null;
+  const cs = _obj(l.champ_select);
+  const fromCs = cs ? _queueId(cs.queue_id) : null;
+  if (fromCs !== null) return fromCs;
+  const lobby = _obj(l.lobby);
+  if (!lobby || lobby.is_custom === true) return null;
+  return _queueId(lobby.queue_id);
+}

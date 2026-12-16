@@ -62,7 +62,7 @@ import {
 } from './ds_combo.js';
 import { renderDsRelscore } from './ds_relscore.js';
 // S144-U-895: the folded-mode words, shared with the Post Game Review.
-import { foldedModeWord } from '../lib/mode_words.js';
+import { foldedModeWord, foldedQueueWord } from '../lib/mode_words.js';
 
 const _AM = {
   sub:        () => document.getElementById("am-sub"),
@@ -1614,11 +1614,18 @@ const _AM_IDLE_PHASE = {
 };
 const _AM_IDLE_AFTER = new Set(["WaitingForStats", "PreEndOfGame", "EndOfGame", "TerminatedInError"]);
 
-export function amIdleSubLine(mode, phase) {
+// S144-U-899: queueId is the served LCU queue id (lib/mode_words.js
+// lcuQueueId). Before a game RC's mode comes from it and folds (an ARAM
+// Mayhem lobby is "aram", a One for All queue "sr"), so where that queue
+// folds into that mode the line names the game (foldedQueueWord), as the
+// live line does from the feed's gameMode. It never fills a missing mode.
+export function amIdleSubLine(mode, phase, queueId) {
   const m = String(mode == null ? "" : mode).trim().toLowerCase();
   const ph = String(phase == null ? "" : phase).trim();
   const parts = [];
-  if (Object.prototype.hasOwnProperty.call(_AM_IDLE_MODE, m)) parts.push(_AM_IDLE_MODE[m]);
+  if (Object.prototype.hasOwnProperty.call(_AM_IDLE_MODE, m)) {
+    parts.push(foldedQueueWord(m, queueId) || _AM_IDLE_MODE[m]);
+  }
   if (ph && ph !== "-") {
     parts.push(Object.prototype.hasOwnProperty.call(_AM_IDLE_PHASE, ph)
       ? _AM_IDLE_PHASE[ph] : "Between games");
@@ -2114,7 +2121,8 @@ export function renderActiveMatch(payload, ctx) {
     } else {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
-      sub.textContent = amIdleSubLine(mode, phase);
+      // S144-U-899: a folded queue names the game ("ARAM MAYHEM").
+      sub.textContent = amIdleSubLine(mode, phase, ctx && ctx.queueId);
     }
     _amStampSubState(sub, isLive ? "live" : "idle");
   }

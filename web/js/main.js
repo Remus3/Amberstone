@@ -78,7 +78,7 @@ import './panels/coach_decisions.js';
 import { _settingsRefresh, renderSpendGates, _replayViewWireOnce, _replayViewRefresh } from './panels/dev.js';
 import { renderBuildInsights } from './panels/build_insights.js';
 // S144-U-896: the folded-mode words (S144-U-895), for the match-row names.
-import { foldedModeWord } from './lib/mode_words.js';
+import { foldedModeWord, lcuQueueId } from './lib/mode_words.js';
 // HZ-D1: overlay-shell change-pulse hook (inert unless ?overlay=1).
 import { initOverlayPulse } from './overlay_pulse.js';
 // Task 6 (spec 7.1): Home player-snapshot adapter over the Task-5
@@ -1813,6 +1813,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       renderActiveMatch(p, {
         mode: state.mode,
         lcuPhase: (state.latest && state.latest.lcu && state.latest.lcu.phase) || "",
+        // S144-U-899: the queue id names a folded game between games.
+        queueId: lcuQueueId(state.latest && state.latest.lcu),
         // UX-2 (2026-05-20): thread the raw liveclient block so the
         // active_match build pane can render per-enemy threat donuts
         // sourced from /api/damage-mix. Null-safe; renderActiveMatch
