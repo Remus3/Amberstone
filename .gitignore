@@ -333,8 +333,9 @@ docs io RC peer/*REPLY*
 docs io RC peer/*TOKEN*
 docs io RC peer/*KEY*
 
-# Per-host bridge secrets. Tracked: ops/local_paths.example.json (template).
-# Gitignored: ops/local_paths.json (real, contains the shared bearer token).
+# Per-host secrets of the decommissioned cross-Claude bridge (ADR-012): nothing
+# reads ops/local_paths.json, and its tracked template was retired (S144-P-1253).
+# The ignore stays as a safety net: an old copy holds a shared bearer token.
 ops/local_paths.json
 
 # Operator-curated SR draft builds (Phase 8). Not source - each

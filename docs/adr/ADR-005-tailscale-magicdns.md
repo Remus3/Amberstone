@@ -23,7 +23,7 @@ All cross-machine HTTP calls use Tailscale MagicDNS hostnames. These are configu
 
 ## Update 2026-11-14 (S144-P-967)
 
-The Decision and Watch-for lines above named `ops/local_paths.json` as the hostname config and a rename as a two-machine update (Legion + Peer). Neither was true when re-read against the tree. `ops/local_paths.json` is the shared-secret file of the decommissioned cross-Claude bridge (ADR-012; its template says so). The per-host network identity (node name, tailnet name and addresses, LAN address, extra TLS SANs) is the gitignored `ops/local_hosts.json`, read by `core/local_hosts.py`, and Peer left the pipeline with ADR-011, so a rename touches one file on one machine. Both lines are corrected in place; `tests/test_adr005_adr006_claims_s144p967.py` pins them.
+The Decision and Watch-for lines above named `ops/local_paths.json` as the hostname config and a rename as a two-machine update (Legion + Peer). Neither was true when re-read against the tree. `ops/local_paths.json` is the shared-secret file of the decommissioned cross-Claude bridge (ADR-012; its template said so until S144-P-1253 retired that template, since nothing reads the file). The per-host network identity (node name, tailnet name and addresses, LAN address, extra TLS SANs) is the gitignored `ops/local_hosts.json`, read by `core/local_hosts.py`, and Peer left the pipeline with ADR-011, so a rename touches one file on one machine. Both lines are corrected in place; `tests/test_adr005_adr006_claims_s144p967.py` pins them.
 
 ## Update 2026-12-08: superseded - RC is loopback-only
 

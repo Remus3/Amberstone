@@ -16,7 +16,8 @@ Pinned here, every fact read from the code and never from the record:
   * ADR-005 names ``ops/local_hosts.json`` and ``core/local_hosts.py`` as the hostname config, names
     ``ops/local_paths.json`` only inside its dated Update section, and no longer says "both live machines";
   * ``core/local_hosts.PATH`` is ``ops/local_hosts.json``, that path is gitignored, its template is tracked, and
-    ``ops/local_paths.example.json`` still calls itself the decommissioned bridge's file;
+    ADR-012 still records the bridge's decommission and ``ops/local_paths.json`` stays gitignored (its
+    template was retired by S144-P-1253, whose guard pins that nothing reads the file);
   * ADR-006's key file, cache path and "one module" rule hold: ``core/riot_api._API_KEY_FILE`` and
     ``core/riot_api_cache._DEFAULT_DB_PATH`` are the named paths, both gitignored, and no tracked non-test ``.py``
     other than ``core/riot_api.py`` names a ``riotgames.com`` host while using an HTTP client.
@@ -87,8 +88,9 @@ def test_local_hosts_is_the_gitignored_hostname_file():
 
 
 def test_local_paths_json_is_still_the_decommissioned_bridge_file():
-    doc = _read("ops/local_paths.example.json")
-    assert "decommissioned" in doc and "ADR-012" in doc
+    # S144-P-1253 retired the template that said so; ADR-012 still records the decommission,
+    # and tests/test_local_paths_template_retired_s144p1253.py pins that nothing reads the file.
+    assert "decommission" in _read("docs/adr/ADR-012-bridge-decommissioned.md").lower()
     assert _is_ignored("ops/local_paths.json")
 
 
