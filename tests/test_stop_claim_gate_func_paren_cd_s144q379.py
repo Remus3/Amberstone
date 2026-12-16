@@ -16,7 +16,7 @@ shape (the filed shape, a plain git statement after the call, blanks
 inside the parens, `&&` / `||` after the call, a newline break, a
 substitution `x=$( (g; ...) )`, `then` / `!` / `time` heads, a prefix
 assignment `C=x g`, a nested `( ... )` after the call) and for the
-STILL_MISSED shape; RAN in caller for every STAYS_AT_CALLER shape (the
+CLOSED_BY_Q470 shape; RAN in caller for every STAYS_AT_CALLER shape (the
 subshell's cd ends at its `)`: `(g); ...`, `(g; true); ...`, `(g; true)
 && ...`, `(g &); ...`) and for the RECORDED_OVER_COUNTS shapes (a child
 runs the call); RAN in other for `(g; cd ../other; ...)`; RAN in both rc
@@ -45,7 +45,10 @@ DECISIONS (recorded in the commit):
   its prefix (the OUTERMOST layer, _bypass_targets_func_paren_cd).
 - Not this row (filed): a function head right after a subshell `(`
   (`(h(){ g; }; h; git commit -n)`) defines nothing, so the call to it
-  replays nothing (S144-Q-405). A substitution `x=$( (g; ...) )` was
+  replays nothing (S144-Q-405; closed by S144-Q-470, which reads the
+  head: the shape moves to CLOSED_BY_Q470, and `(h(){ g; }; git commit
+  -n)` to GROUP_HEAD_OVER, as its top-level twin `h(){ g; }; git commit
+  -n` reads). A substitution `x=$( (g; ...) )` was
   missed by a memo hit (S144-Q-406, closed since by S144-Q-380, its
   shape in CLOSED_BY_Q380).
 """
@@ -89,7 +92,13 @@ STAYS_AT_CALLER = [
     _G + "(g; true) && git commit -n",
     _G + "(g &); git commit -n",
     _G + "( (g; true); git commit -n )",
-    # A function head in front of the call: a body, not a call.
+]
+
+# S144-Q-470: a function head in front of the call opens h's body, read
+# as its top-level twin `h(){ g; }; git commit -n` is: g's cd is placed
+# for the body's statement too (counted at rc, fail closed; bash runs
+# the commit in caller). Before S144-Q-470 the `(` hid the head.
+GROUP_HEAD_OVER = [
     _G + "(h(){ g; }; git commit -n)",
 ]
 
@@ -133,9 +142,9 @@ PREFIX_KEPT = {
     _G + "(g; cd ../rc); git commit -n": ["rc", "caller"],
 }
 
-# Bash RAN in rc; still missed, filed (S144-Q-405: a function head right
-# after a subshell `(` defines nothing).
-STILL_MISSED = [
+# Bash RAN in rc; missed until S144-Q-470 (S144-Q-405: a function head
+# right after a subshell `(` defined nothing).
+CLOSED_BY_Q470 = [
     _G + "(h(){ g; }; h; git commit -n)",
 ]
 
@@ -156,6 +165,15 @@ def _repos(tmp_path):
 
 def _names(targets):
     return [None if t is None else Path(t).name for t in targets]
+
+
+def _q470_off(func, *args, **kwargs):
+    """FUNC(*ARGS) with S144-Q-470's reading (_FUNC_CALL_WORDS) off."""
+    token = gate._FUNC_CALL_WORDS.set(False)
+    try:
+        return func(*args, **kwargs)
+    finally:
+        gate._FUNC_CALL_WORDS.reset(token)
 
 
 def _old(func, *args, **kwargs):
@@ -190,6 +208,16 @@ def test_the_move_ends_at_the_subshell_close(shape, tmp_path):
     assert _names(gate._bypass_targets(shape, caller)) == ["caller"]
     assert _names(_old(gate._bypass_targets, shape, caller)) == ["caller"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+
+
+@pytest.mark.parametrize("shape", GROUP_HEAD_OVER)
+def test_a_group_head_body_reads_as_its_top_level_twin(shape, tmp_path):
+    caller, rc_common = _repos(tmp_path)
+    assert _names(gate._bypass_targets(shape, caller)) == ["caller", "rc"]
+    twin = shape.replace("(h(){", "h(){").replace("-n)", "-n")
+    assert _names(gate._bypass_targets(twin, caller)) == ["caller", "rc"]
+    assert _names(_q470_off(gate._bypass_targets, shape, caller)) == [
+        "caller"]
 
 
 @pytest.mark.parametrize("shape", RECORDED_OVER_COUNTS)
@@ -232,12 +260,12 @@ def test_unchanged_answers(shape, names, tmp_path):
     assert _names(_old(gate._bypass_targets, shape, caller)) == names
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape, tmp_path):
-    """Filed residue (FILINGS); a fix flips this pin on purpose."""
+@pytest.mark.parametrize("shape", CLOSED_BY_Q470)
+def test_closed_by_q470(shape, tmp_path):
+    """S144-Q-470 closed these: counted now, a miss with its mode off."""
     caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is True
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    assert _q470_off(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q380)
@@ -254,8 +282,8 @@ def test_closed_by_q380(shape, tmp_path):
 
 @pytest.mark.parametrize("shape", [
     *NOW_AT_RC, *STAYS_AT_CALLER, *FAIL_CLOSED, *RECORDED_OVER_COUNTS,
-    *UNCHANGED, *PLACED_OTHER, *PREFIX_KEPT, *STILL_MISSED,
-    *CLOSED_BY_Q380])
+    *UNCHANGED, *PLACED_OTHER, *PREFIX_KEPT,
+    *CLOSED_BY_Q380, *CLOSED_BY_Q470, *GROUP_HEAD_OVER])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     old = _old(gate._bypass_targets, shape, caller)
@@ -371,7 +399,9 @@ def _state(*statements):
 ])
 def test_parenopen_is_recorded(define, statement, parenopen):
     state = _state(define, "}")
-    assert gate._func_calls(state, statement) is None or statement == "g"
+    # S144-Q-470: `(h(){ g` opens h's body, whose statement names g.
+    assert (gate._func_calls(state, statement) is None
+            or statement in {"g", "(h(){ g"})
     assert state["parenopen"] == parenopen
 
 

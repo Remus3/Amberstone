@@ -6190,6 +6190,8 @@ def _call_args(text: str) -> "tuple | None":
     raw, words, _lead, i = _call_start(text)
     if i >= len(words):
         return None
+    # S144-Q-470: a call ends at an unmatched `)`, as the mode says.
+    text, raw = _call_close_words(text, raw, i)
     # S144-Q-425: the words split as bash splits them, as the mode says.
     raw = _call_args_raw(text, raw, i)
     args = []
@@ -6202,6 +6204,56 @@ def _call_args(text: str) -> "tuple | None":
         args.append(raw[j])
         j += 1
     return tuple(args)
+
+
+def _call_close_at(text: str) -> "int | None":
+    """Return the index of the `)` that ends TEXT's call, or None.
+
+    S144-Q-470: bash reads an unquoted `)` as an operator, so the first
+    one a call's TEXT leaves unmatched (it closes a subshell or a
+    substitution an earlier statement opened) ends the call and its last
+    word: `(true; f -n)` passes `-n`, not `-n)`. TEXT is read in the
+    pieces _call_word_piece reads (a quote, `$'...'`, an escape, a `$(
+    )` or backtick span is one piece, so its `)` is none). None when no
+    `)` is left unmatched, or a piece does not close. Pure.
+    """
+    depth = 0
+    i = 0
+    while i < len(text):
+        if text[i].isspace():
+            i += 1
+            continue
+        piece = _call_word_piece(text, i)
+        if piece is None:
+            return None
+        if piece[2] == i + 1 and text[i] == "(":
+            depth += 1
+        elif piece[2] == i + 1 and text[i] == ")":
+            if not depth:
+                return i
+            depth -= 1
+        i = piece[2]
+    return None
+
+
+def _call_close_words(text: str, raw: list, i: int) -> tuple:
+    """Return (TEXT, RAW) cut at the `)` that ends the call (S144-Q-470).
+
+    RAW is _call_start's raw words of TEXT and I the index of the word
+    that names the call. Under _FUNC_CALL_WORDS, when _call_close_at
+    finds the `)` and TEXT up to it still names the call with the same
+    words in front (the `)` comes after the name): TEXT up to it and its
+    raw words; else TEXT and RAW. Pure.
+    """
+    if _FUNC_CALL_WORDS.get() is not True:
+        return text, raw
+    cut = _call_close_at(text)
+    if cut is None:
+        return text, raw
+    short, _words, _lead, j = _call_start(text[:cut])
+    if j != i or j >= len(short) or list(short[:j + 1]) != list(raw[:j + 1]):
+        return text, raw
+    return text[:cut], short
 
 
 # S144-Q-384: whether the words a bash function call passes (S144-Q-361)
@@ -6228,7 +6280,7 @@ _FUNC_CALL_WORDS = contextvars.ContextVar("stop_claim_gate_func_call_words",
                                           default=True)
 # S144-Q-384: a call word the old reading misreads: an ANSI-C or locale
 # quote, a substitution, a backslash or a comma brace group.
-_CALL_WORDS_HINT = re.compile(r"\$['\"(]|[\\`]|\{[^{}\s]*,")
+_CALL_WORDS_HINT = re.compile(r"\$['\"(]|[\\`]|\{[^{}\s]*,|[^\s()]\)")
 # S144-Q-384: the one-character ANSI-C escapes bash reads (`\cX`, octal,
 # `\x`, `\u` and `\U` are _ansi_c_escape's own).
 _ANSI_C_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
@@ -6286,10 +6338,27 @@ def _func_call_words_hint(command: str) -> bool:
     S144-Q-451: or a default form whose WORD holds a blank
     (_CALL_DEFAULT_BLANK), which _call_words keeps whole under
     _DEFAULT_EXPAND (_call_default_span).
+
+    S144-Q-470: or a COMMAND with a `(` that may open a subshell group
+    (_FUNC_PAREN_CD_HINT) and a function head behind such a `(`
+    (_GROUP_HEAD_HINT) or two function heads (_FUNC_ASSIGN_HINT, so a
+    body may redefine one): the mode keeps a group's definitions and
+    redefining calls inside it (_func_group_scope, _func_group_heads).
     """
-    return bool((_CALL_WORDS_HINT.search(command)
-                 or _CALL_DEFAULT_BLANK.search(command))
-                and _func_args_hint(command))
+    return bool(((_CALL_WORDS_HINT.search(command)
+                  or _CALL_DEFAULT_BLANK.search(command))
+                 and _func_args_hint(command))
+                or (_FUNC_PAREN_CD_HINT.search(command)
+                    and (_GROUP_HEAD_HINT.search(command)
+                         or (len(_FUNC_ASSIGN_HINT.findall(command))
+                             >= _FUNC_NESTED_HEADS))))
+
+
+# S144-Q-470: a bash function head behind a `(` that may open a subshell
+# group (`(f(){`, `( function f`), for _func_call_words_hint.
+_GROUP_HEAD_HINT = re.compile(
+    r"(?<![$<>=@])\([ \t(]*(?:function[ \t]+[^\s(){}]+"
+    r"|[^\s(){};|&]+[ \t]*\([ \t]*\))")
 
 
 def _single_quoted(text: str) -> str:
@@ -7121,7 +7190,9 @@ def _func_calls(state, statement, *, chained: bool = False):
     if sub is not None:
         frames.append((_SUB_FUNC, pending, []))
         text, pending = text[sub.end():], None
-    text, opened = _past_heads(text)
+    # S144-Q-470: and the function heads behind a subshell group's `(`.
+    text, opened, group, statement = _func_group_heads(frames, text,
+                                                       statement)
     for opened_kind, opened_name in opened:
         kind, name = opened_kind, opened_name
         if kind == "group" and name is None and pending is not None:
@@ -7169,8 +7240,34 @@ def _func_calls(state, statement, *, chained: bool = False):
     # S144-Q-369: a call in another case, as _FUNC_PS_CASE says (read
     # before the paren record, which names no call STATEMENT itself makes).
     name = _func_ps_case_name(state, name)
-    _func_paren_record(state, text, name)
+    _func_paren_record(state, group + text, name)
     return name if name in state["defs"] else None
+
+
+def _func_group_heads(frames: list, text: str, statement: str) -> tuple:
+    """Return TEXT past its heads, and a subshell group's `(` (S144-Q-470).
+
+    TEXT is a stripped STATEMENT. (text, opened) is _past_heads' answer;
+    then, under _FUNC_CALL_WORDS, with no body open in FRAMES and no head
+    opened in front, a text opening with a subshell `(`
+    (_paren_lead_strip) and a function head behind it (`(f(){ :`) is read
+    past both, so the head opens its frame as a head at the statement's
+    start does. Returns (the text, the frames opened, the parens and
+    blanks cut, STATEMENT without them, so a body keeps `f(){ :`). The
+    group scope (_func_group_scope) drops the definition when the group
+    ends. Measured with Git Bash 5.2.37: `f(){ git -C <rc> commit $1; };
+    (f(){ :; }; f -n)` runs no commit. Pure.
+    """
+    text, opened = _past_heads(text)
+    if (_FUNC_CALL_WORDS.get() is not True or opened
+            or any(kind in _FUNC_BODY_KINDS for kind, _name, _body in frames)):
+        return text, opened, "", statement
+    inner, count = _paren_lead_strip(text)
+    rest, more = _past_heads(inner)
+    if not count or not any(kind == "func" for kind, _name in more):
+        return text, opened, "", statement
+    group = text[:len(text) - len(inner)]
+    return rest, more, group, statement.lstrip()[len(group):]
 
 
 def _func_child_piece(raw: str, begin: int, stop: int) -> bool:
@@ -8154,6 +8251,11 @@ def _paren_track(state: dict, text: str) -> bool:
     substitution, S144-Q-343's) does not.
     """
     stack = state.setdefault("parens", [])
+    # S144-Q-470: the fewest parens left open on the way ("parenlow") and
+    # whether a subshell `(` was closed ("parenshut"), for
+    # _func_group_scope.
+    low = len(stack)
+    shut = False
     body, count = _paren_lead_strip(text)
     stack.extend([True] * count)
     depth = 0
@@ -8164,9 +8266,13 @@ def _paren_track(state: dict, text: str) -> bool:
             depth += 1
             continue
         popped = stack.pop() if stack else False
+        low = min(low, len(stack))
+        shut = shut or popped
         depth -= 1
         if depth == -1 and not count:
             closes = popped
+    state["parenlow"] = low
+    state["parenshut"] = shut
     return closes
 
 
@@ -8403,11 +8509,11 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
                     text = "\n".join((*lead, text))
                 lines.append(text)
             continue
-        lines.append(_func_closed_line(statement, rest))
+        lines.append(_func_closed_line(statement, rest, sub=sub))
     return "\n".join(line for line in lines if line.strip())
 
 
-def _func_closed_line(statement: str, rest: str) -> str:
+def _func_closed_line(statement: str, rest: str, *, sub: bool = False) -> str:
     """Return the body-text line for STATEMENT, REST past its heads.
 
     S144-Q-437: under _PAREN_LOCAL_CLOSED, a statement holding a `local`
@@ -8417,12 +8523,20 @@ def _func_closed_line(statement: str, rest: str) -> str:
     local C=<git> )` read as an open `( local C=<git>`); else REST. Only
     such a statement: a subshell body's own `(` or `)` can sit in the raw
     text (`g()` then `( $C )`; `g() ( ( $C ) )`), which REST drops, and
-    for a `local` either reading holds nothing past the statement. Pure.
+    for a `local` either reading holds nothing past the statement.
+    S144-Q-470: under _FUNC_CALL_WORDS, a statement of a `{` body (not
+    SUB) whose raw text leads with a subshell `(` or leaves a `)`
+    unmatched keeps it too, so the body's walk opens and closes each
+    group where bash does and a redefining call in it (`g(){ (f a;
+    true); f -n; }`) stays inside the group (_func_group_scope). Pure.
     """
+    raw, _opened = _past_heads(statement.strip())
+    if not sub and _FUNC_CALL_WORDS.get() is True and (
+            _paren_lead_strip(raw)[1] or _paren_close_at(raw) is not None):
+        return raw
     if (_PAREN_LOCAL_CLOSED.get() is not True
             or _LOCAL_HINT.search(rest) is None):
         return rest
-    raw, _opened = _past_heads(statement.strip())
     return raw if _paren_closed_here(raw) else rest
 
 
@@ -8496,8 +8610,15 @@ def _func_call_read(state: dict, statement: str,
     if on_subs is not None:
         # S144-Q-343: STATE still holds only the functions defined before.
         on_subs(state, statement)
+    # S144-Q-470: the records before a subshell group STATEMENT opens.
+    snap = _func_group_snap(state, statement)
     name = _func_calls(state, statement, chained=chained)
     _func_redef_note(state, name, child=child)
+    # S144-Q-470: and a call made inside the group's `(`.
+    paren = state.get("parencall")
+    if (name is None and paren is not None and not paren[1]
+            and _FUNC_CALL_WORDS.get() is True):
+        _func_redef_note(state, paren[0], child=child)
     if name is not None and _FUNC_CALL_BODY.get() is True:
         _func_call_texts(state, name, on_call, sub=False)
     # S144-Q-357 (a): a subshell body it calls (no name: no replay).
@@ -8506,10 +8627,71 @@ def _func_call_read(state: dict, statement: str,
             and _FUNC_CALL_SUB.get() is True):
         _func_call_texts(state, sub, on_call, sub=True)
     # S144-Q-357 (c): a call inside `( ... )` (no name: no replay).
-    paren = state.get("parencall")
     if paren is not None and _FUNC_CALL_BODY.get() is True:
         _func_call_texts(state, paren[0], on_call, sub=paren[1])
+    # S144-Q-470: a group STATEMENT closes keeps what it defined.
+    _func_group_scope(state, snap)
     return name
+
+
+# S144-Q-470: the records a subshell group keeps to itself
+# (_func_group_snap, _func_group_scope).
+_FUNC_GROUP_KEYS = ("defs", "subdefs", "redefs", "xredefs", "recs")
+
+
+def _func_group_snap(state: dict, statement: str) -> "dict | None":
+    """Return STATE's records before STATEMENT, when it may open a group.
+
+    S144-Q-470: under _FUNC_CALL_WORDS, with no body open, for a
+    STATEMENT holding a `(`: a copy of each _FUNC_GROUP_KEYS dict (their
+    values shared), which _func_group_scope puts back when the subshell
+    group the statement opens ends. None otherwise. Pure.
+    """
+    state["parenlow"] = None
+    if (_FUNC_CALL_WORDS.get() is not True or "(" not in statement
+            or any(kind in _FUNC_BODY_KINDS
+                   for kind, _name, _body in state["frames"])):
+        return None
+    return {key: dict(state.get(key, {})) for key in _FUNC_GROUP_KEYS}
+
+
+def _func_group_scope(state: dict, snap: "dict | None") -> None:
+    """Keep what a subshell group defines inside it (S144-Q-470).
+
+    Bash runs `( ... )` in a child, so a definition the group makes, or a
+    call in it that redefines a function (_func_redef_note), is gone once
+    it ends. Under _FUNC_CALL_WORDS: when the statement just read closed a
+    subshell `(` (_paren_track's "parenshut"), the records held before the
+    group opened are put back (the snapshot "groupsnaps" holds for the
+    outermost group it closed, or SNAP for a group it opened too) and no
+    redefinition is left pending; then each subshell `(` it left open
+    holds SNAP. Measured with Git Bash 5.2.37: `f(){ g(){ f(){ git -C <rc>
+    commit $1; }; }; g; f $2; }; g(){ :; }; (f a; f -n)` runs the second
+    commit with `-n`, and `...; (f a; true); f -n` runs none with `-n`.
+    Pure but for STATE.
+    """
+    low = state.pop("parenlow", None)
+    shut = state.pop("parenshut", False)
+    if _FUNC_CALL_WORDS.get() is not True or low is None:
+        return
+    snaps = state.setdefault("groupsnaps", {})
+    popped = sorted(index for index in snaps if index >= low)
+    if shut:
+        base = snaps[popped[0]] if popped else snap
+        if base is not None and not any(
+                kind in _FUNC_BODY_KINDS
+                for kind, _name, _body in state["frames"]):
+            for key in _FUNC_GROUP_KEYS:
+                state[key] = dict(base[key])
+        state.pop("redefnext", None)
+    for index in popped:
+        del snaps[index]
+    if snap is None:
+        return
+    stack = state.get("parens", [])
+    for index in range(low, len(stack)):
+        if stack[index] is True:
+            snaps[index] = snap
 
 
 def _func_call_texts(state: dict, name: str, on_call: functools.partial,
