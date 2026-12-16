@@ -128,7 +128,10 @@ def resolve_worktree_base(env=None, config: Path | None = None,
         return Path(override)
     try:
         doc = json.loads(Path(config or WORKTREE_CONFIG).read_text(encoding="utf-8"))
-        base = str(doc.get("base") or "").strip() if isinstance(doc, dict) else ""
+        raw = doc.get("base") if isinstance(doc, dict) else None
+        # A non-string base (5, true, a list) reads as absent: str() of it
+        # would be a relative path resolved against the launcher's cwd.
+        base = raw.strip() if isinstance(raw, str) else ""
     except (OSError, ValueError):
         base = ""
     if base:

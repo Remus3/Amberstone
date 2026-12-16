@@ -173,6 +173,7 @@ def test_doc_names_path_reader_order_and_absent_rule():
     doc = _template()["_doc"]
     for needle in (_LIVE, _MODULE, "RC_LANE_WORKTREE_BASE", "RC/Worktree",
                    "<repo parent>/rc-worktrees", "drive root", "unreadable", "non-object",
+                   "non-string base",
                    "tests/test_lane_worktrees_example_keys_s144p1254.py"):
         assert needle in doc, f"_doc does not name {needle!r}"
     order = [doc.index(t) for t in ("RC_LANE_WORKTREE_BASE", "RC/Worktree", "rc-worktrees")]
