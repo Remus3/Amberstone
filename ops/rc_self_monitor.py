@@ -36,13 +36,9 @@ _DEFAULT_PROFILE: Dict[str, Any] = {
     "enabled":                      False,
     "resume_on_boot":               False,
     "auto_retry":                   True,
-    "max_restart_attempts":         5,
-    "restart_window_seconds":       120,
-    "restart_cooldown_seconds":     300,
     "max_hot_reload_attempts":      3,
     "screen_validation_enabled":    False,
     "screen_validation_interval_s": 30,
-    "safe_live_patch_only":         True,
     "incident_log_retention_days":  7,
     "remediation_ladder":           _LADDER,
     "allowed_hot_reload_modules": [

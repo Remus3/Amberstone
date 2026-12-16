@@ -11,13 +11,9 @@
 
   "optional_keys": [
     "resume_on_boot",
-    "max_restart_attempts",
-    "restart_window_seconds",
-    "restart_cooldown_seconds",
     "max_hot_reload_attempts",
     "screen_validation_enabled",
     "screen_validation_interval_s",
-    "safe_live_patch_only",
     "incident_log_retention_days",
     "allowed_hot_reload_modules",
     "allowed_panel_rebuild_keys"
@@ -27,13 +23,9 @@
     "enabled":                    "boolean",
     "resume_on_boot":             "boolean",
     "auto_retry":                 "boolean",
-    "max_restart_attempts":       "integer",
-    "restart_window_seconds":     "number",
-    "restart_cooldown_seconds":   "number",
     "max_hot_reload_attempts":    "integer",
     "screen_validation_enabled":  "boolean",
     "screen_validation_interval_s": "number",
-    "safe_live_patch_only":       "boolean",
     "incident_log_retention_days": "integer",
     "remediation_ladder":         "array",
     "allowed_hot_reload_modules": "array",
@@ -43,6 +35,6 @@
   "_notes": {
     "frozen_reader_warning": "ops/rc_supervisor.py and ops/rc_self_monitor.py are Phase 0 FROZEN. Phase 1 must not add new keys that those files read. Any new keys added to this file in Phase 1 must only be read by non-frozen code.",
     "remediation_ladder": "Must be a non-empty list. Values are validated by rc_self_monitor.py internally against its known step names.",
-    "max_restart_attempts": "This value also appears in ops/rc_config.json. They are read independently by different subsystems and may differ. See CONFIG_AUTHORITY.md."
+    "retired_keys": "max_restart_attempts, restart_window_seconds, restart_cooldown_seconds and safe_live_patch_only left this profile (S144-P-1231): no code read them here. The supervisor's circuit-breaker limits live in ops/rc_config.json. See CONFIG_AUTHORITY.md."
   }
 }

@@ -438,27 +438,30 @@ _COACH_SETTINGS_SPEC = _ConfigSpec(
 )
 
 
+# S144-P-1231: `max_restart_attempts`, `restart_window_seconds`,
+# `restart_cooldown_seconds` and `safe_live_patch_only` left this profile. No
+# code read them here: the supervisor reads its circuit-breaker limits from
+# ops/rc_config.json (`_RC_CONFIG_SPEC`), SelfMonitor builds its breaker from
+# the constructor defaults, and nothing read the patch flag. They are not
+# kept as tolerated optional keys (the `tft_pbe` shape above): an unlisted
+# key is not reported, so an operator file that still carries one validates
+# unchanged, and a listed type would document a knob that changes nothing.
 _SELF_MONITOR_SPEC = _ConfigSpec(
         rel_path="config/self_monitor_profile.json",
         required_keys=["enabled", "auto_retry", "remediation_ladder"],
         optional_keys=[
-            "resume_on_boot", "max_restart_attempts", "restart_window_seconds",
-            "restart_cooldown_seconds", "max_hot_reload_attempts",
+            "resume_on_boot", "max_hot_reload_attempts",
             "screen_validation_enabled", "screen_validation_interval_s",
-            "safe_live_patch_only", "incident_log_retention_days",
+            "incident_log_retention_days",
             "allowed_hot_reload_modules", "allowed_panel_rebuild_keys",
         ],
         field_types={
             "enabled":                    "boolean",
             "resume_on_boot":             "boolean",
             "auto_retry":                 "boolean",
-            "max_restart_attempts":       "integer",
-            "restart_window_seconds":     "number",
-            "restart_cooldown_seconds":   "number",
             "max_hot_reload_attempts":    "integer",
             "screen_validation_enabled":  "boolean",
             "screen_validation_interval_s": "number",
-            "safe_live_patch_only":       "boolean",
             "incident_log_retention_days": "integer",
             "remediation_ladder":         "array",
             "allowed_hot_reload_modules": "array",

@@ -50,7 +50,7 @@ Does NOT own: coaching behaviour, hot-reload policy, feature flags.
 
 Owns:
 - `enabled`, `resume_on_boot` (whether SelfMonitor is armed at startup)
-- `auto_retry`, `safe_live_patch_only` (remediation behaviour)
+- `auto_retry` (remediation behaviour)
 - `remediation_ladder` (escalation step sequence)
 - `allowed_hot_reload_modules`, `allowed_panel_rebuild_keys` (safe-reload lists)
 - `max_hot_reload_attempts`, `incident_log_retention_days`
@@ -60,11 +60,13 @@ Phase 0 FROZEN readers: `ops/rc_supervisor.py`, `ops/rc_self_monitor.py`.
 Phase 1 must NOT add new keys that those frozen files read.
 Any new Phase 1 keys in this file may only be read by non-frozen code.
 
-Note on `max_restart_attempts`: this key also exists in `ops/rc_config.json`.
-They are read by different subsystems independently:
-- ops/rc_config.json value -> supervisor circuit breaker
-- self_monitor_profile.json value -> SelfMonitor circuit breaker
-They may legitimately differ. Both values are documented here for audit purposes.
+Retired keys (S144-P-1231): `max_restart_attempts`, `restart_window_seconds`,
+`restart_cooldown_seconds` and `safe_live_patch_only` left this profile. No code
+read them here: the supervisor's circuit breaker reads the three restart limits
+from `ops/rc_config.json` only, SelfMonitor builds its own breaker from the
+`CircuitBreaker` constructor defaults in `ops/rc_self_monitor.py`, and nothing
+read the patch flag. An operator file that still carries one validates
+unchanged and the key is ignored.
 
 ### config/coach_settings.json - AI Coaching Authority
 
@@ -158,17 +160,16 @@ The two hard "must match" relationships (startup grace vs the supervisor's
 startup heartbeat timeout; bootstrap grace = 2x startup grace) are GUARDED by
 `tests/test_config_authority_constants_rm380.py` (RM-380, 2026-10-03). It reads
 the frozen files as SOURCE TEXT, never imports or edits them, so the Phase 1
-read-only rule for those files still holds. The other two rows are
+read-only rule for those files still holds. The other row is
 document-only by design: the supervisor reads `max_heartbeat_age_seconds`
-directly (no second copy exists to disagree), and `max_restart_attempts` may
-legitimately differ between subsystems.
+directly (no second copy exists to disagree). `max_restart_attempts` has no
+second copy either since S144-P-1231 removed it from the self-monitor profile.
 
 | constant A | location A | constant B | location B | relationship |
 |---|---|---|---|---|
 | `max_heartbeat_age_seconds` (default 15) | ops/rc_config.json | `max_heartbeat_age` (default 15.0) | rc_supervisor.py (reads from config) | must match; supervisor reads from rc_config.json directly - no separate agreement needed |
 | `startup_heartbeat_timeout_s` (default 30) | rc_supervisor.py (reads from rc_config.json) | `_startup_grace_s` (hardcoded 30.0) | rc_self_monitor.py | must match; _startup_grace_s is frozen hardcoded; rc_config.json value drives supervisor only |
 | `_BOOTSTRAP_GRACE_S` (hardcoded 60.0) | rc_self_monitor.py | no config key exists | - | bootstrap grace is 2x startup grace by design; document only |
-| `max_restart_attempts` | ops/rc_config.json | `max_restart_attempts` | self_monitor_profile.json | different subsystems; may intentionally differ; document disagreements |
 
 ---
 

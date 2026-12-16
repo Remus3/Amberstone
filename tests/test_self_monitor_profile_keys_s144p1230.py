@@ -20,18 +20,27 @@ declarations agree, and that each literal ``.get`` default equals ``_DEFAULT_PRO
 
 Measured 2026-12-16 on lane/repo: every read and written key is declared in all three places;
 the declarations agree bar ``restart_only_modules_reference``, a documentation list in the
-shipped file that no code reads (allowed by name). Four declared keys are read by NO code
-(``_UNREAD_BASELINE``): ``safe_live_patch_only`` is read nowhere, and the three restart limits
-are read by the supervisor off its OWN config (``self.config.get(...)`` in ops/rc_supervisor.py,
-validated by ``_SUPERVISOR_SPEC``), so editing them in this profile changes nothing. The
-baseline only shrinks: wiring or removing one fails ``test_unread_baseline_is_exact``.
+shipped file that no code reads (allowed by name). Four declared keys were read by NO code:
+``safe_live_patch_only`` was read nowhere, and the three restart limits are read by the
+supervisor off its OWN config (``self.config.get(...)`` in ops/rc_supervisor.py, validated by
+``_RC_CONFIG_SPEC``) while ``SelfMonitor`` builds its ``CircuitBreaker()`` from the constructor
+defaults, so editing them in this profile changed nothing. S144-P-1231 removed all four from
+the three declarations and the schema doc (``_RETIRED``); ``_UNREAD_BASELINE`` is now empty and
+only shrinks, so a declared key no code reads fails ``test_unread_baseline_is_exact``. An
+operator file that still carries a retired key validates unchanged: the validator does not
+report a key it does not list, and ``SelfMonitor._load_profile`` overlays the file on the
+defaults, so the extra key is carried and never read.
 """
 
 from __future__ import annotations
 
 import ast
 import json
+from pathlib import Path
 
+import pytest
+
+from core import config_validator as cv
 from tests._repo_walk import REPO_ROOT
 
 _MONITOR = "ops/rc_self_monitor.py"
@@ -58,7 +67,10 @@ _WRITERS: tuple[tuple[str, str], ...] = (
 _FILE_ONLY_DOC_KEYS = frozenset({"restart_only_modules_reference"})
 
 # Declared in all three places, read by no code. Only shrinks.
-_UNREAD_BASELINE = frozenset(
+_UNREAD_BASELINE: frozenset[str] = frozenset()
+
+# S144-P-1231: declared in all three places and the schema doc, read by no code; removed.
+_RETIRED = frozenset(
     {
         "max_restart_attempts",
         "restart_cooldown_seconds",
@@ -66,6 +78,7 @@ _UNREAD_BASELINE = frozenset(
         "safe_live_patch_only",
     }
 )
+_SCHEMA_DOC = "config/schema/self_monitor_profile.schema.json"
 
 
 def _source(rel: str) -> str:
@@ -273,3 +286,53 @@ def test_an_undeclared_read_is_caught() -> None:
     assert reads["alpha"][0].value == 1
     assert _stores(func) == {"epsilon"}
     assert not {"alpha", "beta", "gamma", "epsilon"} & _default_keys()
+
+
+def _schema_doc_keys() -> set[str]:
+    doc = json.loads((REPO_ROOT / _SCHEMA_DOC).read_text(encoding="utf-8"))
+    return set(doc["required_keys"]) | set(doc["optional_keys"]) | set(doc["field_types"]) | set(doc["_notes"])
+
+
+def test_retired_keys_are_declared_nowhere() -> None:
+    """S144-P-1231: the four unread keys left the default dict, the spec, the shipped file and the schema doc."""
+    where = {
+        "_DEFAULT_PROFILE": _default_keys(),
+        "_SELF_MONITOR_SPEC": _spec_keys(),
+        _PROFILE_FILE: _file_keys(),
+        _SCHEMA_DOC: _schema_doc_keys(),
+    }
+    left = {name: sorted(keys & _RETIRED) for name, keys in where.items() if keys & _RETIRED}
+    assert not left, f"a retired self-monitor profile key is still declared: {left}"
+    # Anchor: the schema doc still documents the live keys, so an empty read cannot pass.
+    assert {"enabled", "auto_retry", "remediation_ladder", "incident_log_retention_days"} <= _schema_doc_keys()
+    spec = cv._SELF_MONITOR_SPEC
+    assert not _RETIRED & set(spec.field_types), "a retired key still has a validator type"
+
+
+def test_the_schema_doc_matches_the_validator_spec() -> None:
+    """The schema doc is documentation only (core/config_validator.py says so); keep its key lists in step."""
+    doc = json.loads((REPO_ROOT / _SCHEMA_DOC).read_text(encoding="utf-8"))
+    spec = cv._SELF_MONITOR_SPEC
+    assert doc["required_keys"] == spec.required_keys
+    assert doc["optional_keys"] == spec.optional_keys
+    assert doc["field_types"] == spec.field_types
+
+
+def _write_profile(root: Path, profile: dict) -> None:
+    (root / "config").mkdir(parents=True, exist_ok=True)
+    (root / _PROFILE_FILE).write_text(json.dumps(profile), encoding="utf-8")
+
+
+@pytest.mark.parametrize("retired", sorted(_RETIRED))
+def test_an_operator_file_carrying_a_retired_key_still_validates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, retired: str
+) -> None:
+    """An old profile with a retired key (even a mistyped one) validates OK: unlisted keys are not reported."""
+    monkeypatch.setattr(cv, "APP_DIR", tmp_path)
+    base = {"enabled": True, "auto_retry": True, "remediation_ladder": ["health_check"]}
+    _write_profile(tmp_path, {**base, retired: "not-a-number-or-bool"})
+    result = cv._validate_self_monitor_profile()
+    assert result.status == "OK", result.issues
+    # Positive control: the same file with a required key mistyped is still caught.
+    _write_profile(tmp_path, {**base, retired: 1, "enabled": "yes"})
+    assert cv._validate_self_monitor_profile().status == "ERROR"

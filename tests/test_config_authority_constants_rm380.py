@@ -17,8 +17,8 @@ Covered pairs (the two the table marks as a hard relationship):
 
 Not covered, by the table's own text: max_heartbeat_age_seconds is read
 straight from rc_config.json by the supervisor and handed to the monitor
-(no second copy to disagree), and max_restart_attempts may legitimately
-differ between the two subsystems.
+(no second copy to disagree); max_restart_attempts has had no second copy
+since S144-P-1231 removed it from the self-monitor profile.
 """
 from __future__ import annotations
 
