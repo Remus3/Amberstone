@@ -5306,7 +5306,8 @@ _FUNC_SET_REF = re.compile(
 # binds); a name may be quoted whole; an `-o` may stand anywhere in its
 # cluster (`-oe pipefail`: the next word is its name). Still a move: two
 # `o` letters in one cluster, a partly quoted name, a lone `+`, `posix`,
-# `vi`, `emacs` and every other unlisted name.
+# `vi`, `emacs` and every other unlisted name (S144-Q-460 reads those
+# word by word: _func_set_option_words).
 _FUNC_SET_NAME = (
     r"(?:allexport|braceexpand|errexit|errtrace|functrace|hashall"
     r"|histexpand|keyword|monitor|noclobber|noglob|notify|nounset|onecmd"
@@ -5316,6 +5317,24 @@ _FUNC_SET_OPTIONS = re.compile(
     r"[ \t]+(?:" + _FUNC_SET_NAME + r"|'" + _FUNC_SET_NAME + r"'|\""
     + _FUNC_SET_NAME + r"\")|[-+][abefhkmptuvxBCEHPT]+))+(?:[ \t]+-)?"
     r"|[ \t]+-)[ \t]*")
+# S144-Q-460: an option-only `set` read word by word, beside
+# _FUNC_SET_OPTIONS (_func_set_option_words). Measured with Git Bash
+# 5.2.37: two `o` letters in one cluster (`-oo pipefail errexit`), a
+# partly quoted name (`'pipe'fail`), a quoted option word (`'-e'`), a
+# lone `+` anywhere (a flag word with no letter) and every name bash
+# lists for `set -o` but `noexec` (`posix`, `vi`, `emacs`, `history`,
+# `ignoreeof`, `interactive-comments`, `nolog`, MSYS's `igncr`) move no
+# position. A word is read only as letters, `-` and `+`, bare or in
+# '' / "" segments, with its quotes removed.
+_FUNC_SET_OPTION_NAMES = frozenset({
+    "allexport", "braceexpand", "emacs", "errexit", "errtrace",
+    "functrace", "hashall", "histexpand", "history", "igncr", "ignoreeof",
+    "interactive-comments", "keyword", "monitor", "noclobber", "noglob",
+    "nolog", "notify", "nounset", "onecmd", "physical", "pipefail",
+    "posix", "privileged", "verbose", "vi", "xtrace"})
+_FUNC_SET_OPTION_LETTERS = frozenset("abefhkmoptuvxBCEHPT")
+_FUNC_SET_OPTION_WORD = re.compile(
+    r"(?:[A-Za-z+-]+|'[A-Za-z+-]*'|\"[A-Za-z+-]*\")+")
 # S144-Q-455: a loop word: a statement before a `set -- WORDS` runs again
 # after it in a loop, so no such `set` is kept in a body holding one.
 _FUNC_SET_LOOP = re.compile(
@@ -6551,19 +6570,43 @@ def _func_set_kept(statements: "tuple | list", index: int) -> bool:
     """Return whether STATEMENTS[INDEX] moves no position read (S144-Q-455).
 
     True when, past its heads, it is an option-only `set`
-    (_FUNC_SET_OPTIONS, widened by S144-Q-458), or a readable `set --
-    WORDS` (_func_set_words) in a body holding no loop word
-    (_FUNC_SET_LOOP) whose later statements read no position as written
+    (_FUNC_SET_OPTIONS, widened by S144-Q-458; S144-Q-460: or read word
+    by word, _func_set_option_words), or a readable `set -- WORDS`
+    (_func_set_words) in a body holding no loop word (_FUNC_SET_LOOP)
+    whose later statements read no position as written
     (_FUNC_SET_LATER_REF). Pure.
     """
     text = _past_heads(_bare(statements[index]))[0].strip()
-    if _FUNC_SET_OPTIONS.fullmatch(text):
+    if _FUNC_SET_OPTIONS.fullmatch(text) or _func_set_option_words(text):
         return True
     return (_func_set_words(text) is not None
             and not any(_FUNC_SET_LOOP.search(_QUOTED.sub("''", statement))
                         for statement in statements)
             and not any(_FUNC_SET_LATER_REF.search(statement)
                         for statement in statements[index + 1:]))
+
+
+def _func_set_option_words(text: str) -> bool:
+    """Return whether TEXT is an option-only `set` read by word (Q-460)."""
+    words = re.split(r"[ \t]+", text.strip(" \t"))
+    if words[0] != "set" or not all(
+            _FUNC_SET_OPTION_WORD.fullmatch(word) for word in words[1:]):
+        return False
+    words = [word.replace("'", "").replace('"', "") for word in words[1:]]
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word == "-":
+            return index == len(words) - 1
+        count = word.count("o")
+        names = words[index + 1:index + 1 + count]
+        if (word[:1] not in {"-", "+"}
+                or not _FUNC_SET_OPTION_LETTERS.issuperset(word[1:])
+                or len(names) < count
+                or not _FUNC_SET_OPTION_NAMES.issuperset(names)):
+            return False
+        index += 1 + count
+    return bool(words)
 
 
 def _func_pos_refs(text: str) -> bool:

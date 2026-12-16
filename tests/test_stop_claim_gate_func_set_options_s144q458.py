@@ -10,8 +10,8 @@ bash runs that commit with `-n` in <rc>.
 Measured with Git Bash 5.2.37: each shape run from <tmp>/caller behind a
 `git` function that prints its `-C` directory when it is given a bare
 `-n` or `--no-verify`. NOW_AT_RC shapes run the commit in rc,
-NOW_AT_OTHER in other, NOT_RUN shapes run no `-n`, STILL_MISSED shapes
-run it in rc and stay uncounted (accepted residue, see that list).
+NOW_AT_OTHER in other, NOT_RUN shapes run no `-n`. (S144-Q-460 later
+read the shapes once pinned here as residue: see its own test file.)
 
 DECISIONS (recorded in the commit):
 - `t` / onecmd: bash still runs the rest of the function body after
@@ -114,17 +114,9 @@ NOT_RUN = [
     "f(){ set -; git -C ../rc commit $1; }; f a",
     "f(){ set -k -; git -C ../rc commit $1; }; f a",
 ]
-# Bash runs the commit in rc; not counted, accepted residue (each is
-# still a move): two names for one cluster, a partly quoted name, a
-# quoted option word, a name this row does not list, a lone `+`.
-STILL_MISSED = [
-    "f(){ set -oo pipefail errexit; git -C ../rc commit $1; }; f -n",
-    "f(){ set -o 'pipe'fail; git -C ../rc commit $1; }; f -n",
-    "f(){ set '-e'; git -C ../rc commit $1; }; f -n",
-    "f(){ set -o posix; git -C ../rc commit $1; }; f -n",
-    "f(){ set -o vi; git -C ../rc commit $1; }; f -n",
-    "f(){ set +; git -C ../rc commit $1; }; f -n",
-]
+# S144-Q-460 counts the shapes once pinned here as accepted residue (two
+# names for one cluster, a partly quoted name, a quoted option word, an
+# unlisted name, a lone `+`): its own test file pins them.
 
 
 def _repos(tmp_path):
@@ -169,6 +161,8 @@ def test_each_new_count_was_a_miss_under_q455s_pattern(
         shape, tmp_path, monkeypatch):
     caller, rc_common = _repos(tmp_path)
     monkeypatch.setattr(gate, "_FUNC_SET_OPTIONS", _Q455_OPTIONS)
+    # S144-Q-460's word reading off too: q455's reading alone.
+    monkeypatch.setattr(gate, "_func_set_option_words", lambda _text: False)
     assert gate._has_bypass(shape) is False
     assert gate._has_bypass_outer(shape) is False
     assert gate._bypass_targets(shape, caller) == []
@@ -190,13 +184,6 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
     assert _before(gate._has_bypass, shape) is False
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
-
-
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_still_missed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
