@@ -38,6 +38,23 @@ test("the stored game mode decides when the queue says nothing", () => {
   assert.strictEqual(matchFamily(0, ""), "sr");
 });
 
+test("the store row's ARENA mode word reads arena", () => {
+  // S144-U-912: core/match_db.py stores mode SR / ARAM / ARENA / BRAWL / TFT
+  // (data/match_history.db holds 28 ARENA rows), and last_match.js
+  // _pgrInferMode falls back to that word when the enriched game mode is
+  // blank. dashboard/builders_last_match.py _is_arena_game already reads
+  // ARENA as Arena; the old read here called it "sr".
+  assert.strictEqual(matchFamily(0, "ARENA"), "arena");
+  assert.strictEqual(matchFamily(null, " arena "), "arena");
+  assert.strictEqual(matchFamily(undefined, "Arena"), "arena");
+  // The other store words keep their family.
+  assert.strictEqual(matchFamily(null, "SR"), "sr");
+  assert.strictEqual(matchFamily(null, "BRAWL"), "sr");
+  assert.strictEqual(matchFamily(null, "TFT"), "sr");
+  // An ARAM queue still wins over a stray ARENA word, as ARAM did before.
+  assert.strictEqual(matchFamily(450, "ARENA"), "aram");
+});
+
 test("an ARAM or Arena game mode wins over a Rift or unknown queue", () => {
   // The old checks were an OR of queue and game mode; that stays.
   assert.strictEqual(matchFamily(420, "ARAM"), "aram");

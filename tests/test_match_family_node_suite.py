@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 NODE_TEST = ROOT / "web" / "js" / "lib" / "match_family.test.mjs"
 NODE = shutil.which("node")
 
-# Measured at authoring: 6 tests. A floor, not an exact count.
-_PASS_FLOOR = 6
+# Measured at authoring: 6 tests; 7 after S144-U-912. A floor, not an exact count.
+_PASS_FLOOR = 7
 
 
 def test_node_test_file_exists() -> None:

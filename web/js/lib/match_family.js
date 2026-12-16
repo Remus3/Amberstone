@@ -15,12 +15,18 @@
 // words the old checks used (ARAM / KIWI, CHERRY), trimmed, any case; as before
 // it is an OR with the queue, ARAM first. Anything else - a rotating Rift queue,
 // an unknown id, junk - is "sr". Pure, no DOM, never throws. ASCII only.
+//
+// S144-U-912: the text may also be the store row's own mode word
+// (core/match_db.py: SR / ARAM / ARENA / BRAWL / TFT), which
+// last_match.js _pgrInferMode falls back to. ARENA is that store's Arena word,
+// read as Arena the way dashboard/builders_last_match.py _is_arena_game reads
+// it; before, it read "sr" and the PGR card asked for the SR profile.
 
 import { CS_ADAPT_MODE } from "./cs_adaptation.js";
 import { queueIdOf } from "./queue_names.js";
 
 const _ARAM_GAME_MODES = Object.freeze(["ARAM", "KIWI"]);
-const _ARENA_GAME_MODES = Object.freeze(["CHERRY"]);
+const _ARENA_GAME_MODES = Object.freeze(["CHERRY", "ARENA"]);
 
 function _queueFamily(queueId) {
   const q = queueIdOf(queueId);
