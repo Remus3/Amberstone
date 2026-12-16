@@ -670,7 +670,14 @@ function _render(ctl) {
   // prune open ids that left the book, so the set cannot grow without bound
   const present = new Set(vm.rows.map((r) => r.comp_id));
   for (const id of [...ctl.open]) if (!present.has(id)) ctl.open.delete(id);
-  const openOf = (r) => r.is_selected || ctl.open.has(r.comp_id);
+  // S144-U-861: the pick opens its row unless the player hid it (ctl.shut).
+  // A hide lasts only while that comp is the pick: picked again later, it
+  // opens again.
+  const picked = vm.rows.find((r) => r.is_selected);
+  ctl.pickedId = picked ? picked.comp_id : null;
+  for (const id of [...ctl.shut]) if (id !== ctl.pickedId) ctl.shut.delete(id);
+  const openOf = (r) => (r.is_selected
+    ? !ctl.shut.has(r.comp_id) : ctl.open.has(r.comp_id));
   const sig = JSON.stringify([vm, ctl.filter, msg, ctl.busy,
     vm.rows.filter(openOf).map((r) => r.comp_id)]);
   if (sig === ctl.sig) return; // unchanged: touch nothing
@@ -856,14 +863,23 @@ export function mountTftCompBook(containerEl, state, opts) {
     ctl = {
       el: containerEl, doc, shell, phase, payload: { status: "warming" }, filter: "ALL",
       pickFailed: false, stale: false, busy: false, sig: "", inflight: null, destroyed: false,
-      rows: new Map(), chips: new Map(), open: new Set(), timers, timer: null, activeId: null,
+      rows: new Map(), chips: new Map(), open: new Set(), shut: new Set(), pickedId: null,
+      timers, timer: null, activeId: null,
       mock: opts && opts.mock !== undefined ? Boolean(opts.mock) : _isMockPage(doc),
       fetchImpl: (opts && opts.fetchImpl) || ((u, i) => fetch(u, i)),
       onPick: null, onToggle: null,
     };
     ctl.onPick = (id) => { _pick(ctl, id); };
+    // S144-U-861: "Hide" on the picked row hides it. It used to add the
+    // row to the hand-expanded set, so the row stayed open (the pick keeps
+    // it open) and then stayed open after the pick moved on or was cleared.
     ctl.onToggle = (id) => {
-      if (ctl.open.has(id)) ctl.open.delete(id);
+      const picked = id === ctl.pickedId;
+      const isOpen = picked ? !ctl.shut.has(id) : ctl.open.has(id);
+      if (isOpen) {
+        ctl.open.delete(id);
+        if (picked) ctl.shut.add(id);
+      } else if (picked) ctl.shut.delete(id);
       else ctl.open.add(id);
       _render(ctl);
     };

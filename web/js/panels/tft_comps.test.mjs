@@ -642,6 +642,56 @@ test("s182 C5 S5: rows collapse by default, the toggle expands a row, the picked
   assert.strictEqual(after[0].getAttribute("data-selected"), "1");
 });
 
+test("S144-U-861: Hide on the picked row hides it, and a hidden pick stays hidden once the pick moves on", async () => {
+  let selected = "c-own1";
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true } };
+    },
+  });
+  const m = mount(f, "lobby");
+  await flush();
+  const rowOf = (id) => m.sec.byClass("tcb-row").find((r) => r.dataset.compId === id);
+  const toggleOf = (id) => rowOf(id).byClass("tcb-toggle")[0];
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
+  toggleOf("c-own1").click(); // Hide
+  await flush();
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-selected"), "1");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "0");
+  assert.strictEqual(rowOf("c-own1").byClass("tcb-detail")[0].hidden, true);
+  assert.strictEqual(toggleOf("c-own1").textContent, "Details");
+  assert.strictEqual(toggleOf("c-own1").getAttribute("aria-expanded"), "false");
+  toggleOf("c-own1").click(); // Details
+  await flush();
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
+  // Details only undid the Hide: the row is not hand-expanded, so it
+  // collapses when the pick moves on (as a fresh paint of the new pick)
+  m.sec.byClass("tcb-pick").find((b) => b.dataset.compId === "op-coven").click();
+  await flush();
+  assert.strictEqual(selected, "op-coven");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "0");
+  m.sec.byClass("tcb-pick").find((b) => b.dataset.compId === "c-own1").click();
+  await flush();
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
+  toggleOf("c-own1").click(); // Hide again, then clear the pick
+  await flush();
+  m.sec.byClass("tcb-clear")[0].click();
+  await flush();
+  assert.strictEqual(selected, null);
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "0");
+  // picked again later, the comp opens again
+  m.sec.byClass("tcb-pick").find((b) => b.dataset.compId === "c-own1").click();
+  await flush();
+  assert.strictEqual(selected, "c-own1");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
+});
+
 test("clear control and a second press on the selected row clear the selection", async () => {
   let selected = "c-own1";
   const f = fakeFetch({
