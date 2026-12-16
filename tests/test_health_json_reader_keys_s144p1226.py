@@ -12,6 +12,14 @@ reads every ``<name>.get("<key>")`` and ``<name>["<key>"]`` in that function. Th
 S144-P-1123's baseline, so a fix there releases both guards at once. Measured 2026-12-16 on lane/repo: every
 read key is written. ``tools/cost_health_watchdog.py`` ``detect_flap`` is not a reader: it reads the dict
 ``probe_health`` builds, whose own reads are pinned here.
+
+S144-P-1227 widened it to the supervisor's two health.json readers, ``ops/rc_self_monitor.py``
+``SelfMonitor._check_health`` (the remediation ladder: a renamed subsystem flag silently skips its check, a
+renamed ``alive`` reads every tick as unhealthy) and ``ops/rc_transactional_deploy.py`` ``wait_for_heartbeat``
+(a renamed ``alive`` times every deploy out into a rollback), and to the ``"k" in <name>`` membership test that
+``_check_health`` gates each subsystem check on. Measured 2026-12-16 on lane/repo: every key both read is
+written. ``do_deploy`` reads ``run_id`` off an unbound ``json.loads(...)`` chain, the same key
+``wait_for_heartbeat`` reads, so it is not a separate entry.
 """
 
 from __future__ import annotations
@@ -36,11 +44,13 @@ _READERS: tuple[tuple[str, str, str], ...] = (
     ("tools/rc_facts.py", "main", "health"),
     ("tools/cost_health_watchdog.py", "probe_health", "h"),
     ("scripts/repair_tft_match_rows.py", "live_game_reason", "h"),
+    ("ops/rc_self_monitor.py", "_check_health", "payload"),
+    ("ops/rc_transactional_deploy.py", "wait_for_heartbeat", "payload"),
 )
 
 
 def _keys_read(func: ast.AST, name: str) -> set[str]:
-    """String keys read off ``name`` in ``func``: ``name.get("k", ...)`` calls and ``name["k"]`` loads."""
+    """String keys read off ``name`` in ``func``: ``name.get("k", ...)``, ``name["k"]`` and ``"k" in name``."""
     keys: set[str] = set()
     for node in ast.walk(func):
         if (
@@ -63,6 +73,16 @@ def _keys_read(func: ast.AST, name: str) -> set[str]:
             and isinstance(node.slice.value, str)
         ):
             keys.add(node.slice.value)
+        elif (
+            isinstance(node, ast.Compare)
+            and len(node.ops) == 1
+            and isinstance(node.ops[0], (ast.In, ast.NotIn))
+            and isinstance(node.left, ast.Constant)
+            and isinstance(node.left.value, str)
+            and isinstance(node.comparators[0], ast.Name)
+            and node.comparators[0].id == name
+        ):
+            keys.add(node.left.value)
     return keys
 
 
@@ -105,17 +125,22 @@ def test_the_reads_are_anchored() -> None:
     assert {"pid", "alive", "last_reload_ok", "mode", "updated_at"} <= reads[
         "tools/cost_health_watchdog.py::probe_health"
     ]
+    assert {"pid", "alive", "booting", "run_id", "session_id", "ui_loop_alive", "game_poll_worker_alive"} <= reads[
+        "ops/rc_self_monitor.py::_check_health"
+    ]
+    assert {"alive", "run_id"} <= reads["ops/rc_transactional_deploy.py::wait_for_heartbeat"]
     assert {"ui_pulse_age_s", "game_poll_worker_age_s", "updated_at"} <= _producer_keys()
 
 
 def test_a_read_of_an_unwritten_key_is_caught() -> None:
-    """Positive control: both read shapes are seen, and only on the named binding."""
+    """Positive control: all three read shapes are seen, and only on the named binding."""
     src = (
         "def reader(path):\n"
         "    h = load(path)\n"
         "    other = {}\n"
-        "    return h.get('alive'), h['renamed_pulse_age'], other.get('not_health'), h.get(key)\n"
+        "    gated = 'renamed_loop_flag' in h, 'pid' not in h, 'not_health' in other, key in h\n"
+        "    return h.get('alive'), h['renamed_pulse_age'], other.get('not_health'), h.get(key), gated\n"
     )
     keys = _reader_keys(src, "reader", "h")
-    assert keys == {"alive", "renamed_pulse_age"}
-    assert keys - _producer_keys() == {"renamed_pulse_age"}
+    assert keys == {"alive", "renamed_pulse_age", "renamed_loop_flag", "pid"}
+    assert keys - _producer_keys() == {"renamed_pulse_age", "renamed_loop_flag"}
