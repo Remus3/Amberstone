@@ -1178,6 +1178,67 @@ test("S144-U-888: a computed item's star is aria-hidden and a words span after i
   assert.ok(seen.every((e) => !e.textContent.endsWith(COMPUTED_MARK)));
 });
 
+// S144-U-891: the S144-U-888 test reads the computed and the observed pick on
+// two separate mounts. The card's item slots are painted in place, so ONE
+// mount must drop every star and "computed" word when the pick moves to an
+// observed comp, and bring them back when it moves to a computed one.
+test("S144-U-891: one card repaints a computed pick -> an observed pick -> computed in place", async () => {
+  const picks = ["s-92d4a6c801", "op-ahri-line", "s-92d4a6c801"];
+  let ver = 0;
+  const fetchFn = makeFetch(async () => {
+    const i = Math.min(ver, picks.length - 1);
+    ver += 1;
+    const p = withSelected(readMock(), picks[i]);
+    p.book.version = "u891000" + i;
+    return { body: p };
+  });
+  const t = mountCtl({ fetchFn });
+  const step = async () => {
+    t.render();
+    await flush();
+    t.render();
+  };
+  const read = () => {
+    const items = t.body.querySelectorAll(".ovc-item");
+    const sib = (e) => e.parentNode.children[e.parentNode.children.indexOf(e) + 1];
+    return {
+      items,
+      text: items.map((e) => e.textContent),
+      marks: items.map((e) => [e.querySelector(".ovc-item-mark").textContent, e.querySelector(".ovc-item-mark").hidden]),
+      words: items.map((e) => sib(e)).map((w) => [w.classList.contains("ovc-item-words"), w.hidden]),
+      note: t.body.querySelector(".ovc-carry-note").hidden,
+      calcWords: t.body.querySelector(".ovc-calc-words").hidden,
+    };
+  };
+  await step();
+  const a = read();
+  assert.strictEqual(a.items.length, 3, "an empty items row would pass every check below");
+  assert.deepStrictEqual(a.text, ["Gargoyle Stoneplate*", "Warmog's Armor*", "-"]);
+  assert.deepStrictEqual(a.marks, [[COMPUTED_MARK, false], [COMPUTED_MARK, false], ["", true]]);
+  assert.deepStrictEqual(a.words, [[true, false], [true, false], [true, true]]);
+  assert.deepStrictEqual([a.note, a.calcWords], [false, false]);
+
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  await step();
+  assert.strictEqual(fetchFn.calls.length, 2, "the refresh read the second book");
+  const b = read();
+  b.items.forEach((n, i) => assert.strictEqual(n, a.items[i], "item " + i + " is the same node"));
+  assert.deepStrictEqual(b.text, ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"]);
+  assert.deepStrictEqual(b.marks, [["", true], ["", true], ["", true]]);
+  assert.deepStrictEqual(b.words, [[true, true], [true, true], [true, true]]);
+  assert.deepStrictEqual([b.note, b.calcWords], [true, true]);
+  assert.ok(!visText(t.body).includes(COMPUTED_NOTE));
+
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  await step();
+  const c = read();
+  c.items.forEach((n, i) => assert.strictEqual(n, a.items[i], "item " + i + " is the same node"));
+  assert.deepStrictEqual(c.text, a.text);
+  assert.deepStrictEqual(c.marks, a.marks);
+  assert.deepStrictEqual(c.words, a.words);
+  assert.deepStrictEqual([c.note, c.calcWords], [false, false]);
+});
+
 test("S144-U-853: a row's name says its source in words, never the badge code, and no '-' sample", async () => {
   const { compRowName } = mod;
   const words = {

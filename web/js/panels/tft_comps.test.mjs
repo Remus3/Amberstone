@@ -1263,6 +1263,60 @@ test("mount: S144-U-889 a computed item's star is aria-hidden and the item says 
   assert.strictEqual(COMPUTED_ITEM_WORD, "computed");
 });
 
+// S144-U-891: the S144-U-889 slots are painted in place, so ONE row node must
+// lose every star, "computed" word and note key when the same comp's carry
+// turns observed on a refresh, and gain them back when it turns computed.
+// The S144-U-889 test reads each state on a fresh row only.
+test("mount: S144-U-891 one row repaints computed -> observed -> computed in place, stars and words follow", async () => {
+  const computed = c4cPayload();
+  const observed = c4cPayload();
+  observed.book.version = "c4c0000002";
+  observed.book.comps[1].carry = {
+    unit_api: "DA_18_Elise", name: "Elise", cost: 2,
+    items: ["DA_RabadonsDeathcap", "DA_BlueBuff", "DA_JeweledGauntlet"],
+    item_names: ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"],
+    items_source: "unit", item_sources: ["observed", "observed", "observed"], items_basis: null,
+  };
+  let which = computed;
+  const f = fakeFetch({ [COMPBOOK_URL]: () => ({ body: which }) });
+  const m = mount(f, "lobby");
+  await flush();
+  const rowNode = m.sec.byClass("tcb-row")[1];
+  const value = () => rowNode.byClass("tcb-carry")[0].byClass("tcb-v")[1];
+  const nodes = () => value().all();
+  const before = nodes();
+  const calcText = "Rabadon's Deathcap*, Blue Buff*, - (* computed from component data, not seen yet)";
+  assert.strictEqual(eyeText(value()), calcText);
+  assert.strictEqual(value().byClass("tcb-item-mark").filter((e) => !e.hidden).length, 2);
+
+  which = observed;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(f.calls.length, 2, "the refresh read the second book");
+  assert.strictEqual(m.sec.byClass("tcb-row")[1], rowNode, "the row node is kept");
+  const mid = nodes();
+  assert.strictEqual(mid.length, before.length, "no item node was added or dropped");
+  mid.forEach((n, i) => assert.strictEqual(n, before[i], "item node " + i + " was replaced"));
+  const seenText = "Rabadon's Deathcap, Blue Buff, Jeweled Gauntlet (most seen on this carry)";
+  assert.strictEqual(eyeText(value()), seenText);
+  // nothing clipped or hidden is left holding a star or a word
+  assert.strictEqual(value().textContent, seenText);
+  assert.ok(value().byClass("tcb-item-mark").every((e) => e.hidden && e.textContent === ""));
+  assert.ok(value().byClass("tcb-item-words").every((e) => e.hidden && e.textContent === ""));
+  const noteMark = value().byClass("tcb-items-note-mark")[0];
+  assert.deepStrictEqual([noteMark.textContent, noteMark.hidden], ["", true]);
+
+  which = computed;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(m.sec.byClass("tcb-row")[1], rowNode);
+  nodes().forEach((n, i) => assert.strictEqual(n, before[i], "item node " + i + " was replaced"));
+  assert.strictEqual(eyeText(value()), calcText);
+  assert.deepStrictEqual(value().byClass("tcb-item-words").map((e) => [e.textContent, e.hidden]),
+    [[" " + COMPUTED_ITEM_WORD, false], [" " + COMPUTED_ITEM_WORD, false], ["", true]]);
+  assert.deepStrictEqual([noteMark.textContent, noteMark.hidden], [COMPUTED_MARK, false]);
+});
+
 test("css: the INFERRED tag is styled and is not colour alone (the word carries it)", () => {
   assert.ok(/\.tft-compbook \.tcb-inf\s*\{/.test(CSS));
   assert.ok(/\.tft-compbook \.tcb-sub\s*\{/.test(CSS));
