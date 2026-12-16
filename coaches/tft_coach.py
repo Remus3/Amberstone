@@ -142,8 +142,8 @@ class Coach:
 
     The runtime poll loop, TftCoachEngine, TftLiveAnalysis, and
     TftStateReader are owned by TftWorker (core/tft_worker.py).
-    app.py creates TftWorker and passes it to this facade via
-    set_worker() after construction.
+    app/_game_lifecycle.py creates TftWorker and passes it to this facade
+    via set_worker() after construction.
     """
 
     GAME_MODES = ("TFT",)
@@ -158,7 +158,7 @@ class Coach:
         self._last_data: dict = {}
         self._tft_data_file  = self._data_file.parent / "tft_coaching_data.json"
         self._live_data_file = self._data_file.parent / "tft_live_data.json"
-        # TftWorker reference - set by app.py via set_worker() after
+        # TftWorker reference - set by app/_game_lifecycle.py via set_worker() after
         # construction. Held, never driven: shutdown() drops it.
         self._worker = None
         self._ensure_data_files()
@@ -168,7 +168,7 @@ class Coach:
     # -- Worker wiring ---------------------------------------------------------
 
     def set_worker(self, worker: "TftWorker") -> None:
-        """Wire the TftWorker after it is created by app.py."""
+        """Wire the TftWorker after app/_game_lifecycle.py creates it."""
         self._worker = worker
 
     # -- Legacy API (kept for compatibility) -----------------------------------
@@ -223,14 +223,14 @@ class Coach:
         """
         Reset facade state at game end. True if the data files were blanked.
 
-        Phase 1 Step 5.1: app.py is the sole owner of TftWorker lifecycle.
-        This method does NOT call self._worker.shutdown() - that is done
-        exclusively by app.py._on_game_end() to avoid dual shutdown paths.
+        Phase 1 Step 5.1: the app package is the sole owner of TftWorker
+        lifecycle. This method does NOT call self._worker.shutdown() - that is
+        done by app/_game_lifecycle.py on_game_end to avoid dual shutdown paths.
 
         It used to log "shutdown complete" whatever the reset reported, so a
         failed blank (the lobby then keeps the last game's board) read clean.
         """
-        # Clear worker reference without shutting it down - app.py owns that
+        # Clear worker reference without shutting it down - the app package owns that
         self._worker = None
         # Clear data files so lobby shows blank, not last game's data
         ok = self.reset_state()

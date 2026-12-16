@@ -59,7 +59,7 @@ _CONFIG_PATH = _PROJECT_DIR / "config" / "feature_flags.json"
 _DATA_DIR    = _PROJECT_DIR / "data"
 
 # SR coaching artifact lives at the project root (not in data/)
-# This matches app.py: DATA_FILE = SCRIPT_DIR / "coaching_data.json"
+# This matches app/__init__.py: DATA_FILE = SCRIPT_DIR / "coaching_data.json"
 _SR_ARTIFACT  = _PROJECT_DIR / "coaching_data.json"
 
 # -- Constants -------------------------------------------------------------

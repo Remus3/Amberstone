@@ -3,15 +3,15 @@ core/sr_aram_worker.py
 Phase 1 Step 4 / Step 4.1 - SR/ARAM/Arena/Brawl poll worker.
 
 Owns a dedicated GameReader instance, runs the non-TFT read loop on a
-background thread, and hands structured WorkerResult objects to app.py
-via a thread-safe queue.  Also owns SR coaching orchestration:
-the worker calls coach.submit_state() after building the enriched state
-dict for SR (CLASSIC/RANKED) modes only.
+background thread, and hands structured WorkerResult objects to the app
+package via a thread-safe queue (app/_game_lifecycle.py drains it).  Also
+owns SR coaching orchestration: the worker calls coach.submit_state() after
+building the enriched state dict for SR (CLASSIC/RANKED) modes only.
 
-ARAM coaching: app.py starts a dedicated coaches.aram_coach on ARAM game
-start.  The worker does NOT submit generic coaching for ARAM - this is the
-intended permanent architecture, not deferred debt.  ARAM coaching authority
-belongs exclusively to coaches.aram_coach to avoid dual authority.
+ARAM coaching: app/_game_lifecycle.py on_game_start starts a dedicated
+coaches.aram_coach on ARAM game start (core/coach_registry.py MODE_COACH_MAP).
+The worker does NOT submit generic coaching for ARAM - the intended permanent
+architecture, not deferred debt: coaches.aram_coach alone holds ARAM coaching.
 
 Ownership boundaries:
   WORKER owns:
@@ -21,7 +21,7 @@ Ownership boundaries:
     - health / liveness pulse timestamps
     - SR (CLASSIC/RANKED) coaching submission (submit_state + comp_context)
     - None-streak tracking and game-end detection
-  APP.PY owns:
+  APP PACKAGE (app/__init__.py, app/_game_lifecycle.py) owns:
     - GameEnvelope authority (sole writer of _current_envelope)
     - derived compatibility surfaces (_game_state, legacy mode flags)
     - Tk/UI lifecycle
@@ -29,7 +29,7 @@ Ownership boundaries:
     - consuming WorkerResult from the result_queue
 
 No Tk calls may appear in this module.  All state mutations to the
-authoritative GameEnvelope happen in app.py after consuming results.
+authoritative GameEnvelope happen in the app package after consuming results.
 
 Python 3.9 compatible: no X|Y unions, no walrus, no match.
 """
@@ -45,7 +45,7 @@ from core.edge_watcher import ABSENT, PRESENT, UNREACHABLE, EdgeWatcher
 
 _log = logging.getLogger("rc.worker")
 
-# -- Poll timing constants (shared with app.py) -----------------------------
+# -- Poll timing constants: the app package never reads them; tools/run_phase2_perf.py (offline bench) patches two
 POLL_INTERVAL_S:   float = 1.5    # nominal poll cadence between reads
 BACKOFF_MIN_S:     float = POLL_INTERVAL_S
 BACKOFF_MAX_S:     float = 8.0    # max backoff on None / exception
