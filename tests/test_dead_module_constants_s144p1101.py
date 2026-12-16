@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -205,6 +205,20 @@ One more joined in S144-P-1199, from the def-line-only scan above:
   tests/test_hook_invocation_log.py called the old reader after that; its
   three cases now run against ``_read_hook_payload_with_reason``.
 
+Three more joined in S144-P-1211, from the def-line-only scan above:
+
+- core/obj_participation.py ``_herald_from_challenges``,
+  ``_void_from_challenges`` and ``_turret_from_challenges``: one-key slices
+  of ``_challenges_objectives``, kept "for backward compatibility with any
+  external caller" when item 135 moved the module onto the one-parse tuple
+  reader. No caller outside tests/test_obj_participation.py ever imported
+  them: ``compute_obj_participation`` and
+  core/precomputed_replay_narrative.py both unpack the tuple. The fail-soft
+  cases now run against the tuple's herald and void slots, and a case pins
+  the slot order both callers unpack. The dated history docs still name all
+  three, so they are pinned unbound in their module and absent from every
+  tracked .py file, not from every tracked text file.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -289,12 +303,22 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("_read_hook_payload",),
         ("_read_hook_payload_with_reason", "_hook_source", "record_invocation", "main"),
     ),
+    "core/obj_participation.py": ((), ("_challenges_objectives", "_coerce_float", "compute_obj_participation")),
 }
 # module -> names gone from that module only (another module binds the same
-# name for its own use, so the whole-tree token scan does not cover them)
+# name for its own use, or a dated history doc still names it, so the
+# whole-tree token scan does not cover them)
 _MODULE_LOCAL_DEAD: dict[str, tuple[str, ...]] = {
     "tools/desktop_e2e/harness.py": ("VENV_NAME",),
+    "core/obj_participation.py": (
+        "_herald_from_challenges",
+        "_void_from_challenges",
+        "_turret_from_challenges",
+    ),
 }
+# Module-local dead names no tracked .py file may name (the history docs that
+# record their removal are text, not code).
+_PY_DEAD = _MODULE_LOCAL_DEAD["core/obj_participation.py"]
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
 
@@ -347,6 +371,36 @@ def test_no_tracked_text_names_a_dead_constant():
         hits = _token_hits(data.decode("utf-8", "replace"))
         offenders.extend(f"{rel}: {n}" for n in hits)
     assert not offenders, offenders
+
+
+def _py_token_hits(text: str) -> list[str]:
+    return [n for n in _PY_DEAD if re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+
+
+def test_no_tracked_python_names_a_module_local_dead_name():
+    tracked = tracked_relpaths()
+    assert tracked is not None, "git ls-files failed: no tracked-file list"
+    py = sorted(rel for rel in tracked if rel.endswith(".py") and rel != _THIS)
+    assert len(py) > 1000, "the tracked .py walk returned almost nothing"
+    offenders = []
+    for rel in py:
+        try:
+            text = (REPO_ROOT / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        offenders.extend(f"{rel}: {n}" for n in _py_token_hits(text))
+    assert not offenders, offenders
+
+
+def test_py_token_scanner_controls():
+    assert _py_token_hits("h = op._herald_from_challenges(blob)") == ["_herald_from_challenges"]
+    assert _py_token_hits("from core.obj_participation import _void_from_challenges") == [
+        "_void_from_challenges"
+    ]
+    assert _py_token_hits("t = _turret_from_challenges(b)") == ["_turret_from_challenges"]
+    assert _py_token_hits("herald, void, turret = _challenges_objectives(blob)") == []
+    assert _py_token_hits("def _herald_from_challenges_v2(blob):") == []
+    assert _py_token_hits("class HeraldFromChallengesTests:") == []
 
 
 def test_token_scanner_controls():
