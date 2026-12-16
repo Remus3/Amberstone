@@ -79,6 +79,7 @@ import { _settingsRefresh, renderSpendGates, _replayViewWireOnce, _replayViewRef
 import { renderBuildInsights } from './panels/build_insights.js';
 // S144-U-896: the folded-mode words (S144-U-895), for the match-row names.
 import { foldedModeWord, lcuQueueId } from './lib/mode_words.js';
+import { queueName } from './lib/queue_names.js';
 // HZ-D1: overlay-shell change-pulse hook (inert unless ?overlay=1).
 import { initOverlayPulse } from './overlay_pulse.js';
 // Task 6 (spec 7.1): Home player-snapshot adapter over the Task-5
@@ -6979,9 +6980,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
     }
 
+    // S144-U-909: the queue's name comes from the one table champ select,
+    // the Replay list and the Active Match idle line read
+    // (lib/queue_names.js), so 900 reads ARURF, 720 ARAM Clash and every
+    // ARAM Mayhem variant ARAM Mayhem here too. The envelope's own
+    // queue_name (lcu/snapshot_shape.py) is the fallback for an id the
+    // table does not name (the TFT / Swarm queues).
     const qName = document.getElementById("lv-queue-name");
     if (qName) qName.textContent = lobby
-      ? (lobby.queue_name || ("queue " + (lobby.queue_id || "?"))).toUpperCase()
+      ? (queueName(lobby.queue_id) || lobby.queue_name
+        || ("queue " + (lobby.queue_id || "?"))).toUpperCase()
       : "-";
 
     // s162 controls strip - populate from LCU when forwarded; fall back

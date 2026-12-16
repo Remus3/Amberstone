@@ -1,5 +1,5 @@
 # Live-half digests for web/js/main.js - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-18f447215d9312ffa6b096dd7c0a258a6853235d2969db658221164d7820b798  web/js/main.js
+a71d675ec857361fa1c862305b4e54914350c566ba121ad0a1cea9e29a9047b5  web/js/main.js
 
