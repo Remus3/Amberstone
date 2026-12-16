@@ -23,7 +23,7 @@ d3e1672b5ced1abd8a887d6d87f19dadb7b44534f9da50a48c6fc9616052ea27  web/js/lib/gua
 
 0f1f6985ce7a72567c504f3968bc1c34e6a48c9bd17286248e11b6ea0bb751f6  web/js/lib/header_pill_say.js
 
-6959e8403d809d4ab95ebd11a71ec5443c0cf78314bfde743743c007320d5643  web/js/lib/health_dot_text.js
+2f651536360df14755f95dde2cf301637bfe58d587932e5a5c2cbd1d40c2b24d  web/js/lib/health_dot_text.js
 
 898d8b42d836609c33a7baab7695bb00cac19790ba3fb13e758600613f932792  web/js/lib/helpers.js
 

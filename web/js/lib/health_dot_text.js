@@ -113,6 +113,12 @@ function _visionLine(j) {
 function _dsLines(j) {
   const ds = _obj(j.daemon_slayer);
   if (!ds || !("alive" in ds)) return ["Daemon Slayer: not read"];
+  // S144-U-840: DS answers /health with status "loading" while its data
+  // cache warms up (agents/daemon_slayer/server.py _route_health), and the
+  // rollup marks that alive false. It is running, so it is not "down".
+  if (ds.alive !== true && ds.status === "loading" && !ds.error) {
+    return ["Daemon Slayer starting up"];
+  }
   if (ds.alive !== true) return ["Daemon Slayer down"];
   const ver = _text(ds.engine_version);
   const out = [ver ? `Daemon Slayer engine ${ver} up` : "Daemon Slayer up"];

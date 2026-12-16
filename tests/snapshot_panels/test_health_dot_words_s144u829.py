@@ -39,8 +39,8 @@ _GREEN = {
     "why": [],
 }
 
-# The answer the snapshot mock server gives /api/health/all today: the
-# /api/health shape (tests/snapshot_panels/conftest.py do_GET).
+# The /api/health shape, which the snapshot mock server gave /api/health/all
+# until S144-U-840 (it now serves conftest.py HEALTH_ALL_ROLLUP).
 _HEALTH_SHAPE = {
     "alive": True, "pid": 9999, "mode": "client", "has_game": False,
     "aram_mode": False, "arena_mode": False, "brawl_mode": False,

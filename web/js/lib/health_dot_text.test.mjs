@@ -104,6 +104,11 @@ test("vision and Daemon Slayer: up, down or not read", () => {
   assert.deepStrictEqual(d({ alive: true, engine_version: "2.0", items: 300 }),
     ["Daemon Slayer engine 2.0 up", "Engine data: 300 items"]);
   assert.deepStrictEqual(d({ alive: false }), ["Daemon Slayer down"]);
+  // S144-U-840: a DS warming its cache is running, never "down".
+  assert.deepStrictEqual(d({ status: "loading", engine_version: "2.0",
+    champions: 0, items: 0, alive: false }), ["Daemon Slayer starting up"]);
+  assert.deepStrictEqual(d({ status: "loading", alive: false, error: "x" }),
+    ["Daemon Slayer down"]);
 });
 
 test("why names the unmeasured probes in words, and a failing audit agent", () => {
