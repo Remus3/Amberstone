@@ -444,8 +444,14 @@ body > header { transition: height 180ms ease; }
 .replay-map-flags:empty { display: none; }
 /* /RM-612 */
 
+/* S144-U-879: flex: 1 0 auto, not flex: 1 (basis 0). The pane scrolls
+ * (RM-1019), so once its children overflow a basis-0 wrap shrank to the
+ * 360px floor and scrolled the last players inside it: two scrollers on
+ * one axis, and an unnamed Tab stop. It still grows into free room, but
+ * never shrinks under its rows; overflow: auto stays for the sideways
+ * scroll (RM-1777). Pin: test_replay_grid_one_scroll_s144u879.py. */
 .replay-grid-wrap {
-  flex: 1; overflow: auto;
+  flex: 1 0 auto; overflow: auto;
   border-radius: var(--panel-radius-sm);
   min-height: 360px;
   /* S144-U-185: sizes the grid note to the visible pane (cqw below). */
