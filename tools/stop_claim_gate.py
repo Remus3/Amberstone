@@ -5446,6 +5446,21 @@ def _func_set_lost(statement: str) -> bool:
     return bool(_FUNC_SET_LOST.search(statement))
 
 
+# S144-Q-459: an option-only `set` (_func_set_option_only) moves no
+# position, so it no longer ends a `set -- WORDS` reading. Measured with
+# Git Bash 5.2.37: `f(){ set -- -n; set -e; git -C <rc> commit $1; }; f
+# a` runs the commit with `-n` in <rc>. The `set` is cut out of RAW
+# first, so the rest of the statement (a head, a joined continuation) is
+# still read for a lost word. Pure.
+def _func_set_ends(raw: str, text: str) -> bool:
+    """Return whether RAW, TEXT past its heads, ends the words read."""
+    kept = text.strip()
+    cut = raw.rfind(kept) if _func_set_option_only(kept) else -1
+    if cut >= 0:
+        raw = raw[:cut] + raw[cut + len(kept):]
+    return _func_set_lost(raw)
+
+
 def _func_set_value(match: re.Match, words: tuple, *,
                     quoted: bool) -> "str | None":
     """Return the text the reference MATCH reads under WORDS (S144-Q-447).
@@ -5597,7 +5612,8 @@ def _func_shift_entry(state: dict, frames: list, body: list, text: str,
     entry reads those words (_func_set_text; STATE holds them too, None
     while no such `set` is read); a `shift` this reads drops words (none
     when it asks for more than there are), and any other statement that
-    may move the positions (_func_set_lost) drops the words read.
+    may move the positions (_func_set_lost) drops the words read
+    (S144-Q-459: an option-only `set` does not, _func_set_ends).
     """
     if _FUNC_CALL_SHIFT.get() is not True:
         return
@@ -5631,7 +5647,7 @@ def _func_shift_entry(state: dict, frames: list, body: list, text: str,
             read = True
         elif flat and rebind is not None:
             words, read = rebind, True
-    if words is not None and not read and _func_set_lost(raw):
+    if words is not None and not read and _func_set_ends(raw, text):
         words = None
     body[-1] = entry
     if offset or checked or words is not None:
@@ -6650,13 +6666,19 @@ def _func_set_kept(statements: "tuple | list", index: int) -> bool:
     (_FUNC_SET_LATER_REF). Pure.
     """
     text = _past_heads(_bare(statements[index]))[0].strip()
-    if _FUNC_SET_OPTIONS.fullmatch(text) or _func_set_option_words(text):
+    if _func_set_option_only(text):
         return True
     return (_func_set_words(text) is not None
             and not any(_FUNC_SET_LOOP.search(_QUOTED.sub("''", statement))
                         for statement in statements)
             and not any(_FUNC_SET_LATER_REF.search(statement)
                         for statement in statements[index + 1:]))
+
+
+def _func_set_option_only(text: str) -> bool:
+    """Return whether TEXT is an option-only `set` (Q-455 to Q-461, Q-459)."""
+    return bool(_FUNC_SET_OPTIONS.fullmatch(text)
+                or _func_set_option_words(text))
 
 
 def _func_set_option_words(text: str) -> bool:
