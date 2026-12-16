@@ -100,14 +100,23 @@ function _supervisorLines(j) {
   return out;
 }
 
-function _visionLine(j) {
+function _visionLines(j) {
   const v = _obj(j.vision);
-  if (!v || !("alive" in v)) return "Vision: not read";
-  if (v.alive !== true) return "Vision down";
+  if (!v || !("alive" in v)) return ["Vision: not read"];
+  if (v.alive !== true) return ["Vision down"];
   const up = Number(v.uptime_s);
-  return Number.isFinite(up) && up >= 60
+  const out = [Number.isFinite(up) && up >= 60
     ? `Vision up for ${Math.round(up / 60)} min`
-    : "Vision up";
+    : "Vision up"];
+  // S144-U-841: vision /health carries api_key_ok (vision_server/_http.py
+  // _route_get). Without its key the server cannot ask Claude to read the
+  // screen, and RC's vision proxy skips it for screen reads
+  // (core/moon_proxy.py MoonProxy._ping: alive AND api_key_ok); its frame
+  // and live-client relays still serve, so it is up, not unused. Only an
+  // explicit false says so; a block that does not carry the key adds no
+  // line. The dot colour stays the server's verdict.
+  if (v.api_key_ok === false) out.push("Vision API key: not loaded");
+  return out;
 }
 
 function _dsLines(j) {
@@ -150,7 +159,7 @@ export function healthDotView(j) {
   const lines = [_VERDICT[cls]];
   lines.push(..._rcLines(o));
   lines.push(..._supervisorLines(o));
-  lines.push(_visionLine(o));
+  lines.push(..._visionLines(o));
   lines.push(..._dsLines(o));
   lines.push(_costLine(o));
   const a6 = _obj(o.agent6);

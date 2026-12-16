@@ -134,3 +134,28 @@ test("a full answer has no placeholder or raw key", () => {
   noRaw(text);
   assert.ok(text.startsWith("Health: all checks passed\nRC 9.8.7, process 4242"));
 });
+
+test("a vision server without its API key says so under the up line", () => {
+  // S144-U-841: vision /health carries api_key_ok (vision_server/_http.py
+  // _route_get), and RC's vision proxy skips a server without its key for
+  // screen reads (core/moon_proxy.py _ping: alive AND api_key_ok).
+  // "Vision up" alone hid that.
+  const vl = (vision) => healthDotView({ vision }).lines.slice(3, -2);
+  assert.deepStrictEqual(vl({ alive: true, api_key_ok: false, uptime_s: 600 }),
+    ["Vision up for 10 min", "Vision API key: not loaded"]);
+  assert.deepStrictEqual(vl({ alive: true, api_key_ok: false }),
+    ["Vision up", "Vision API key: not loaded"]);
+  // A key that loaded, or a block that does not say, adds no line.
+  assert.deepStrictEqual(vl({ alive: true, api_key_ok: true, uptime_s: 600 }),
+    ["Vision up for 10 min"]);
+  for (const k of [undefined, null, 0, "", "false"]) {
+    assert.deepStrictEqual(vl({ alive: true, api_key_ok: k }), ["Vision up"],
+      String(k));
+  }
+  // Down is down: no key line under it.
+  assert.deepStrictEqual(vl({ alive: false, api_key_ok: false }),
+    ["Vision down"]);
+  for (const line of vl({ alive: true, api_key_ok: false })) {
+    assert.ok(line.split(/\s+/).length <= 6, line);
+  }
+});
