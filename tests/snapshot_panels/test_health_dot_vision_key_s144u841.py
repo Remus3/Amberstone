@@ -16,9 +16,10 @@ Measured on the parent with this file, ?ui_mock=1#home at 1920x920:
 
 Now the dot adds "Vision API key: not loaded" under the up line when the
 block says api_key_ok false, and nothing when the key loaded. The verdict
-(the dot colour) stays the server's: _serve_health_all's vis_ok reads only
-"alive", and moving it is a server-side ruling filed with this row. Values
-are synthetic (RM-906).
+(the dot colour) stays the server's. Since S144-U-842 _serve_health_all
+caps a keyless vision at yellow (tests/test_health_all_vision_key_s144u842.py),
+so the keyless payload here carries the status the server now serves, and
+the dot reads yellow, "Health: needs a look". Values are synthetic (RM-906).
 """
 import copy
 
@@ -30,8 +31,12 @@ def test_a_vision_server_without_its_key_says_not_loaded(
         mock_server, pw_browser):
     nokey = copy.deepcopy(HEALTH_ALL_ROLLUP)
     nokey["vision"]["api_key_ok"] = False
+    # S144-U-842: the server's verdict for this block.
+    nokey["status"] = "yellow"
     dot = _page(mock_server, pw_browser, nokey)
+    assert dot["cls"] == ["yellow"], dot
     lines = dot["tt"].split("\n")
+    assert lines[0] == "Health: needs a look", lines
     up = [i for i, ln in enumerate(lines) if ln.startswith("Vision up")]
     assert len(up) == 1, lines
     assert lines[up[0]] == "Vision up for 30 min", lines

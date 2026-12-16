@@ -114,7 +114,7 @@ function _visionLines(j) {
   // (core/moon_proxy.py MoonProxy._ping: alive AND api_key_ok); its frame
   // and live-client relays still serve, so it is up, not unused. Only an
   // explicit false says so; a block that does not carry the key adds no
-  // line. The dot colour stays the server's verdict.
+  // line. The dot colour is the server's verdict (S144-U-842: yellow).
   if (v.api_key_ok === false) out.push("Vision API key: not loaded");
   return out;
 }

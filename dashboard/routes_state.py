@@ -722,6 +722,13 @@ def _serve_health_all(h) -> None:
         rollup["rc_stale"] = rc_stale
         rc_ok = bool(rollup.get("rc", {}).get("alive")) and not rc_stale
         vis_ok = bool(rollup.get("vision", {}).get("alive"))
+        # S144-U-842: vision up WITHOUT its API key skips every screen read
+        # (core/moon_proxy.py MoonProxy._ping needs alive AND api_key_ok) while
+        # its frame and live-client relays still serve, so it caps the rollup
+        # at yellow, not red. Only an explicit False counts; a vision block
+        # that does not carry the key is unchanged.
+        vis_key_missing = (vis_ok
+                           and rollup.get("vision", {}).get("api_key_ok") is False)
         ds_ok = bool(rollup.get("daemon_slayer", {}).get("alive"))
         # RM-245(d): fail CLOSED. When the cost probe itself errors the block
         # has no `banner`, and `None != "over"` used to read as healthy.
@@ -741,6 +748,7 @@ def _serve_health_all(h) -> None:
             rollup["status"] = "red"
         elif (not cost_ok
               or not ds_ok
+              or vis_key_missing
               or rollup.get("cost", {}).get("banner") == "warn"
               or agent6_degraded
               or rc_fatal_recent
