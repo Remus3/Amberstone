@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import {
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
   compBookViewModel, mountTftCompBook, unmountTftCompBook,
-  INFERRED_TEXT, COMPUTED_MARK,
+  INFERRED_TEXT, COMPUTED_MARK, SOURCE_LABELS,
 } from "./tft_comps.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -316,9 +316,26 @@ test("view model: stages, traits, carry and three-star targets", () => {
   assert.deepStrictEqual(compBookViewModel(p, "lobby").rows[0].stages.early, ["-"]);
 });
 
-test("view model: merged origins read as labels", () => {
+// S144-U-846: the sources folded into a comp read as words, never as the
+// badge codes (which are filter-chip names and would read as "shows under
+// that filter"); book order kept, an unknown origin left out.
+test("view model: merged origins read as words, never badge codes", () => {
   const r = compBookViewModel(payload(), "lobby").rows[1];
-  assert.strictEqual(r.merged_text, "Also matches: CLUSTER");
+  assert.strictEqual(r.merged_text, "Also found in: past lobbies");
+  const p = payload();
+  p.book.comps[0].merged = ["own", "lobby", "solver"];
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text,
+    "Also found in: your own games, past lobbies, untested set-data comps");
+  p.book.comps[0].merged = ["operator", "bogus"];
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text,
+    "Also found in: your pinned comps");
+  p.book.comps[0].merged = ["bogus", "constructor", "__proto__", 7, null];
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text, "");
+  p.book.comps[0].merged = "own";
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text, "");
+  for (const code of Object.values(SOURCE_LABELS)) {
+    assert.ok(!r.merged_text.includes(code), code);
+  }
 });
 
 test("view model: selection marks exactly one row and leads with it (S5)", () => {

@@ -49,6 +49,17 @@ export const SOURCE_LABELS = Object.freeze({
   lobby: "CLUSTER",
   solver: "UNTESTED",
 });
+// S144-U-846: the sources folded into a comp (the engine's `merged` list) in
+// words for the comp's foot ("Also found in: your own games"), never the
+// badge codes: a code there is a filter-chip name and read as "this comp
+// shows under that filter", which it does not (a row filters on its own
+// source only). "past lobbies" is the overlay twin's own gloss of CLUSTER.
+const MERGED_WORDS = Object.freeze({
+  operator: "your pinned comps",
+  own: "your own games",
+  lobby: "past lobbies",
+  solver: "untested set-data comps",
+});
 // Display order of the badges / filter chips (precedence, R2).
 const LABEL_ORDER = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", "UNTESTED"]);
 const ITEMS_NOTE = Object.freeze({
@@ -169,7 +180,7 @@ function _rowModel(comp, selectedId) {
   const three = (Array.isArray(comp.three_star) ? comp.three_star : [])
     .map((a) => _unitName(comp, a));
   const merged = (Array.isArray(comp.merged) ? comp.merged : [])
-    .map((o) => SOURCE_LABELS[o] || "")
+    .map((o) => (typeof o === "string" && Object.hasOwn(MERGED_WORDS, o) ? MERGED_WORDS[o] : ""))
     .filter(Boolean);
   const id = _str(comp.comp_id);
   return {
@@ -193,7 +204,7 @@ function _rowModel(comp, selectedId) {
     three_star: three,
     inferred: comp.inferred === true,
     basis_text: comp.inferred === true ? _basisText(comp) : "",
-    merged_text: merged.length ? "Also matches: " + merged.join(", ") : "",
+    merged_text: merged.length ? "Also found in: " + merged.join(", ") : "",
     notes: _str(comp.notes),
     is_selected: id !== "" && id === selectedId,
   };
