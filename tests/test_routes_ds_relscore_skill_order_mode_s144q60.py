@@ -195,9 +195,9 @@ class ConsumerPinTests(unittest.TestCase):
     not a proof of what a browser sends. The lists name the edits that were tried;
     an edit in no list is unmeasured, not covered.
 
-    Red on, in the plain one-line form: a value in the shared _MODE_BY_QUEUE
-    literal (web/js/lib/ds_queue_mode.js, S144-U-682) that is not a double-quoted
-    supported name; the relscore panel not importing dsModeForQueue from that
+    Red on, in the plain one-line form: a value in the shared _DS_MODE_BY_FAMILY
+    literal (web/js/lib/ds_queue_mode.js, S144-U-682 / S144-U-907) that is not a
+    double-quoted supported name; the relscore panel not importing dsModeForQueue from that
     lib, or declaring a ``*_MODE_MAP`` of its own again; the lib fallback
     changing from "SR"; either
     panel's ``const mode`` value changing, or a second ``const mode``; any change
@@ -248,16 +248,21 @@ class ConsumerPinTests(unittest.TestCase):
 
     def test_relscore_map_values_are_all_supported(self) -> None:
         # S144-U-682: the panel's own _DSR_MODE_MAP is gone; it reads the
-        # shared table in web/js/lib/ds_queue_mode.js.
+        # shared function in web/js/lib/ds_queue_mode.js. S144-U-907: that
+        # function reads the queue's family from the core-pinned CS_ADAPT_MODE
+        # table and names each family's DS mode in _DS_MODE_BY_FAMILY.
         lib = _code_lines(_WEB / "js" / "lib" / "ds_queue_mode.js")
-        block = re.search(r"const _MODE_BY_QUEUE = Object\.freeze\(\{(.*?)\}\);",
-                          lib, re.DOTALL)
+        block = re.search(
+            r"const _DS_MODE_BY_FAMILY = Object\.freeze\(Object\.assign\("
+            r"Object\.create\(null\), \{(.*?)\}\)\);",
+            lib, re.DOTALL)
         self.assertIsNotNone(block)
         values = [v.strip() for v in re.findall(r":\s*([^,\n}]+)", block.group(1))]
         # An empty findall would pass the subset check, so anchor it.
         self.assertTrue(values)
         self.assertLessEqual(set(values), {f'"{m}"' for m in _SUPPORTED})
-        self.assertIn('&& _MODE_BY_QUEUE[q]) || "SR";', lib)
+        self.assertIn('&& _DS_MODE_BY_FAMILY[fam]) || "SR";', lib)
+        self.assertIn('if (q === null || !_hasOwn(CS_ADAPT_MODE, q)) return "SR";', lib)
         code = _code_lines(_PANELS / "ds_relscore.js")
         self.assertIn(
             "import { dsModeForQueue } from '../lib/ds_queue_mode.js';", code)

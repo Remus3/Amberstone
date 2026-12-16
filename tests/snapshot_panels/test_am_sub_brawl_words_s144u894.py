@@ -18,8 +18,9 @@ says which game is running named the wrong one.
 MEASURED that these tokens are real: data/rewind_history.db (read-only,
 2026-12-16) holds game_mode URF (queues 900, 740, 1900), ULTBOOK (1400),
 NEXUSBLITZ (1300) and ONEFORALL (1020) rows. The words are the repo's own
-names for those queues (web/js/panels/champ_select.js _CSV_QUEUE_NAMES:
-"URF", "One for All", "Nexus Blitz", "Ultimate Spellbook"), upper-cased
+names for those queues (web/js/lib/queue_names.js QUEUE_NAMES, which
+replaced champ_select.js _CSV_QUEUE_NAMES in S144-U-901: "URF", "One for
+All", "Nexus Blitz", "Ultimate Spellbook"), upper-cased
 like every other mode word on the line.
 
 THE FIX. amLiveSubLine's fold map gains a brawl row: URF, ARURF, ONEFORALL,

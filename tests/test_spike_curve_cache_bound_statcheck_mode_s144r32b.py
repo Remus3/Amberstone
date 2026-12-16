@@ -230,7 +230,8 @@ def test_statcheck_web_caller_modes_are_all_supported() -> None:
     """The panel sends only listed modes (no client fold).
 
     S144-U-682: the panel's own _DSS_MODE_MAP is gone; it reads the shared
-    _MODE_BY_QUEUE table in web/js/lib/ds_queue_mode.js.
+    dsModeForQueue in web/js/lib/ds_queue_mode.js, whose _DS_MODE_BY_FAMILY
+    names each queue family's DS mode (S144-U-907).
     """
     import re
     from pathlib import Path
@@ -241,8 +242,8 @@ def test_statcheck_web_caller_modes_are_all_supported() -> None:
     assert "const mode = dsModeForQueue(cs.queue_id);" in js
     assert "_DSS_MODE_MAP" not in js
     lib = (web / "lib" / "ds_queue_mode.js").read_text(encoding="utf-8")
-    block = lib[lib.index("const _MODE_BY_QUEUE"):]
-    block = block[:block.index("});")]
+    block = lib[lib.index("const _DS_MODE_BY_FAMILY"):]
+    block = block[:block.index("}));")]
     sent = set(re.findall(r'"([A-Z]+)"', block))
-    assert sent, "no modes parsed from _MODE_BY_QUEUE"
+    assert sent, "no modes parsed from _DS_MODE_BY_FAMILY"
     assert sent <= set(statcheck._SUPPORTED_MODES)
