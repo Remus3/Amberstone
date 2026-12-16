@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -169,6 +169,18 @@ One more joined in S144-P-1196, from the same scan list:
   ``pace_floor_from_table``, and the gate judges a read with ``ordinal`` /
   ``stage_round_of``; no caller ever held a "3-2" label to parse.
 
+One more joined in S144-P-1197, from a scan of top-level defs whose every
+non-test occurrence is their own ``def`` line:
+
+- tools/ci_watchdog.py ``escalation_body``: added in 5a1b64c05f (item 204)
+  as the ``body=`` of the ``core.bridge.send`` escalation envelope, its only
+  caller. 558552a2f9 (ADR-012) removed that send with the bridge and kept the
+  function as a "structured escalation payload" nothing built; it was never
+  called again outside tests/test_ci_watchdog.py (``git log -S`` names those
+  two commits alone). ``send_escalation`` records an escalation through
+  ``write_escalation`` (the local ESCALATION.md), and the test pins that
+  file instead.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -240,6 +252,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "core/tft_stage_gate.py": (
         ("parse_stage_round",),
         ("ordinal", "stage_round_of", "pace_floor_from_table", "StageGate"),
+    ),
+    "tools/ci_watchdog.py": (
+        ("escalation_body",),
+        ("send_escalation", "write_escalation", "ESCALATION", "REPO"),
     ),
 }
 # module -> names gone from that module only (another module binds the same
@@ -348,3 +364,6 @@ def test_token_scanner_controls():
     assert _token_hits("root = hz.default_evidence_root()") == []
     assert _token_hits("def default_venv_dir_v2():") == []
     assert _token_hits("VENV_NAME = 'icon_venv'") == []
+    assert _token_hits("b = cw.escalation_body(42, sha, why)") == ["escalation_body"]
+    assert _token_hits("ok, _ = send_escalation(rid, head, why)") == []
+    assert _token_hits("def escalation_body_v2(run_id):") == []

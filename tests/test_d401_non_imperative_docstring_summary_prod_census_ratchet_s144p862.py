@@ -555,7 +555,7 @@ _CENSUS = {
     "tools/champion_loadout_cleanup_pollution_item213.py": 1,
     "tools/champion_loadout_invariants.py": 2,
     "tools/ci_impact_selector.py": 1,
-    "tools/ci_watchdog.py": 12,
+    "tools/ci_watchdog.py": 11,
     "tools/citation_audit.py": 2,
     "tools/console_flash_attribute.py": 1,
     "tools/console_flash_control.py": 2,
@@ -693,14 +693,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1970
+_TOTAL = 1969
 _FILES = 630
 _TOP_DIRS = {
-    "core": 597, "tools": 529, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 597, "tools": 528, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1970, "function": 1969, "async_function": 1, "module_level": 1889,
-    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1206, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1969, "function": 1968, "async_function": 1, "module_level": 1888,
+    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1205, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

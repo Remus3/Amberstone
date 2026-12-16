@@ -478,7 +478,7 @@ _CENSUS = {
     'tools/champion_loadout_sweep_item_s8.py': 1,
     'tools/champion_loadout_validate_meta.py': 2,
     'tools/ci_impact_selector.py': 3,
-    'tools/ci_watchdog.py': 9,
+    'tools/ci_watchdog.py': 8,
     'tools/citation_audit.py': 1,
     'tools/compare_101qq_vs_ddragon.py': 3,
     'tools/console_flash_control.py': 2,
@@ -581,7 +581,7 @@ _CENSUS = {
     'vision_server/_relay.py': 3,
 }
 
-_TOTAL = 2967
+_TOTAL = 2966
 _FILES = 517
 _TOP_DIRS = {
     '<root>': 21,
@@ -602,11 +602,11 @@ _TOP_DIRS = {
     'oss': 1,
     'scripts': 83,
     'tft': 205,
-    'tools': 827,
+    'tools': 826,
     'vision_server': 28,
 }
 _SPLITS = {
-    "docstring_node": 2967, "module": 4, "class": 101, "function": 2846, "async_function": 16,
+    "docstring_node": 2966, "module": 4, "class": 101, "function": 2845, "async_function": 16,
     "opens_on_own_line": 0, "raw_prefix": 12,
 }
 

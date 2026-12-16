@@ -444,20 +444,6 @@ def audit_line(record: dict, path: Path = AUDIT) -> None:
         pass
 
 
-def escalation_body(run_id: int, head_sha: str, reason: str, detail: str = "") -> dict:
-    """The on-disk record shape for a 2-strike escalation (decision 2).
-
-    Retained as the structured escalation payload; the cross-Claude bridge was
-    decommissioned 2026-06-24 so escalation is now local-only (ESCALATION.md)."""
-    return {
-        "run_id": run_id,
-        "head_sha": head_sha,
-        "reason": reason,
-        "repo": REPO,
-        "detail": detail[:4000],
-    }
-
-
 def write_escalation(run_id: int, head_sha: str, reason: str, detail: str = "",
                      path: Path = ESCALATION) -> None:
     """Write the human-readable ESCALATION.md (overwritten per escalation)."""
