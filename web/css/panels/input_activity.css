@@ -546,7 +546,25 @@ footer .prefs-chip {
   letter-spacing: 0.08em;
   font-weight: 700;
   text-transform: uppercase;
+  /* S144-U-939: the chip is a <button> (main.js _refreshPrefsChip), so it
+   * takes the footer's face and line box, not the UA button's (RM-1010
+   * parity), plus the RM-1009 --hit-min click band and 2px --accent ring
+   * of header.css `footer .footer-btn`. */
+  font-family: inherit;
+  line-height: 1;
+  margin: 0;
+  position: relative;
+  cursor: pointer;
 }
+footer .prefs-chip::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  top: 50%;
+  height: var(--hit-min);
+  transform: translateY(-50%);
+}
+footer .prefs-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 footer .prefs-chip:hover { background: var(--bad-soft); color: var(--bad); }
 
 /* ----- Reduced motion - respect OS preference ------------------- */

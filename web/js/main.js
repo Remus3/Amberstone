@@ -8267,10 +8267,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const anchor = document.getElementById("mode-pill")
                   || document.querySelector("footer .spacer");
       if (!anchor) return;
-      chip = document.createElement("span");
+      // S144-U-939: a native button, so Tab reaches it and Enter / Space run
+      // the reset (it was a <span> with a click listener: mouse-only). The
+      // box, cursor, --hit-min click band and focus ring live in
+      // web/css/panels/input_activity.css `footer .prefs-chip`.
+      chip = document.createElement("button");
+      chip.type = "button";
       chip.className = "prefs-chip";
       chip.title = "click to reset saved prefs";
-      chip.style.cursor = "pointer";
       chip.addEventListener("click", () => {
         // S144-U-938: the reset also clears rc-ui-mock, the one flag the
         // chip shows; without it the reload painted the chip straight back.

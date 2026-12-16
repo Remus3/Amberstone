@@ -59,7 +59,7 @@ c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels
 
 7d8de1b00b0ba4715a4a3e8825a782cc3f796bd393b27ee02ed907b7423b8ebf  web/css/panels/home.css
 
-5e495f4291d08e7ca8c9cfcd8ce930a080206cc7d1d922f8edf283ef59461480  web/css/panels/input_activity.css
+51cf9d8233f82493f2f6dd78fbd449335f2ebd68bd2029c0d3c7f018f68a727b  web/css/panels/input_activity.css
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 
