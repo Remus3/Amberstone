@@ -384,20 +384,31 @@ def test_write_failure_exits_7_and_keeps_the_shipped_table(tool, monkeypatch, tm
 
 
 def test_tool_has_no_dead_generator_attribute_probe():
-    # The old shipped_roster probed hasattr(gen, "table_path"); the generator
-    # never had one, so the branch was dead and hid where the path came from.
+    # The shipped-table roster read once probed hasattr(gen, "table_path"); the
+    # generator never had one, so the branch was dead and hid where the path
+    # came from.
     source = TOOL.read_text(encoding="utf-8")
     assert 'hasattr(gen, "table_path")' not in source
     assert not hasattr(real_gen, "table_path")
 
 
-def test_shipped_roster_reads_a_real_table_copy(tool, monkeypatch, tmp_path):
+def test_default_roster_is_the_shipped_tables_sorted(tool, monkeypatch, tmp_path):
+    # main's default roster is the shipped table's champions, sorted. main reads
+    # the table itself since 6dd9b27d58; the one-line helper that read it before
+    # left the tool in S144-P-1216.
     root = tmp_path / "ds"
     _shipped(root, payload=make_payload(("Zed", "Ahri"), "ARENA"))
-    monkeypatch.setattr(tool, "gen", FakeGen(root))
-    assert tool.shipped_roster(PATCH) == ["Ahri", "Zed"]
-    monkeypatch.setattr(tool, "gen", FakeGen(tmp_path / "nowhere"))
-    assert tool.shipped_roster(PATCH) == []
+    fake = FakeGen(root, champions=("Ahri", "Garen", "Zed"))
+    assert _run(tool, monkeypatch, fake, "--patch", PATCH, "--dry-run") == 0
+    assert fake.generated[0] == ("ARENA", ["Ahri", "Zed"])
+
+
+def test_absent_shipped_table_falls_back_to_the_snapshot_roster_quietly(
+        tool, monkeypatch, tmp_path, capsys):
+    fake = FakeGen(tmp_path / "nowhere", champions=("Zed", "Ahri", "Garen"))
+    assert _run(tool, monkeypatch, fake, "--patch", PATCH, "--dry-run") == 0
+    assert fake.generated[0] == ("ARENA", ["Ahri", "Garen", "Zed"])
+    assert "falls back to the snapshot roster" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("raw", [b"[1, 2]", b'{"scenarios": []}', b'"text"'])
