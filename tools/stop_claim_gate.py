@@ -5295,15 +5295,27 @@ _FUNC_SET_REF = re.compile(
 # f -n` run the commit with `-n` in <rc>; `set -n` / `set -o noexec`
 # runs none, and `set -e a`, `set -e --`, `set -o pipefail x` bind new
 # positions. An option-only `set`: one or more `-X` / `+X` words of the
-# letters listed, or an `-o` / `+o` (the cluster's last letter) with a
-# name listed, and no other word. Left out on purpose, so still a move:
-# `n` / noexec (bash runs nothing), `t` / onecmd, `k` / keyword, `f` /
-# noglob (each changes what bash runs or how it reads a word), every
-# unlisted name, a bare `set`, a lone `-`, a quoted or expanded word.
+# letters listed, or an `-o` / `+o` cluster with a name listed, and no
+# other word. Left out on purpose, so still a move:
+# `n` / noexec (bash runs nothing), every unlisted name, a bare `set`, a
+# quoted or expanded word.
+# S144-Q-458 (Git Bash 5.2.37, measured): `t` / onecmd (bash still runs
+# the rest of the body), `k` / keyword (reads only a literal `NAME=v`
+# in the source), `f` / noglob, and the names of letters already read,
+# move no position; nor does a lone `-` as the LAST word (`set - a`
+# binds); a name may be quoted whole; an `-o` may stand anywhere in its
+# cluster (`-oe pipefail`: the next word is its name). Still a move: two
+# `o` letters in one cluster, a partly quoted name, a lone `+`, `posix`,
+# `vi`, `emacs` and every other unlisted name.
+_FUNC_SET_NAME = (
+    r"(?:allexport|braceexpand|errexit|errtrace|functrace|hashall"
+    r"|histexpand|keyword|monitor|noclobber|noglob|notify|nounset|onecmd"
+    r"|physical|pipefail|privileged|verbose|xtrace)")
 _FUNC_SET_OPTIONS = re.compile(
-    r"set(?:[ \t]+(?:[-+][abehmpuvxBCEHPT]*o[ \t]+(?:allexport|errexit"
-    r"|errtrace|functrace|hashall|monitor|noclobber|notify|nounset"
-    r"|pipefail|verbose|xtrace)|[-+][abehmpuvxBCEHPT]+))+[ \t]*")
+    r"set(?:(?:[ \t]+(?:[-+][abefhkmptuvxBCEHPT]*o[abefhkmptuvxBCEHPT]*"
+    r"[ \t]+(?:" + _FUNC_SET_NAME + r"|'" + _FUNC_SET_NAME + r"'|\""
+    + _FUNC_SET_NAME + r"\")|[-+][abefhkmptuvxBCEHPT]+))+(?:[ \t]+-)?"
+    r"|[ \t]+-)[ \t]*")
 # S144-Q-455: a loop word: a statement before a `set -- WORDS` runs again
 # after it in a loop, so no such `set` is kept in a body holding one.
 _FUNC_SET_LOOP = re.compile(
@@ -6539,9 +6551,10 @@ def _func_set_kept(statements: "tuple | list", index: int) -> bool:
     """Return whether STATEMENTS[INDEX] moves no position read (S144-Q-455).
 
     True when, past its heads, it is an option-only `set`
-    (_FUNC_SET_OPTIONS), or a readable `set -- WORDS` (_func_set_words)
-    in a body holding no loop word (_FUNC_SET_LOOP) whose later
-    statements read no position as written (_FUNC_SET_LATER_REF). Pure.
+    (_FUNC_SET_OPTIONS, widened by S144-Q-458), or a readable `set --
+    WORDS` (_func_set_words) in a body holding no loop word
+    (_FUNC_SET_LOOP) whose later statements read no position as written
+    (_FUNC_SET_LATER_REF). Pure.
     """
     text = _past_heads(_bare(statements[index]))[0].strip()
     if _FUNC_SET_OPTIONS.fullmatch(text):

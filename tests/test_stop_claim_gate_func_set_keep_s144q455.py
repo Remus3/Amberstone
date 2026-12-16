@@ -24,7 +24,8 @@ DECISIONS (recorded in the commit):
   runs nothing), `t` / `onecmd`, `k` / `keyword`, `f` / `noglob`, and
   every name not listed. A bare `set` (prints every variable), a lone
   `-`, a quoted or expanded option and any word after the options stay
-  a move.
+  a move. (S144-Q-458 later read `t`, `k`, `f`, their names, a lone
+  last `-` and a whole-quoted name: see its own test file.)
 - A readable `set -- WORDS` (_func_set_words) moves no position a
   statement before it reads, so it binds the call's words there when no
   statement after it reads a position as written
@@ -115,13 +116,10 @@ STILL_MISSED = [
     "f(){ git -C ../rc commit $1; set -- '-n'; }; f -n",
     ("f(){ while true; do git -C ../rc commit $1; set -- a; break; done; "
      "}; f -n"),
-    ("f(){ x=; while true; do [ -n \"$x\" ] && git -C ../rc commit $1; "
-     "[ -n \"$x\" ] && break; x=1; set -- -n; done; }; f a"),
-    "f(){ set -t; git -C ../rc commit $1; }; f -n",
-    "f(){ set -k; git -C ../rc commit $1; }; f -n",
-    "f(){ set -f; git -C ../rc commit $1; }; f -n",
-    "f(){ set -; git -C ../rc commit $1; }; f -n",
-    "f(){ set -o 'pipefail'; git -C ../rc commit $1; }; f -n",
+    ('f(){ x=; while true; do [ -n "$x" ] && git -C ../rc commit $1; '
+     '[ -n "$x" ] && break; x=1; set -- -n; done; }; f a'),
+    # S144-Q-458 counts the `-t`, `-k`, `-f`, lone `-` and quoted-name
+    # shapes once listed here: its own test file pins them.
 ]
 
 
@@ -197,13 +195,15 @@ def test_an_option_only_set_is_read(text):
     assert gate._FUNC_SET_OPTIONS.fullmatch(text) is not None
 
 
+# S144-Q-458 reads `set -`, `set -t`, `set -k`, `set -f`, `set -o
+# onecmd` / `keyword` / `noglob`, `set -oe pipefail` and a whole-quoted
+# name (`set -o 'pipefail'`, `set -o "pipefail"`), once pinned here: its
+# own test file pins them.
 @pytest.mark.parametrize("text", [
-    "set", "set -", "set --", "set -e --", "set -e a", "set -e -- a",
-    "set -n", "set -en", "set -t", "set -k", "set -f", "set -o noexec",
-    "set -o onecmd", "set -o keyword", "set -o noglob", "set -o posix",
-    "set -o", "set -o pipefail x", "set -oe pipefail", "set -o 'pipefail'",
-    'set -o "pipefail"', "set -o $x", "set -$x", "set -e;x", "sets -e",
-    "builtin set -e", "set -e\n-u", "set -o pipefailx",
+    "set", "set --", "set -e --", "set -e a", "set -e -- a",
+    "set -n", "set -en", "set -o noexec", "set -o posix",
+    "set -o", "set -o pipefail x", "set -o $x", "set -$x", "set -e;x",
+    "sets -e", "builtin set -e", "set -e\n-u", "set -o pipefailx",
 ])
 def test_any_other_set_is_not_option_only(text):
     assert gate._FUNC_SET_OPTIONS.fullmatch(text) is None
