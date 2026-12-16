@@ -198,6 +198,20 @@ _FIRST_TOWER_WHY = {
 }
 
 
+# The "Gold deficit" why closes on advice for the game's own map
+# (S144-U-925). The SR line is the original wording and also serves the
+# "other" bucket (URF, One for All and ARURF run on Summoner's Rift); the
+# one-lane Howling Abyss has no dragons, Herald or Baron to trade, and its
+# gold swings on teamfight kills and the towers that fall after them. The
+# 8000g line itself is shared: replayed read-only over
+# data/match_history.db on 2026-12-16 it trips 8.9 pct of 90 ARAM losses
+# and 56.5 pct of 23 SR losses, never a win, so it does not over-flag ARAM.
+_GOLD_DEFICIT_REVIEW = {
+    "sr":   "review mid-game objective trades.",
+    "aram": ("review the teamfights where the kills swung and the "
+             "towers that fell after them."),
+}
+
 # The "Death count cost the team" line trips at the game's own family death
 # line (S144-U-923). Measured read-only in data/match_history.db on
 # 2026-12-16: an SR game reached 10 deaths in 26.5 pct of 83 recorded games,
@@ -415,8 +429,8 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
                              # ids are mode specials), so 8000g+ is more than
                              # two. No mythics since the 2024 item rework.
                              "That's more than two completed legendary "
-                             "items' worth across the team - review "
-                             "mid-game objective trades."),
+                             "items' worth across the team - "
+                             f"{_GOLD_DEFICIT_REVIEW['aram' if is_aram else 'sr']}"),
                 })
 
     # -- Operator-side proxies (always fire if applicable) -------------
