@@ -321,12 +321,15 @@ def _summary(data: dict, name: str) -> dict:
 
 
 class _RefusedError(Exception):
-    # The recording cannot be opened; carries the JSON status and error.
+    # The recording cannot be opened; carries the JSON status only.
 
-    def __init__(self, code: int, error: str) -> None:
-        super().__init__(error)
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
         self.code = code
-        self.error = error
+
+
+# status -> the error the reply names: fixed text, never read off the exception.
+_REFUSALS = {404: "no_video", 503: "video_unavailable"}
 
 
 def _open_checked(real: str, checked: os.stat_result) -> int:
@@ -346,11 +349,11 @@ def _open_checked(real: str, checked: os.stat_result) -> int:
     try:
         fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))
     except FileNotFoundError:
-        raise _RefusedError(404, "no_video") from None
+        raise _RefusedError(404) from None
     except OSError as exc:
         log.warning("api/recordings: video open failed: %s errno=%s",
                     type(exc).__name__, exc.errno)
-        raise _RefusedError(503, "video_unavailable") from None
+        raise _RefusedError(503) from None
     try:
         now = os.fstat(fd)
     except OSError:
@@ -358,7 +361,7 @@ def _open_checked(real: str, checked: os.stat_result) -> int:
     if now is None or not stat.S_ISREG(now.st_mode) or not os.path.samestat(now, checked):
         os.close(fd)
         log.warning("api/recordings: video changed between check and open")
-        raise _RefusedError(404, "no_video")
+        raise _RefusedError(404)
     return fd
 
 
@@ -367,7 +370,7 @@ def _stream(h, real: str, checked: os.stat_result) -> None:
     try:
         fd = _open_checked(real, checked)
     except _RefusedError as r:
-        _json(h, r.code, {"ok": False, "error": r.error})
+        _json(h, r.code, {"ok": False, "error": _REFUSALS[r.code]})
         return
     with open(fd, "rb") as fh:  # takes ownership of fd (closefd)
         size = os.fstat(fh.fileno()).st_size
