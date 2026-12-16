@@ -46,7 +46,6 @@ Backend = object
 Window = object
 
 REPO = Path(__file__).resolve().parent.parent.parent
-VENV_NAME = "desktop_e2e_venv"
 
 
 def _scratch_root() -> Path:
@@ -59,11 +58,6 @@ def _scratch_root() -> Path:
 def default_evidence_root() -> Path:
     """Return `<sidecar>/RC/Walk` - the sibling of RC's scratch root."""
     return _scratch_root().parent / "Walk"
-
-
-def default_venv_dir() -> Path:
-    """Return `<sidecar>/RC/Tools/desktop_e2e_venv`."""
-    return _scratch_root().parent / "Tools" / VENV_NAME
 
 
 def new_run_id(prefix: str = "desktop") -> str:

@@ -379,7 +379,6 @@ def test_default_evidence_root_is_the_sidecar_walk_folder(monkeypatch, tmp_path)
     side = tmp_path / "Sidecars" / "RC"
     monkeypatch.setenv("RC_SCRATCH_DIR", str(side / "Scratch"))
     assert hz.default_evidence_root() == side / "Walk"
-    assert hz.default_venv_dir() == side / "Tools" / "desktop_e2e_venv"
 
 
 # -- import containment ----------------------------------------------------------

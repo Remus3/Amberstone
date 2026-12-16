@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -117,6 +117,17 @@ One more joined in S144-P-1187, from the same scan:
   refusal gate) and ``level_curve`` (the fail-soft read), and both read
   ``_LEVEL_CURVE`` themselves; the test iterates that table instead.
 
+One more joined in S144-P-1188, from the same scan:
+
+- tools/desktop_e2e/harness.py ``default_venv_dir``: added in c8ca88b512
+  with the harness (ADR-019) and never called outside
+  tests/test_desktop_e2e_rails.py (``git log -S`` names that commit alone).
+  No code locates the tools venv: ADR-019, tools/desktop_e2e/backend.py
+  and requirements-tools.txt name ``<sidecar>/RC/Tools/desktop_e2e_venv``
+  for the operator, who runs the venv's own python. Its private name
+  constant left the module with it; that check is module-local, because
+  tools/build_icons.py binds a ``VENV_NAME`` of its own.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -169,6 +180,15 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("level_curve_modes",),
         ("level_curve", "level_curve_is_registered", "_LEVEL_CURVE", "level_benchmark", "minutes_for_level"),
     ),
+    "tools/desktop_e2e/harness.py": (
+        ("default_venv_dir",),
+        ("default_evidence_root", "_scratch_root", "new_run_id", "Harness"),
+    ),
+}
+# module -> names gone from that module only (another module binds the same
+# name for its own use, so the whole-tree token scan does not cover them)
+_MODULE_LOCAL_DEAD: dict[str, tuple[str, ...]] = {
+    "tools/desktop_e2e/harness.py": ("VENV_NAME",),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -192,6 +212,9 @@ def _token_hits(text: str) -> list[str]:
 
 def test_dead_constants_are_not_bound():
     for rel, (dead, _keep) in _CASES.items():
+        bound = _top_level_names(rel)
+        assert not (set(dead) & bound), (rel, sorted(set(dead) & bound))
+    for rel, dead in _MODULE_LOCAL_DEAD.items():
         bound = _top_level_names(rel)
         assert not (set(dead) & bound), (rel, sorted(set(dead) & bound))
 
@@ -264,3 +287,7 @@ def test_token_scanner_controls():
     assert _token_hits("for mode in lp.level_curve_modes():") == ["level_curve_modes"]
     assert _token_hits("ok = lp.level_curve_is_registered(mode)") == []
     assert _token_hits("base, rate = level_curve(mode)") == []
+    assert _token_hits("venv = hz.default_venv_dir()") == ["default_venv_dir"]
+    assert _token_hits("root = hz.default_evidence_root()") == []
+    assert _token_hits("def default_venv_dir_v2():") == []
+    assert _token_hits("VENV_NAME = 'icon_venv'") == []
