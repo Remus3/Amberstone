@@ -161,7 +161,7 @@ function _render(data) {
   _setHero(m, enriched);
   _setStatsGrid(m, enriched);
   _setHeroScore(enriched);
-  _setTeamComp(enriched);
+  _setTeamComp(enriched, _reviewFamily(m, enriched));
   _setMeta(m, enriched);
 }
 
@@ -172,6 +172,16 @@ function _render(data) {
 // paints the no-data "-".
 function _modeText(v) {
   return _textOf(v);
+}
+
+// S144-U-913: the same family read as last_match.js _reviewFamily (see
+// there): matchFamily over the enriched queue id and game mode, the store
+// row's mode word standing in only for a blank enriched game mode. So an
+// Arena game with no enriched queue id or game mode reads Arena on the
+// result pill and in the Team Comp grouping here too.
+function _reviewFamily(m, enriched) {
+  const gameMode = _modeText(enriched && enriched.game_mode) || _modeText(m && m.mode);
+  return matchFamily(enriched && enriched.queue_id, gameMode);
 }
 
 // S144-U-895: the same mode word as last_match.js _modeWord - the game's
@@ -230,9 +240,10 @@ function _setHero(m, enriched) {
   if (heroBox) heroBox.dataset.grade = (g && g !== "-") ? g : "";
   if (result) {
     // S144-U-911: the shared family read (a CHERRY game with no queue id is
-    // Arena here too), as in last_match.js.
+    // Arena here too), as in last_match.js. S144-U-913: _reviewFamily, so
+    // the store word ARENA counts for a blank enrichment.
     const isArenaSubteamMode = !!enriched
-      && matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) === "arena";
+      && _reviewFamily(m, enriched) === "arena";
     if (enriched && enriched.win != null && !isArenaSubteamMode) {
       const won = !!enriched.win;
       let label = won ? "VICTORY" : "DEFEAT";
@@ -371,8 +382,9 @@ function _setHeroScore(enriched) {
 // there for the measurement): the real team is subteam_id, team_id only a
 // 100 / 200 half of the lobby; team_id stands in when no subteam is sent.
 // Returns null outside Arena.
-function _tcArenaSides(enriched, roster) {
-  if (matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) !== "arena") return null;
+// S144-U-913: `family` is the review's _reviewFamily read.
+function _tcArenaSides(enriched, roster, family) {
+  if (family !== "arena") return null;
   const me = roster.find((r) => r && r.is_me) || null;
   const mySub = me ? (Number(me.subteam_id) || 0) : 0;
   const sideOf = mySub > 0
@@ -422,7 +434,7 @@ function _tcArenaSides(enriched, roster) {
   return { sideOf, mySide, place, nTeams, won, order, withLabels };
 }
 
-function _setTeamComp(enriched) {
+function _setTeamComp(enriched, family) {
   const table = document.getElementById("hpgr-tc-table");
   const allyList = document.getElementById("hpgr-tc-ally-list");
   const enemyList = document.getElementById("hpgr-tc-enemy-list");
@@ -440,7 +452,7 @@ function _setTeamComp(enriched) {
 
   const myTeamId = enriched.team_id;
   const roster = enriched.roster || [];
-  const arena = _tcArenaSides(enriched, roster);
+  const arena = _tcArenaSides(enriched, roster, family);
   const sideOf = arena ? arena.sideOf : (r) => r.team_id;
   const mySide = arena ? arena.mySide : myTeamId;
   const ally  = roster.filter((r) => sideOf(r) === mySide);

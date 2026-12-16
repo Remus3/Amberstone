@@ -539,6 +539,8 @@ function renderLastMatch(data) {
   const m = data.match || {};
   const qr = data.quick_review || {};
   const enriched = m.enriched || null;
+  // S144-U-913: one family read for the whole review (see _reviewFamily).
+  const family = _reviewFamily(m, enriched);
 
   _setHero(m, enriched);
   _setStatsGrid(m, enriched);
@@ -546,7 +548,7 @@ function renderLastMatch(data) {
   // spells now live in the Team Composition card (operator's own row);
   // DS picks belong on champ-select + active-match, not post-game. The
   // dead _setEnrichedBuild + _setDsPicks renderers were removed (RC2 E11).
-  _setTeamComp(enriched);
+  _setTeamComp(enriched, family);
   // s220 PGR S3: aggregator-G-style operator 0-100 match-score block in the
   // hero. Runs after _setTeamComp so the roster + scores are computed;
   // _setHeroScore reuses _rosterScores so the number is consistent
@@ -566,7 +568,7 @@ function renderLastMatch(data) {
   // PGR reframe S4: lane / role comparison renders from the same
   // /api/last-match roster. Fail-soft: hides for ARAM / Arena / no opponent.
   try { renderPgrLaneCompare(data); } catch (_e) { /* PGR never errors on lane compare */ }
-  _setChart(enriched);
+  _setChart(enriched, family);
   _setTimeline(enriched);
   _setPhases(m, enriched);
   _setQuickReview(qr);
@@ -842,9 +844,11 @@ function _setHero(m, enriched) {
   // we model subteam_placement.
   if (result) {
     // S144-U-911: the family read the rest of the review makes (a CHERRY
-    // game with no queue id is Arena here too).
+    // game with no queue id is Arena here too). S144-U-913: through
+    // _reviewFamily, so the store word ARENA counts when the enrichment
+    // names no queue or game mode.
     const isArenaSubteamMode = !!enriched
-      && matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) === "arena";
+      && _reviewFamily(m, enriched) === "arena";
     if (enriched && enriched.win != null && !isArenaSubteamMode) {
       const won = !!enriched.win;
       let label = won ? "VICTORY" : "DEFEAT";
@@ -879,8 +883,9 @@ function _setHero(m, enriched) {
 // subteam_placement, else the operator's enriched.subteam_placement); a team
 // placed in the top half of the lobby won (all 2414 recorded map-30 rows).
 // Returns null outside Arena. historical_pgr.js carries the same helper.
-function _tcArenaSides(enriched, roster) {
-  if (matchFamily(enriched.queue_id, _modeText(enriched.game_mode)) !== "arena") return null;
+// S144-U-913: `family` is the review's _reviewFamily read.
+function _tcArenaSides(enriched, roster, family) {
+  if (family !== "arena") return null;
   const me = roster.find((r) => r && r.is_me) || null;
   const mySub = me ? (Number(me.subteam_id) || 0) : 0;
   const sideOf = mySub > 0
@@ -934,7 +939,7 @@ function _tcArenaSides(enriched, roster) {
   return { sideOf, mySide, place, nTeams, won, order, withLabels };
 }
 
-function _setTeamComp(enriched) {
+function _setTeamComp(enriched, family) {
   const table = document.getElementById("lm-tc-table");
   const allyList = document.getElementById("lm-tc-ally-list");
   const enemyList = document.getElementById("lm-tc-enemy-list");
@@ -952,7 +957,7 @@ function _setTeamComp(enriched) {
 
   const myTeamId = enriched.team_id;
   const roster = enriched.roster || [];
-  const arena = _tcArenaSides(enriched, roster);
+  const arena = _tcArenaSides(enriched, roster, family);
   const sideOf = arena ? arena.sideOf : (r) => r.team_id;
   const mySide = arena ? arena.mySide : myTeamId;
   const ally  = roster.filter((r) => sideOf(r) === mySide);
@@ -1256,14 +1261,26 @@ function _pgrDialBand(value) {
   return "poor";
 }
 
-// Task 7 (spec 7.2): mode inference from the last-match `m` for
-// profile_ref.mode. S144-U-911: lib/match_family.js matchFamily, the read
-// _setChart and _tcArenaSides make (the store row's mode stands in for a
-// missing enriched game mode).
-function _pgrInferMode(m) {
-  const enriched = m && m.enriched;
+// S144-U-913: the review's ONE family read - "sr", "aram" or "arena" -
+// lib/match_family.js matchFamily over the enriched queue id and the enriched
+// game mode, the store row's mode word (core/match_db.py SR / ARAM / ARENA /
+// BRAWL / TFT) standing in only when the enriched game mode is blank. The
+// result pill, the Team Comp grouping, the team totals chart and the PGR
+// card's View Profile all read it; before, only the card fell back to the
+// store word, so an Arena game with no enriched queue id or game mode was
+// Arena on the card and Summoner's Rift everywhere else (a VICTORY / DEFEAT
+// pill, the lobby split on team_id 100 / 200). historical_pgr.js carries the
+// same helper. dashboard/builders_last_match.py _is_arena_game reads the
+// store word too.
+function _reviewFamily(m, enriched) {
   const gameMode = _modeText(enriched && enriched.game_mode) || _modeText(m && m.mode);
   return matchFamily(enriched && enriched.queue_id, gameMode);
+}
+
+// Task 7 (spec 7.2): mode inference from the last-match `m` for
+// profile_ref.mode. S144-U-911 / S144-U-913: the review's _reviewFamily.
+function _pgrInferMode(m) {
+  return _reviewFamily(m, m && m.enriched);
 }
 
 // Task 7 (spec 7.2): the empty/failure-path model - rendered whenever
@@ -1644,7 +1661,7 @@ const _LM_NO_WARD_MAPS = Object.freeze([12, 30]);
 // so two players are not compared with the rest of the lobby summed.
 const _LM_NO_TOWER_MAPS = Object.freeze([30]);
 
-function _setChart(enriched) {
+function _setChart(enriched, family) {
   const wrap = document.getElementById("lm-chart-wrap");
   const list = document.getElementById("lm-chart-list");
   const pending = document.getElementById("lm-chart-pending");
@@ -1660,8 +1677,7 @@ function _setChart(enriched) {
   // Build rows. Suppress mode-irrelevant rows.
   // S144-U-911: the family from the core-pinned queue table, so a 720 / 920 /
   // Mayhem-variant game with a blank game mode and no map id is not drawn
-  // the Rift's pit rows.
-  const family   = matchFamily(enriched.queue_id, _modeText(enriched.game_mode));
+  // the Rift's pit rows. S144-U-913: `family` is the review's _reviewFamily.
   const isArena  = family === "arena";
   const isSr     = family === "sr";
 
