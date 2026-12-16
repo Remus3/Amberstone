@@ -26,6 +26,7 @@
  */
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
 import { releaseBody } from "../lib/helpers.js";
+import { matchFamily } from "../lib/match_family.js";
 
 const MOUNT_ID = "pgr-lane-compare-mount";
 
@@ -47,18 +48,21 @@ function _textOf(v) {
 // card; with no mode text the enriched queue, game mode or map does it, so
 // a payload without one never pairs pid +/- 5 on an ARAM or Arena roster
 // (Arena team_id is a 100 / 200 half of the lobby, so its KP would be over
-// half a lobby). Queues: 450 ARAM, 2400 ARAM Mayhem, 1700 / 1710 / 1750
-// Arena; maps: 12 Howling Abyss, 30 Arena.
-const _NO_LANE_QUEUES = Object.freeze([450, 2400, 1700, 1710, 1750]);
-const _NO_LANE_GAME_MODES = Object.freeze(["ARAM", "KIWI", "CHERRY"]);
+// half a lobby). Maps: 12 Howling Abyss, 30 Arena.
+//
+// S144-U-914: the queue and game mode are read through lib/match_family.js
+// matchFamily, the reader the rest of the review uses (S144-U-911), not a
+// hand-kept 450 / 2400 / 1700 / 1710 / 1750 list read only as a number. So
+// a 720 ARAM Clash, 920 Poro King or ARAM Mayhem-variant game, a "720" or
+// "1750" string id and the store word ARENA as the game mode hide the card,
+// as they already read ARAM / ARENA in the pill and the chart above it.
 const _NO_LANE_MAPS = Object.freeze([12, 30]);
 
 function _noLaneGame(enriched) {
   const e = enriched || {};
   const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  return _NO_LANE_QUEUES.includes(num(e.queue_id))
-    || _NO_LANE_MAPS.includes(num(e.map_id))
-    || _NO_LANE_GAME_MODES.includes(_textOf(e.game_mode).toUpperCase());
+  return matchFamily(e.queue_id, e.game_mode) !== "sr"
+    || _NO_LANE_MAPS.includes(num(e.map_id));
 }
 
 function _isMock() {

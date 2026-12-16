@@ -91,7 +91,7 @@ b506b79eead052ad02d47a9cd1fa2c884ff8a32e9c64609128008183decd2ce4  web/js/panels/
 
 db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/pgr_build_wpa.js
 
-4b1f547fd2f0a2b3f532c8ca4bb4ff8e7817cd7c8a82ce7b48f3804492e45e2a  web/js/panels/pgr_lane_compare.js
+3e51cc323937b9ac82e68553a65b7494313064bc84459824b923cea96332cbb4  web/js/panels/pgr_lane_compare.js
 
 9f09c0a9adece589bfa2c3f86197e3837e10e1acda8d0b173f9cffae9c6d725a  web/js/panels/pgr_loadout.js
 
