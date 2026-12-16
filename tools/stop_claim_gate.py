@@ -5335,6 +5335,18 @@ _FUNC_SET_OPTION_NAMES = frozenset({
 _FUNC_SET_OPTION_LETTERS = frozenset("abefhkmoptuvxBCEHPT")
 _FUNC_SET_OPTION_WORD = re.compile(
     r"(?:[A-Za-z+-]+|'[A-Za-z+-]*'|\"[A-Za-z+-]*\")+")
+# S144-Q-461: a `set` bash lists, refuses or turns noexec off for moves no
+# position (_func_set_refused, _func_set_applied), read in set_builtin's
+# order. Measured with Git Bash 5.2.37: a bare `set`, an `-o` with no
+# name or a `-` / `+` / empty word next (it lists and takes no word), an
+# unknown name, a letter bash does not take, `+n` and `+o noexec` leave
+# the positions as they were. Bash first checks the leading flag words
+# (a letter outside _FUNC_SET_VALID_LETTERS, `i` included, refuses the
+# whole `set` before any flag is applied), then applies them in turn; a
+# refusal there after the `set` turned errexit on ends the function, so
+# it stays a move. `-n` / `-o noexec`, `r` and an `i` past the check
+# stay a move too.
+_FUNC_SET_VALID_LETTERS = frozenset("abefhkmnoprtuvxBCEHPT")
 # S144-Q-455: a loop word: a statement before a `set -- WORDS` runs again
 # after it in a loop, so no such `set` is kept in a body holding one.
 _FUNC_SET_LOOP = re.compile(
@@ -6587,26 +6599,70 @@ def _func_set_kept(statements: "tuple | list", index: int) -> bool:
 
 
 def _func_set_option_words(text: str) -> bool:
-    """Return whether TEXT is an option-only `set` read by word (Q-460)."""
+    """Return whether TEXT is a `set` that moves no position (Q-460, Q-461)."""
     words = re.split(r"[ \t]+", text.strip(" \t"))
     if words[0] != "set" or not all(
             _FUNC_SET_OPTION_WORD.fullmatch(word) for word in words[1:]):
         return False
     words = [word.replace("'", "").replace('"', "") for word in words[1:]]
+    return _func_set_refused(words) or _func_set_applied(words)
+
+
+def _func_set_flag(word: str) -> bool:
+    """Return whether WORD is a flag word to bash's check of set (Q-461)."""
+    return len(word) > 1 and word[0] in {"-", "+"}
+
+
+def _func_set_refused(words: list) -> bool:
+    """Return whether bash's check refuses set's WORDS up front (Q-461)."""
+    index = 0
+    while index < len(words) and _func_set_flag(words[index]):
+        word = words[index]
+        if word == "--":
+            return False
+        for place, letter in enumerate(word[1:], 1):
+            if letter not in _FUNC_SET_VALID_LETTERS:
+                return True
+            if letter == "o":
+                # `-oX` takes X; a bare `-o` takes a next non-flag word.
+                if (place == len(word) - 1 and index + 1 < len(words)
+                        and not _func_set_flag(words[index + 1])):
+                    index += 1
+                break
+        index += 1
+    return False
+
+
+def _func_set_applied(words: list) -> bool:
+    """Return whether set's WORDS, applied in turn, keep the positions."""
+    errexit = False
     index = 0
     while index < len(words):
         word = words[index]
         if word == "-":
             return index == len(words) - 1
-        count = word.count("o")
-        names = words[index + 1:index + 1 + count]
-        if (word[:1] not in {"-", "+"}
-                or not _FUNC_SET_OPTION_LETTERS.issuperset(word[1:])
-                or len(names) < count
-                or not _FUNC_SET_OPTION_NAMES.issuperset(names)):
+        if word == "--" or word[:1] not in {"-", "+"}:
             return False
-        index += 1 + count
-    return bool(words)
+        index += 1
+        for letter in word[1:]:
+            name = None
+            if letter == "o":
+                name = words[index] if index < len(words) else ""
+                if name[:1] in {"", "-", "+"}:
+                    continue
+                index += 1
+            if name == "errexit" or letter == "e":
+                errexit = word[0] == "-"
+            elif letter in {"i", "r"} or (
+                    word[0] == "-" and (letter == "n" or name == "noexec")):
+                return False
+            elif (name not in _FUNC_SET_OPTION_NAMES
+                  and name not in {None, "noexec"}) or (
+                      letter not in _FUNC_SET_OPTION_LETTERS
+                      and letter != "n"):
+                # Bash refuses the `set` here, past its first check.
+                return not errexit
+    return True
 
 
 def _func_pos_refs(text: str) -> bool:

@@ -13,8 +13,9 @@ name neither row listed (`posix`, `vi`, `emacs`, `history`,
 Measured with Git Bash 5.2.37: each shape run from <tmp>/caller behind a
 `git` function that prints its `-C` directory when it is given a bare
 `-n` or `--no-verify`. NOW_AT_RC shapes run the commit in rc,
-NOW_AT_OTHER in other, NOT_RUN shapes run no `-n`, STILL_MISSED shapes
-run it in rc and stay uncounted (accepted residue, see that list).
+NOW_AT_OTHER in other, NOT_RUN shapes run no `-n`, READ_BY_Q461 shapes
+run it in rc and were left uncounted by this row (S144-Q-461 counts
+them).
 
 DECISIONS (recorded in the commit):
 - A word is read only when it is letters, `-` and `+`, bare or in
@@ -29,11 +30,10 @@ DECISIONS (recorded in the commit):
 - Names read: every name Git Bash 5.2.37 lists for `set -o` but
   `noexec` (bash runs nothing after it). `igncr` is MSYS only; another
   bash refuses it as an invalid name and still moves no position.
-- Still a move, pinned below: a bare `set`, an `-o` with no name or
-  with a `-` / `+` word or an unknown name after it (bash lists the
-  options or refuses the name: no position moves, but the reading needs
-  a known name), an `-o` cluster one name short, and `+o noexec` /
-  `+n`.
+- Still a move here: a bare `set`, an `-o` with no name or with a `-` /
+  `+` word or an unknown name after it, an `-o` cluster one name short,
+  and `+o noexec` / `+n`. S144-Q-461 reads those (READ_BY_Q461 below;
+  tests/test_stop_claim_gate_func_set_refused_s144q461.py).
 - No new mode or layer: read in _func_set_kept beside _FUNC_SET_OPTIONS
   under S144-Q-382's mode (_FUNC_CALL_SHIFT), as S144-Q-455 and
   S144-Q-458 are, so the old answers stay a prefix.
@@ -123,11 +123,10 @@ NOT_RUN = [
     "f(){ set -e - -; " + _RC,
     "f(){ set +; git -C ../rc commit $1; }; f a",
 ]
-# Bash runs the commit in rc; not counted, accepted residue (each is
-# still a move): a bare `set`, an `-o` with no name, with a `-` / `+`
-# word or an unknown name after it, a cluster one name short, and
-# `+o noexec` / `+n`.
-STILL_MISSED = [
+# Bash runs the commit in rc. Left a move by this row (a bare `set`, an
+# `-o` with no name, with a `-` / `+` word or an unknown name after it, a
+# cluster one name short, `+o noexec` / `+n`); S144-Q-461 counts them.
+READ_BY_Q461 = [
     "f(){ set; " + _RC,
     "f(){ set -o; " + _RC,
     "f(){ set -o -e; " + _RC,
@@ -205,11 +204,11 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_still_missed(shape, tmp_path):
+@pytest.mark.parametrize("shape", READ_BY_Q461)
+def test_this_rows_residue_is_counted_since_q461(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    assert gate._has_bypass(shape) is True
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("text", [
@@ -245,22 +244,30 @@ def test_the_patterns_forms_are_read_too(text):
 
 
 @pytest.mark.parametrize("text", [
-    "set", "set --", "set '--'", 'set "--" a', "set - a", "set - -",
+    "set --", "set '--'", 'set "--" a', "set - a", "set - -",
     "set - -e", "set -e - -", "set -e - +", "set + a", "set + --",
     "set ''", "set -e ''", "set -o posix a", "set -oo pipefail errexit a",
     "set -o 'pipe'fail a", "set '-e' a", "set -n", "set '-n'", "set -tn",
     "set -on noexec", "set -o noexec", "set -o 'no'exec",
-    "set -oo pipefail noexec", "set +o noexec", "set +n", "set -o",
-    "set -o -e", "set -o -", "set -o +", "set -o bogus",
-    "set -oo pipefail", "set -o PIPEFAIL", "set -o $x", "set -$x",
+    "set -oo pipefail noexec", "set -o $x", "set -$x",
     "set -o 'pipefail", "set -o pipefail'", "set -o 'pipefail\"",
-    "set -o 'pi pe'fail", "set -o pipe\\fail", "set -o noglobx",
-    "set -o 'noglob'x", "set -t a", "set -e;x", "set -;x", "sets -t",
-    "set -t\n-k", "set -\n", "set -e 2>/dev/null", "set +-", "set -e*",
-    "set -i", "set -o '-e'", "builtin set -e", "set -o pipefail x",
+    "set -o 'pi pe'fail", "set -o pipe\\fail", "set -t a", "set -e;x",
+    "set -;x", "sets -t", "set -t\n-k", "set -\n", "set -e 2>/dev/null",
+    "set -e*", "builtin set -e", "set -o pipefail x",
 ])
 def test_any_other_set_is_not_read(text):
     assert gate._func_set_option_words(text) is False
+
+
+@pytest.mark.parametrize("text", [
+    # Not read by this row; S144-Q-461 reads them (bash moves nothing).
+    "set", "set +o noexec", "set +n", "set -o", "set -o -e", "set -o -",
+    "set -o +", "set -o bogus", "set -oo pipefail", "set -o PIPEFAIL",
+    "set -o noglobx", "set -o 'noglob'x", "set +-", "set -i",
+    "set -o '-e'",
+])
+def test_read_since_q461(text):
+    assert gate._func_set_option_words(text) is True
 
 
 @pytest.mark.parametrize(("statements", "moves"), [
