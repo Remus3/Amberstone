@@ -310,6 +310,21 @@ function renderSpendGates() {
 // flight (_replayShowPending clears `match` for that time), else null.
 const _REPLAY = { match: null, snapshotIdx: 0, itemsIndex: null, loadSeq: 0, listSeq: 0, pendingId: null };
 
+// S144-U-948: the list and match GETs are aborted after this long (the
+// guarded_fetch.js GUARDED_TIMEOUT_MS figure, as replay_events.js uses), so
+// a request that never answers rejects into the failure paint the view
+// already has instead of holding "loading..." for good.
+// Guard: tests/snapshot_panels/test_replay_hung_fetch_s144u948.py.
+const REPLAY_FETCH_TIMEOUT_MS = 15 * 1000;
+function _replayGetJson(url) {
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), REPLAY_FETCH_TIMEOUT_MS) : null;
+  return fetch(url, ctl ? { signal: ctl.signal } : undefined)
+    .then(r => r.ok ? r.json() : releaseBody(r))
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
 // UI scale v2.1 page #3 audit ritual step 5 state-coverage mock fixture
 // (2026-05-23). When body.dataset.uiMock === "1" the three fetch
 // sites below short-circuit to /data/ui_mock/replay.json instead of
@@ -436,7 +451,7 @@ function _replayViewRefresh() {
   };
   const matchesPromise = _replayIsMock()
     ? _replayMockLoad().then((m) => (m && Array.isArray(m.matches)) ? { matches: m.matches } : null)
-    : fetch("/api/replay/matches?limit=30").then(r => r.ok ? r.json() : releaseBody(r));
+    : _replayGetJson("/api/replay/matches?limit=30");
   // A rejected fetch reads as null here, so only a FETCH failure paints the
   // did-not-load line; a throw while painting rows is logged below, as
   // before, and never replaces rows already painted.
@@ -615,7 +630,7 @@ function _replayLoadMatch(matchId, rowEl, opts) {
         if (!m || !Array.isArray(m.matches)) return null;
         return m.matches.find((x) => x.match_id === matchId) || null;
       })
-    : fetch("/api/replay/match/" + encodeURIComponent(matchId)).then(r => r.ok ? r.json() : releaseBody(r));
+    : _replayGetJson("/api/replay/match/" + encodeURIComponent(matchId));
   // S144-U-184: a newest pick that does not load (a null reply: a 404 or a
   // ui_mock id the fixture lacks; or a rejected fetch) used to leave the
   // meta line on "loading <id>..." for good, with the previous match still
