@@ -198,6 +198,48 @@ _FIRST_TOWER_WHY = {
 }
 
 
+# The "Death count cost the team" line trips at the game's own family death
+# line (S144-U-923). Measured read-only in data/match_history.db on
+# 2026-12-16: an SR game reached 10 deaths in 26.5 pct of 83 recorded games,
+# an ARAM game in 74.9 pct of 243 (median 12), so the Rift line flagged three
+# ARAM games in four. 15 deaths trips 21.4 pct of the ARAM games, the
+# nearest rate at or below the Rift line's. The SR why is the original
+# wording and also serves URF / One for All / ARURF and an unknown game; the
+# one-lane Howling Abyss has no "map pressure" to hand back.
+_DEATH_LINE = {"sr": 10, "aram": 15}
+_DEATH_COST_WHY = {
+    "sr":   "is gold + 30+s map pressure handed back.",
+    "aram": ("hands the enemy a kill bounty and a numbers edge in the "
+             "next fight on the one lane."),
+}
+
+
+def _death_bucket(enriched: object, mode: object = "") -> str:
+    """Return 'aram' for an ARAM-family game, else 'sr' (S144-U-923)."""
+    # The enrichment's queue id / game mode decides first, by the same tests
+    # the team column's is_aram / is_sr use; the store row's mode word (every
+    # ARAM-family game is stored ARAM) decides only when the enrichment
+    # names neither family.
+    if isinstance(enriched, dict):
+        family = _queue_family(enriched.get("queue_id"))
+        game_mode = _word(enriched.get("game_mode"))
+        if family == "aram" or game_mode in _ARAM_GAME_MODES:
+            return "aram"
+        if family == "sr" or game_mode in _SR_GAME_MODES:
+            return "sr"
+    return "aram" if _word(mode) == "ARAM" else "sr"
+
+
+def _death_line_lead(deaths: int, bucket: str) -> str:
+    """Return the why's opening clause for the bucket's death line."""
+    # The Rift clause is the original wording; the ARAM clause names the
+    # ARAM line with its own number.
+    if bucket == "aram":
+        return (f"{deaths} deaths is at or past the "
+                f"{_DEATH_LINE['aram']}-death ARAM line")
+    return f"{deaths} deaths is a {_DEATH_LINE['sr']}+ threshold"
+
+
 def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
                                       op_a: int, mode: object = "") -> list[dict]:
     """Team-level "what went wrong" signals derived from LCU enrichment.
@@ -366,12 +408,13 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
                 })
 
     # -- Operator-side proxies (always fire if applicable) -------------
-    if op_d >= 10:
+    death_bucket = _death_bucket(enriched, mode)
+    if op_d >= _DEATH_LINE[death_bucket]:
         out.append({
             "text": f"Death count cost the team ({op_d} deaths)",
-            "why":  (f"{op_d} deaths is a 10+ threshold. Even with the "
-                     f"objectives + team aggregates above, each personal "
-                     f"death is gold + 30+s map pressure handed back."),
+            "why":  (f"{_death_line_lead(op_d, death_bucket)}. Even with "
+                     f"the objectives + team aggregates above, each "
+                     f"personal death {_DEATH_COST_WHY[death_bucket]}"),
         })
 
     # Filler line: the PGR view (web/js/panels/last_match.js
@@ -486,12 +529,14 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
                    "agent auto-POSTs on EndOfGame; this section unlocks "
                    "team objectives + roster signals once that lands.",
         })
-        if d >= 10:
+        death_bucket = _death_bucket(enriched, current.get("mode"))
+        if d >= _DEATH_LINE[death_bucket]:
             wrong_team.append({
                 "text": f"Death count cost the team ({d} deaths)",
-                "why": f"{d} deaths is a 10+ threshold - even with high KP "
+                "why": f"{_death_line_lead(d, death_bucket)} - even with "
+                       f"high KP "
                        f"({int(kp) if isinstance(kp,(int,float)) else '?'}%), "
-                       f"each death is gold + 30+s map pressure handed back.",
+                       f"each death {_DEATH_COST_WHY[death_bucket]}",
             })
         if cur_kda < 1.0 and (k + d + a) > 0:
             wrong_team.append({

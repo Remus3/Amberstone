@@ -570,10 +570,6 @@
       {
         "text": "Lost first tower",
         "why": "Enemy team took the first tower. The Howling Abyss has one lane, so the fight moves up to your next tower - common cause: a lost early teamfight or slower waveclear on your side."
-      },
-      {
-        "text": "Death count cost the team (13 deaths)",
-        "why": "13 deaths is a 10+ threshold. Even with the objectives + team aggregates above, each personal death is gold + 30+s map pressure handed back."
       }
     ],
     "my_chronic": [

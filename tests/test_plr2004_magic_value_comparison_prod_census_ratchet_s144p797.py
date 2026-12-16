@@ -217,7 +217,7 @@ _CENSUS = {
     "dashboard/_vision_watchdog.py": 2,
     "dashboard/builders.py": 3,
     "dashboard/builders_home.py": 1,
-    "dashboard/builders_last_match.py": 13,
+    "dashboard/builders_last_match.py": 11,
     "dashboard/builders_lcu_enrich.py": 2,
     "dashboard/routes_adaptive_summoners.py": 2,
     "dashboard/routes_build_plan.py": 1,
@@ -547,7 +547,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1433
+    assert sum(_CENSUS.values()) == 1431
     assert len(_CENSUS) == 420
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
