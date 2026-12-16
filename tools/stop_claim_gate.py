@@ -7091,7 +7091,43 @@ def _func_calls(state, statement, *, chained: bool = False):
     return name if name in state["defs"] else None
 
 
-def _func_redef_note(state: dict, name: "str | None") -> None:
+def _func_child_piece(raw: str, begin: int, stop: int) -> bool:
+    """Return whether bash runs RAW[BEGIN:STOP] in a child (S144-Q-465).
+
+    S144-Q-465 (c): True when the piece comes before a `|` or `&` that is
+    no `||`, `&&` or `&>`: a pipeline element that is not the last, or a
+    background job, which bash always forks for, so a definition its call
+    makes stays in the child. The LAST element of a pipeline (after a
+    `|`) is no child here: under `shopt -s lastpipe` (set in the command,
+    a sourced file or BASH_ENV) bash runs it in the parent, which the
+    text cannot rule out (fail closed). Nor is a piece that is not flat
+    (_func_flat; `{` / `}` or `[` / `]` unbalanced) or that ends in a
+    backslash: the `|` or `&` after it may sit inside a substitution, an
+    expansion, arithmetic or an escape (`f $(a | b)`, `f ${x:-a|b}`, an
+    escaped `|`), where bash keeps the call in the parent.
+    S144-Q-467 (a): nor is a piece holding a quote character (`'`, `"`,
+    so `$'` too): _QUOTED does not read a `$'...'` word holding an
+    escaped quote as bash does (one word, so bash runs the call in the
+    parent), so the `|` or `&` after such a piece may sit inside a
+    quote (fail closed; a
+    quoted piece is S144-Q-467 (b)). Nor is a piece holding a `#`: the
+    walk does not drop a comment, so the `|` or `&` after `f #` may sit
+    in one (`f #| cat` runs f in the parent).
+    Pure.
+    """
+    tail = raw[stop:].lstrip(" \t")
+    if (not tail.startswith(("|", "&"))
+            or tail.startswith(("||", "&&", "&>"))):
+        return False
+    piece = raw[begin:stop]
+    return (not any(c in piece for c in "'\"#") and _func_flat(piece)
+            and not piece.rstrip().endswith("\\")
+            and piece.count("{") == piece.count("}")
+            and piece.count("[") == piece.count("]"))
+
+
+def _func_redef_note(state: dict, name: "str | None", *,
+                     child: bool = False) -> None:
     """Note in STATE a call of NAME that runs a redefinition (S144-Q-428).
 
     Under _FUNC_SELF_REDEF, a call (_func_calls' answer, NAME) of a name
@@ -7101,8 +7137,13 @@ def _func_redef_note(state: dict, name: "str | None") -> None:
     _func_call_read runs first. S144-Q-445: so does a call of a name
     whose body defines another name's body ("xredefs"). S144-Q-464 (c):
     and a call of a name whose body calls a runner (both read by
-    _func_redef_runner). Pure but for STATE.
+    _func_redef_runner). S144-Q-465 (c): a CHILD call (_func_child_piece:
+    bash runs it in a pipeline element before the last, or the
+    background) sets nothing, since the parent keeps the outer body.
+    Pure but for STATE.
     """
+    if child:
+        return
     if (_FUNC_SELF_REDEF.get() is True and name in state["defs"]
             and (name in state.get("redefs", {})
                  or _func_redef_runner(state, name))
@@ -8362,13 +8403,17 @@ def _func_call_read(state: dict, statement: str,
     inner body a call of the last statement defined is defined first
     (_func_redef_apply), and a call STATEMENT makes of a name whose body
     redefines it is noted for the next one (_func_redef_note).
+    S144-Q-465 (c): unless STATE's "child", which the caller sets for
+    STATEMENT (_func_child_piece) and this read drops, says bash runs it
+    in a child.
     """
+    child = state.pop("child", False)
     _func_redef_apply(state)
     if on_subs is not None:
         # S144-Q-343: STATE still holds only the functions defined before.
         on_subs(state, statement)
     name = _func_calls(state, statement, chained=chained)
-    _func_redef_note(state, name)
+    _func_redef_note(state, name, child=child)
     if name is not None and _FUNC_CALL_BODY.get() is True:
         _func_call_texts(state, name, on_call, sub=False)
     # S144-Q-357 (a): a subshell body it calls (no name: no replay).
@@ -16667,6 +16712,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 # S144-Q-373: its split bodies are walked in local scope.
                 scoped.update(opened)
             if calls is not None:
+                # S144-Q-465 (c): a call bash makes in a child.
+                calls["child"] = _func_child_piece(text, begin, stop)
                 # S144-Q-342: and its body, walked with these values
                 # (S144-Q-343: and these functions; and each body of the
                 # statement with the functions defined before it, walked
@@ -18517,6 +18564,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         if inside:
             continue
         if calls is not None:
+            # S144-Q-465 (c): a call bash makes in a child.
+            calls["child"] = _func_child_piece(raw, begin, stop)
             # S144-Q-342: and its body, placed from here with these values
             # (S144-Q-343: and these functions; and each body of the
             # statement with the functions defined before it, placed from
