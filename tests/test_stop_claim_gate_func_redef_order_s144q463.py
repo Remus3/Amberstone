@@ -37,7 +37,9 @@ DECISIONS (recorded in the commit):
   holds the git word. Without it the kept call was never walked.
 - Filed, not fixed (STILL_MISSED): (c) a top-level call whose body runs
   the redefining function leaves nothing at the top level; (d) a
-  subshell body that runs the inner definition is not recorded.
+  subshell body that runs the inner definition is not recorded. Both
+  counted since S144-Q-464 (moved to its file); a runner is transitive
+  since then, so a name whose body calls a runner is one too.
 """
 from __future__ import annotations
 
@@ -82,14 +84,10 @@ NOT_RUN = [
     # The order: the `-n` call runs the outer f, which commits nothing.
     "f(){ f(){ git -C ../rc commit $1; }; }; g(){ f -n; f a; }; g",
 ]
-# Bash runs the commit in rc; the gate still says False (filed residue).
-STILL_MISSED = [
-    # (c) A top-level call whose body runs the redefining g.
-    "f(){ g(){ f(){ git -C ../rc commit $1; }; }; g; }; f; f -n",
-    # (d) A subshell body as the one that runs the inner definition.
-    "f(){ g() ( f(){ git -C ../rc commit $1; }; f $2 ); g $1 $2; };"
-    " f a -n",
-]
+# The filed residue, (c) a top-level call whose body runs the redefining
+# g and (d) a subshell body as the one that runs the inner definition,
+# counts since S144-Q-464:
+# tests/test_stop_claim_gate_func_redef_transitive_s144q464.py.
 
 
 def _repos(tmp_path):
@@ -167,13 +165,6 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_the_filed_residue_is_still_missed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
-
-
 @pytest.mark.parametrize("shape", NOW_AT_RC + NOW_AT_OTHER)
 def test_the_hint_names_each_new_count(shape):
     assert gate._func_self_redef_hint(shape) is True
@@ -182,14 +173,16 @@ def test_the_hint_names_each_new_count(shape):
 def test_a_runner_is_a_name_whose_outer_body_redefines():
     state = _state(*B_STATEMENTS)
     assert gate._func_redef_runner(state, "f") is True
-    assert gate._func_redef_runner(state, "g") is False
+    # S144-Q-464 (c): g's body calls the runner f, so g is one too.
+    assert gate._func_redef_runner(state, "g") is True
     assert _before(gate._func_redef_runner, state, "f") is False
     # Read through the view, f is the inner body: no runner.
     assert gate._func_redef_runner(
         gate._func_redef_view(state, "f"), "f") is False
     xstate = _state(*A_STATEMENTS)
     assert gate._func_redef_runner(xstate, "g") is True
-    assert gate._func_redef_runner(xstate, "f") is False
+    # S144-Q-464 (c): f's body calls the runner g, so f is one too.
+    assert gate._func_redef_runner(xstate, "f") is True
 
 
 def test_a_ran_copy_reads_the_inner_body_and_leaves_state_alone():
@@ -200,7 +193,12 @@ def test_a_ran_copy_reads_the_inner_body_and_leaves_state_alone():
     assert "f" not in ran["redefs"]
     assert state["defs"]["f"] is outer
     assert "f" in state["redefs"]
-    assert gate._func_redef_ran(state, "g") is state
+    # S144-Q-464 (c): g runs the runner f, so g's run defines the inner f.
+    gran = gate._func_redef_ran(state, "g")
+    assert gran["defs"]["f"] == state["redefs"]["f"]
+    assert state["defs"]["f"] is outer
+    # A name that calls no runner runs none.
+    assert gate._func_redef_ran(state, "git") is state
     xstate = _state(*A_STATEMENTS)
     xran = gate._func_redef_ran(xstate, "g")
     assert xran["defs"]["f"] == xstate["xredefs"]["g"]["f"]

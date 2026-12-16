@@ -36,7 +36,9 @@ DECISIONS (recorded in the commit):
   name, with no position read in between, loses the order (S144-Q-463
   (a) and (b), since fixed: those two shapes moved to its file); a
   top-level call whose body runs the redefining function; and a
-  subshell body that runs the inner definition is not recorded.
+  subshell body that runs the inner definition is not recorded
+  (S144-Q-464 (c) and (d), since fixed: those two shapes moved to its
+  file).
 """
 from __future__ import annotations
 
@@ -84,17 +86,12 @@ NOT_RUN = [
     "f(){ g(){ f(){ git -C ../rc commit $1; }; }; }; f; g; f x",
     "f(){ g(){ f(){ git -C ../rc commit $1; }; }; }; f; f -n",
 ]
-# Bash runs the commit in rc; the gate still says False (filed residue).
-STILL_MISSED = [
-    # A top-level call whose body runs the redefining g (transitive).
-    "f(){ g(){ f(){ git -C ../rc commit $1; }; }; g; }; f; f -n",
-    # (A body's call of a redefining function, then a later statement of
-    # that body calling the redefined name, counts since S144-Q-463:
-    # tests/test_stop_claim_gate_func_redef_order_s144q463.py.)
-    # A subshell body as the one that runs the inner definition.
-    "f(){ g() ( f(){ git -C ../rc commit $1; }; f $2 ); g $1 $2; };"
-    " f a -n",
-]
+# The filed residue counts now: a body's call of a redefining function,
+# then a later statement of that body calling the redefined name, since
+# S144-Q-463 (tests/test_stop_claim_gate_func_redef_order_s144q463.py);
+# a top-level call whose body runs the redefining g (transitive) and a
+# subshell body that runs the inner definition, since S144-Q-464
+# (tests/test_stop_claim_gate_func_redef_transitive_s144q464.py).
 
 
 def _repos(tmp_path):
@@ -159,13 +156,6 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
     assert _before(gate._has_bypass, shape) is False
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
-
-
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_the_filed_residue_is_still_missed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
