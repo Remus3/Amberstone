@@ -338,6 +338,37 @@ test("view model: merged origins read as words, never badge codes", () => {
   }
 });
 
+test("view model: S144-U-847 each source code says what it means in words", () => {
+  const vm = compBookViewModel(payload(), "lobby");
+  const byLabel = Object.fromEntries(vm.rows.map((r) => [r.source_label, r.source_title]));
+  assert.deepStrictEqual(byLabel, {
+    PINNED: "Pinned by you",
+    "OWN-HISTORY": "From your own games",
+    CLUSTER: "From past lobbies",
+    UNTESTED: "From set data, not played yet",
+  });
+  assert.strictEqual(vm.filters.all_title, "Show every comp");
+  // a row of an unknown source has no code, so nothing to explain
+  const p = payload();
+  p.book.comps[0].origin = "bogus";
+  p.book.comps[0].source_label = "";
+  const odd = compBookViewModel(p, "lobby").rows.find((r) => r.source_label === "-");
+  assert.ok(odd);
+  assert.strictEqual(odd.source_title, "");
+  // an empty source: the chip says there is nothing to show, never "Show only"
+  const solo = payload();
+  solo.book.comps = solo.book.comps.filter((c) => c.origin === "own");
+  const origins = compBookViewModel(solo, "lobby").filters.origins;
+  assert.deepStrictEqual(origins.map((o) => o.title), [
+    "No comps pinned by you", "Show only comps from your own games",
+    "No comps from past lobbies", "No comps from set data, not played yet",
+  ]);
+  // words only: no title repeats a code
+  for (const t of [...Object.values(byLabel), ...origins.map((o) => o.title)]) {
+    for (const code of Object.values(SOURCE_LABELS)) assert.ok(!t.includes(code), t);
+  }
+});
+
 test("view model: selection marks exactly one row and leads with it (S5)", () => {
   const p = payload();
   p.book.selected_comp_id = "c-own1";
@@ -366,8 +397,10 @@ test("view model: show_fit is post-game only, even when the payload carries a fi
 test("view model: filters count rows per label; chips are off while a game is live", () => {
   const vm = compBookViewModel(payload(), "lobby");
   assert.deepStrictEqual(vm.filters.origins, [
-    { label: "PINNED", count: 1 }, { label: "OWN-HISTORY", count: 1 },
-    { label: "CLUSTER", count: 1 }, { label: "UNTESTED", count: 1 },
+    { label: "PINNED", count: 1, title: "Show only comps pinned by you" },
+    { label: "OWN-HISTORY", count: 1, title: "Show only comps from your own games" },
+    { label: "CLUSTER", count: 1, title: "Show only comps from past lobbies" },
+    { label: "UNTESTED", count: 1, title: "Show only comps from set data, not played yet" },
   ]);
   assert.strictEqual(vm.show_filters, true);
   assert.strictEqual(compBookViewModel(payload(), "match").show_filters, false);
@@ -769,6 +802,36 @@ test("a source chip with zero comps does nothing when pressed", async () => {
   chips[3].click();
   assert.deepStrictEqual(m.sec.byClass("tcb-row").map((r) => r.hidden), [false, false, false]);
   assert.strictEqual(chips[0].getAttribute("aria-pressed"), "true");
+});
+
+test("S144-U-847: badges and chips carry a title naming the source in words", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.origin !== "lobby");
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "lobby");
+  await flush();
+  assert.deepStrictEqual(m.sec.byClass("tcb-chip").map((c) => c.getAttribute("title")), [
+    "Show every comp", "Show only comps pinned by you",
+    "Show only comps from your own games", "No comps from past lobbies",
+    "Show only comps from set data, not played yet",
+  ]);
+  assert.deepStrictEqual(m.sec.byClass("tcb-badge").map((b) => b.getAttribute("title")),
+    ["Pinned by you", "From your own games", "From set data, not played yet"]);
+  // the visible chip and badge text is unchanged: the code stays the label
+  assert.deepStrictEqual(m.sec.byClass("tcb-badge").map((b) => b.textContent),
+    ["PINNED", "OWN-HISTORY", "UNTESTED"]);
+  // a hover moved the title to data-tt (web/js/main.js initTooltips); the
+  // source then turns unknown: the "-" badge keeps neither copy
+  const b0 = m.sec.byClass("tcb-badge")[0];
+  b0.setAttribute("data-tt", b0.getAttribute("title"));
+  b0.removeAttribute("title");
+  body.book.comps[0].origin = "bogus";
+  body.book.comps[0].source_label = "";
+  mountTftCompBook(m.host, { tft_context: { phase: "post" } }, { doc: m.doc });
+  await flush();
+  const odd = m.sec.byClass("tcb-badge")[0];
+  assert.strictEqual(odd.textContent, "-");
+  assert.strictEqual(odd.getAttribute("title"), null);
+  assert.strictEqual(odd.getAttribute("data-tt"), null);
 });
 
 test("a phase change refetches; the same phase does not", async () => {

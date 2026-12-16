@@ -62,6 +62,27 @@ const MERGED_WORDS = Object.freeze({
 });
 // Display order of the badges / filter chips (precedence, R2).
 const LABEL_ORDER = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", "UNTESTED"]);
+// S144-U-847: what each badge / filter-chip code means, in words, for their
+// hover titles (the app tooltip shows a `title`). The badge and chip text
+// stay the codes; nothing else on the card said what CLUSTER or UNTESTED
+// meant. Badge: "From past lobbies"; chip: "Show only comps from past
+// lobbies", or "No comps from past lobbies" when it has none.
+const SOURCE_GLOSS = Object.freeze({
+  PINNED: "pinned by you",
+  "OWN-HISTORY": "from your own games",
+  CLUSTER: "from past lobbies",
+  UNTESTED: "from set data, not played yet",
+});
+const ALL_CHIP_TITLE = "Show every comp";
+
+function _sourceTitle(label) {
+  const g = Object.hasOwn(SOURCE_GLOSS, label) ? SOURCE_GLOSS[label] : "";
+  return g ? g.charAt(0).toUpperCase() + g.slice(1) : "";
+}
+
+function _chipTitle(label, count) {
+  return (count > 0 ? "Show only comps " : "No comps ") + SOURCE_GLOSS[label];
+}
 const ITEMS_NOTE = Object.freeze({
   unit: "most seen on this carry",
   trait: "seen on units sharing its trait",
@@ -187,6 +208,7 @@ function _rowModel(comp, selectedId) {
     comp_id: id,
     label: _str(comp.label) || DASH,
     source_label: _labelFor(comp),
+    source_title: _sourceTitle(_labelFor(comp)),
     sample_text: sample.text,
     top4_text: sample.top4 || "",
     sample_note: sample.note,
@@ -271,7 +293,10 @@ export function compBookViewModel(payload, phase) {
 
   const counts = {};
   for (const r of rows) counts[r.source_label] = (counts[r.source_label] || 0) + 1;
-  const origins = LABEL_ORDER.map((label) => ({ label, count: counts[label] || 0 }));
+  const origins = LABEL_ORDER.map((label) => {
+    const count = counts[label] || 0;
+    return { label, count, title: _chipTitle(label, count) };
+  });
 
   const setId = p ? _num(p.set_id) : null;
   return {
@@ -285,7 +310,7 @@ export function compBookViewModel(payload, phase) {
     // Source filter chips: lobby / post only (R1: nothing to re-slice live).
     show_filters: phase !== "match" && rows.length > 0,
     rows,
-    filters: { origins },
+    filters: { origins, all_title: ALL_CHIP_TITLE },
   };
 }
 
@@ -328,6 +353,14 @@ function _setHidden(el, hidden) {
 
 function _setAttr(el, name, value) {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+// A badge with no known source has nothing to explain: no title, and no
+// copy the app tooltip stashed in data-tt on an earlier hover.
+function _clearTitle(el) {
+  for (const name of ["title", "data-tt"]) {
+    if (el.getAttribute(name) !== null) el.removeAttribute(name);
+  }
 }
 
 // ------------------------------------------------------------ row skeleton
@@ -398,6 +431,8 @@ function _paintRow(parts, r, filter, open) {
   const { li } = parts;
   _setText(parts.badge, r.source_label);
   _setAttr(parts.badge, "data-src", r.source_label);
+  if (r.source_title) _setAttr(parts.badge, "title", r.source_title);
+  else _clearTitle(parts.badge);
   _setText(parts.label, r.label);
   _setHidden(parts.inf, !r.inferred);
   _setAttr(parts.inf, "title", r.basis_text || "inferred trait data");
@@ -635,11 +670,13 @@ function _render(ctl) {
   const all = _chipFor(ctl, "ALL");
   _setText(all, "All " + count);
   _setAttr(all, "aria-pressed", ctl.filter === "ALL" ? "true" : "false");
+  _setAttr(all, "title", vm.filters.all_title);
   for (const o of vm.filters.origins) {
     const chip = _chipFor(ctl, o.label);
     _setText(chip, o.label + " " + o.count);
     _setAttr(chip, "aria-pressed", ctl.filter === o.label ? "true" : "false");
     _setAttr(chip, "aria-disabled", o.count === 0 ? "true" : "false");
+    _setAttr(chip, "title", o.title);
   }
 
   // Rows: keyed by comp_id, built once, painted in place.
