@@ -9325,7 +9325,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // panel wrote itself is never in this map, so it is never dropped.
     const copied = new WeakMap();
     function dropStaleCopy(el) {
-      if (el.hasAttribute("title") || lifted.has(el) || !copied.has(el)) {
+      // S144-U-858: an empty title is no title (a panel writes "" to clear).
+      if (el.getAttribute("title") || lifted.has(el) || !copied.has(el)) {
         return;
       }
       const c = copied.get(el);
@@ -9374,7 +9375,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           const seen = new Set();
           for (const r of recs) {
             const el = r.target;
-            if (seen.has(el) || !el.getAttribute("title")) continue;
+            if (seen.has(el)) continue;
+            const nt = el.getAttribute("title");
+            if (nt === "") {
+              seen.add(el);
+              titleEmptied(el);
+              continue;
+            }
+            if (!nt) continue;
             seen.add(el);
             if (lifted.has(el)) capture(el);
             if (el === activeEl && tip.classList.contains("show") &&
@@ -9389,6 +9397,32 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           }
         })
       : null;
+    // S144-U-858: a panel that EMPTIES the title (title = "", the TFT board
+    // cue when no unit is below) cleared its words. The observer skipped
+    // it: a shown tip kept the old words, and title="" counted as a live
+    // title, so the data-tt copy came back on the next hover. Drop the
+    // lift and this code's aria-description, drop the copy, and hide a
+    // shown tip with no words left (a data-tt the panel wrote is kept).
+    function titleEmptied(el) {
+      if (lifted.has(el)) {
+        lifted.delete(el);
+        if (el.hasAttribute(AD_MARK)) {
+          el.removeAttribute(AD_MARK);
+          el.removeAttribute("aria-description");
+        }
+      }
+      dropStaleCopy(el);
+      if (el === activeEl && tip.classList.contains("show") &&
+          !el.hasAttribute("data-tt-html")) {
+        const t = el.getAttribute("data-tt") || "";
+        if (t) {
+          tip.textContent = wrapSixWords(t);
+          requestAnimationFrame(place);
+        } else {
+          hide();
+        }
+      }
+    }
     function watchTitle(el) {
       if (retitled) {
         retitled.observe(el, { attributes: true, attributeFilter: ["title"] });
