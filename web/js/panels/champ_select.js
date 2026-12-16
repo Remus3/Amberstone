@@ -403,15 +403,15 @@ function _csvShowTradeChoice(cellId, anchorEl, opts) {
 let _csvActiveRound = null;
 
 // Mode classifier for the champ-select view. SR draft is the historical
-// default; ARAM (450/920/2400), Arena (1750 live, 1700/1710 legacy) get
-// distinct central + enemies layouts because the LCU surface they
-// expose differs structurally - ARAM has a bench but no roles/bans,
-// Arena has 6 teams of 3 + augments and no enemy-team field. s214 v2:
-// Brawl mode retired from the live League rotation; brawl branches
-// dropped from this classifier. 2026-05-24 (#89): Arena live queue
-// flipped 1700 -> 1750 (verified via /lol-game-queues/v1/queues
-// catalog); 1700/1710 retained as legacy aliases for historical match
-// data still in rewind_history.db.
+// default; the ARAM and Arena families (_csvQueueFamily(cs) over
+// CS_ADAPT_MODE, below) get distinct central + enemies layouts
+// because the LCU surface they expose differs structurally - ARAM
+// has a bench but no roles/bans, Arena has 6 teams of 3 + augments
+// and no enemy-team field. s214 v2: Brawl mode retired from the live
+// League rotation; brawl branches dropped from this classifier.
+// 2026-05-24 (#89): Arena live queue flipped 1700 -> 1750 (verified
+// via /lol-game-queues/v1/queues catalog); 1700/1710 retained as
+// legacy aliases for historical match data still in rewind_history.db.
 // S144-U-905: the queue -> sr / aram / arena family is the dashboard's
 // core-pinned table (lib/cs_adaptation.js CS_ADAPT_MODE, held equal to
 // core/queue_modes.py by tests/test_cs_adaptation_queue_parity_true_audit_
@@ -4962,8 +4962,9 @@ function _csvRenderPickBan(cs, myCid) {
   //   430 Normal Blind  - no bans, alt picks only
   //   440 Ranked Flex   - same as 420
   //   490 Quickplay     - no bans, alt picks
-  // ARAM (450/920/2400) + Arena (1700/1710/1750) don't show the P&B panel
-  // (CSS hides it via data-cs-mode), so this gate is SR-only in practice.
+  // The ARAM and Arena families (every queue CS_ADAPT_MODE maps to aram /
+  // arena, read by _csvDetectMode) don't show the P&B panel (CSS hides it
+  // via data-cs-mode), so this gate is SR-only in practice.
   // s214 v2: Brawl branch retired from this list (mode removed).
   const inActiveBanRound = !!(cs.active_round
                               && cs.active_round.type === "ban");

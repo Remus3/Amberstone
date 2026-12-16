@@ -6625,23 +6625,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const _lcu = (state.latest && state.latest.lcu) || {};
     if (_lcu.lobby) _renderPartyMembers(_lcu.lobby);
   }
-  // Static queue-tip table - per queue_id, a list of short tips.
-  // Hardcoded since they don't change per-game; feel free to extend.
-  const LV_QUEUE_TIPS = {
-    450:  ["Bench-swap is instant via the LCU API (5s client cooldown bypassed).",
-           "Snowball + Flash is the standard summoner combo.",
-           "ARAM Mayhem? Coach treats KIWI mode as ARAM - same loadouts apply."],
-    2400: ["ARAM Mayhem rolls 2-3 champions per slot - pick from the champ-select view.",
-           "Augments roll mid-game; the panel surfaces them in the header pill.",
-           "Score 1-100 for a win, not 0 deaths - fight more often."],
-    400:  ["Normal Draft - 6 bans per side, hover before lock.",
-           "Counterpick last-pick role if possible."],
-    420:  ["Ranked Solo - match decides LP. Don't dodge unless griefed.",
-           "Ban on what enemy team comp / role threats."],
-    440:  ["Ranked Flex - premade up to 5; matchmaking pools differ from solo."],
-    1750: ["Arena - 6 teams of 3. Pick a synergy trio.",
-           "Anvil decisions matter more than build path. Read the augment."],
-  };
+  // S144-U-916: the per-queue lobby tip table lost its only
+  // reader, the #lv-tips block, in the s162 lobby redesign and is gone; a
+  // tip surface, if wanted back, reads lib/queue_names.js and the
+  // lib/cs_adaptation.js family table, never a second hand-kept list.
   // s162 v2: status text removed from the lobby card per operator. Stub
   // s209: re-render mains when CHAMPS index loads (first-paint fix for
   // names with spaces - see _renderMains CHAMPS.ready bail). Idempotent
