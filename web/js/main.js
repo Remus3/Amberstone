@@ -3009,6 +3009,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     builds:    [],      // builds for the current champion (raw shape)
     editingId: null,    // build.id when editing, null when adding
     saving:    false,
+    listChamp: null,    // champion whose answered rows are painted (S144-U-951)
   };
   // Summoner-spell chooser state (rendered inside the form pane).
   // Canonical 11-spell catalog covers Cleanse / Exhaust / Flash / Ghost
@@ -3228,6 +3229,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (cnt) cnt.textContent = "-";
       if (hint) hint.textContent = `No champion is named "${shown}". Pick one from the list.`;
       _UB.builds = [];
+      _UB.listChamp = null;
       return;
     }
     if (!champ && !uiMockOn) {
@@ -3236,6 +3238,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (cnt) cnt.textContent = "-";
       if (hint) hint.textContent = "Pick a champion to view their saved builds.";
       _UB.builds = [];
+      _UB.listChamp = null;
       return;
     }
     const renderChamp = champ || "Tristana";
@@ -3244,13 +3247,24 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (hint) hint.textContent = champ
       ? `Builds here append to the engine's 3 SR-draft profiles for ${champName}.`
       : "Dev UI mock fixture - toggle off in Settings to see live data.";
+    // S144-U-951: a champion switch clears the previous champion's rows at
+    // once (their Edit / Delete belong to that champion) and says the new
+    // list is loading; a re-render of the painted champion (after a save,
+    // a delete or an edit toggle) keeps its rows until the answer lands.
+    // Under ?ui_mock=1 the fixture rows stand for any champion (the
+    // ?ub_form=mock audit hook keys a champion over them), so they stay.
+    if (!uiMockOn && champ !== _UB.listChamp) {
+      _UB.builds = [];
+      _UB.listChamp = null;
+      list.innerHTML = '<li class="home-empty">loading builds...</li>';
+      if (cnt) cnt.textContent = "...";
+    }
     const liveFetch = champ
-      ? fetch(`/api/sr-draft/user-builds?champion=${encodeURIComponent(champ)}`,
-              { cache: "no-store" }).then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      : Promise.resolve(null);
+      ? _ubGetBuilds(champ)
+      : Promise.resolve({ ok: true, builds: [] });
     liveFetch
-      .then(async (d) => {
-        let builds = (d && Array.isArray(d.builds)) ? d.builds : [];
+      .then(async (got) => {
+        let builds = got.builds;
         let mockUsed = false;
         if (!builds.length && uiMockOn) {
           try {
@@ -3263,7 +3277,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         }
         // A newer render (another pick) owns the list now.
         if (seq !== _UB.renderSeq) return;
+        // S144-U-951: a failed answer is never painted as "no builds yet".
+        if (!got.ok && !mockUsed) {
+          _UB.builds = [];
+          _UB.listChamp = null;
+          if (cnt) cnt.textContent = "?";
+          list.innerHTML = '<li class="home-empty">builds unavailable right now.</li>';
+          return;
+        }
         _UB.builds = builds;
+        _UB.listChamp = champ;
         if (cnt) cnt.textContent = `${builds.length} build${builds.length === 1 ? "" : "s"}${mockUsed ? " (mock)" : ""}`;
         list.innerHTML = "";
         if (!builds.length) {
@@ -3309,8 +3332,39 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       })
       .catch(() => {
         if (seq !== _UB.renderSeq) return;
+        _UB.builds = [];
+        _UB.listChamp = null;
+        if (cnt) cnt.textContent = "?";
         list.innerHTML = '<li class="home-empty">failed to load builds.</li>';
       });
+  }
+  // S144-U-951: the list GET. A non-2xx answer, a body that is not an
+  // object holding a builds array, a network error and a request that has
+  // not answered after UB_FETCH_TIMEOUT_MS (aborted; the guarded_fetch.js
+  // figure) all settle as {ok: false}, so the list says it is unavailable
+  // instead of "no builds yet" or the previous champion's rows for good.
+  async function _ubGetBuilds(champ) {
+    const UB_FETCH_TIMEOUT_MS = 15 * 1000;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), UB_FETCH_TIMEOUT_MS)
+                      : null;
+    try {
+      const init = { cache: "no-store" };
+      if (ctl) init.signal = ctl.signal;
+      const r = await fetch(
+        `/api/sr-draft/user-builds?champion=${encodeURIComponent(champ)}`, init);
+      if (!r || !r.ok) { releaseBody(r); return { ok: false, builds: [] }; }
+      const d = await r.json();
+      if (!d || typeof d !== "object" || !Array.isArray(d.builds)) {
+        return { ok: false, builds: [] };
+      }
+      return { ok: true, builds: d.builds };
+    } catch (_) {
+      return { ok: false, builds: [] };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
   // -- Summoner-spell chooser (icon grid) -----------------------------
   function _spellById(id) {
