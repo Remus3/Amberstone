@@ -21,6 +21,7 @@ from dashboard._context import (
 from dashboard.builders_lcu_enrich import (
     _attach_match_timeline,
     _enrich_from_lcu,
+    detail_is_later_game,
     rewind_match_id,
 )
 from core import carry_benchmarks as _carry_benchmarks
@@ -832,6 +833,19 @@ def _blob_fields(raw: object) -> tuple[list, str, dict, str, str]:
             ingested if isinstance(ingested, str) else "")
 
 
+# S144-U-929: a detail recording a LATER game (the pre-item-211 ingest race
+# stamped the next game's detail on the previous row) reads as no detail, so
+# the page never paints another game's scoreboard, mode or benchmark under
+# this row's own stats.
+def _own_game_detail(lcu_detail: dict, ingested_at: str, row_ts: object,
+                     row_game_time_s: object) -> tuple[dict, str]:
+    # (lcu_detail, ingested_at) as read, or both emptied for a later game.
+    if lcu_detail and detail_is_later_game(lcu_detail, row_ts,
+                                           row_game_time_s):
+        return {}, ""
+    return lcu_detail, ingested_at
+
+
 def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
     """Post Game Review payload for the Last Match page.
 
@@ -912,6 +926,8 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
 
         (ds_picks, coach_action, lcu_detail, tracked_puuid,
          lcu_ingested_at) = _blob_fields(raw)
+        lcu_detail, lcu_ingested_at = _own_game_detail(
+            lcu_detail, lcu_ingested_at, ts, dur)
 
         kda_ratio = round((int(k or 0) + int(a or 0)) / max(int(d or 0), 1), 2)
 

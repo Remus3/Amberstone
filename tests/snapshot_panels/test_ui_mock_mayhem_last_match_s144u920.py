@@ -38,9 +38,12 @@ Pinned here:
     grade / KP / CS per minute, at 1920x1080 and 1920x920 with no page
     error and no horizontal overflow.
 """
+import calendar
 import json
 import re
 import sqlite3
+import time
+import types
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -62,6 +65,7 @@ CREATION_DATE = "2026-10-27T16:00:00.000Z"
 DURATION_S = 1033
 # The store stamps the game end in local time (UTC-5 here, synthetic).
 STORE_STAMP = "2026-10-27 11:17:13"
+STORE_UTC_OFFSET_S = -5 * 3600
 INGESTED_AT = "2026-10-27T11:18:20"
 
 # The recorded store row's own scalars (save_rating: the Live Client CS,
@@ -241,6 +245,14 @@ def _producer(tmp_path, monkeypatch):
     monkeypatch.setattr(blm, "_APP_DIR", tmp_path)
     monkeypatch.setattr(blm, "_latest_tft_record", lambda: None)
     monkeypatch.setattr(blm, "_attach_match_timeline", lambda *a, **k: None)
+    # S144-U-929: the later-game guard reads the row stamp on the box's own
+    # clock; this fixture's stamp is UTC-5 by declaration, so the guard is
+    # run on that clock (else a UTC CI box reads the row as saved 5 h
+    # before its own game and drops the detail).
+    from dashboard import builders_lcu_enrich as ble
+    monkeypatch.setattr(ble, "time", types.SimpleNamespace(
+        strptime=time.strptime,
+        mktime=lambda st: calendar.timegm(st) - STORE_UTC_OFFSET_S))
     try:
         out = blm._build_last_match(20)
     finally:

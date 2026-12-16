@@ -19,6 +19,7 @@ non-finite number reads as 0 (`_as_int`), a non-string name reads as "", and
 only the field that was bad degrades.
 """
 import math
+import time
 
 from dashboard._context import log as _log
 
@@ -524,6 +525,47 @@ def _game_id(value):
     list / dict, so only a real match id reaches Match-V5."""
     gid = _pid(value)
     return gid if gid is not None and gid > 0 else None
+
+
+# S144-U-929: clock slack for detail_is_later_game - the ingest route's own
+# gameEnd-vs-row window (dashboard/routes_last_match.py INGEST_TS_WINDOW_S).
+_DETAIL_ROW_SLACK_S = 180
+
+
+def detail_is_later_game(lcu_detail: object, row_ts: object,
+                         row_game_time_s: object) -> bool:
+    """Return True when a match row cannot be the game its LCU detail records.
+
+    The row's timestamp is the local wall-clock moment RC saved the
+    finished game, and the row's game_time_s is how long the operator was
+    in it, so the row's own game was created no later than
+    ``row_ts - game_time_s``. A detail created after that (beyond
+    _DETAIL_ROW_SLACK_S) records a LATER game. The pre-item-211 ingest race
+    stamped the next game's detail on the previous row (measured read-only
+    2026-12-16: 10 of 247 non-empty details, all on rows saved
+    2026-05-16..05-24, 561 s to 5.1 h early). The check only fires in that
+    impossible direction: a player who leaves early is saved before the
+    game ends, which is legitimate (one such row measured, game_time 458 s
+    of a 946 s game).
+
+    Returns:
+        False - keep the detail - whenever a value is missing or
+        unreadable: no evidence is never a mismatch. Never raises.
+
+    """
+    if not isinstance(lcu_detail, dict) or not isinstance(row_ts, str):
+        return False
+    created_ms = _as_int(lcu_detail.get("gameCreation"))
+    if created_ms <= 0:
+        return False
+    try:
+        # Local wall clock, the way performance_tracker writes the column.
+        saved_unix = time.mktime(time.strptime(row_ts.strip(),
+                                               "%Y-%m-%d %H:%M:%S"))
+    except (ValueError, OverflowError, OSError):
+        return False
+    played = max(_as_int(row_game_time_s), 0)
+    return saved_unix + _DETAIL_ROW_SLACK_S < created_ms / 1000 + played
 
 
 def rewind_match_id(lcu_detail: object) -> "str | None":
