@@ -363,10 +363,16 @@ def _validate_spec(spec: _ConfigSpec) -> ValidationResult:
     )
 
 
-# heartbeat_interval_s and command_poll_interval_s are read by main.py when
-# constructing DevRuntime (non-frozen). They are absent from the live
-# rc_config.json (main.py falls back to hardcoded defaults of 1.0 / 0.5), so
-# they are validated as optional keys here.
+# heartbeat_interval_s and command_poll_interval_s are read by main.py (FROZEN)
+# when constructing DevRuntime. They are absent from the live rc_config.json
+# (main.py falls back to hardcoded defaults of 1.0 / 0.5), so they are
+# validated as optional keys here. startup_heartbeat_timeout_s is the
+# supervisor's startup grace (ops/rc_supervisor.py, FROZEN; default 30.0),
+# absent from the live file too. S144-P-1234: bridge_poll_interval_seconds,
+# image_retention_days and control_file_retention_hours left this spec - their
+# only reader, ops/rc_file_bridge.py, was deleted with the cross-Claude bridge
+# (ADR-012). tests/test_rc_config_keys_s144p1234.py pins every key the
+# supervisor and main.py read as declared here, and every key here as read.
 _RC_CONFIG_SPEC = _ConfigSpec(
         rel_path="ops/rc_config.json",
         required_keys=[
@@ -377,9 +383,9 @@ _RC_CONFIG_SPEC = _ConfigSpec(
             "heartbeat_interval_s",       # read by main.py -> DevRuntime; default 1.0
             "command_poll_interval_s",    # read by main.py -> DevRuntime; default 0.5
             "max_heartbeat_age_seconds", "poll_interval_seconds",
+            "startup_heartbeat_timeout_s",  # read by the supervisor; default 30.0
             "max_restart_attempts", "restart_window_seconds",
-            "restart_cooldown_seconds", "bridge_poll_interval_seconds",
-            "image_retention_days", "control_file_retention_hours",
+            "restart_cooldown_seconds",
             "backup_retention_count", "deploy_script", "api_key_file",
         ],
         field_types={
@@ -393,12 +399,10 @@ _RC_CONFIG_SPEC = _ConfigSpec(
             "command_poll_interval_s":    "number",
             "max_heartbeat_age_seconds":  "number",
             "poll_interval_seconds":      "number",
+            "startup_heartbeat_timeout_s": "number",
             "max_restart_attempts":       "integer",
             "restart_window_seconds":     "number",
             "restart_cooldown_seconds":   "number",
-            "bridge_poll_interval_seconds": "number",
-            "image_retention_days":       "integer",
-            "control_file_retention_hours": "number",
             "backup_retention_count":     "integer",
         },
         is_optional_file=False,

@@ -19,12 +19,10 @@
     "command_poll_interval_s",
     "max_heartbeat_age_seconds",
     "poll_interval_seconds",
+    "startup_heartbeat_timeout_s",
     "max_restart_attempts",
     "restart_window_seconds",
     "restart_cooldown_seconds",
-    "bridge_poll_interval_seconds",
-    "image_retention_days",
-    "control_file_retention_hours",
     "backup_retention_count",
     "deploy_script",
     "api_key_file"
@@ -41,12 +39,10 @@
     "command_poll_interval_s":    "number",
     "max_heartbeat_age_seconds":  "number",
     "poll_interval_seconds":      "number",
+    "startup_heartbeat_timeout_s": "number",
     "max_restart_attempts":       "integer",
     "restart_window_seconds":     "number",
     "restart_cooldown_seconds":   "number",
-    "bridge_poll_interval_seconds": "number",
-    "image_retention_days":       "integer",
-    "control_file_retention_hours": "number",
     "backup_retention_count":     "integer"
   },
 

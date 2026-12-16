@@ -1,5 +1,5 @@
 {
-  "_doc": "Canonical runtime config for Amberstone ops stack. This is the single source of truth for the supervisor, file bridge, and self-monitor. config/runtime.json is a legacy install-time file and is not read by the ops stack.",
+  "_doc": "Canonical runtime config for Amberstone ops stack. This is the single source of truth for the supervisor, DevRuntime (main.py) and self-monitor. config/runtime.json is a legacy install-time file and is not read by the ops stack.",
 
   "_paths_note":            "Path values are repo-relative (MAIN 2246 sec 3: no machine path in a tracked file). Readers resolve them against the checkout root derived from their own file location (ops/rc_supervisor.py resolve_config_paths), never the process CWD; an absolute value is a per-host override.",
   "project_root":           ".",
@@ -17,16 +17,11 @@
   "restart_window_seconds": 120,
   "restart_cooldown_seconds": 300,
 
-  "_bridge_settings":       "----------------------------------------------",
-  "bridge_poll_interval_seconds": 0.5,
-
   "_security":              "----------------------------------------------",
   "admin_bridge_enabled":   false,
-  "_admin_bridge_note":     "Set true ONLY for manual development sessions. NEVER in production. Enables shell/start_process in DevRuntime and run_powershell in FileBridge.",
+  "_admin_bridge_note":     "Set true ONLY for manual development sessions. NEVER in production. Enables shell/start_process in DevRuntime.",
 
   "_retention":             "----------------------------------------------",
-  "image_retention_days":   2,
-  "control_file_retention_hours": 24,
   "backup_retention_count": 10,
 
   "_self_monitor":          "----------------------------------------------",

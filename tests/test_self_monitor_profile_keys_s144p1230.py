@@ -157,9 +157,9 @@ def _module_assign(source: str, name: str) -> ast.expr:
     tree = ast.parse(source)
     values = []
     for node in tree.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == name:
-            values.append(node.value)
-        elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+        annotated = isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == name
+        plain = isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)
+        if annotated or plain:
             values.append(node.value)
     assert len(values) == 1, f"{name} is assigned {len(values)} times at module level, expected once"
     return values[0]

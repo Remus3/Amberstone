@@ -38,11 +38,16 @@ Owns:
 - `admin_bridge_enabled` (security gate for shell/process commands)
 - `max_heartbeat_age_seconds` (supervisor heartbeat window)
 - `poll_interval_seconds` (supervisor main loop tick)
+- `startup_heartbeat_timeout_s` (supervisor startup grace)
 - `max_restart_attempts`, `restart_window_seconds`, `restart_cooldown_seconds`
   (supervisor circuit-breaker limits)
-- `bridge_poll_interval_seconds` (file bridge polling)
-- `image_retention_days`, `control_file_retention_hours`, `backup_retention_count`
-  (retention/cleanup)
+- `backup_retention_count` (deploy backup retention)
+- `deploy_script`, `api_key_file` (supervisor deploy and key paths)
+- `heartbeat_interval_s`, `command_poll_interval_s` (DevRuntime, read by main.py)
+
+S144-P-1234 retired `bridge_poll_interval_seconds`, `image_retention_days` and
+`control_file_retention_hours`: their only reader, `ops/rc_file_bridge.py`, was
+deleted with the cross-Claude bridge (ADR-012).
 
 Does NOT own: coaching behaviour, hot-reload policy, feature flags.
 
