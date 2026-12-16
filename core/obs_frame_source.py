@@ -246,7 +246,9 @@ def loop_settings(cfg: object) -> dict | None:
     # the helpers this facade vets its own config with: the host and port as
     # _conn_params reads them, a JSON true for frame_source (_flag_on), a
     # clamped frame timeout and a finite interval in
-    # [_MIN_INTERVAL_S, _MAX_INTERVAL_S].
+    # [_MIN_INTERVAL_S, _MAX_INTERVAL_S]. The recorder's session factory
+    # in core/obs_recorder.py takes its url and password from here as well,
+    # per S144-P-1258.
     if not isinstance(cfg, dict):
         return None
     params = _conn_params(cfg)
