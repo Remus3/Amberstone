@@ -74,7 +74,7 @@ THE PINNED DETECTABLE SIGNATURE (content-level, positive proof)
     rather than guessing.
 
 USAGE
-    python tools/hz_shadow_arena_contamination.py --report
+    python tools/hz_shadow_arena_contamination.py
     python tools/hz_shadow_arena_contamination.py --flag --source <backup> --backup <path>
 
 Writes are atomic (core.polled_json.atomic_write_bytes) and byte-preserving for every row that is

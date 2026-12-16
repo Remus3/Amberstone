@@ -115,7 +115,7 @@ def _groups() -> dict:
 
 
 def _missing_groups(groups: dict) -> dict:
-    """unique key -> finished SR set, for every key of two or more finished
+    """Unique key -> finished SR set, for every key of two or more finished
     items that no non-chain group holds exactly."""
     held = [set(g["items"]) for g in groups.values()
             if not g.get("upgrade_chain")]
