@@ -713,12 +713,15 @@ function _setTakeaway(qr) {
     wrap.dataset.kind = "";
     textEl.textContent = "";
     textEl.removeAttribute("title");
+    textEl.removeAttribute("data-tt");
     return;
   }
   labelEl.textContent = pick.label;
   textEl.textContent = pick.item.text;
+  // S144-U-852: a cleared why clears the app tooltip's copy (data-tt) too,
+  // so the next hover never shows the old pick's why.
   if (pick.item.why) textEl.title = pick.item.why;
-  else textEl.removeAttribute("title");
+  else { textEl.removeAttribute("title"); textEl.removeAttribute("data-tt"); }
   wrap.dataset.kind = pick.kind;
   wrap.hidden = false;
 }

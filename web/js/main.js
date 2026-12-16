@@ -3128,7 +3128,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     img.alt = name;
     if (name) img.title = name;
-    else img.removeAttribute("title");
+    // S144-U-852: clear the app tooltip's copy with the title.
+    else { img.removeAttribute("title"); img.removeAttribute("data-tt"); }
   }
   // R30 page-7: item icons - read the build's items at a glance, not just
   // the "N items" count. Names resolve to ids via _resolveItemId
@@ -8095,6 +8096,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           a => a && typeof a === "object" && a.status === "ready");
         latest = fresh;
         badge.removeAttribute("title");
+        badge.removeAttribute("data-tt");  // S144-U-852: the tooltip's copy
         countEl.textContent = fresh.length;
         if (fresh.length > 0) {
           badge.classList.remove("hidden");
@@ -9316,7 +9318,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const lifted = new Set();          // controls whose title is lifted now
     const restoredAs = new WeakMap();  // control -> the title we put back
     const AD_MARK = "data-tt-ad";      // aria-description set by this code
+    // S144-U-852: the data-tt this code COPIED from a title. When a panel
+    // later clears that title (a pick with no "why") and data-tt still
+    // holds the copy, the copy is stale: drop it, so the next hover or
+    // focus never shows words that are no longer on screen. A data-tt the
+    // panel wrote itself is never in this map, so it is never dropped.
+    const copied = new WeakMap();
+    function dropStaleCopy(el) {
+      if (el.hasAttribute("title") || lifted.has(el) || !copied.has(el)) {
+        return;
+      }
+      const c = copied.get(el);
+      copied.delete(el);
+      restoredAs.delete(el);
+      if (el.getAttribute("data-tt") === c) el.removeAttribute("data-tt");
+    }
     function capture(el) {
+      dropStaleCopy(el);
       if (el.hasAttribute("title")) {
         const t = el.getAttribute("title");
         // A title we put back that nobody has changed since is not newer
@@ -9324,6 +9342,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const ours = restoredAs.get(el);
         if (t && !(ours !== undefined && ours === t &&
                    el.hasAttribute("data-tt"))) {
+          if (el.getAttribute("data-tt") !== t) copied.set(el, t);
           el.setAttribute("data-tt", t);
         }
         restoredAs.delete(el);
@@ -9414,6 +9433,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // back to plain `data-tt`/`title` text-only path otherwise.
       // S144-U-849: the focus path reads the title without stripping it.
       const html = el.getAttribute("data-tt-html");
+      if (focus) dropStaleCopy(el);  // S144-U-852
       const text = focus
         ? (el.getAttribute("title") || el.getAttribute("data-tt") || "")
         : capture(el);
