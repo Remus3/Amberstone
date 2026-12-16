@@ -1,8 +1,13 @@
 {
   "_comment": [
-    "EXAMPLE shape only. The live file is gitignored: it is a compiled list of",
-    "other people's ladder accounts and is not ours to redistribute.",
-    "Regenerate with tools/ladder_role_scout.py, which needs a Riot API key."
+    "EXAMPLE shape only. The live file data/ladder_role_mains.json is gitignored:",
+    "it is a compiled list of other people's ladder accounts and is not ours to",
+    "redistribute. Its one writer is tools/ladder_role_scout.py (needs a Riot API",
+    "key); its one reader is tools/timeline_ingest.py --source ladder, which reads",
+    "every role's riot_id. roles is keyed by core.replay_roster.ROLES. Each row:",
+    "share = role_games / sampled_games, at or above min_share. accounts_dropped",
+    "and match_failures count failed ids and match calls (non-zero = a thin file).",
+    "Shape pinned by tests/test_ladder_role_mains_example_keys_s144p1251.py."
   ],
   "generated_at_unix": 0,
   "tiers": "challenger",
@@ -10,19 +15,21 @@
   "sampled_per_account": 8,
   "roles": {
     "TOP": [
-      {"riot_id": "ExampleTop#NA1", "lp": 0, "role_games": 0, "sampled_games": 0, "share": 1.0}
+      {"riot_id": "ExampleTop#NA1", "lp": 0, "role_games": 8, "sampled_games": 8, "share": 1.0}
     ],
     "JUNGLE": [
-      {"riot_id": "ExampleJungle#NA1", "lp": 0, "role_games": 0, "sampled_games": 0, "share": 1.0}
+      {"riot_id": "ExampleJungle#NA1", "lp": 0, "role_games": 8, "sampled_games": 8, "share": 1.0}
     ],
-    "MIDDLE": [
-      {"riot_id": "ExampleMid#NA1", "lp": 0, "role_games": 0, "sampled_games": 0, "share": 1.0}
+    "MID": [
+      {"riot_id": "ExampleMid#NA1", "lp": 0, "role_games": 8, "sampled_games": 8, "share": 1.0}
     ],
-    "BOTTOM": [
-      {"riot_id": "ExampleBot#NA1", "lp": 0, "role_games": 0, "sampled_games": 0, "share": 1.0}
+    "BOT": [
+      {"riot_id": "ExampleBot#NA1", "lp": 0, "role_games": 8, "sampled_games": 8, "share": 1.0}
     ],
-    "UTILITY": [
-      {"riot_id": "ExampleSupport#NA1", "lp": 0, "role_games": 0, "sampled_games": 0, "share": 1.0}
+    "SUPPORT": [
+      {"riot_id": "ExampleSupport#NA1", "lp": 0, "role_games": 8, "sampled_games": 8, "share": 1.0}
     ]
-  }
+  },
+  "accounts_dropped": 0,
+  "match_failures": 0
 }
