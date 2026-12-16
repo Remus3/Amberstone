@@ -1235,7 +1235,12 @@ function gatedServer(initialPick) {
       const id = JSON.parse(init.body).comp_id;
       srv.posts.push(id);
       return new Promise((resolve) => {
-        srv.pending.push({ kind: "POST", go: () => { srv.pick = id; resolve({ body: { ok: true, selected_comp_id: id } }); } });
+        srv.pending.push({
+          kind: "POST",
+          go: () => { srv.pick = id; resolve({ body: { ok: true, selected_comp_id: id } }); },
+          // S144-U-864: the server refuses this pick; the stored pick stays
+          no: () => resolve({ ok: false, status: 500, body: { ok: false } }),
+        });
       });
     }
     const body = withSelected(readMock(), srv.pick);
@@ -1243,10 +1248,11 @@ function gatedServer(initialPick) {
       srv.pending.push({ kind: "GET", go: () => resolve({ body }) });
     });
   });
-  srv.release = async (kind) => {
+  srv.release = async (kind, refuse = false) => {
     const i = srv.pending.findIndex((p) => p.kind === kind);
     assert.ok(i >= 0, `no ${kind} in flight`);
-    srv.pending.splice(i, 1)[0].go();
+    const p = srv.pending.splice(i, 1)[0];
+    if (refuse) p.no(); else p.go();
     await flush();
     await flush();
   };
@@ -1329,4 +1335,92 @@ test("S144-U-863: a failed POST with a read in flight shows the stored pick, nev
   await srv.release("GET");
   assert.ok(pickedNames(t.body)[0].includes("Ahri line"));
   assert.strictEqual(srv.pending.length, 0);
+});
+
+// --- S144-U-864: a refused pick never undoes a newer pick, nor shows a refused one ----------
+
+const clickRow = (t, name) => t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes(name)).click();
+
+test("S144-U-864: two quick picks where the FIRST is refused keep the second pick on the card at every step", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "the newest pick painted");
+  await srv.release("POST", true); // the first pick is refused while the second is out
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("KDA 4"), `a refused older pick rolled the card back: ${seen[0]}`);
+  await srv.release("POST"); // the second pick is stored
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "still the newest pick after it is stored");
+  await srv.release("GET"); // the read made while the second POST was out
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"));
+  await srv.release("GET"); // the read after it: the stored pick
+  seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("KDA 4"), `the stored pick is not shown: ${seen[0]}`);
+  assert.strictEqual(srv.pending.length, 0, "no call left in flight");
+  assert.deepStrictEqual(srv.posts, ["l-0be63f1a98", "c-5d21e8a0b4"]);
+});
+
+test("S144-U-864: two quick picks both refused end on the STORED pick, never on the refused first one", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  await srv.release("POST", true);
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "the newest pick is still pending");
+  await srv.release("POST", true); // the newest is refused too
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Ahri line"), `a refused pick shows as Selected: ${seen[0]}`);
+  while (srv.pending.length) {
+    await srv.release("GET");
+    seen = pickedNames(t.body);
+    assert.ok(seen[0].includes("Ahri line"), `a read moved the card off the stored pick: ${seen[0]}`);
+  }
+  assert.strictEqual(srv.pending.length, 0);
+});
+
+test("S144-U-864: the newest pick refused while an older one is out shows the stored pick, then the older one once stored", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  // the newest POST is refused first; the older one is still on the wire
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true);
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Ahri line"), `the refused newest pick rolled back to an unstored pick: ${seen[0]}`);
+  older.go(); // the older pick is stored
+  await flush();
+  await flush();
+  while (srv.pending.length) await srv.release("GET");
+  seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the stored older pick is not shown: ${seen[0]}`);
+});
+
+test("S144-U-864: an older pick stored, then the newest refused, shows the stored older pick at once", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  await srv.release("POST"); // the older pick is stored
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "the newest pick is still pending");
+  await srv.release("POST", true); // the newest is refused
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the refused pick did not fall back to the stored one: ${seen[0]}`);
+  while (srv.pending.length) {
+    await srv.release("GET");
+    seen = pickedNames(t.body);
+    assert.ok(seen[0].includes("Yone line"), `a read moved the card off the stored pick: ${seen[0]}`);
+  }
 });

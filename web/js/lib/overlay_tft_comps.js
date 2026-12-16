@@ -870,6 +870,11 @@ export function createCompsController(deps = {}) {
     // one the player made, until a read started after the store says otherwise.
     picks: 0,
     posting: 0,
+    // S144-U-864: the pick the server last said it holds (a clean read, or a
+    // POST it accepted). A refused pick rolls the card back to it only when no
+    // newer pick was made - never to an older pick that may itself be refused,
+    // and never over a newer pick still on the wire.
+    stored: undefined,
     phase: undefined,
     mockPick: undefined,
     dom: null,
@@ -913,7 +918,11 @@ export function createCompsController(deps = {}) {
       if (isMock() && S.mockPick !== undefined) S.payload = _withPick(body, S.mockPick);
       else if (stalePick && S.payload && S.payload.book) {
         S.payload = _withPick(body, S.payload.book.selected_comp_id);
-      } else S.payload = body;
+      } else {
+        // a clean read (no pick since it started, none still being stored)
+        S.payload = body;
+        S.stored = body.book && body.book.selected_comp_id != null ? body.book.selected_comp_id : null;
+      }
       S.fetchState = "ok";
       S.retryAt = 0;
     } catch (_e) {
@@ -946,6 +955,7 @@ export function createCompsController(deps = {}) {
       return;
     }
     S.picks += 1;
+    const mine = S.picks;
     S.posting += 1;
     try {
       const r = await fetchFn(COMPBOOK_SELECT_URL, {
@@ -954,9 +964,14 @@ export function createCompsController(deps = {}) {
         body: JSON.stringify({ comp_id: compId }),
       });
       releaseBody(r); if (!r || !r.ok) throw new Error("select");  // RM-2174: reply never read
+      S.stored = compId;
     } catch (_e) {
-      S.payload = _withPick(S.payload, prev === undefined ? null : prev);
-      repaint();
+      // S144-U-864: a newer pick owns the card; only the newest pick rolls back
+      if (S.picks === mine) {
+        const back = S.stored !== undefined ? S.stored : prev;
+        S.payload = _withPick(S.payload, back === undefined ? null : back);
+        repaint();
+      }
     } finally {
       S.posting -= 1;
     }
