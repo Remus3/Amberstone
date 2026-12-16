@@ -1,13 +1,13 @@
 """S144-P-1235 - every key core/cost_tracker.py reads from its merged config is declared, in one owner file.
 
-``core/cost_tracker.py`` ``_read_config`` merges ``ops/rc_config.json`` and then
-``config/coach_settings.json`` into one dict (a key in both takes the coach_settings value), and
-``CostTracker`` reads three keys off it through its ``CFG_*`` constants: ``daily_budget_usd`` (the
-daily spend cap), ``warn_at_fraction`` (the banner's warn threshold) and ``disabled_coaches`` (the
-coach and API-gate kill-switch list, written back by ``set_coach_disabled`` into
-coach_settings.json). Measured 2026-12-16 on lane/repo: neither ``_RC_CONFIG_SPEC`` nor
-``_COACH_SETTINGS_SPEC`` in ``core/config_validator.py`` declared any of the three, so the boot
-validator never type-checked them. A string daily cap reached ``_budget_usd``'s ``float(...)``
+``core/cost_tracker.py`` ``_read_config`` reads ``ops/rc_config.json`` and
+``config/coach_settings.json`` into one dict, and ``CostTracker`` reads three keys off it
+through its ``CFG_*`` constants: ``daily_budget_usd`` (the daily spend cap),
+``warn_at_fraction`` (the banner's warn threshold) and ``disabled_coaches`` (the coach and
+API-gate kill-switch list, written back by ``set_coach_disabled`` into coach_settings.json).
+Measured 2026-12-16 on lane/repo: neither ``_RC_CONFIG_SPEC`` nor ``_COACH_SETTINGS_SPEC`` in
+``core/config_validator.py`` declared any of the three, so the boot validator never type-checked
+them. A string daily cap reached ``_budget_usd``'s ``float(...)``
 at call time instead, where a malformed value is logged and read as unlimited, so a typo turns
 the cap off with only a log line saying so.
 
@@ -20,8 +20,12 @@ Ownership decided in S144-P-1235:
 
 Both are optional keys, typed only. No range: RM-161 reserves ``field_ranges`` for knobs whose
 out-of-range value is destructive, and a negative cap reads as unlimited, the same as 0.
-A key can still be placed in the non-owner file and shadow the owner (the merge reads both), so
-that copy is not type-checked; this guard pins the declared owner, not the merge.
+S144-P-1238 (option A): ``_read_config`` takes each key ONLY from its owner file. Until then it
+merged both files whole, coach_settings last, so a spend key placed in coach_settings.json
+shadowed the rc_config copy without being type-checked (the validator checks each key in its
+owner only); a copy in the non-owner file is now ignored. Option B (declare the two spend keys
+in ``_COACH_SETTINGS_SPEC`` too) was rejected: it keeps two live homes for one cap. Neither live
+file carried a non-owner copy when this changed (read-only measurement, 2026-12-16).
 """
 
 from __future__ import annotations
@@ -141,17 +145,52 @@ def test_census_is_exactly_the_cfg_constants() -> None:
     assert _cfg_constants() == reads
 
 
-def test_read_config_merges_the_two_validated_files_coach_settings_last() -> None:
-    """The merge reads exactly the two files whose specs this guard checks, rc_config first."""
+def test_read_config_reads_the_two_validated_files() -> None:
+    """The reader opens exactly the two files whose specs this guard checks."""
     assert ct._RC_CFG == cv.APP_DIR / _RC_FILE
     assert ct._COACH_CFG == cv.APP_DIR / _COACH_FILE
-    tree = ast.parse((REPO_ROOT / _TRACKER).read_text(encoding="utf-8"))
-    func = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_read_config"]
-    assert len(func) == 1
-    loops = [n for n in ast.walk(func[0]) if isinstance(n, ast.For)]
-    assert len(loops) == 1
-    assert isinstance(loops[0].iter, ast.Tuple)
-    assert [getattr(e, "id", None) for e in loops[0].iter.elts] == ["_RC_CFG", "_COACH_CFG"]
+
+
+# A well-typed value per key, and a malformed copy that would turn the cap off
+# (or the kill-switch list into a string) if the non-owner file could shadow it.
+_GOOD: dict[str, object] = {"daily_budget_usd": 5.0, "warn_at_fraction": 0.5, "disabled_coaches": ["sr"]}
+_DECOY: dict[str, object] = {"daily_budget_usd": "five dollars", "warn_at_fraction": "most", "disabled_coaches": "sr"}
+
+
+def _point_tracker_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, dict]) -> None:
+    for rel, attr in ((_RC_FILE, "_RC_CFG"), (_COACH_FILE, "_COACH_CFG")):
+        path = tmp_path / rel
+        _write(path, files[rel])
+        monkeypatch.setattr(ct, attr, path)
+
+
+@pytest.mark.parametrize("key", sorted(_OWNERS))
+def test_read_config_takes_each_key_only_from_its_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str,
+) -> None:
+    """S144-P-1238: a copy in the non-owner file never shadows the validated owner copy."""
+    owner = _OWNERS[key][0]
+    other = _COACH_FILE if owner == _RC_FILE else _RC_FILE
+    files: dict[str, dict] = {_RC_FILE: {"model": "x"}, _COACH_FILE: {"model": "x"}}
+    files[owner][key] = _GOOD[key]
+    files[other][key] = _DECOY[key]
+    _point_tracker_at(tmp_path, monkeypatch, files)
+    assert ct._read_config() == {key: _GOOD[key]}
+    del files[owner][key]
+    _point_tracker_at(tmp_path, monkeypatch, files)
+    assert ct._read_config() == {}, f"{key!r} in {other} alone must be ignored"
+
+
+def test_a_coach_settings_cap_cannot_switch_the_rc_config_cap_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End to end through the default provider: the owner's cap is the one enforced."""
+    _point_tracker_at(
+        tmp_path, monkeypatch,
+        {_RC_FILE: {"daily_budget_usd": 5.0}, _COACH_FILE: {"daily_budget_usd": "five dollars"}},
+    )
+    tracker = ct.CostTracker(spend_dir=tmp_path / "spend")
+    assert tracker._budget_usd() == 5.0
 
 
 def test_every_merged_read_is_declared_by_exactly_one_spec() -> None:

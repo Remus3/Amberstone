@@ -93,9 +93,10 @@ Owns:
 
 Read by (NOT an exhaustive list - grep `coach_settings.json` before relying on
 it; RM-380): `coach_integration/_coach.py` and others.
-`core/cost_tracker.py` `_read_config` merges `ops/rc_config.json` and then this
-file into one dict, so a spend key placed here shadows the `ops/rc_config.json`
-copy and is not type-checked (the validator checks each key in its owner file).
+`core/cost_tracker.py` `_read_config` takes each key only from its owner file:
+`disabled_coaches` from this file, the spend keys from `ops/rc_config.json`. A
+spend key placed here is ignored, never a shadow of the validated
+`ops/rc_config.json` copy (S144-P-1238).
 Does NOT affect the control plane, supervisor, or self-monitor.
 
 ### config/feature_flags.json - Feature Policy Authority [Phase 1 Step 7]

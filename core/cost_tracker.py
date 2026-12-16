@@ -119,13 +119,17 @@ DEFAULT_PRICING = {
     "cache_write_mult": 1.25, "cache_read_mult": 0.10,
 }
 
-# Config keys, read from _read_config's merge of ops/rc_config.json and then
-# config/coach_settings.json (a key in both takes the coach_settings value).
-# Owners (S144-P-1235, core/config_validator.py): the budget and warn keys
-# belong to ops/rc_config.json, disabled_coaches to coach_settings.json.
+# Config keys, each read by _read_config ONLY from its owner file (S144-P-1235
+# owners, core/config_validator.py): the budget and warn keys from
+# ops/rc_config.json, disabled_coaches from config/coach_settings.json. A copy
+# in the other file is ignored (S144-P-1238): the validator type-checks a key
+# in its owner only, so a shadowing copy reached float() unchecked.
 CFG_DAILY_BUDGET_USD     = "daily_budget_usd"        # None / 0 = unlimited
 CFG_WARN_FRAC            = "warn_at_fraction"        # default 0.75
 CFG_COACH_DISABLED_MODES = "disabled_coaches"        # list[str], lowercase
+
+_RC_CFG_KEYS = (CFG_DAILY_BUDGET_USD, CFG_WARN_FRAC)
+_COACH_CFG_KEYS = (CFG_COACH_DISABLED_MODES,)
 
 DEFAULT_WARN_FRAC    = 0.75
 DEFAULT_DEDUPE_TTL_S = 2.0
@@ -381,10 +385,11 @@ def ledger_file_lock(spend_dir: Path) -> Generator[bool, None, None]:
 
 
 def _read_config() -> dict:
-    """Merge rc_config.json (operational) + coach_settings.json (per-mode)."""
+    """Read each config key from its owner file only (S144-P-1238)."""
     merged: dict = {}
-    for p in (_RC_CFG, _COACH_CFG):
-        merged.update(read_json_dict(p, default={}))
+    for p, keys in ((_RC_CFG, _RC_CFG_KEYS), (_COACH_CFG, _COACH_CFG_KEYS)):
+        data = read_json_dict(p, default={})
+        merged.update((k, data[k]) for k in keys if k in data)
     return merged
 
 

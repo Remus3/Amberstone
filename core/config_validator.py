@@ -374,9 +374,10 @@ def _validate_spec(spec: _ConfigSpec) -> ValidationResult:
 # (ADR-012). tests/test_rc_config_keys_s144p1234.py pins every key the
 # supervisor and main.py read as declared here, and every key here as read.
 # S144-P-1235: daily_budget_usd and warn_at_fraction are the spend cap and the
-# banner warn threshold core/cost_tracker.py reads from its merge of this file
-# and config/coach_settings.json; this file owns them (a malformed cap used to
-# reach float() at call time and read as unlimited, with no boot report).
+# banner warn threshold core/cost_tracker.py reads from this file only
+# (S144-P-1238 ignores a config/coach_settings.json copy); this file owns
+# them (a malformed cap used to reach float() at call time and read as
+# unlimited, with no boot report).
 _RC_CONFIG_SPEC = _ConfigSpec(
         rel_path="ops/rc_config.json",
         required_keys=[
