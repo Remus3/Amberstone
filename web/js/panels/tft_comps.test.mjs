@@ -890,6 +890,40 @@ test("S144-U-848: each row speaks its source words to a screen reader and to its
   assert.strictEqual(odd.byClass("tcb-pick")[0].getAttribute("aria-describedby"), oddSr.getAttribute("id"));
 });
 
+test("S144-U-850: each row button carries its source words as the app tooltip, never a title", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.origin !== "lobby");
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  assert.strictEqual(rows.length, 3);
+  const want = ["Pinned by you", "From your own games", "From set data, not played yet"];
+  rows.forEach((li, i) => {
+    for (const cls of ["tcb-pick", "tcb-toggle"]) {
+      const b = li.byClass(cls)[0];
+      assert.strictEqual(b.getAttribute("data-tt"), want[i], cls);
+      assert.strictEqual(b.getAttribute("title"), null, cls);
+    }
+  });
+  // the source turns unknown: no tooltip words left behind
+  body.book.comps[0].origin = "bogus";
+  body.book.comps[0].source_label = "";
+  mountTftCompBook(m.host, { tft_context: { phase: "post" } }, { doc: m.doc });
+  await flush();
+  const odd = m.sec.byClass("tcb-row").find((li) => li.dataset.compId === body.book.comps[0].comp_id);
+  for (const cls of ["tcb-pick", "tcb-toggle"]) {
+    assert.strictEqual(odd.byClass(cls)[0].getAttribute("data-tt"), null, cls);
+  }
+  // and back: a known source restores them
+  body.book.comps[0].origin = "operator";
+  body.book.comps[0].source_label = "PINNED";
+  mountTftCompBook(m.host, { tft_context: { phase: "lobby" } }, { doc: m.doc });
+  await flush();
+  for (const cls of ["tcb-pick", "tcb-toggle"]) {
+    assert.strictEqual(odd.byClass(cls)[0].getAttribute("data-tt"), "Pinned by you", cls);
+  }
+});
+
 test("css: S144-U-848 the source words are visually hidden, out of flow", () => {
   const m = CSS.match(/\.tft-compbook \.tcb-src-sr\s*\{([^}]*)\}/);
   assert.ok(m, "no .tcb-src-sr rule");

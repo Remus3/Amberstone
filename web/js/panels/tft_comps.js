@@ -451,9 +451,19 @@ function _paintRow(parts, r, filter, open) {
   else _clearTitle(parts.badge);
   _setText(parts.srcSr, r.source_title);
   _setHidden(parts.srcSr, !r.source_title);
+  // S144-U-850: the same words are the buttons' app tooltip (data-tt, never a
+  // native title: no second browser popup, no change to the accessible name),
+  // so a keyboard focus on Details or Select paints "From past lobbies"
+  // through the focus path of web/js/main.js initTooltips (S144-U-849). The
+  // badge is not their ancestor, so before this a focus painted nothing.
   for (const b of [parts.pick, parts.toggle]) {
-    if (r.source_title) _setAttr(b, "aria-describedby", parts.srcSr.getAttribute("id"));
-    else _dropAttr(b, "aria-describedby");
+    if (r.source_title) {
+      _setAttr(b, "aria-describedby", parts.srcSr.getAttribute("id"));
+      _setAttr(b, "data-tt", r.source_title);
+    } else {
+      _dropAttr(b, "aria-describedby");
+      _dropAttr(b, "data-tt");
+    }
   }
   _setText(parts.label, r.label);
   _setHidden(parts.inf, !r.inferred);
