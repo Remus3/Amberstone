@@ -22,6 +22,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 import { localCellId, findLocalCell } from "./local_cell.js";
+import { queueIdOf, queueName } from "./queue_names.js";
+import { CS_ADAPT_MODE } from "./cs_adaptation.js";
 import { __test as dsm } from "../panels/ds_matchup.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -49,11 +51,15 @@ function constSpan(name) {
 
 // S144-U-754: _csvResolveRole reads its row value through _csvStr since
 // S144-U-712, so the extracted resolver carries that helper too.
+// S144-U-935: since S144-U-905 it reads the queue family through
+// _csvQueueFamily (queueIdOf over CS_ADAPT_MODE) and the Mayhem badge through
+// queueName, so the extracted resolver carries that helper and is handed the
+// REAL table and name helpers champ_select.js imports - never a stub table.
 const csvResolveRole = new Function(
-  "findLocalCell",
+  "findLocalCell", "queueIdOf", "queueName", "CS_ADAPT_MODE",
   constSpan("_ROLE_FROM_LCU") + "\n" + fnSpan("_csvStr") + "\n" +
-  fnSpan("_csvResolveRole") +
-  "\nreturn _csvResolveRole;")(findLocalCell);
+  fnSpan("_csvQueueFamily") + "\n" + fnSpan("_csvResolveRole") +
+  "\nreturn _csvResolveRole;")(findLocalCell, queueIdOf, queueName, CS_ADAPT_MODE);
 
 // The -1 sentinel next to a real cell -1 row: the row must NOT be adopted.
 const SENTINEL_CS = {
@@ -129,6 +135,10 @@ test("_csvResolveRole: a real local cell still resolves its role", () => {
   assert.strictEqual(csvResolveRole({ ...REAL_CS, local_cell: 1 }), "JNG");
   // Mode badges are untouched by the cell guard.
   assert.strictEqual(csvResolveRole({ ...SENTINEL_CS, queue_id: 2400 }), "MAYHEM");
+  // S144-U-935: the family comes from the real table (S144-U-905), so an
+  // ARAM-family queue outside the old 450 / 920 / 2400 list badges too.
+  assert.strictEqual(csvResolveRole({ ...SENTINEL_CS, queue_id: 720 }), "ARAM");
+  assert.strictEqual(csvResolveRole({ ...SENTINEL_CS, queue_id: 1700 }), "ARENA");
 });
 
 // -- ds_matchup.js _myRole ----------------------------------------------------

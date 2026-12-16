@@ -1,4 +1,5 @@
-"""
+"""Pin S144-U-909: the Pre-Game Lobby header names a queue from the one table.
+
 tests/snapshot_panels/test_lobby_queue_name_one_table_s144u909.py
 
 S144-U-909: the Pre-Game Lobby header (#lv-queue-name) names a queue from

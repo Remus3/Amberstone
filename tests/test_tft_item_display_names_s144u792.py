@@ -83,9 +83,12 @@ def test_non_id_is_empty(raw):
 
 
 def test_every_restored_name_only_restores_punctuation_and_fits():
-    """Over every non-DA_ item id in the set data: the served name is ASCII,
+    """Every restored non-DA_ item name only restores punctuation and fits.
+
+    Over every non-DA_ item id in the set data: the served name is ASCII,
     at most 40 chars, and spells the same letters and digits as the id's
-    split. (A DA_ id takes its own row since S144-U-795; that file pins it.)"""
+    split. (A DA_ id takes its own row since S144-U-795; that file pins it.)
+    """
     items = json.loads(_CDRAGON.read_text(encoding="utf-8"))["items"]
     restored = 0
     for it in items:

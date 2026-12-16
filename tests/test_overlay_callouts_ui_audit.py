@@ -673,7 +673,10 @@ def test_overlay_layout_still_owns_the_classes_this_panel_must_not_touch():
     out = _run_node(
         """
 globalThis.window = { innerWidth: 1920, innerHeight: 1080 };
-globalThis.document = { body: {} };
+// S144-U-935: _applyPos ends in _refreshRooms (S144-U-822), which looks each
+// room widget up with document.querySelector. This page has no other widget,
+// so the lookup finds none and no room cap is touched.
+globalThis.document = { body: {}, querySelector: () => null };
 globalThis.getComputedStyle = () => ({ zoom: "1" });
 const { _internals } = await import("__URI__");
 function mount() {
