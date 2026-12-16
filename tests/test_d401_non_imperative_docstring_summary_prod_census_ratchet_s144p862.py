@@ -683,7 +683,7 @@ _CENSUS = {
     "tools/text_first_guard.py": 3,
     "tools/tft_cv_accuracy.py": 3,
     "tools/timeline_ingest.py": 3,
-    "tools/truth_gate.py": 6,
+    "tools/truth_gate.py": 5,
     "vision_server/__init__.py": 1,
     "vision_server/_config.py": 2,
     "vision_server/_frame.py": 3,
@@ -693,13 +693,13 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1968
+_TOTAL = 1967
 _FILES = 630
 _TOP_DIRS = {
-    "core": 597, "tools": 527, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 597, "tools": 526, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1968, "function": 1967, "async_function": 1, "module_level": 1887,
+    "docstring_node": 1967, "function": 1966, "async_function": 1, "module_level": 1886,
     "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1204, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 

@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211, S144-P-1212, S144-P-1216).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211, S144-P-1212, S144-P-1216, S144-P-1220).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -245,6 +245,16 @@ One more joined in S144-P-1216, from the def-line-only scan above:
   since; ``main``'s roster block is pinned there through ``--in-place`` and
   ``--dry-run`` runs over a fake generator.
 
+One more joined in S144-P-1220, from the def-line-only scan above:
+
+- tools/truth_gate.py ``refused_head``: added in 994e2fa6c8 (RM-757) as a
+  one-line view of ``launch_argv(argv)[1]`` and never called outside
+  tests/test_truth_gate.py and tests/test_truth_gate_head_hardening_rm775.py
+  (``git log -S`` names that commit alone). ``run_suite_fresh`` calls
+  ``launch_argv`` itself, because it launches the rewritten argv as well as
+  reading the refused head; the tests now read the head through
+  ``launch_argv``, the function that decides it.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -337,6 +347,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tools/regen_arena_laning_table.py": (
         ("shipped_roster",),
         ("read_table", "table_path", "covered_pairs", "main"),
+    ),
+    "tools/truth_gate.py": (
+        ("refused_head",),
+        ("launch_argv", "_resolve_head", "run_suite_fresh"),
     ),
 }
 # module -> names gone from that module only (another module binds the same
@@ -501,3 +515,7 @@ def test_token_scanner_controls():
     assert _token_hits("roster = tool.shipped_roster(PATCH)") == ["shipped_roster"]
     assert _token_hits("status, payload = read_table(table_path(patch))") == []
     assert _token_hits("def test_in_place_uses_the_shipped_roster(tool):") == []
+    assert _token_hits("head = truth_gate.refused_head(argv)") == ["refused_head"]
+    assert _token_hits("from tools.truth_gate import refused_head, split_cmd") == ["refused_head"]
+    assert _token_hits("argv, head = launch_argv(split_cmd(cmd))") == []
+    assert _token_hits("def test_refused_head_literal_path(monkeypatch):") == []

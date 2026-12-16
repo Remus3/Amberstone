@@ -90,15 +90,15 @@ def test_string_form_head_with_an_inner_quote_is_refused(monkeypatch, tmp_path):
 
 def test_quoted_head_is_refused_before_any_path_lookup(monkeypatch):
     _, which = _win(monkeypatch, {'py"thon.exe': _WIN_PY})
-    assert truth_gate.refused_head(['py"thon.exe', "a"]) == 'py"thon.exe'
+    assert truth_gate.launch_argv(['py"thon.exe', "a"])[1] == 'py"thon.exe'
     assert which.asked == []
 
 
 def test_one_matched_outer_quote_layer_is_still_accepted(monkeypatch):
     """The RM-757 contract for a quoted path with a space is kept."""
     _win(monkeypatch)
-    assert truth_gate.refused_head(['"C:\\some dir\\python.exe"', "a"]) is None
-    assert truth_gate.refused_head([_WIN_PY, "-c", 'print("x")']) is None
+    assert truth_gate.launch_argv(['"C:\\some dir\\python.exe"', "a"])[1] is None
+    assert truth_gate.launch_argv([_WIN_PY, "-c", 'print("x")'])[1] is None
 
 
 def test_posix_quoted_head_is_unchanged(monkeypatch, tmp_path):
