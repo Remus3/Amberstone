@@ -13,16 +13,19 @@ NAME (a whole-word match of the file stem) in at least one tracked non-test code
 sit in `_TEST_ONLY_BASELINE`. In a `.py` file only CODE counts: comments and module /
 class / function docstrings are dropped (S144-P-1237 - an importer-list docstring
 hid core/meta_crawl.py), while a string literal in code (a dynamic import path)
-still counts. The match is otherwise deliberately loose (a bare word, not an import
-statement), so a name collision can only HIDE an unwired module, never invent one:
-every baseline row is genuinely unreferenced by shipped code. A new module
-that nothing ships a reference to fails `test_no_new_test_only_modules`; a baseline
-row that gains a consumer (or is deleted) fails `test_baseline_is_exact` until it is
-dropped. The set only shrinks. Documented-as-unwired is a state, not a licence to
-delete: removal needs the prove-it-dead bar and the owner row (see the reason per row).
+still counts. A non-Python launcher drops its full-line comments (`#`, a .ps1
+`<# ... #>` block, REM / :: in .bat / .cmd; S144-P-1239). The match is otherwise
+deliberately loose (a bare word, not an import statement), so a name collision
+can only HIDE an unwired module, never invent one: every baseline row is
+genuinely unreferenced by shipped code. A new module that nothing ships a
+reference to fails `test_no_new_test_only_modules`; a baseline row that gains a
+consumer (or is deleted) fails `test_baseline_is_exact` until it is dropped.
+The set only shrinks. Documented-as-unwired is a state, not a licence to delete:
+removal needs the prove-it-dead bar and the owner row (see the reason per row).
 
 Measured 2026-11-06 at local main plus this lane's commits: 9 modules. Re-measured
-2026-12-16 with the code-only scan (S144-P-1237): 19 modules.
+2026-12-16 with the code-only scan (S144-P-1237): 19 modules; unchanged once the
+launchers' full-line comments were dropped too (S144-P-1239).
 """
 from __future__ import annotations
 
@@ -109,6 +112,44 @@ def _code_words(text: str) -> set[str]:
     return words
 
 
+_BATCH_COMMENT = re.compile(r"\s*@?(?:rem\b|::)", re.IGNORECASE)
+
+
+def _launcher_words(rel: str, text: str) -> set[str]:
+    """Words of a non-Python launcher with its FULL-LINE comments dropped.
+
+    `#` lines in .ps1 / .sh / .yml / .yaml / .toml, a .ps1 `<# ... #>` block
+    opened at a line start (code after its `#>` stays), REM / @REM / :: lines in
+    .bat / .cmd (S144-P-1239). A trailing comment after code is kept: telling it
+    from a `#` inside a quoted string needs a per-language parser, and keeping it
+    can only hide an unwired module, never invent one.
+    """
+    ext = rel.rsplit(".", 1)[-1].lower()
+    kept: list[str] = []
+    in_block = False
+    for line in text.splitlines():
+        if in_block:
+            if "#>" in line:
+                in_block = False
+                kept.append(line.split("#>", 1)[1])
+            continue
+        stripped = line.lstrip()
+        if ext in ("bat", "cmd"):
+            if _BATCH_COMMENT.match(line):
+                continue
+        elif ext == "ps1" and stripped.startswith("<#"):
+            rest = stripped[2:]
+            if "#>" in rest:
+                kept.append(rest.split("#>", 1)[1])
+            else:
+                in_block = True
+            continue
+        elif stripped.startswith("#"):
+            continue
+        kept.append(line)
+    return _words("\n".join(kept))
+
+
 def _unreferenced(modules: list[str], corpus: dict[str, set[str]]) -> list[str]:
     """Modules whose file stem is a word in no OTHER corpus file."""
     out = []
@@ -130,7 +171,7 @@ def _tree() -> tuple[list[str], dict[str, set[str]]]:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        corpus[rel] = _code_words(text) if rel.endswith(".py") else _words(text)
+        corpus[rel] = _code_words(text) if rel.endswith(".py") else _launcher_words(rel, text)
         if (rel.endswith(".py") and rel.split("/", 1)[0] in _LIBRARY_PACKAGES
                 and "/" in rel and not rel.endswith("__init__.py")):
             modules.append(rel)
@@ -183,6 +224,33 @@ def test_a_comment_or_docstring_mention_is_not_a_consumer():
     assert _unreferenced(mods, corpus) == ["core/d_mod.py"]
     # Unparseable source falls back to the loose word scan (hides, never invents).
     assert "g_mod" in _code_words("def (:\n  g_mod\n")
+
+
+def test_a_launcher_comment_line_is_not_a_consumer():
+    # S144-P-1239: a non-Python launcher drops its FULL-LINE comments only (`#` in
+    # .ps1 / .sh / .yml / .yaml / .toml, a `<# ... #>` block opened at a line start
+    # in .ps1, REM / @REM / :: in .bat / .cmd). A trailing comment after code stays
+    # in the scan, so a `#` inside a quoted string can never drop a real launch.
+    ps1 = ("# runs h_mod\n<# help: h_mod\n   still h_mod #> $x = 1\n"
+           "python -m core.i_mod  # i_mod tail\n$s = \"a #b core.j_mod\"\n")
+    bat = "REM h_mod\n@rem h_mod\n:: h_mod\npython -m core.k_mod\n"
+    yml = "  # h_mod\nrun: python -m core.l_mod\n"
+    words = _launcher_words("ops/run.ps1", ps1)
+    assert "h_mod" not in words and {"i_mod", "j_mod", "x"} <= words
+    assert "h_mod" not in _launcher_words("scripts/run.bat", bat)
+    assert "k_mod" in _launcher_words("scripts/run.cmd", bat)
+    assert "h_mod" not in _launcher_words(".github/workflows/ci.yml", yml)
+    assert "l_mod" in _launcher_words(".github/workflows/ci.yml", yml)
+    # A `#` line in a .bat file is code, not a comment; REM in a .sh file is code.
+    assert "h_mod" in _launcher_words("scripts/run.bat", "# h_mod\n")
+    assert "h_mod" in _launcher_words("scripts/run.sh", "REM h_mod\n")
+    corpus = {
+        "ops/run.ps1": _launcher_words("ops/run.ps1", ps1),
+        "scripts/run.bat": _launcher_words("scripts/run.bat", bat),
+        "core/h_mod.py": _code_words("x = 1\n"),
+        "core/k_mod.py": _code_words("y = 2\n"),
+    }
+    assert _unreferenced(["core/h_mod.py", "core/k_mod.py"], corpus) == ["core/h_mod.py"]
 
 
 def test_no_new_test_only_modules():
