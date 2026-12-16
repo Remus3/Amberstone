@@ -28,7 +28,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import random
 import time
 
 import pytest
@@ -183,7 +182,7 @@ def test_publisher_ignores_a_system_proxy(proxy_env):
 
 
 def test_publisher_keep_warm_frame_over_one_mib_arrives(no_proxy_env):
-    image = random.Random(919).randbytes(_BIG)
+    image = (bytes(range(256)) * (_BIG // 256 + 1))[:_BIG]
     assert _run_coro(_publisher_grab(image)) == image
 
 
