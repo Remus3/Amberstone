@@ -1638,7 +1638,24 @@ export function amIdleSubLine(mode, phase) {
 // champ select had just called it MAYHEM. gameMode is the feed's own
 // gameData.gameMode (liveclient.game_mode); it only refines the mode word
 // where RC folded the mode, and never replaces a mode RC did not fold.
-const _AM_SUB_GAME_MODE = { aram: { KIWI: "ARAM MAYHEM" } };
+//
+// S144-U-894: RC also folds the rotating modes into its own "brawl"
+// (core/game_snapshot.py), and "BRAWL" is the name of a different Riot mode
+// RC never touches, so a URF game read "BRAWL - Smolder - 11:00". The words
+// are the queue names champ_select.js _CSV_QUEUE_NAMES already uses
+// (upper-cased); ARURF, which has no row there, is the word
+// lib/bench_cohort.js _WHO uses. GAMEMODEX has no game name RC tracks and
+// keeps "BRAWL".
+const _AM_SUB_GAME_MODE = {
+  aram: { KIWI: "ARAM MAYHEM" },
+  brawl: {
+    URF: "URF",
+    ARURF: "ARURF",
+    ONEFORALL: "ONE FOR ALL",
+    NEXUSBLITZ: "NEXUS BLITZ",
+    ULTBOOK: "ULTIMATE SPELLBOOK",
+  },
+};
 
 export function amLiveSubLine(mode, champion, clock, gameMode) {
   const word = (v) => {

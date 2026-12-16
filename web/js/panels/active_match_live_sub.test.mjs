@@ -72,8 +72,10 @@ test("a plain ARAM game, or no gameMode, keeps ARAM", () => {
 test("gameMode never renames a mode RC did not fold, and never fills a missing mode", () => {
   assert.strictEqual(amLiveSubLine("sr", "Jinx", "18:42", "KIWI"), "SR - Jinx - 18:42");
   assert.strictEqual(amLiveSubLine("arena", "Vayne", "18:27", "CHERRY"), "ARENA - Vayne - 18:27");
-  assert.strictEqual(amLiveSubLine("brawl", "Smolder", "11:00", "URF"), "BRAWL - Smolder - 11:00");
+  assert.strictEqual(amLiveSubLine("aram", "Ziggs", "9:47", "URF"), "ARAM - Ziggs - 9:47");
+  assert.strictEqual(amLiveSubLine("brawl", "Smolder", "11:00", "KIWI"), "BRAWL - Smolder - 11:00");
   assert.strictEqual(amLiveSubLine("-", "Ziggs", "9:47", "KIWI"), "GAME - Ziggs - 9:47");
+  assert.strictEqual(amLiveSubLine("-", "Ziggs", "9:47", "URF"), "GAME - Ziggs - 9:47");
   assert.strictEqual(amLiveSubLine(null, null, null, "KIWI"), "GAME - Game in progress");
 });
 
@@ -83,5 +85,25 @@ test("no gameMode input leaks the enum, the word phase or a bare dash segment", 
     const s = amLiveSubLine(m, "Ziggs", "9:47", g);
     assert.ok(!/phase|InProgress|KIWI/i.test(s), s);
     assert.ok(!s.split(" - ").some((seg) => seg.trim() === "-" || seg.trim() === ""), s);
+  }
+});
+
+// S144-U-894: RC folds the rotating modes into its own "brawl"; the feed's
+// gameMode names the game, in the queue words champ select already uses.
+test("a folded brawl game reads its own name, never BRAWL", () => {
+  const cases = [
+    ["URF", "URF"], ["ARURF", "ARURF"], ["ONEFORALL", "ONE FOR ALL"],
+    ["NEXUSBLITZ", "NEXUS BLITZ"], ["ULTBOOK", "ULTIMATE SPELLBOOK"],
+    [" urf ", "URF"], ["oneforall", "ONE FOR ALL"],
+  ];
+  for (const [gm, word] of cases) {
+    assert.strictEqual(amLiveSubLine("brawl", "Smolder", "11:00", gm), word + " - Smolder - 11:00", gm);
+  }
+  assert.strictEqual(amLiveSubLine("BRAWL", "Smolder", "-", "NEXUSBLITZ"), "NEXUS BLITZ - Smolder - Game in progress");
+});
+
+test("a brawl game with no named token keeps BRAWL", () => {
+  for (const gm of ["GAMEMODEX", "", "-", null, undefined, 7, {}, "toString", "__proto__", "BRAWL", "URF_2026"]) {
+    assert.strictEqual(amLiveSubLine("brawl", "Smolder", "11:00", gm), "BRAWL - Smolder - 11:00", String(gm));
   }
 });

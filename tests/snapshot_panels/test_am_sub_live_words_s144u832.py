@@ -49,7 +49,8 @@ _CASES = (
     # S144-U-892: the Mayhem feed (gameMode KIWI) names its game.
     ("mayhem", "ARAM MAYHEM - Ziggs - 9:47"),
     ("complete", "SR - Jinx - 31:20"),
-    ("brawl", "BRAWL - Smolder - 11:00"),
+    # S144-U-894: the brawl fixture is a URF feed (gameMode URF).
+    ("brawl", "URF - Smolder - 11:00"),
     ("tft", "TFT - Game in progress - live data unavailable"),
     ("tft_live", "TFT - stage 4-2"),
 )

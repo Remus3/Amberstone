@@ -91,7 +91,7 @@ def test_brawl_ui_mock_renders_the_served_brawl_state(mock_server, pw_browser):
         # The clock is the merged liveclient game_time, never a dash.
         assert page.evaluate(
             "document.getElementById('am-sub').textContent"
-        ) == "BRAWL - Smolder - 11:00"
+        ) == "URF - Smolder - 11:00"  # S144-U-894: the feed names its game
         call = page.evaluate(
             "document.getElementById('am-call-body').innerText"
         )
