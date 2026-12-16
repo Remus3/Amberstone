@@ -9347,14 +9347,52 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         }
         restoredAs.delete(el);
         el.removeAttribute("title");
-        if (t && !el.hasAttribute("aria-description") &&
-            !el.hasAttribute("aria-describedby")) {
+        // S144-U-856: a re-lift (the panel retitled a lifted control)
+        // rewrites the aria-description this code set; a panel's own
+        // description is still never touched.
+        if (t && (el.hasAttribute(AD_MARK) ||
+                  (!el.hasAttribute("aria-description") &&
+                   !el.hasAttribute("aria-describedby")))) {
           el.setAttribute("aria-description", t);
           el.setAttribute(AD_MARK, "");
         }
-        if (t) lifted.add(el);
+        if (t) {
+          lifted.add(el);
+          watchTitle(el);
+        }
       }
       return el.getAttribute("data-tt") || "";
+    }
+    // S144-U-856: a panel that writes a NEW title while the control's title
+    // is lifted (pointer inside) or while its tip is shown by focus. The
+    // tooltip never saw it: the tip and the aria-description kept the old
+    // words, and the new title brought the browser's own tooltip up beside
+    // the app tip. Watch the title of each control lifted or shown: lift a
+    // new one again, and let the shown tip re-read its words.
+    const retitled = (typeof MutationObserver === "function")
+      ? new MutationObserver((recs) => {
+          const seen = new Set();
+          for (const r of recs) {
+            const el = r.target;
+            if (seen.has(el) || !el.getAttribute("title")) continue;
+            seen.add(el);
+            if (lifted.has(el)) capture(el);
+            if (el === activeEl && tip.classList.contains("show") &&
+                !el.hasAttribute("data-tt-html")) {
+              const t = el.getAttribute("title") ||
+                        el.getAttribute("data-tt") || "";
+              if (t) {
+                tip.textContent = wrapSixWords(t);
+                requestAnimationFrame(place);
+              }
+            }
+          }
+        })
+      : null;
+    function watchTitle(el) {
+      if (retitled) {
+        retitled.observe(el, { attributes: true, attributeFilter: ["title"] });
+      }
     }
     function restoreTitle(el) {
       lifted.delete(el);
@@ -9440,6 +9478,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (!html && !text) return;
       activeEl = el;
       byFocus = !!focus;
+      watchTitle(el);  // S144-U-856: a new title re-reads the shown tip
       if (html) {
         renderTooltipHtml(tip, html);
       } else {
