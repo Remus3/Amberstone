@@ -17,19 +17,17 @@ aborted on every cycle for queue, ds, gated, research and uiux. The two lanes la
 a folded twin (repo, true-audit: the pre-fold tip is NOT an ancestor of main) did not
 take that path and synced cleanly.
 
-The marker only adds information when main does NOT carry the landed history by
-ancestry (a squash, cherry-pick or folded-twin landing): then landed..HEAD is exactly
-the lane commits that are new since the landing. When main already contains the marker,
-`git rebase main` (upstream = merge-base) replays exactly the lane commits main lacks,
-and when the lane already contains main there is nothing to sync at all.
+s197: the sync never rebases. A rebase rewrites lane commits, and every history rewrite,
+unpushed ranges included, needs a MAIN ORDER (kit v37, MAIN ruling 2026-12-07), so main
+is MERGED into the lane branch and every lane commit keeps its sha. That also removes the
+replay above: the landed marker no longer picks the operation, it only fills the log line.
 
-choose_sync(git, landed) returns the plan; the driver keeps its own execution (the
-ff-only merge through fleet_gitlock, the rebase as plain git with abort and park):
+choose_sync(git, landed) returns the plan; the driver keeps its own execution (both
+merges through fleet_gitlock, a conflicted one aborted with the lane left as it was):
 
   ff       HEAD is an ancestor of main: fast-forward (cycle 238's case).
-  current  main is an ancestor of HEAD: the lane already holds main; no rebase.
-  rebase   anything else, with args ("--onto", main, landed) only when the marker is a
-           commit, an ancestor of HEAD and NOT an ancestor of main; ("main",) otherwise.
+  current  main is an ancestor of HEAD: the lane already holds main; nothing to do.
+  merge    anything else: merge main into the lane branch.
 
 `git` is a callable taking git argv (without "git") and returning an object with a
 returncode, e.g. lambda *a: subprocess.run(["git", *a], cwd=wt, ...). Stdlib only, ASCII
@@ -41,13 +39,13 @@ from typing import Callable, NamedTuple
 
 FF = "ff"
 CURRENT = "current"
-REBASE = "rebase"
-KINDS = (FF, CURRENT, REBASE)
+MERGE = "merge"
+KINDS = (FF, CURRENT, MERGE)
 
 
 class SyncPlan(NamedTuple):
     kind: str          # one of KINDS
-    args: tuple        # rebase argv after "rebase" (empty unless kind == REBASE)
+    args: tuple        # always empty since s197 (it held the rebase argv)
     how: str           # one-line description for the cycle record / dry plan
     marker_state: str  # none / invalid / not_in_head / in_main / used
 
@@ -63,8 +61,8 @@ def is_ancestor(git: Callable, a: str, b: str) -> bool:
 def marker_state(git: Callable, landed: str, main: str = "main", head: str = "HEAD") -> str:
     """What the landed marker means for this sync: none (no marker), invalid (not a
     commit in this repo), not_in_head (the lane no longer carries it, e.g. rewritten by
-    an earlier rebase), in_main (main carries it by ancestry: the marker is stale and
-    adds nothing over the merge-base), used (the --onto upstream)."""
+    an earlier rebase), in_main (main carries it by ancestry), used (a squash or
+    folded-twin landing: main carries the content but not the commit)."""
     landed = (landed or "").strip()
     if not landed:
         return "none"
@@ -86,14 +84,11 @@ def choose_sync(git: Callable, landed: str = "", main: str = "main",
         return SyncPlan(FF, (), f"fast-forward to local {main}", "")
     state = marker_state(git, landed, main, head)
     if is_ancestor(git, main, head):
-        return SyncPlan(CURRENT, (), f"lane already contains local {main} - nothing to sync "
-                        f"(no rebase)", state)
-    if state == "used":
-        return SyncPlan(REBASE, ("--onto", main, landed.strip()),
-                        f"rebase --onto {main} {landed.strip()[:12]} (merger landed marker)",
+        return SyncPlan(CURRENT, (), f"lane already contains local {main} - nothing to sync",
                         state)
     why = {"in_main": f"landed marker {landed.strip()[:12]} already in {main}",
            "not_in_head": "landed marker not in the lane",
            "invalid": "landed marker not a commit",
+           "used": f"landed marker {landed.strip()[:12]} landed as a twin",
            "none": "no landed marker"}[state]
-    return SyncPlan(REBASE, (main,), f"rebase {main} ({why})", state)
+    return SyncPlan(MERGE, (), f"merge {main} into the lane ({why})", state)

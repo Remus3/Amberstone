@@ -150,9 +150,11 @@ def _ruff(*files):
         capture_output=True, text=True, encoding="utf-8", timeout=120, cwd=str(ROOT),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
     assert out.returncode in (0, 1), out.stderr[-400:]
-    return json.loads(out.stdout or "[]")
+    return json.loads(out.stdout)
 
 
+@pytest.mark.skipif(importlib.util.find_spec("ruff") is None,
+                    reason="ruff is not installed here, so the kit was not linted")
 def test_v37_the_gate_and_headless_files_are_ruff_clean_under_the_default_rules():
     findings = _ruff(KIT / "fleet_suite_gate.py", KIT / "fleet_headless.py")
     assert findings == [], [(f["filename"], f["code"]) for f in findings]
