@@ -14,8 +14,9 @@ Measured with Git Bash 5.2.37: each NOW_AT_RC shape run from <tmp>/caller
 behind a `git` function that prints its `-C` directory and whether `-n`
 was given runs the commit in rc with `-n`; each NOW_AT_OTHER shape runs
 it in other with `-n`. NOT_RUN shapes bash runs with no `-n`, or not at
-all. STILL_MISSED shapes bash runs in rc with `-n`; the gate still says
-False (filed residue, S144-Q-465).
+all. STILL_MISSED held the shapes bash runs in rc with `-n` that the
+gate still read False (filed residue, S144-Q-465); it is empty since
+S144-Q-465 (a) and (b) counted both.
 
 DECISIONS (recorded in the commit):
 - No new mode: the change runs under _FUNC_SELF_REDEF (S144-Q-428's
@@ -94,14 +95,12 @@ NOT_RUN = [
 ]
 # Bash runs the commit in rc; the gate still says False (filed residue,
 # S144-Q-465).
-STILL_MISSED = [
-    # A later top-level definition of the runner g drops its "xredefs"
-    # (S144-Q-445's rule), though f's call defines g again first.
-    "f(){ g(){ f(){ git -C ../rc commit $1; }; }; g; f $2; };"
-    " g(){ :; }; f a -n",
-    # The second shape (h defines f with no enclosing body carrying f)
-    # counts since S144-Q-465 (b): pinned in
-    # tests/test_stop_claim_gate_func_redef_uncarried_s144q465.py.
+STILL_MISSED: list = [
+    # Both filed shapes count now: the second (h defines f with no
+    # enclosing body carrying f) since S144-Q-465 (b), pinned in
+    # tests/test_stop_claim_gate_func_redef_uncarried_s144q465.py; the
+    # first (a later top-level body of the runner g) since S144-Q-465
+    # (a), pinned in tests/test_stop_claim_gate_func_redef_rec_s144q465.py.
 ]
 
 
@@ -172,11 +171,9 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_the_filed_residue_is_still_missed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
-    assert gate._has_bypass(shape) is False
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+def test_no_filed_residue_is_left():
+    # S144-Q-465 (a) and (b) moved the last two shapes out.
+    assert STILL_MISSED == []
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC + NOW_AT_OTHER)

@@ -4684,10 +4684,20 @@ def _func_redef_record(state: dict, kind: str, name: str,
     it holds to "subxredefs" under its NAME (bash defines those bodies
     inside that subshell only: _func_redef_view with sub), and one that
     holds none drops NAME from it, as does a closing "func" body.
+
+    S144-Q-465 (a): a held body carries its own records. Each "func"
+    body closing inside a function body is held with its record
+    ("recopen", keyed by the frame index, then by its name): the
+    (redefinition, other-name items, record items) it holds itself. A
+    closing "func" body hands what it holds to "recs" under its NAME,
+    or drops NAME from "recs" when it holds none. _func_redef_install
+    defines a held body with its record, so a later top-level body of
+    the held name no longer drops what the held body defines.
     """
     frames = state["frames"]
     held = state.setdefault("redefopen", {}).pop(len(frames), None)
     xheld = state.setdefault("xredefopen", {}).pop(len(frames), None)
+    recheld = state.setdefault("recopen", {}).pop(len(frames), None)
     if kind == _SUB_FUNC:
         if xheld:
             state.setdefault("subxredefs", {})[name] = xheld
@@ -4697,24 +4707,24 @@ def _func_redef_record(state: dict, kind: str, name: str,
     if kind != "func":
         return
     state.setdefault("subxredefs", {}).pop(name, None)
-    redefs = state.setdefault("redefs", {})
-    if held is not None:
-        redefs[name] = held
-    else:
-        redefs.pop(name, None)
-    xredefs = state.setdefault("xredefs", {})
-    if xheld:
-        xredefs[name] = xheld
-    else:
-        xredefs.pop(name, None)
+    for key, value in (("redefs", held), ("xredefs", xheld or None),
+                       ("recs", recheld or None)):
+        if value is not None:
+            state.setdefault(key, {})[name] = value
+        else:
+            state.setdefault(key, {}).pop(name, None)
+    rec = (held, tuple((xheld or {}).items()),
+           tuple((recheld or {}).items()))
     for index in range(len(frames) - 1, -1, -1):
         outer_kind, outer_name, _outer = frames[index]
         if outer_kind in _FUNC_BODY_KINDS:
             if outer_kind == "func" and outer_name == name:
                 state["redefopen"][index] = tuple(body)
+                state["recopen"].setdefault(index, {})[name] = rec
             elif outer_name != name:
                 state["xredefopen"].setdefault(index, {})[name] = (
                     tuple(body))
+                state["recopen"].setdefault(index, {})[name] = rec
             return
 
 
@@ -4739,10 +4749,67 @@ def _func_redef_view(state: dict, name: str, *, sub: bool = False) -> dict:
     xredef = state.get("xredefs", {}).get(name)
     if redef is None and not xredef:
         return state
-    defs = {**state["defs"], **(xredef or {})}
+    # S144-Q-465 (a): each body defined with its own record.
+    recs = state.get("recs", {}).get(name, {})
+    out = _func_redef_copy(state)
+    for target, body in (xredef or {}).items():
+        _func_redef_install(out, target, body, recs.get(target))
     if redef is not None:
-        defs[name] = redef
-    return {**state, "defs": defs}
+        _func_redef_install(out, name, redef, recs.get(name))
+    return out
+
+
+def _func_redef_copy(state: dict) -> dict:
+    """Return a shallow copy of STATE with its own record dicts.
+
+    S144-Q-465 (a): "defs", "redefs", "xredefs" and "recs" are new
+    dicts (their values shared), so _func_redef_install changes the copy
+    only. Pure.
+    """
+    return {**state, "defs": dict(state["defs"]),
+            **{key: dict(state.get(key, {}))
+               for key in ("redefs", "xredefs", "recs")}}
+
+
+def _func_redef_install(state: dict, target: str, body: tuple,
+                        rec: "tuple | None") -> None:
+    """Define BODY under TARGET in STATE, with the records REC holds.
+
+    S144-Q-465 (a): REC is the record _func_redef_record held with BODY
+    ((redefinition, other-name items, record items)); each part replaces
+    TARGET's entry in "redefs", "xredefs" and "recs", or drops it when
+    empty, since the body bash now runs for TARGET is BODY. With no REC
+    (a body held with none), TARGET's self redefinition is dropped and
+    its other records stay, as before S144-Q-465 (a). STATE's record
+    dicts are its own (_func_redef_copy). Pure but for STATE.
+    """
+    state["defs"][target] = body
+    if rec is None:
+        state["redefs"].pop(target, None)
+        return
+    held, xitems, ritems = rec
+    if held is not None:
+        state["redefs"][target] = held
+    else:
+        state["redefs"].pop(target, None)
+    for key, items in (("xredefs", xitems), ("recs", ritems)):
+        if items:
+            state[key][target] = dict(items)
+        else:
+            state[key].pop(target, None)
+
+
+def _func_redef_rec_now(state: dict, target: str) -> tuple:
+    """Return the record STATE holds for TARGET, as a held record reads.
+
+    S144-Q-465 (a): (redefinition, other-name items, record items), the
+    shape _func_redef_record holds a body's record in, so a held record
+    equal to it changes nothing when _func_redef_install defines it.
+    Pure.
+    """
+    return (state.get("redefs", {}).get(target),
+            tuple(state.get("xredefs", {}).get(target, {}).items()),
+            tuple(state.get("recs", {}).get(target, {}).items()))
 
 
 def _func_redef_runner(state: dict, name: str, path: tuple = ()) -> bool:
@@ -4760,14 +4827,21 @@ def _func_redef_runner(state: dict, name: str, path: tuple = ()) -> bool:
     (a call of one of them is recursion: no runner). S144-Q-465 (b): a
     redefinition of another name counts only while it differs from the
     body STATE defines for that name (a call defining the same body
-    again changes nothing). Pure.
+    again changes nothing). S144-Q-465 (a): or while the record held
+    with it differs from the one STATE holds for that name
+    (_func_redef_rec_now): the same body text may hold other nested
+    bodies, which a body's own text does not carry. Pure.
     """
     if _FUNC_SELF_REDEF.get() is not True:
         return False
     redef = state.get("redefs", {}).get(name)
     xredef = state.get("xredefs", {}).get(name) or {}
+    recs = state.get("recs", {}).get(name, {})
     if ((redef is not None and state["defs"].get(name) != redef)
             or any(state["defs"].get(target) != body
+                   or (target in recs
+                       and _func_redef_rec_now(state, target)
+                       != recs[target])
                    for target, body in xredef.items())):
         return True
     if (name in path or len(path) + 1 >= _FUNC_CALL_DEPTH
@@ -4834,14 +4908,18 @@ def _func_redef_effect(state: dict, name: str, path: tuple = ()) -> dict:
     body calls them (_func_redef_callees, read from the body that runs,
     before the redefinition), what each runner it calls defines
     (_func_redef_runner), to _FUNC_CALL_DEPTH. A call of a name on PATH
-    (whose body is being read) is recursion and is skipped. Pure.
+    (whose body is being read) is recursion and is skipped. S144-Q-465
+    (a): each body is defined with its own record (_func_redef_install),
+    so the inner body under NAME holds what IT defines. Pure.
     """
     callees = _func_redef_callees(state, name)
-    defs = {**state["defs"], **state.get("xredefs", {}).get(name, {})}
-    redefs = dict(state.get("redefs", {}))
-    if name in redefs:
-        defs[name] = redefs.pop(name)
-    out = {**state, "defs": defs, "redefs": redefs}
+    recs = state.get("recs", {}).get(name, {})
+    redef = state.get("redefs", {}).get(name)
+    out = _func_redef_copy(state)
+    for target, body in state.get("xredefs", {}).get(name, {}).items():
+        _func_redef_install(out, target, body, recs.get(target))
+    if redef is not None:
+        _func_redef_install(out, name, redef, recs.get(name))
     inner = (*path, name)
     if len(inner) >= _FUNC_CALL_DEPTH:
         return out
@@ -7176,7 +7254,9 @@ def _func_redef_apply(state: dict) -> None:
         if state["defs"].get(target) is not body:
             state["defs"][target] = body
             state.setdefault("subdefs", {}).pop(target, None)
-    state["redefs"] = out["redefs"]
+    # S144-Q-465 (a): and the records each defined body holds.
+    for key in ("redefs", "xredefs", "recs"):
+        state[key] = out[key]
 
 
 def _func_replay(state, name, variables, depth=0,
@@ -8460,6 +8540,8 @@ def _func_call_texts(state: dict, name: str, on_call: functools.partial,
              if state["defs"].get(key, _FUNC_POS_NONE) is not value}
     for key in outer:
         state["defs"][key] = view["defs"][key]
+    # S144-Q-465 (a): and the records those bodies hold (_func_redef_view).
+    records = _func_records_swap(state, view if not sub else state)
     try:
         if body:
             _func_on_call(on_call, body, args)
@@ -8473,6 +8555,29 @@ def _func_call_texts(state: dict, name: str, on_call: functools.partial,
                 state["defs"].pop(key, None)
             else:
                 state["defs"][key] = value
+        _func_records_swap(state, records)
+
+
+def _func_records_swap(state: dict, source: dict) -> dict:
+    """Put SOURCE's records in STATE; return what STATE held before.
+
+    S144-Q-465 (a): the "redefs", "xredefs" and "recs" of SOURCE (a
+    _func_redef_view copy, or what an earlier swap returned), each
+    _FUNC_POS_NONE for a key STATE lacks (and dropped from STATE when
+    SOURCE holds it so); {} and nothing changed when SOURCE is STATE or
+    empty (an earlier swap that changed nothing). Pure but for STATE.
+    """
+    if source is state or not source:
+        return {}
+    keys = ("redefs", "xredefs", "recs")
+    before = {key: state.get(key, _FUNC_POS_NONE) for key in keys}
+    for key in keys:
+        value = source.get(key, _FUNC_POS_NONE)
+        if value is _FUNC_POS_NONE:
+            state.pop(key, None)
+        else:
+            state[key] = value
+    return before
 
 
 def _func_on_call(on_call: functools.partial, text: str,
@@ -8725,7 +8830,8 @@ def _func_sub_redefs(state: dict) -> tuple:
 
     Under _FUNC_SELF_REDEF, ("redefs", its (name, body) items) and
     ("xredefs", its (name, ((target, body), ...)) items), each only when
-    STATE holds any; () otherwise. Pure.
+    STATE holds any; () otherwise. S144-Q-465 (a): and ("recs", its
+    (name, ((target, record), ...)) items) the same way. Pure.
     """
     if _FUNC_SELF_REDEF.get() is not True:
         return ()
@@ -8733,7 +8839,7 @@ def _func_sub_redefs(state: dict) -> tuple:
     redefs = state.get("redefs")
     if redefs:
         found.append(("redefs", tuple(redefs.items())))
-    for kind in ("xredefs", "subxredefs"):
+    for kind in ("xredefs", "subxredefs", "recs"):
         # S144-Q-464 (d): the subshell bodies' ones too.
         held_by = {name: held for name, held in state.get(kind, {}).items()
                    if held}
@@ -8803,8 +8909,9 @@ def _func_sub_load(state: "dict | None", variables: dict) -> "dict | None":
     redefs = dict(variables.pop(_FUNC_SUB_REDEFS_KEY, None) or ())
     if redefs and state is not None:
         state.setdefault("redefs", {}).update(redefs.get("redefs", ()))
-        for kind in ("xredefs", "subxredefs"):
-            # S144-Q-464 (d): the subshell bodies' ones too.
+        for kind in ("xredefs", "subxredefs", "recs"):
+            # S144-Q-464 (d): the subshell bodies' ones too; S144-Q-465
+            # (a): and the records the held bodies carry.
             held_by = state.setdefault(kind, {})
             for name, held in redefs.get(kind, ()):
                 held_by[name] = dict(held)
@@ -8885,6 +8992,20 @@ def _func_sub_placed(targets: list, variables: dict, walk: tuple,
                                late=late))
 
 
+def _func_rec_bodies(rec: tuple) -> list:
+    """Return the bodies a held body's record holds, nested ones too.
+
+    S144-Q-465 (a): REC is (redefinition, other-name items, record
+    items), as _func_redef_record holds it. Pure.
+    """
+    held, xitems, ritems = rec
+    bodies = [] if held is None else [held]
+    bodies.extend(body for _target, body in xitems)
+    for _target, inner in ritems:
+        bodies.extend(_func_rec_bodies(inner))
+    return bodies
+
+
 def _func_sub_scan(seed: tuple) -> str:
     """Return the statements of the functions SEED hands on, or ''.
 
@@ -8909,6 +9030,10 @@ def _func_sub_scan(seed: tuple) -> str:
         for _name, held in items:
             if kind == "redefs":
                 bodies.append(held)
+            elif kind == "recs":
+                # S144-Q-465 (a): the bodies each record holds.
+                bodies.extend(body for _target, rec in held
+                              for body in _func_rec_bodies(rec))
             else:
                 # "xredefs", and S144-Q-464 (d) "subxredefs".
                 bodies.extend(body for _target, body in held)
