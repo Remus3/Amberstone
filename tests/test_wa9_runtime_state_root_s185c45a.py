@@ -49,7 +49,6 @@ def test_unset_state_root_is_the_install_root():
     assert rp.runtime_dir({}) == ROOT / "ops" / "runtime"
     assert rp.logs_dir({}) == ROOT / "logs"
     assert rp.data_dir({}) == ROOT / "data"
-    assert not rp.is_relocated({})
 
 
 def test_absolute_state_root_moves_every_helper(tmp_path):
@@ -59,7 +58,6 @@ def test_absolute_state_root_moves_every_helper(tmp_path):
     assert rp.logs_dir(env) == tmp_path / "logs"
     assert rp.data_dir(env) == tmp_path / "data"
     assert rp.state_path("config", "x.txt", environ=env) == tmp_path / "config" / "x.txt"
-    assert rp.is_relocated(env)
 
 
 @pytest.mark.parametrize("raw", ["", "   ", "relative/dir", "."])

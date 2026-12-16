@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -128,6 +128,18 @@ One more joined in S144-P-1188, from the same scan:
   constant left the module with it; that check is module-local, because
   tools/build_icons.py binds a ``VENV_NAME`` of its own.
 
+One more joined in S144-P-1190, from the same scan:
+
+- core/runtime_paths.py ``is_relocated``: added in 85807f02b6 with the WA9
+  resolver (s185 C45a) and never called outside
+  tests/test_wa9_runtime_state_root_s185c45a.py (``git log -S`` names that
+  commit alone). No code asks whether state moved: callers ask for a
+  path (``state_root``, ``state_path``, ``runtime_dir``), the module's own
+  ``state_root`` and ``resolve_for_profile`` read ``state_root_override``
+  directly, and the by-path loaders (ops/launcher/service_host.py,
+  ops/rc_transactional_deploy.py, tools/liveclient_relay.py) reach other
+  names.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -183,6 +195,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tools/desktop_e2e/harness.py": (
         ("default_venv_dir",),
         ("default_evidence_root", "_scratch_root", "new_run_id", "Harness"),
+    ),
+    "core/runtime_paths.py": (
+        ("is_relocated",),
+        ("state_root_override", "state_root", "install_root", "state_path"),
     ),
 }
 # module -> names gone from that module only (another module binds the same
