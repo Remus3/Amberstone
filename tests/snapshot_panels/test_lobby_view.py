@@ -23,9 +23,12 @@ its lcu through `function _lobbyResolveLcu`, which loads
 envelope carrying the fixture's `lobby` block instead of the live
 state.latest.lcu feed.
 
-The fixture's lobby.queue_name ("Ranked Solo/Duo") populates #lv-queue-name
-(its pre-render placeholder is "-"); _lobbyViewRefresh uppercases it
-(`lobby.queue_name || ("queue " + ...)`). Waiting for that text to leave
+The fixture's lobby.queue_id (420) populates #lv-queue-name (its pre-render
+placeholder is "-"): since S144-U-909 _lobbyViewRefresh names the queue from
+the shared lib/queue_names.js table first and keeps the envelope's own
+queue_name as the fallback for an id the table does not name
+(`queueName(lobby.queue_id) || lobby.queue_name`), then uppercases it, so
+the header reads "RANKED SOLO/DUO". Waiting for that text to leave
 "-" is the async-render landing signal. The same refresh calls _renderPartyMembers(lobby)
 (`function _renderPartyMembers`), which paints one .lobby-member-row per
 fixture member into #lv-members-list, so
@@ -35,9 +38,10 @@ top-level `mains` + `top8` keys do NOT flow through ui_mock - _renderMains
 test asserts only the lobby/party block that the mock path actually drives.)
 
 Asserts: the lobby view is visible with body[data-view]=="lobby", the queue
-name rendered from the fixture, the party roster mounted at least one
-member row, and no unhandled JS errors fire. Screenshots the view for the
-audit trail (this is the capture the redesign cycle produces).
+name rendered from the fixture's queue id as exactly "RANKED SOLO/DUO", the
+party roster mounted at least one member row, and no unhandled JS errors
+fire. Screenshots the view for the audit trail (this is the capture the
+redesign cycle produces).
 """
 from pathlib import Path
 
@@ -95,6 +99,12 @@ def test_lobby_view_renders(mock_server, pw_browser):
             page.locator("#lv-queue-name").text_content() or ""
         ).strip()
         assert qname and qname != "-", "queue name not rendered from fixture"
+        # S144-U-943: pin the rendered text, not just "not the placeholder".
+        # Queue 420 is named by lib/queue_names.js and the header uppercases
+        # it; a "QUEUE 420" fallback or a raw-case name is a regression.
+        # Blind spot: the fixture's own queue_name reads the same, so this
+        # pin cannot tell the table path from the queue_name fallback.
+        assert qname == "RANKED SOLO/DUO", f"queue name {qname!r}"
 
         SCREENSHOTS.mkdir(exist_ok=True)
         view.screenshot(path=str(SCREENSHOTS / "lobby.png"))

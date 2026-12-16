@@ -130,7 +130,7 @@ DOC_ANCHORS = {
         ("web/js/main.js", 'if (viewId === "lobby")'),
         ("web/js/main.js", "function _lobbyResolveLcu"),
         ("web/js/main.js", "function _lobbyMockLoad"),
-        ("web/js/main.js", 'lobby.queue_name || ("queue "'),
+        ("web/js/main.js", "queueName(lobby.queue_id) || lobby.queue_name"),
         ("web/js/main.js", "function _renderPartyMembers"),
     ),
     "test_lobby_render_stability.py": (
