@@ -163,7 +163,7 @@ class FailSoftTests(unittest.TestCase):
         with mock.patch.object(
             mod, "_DATA_DIR", pathlib.Path("/nonexistent/path/no/such")
         ):
-            self.assertEqual(mod._load_balance_map(), {})
+            self.assertEqual(mod._build_maps()[0], {})
 
     def test_missing_champions_json_returns_empty_map(self) -> None:
         from core import aram_balance_context as mod
@@ -173,7 +173,7 @@ class FailSoftTests(unittest.TestCase):
             (tmpdir / "current.txt").write_text("16.99.9", encoding="utf-8")
             # NO 16.99.9/champions.json -> json read fails fail-soft.
             with mock.patch.object(mod, "_DATA_DIR", tmpdir):
-                self.assertEqual(mod._load_balance_map(), {})
+                self.assertEqual(mod._build_maps()[0], {})
 
     def test_malformed_json_returns_empty_map(self) -> None:
         from core import aram_balance_context as mod
@@ -186,7 +186,7 @@ class FailSoftTests(unittest.TestCase):
                 "{not json}", encoding="utf-8"
             )
             with mock.patch.object(mod, "_DATA_DIR", tmpdir):
-                self.assertEqual(mod._load_balance_map(), {})
+                self.assertEqual(mod._build_maps()[0], {})
 
     def test_blank_patch_returns_empty_map(self) -> None:
         from core import aram_balance_context as mod
@@ -195,7 +195,7 @@ class FailSoftTests(unittest.TestCase):
             tmpdir = pathlib.Path(tmp)
             (tmpdir / "current.txt").write_text("", encoding="utf-8")
             with mock.patch.object(mod, "_DATA_DIR", tmpdir):
-                self.assertEqual(mod._load_balance_map(), {})
+                self.assertEqual(mod._build_maps()[0], {})
 
     def test_unexpected_data_shape_returns_empty_map(self) -> None:
         from core import aram_balance_context as mod
@@ -210,7 +210,7 @@ class FailSoftTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.object(mod, "_DATA_DIR", tmpdir):
-                self.assertEqual(mod._load_balance_map(), {})
+                self.assertEqual(mod._build_maps()[0], {})
 
     def test_per_field_fallback_keeps_champ(self) -> None:
         # aramDamageDealt is junk but aramDamageTaken=0.9 is good: the
@@ -239,7 +239,7 @@ class FailSoftTests(unittest.TestCase):
                 json.dumps(payload), encoding="utf-8"
             )
             with mock.patch.object(mod, "_DATA_DIR", tmpdir):
-                m = mod._load_balance_map()
+                m = mod._build_maps()[0]
                 self.assertIn("OneBad", m)
                 dealt, taken = m["OneBad"]
                 self.assertAlmostEqual(dealt, 1.0, places=4)
@@ -271,7 +271,7 @@ class FailSoftTests(unittest.TestCase):
                 json.dumps(payload), encoding="utf-8"
             )
             with mock.patch.object(mod, "_DATA_DIR", tmpdir):
-                self.assertNotIn("BothBad", mod._load_balance_map())
+                self.assertNotIn("BothBad", mod._build_maps()[0])
 
     def test_missing_aram_modifiers_key_omitted(self) -> None:
         from core import aram_balance_context as mod
@@ -295,7 +295,7 @@ class FailSoftTests(unittest.TestCase):
                 json.dumps(payload), encoding="utf-8"
             )
             with mock.patch.object(mod, "_DATA_DIR", tmpdir):
-                m = mod._load_balance_map()
+                m = mod._build_maps()[0]
                 self.assertNotIn("NoMods", m)
                 self.assertIn("Real", m)
 

@@ -124,16 +124,17 @@ def _ds_dir_with_bad_champions(tmp_path):
     return tmp_path
 
 
-def _drive_aram_balance_map(tmp_path, mp):
+def _drive_aram_balance_champions(tmp_path, mp):
     m = importlib.import_module("core.aram_balance_context")
     mp.setattr(m, "_DATA_DIR", _ds_dir_with_bad_champions(tmp_path))
-    m._load_balance_map()
+    m._build_maps()
 
 
-def _drive_aram_balance_grid_map(tmp_path, mp):
+def _drive_aram_balance_patch(tmp_path, mp):
     m = importlib.import_module("core.aram_balance_context")
-    mp.setattr(m, "_DATA_DIR", _ds_dir_with_bad_champions(tmp_path))
-    m._load_balance_grid_map()
+    _plant(tmp_path / "current.txt")
+    mp.setattr(m, "_DATA_DIR", tmp_path)
+    m._build_maps()
 
 
 def _drive_aram_tenacity_map(tmp_path, mp):
@@ -370,8 +371,8 @@ def _drive_deterministic_coaching_patch(tmp_path, mp):
 # readers moved onto shared helpers, and a position cite cannot be re-found.
 PROBE_SITES = {
     "core/aftergame_summary.py::write_to_client_coaching_data": _drive_aftergame_summary,
-    "core/aram_balance_context.py::_load_balance_map": _drive_aram_balance_map,
-    "core/aram_balance_context.py::_load_balance_grid_map": _drive_aram_balance_grid_map,
+    "core/aram_balance_context.py::_build_maps (champions.json)": _drive_aram_balance_champions,
+    "core/aram_balance_context.py::_build_maps (current.txt)": _drive_aram_balance_patch,
     "core/aram_comp_verdict.py::_resolve_patch": _drive_aram_comp_verdict_patch,
     "core/aram_item_interaction.py::_resolve_patch": _drive_aram_item_interaction_patch,
     "core/aram_tenacity_context.py::_load_tenacity_map": _drive_aram_tenacity_map,

@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211, S144-P-1212, S144-P-1216, S144-P-1220, S144-P-1221).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199, S144-P-1211, S144-P-1212, S144-P-1216, S144-P-1220, S144-P-1221, S144-P-1232).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -266,6 +266,21 @@ One more joined in S144-P-1221, from the def-line-only scan above:
   snapshot's arena augments by their ``rarity`` field itself, the data
   property it checks.
 
+Two more joined in S144-P-1232, module-local because docs/LEDGER.md (history)
+names both; the def-line-only scan above found ``_load_balance_grid_map`` and
+its twin by the same shape:
+
+- core/aram_balance_context.py ``_load_balance_map`` and
+  ``_load_balance_grid_map``: until be9ed6532b each fed the import-time
+  ``_BALANCE_MAP`` / ``_BALANCE_GRID_MAP`` assignment. That commit moved the
+  build onto ``_build_maps`` (one ``_read_champion_data`` read, then
+  ``_balance_from`` / ``_grid_from`` / ``_aliases_from``) and the patch-flip
+  rebuild in ``_current_maps``, and re-added both loaders as two-line wrappers
+  that nothing outside tests called. Their per-map docstrings moved onto
+  ``_balance_from`` and ``_grid_from``; the tests drive ``_build_maps``, the
+  path the module really runs, and the RM-291A probe names its two sites
+  ``_build_maps (champions.json)`` and ``_build_maps (current.txt)``.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -351,6 +366,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("_read_hook_payload_with_reason", "_hook_source", "record_invocation", "main"),
     ),
     "core/obj_participation.py": ((), ("_challenges_objectives", "_coerce_float", "compute_obj_participation")),
+    "core/aram_balance_context.py": (
+        (),
+        ("_read_champion_data", "_balance_from", "_grid_from", "_build_maps", "_current_maps"),
+    ),
     "core/aram_item_interaction.py": (
         ("comp_shape",),
         ("shape_from_factors", "_team_names", "champion_names_by_id", "_match_observations"),
@@ -378,10 +397,11 @@ _MODULE_LOCAL_DEAD: dict[str, tuple[str, ...]] = {
         "_void_from_challenges",
         "_turret_from_challenges",
     ),
+    "core/aram_balance_context.py": ("_load_balance_map", "_load_balance_grid_map"),
 }
 # Module-local dead names no tracked .py file may name (the history docs that
 # record their removal are text, not code).
-_PY_DEAD = _MODULE_LOCAL_DEAD["core/obj_participation.py"]
+_PY_DEAD = _MODULE_LOCAL_DEAD["core/obj_participation.py"] + _MODULE_LOCAL_DEAD["core/aram_balance_context.py"]
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
 
@@ -464,6 +484,10 @@ def test_py_token_scanner_controls():
     assert _py_token_hits("herald, void, turret = _challenges_objectives(blob)") == []
     assert _py_token_hits("def _herald_from_challenges_v2(blob):") == []
     assert _py_token_hits("class HeraldFromChallengesTests:") == []
+    assert _py_token_hits("m = mod._load_balance_map()") == ["_load_balance_map"]
+    assert _py_token_hits('getattr(mod, "_load_balance_grid_map")()') == ["_load_balance_grid_map"]
+    assert _py_token_hits("balance, grid, aliases = mod._build_maps()") == []
+    assert _py_token_hits("def _load_balance_map_v2():") == []
 
 
 def test_token_scanner_controls():
