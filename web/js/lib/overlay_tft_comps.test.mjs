@@ -1091,8 +1091,10 @@ test("DOM: the INFERRED word shows on the pick card for an inferred pick and hid
   // INFERRED rides the card's own metadata line (.ovc-card .ovc-id).
   const idRow = inf.body.querySelector(".ovc-card").querySelector(".ovc-id");
   assert.ok(visText(idRow).includes(INFERRED_TEXT), visText(idRow));
+  // S144-U-854: the badge is aria-hidden; the clipped words span says it
   const badge = idRow.querySelector(".ovc-inf");
-  assert.ok(/inferred/.test(badge.getAttribute("aria-label")), "named for a screen reader");
+  assert.strictEqual(badge.getAttribute("aria-hidden"), "true");
+  assert.strictEqual(idRow.querySelector(".ovc-sr").textContent, "from set data, not played yet, inferred");
   assert.strictEqual(inf.body.querySelector(".ovt-head").hidden, true, "the duplicate title head is hidden");
   const plain = mountCtl();
   plain.render();
@@ -1180,4 +1182,39 @@ test("S144-U-853: a row's name says its source in words, never the badge code, a
     assert.ok(!aria.split(", ").includes("-"), aria);
   }
   assert.deepStrictEqual([...srcs].sort(), Object.keys(words).sort(), "every source is painted");
+});
+
+test("S144-U-854: the PASSIVE card and brief badges are aria-hidden; a clipped span says the source in words", async () => {
+  const { compSourceWords } = mod;
+  assert.strictEqual(compSourceWords({ source_label: "CLUSTER", inferred: false }), "from past lobbies");
+  assert.strictEqual(compSourceWords({ source_label: "OWN-HISTORY", inferred: true }), "from your own games, inferred");
+  // an unknown code reads as untested, never as the code
+  assert.strictEqual(compSourceWords({ source_label: "NEW-THING", inferred: false }), "from set data, not played yet");
+  // the brief: every shown row hides its badges and says its words after the label
+  const b = mountCtl({ payload: withSelected(readMock(), null) });
+  b.render();
+  await flush();
+  b.render();
+  const shown = b.body.querySelectorAll(".ovc-brief-row").filter((r) => !r.hidden);
+  assert.strictEqual(shown.length, 3, "an empty brief would pass the loop below");
+  const said = [];
+  for (const row of shown) {
+    for (const badge of row.querySelectorAll(".ovc-badge")) {
+      assert.strictEqual(badge.getAttribute("aria-hidden"), "true", badge.className);
+    }
+    const last = row.children[row.children.length - 1];
+    assert.strictEqual(last.className, "ovc-sr", "the words follow the label");
+    said.push(last.textContent);
+  }
+  assert.deepStrictEqual(said, ["pinned by you", "from your own games, inferred", "from past lobbies"]);
+  // the pick card: the words sit between the badges and the sample
+  const c = mountCtl({ payload: withSelected(readMock(), "l-a41c09d7e2") });
+  c.render();
+  await flush();
+  c.render();
+  const id = c.body.querySelector(".ovc-card").querySelector(".ovc-id");
+  assert.deepStrictEqual(id.children.map((e) => e.className),
+    ["ovc-badge", "ovc-badge ovc-inf", "ovc-sr", "ovc-sample"]);
+  assert.strictEqual(id.querySelector(".ovc-sr").textContent, "from past lobbies");
+  assert.strictEqual(id.querySelector(".ovc-badge").textContent, "CLUSTER", "the eye still reads the code");
 });

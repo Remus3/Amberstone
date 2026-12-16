@@ -67,7 +67,6 @@ export const SOURCE_LABELS = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", 
 export const INFERRED_TEXT = "INFERRED";
 export const COMPUTED_MARK = "*";
 export const COMPUTED_NOTE = "*calc";
-const INFERRED_ARIA = "inferred trait data, from patch notes or your own matches";
 const COMPUTED_ARIA = "* items computed from component data, not seen on a board";
 // S144-U-853: what each source badge code means, in words, for the ACTIVE
 // rows' accessible names (the rows are the card's only focus stops). The
@@ -361,6 +360,10 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-badge.ovc-inf { border-style: dotted; border-color: rgba(var(--ovx-cyan), 0.85);",
   "  color: rgb(var(--ovx-cyan)); letter-spacing: 0.02em; padding: 0 3px; }",
   P + ".ovc-badges { display: flex; align-items: center; gap: 3px; min-width: 0; }",
+  // S144-U-854: the badge words for a screen reader, clipped to 1x1 and out of
+  // flow, so the flex rows they sit in (gap, space-between) never see them
+  P + ".ovc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;",
+  "  border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }",
   P + ".ovc-carry-note { flex: none; color: rgba(var(--ovx-warn), 0.95); font-size: var(--fs-ov-head);",
   "  font-weight: 700; }",
   // the card text sits on the nested 0.9 backing like every other TFT cell: on the
@@ -492,9 +495,20 @@ function _ensureStyle(doc) {
   (doc.head || doc.documentElement || doc.body).appendChild(st);
 }
 
+// S144-U-854: both badges are aria-hidden. They are plain spans, so browse
+// mode read their text, the code ("CLUSTER", "OWN-HISTORY INFERRED"), and a
+// name on a generic span never reached the tree. The words a screen reader
+// hears ride a clipped .ovc-sr span instead (_srWords); the eye still reads
+// the code.
 function _badge(doc) {
   const b = _el(doc, "span", "ovc-badge", DASH);
+  b.setAttribute("aria-hidden", "true");
   return b;
+}
+
+// a 1x1 clipped span out of flow: words for a screen reader, no painted box
+function _srWords(doc) {
+  return _el(doc, "span", "ovc-sr", "");
 }
 
 function _paintBadge(node, label) {
@@ -504,7 +518,7 @@ function _paintBadge(node, label) {
 
 function _infBadge(doc) {
   const b = _el(doc, "span", "ovc-badge ovc-inf", INFERRED_TEXT);
-  b.setAttribute("aria-label", INFERRED_ARIA);
+  b.setAttribute("aria-hidden", "true");
   b.hidden = true;
   return b;
 }
@@ -552,8 +566,12 @@ function _build(doc, body, handlers) {
   const cardInf = _infBadge(doc);
   const cardLabel = _el(doc, "span", "ovc-label", DASH);
   const cardSample = _el(doc, "span", "ovc-sample", DASH);
+  // S144-U-854: the words sit between the label and the sample, the ACTIVE
+  // row name's order (compRowName)
+  const cardWords = _srWords(doc);
   id.appendChild(cardBadge);
   id.appendChild(cardInf);
+  id.appendChild(cardWords);
   id.appendChild(cardSample);
   // s182 C5 S3: the comp LABEL leads the card (what to build); the source badge
   // and sample follow as metadata - the eye lands on the comp, not provenance.
@@ -606,10 +624,14 @@ function _build(doc, body, handlers) {
     const r = _el(doc, "div", "ovc-brief-row");
     const b = _badges(doc);
     const l = _el(doc, "span", "ovc-label", DASH);
+    // S144-U-854: the words follow the label ("KDA 4 + Arcanist 2 from your
+    // own games, inferred"), so the comp is heard before its provenance
+    const w = _srWords(doc);
     r.appendChild(b.wrap);
     r.appendChild(l);
+    r.appendChild(w);
     r.hidden = true;
-    briefRows.push({ el: r, badge: b.src, inf: b.inf, label: l });
+    briefRows.push({ el: r, badge: b.src, inf: b.inf, label: l, words: w });
     brief.appendChild(r);
   }
   root.appendChild(brief);
@@ -633,7 +655,7 @@ function _build(doc, body, handlers) {
 
   body.appendChild(root);
   return {
-    root, head, title, headInf, status, card, cardBadge, cardInf, cardLabel, cardSample,
+    root, head, title, headInf, status, card, cardBadge, cardInf, cardWords, cardLabel, cardSample,
     carryName, carryCost, carryNote, items,
     stages, traits, brief, briefHead, briefRows, list, clear, rowsEl, more, rows: new Map(), doc,
   };
@@ -671,12 +693,19 @@ function _paintRow(row, r) {
 // UNTESTED row's sample IS the code, and a "-" sample says nothing, so
 // neither adds a segment.
 export function compRowName(r) {
-  const parts = [r.label, SOURCE_WORDS[r.source_label] || SOURCE_WORDS.UNTESTED];
-  if (r.inferred) parts.push(INFERRED_TEXT.toLowerCase());
+  const parts = [r.label, compSourceWords(r)];
   if (r.source_label !== "UNTESTED" && r.sample_text && r.sample_text !== DASH) {
     parts.push(r.sample_text);
   }
   return parts.join(", ");
+}
+
+// S144-U-854: "<source in words>[, inferred]" - what the PASSIVE card's and
+// brief rows' .ovc-sr span says in place of the aria-hidden badges, and the
+// middle of an ACTIVE row's name.
+export function compSourceWords(r) {
+  const w = SOURCE_WORDS[r.source_label] || SOURCE_WORDS.UNTESTED;
+  return r.inferred ? `${w}, ${INFERRED_TEXT.toLowerCase()}` : w;
 }
 
 // Keyed reconcile: a row node lives as long as its comp_id is in the list, and
@@ -732,6 +761,7 @@ function _paint(dom, m, handlers) {
     const s = m.selected;
     _paintBadge(dom.cardBadge, s.source_label);
     _setHidden(dom.cardInf, !s.inferred);
+    _setText(dom.cardWords, compSourceWords(s));
     _setText(dom.cardLabel, s.label);
     // the label and the Final board are clamped to bound the card (M1); keep
     // the whole text on title so a clamped line is never silently lost
@@ -759,6 +789,7 @@ function _paint(dom, m, handlers) {
       _paintBadge(slot.badge, r.source_label);
       _setHidden(slot.inf, !r.inferred);
       _setText(slot.label, r.label);
+      _setText(slot.words, compSourceWords(r));
     }
   }
   // PASSIVE paints no zone at all: the picker's rows exist only while ACTIVE,
