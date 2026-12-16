@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -150,6 +150,16 @@ Two more joined in S144-P-1192, from the same scan:
   or a skin name reaches a reader through the ``/api/skins`` payload
   (``count``, ``skins[].name``), never through these helpers.
 
+One more joined in S144-P-1195, from the S144-P-1194 scan list:
+
+- core/recycle_bin.py ``parse_index_file``: added in bd430e6433 with the
+  RM-640 checked Recycle Bin and never called outside tests/test_recycle_bin.py
+  and tests/test_recycle_bin_true_audit.py (``git log -S`` names that commit
+  and e99ffb3d41, which only added the true-audit test's two calls). It was
+  a wrapper returning element 0 of ``parse_index_record`` from the day it
+  landed; the module's only reader of a ``$I`` record, ``index_dirs_contain``,
+  calls ``parse_index_record`` itself because it needs the deletion time too.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -213,6 +223,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "core/skins.py": (
         ("skin_count", "skin_name"),
         ("skins_for", "chromas_for", "selected_skin_from_lcu", "refresh_cdragon_cache", "_NAME_RE"),
+    ),
+    "core/recycle_bin.py": (
+        ("parse_index_file",),
+        ("parse_index_record", "_index_path", "index_dirs_contain", "recycle_checked"),
     ),
 }
 # module -> names gone from that module only (another module binds the same

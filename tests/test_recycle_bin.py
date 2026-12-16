@@ -171,11 +171,11 @@ def _i_file_v1(original: str) -> bytes:
     return struct.pack("<qqq", 1, 123, 0) + raw + b"\0" * (520 - len(raw))
 
 
-def test_parse_index_file_v1_and_v2(tmp_path):
+def test_parse_index_record_path_v1_and_v2(tmp_path):
     orig = str(tmp_path / "Videos" / "m1.mp4")
-    assert rb.parse_index_file(_i_file_v2(orig)) == orig
-    assert rb.parse_index_file(_i_file_v1(orig)) == orig
-    assert rb.parse_index_file(b"junk") is None
+    assert rb.parse_index_record(_i_file_v2(orig))[0] == orig
+    assert rb.parse_index_record(_i_file_v1(orig))[0] == orig
+    assert rb.parse_index_record(b"junk") is None
 
 
 def test_index_dir_contains_matches_by_normcase(tmp_path):

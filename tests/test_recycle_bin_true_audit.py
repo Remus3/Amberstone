@@ -332,5 +332,5 @@ def test_v1_and_v2_full_records_still_parse():
     orig = SYN
     raw = orig.encode("utf-16-le")
     v1 = struct.pack("<qqq", 1, 1, 0) + raw + b"\0" * (520 - len(raw))
-    assert rb.parse_index_file(v1) == orig
-    assert rb.parse_index_file(_v2(orig)) == orig
+    assert rb.parse_index_record(v1)[0] == orig
+    assert rb.parse_index_record(_v2(orig))[0] == orig
