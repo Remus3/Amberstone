@@ -113,3 +113,15 @@ def test_reference_doc_is_ascii_lf_and_has_no_real_ids():
     assert not re.search(r"\b[A-Za-z]:[\\/]", text), "no drive-letter path"
     assert not re.search(r"\b(?:NA1|EUW1|KR)_\d{6,}\b", text), "no real match id"
     assert not re.search(r"\b\d{10,}\b", text), "no bare game id"
+
+
+def test_no_lane_document_tells_a_worker_to_rebase():
+    """A lane branch is never rewritten without a MAIN ORDER (kit v37): main is merged in."""
+    root = REFERENCE.parents[1]
+    docs = sorted((root / "tools").glob("headless-*.md"))
+    prompts = sorted((root / "ops" / "loop" / "prompts").glob("lane_*.md"))
+    assert len(docs) >= 7 and prompts
+    for doc in [*docs, *prompts, REFERENCE]:
+        told = re.findall(r"git rebase|then rebase|and rebase|commit, rebase",
+                          doc.read_text(encoding="utf-8"))
+        assert told == [], f"{doc.name}: {told}"

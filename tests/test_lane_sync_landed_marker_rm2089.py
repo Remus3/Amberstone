@@ -1,4 +1,4 @@
-"""RM-2089: the s144 lane sync must never replay main's own history.
+"""RM-2089: the s144 lane sync must never replay main's own history, nor rewrite a lane.
 
 ops/loop/lane_sync.choose_sync on throwaway repos (real git, every repo under
 tmp_path, nothing read from or written to this checkout). Measured 2026-11-11: the
@@ -10,7 +10,8 @@ cycle 239 on the driver's `git rebase --onto main <landed>` replayed the whole l
 Each history below is built the way the landing built it. The positive controls run
 the driver's old rule (`--onto main <landed>` whenever the marker is a commit and an
 ancestor of HEAD) on the same history and show it conflicts; the plan must instead be
-a no-op, a fast-forward, or a rebase that moves only the lane's own commits.
+a no-op, a fast-forward, or a merge of main that keeps every lane commit's sha (s197: a
+rebase is a history rewrite, which needs a MAIN ORDER since kit v37).
 """
 from __future__ import annotations
 
@@ -82,17 +83,22 @@ def _old_rule_args(repo, landed):
 
 
 def _apply(repo, plan):
-    """Execute a plan the way the driver does (ff-only merge / nothing / rebase);
-    returns the rebase CompletedProcess or None."""
+    """Execute a plan the way the driver does (ff-only merge / nothing / merge main);
+    returns the merge CompletedProcess or None."""
     if plan.kind == lane_sync.FF:
         _git(repo, "merge", "--ff-only", "-q", "main")
         return None
     if plan.kind == lane_sync.CURRENT:
         return None
-    r = _run(repo, "rebase", *plan.args)
+    assert plan.kind == lane_sync.MERGE and plan.args == (), plan
+    r = _run(repo, "merge", "--no-ff", "--no-edit", "main")
     if r.returncode:
-        _run(repo, "rebase", "--abort")
+        _run(repo, "merge", "--abort")
     return r
+
+
+def _lane_shas(repo) -> list:
+    return _git(repo, "rev-list", "--no-merges", "main..HEAD").split()
 
 
 def _rebase_conflicts(repo, args) -> bool:
@@ -158,13 +164,14 @@ def test_lane_already_contains_main_is_a_no_op(landed):
         "positive control: the old --onto <landed> rule must conflict on this history"
     plan = lane_sync.choose_sync(_gitfn(repo), marker)
     assert plan.kind == lane_sync.CURRENT, plan
+    assert "rebase" not in lane_sync.KINDS
     assert plan.args == () and "--onto" not in plan.how
     assert _apply(repo, plan) is None
     assert _git(repo, "rev-parse", "HEAD") == tip
     assert _count(repo, "main..HEAD") == len(own)
 
 
-def test_main_moved_ahead_rebases_only_the_lane_commits(landed):
+def test_main_moved_ahead_is_merged_and_keeps_the_lane_shas(landed):
     repo, marker = landed
     own = _lane_contains_main(repo)
     _git(repo, "checkout", "-q", "main")
@@ -174,31 +181,30 @@ def test_main_moved_ahead_rebases_only_the_lane_commits(landed):
     assert _rebase_conflicts(repo, _old_rule_args(repo, marker)), \
         "positive control: the old --onto <landed> rule must conflict on this history"
     plan = lane_sync.choose_sync(_gitfn(repo), marker)
-    assert plan.kind == lane_sync.REBASE and plan.args == ("main",), plan
     assert plan.marker_state == "in_main"
     r = _apply(repo, plan)
     assert r is not None and r.returncode == 0, r.stdout + r.stderr
     assert _anc(repo, "main", "HEAD")
-    assert _count(repo, "main..HEAD") == len(own)
-    subjects = _git(repo, "log", "--format=%s", "main..HEAD").splitlines()
-    assert subjects == ["lane: q3", "lane: q2"]
+    assert _lane_shas(repo) == own[::-1]
     assert (repo / "shared.txt").read_text(encoding="ascii") == "v4\n"
 
 
-def test_marker_never_used_once_main_carries_it(landed):
+def test_a_conflicting_main_leaves_the_lane_as_it_was(landed):
     repo, marker = landed
     _lane_contains_main(repo)
+    tip = _commit(repo, "shared.txt", "lane\n", "lane: shared")
     _git(repo, "checkout", "-q", "main")
-    _commit(repo, "late.txt", "l1\n", "other lane: late")
+    _commit(repo, "shared.txt", "v4\n", "other lane: shared v4")
     _git(repo, "checkout", "-q", "lane/q")
-    plan = lane_sync.choose_sync(_gitfn(repo), marker)
-    assert "--onto" not in plan.args
-    assert lane_sync.marker_state(_gitfn(repo), marker) == "in_main"
+    r = _apply(repo, lane_sync.choose_sync(_gitfn(repo), marker))
+    assert r is not None and "CONFLICT" in r.stdout
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert _git(repo, "status", "--porcelain") == ""
 
 
-def test_folded_landing_still_replays_only_newer_lane_commits(tmp_path):
+def test_folded_landing_is_merged_too(tmp_path):
     """The repo / true-audit shape: main carries a squashed twin of the landed lane
-    commits, so the marker is NOT an ancestor of main and --onto <landed> stays."""
+    commits, so the marker is NOT an ancestor of main. The merge is still the plan."""
     repo = tmp_path / "fold"
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True,
                    capture_output=True)
@@ -209,31 +215,29 @@ def test_folded_landing_still_replays_only_newer_lane_commits(tmp_path):
     _git(repo, "checkout", "-q", "main")
     _git(repo, "merge", "-q", "--squash", "lane/r")
     _git(repo, "commit", "-q", "-m", "land lane/r (folded twin)")
-    _commit(repo, "shared.txt", "v3\n", "other lane: v3")
+    _commit(repo, "other.txt", "o1\n", "other lane: o1")
     _git(repo, "checkout", "-q", "lane/r")
-    _commit(repo, "lane.txt", "r1\n", "lane: r1")
+    new = _commit(repo, "lane.txt", "r1\n", "lane: r1")
     assert not _anc(repo, marker, "main")
     plan = lane_sync.choose_sync(_gitfn(repo), marker)
-    assert plan.kind == lane_sync.REBASE and plan.args == ("--onto", "main", marker), plan
     assert plan.marker_state == "used"
     r = _apply(repo, plan)
     assert r is not None and r.returncode == 0, r.stdout + r.stderr
-    assert _git(repo, "log", "--format=%s", "main..HEAD").splitlines() == ["lane: r1"]
+    assert _lane_shas(repo)[:2] == [new, marker]
 
 
 @pytest.mark.parametrize("marker, state", [("", "none"), ("0" * 40, "invalid")])
-def test_no_usable_marker_falls_back_to_plain_rebase(landed, marker, state):
+def test_no_usable_marker_is_a_merge(landed, marker, state):
     repo, _real = landed
     _lane_contains_main(repo)
     _git(repo, "checkout", "-q", "main")
     _commit(repo, "late.txt", "l1\n", "other lane: late")
     _git(repo, "checkout", "-q", "lane/q")
     plan = lane_sync.choose_sync(_gitfn(repo), marker)
-    assert plan.kind == lane_sync.REBASE and plan.args == ("main",)
-    assert plan.marker_state == state
+    assert plan.kind == lane_sync.MERGE and plan.marker_state == state
 
 
-def test_marker_not_in_lane_falls_back_to_plain_rebase(landed):
+def test_marker_not_in_lane_is_a_merge(landed):
     repo, _real = landed
     _git(repo, "checkout", "-q", "main")
     side = _git(repo, "rev-parse", "HEAD~1")
@@ -242,5 +246,4 @@ def test_marker_not_in_lane_falls_back_to_plain_rebase(landed):
     _commit(repo, "z.txt", "z1\n", "lane z: z1")
     assert not _anc(repo, side, "HEAD")
     plan = lane_sync.choose_sync(_gitfn(repo), side)
-    assert plan.kind == lane_sync.REBASE and plan.args == ("main",)
-    assert plan.marker_state == "not_in_head"
+    assert plan.kind == lane_sync.MERGE and plan.marker_state == "not_in_head"
