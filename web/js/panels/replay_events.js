@@ -87,6 +87,15 @@ const FLAG_LABEL = "you flagged";
 const NOTE_PLAIN  = "No timeline events for this match.";
 const NOTE_FAILED = "No timeline events - the match did not load.";
 const NOTE_LOADING = "Loading timeline events...";
+// S144-U-947: the events request failed (a non-2xx other than the route's
+// 404 "match_id not found", a refused or timed-out request, or a body that
+// is not {ok: true, events: [...]}). It used to read NOTE_PLAIN with a
+// count of 0, a false "this match has no events" for a stored timeline,
+// and a request that never answered held NOTE_LOADING for good.
+// Guard: tests/snapshot_panels/test_replay_events_unavailable_s144u947.py.
+const NOTE_UNAVAILABLE = "Timeline events unavailable right now.";
+// The guarded_fetch.js GUARDED_TIMEOUT_MS figure.
+const EVENTS_TIMEOUT_MS = 15 * 1000;
 // S144-U-188: shown over rows that cannot seek (their buttons disabled).
 const HINT_PENDING  = "These rows jump the scrubber once the match loads.";
 const HINT_NOFRAMES = "No timeline frames are stored for this match, so these rows cannot jump the scrubber.";
@@ -282,7 +291,9 @@ function _renderEvents() {
   const flags  = _RE.flags || [];
   const loading = _RE.note === NOTE_LOADING;
   // S144-U-187: "-" (no data yet) while loading, never a count of 0.
-  count.textContent = loading ? "-" : String(events.length);
+  // S144-U-947: and "-" (no data) when the request failed.
+  count.textContent = (loading || _RE.note === NOTE_UNAVAILABLE)
+    ? "-" : String(events.length);
   empty.textContent = _RE.note || NOTE_PLAIN;
   if (loading) list.setAttribute("aria-busy", "true");
   else {
@@ -463,24 +474,44 @@ export function loadReplayEvents(matchId) {
   const includeParam = [..._RE.include].sort().join(",");
   const url = `/api/replay/events?match_id=${encodeURIComponent(matchId)}` +
               (includeParam ? `&include=${encodeURIComponent(includeParam)}` : "");
-  fetch(url, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
-    .then((d) => {
-      if (!fresh()) return;
-      _RE.note = null;
-      if (!d || !d.ok) {
-        _RE.events = [];
-        _RE.flags = [];
-      } else {
-        _RE.events = d.events || [];
-        _RE.flags = Array.isArray(d.you_flagged) ? d.you_flagged : [];
+  // S144-U-947: aborted after EVENTS_TIMEOUT_MS, so a request that never
+  // answers settles as failed instead of holding NOTE_LOADING for good.
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), EVENTS_TIMEOUT_MS) : null;
+  const opts = { headers: { "Accept": "application/json" } };
+  if (ctl) opts.signal = ctl.signal;
+  fetch(url, opts)
+    .then((r) => {
+      // The route's 404 is "match_id not found": the store holds no
+      // timeline for this match, which is the plain note, not a failure.
+      if (r && r.status === 404) {
+        releaseBody(r);
+        return { ok: true, events: [] };
       }
+      if (!r || !r.ok) {
+        releaseBody(r);
+        throw new Error("http " + (r ? r.status : "?"));
+      }
+      return r.json();
+    })
+    .then((d) => {
+      if (timer) clearTimeout(timer);
+      if (!fresh()) return;
+      if (!d || typeof d !== "object" || d.ok !== true
+          || !Array.isArray(d.events)) {
+        throw new Error("unusable events body");
+      }
+      _RE.note = null;
+      _RE.events = d.events;
+      _RE.flags = Array.isArray(d.you_flagged) ? d.you_flagged : [];
       _renderEvents();
     })
     .catch((err) => {
+      if (timer) clearTimeout(timer);
       if (!fresh()) return;
       try { console.warn("[replay-events] fetch failed:", err); } catch (_) {}
-      _RE.note = null;
+      _RE.note = NOTE_UNAVAILABLE;
       _RE.events = [];
       _RE.flags = [];
       _renderEvents();
