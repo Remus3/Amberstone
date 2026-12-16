@@ -163,7 +163,6 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/run_consolidate.py": 1,
     "ops/audit/ds_perm_swarm/run_harness.py": 1,
     "ops/loop/drain_waves_2_3.py": 1,
-    "ops/loop/executor.py": 1,
     "ops/rc_incident_log.py": 1,
     "ops/rc_self_monitor.py": 1,
     "ops/rc_supervisor.py": 1,
@@ -268,9 +267,12 @@ _FROZEN_ROWS = {
 # its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
 # s144 S144-P-1103: -1 `import` line (weakref) in the core/resource_manager.py top
 # import block, left unused when its never-called thread registry went; its row stays 1.
-_STATEMENTS = {"ImportFrom": 959, "Import": 446, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2533
-_MODULE_LEVEL = 177
+# s144 S144-P-1261: ops/loop/executor.py sorted in code (ruff --select I001 --fix, that file only)
+# when its top block gained math and collections.abc; its row dropped, pins re-measured:
+# ImportFrom 959 -> 955, Import 446 -> 441, _SPAN_ROWS 2533 -> 2523, 276 findings in 184 files.
+_STATEMENTS = {"ImportFrom": 955, "Import": 441, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2523
+_MODULE_LEVEL = 176
 _NESTED = 100
 
 
@@ -335,9 +337,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 277
-    assert len(_CENSUS) == 185
-    assert _MODULE_LEVEL + _NESTED == 277
+    assert sum(_CENSUS.values()) == 276
+    assert len(_CENSUS) == 184
+    assert _MODULE_LEVEL + _NESTED == 276
     assert max(_CENSUS.values()) == _CENSUS["agents/_supervisor_http.py"] == 24
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 46
     assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 23
