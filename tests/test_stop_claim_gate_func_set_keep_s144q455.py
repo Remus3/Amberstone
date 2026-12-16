@@ -34,7 +34,9 @@ DECISIONS (recorded in the commit):
   rewrote the forms it reads into the words). A form S144-Q-447 does not
   rewrite (`${1:-x}`) or a statement after a word that ended its
   reading (`eval`) keeps its reference, so the call's word never reaches
-  it: that body still binds none.
+  it: that body still binds none. (S144-Q-456 later reads `${N:-W}`,
+  `${N-W}`, `${N:+W}` and `${N+W}` of a plain W: see its own test
+  file.)
 - No such `set` is kept in a body holding a loop word (`while`,
   `until`, `for`, `select`, `do`): a statement before the `set` runs
   again after it there. (S144-Q-457 later keeps one for the loop's
@@ -113,8 +115,8 @@ NOT_RUN = [
 # a move, and an option this row does not list (`-t`, `-k`, `-f`, a lone
 # `-`, a quoted name) is still a move.
 STILL_MISSED = [
-    ("f(){ git -C ../rc commit $1; set -- a; git -C ../rc commit ${1:-x}; "
-     "}; f -n"),
+    # S144-Q-456 counts the default-form shape once listed here (`git
+    # ... $1; set -- a; git ... ${1:-x}`): its own test file pins it.
     "f(){ git -C ../rc commit $1; set -- '-n'; }; f -n",
     # S144-Q-457 counts the loop shape once listed here (`while true; do
     # git ... $1; set -- a; break; done`): its own test file pins it.

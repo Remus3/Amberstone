@@ -32,7 +32,8 @@ DECISIONS (recorded in the commit):
   `$*` one word). A double-quoted `$@` with no word, a statement holding
   a command substitution, a `$'...'`, a here-document or a process
   substitution, and every other form (`${1:-x}`, `${#1}`) are left as
-  written.
+  written. (S144-Q-456 later reads `${N:-W}`, `${N-W}`, `${N:+W}` and
+  `${N+W}` of a plain W: see its own test file.)
 - The `set` word stays in the body, so S144-Q-361 still binds no
   position there: what is not rewritten reads exactly as before.
 - A later `shift` the reading reads drops words (none when it asks for
@@ -143,7 +144,8 @@ STILL_MISSED = [
      "git -C ../rc commit $1; }; f a"),
     ("f(){ set -- -n; echo $(set -- a) >/dev/null; "
      "git -C ../rc commit $1; }; f a"),
-    "f(){ set -- -n; git -C ../rc commit ${1:-x}; }; f a",
+    # S144-Q-456 counts `f(){ set -- -n; git -C ../rc commit ${1:-x}; };
+    # f a`, once listed here: its own test file pins it.
 ]
 
 
@@ -317,8 +319,9 @@ def test_any_other_set_is_not_read(text):
     ("g '$1' \\$1 $$1", ("-n",), "g '$1' \\$1 $$1"),
     ('g "a\\"$1"', ("-n",), 'g "a\\"-n"'),
     ('g "\'$1\'"', ("-n",), 'g "\'-n\'"'),
+    # S144-Q-456 reads `${1:-x}` (_func_set_default).
     ("g ${1:-x} ${#1} ${@:0} ${@:-x} $0", ("-n",),
-     "g ${1:-x} ${#1} ${@:0} ${@:-x} $0"),
+     "g -n ${#1} ${@:0} ${@:-x} $0"),
     ('g "$@"', (), 'g "$@"'),
     ('g "${@:3}"', ("a", "-n"), 'g "${@:3}"'),
     ("g $(echo $1) $1", ("-n",), "g $(echo $1) $1"),

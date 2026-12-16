@@ -5287,6 +5287,20 @@ _FUNC_SET_REF = re.compile(
     r"\$(?:\{(?:(?P<bnum>[1-9]\d*)|(?P<bcount>#)|(?P<bsign>[@*])"
     r"(?::(?P<start>[1-9]\d?)(?::(?P<length>0|[1-9]\d?))?)?)\}"
     r"|(?P<num>[1-9])|(?P<count>#)|(?P<sign>[@*]))")
+# S144-Q-456: a default form _func_set_default reads at a `$`, beside
+# _FUNC_SET_REF: `${N:-WORD}`, `${N-WORD}`, `${N:+WORD}`, `${N+WORD}`, N
+# as `${N}` reads it, WORD plain (letters, digits and `_./:@%+,-`, possibly
+# empty: no quote, expansion, space, glob, brace or tilde, whose text bash
+# reads in its own way). Measured with Git Bash 5.2.37: `f(){ git -C <rc>
+# commit $1; set -- a; git -C <rc> commit ${1:-x}; }; f -n` runs the
+# first commit with `-n` in <rc>, and `f(){ set -- a; git -C <rc> commit
+# ${2:--n}; }; f b` and `${1:+-n}` run one too; `f(){ set -- a; git -C
+# <rc> commit ${1:--n}; }; f -n` runs none. `${N:=WORD}`, `${N:?WORD}`
+# and any other WORD stay as written (S144-Q-455's later-reference fence
+# then binds none in that body, as before).
+_FUNC_SET_DEFAULT = re.compile(
+    r"\$\{(?P<dnum>[1-9]\d*)(?P<op>:?[-+])"
+    r"(?P<word>[A-Za-z0-9_./:@%+,-]*)\}")
 
 
 # S144-Q-455: a `set` that moves no position a function body reads, so
@@ -5501,7 +5515,8 @@ def _func_set_text(text: str, words: tuple) -> str:
 
     Each reference _FUNC_SET_REF reads outside single quotes and not
     behind a backslash reads the words (_func_set_value); a `$$` is the
-    shell's own pid, never a reference. TEXT itself when it holds text
+    shell's own pid, never a reference. S144-Q-456: so does a default
+    form (_func_set_default). TEXT itself when it holds text
     _FUNC_SET_OPAQUE names. Pure.
     """
     if _FUNC_SET_OPAQUE.search(text):
@@ -5535,9 +5550,34 @@ def _func_set_text(text: str, words: tuple) -> str:
                 out.append(value)
                 index = match.end()
                 continue
+            # S144-Q-456: or a default form.
+            read = _func_set_default(text, index, words)
+            if read is not None:
+                out.append(read[0])
+                index = read[1]
+                continue
         out.append(char)
         index += 1
     return "".join(out)
+
+
+# S144-Q-456: position N is set when N is at most the number of WORDS, and
+# never null (_func_set_words reads non-empty words only), so `-` / `:-`
+# read the word, else WORD, and `+` / `:+` read WORD, else nothing:
+# bash's reading of the four forms. Pure.
+def _func_set_default(text: str, index: int,
+                      words: tuple) -> "tuple | None":
+    """Return (value, end) of a default form at TEXT[INDEX], or None."""
+    match = _FUNC_SET_DEFAULT.match(text, index)
+    if match is None:
+        return None
+    number = int(match.group("dnum"))
+    held = number <= len(words)
+    if match.group("op").endswith("+"):
+        value = match.group("word") if held else ""
+    else:
+        value = words[number - 1] if held else match.group("word")
+    return value, match.end()
 
 
 def _func_all_ref() -> re.Pattern:
