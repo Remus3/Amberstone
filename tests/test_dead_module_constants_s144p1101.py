@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -87,6 +87,15 @@ One more joined in S144-P-1183, from the same scan:
   ``team_score`` and ``rating_to_winrate`` itself because it also returns
   the team rating; the tests pin that composition instead.
 
+One more joined in S144-P-1184, from the same scan:
+
+- tools/aram_raw_replay.py ``replay_one``: added in 196349ae2c as a
+  one-record ``CoachOutput.from_fields(parse_fields(...))`` and never called
+  outside tests/test_aram_raw_replay.py (``git log -S`` names that commit
+  alone). ``replay``, the tool's only consumer of the parse chain, calls
+  ``parse_fields`` and ``CoachOutput.from_fields`` itself because it also
+  buckets the raw fields; the test pins that chain directly instead.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -130,6 +139,7 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("classify_coach_error", "_degrade", "safe_coach_output"),
     ),
     "core/draft_elo.py": (("draft_winrate",), ("team_score", "rating_to_winrate", "winrate_to_rating", "DraftSide")),
+    "tools/aram_raw_replay.py": (("replay_one",), ("replay", "iter_raw_records", "RawRecord", "ReplayReport")),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -216,3 +226,6 @@ def test_token_scanner_controls():
     assert _token_hits("wr = draft_elo.draft_winrate(ally, enemy)") == ["draft_winrate"]
     assert _token_hits("predicted_wr = draft_elo.rating_to_winrate(team_rating)") == []
     assert _token_hits("def test_draft_winrate_is_finite():") == []
+    assert _token_hits("out = R.replay_one(recs[0])") == ["replay_one"]
+    assert _token_hits("rep = R.replay(R.iter_raw_records(paths))") == []
+    assert _token_hits("def replay_one_v2(rec):") == []

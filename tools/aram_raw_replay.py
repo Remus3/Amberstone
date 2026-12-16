@@ -141,11 +141,6 @@ def iter_raw_records(paths):
                             declared_chars=declared, body=body)
 
 
-def replay_one(rec: RawRecord) -> CoachOutput:
-    """Run one record through the production parse chain."""
-    return CoachOutput.from_fields(parse_fields(rec.body, ARAM_KEYS))
-
-
 def replay(records) -> ReplayReport:
     """Replay every record and bucket the outcomes."""
     rep = ReplayReport()
