@@ -226,7 +226,7 @@ def test_every_code_mention_is_a_census_reader_or_a_named_non_reader() -> None:
     mentions = _code_mentions()
     assert {_SR_COACH, _TFT_ENGINE, _LIVE_METRICS} <= mentions, "mention scan anchor"
     assert mentions - readers - _NOT_READERS == set(), sorted(mentions - readers - _NOT_READERS)
-    assert _NOT_READERS <= mentions, f"a named non-reader no longer names the file: {sorted(_NOT_READERS - mentions)}"
+    assert mentions >= _NOT_READERS, f"a named non-reader no longer names the file: {sorted(_NOT_READERS - mentions)}"
 
 
 def test_every_read_key_is_declared() -> None:

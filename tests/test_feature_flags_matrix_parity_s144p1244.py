@@ -65,7 +65,7 @@ def test_runtime_matrix_is_read() -> None:
 
 
 def test_validator_matrix_equals_the_runtime_matrix() -> None:
-    assert cv._FEATURE_FLAGS_MATRIX == _fp_literal("_KNOWN_FEATURES")
+    assert _fp_literal("_KNOWN_FEATURES") == cv._FEATURE_FLAGS_MATRIX
 
 
 def test_schema_doc_matrix_equals_the_runtime_matrix() -> None:
@@ -74,7 +74,7 @@ def test_schema_doc_matrix_equals_the_runtime_matrix() -> None:
 
 def test_decision_values_agree_in_all_three() -> None:
     runtime = _fp_literal("_VALID_DECISIONS")
-    assert cv._FEATURE_FLAGS_DECISIONS == runtime
+    assert runtime == cv._FEATURE_FLAGS_DECISIONS
     assert set(_doc()["definitions"]["decision"]["enum"]) == runtime
 
 
@@ -83,8 +83,9 @@ def test_doc_top_level_extras_are_metadata_keys_and_name_the_queue_key() -> None
     extras = set(doc["properties"]) - set(_doc_matrix())
     assert extras and all(k.startswith("_") for k in extras), extras
     key = _fp_literal("_VOD_RECORD_QUEUES_KEY")
-    assert cv._VOD_RECORD_QUEUES_KEY == key
-    assert doc["properties"][key]["type"] == "array"
+    assert key == cv._VOD_RECORD_QUEUES_KEY
+    # null reads as absent at runtime (every queue), so the doc allows it (S144-P-1247).
+    assert doc["properties"][key]["type"] == ["array", "null"]
     assert doc["properties"][key]["items"] == {"type": "integer"}
 
 

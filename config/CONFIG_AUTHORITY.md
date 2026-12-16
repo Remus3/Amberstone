@@ -108,7 +108,7 @@ Does NOT affect the control plane, supervisor, or self-monitor.
 Owns:
 - Per-mode feature enable/disable matrix (modes: sr, aram, arena, brawl, tft)
 - Per-feature decisions: "allow" | "disabled"
-- Supported features: live_coaching (all modes), tft_vision_analysis (tft only)
+- Supported features: live_coaching (all modes), vod_record (all modes; RM-637, default off), tft_vision_analysis (tft only)
 
 Parsed by TWO readers (RM-380, measured 2026-10-03), both non-frozen:
 - `core/feature_policy.py` - the runtime policy reader every gate below uses.
