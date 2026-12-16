@@ -6,15 +6,20 @@ verifier gate) is stated in the directive itself; this file holds the procedure 
 the reasoning behind it. Where the two differ, the directive wins. `<main>` is the
 main checkout, `<lane>` your lane, `<stop>` your lane's stop file.
 
-## R1. Rebase conflict and leftovers
+## R1. Merge conflict and leftovers
 
 - Commits on the lane branch that are not in `main` are earlier cycles' work waiting
   for the merger, including commits from earlier sessions. Keep them. Never redo
   their rows, and never drop, squash, amend, reset or rewrite them.
-- If the driver note says a rebase onto main conflicted: run `git rebase main` and
-  resolve it, keeping both sides of an append conflict. If it cannot be resolved
-  cleanly, `git rebase --abort`, keep working on your current HEAD, and say so in the
-  report.
+- The driver brings `main` in by a merge, never by a rebase: a lane branch is never
+  rewritten without a MAIN ORDER, unpushed commits included (kit v37).
+- If the driver note says the merge of main conflicted: run
+  `python ops/fleet_kit/fleet_gitlock.py run --owner <your owner id> -- git merge main`
+  and resolve it, keeping both sides of an append conflict; `git add` the resolved
+  paths by name and commit through fleet_gitlock with the subject
+  `merge: local main into lane/<lane>` and the last line `Lane: <lane>`. If it cannot
+  be resolved cleanly, `git merge --abort`, keep working on your current HEAD, and say
+  so in the report.
 - Uncommitted changes at start are a previous cycle's leftovers. Read `git status`
   and `<main>/ops/loop/control/lane_prompts/s144_<lane>_cycles.jsonl` (tail only, it
   is large). Finish and commit them if they are a coherent verified slice, otherwise

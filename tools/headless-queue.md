@@ -1,5 +1,5 @@
 ---
-description: Mission Control lane 10 (Headless-Queue). The DRAIN lane - lane 5 files research rows, lane 10 executes them ONE PER CYCLE and exits, on loop. A python driver re-fires the worker each cycle, so a cycle is a single row shipped end to end: recall gate, failing test first, root-cause fix, sibling sweep, verifier gate, commit, rebase, push to main, ledger. Never batches two rows. Runs detached headless in its own worktree with no operator present.
+description: Mission Control lane 10 (Headless-Queue). The DRAIN lane - lane 5 files research rows, lane 10 executes them ONE PER CYCLE and exits, on loop. A python driver re-fires the worker each cycle, so a cycle is a single row shipped end to end: recall gate, failing test first, root-cause fix, sibling sweep, verifier gate, commit, merge origin/main, push to main, ledger. Never batches two rows. Runs detached headless in its own worktree with no operator present.
 ---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
@@ -196,9 +196,9 @@ python ops/fleet_kit/fleet_suite_gate.py run --owner <id> -- python -m pytest te
 The loop must not accumulate unshipped rows, so a cycle ends on `main` whenever it can.
 
 1. **Commit on `lane/queue`.** Stage only the files you authored; **never `git add -A`**. Never amend. Message via `git commit -F <tmpfile>` (Write the file, ASCII-only) or a single-quoted here-string - **never a double-quoted here-string and never a piped string** (BOM plus ANSI-mangle risk, the same root cause as the no-em-dash rule). The tmpfile is UNIQUE per agent (`commitmsg-<session>-<task>.txt`), written in its own tool call, read back with `git diff --cached --stat` before the commit (RM-2118).
-2. `git fetch origin`, then rebase onto `origin/main`, then **re-run the tier's tests** on the rebased tree. A rebase can land your change on top of someone else's and a suite that passed pre-rebase proves nothing about the merged result.
+2. `git fetch origin`, then merge `origin/main` into `lane/queue` through fleet_gitlock (never rebase: rewriting a lane branch needs a MAIN ORDER, unpushed commits included), then **re-run the tier's tests** on the merged tree. A merge can land your change on top of someone else's and a suite that passed before it proves nothing about the merged result.
 3. `git push origin HEAD:refs/heads/main`. **Fast-forward only. NEVER `--force`.**
-4. **If the push is rejected**, re-fetch and rebase ONCE more. If it is still rejected, push `lane/queue` instead, say so plainly in the cycle report with the reason, and continue to the next cycle. Do not loop on a contested ref.
+4. **If the push is rejected**, re-fetch and merge `origin/main` ONCE more. If it is still rejected, push `lane/queue` instead, say so plainly in the cycle report with the reason, and continue to the next cycle. Do not loop on a contested ref.
 
 **Why straight to `main`:** `.github/workflows/ci.yml:8-9` fires on push to `main` only, plus pull requests to `main` (`:26-27`) and the nightly schedule (`:30-31`). **Lane branches get no CI at all**, so a row parked on `lane/queue` is a row whose acceptance was never independently checked.
 
@@ -261,7 +261,7 @@ one line, the ISO timestamp and the reason, then exit. **This is the ONLY write 
 
 An operator message mid-cycle is an interrupt: finish the in-flight row, never abandon a half-applied fix, then wrap.
 
-**Wrap checklist, in order:** fresh suites from the repo root for the tier you paid; `-m ruff check .` (F541 is the recurring CI killer, and the BLE ratchet flags any NEW bare `except Exception`) plus `-m py_compile` on every touched `.py`; ASCII sweep of every authored line; runtime verification if the slice touched runtime code; backfill statement; verifier gate; commit, rebase, push (section 8); CI read (section 9); docs (section 10); `git status` clean and `git stash list` empty.
+**Wrap checklist, in order:** fresh suites from the repo root for the tier you paid; `-m ruff check .` (F541 is the recurring CI killer, and the BLE ratchet flags any NEW bare `except Exception`) plus `-m py_compile` on every touched `.py`; ASCII sweep of every authored line; runtime verification if the slice touched runtime code; backfill statement; verifier gate; commit, merge `origin/main`, push (section 8); CI read (section 9); docs (section 10); `git status` clean and `git stash list` empty.
 
 ### 12. Measured traps this lane WILL hit
 
