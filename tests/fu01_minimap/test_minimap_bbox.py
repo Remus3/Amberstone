@@ -49,10 +49,12 @@ class MinimapBboxResolveTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmpdir.cleanup()
 
-    # -- supported_modes ---------------------------------------------------
+    # -- the modes with a minimap -------------------------------------------
 
-    def test_supported_modes_known_set(self) -> None:
-        self.assertEqual(set(mb.supported_modes()), {"sr", "aram", "brawl"})
+    def test_fallback_modes_known_set(self) -> None:
+        # resolve() answers a mode only when the fallback table holds it, so
+        # its keys are the supported set; Arena has no minimap.
+        self.assertEqual(set(mb._HARDCODED_FALLBACK), {"sr", "aram", "brawl"})
 
     # -- resolve: unsupported mode -----------------------------------------
 

@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -96,6 +96,17 @@ One more joined in S144-P-1184, from the same scan:
   ``parse_fields`` and ``CoachOutput.from_fields`` itself because it also
   buckets the raw fields; the test pins that chain directly instead.
 
+One more joined in S144-P-1185, from the same scan:
+
+- agents/_minimap_bbox.py ``supported_modes``: added in e660ac623a with the
+  FU01 resolver as ``tuple(_HARDCODED_FALLBACK)`` and never called outside
+  tests/fu01_minimap/test_minimap_bbox.py (``git log -S`` under agents/ and
+  tests/ names that commit as the module's only one; the later hits are
+  dashboard routes of the same name). The /api/minimap-crop route in
+  agents/_supervisor_http.py calls ``resolve`` and answers 404 on None, and
+  ``resolve`` reads ``_HARDCODED_FALLBACK`` itself; the test pins that
+  table's keys instead.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -140,6 +151,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "core/draft_elo.py": (("draft_winrate",), ("team_score", "rating_to_winrate", "winrate_to_rating", "DraftSide")),
     "tools/aram_raw_replay.py": (("replay_one",), ("replay", "iter_raw_records", "RawRecord", "ReplayReport")),
+    "agents/_minimap_bbox.py": (
+        ("supported_modes",),
+        ("resolve", "load_persisted", "parse_http_override", "_HARDCODED_FALLBACK"),
+    ),
 }
 _DEAD = tuple(n for dead, _keep in _CASES.values() for n in dead)
 
@@ -229,3 +244,6 @@ def test_token_scanner_controls():
     assert _token_hits("out = R.replay_one(recs[0])") == ["replay_one"]
     assert _token_hits("rep = R.replay(R.iter_raw_records(paths))") == []
     assert _token_hits("def replay_one_v2(rec):") == []
+    assert _token_hits("modes = mb.supported_modes()") == ["supported_modes"]
+    assert _token_hits("bbox = _resolve_minimap_bbox(mode)") == []
+    assert _token_hits("def supported_modes_v2():") == []
