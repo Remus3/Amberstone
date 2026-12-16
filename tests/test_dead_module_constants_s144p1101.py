@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -181,6 +181,19 @@ non-test occurrence is their own ``def`` line:
   ``write_escalation`` (the local ESCALATION.md), and the test pins that
   file instead.
 
+One more joined in S144-P-1198, from the single-occurrence scan above:
+
+- core/self_cast_log.py ``EXCLUDED_RESOURCES``: added in 0fcefa9a17 (RM-606)
+  as a review list of the resource types the log refuses, and never read
+  (``git log -S`` names that commit alone); its own comment said every type
+  outside ``TRACKED_RESOURCES`` is refused whether or not it is listed. It
+  had drifted:
+  the 16.24.1 DS ability data the module reads (``_load_all_costs``) names
+  CURRENT_HEALTH, HEALTH, MAXIMUM_HEALTH, CHARGE, GRIT and MANA_PER_SECOND,
+  none of them listed. ``is_tracked_resource`` is the rule, and
+  tests/test_self_cast_log.py now checks it against every resource value in
+  that data.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -256,6 +269,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tools/ci_watchdog.py": (
         ("escalation_body",),
         ("send_escalation", "write_escalation", "ESCALATION", "REPO"),
+    ),
+    "core/self_cast_log.py": (
+        ("EXCLUDED_RESOURCES",),
+        ("TRACKED_RESOURCES", "is_tracked_resource", "SelfCastDetector", "match_slot"),
     ),
 }
 # module -> names gone from that module only (another module binds the same
@@ -367,3 +384,6 @@ def test_token_scanner_controls():
     assert _token_hits("b = cw.escalation_body(42, sha, why)") == ["escalation_body"]
     assert _token_hits("ok, _ = send_escalation(rid, head, why)") == []
     assert _token_hits("def escalation_body_v2(run_id):") == []
+    assert _token_hits("if rtype in scl.EXCLUDED_RESOURCES:") == ["EXCLUDED_RESOURCES"]
+    assert _token_hits("scl.TRACKED_RESOURCES") == []
+    assert _token_hits("MY_EXCLUDED_RESOURCES = set()") == []

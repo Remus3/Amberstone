@@ -70,12 +70,9 @@ _TRUTHY = ("1", "true", "yes", "on")
 
 SLOTS = ("Q", "W", "E", "R")
 TRACKED_RESOURCES = frozenset({"MANA", "ENERGY"})
-# Named explicitly so the exclusion is visible in review; any type outside
-# TRACKED_RESOURCES is excluded whether or not it is listed here.
-EXCLUDED_RESOURCES = frozenset({
-    "NONE", "RAGE", "FURY", "HEAT", "FLOW", "SHIELD", "BLOODWELL", "FEROCITY",
-    "GNARFURY", "WIND", "BATTLEFURY", "DRAGONFURY", "CRIMSONRUSH", "OTHER",
-})
+# Every other resource type is excluded (fail closed): is_tracked_resource is
+# the rule, checked against every resource value in the DS ability data by
+# tests/test_self_cast_log.py.
 
 # --- our own constants (not measured from any external source) ------------
 # Minimum fall that becomes a candidate. The cheapest per-rank MANA/ENERGY
