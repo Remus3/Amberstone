@@ -278,6 +278,22 @@ function _setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
+// S144-U-839: a line of parts joined by " - " paints one .tcb-seg span per
+// part (the dash ends the part before it), joined by plain spaces, so the
+// text reads exactly as the joined string while the line breaks only between
+// parts: "... - insufficient sample" never loses "sample" to the next line.
+// Rebuilt only when the text changes, like _setText.
+function _setSegments(el, bits) {
+  const text = bits.join(" - ");
+  if (el.textContent === text) return;
+  const doc = el.ownerDocument;
+  el.textContent = "";
+  bits.forEach((bit, i) => {
+    if (i) el.appendChild(doc.createTextNode(" "));
+    el.appendChild(_el(doc, "span", "tcb-seg", i < bits.length - 1 ? bit + " -" : bit));
+  });
+}
+
 function _setHidden(el, hidden) {
   if (Boolean(el.hidden) !== hidden) el.hidden = hidden;
 }
@@ -360,7 +376,7 @@ function _paintRow(parts, r, filter, open) {
   const sampleBits = [r.sample_text];
   if (r.top4_text) sampleBits.push(r.top4_text);
   if (r.sample_note) sampleBits.push(r.sample_note);
-  _setText(parts.sample, sampleBits.join(" - "));
+  _setSegments(parts.sample, sampleBits);
   _setAttr(parts.sample, "data-untested", r.sample_text === "UNTESTED" ? "1" : "0");
   _setText(parts.pick, r.is_selected ? "Selected" : "Select");
   _setAttr(parts.pick, "aria-pressed", r.is_selected ? "true" : "false");

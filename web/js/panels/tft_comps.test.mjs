@@ -98,11 +98,36 @@ function payload(over) {
 
 // ----- minimal DOM shim -----------------------------------------------------
 
+// S144-U-839: a text node, so a part-per-span sample line reads back whole.
+class FakeText {
+  constructor(doc, data) {
+    this.ownerDocument = doc;
+    this.data = String(data);
+    this.className = "";
+    this.parentNode = null;
+    this._attrs = {};
+  }
+  get textContent() { return this.data; }
+  contains(node) { return node === this; }
+  all() { return [this]; }
+}
+
 class FakeEl {
+  // S144-U-839: like the DOM, textContent reads the children when there are
+  // any, and setting it replaces them with the plain text.
+  get textContent() {
+    return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text;
+  }
+  set textContent(v) {
+    for (const c of this.children) c.parentNode = null;
+    this.children = [];
+    this._text = String(v);
+  }
   constructor(doc, tag) {
     this.ownerDocument = doc;
     this.tagName = String(tag).toUpperCase();
     this.className = "";
+    this.children = [];
     this.textContent = "";
     this.hidden = false;
     this.type = "";
@@ -156,6 +181,7 @@ function makeDoc(mock) {
     activeElement: null, hidden: false,
     body: { dataset: mock ? { uiMock: "1" } : {} },
     createElement(tag) { return new FakeEl(doc, tag); },
+    createTextNode(data) { return new FakeText(doc, data); },
   };
   return doc;
 }
@@ -409,6 +435,31 @@ test("mount: rows show badge, sample, carry, items, stages, traits", async () =>
   assert.strictEqual(untested.byClass("tcb-badge")[0].getAttribute("data-src"), "UNTESTED");
   assert.strictEqual(untested.byClass("tcb-sample")[0].textContent, "UNTESTED");
   assert.strictEqual(untested.byClass("tcb-sample")[0].getAttribute("data-untested"), "1");
+});
+
+test("mount: a sample line paints one span per part, the dash ending the part before it (S144-U-839)", async () => {
+  const p1 = payload();
+  const p2 = payload();
+  p2.book.version = "ffff000022";
+  p2.book.comps[1].sample.games = 7;
+  let which = p1;
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: () => ({ body: which }) }), "match");
+  await flush();
+  const segs = (i) => m.sec.byClass("tcb-row")[i].byClass("tcb-sample")[0].byClass("tcb-seg")
+    .map((e) => e.textContent);
+  assert.deepStrictEqual(segs(2),
+    ["2 games, average place 4.5 -", "top 4 rate 50% -", "insufficient sample"]);
+  assert.strictEqual(m.sec.byClass("tcb-row")[2].byClass("tcb-sample")[0].textContent,
+    "2 games, average place 4.5 - top 4 rate 50% - insufficient sample");
+  assert.deepStrictEqual(segs(1), ["6 games, average place 3.2 -", "top 4 rate 83%"]);
+  assert.deepStrictEqual(segs(3), ["UNTESTED"]);
+  // A changed book repaints row 1's line; row 2's unchanged line keeps its nodes.
+  const first = m.sec.byClass("tcb-row")[2].byClass("tcb-seg")[0];
+  which = p2;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.deepStrictEqual(segs(1), ["7 games, average place 3.2 -", "top 4 rate 83%"]);
+  assert.strictEqual(m.sec.byClass("tcb-row")[2].byClass("tcb-seg")[0], first);
 });
 
 test("mount: every select control is a native button with a name and pressed state", async () => {
