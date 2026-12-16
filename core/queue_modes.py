@@ -1,11 +1,35 @@
 # arch: queue_id -> dashboard mode_key | section=core | frozen=no
 """LCU lobby/champ-select queue_id -> dashboard mode_key resolver.
 
-Used by `dashboard/_state_builder.py` to pre-flip the dashboard's
-mode_key (and therefore which `*_coaching_data.json` it reads) once the
-LCU agent reports a Lobby/ChampSelect queue, BEFORE the in-game
+Written for the dashboard's pre-game mode flip: `dashboard/_state_builder.py`
+sets the mode_key (and therefore which `*_coaching_data.json` it reads) once
+the LCU agent reports a Lobby/ChampSelect queue, BEFORE the in-game
 LiveClient mode flag (`arena_mode`/`aram_mode`/`tft_mode`/`has_game`)
 goes live. Once LiveClient is up, its flags take precedence.
+
+Importers (every production module that imports core.queue_modes):
+  - dashboard/_state_builder.py  (the pre-game mode_key flip above, and
+    is_tft_context for a TFT lobby)
+  - tools/lcu_agent.py  (is_tft_context: the LCU agent's TFT champ-select
+    and live-queue flags)
+  - lcu/lcu_rune_writer.py  (is_tft_context: no rune or summoner-spell
+    write in a TFT champ select)
+  - dashboard/routes_team_context.py  (is_tft_queue: the League-only
+    team-context fan-out is skipped for a TFT queue)
+  - dashboard/builders_lcu_enrich.py  (is_tft_context: no Match-V5
+    timeline fetch for a TFT game)
+  - lib/rewind_live_writer.py  (is_tft_context: a TFT pin skips the
+    League-only Match-V5 chain)
+  - app/_game_lifecycle.py  (is_tft_game_mode: the TFT game-ended check)
+  - tft/tft_placement.py, tft/tft_standalone.py  (mode_key_from_queue_id:
+    is this LCU session a TFT game)
+  - coaches/champ_select_coach.py, core/champ_select_shadow.py,
+    core/comp_coverage.py  (mode_key_from_queue_id: the champ-select
+    mode key, ARAM check and comp-coverage mode)
+  - core/meta_crawl.py  (QUEUE_ID_TO_MODE_KEY: its ARAM queue-id set is
+    derived from this map)
+  - tools/upstream_drift_check.py  (QUEUE_ID_TO_MODE_KEY: the RM-140 queue
+    snapshot and census below)
 
 Returns lowercase keys matching the keys in
 `dashboard._state_builder.MODE_TO_FILE` (`aram`, `arena`, `jade`, `sr`,
