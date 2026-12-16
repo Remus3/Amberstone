@@ -157,6 +157,10 @@ let _wired = false;
 // Item C (s220): cached so the rc:lol-descriptions-ready listener can
 // re-render once the DDragon item-description fetch resolves.
 let _lastData = null;
+// S144-U-944: true once renderLastMatch has painted anything (a review or
+// an empty state), so a failed live fetch knows whether the view still
+// shows the index.html "loading..." placeholder.
+let _lmPainted = false;
 
 // s-PGR-S2 (#9 augments): id -> {name, icon_url, rarity} from
 // /api/dictionary/augments (the patch-versioned cherry_augments
@@ -536,12 +540,19 @@ function _liveFetch(_b) {
     .then((data) => renderLastMatch(data))
     .catch((err) => {
       // Surface in console; leave any pre-existing rendered state in place.
+      // S144-U-944: with nothing painted yet (a refused connection or a body
+      // that is not JSON on the first visit) the view would read
+      // "loading..." with no end, so paint the empty state the archived
+      // review (historical_pgr.js) paints on the same failure. Guard:
+      // tests/snapshot_panels/test_last_match_fetch_failed_s144u944.py.
       try { console.warn("[last-match] fetch failed:", err); } catch (_) {}
+      if (!_lmPainted) _setEmptyState("fetch failed");
     });
 }
 
 function renderLastMatch(data) {
   _lastData = data;
+  _lmPainted = true;
   // RM-616 / s134 QA D4: the newest game was TFT - render its own card and
   // hide the LoL body, instead of a stale other-mode match.
   if (data && data.found && data.kind === "tft") {
