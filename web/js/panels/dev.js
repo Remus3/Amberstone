@@ -76,7 +76,12 @@ function _settingsRefresh() {
   // slider was removed in favor of a per-element 25% scale across the
   // token layer. Mock-data toggle replaces it - dev affordance for
   // panel layout work, default OFF.
-  cb("set-ui-mock", "rc-ui-mock", (v) => { document.body.dataset.uiMock = v ? "1" : ""; });
+  // S144-U-938: rc:prefs-changed tells main.js to repaint the footer prefs
+  // chip ("ui-mock:on") now, not at the next reload.
+  cb("set-ui-mock", "rc-ui-mock", (v) => {
+    document.body.dataset.uiMock = v ? "1" : "";
+    document.dispatchEvent(new CustomEvent("rc:prefs-changed"));
+  });
   // item 1 Phase 5 (2026-07-11): champ-select auto-push toggles, relocated
   // from the in-panel build-chooser control. INVERTED (checked unless "0") so
   // they default ON - champ_select._csvGetPushFlags reads the SAME 3 flat keys.

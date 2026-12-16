@@ -8272,14 +8272,34 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       chip.title = "click to reset saved prefs";
       chip.style.cursor = "pointer";
       chip.addEventListener("click", () => {
-        localStorage.removeItem("rc-zen");
-        localStorage.removeItem("rc-header-lock");
+        // S144-U-938: the reset also clears rc-ui-mock, the one flag the
+        // chip shows; without it the reload painted the chip straight back.
+        try {
+          localStorage.removeItem("rc-zen");
+          localStorage.removeItem("rc-header-lock");
+          localStorage.removeItem("rc-ui-mock");
+        } catch (_) {}
         window.location.reload();
       });
       anchor.parentNode.insertBefore(chip, anchor);
     }
     chip.textContent = flags.join(" \u00b7 ");
   }
+  // S144-U-938: the chip follows the flag when it changes after boot - the
+  // Settings mock toggle (panels/dev.js) fires rc:prefs-changed, and a
+  // toggle in another window of the origin (rc-shell keeps the companion
+  // and the overlay open together) arrives as a native storage event (key
+  // null = localStorage.clear()). Before this the chip refreshed only at
+  // boot and on a Z press.
+  function _refreshPrefsChipSafe() {
+    try { _refreshPrefsChip(); } catch (_) {}
+  }
+  document.addEventListener("rc:prefs-changed", _refreshPrefsChipSafe);
+  window.addEventListener("storage", (e) => {
+    if (e && e.storageArea && e.storageArea !== window.localStorage) return;
+    if (e && e.key !== null && e.key !== "rc-ui-mock") return;
+    _refreshPrefsChipSafe();
+  });
 
   // Post-auto-reload banner - lets user know the rebuild landed.
   try {
