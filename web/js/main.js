@@ -9306,13 +9306,54 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     let cursorX = 0, cursorY = 0;
     const TT_SEL = "[title], [data-tt], [data-tt-html]";
 
+    // S144-U-851: a hover lifts the native title (so the browser's own
+    // tooltip never doubles the app tip) only while the pointer is inside
+    // the control, and puts it back when the pointer leaves. A title is a
+    // control's accessible description (or its name), so stripping it for
+    // good took the words from a screen reader after one mouse pass. While
+    // lifted, the words ride on aria-description (only when the control
+    // has no description of its own).
+    const lifted = new Set();          // controls whose title is lifted now
+    const restoredAs = new WeakMap();  // control -> the title we put back
+    const AD_MARK = "data-tt-ad";      // aria-description set by this code
     function capture(el) {
       if (el.hasAttribute("title")) {
         const t = el.getAttribute("title");
-        if (t) el.setAttribute("data-tt", t);
+        // A title we put back that nobody has changed since is not newer
+        // than data-tt: keep data-tt (a panel may have updated it).
+        const ours = restoredAs.get(el);
+        if (t && !(ours !== undefined && ours === t &&
+                   el.hasAttribute("data-tt"))) {
+          el.setAttribute("data-tt", t);
+        }
+        restoredAs.delete(el);
         el.removeAttribute("title");
+        if (t && !el.hasAttribute("aria-description") &&
+            !el.hasAttribute("aria-describedby")) {
+          el.setAttribute("aria-description", t);
+          el.setAttribute(AD_MARK, "");
+        }
+        if (t) lifted.add(el);
       }
       return el.getAttribute("data-tt") || "";
+    }
+    function restoreTitle(el) {
+      lifted.delete(el);
+      if (el.hasAttribute(AD_MARK)) {
+        el.removeAttribute(AD_MARK);
+        el.removeAttribute("aria-description");
+      }
+      if (el.hasAttribute("title")) return;  // a panel set a fresh one
+      const t = el.getAttribute("data-tt");
+      if (!t) return;
+      el.setAttribute("title", t);
+      restoredAs.set(el, t);
+    }
+    // Put back every lifted title the pointer is no longer inside.
+    function restoreLeft(into) {
+      for (const el of Array.from(lifted)) {
+        if (!(into && el.isConnected && el.contains(into))) restoreTitle(el);
+      }
     }
     // Word-wrap content at 6 words per line. Keeps the tooltip visually
     // narrow + predictable instead of relying on CSS max-width which
@@ -9402,11 +9443,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     document.body.addEventListener("mouseover", e => {
       cursorX = e.clientX; cursorY = e.clientY;
       const el = e.target.closest && e.target.closest(TT_SEL);
-      if (!el || el === activeEl) return;
+      if (!el) return;
+      if (el === activeEl) {
+        // Back inside the shown control: lift a title put back on the
+        // way out, so the browser's tooltip does not double the app tip.
+        if (el.hasAttribute("title")) capture(el);
+        return;
+      }
       clearTimeout(hideTimer);
       show(el);
     });
     document.body.addEventListener("mouseout", e => {
+      if (lifted.size) restoreLeft(e.relatedTarget);
       const el = e.target.closest && e.target.closest(TT_SEL);
       if (!el) return;
       if (byFocus) return;  // the pointer does not own a focus-shown tip
