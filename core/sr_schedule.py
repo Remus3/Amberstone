@@ -7,6 +7,8 @@ Pure data, stdlib only, no I/O. Every SR timer in the repo reads THIS module:
   - core/decision_detector.py, core/macro_context.py  (via event_callouts)
   - web/js/panels/objective_gauges.js  (a literal mirror, pinned by
     tests/test_sr_schedule_s156.py)
+  - web/js/panels/objective_chips.js  (a literal mirror of the respawn rows,
+    pinned to objective_gauges.js by objective_chips.test.mjs)
 
 Before this module two copies disagreed (event_callouts: Herald 14:00;
 snapshot_normalizer: Herald 8:00, Baron and Atakhan both 20:00) and neither
