@@ -24,40 +24,58 @@ def _lcu_build_items(raw_data: str | None) -> list[int]:
     slot 6 excluded) from a match row's ``raw_data`` blob.
 
     Deliberate lightweight subset of :func:`_enrich_from_lcu`'s
-    puuid -> participantId -> ``stats.itemN`` walk - the home Recent-5
-    strip only needs the build items, not the full 10-player roster.
-    Returns ``[]`` for matches that predate the s219 LCU-ingest pipeline
-    (no ``lcu_match_detail``) or on any structural mismatch - the
-    frontend then renders empty placeholder slots.
+    puuid -> participantId -> ``stats.itemN`` walk (the shared
+    :func:`_lcu_match_stats`) - the home Recent-5 strip only needs the
+    build items, not the full 10-player roster. Returns ``[]`` for matches
+    that predate the s219 LCU-ingest pipeline (no ``lcu_match_detail``) or
+    on any structural mismatch - the frontend then renders empty
+    placeholder slots.
     """
-    if not raw_data:
+    stats = _lcu_match_stats(raw_data)
+    if stats is None:
         return []
+    return [_item_id(stats.get(f"item{i}")) for i in range(6)]
+
+
+def _item_id(value) -> int:
+    """One stored ``stats.itemN`` as an int; a value that is not a whole
+    number (S144-U-897: a string, list, object or None) reads as 0, the
+    empty slot, so one bad slot never drops the rest of the row."""
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        v = value.strip()
+        # ASCII digits only, item-id length: isdigit() also passes a
+        # superscript two, which int() refuses (S144-U-897 verifier).
+        if v.isascii() and v.isdecimal() and len(v) <= 9:
+            return int(v)
+    return 0
+
+
+def _lcu_blob(raw_data) -> dict | None:
+    """A match row's ``raw_data`` parsed, or None when it is empty, is not
+    JSON, or is JSON that is not an object (S144-U-897: an array or a
+    scalar used to raise AttributeError out of the whole History /
+    Session / Home build)."""
+    if not raw_data:
+        return None
     import json
     try:
         rd = json.loads(raw_data)
     except Exception:  # noqa: BLE001
-        return []
-    lcu_detail = rd.get("lcu_match_detail") or {}
-    tracked_puuid = (rd.get("tracked_puuid") or "").strip()
-    if not lcu_detail or not tracked_puuid:
-        return []
-    identities = lcu_detail.get("participantIdentities") or []
-    participants = lcu_detail.get("participants") or []
-    if not identities or not participants:
-        return []
-    me_pid = None
-    for ident in identities:
-        player = ident.get("player") or {}
-        if str(player.get("puuid") or "").strip() == tracked_puuid:
-            me_pid = ident.get("participantId")
-            break
-    if me_pid is None:
-        return []
-    for p in participants:
-        if p.get("participantId") == me_pid:
-            s = p.get("stats") or {}
-            return [int(s.get(f"item{i}") or 0) for i in range(6)]
-    return []
+        return None
+    return rd if isinstance(rd, dict) else None
+
+
+def _lcu_detail(rd: dict | None) -> dict | None:
+    """The ``lcu_match_detail`` object inside a parsed blob, or None when
+    absent, empty or not an object."""
+    detail = rd.get("lcu_match_detail") if rd else None
+    return detail if isinstance(detail, dict) and detail else None
 
 
 # queueId -> ARAM sub-variant label. The operator's A6 concern (HOME QA
@@ -78,17 +96,12 @@ def _lcu_queue_subtype(raw_data: str | None) -> str | None:
     """Derive the ARAM sub-variant (Classic vs Mayhem) from the queueId
     inside a row's stored ``lcu_match_detail`` blob. Returns None for
     pre-ingest rows (no blob) and for modes with no sub-variant split."""
-    if not raw_data:
+    detail = _lcu_detail(_lcu_blob(raw_data))
+    if detail is None:
         return None
-    import json
-    try:
-        rd = json.loads(raw_data)
-    except Exception:  # noqa: BLE001
-        return None
-    detail = rd.get("lcu_match_detail") or {}
     try:
         qid = int(detail.get("queueId") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return _QUEUE_SUBTYPE.get(qid)
 
@@ -104,15 +117,8 @@ def _lcu_game_mode(raw_data: str | None) -> str | None:
     a JSON object, or a value that is not a gameMode token. The match lists
     read it to name a game RC folded into one of its own modes (KIWI under
     "ARAM", URF under "BRAWL"); the stored mode stays the row's mode."""
-    if not raw_data:
-        return None
-    import json
-    try:
-        rd = json.loads(raw_data)
-    except Exception:  # noqa: BLE001
-        return None
-    detail = rd.get("lcu_match_detail") if isinstance(rd, dict) else None
-    gm = detail.get("gameMode") if isinstance(detail, dict) else None
+    detail = _lcu_detail(_lcu_blob(raw_data))
+    gm = detail.get("gameMode") if detail is not None else None
     if not isinstance(gm, str):
         return None
     gm = gm.strip()
@@ -121,39 +127,44 @@ def _lcu_game_mode(raw_data: str | None) -> str | None:
 
 def _lcu_match_stats(raw_data: str | None) -> dict | None:
     """Resolve the tracked player's ``stats`` dict from a match row's
-    ``raw_data`` blob via the same puuid -> participantId -> stats walk
-    that :func:`_lcu_build_items` uses for item ids.
+    ``raw_data`` blob via the puuid -> participantId -> stats walk that
+    :func:`_lcu_build_items` and :func:`_lcu_win` both read.
 
     Returns ``None`` for rows that predate the s219 LCU-ingest pipeline
-    (no ``lcu_match_detail``) or on any structural mismatch. Centralises
+    (no ``lcu_match_detail``) or on any structural mismatch, never raises
+    (S144-U-897: the History / Session / Home builds catch only sqlite
+    errors, so one bad blob used to blank the whole view). Centralises
     the walk so per-stat accessors (win, items, ...) stay consistent.
     """
-    if not raw_data:
+    rd = _lcu_blob(raw_data)
+    lcu_detail = _lcu_detail(rd)
+    tracked_puuid = rd.get("tracked_puuid") if rd else None
+    if lcu_detail is None or not isinstance(tracked_puuid, str):
         return None
-    import json
-    try:
-        rd = json.loads(raw_data)
-    except Exception:  # noqa: BLE001
+    tracked_puuid = tracked_puuid.strip()
+    if not tracked_puuid:
         return None
-    lcu_detail = rd.get("lcu_match_detail") or {}
-    tracked_puuid = (rd.get("tracked_puuid") or "").strip()
-    if not lcu_detail or not tracked_puuid:
+    identities = lcu_detail.get("participantIdentities")
+    participants = lcu_detail.get("participants")
+    if not isinstance(identities, list) or not isinstance(participants, list):
         return None
-    identities = lcu_detail.get("participantIdentities") or []
-    participants = lcu_detail.get("participants") or []
-    if not identities or not participants:
-        return None
+    # S144-U-897: a non-object entry (or player) is skipped, not fatal.
     me_pid = None
     for ident in identities:
-        player = ident.get("player") or {}
+        player = ident.get("player") if isinstance(ident, dict) else None
+        if not isinstance(player, dict):
+            continue
         if str(player.get("puuid") or "").strip() == tracked_puuid:
             me_pid = ident.get("participantId")
             break
     if me_pid is None:
         return None
     for p in participants:
-        if p.get("participantId") == me_pid:
-            return p.get("stats") or {}
+        if isinstance(p, dict) and p.get("participantId") == me_pid:
+            stats = p.get("stats")
+            if stats is None:
+                return {}
+            return stats if isinstance(stats, dict) else None
     return None
 
 
@@ -171,9 +182,9 @@ def _lcu_win(raw_data: str | None) -> bool | None:
     if not stats:
         return None
     win = stats.get("win")
-    if win is None:
-        return None
-    return bool(win)
+    # S144-U-897: the store holds bools only; a string "false" used to read
+    # as a win through bool(). Anything that is not a bool is unknown.
+    return win if isinstance(win, bool) else None
 
 
 # HOME mode tabs (HOME QA round 1): the only mode values the summary
