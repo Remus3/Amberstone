@@ -1772,8 +1772,11 @@
             </div>
           </section>
           </div>
-          <div class="replay-grid-wrap">
-            <table class="replay-grid" aria-label="Scoreboard at the selected time">
+          <!-- S144-U-880: where the table runs wider than the box, the box
+               scrolls sideways and Chromium makes it a Tab stop; it is a
+               group named by its table, so the stop says what it holds. -->
+          <div class="replay-grid-wrap" role="group" aria-labelledby="replay-grid">
+            <table class="replay-grid" id="replay-grid" aria-label="Scoreboard at the selected time">
               <thead>
                 <tr>
                   <th class="replay-col-team" aria-label="Team">T</th>
