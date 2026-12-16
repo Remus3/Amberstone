@@ -527,10 +527,18 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
         })
 
     if not right:
+        # The note lists only the checks that ran above (S144-U-926): the
+        # farm check is SR-only and the KP check needs a numeric kp_pct, so
+        # an ARAM / Arena / Brawl game never reads "CS/min>=8" as a miss.
+        ran = ["S/A grade", "KDA>=3"]
+        if current.get("mode") == "SR":
+            ran.append("CS/min>=8")
+        if isinstance(kp, (int, float)):
+            ran.append("KP>=70%")
         right.append({
             "text": "No standout positives this match",
-            "why": "None of the v1 thresholds tripped (S/A grade, KDA>=3, "
-                   "CS/min>=8, KP>=70%, or 10+ kills with <=5 deaths).",
+            "why": f"None of the v1 thresholds tripped ({', '.join(ran)}, "
+                   f"or 10+ kills with <=5 deaths).",
         })
 
     # -- wrong_team: team-level issues this match ------------------------

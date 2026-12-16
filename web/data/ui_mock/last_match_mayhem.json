@@ -559,7 +559,7 @@
     "right": [
       {
         "text": "No standout positives this match",
-        "why": "None of the v1 thresholds tripped (S/A grade, KDA>=3, CS/min>=8, KP>=70%, or 10+ kills with <=5 deaths)."
+        "why": "None of the v1 thresholds tripped (S/A grade, KDA>=3, KP>=70%, or 10+ kills with <=5 deaths)."
       }
     ],
     "wrong_team": [
