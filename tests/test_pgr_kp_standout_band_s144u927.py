@@ -19,10 +19,11 @@ games at KP >= 70 painted that contradiction.
 THE FIX. The standout keeps its 70 floor and also needs the payload's own
 band not to read "avg" or "low". Every SR benchmark p75 is below 70, so an
 SR game is never vetoed (pinned below against the tracked benchmark file);
-a game with no band (no benchmark resolved, e.g. ARAM Mayhem) keeps the 70
-line. When the band vetoes a KP at or above 70, the "No standout positives"
-note names the benchmark check it ran, so it never reads as a KP >= 70
-miss for a game at 74.
+a game with no band (no benchmark resolved) keeps the 70 line; ARAM
+Mayhem is banded against the ARAM corpus since S144-U-928. When the band
+vetoes a KP at or above 70, the "No standout positives" note names the
+benchmark check it ran, so it never reads as a KP >= 70 miss for a game at
+74.
 """
 import json
 import math
@@ -98,8 +99,8 @@ def test_an_aram_kp_the_page_bands_high_is_a_standout():
 
 @pytest.mark.parametrize("mode", ["ARAM", "SR", "ARENA", "BRAWL", ""])
 def test_no_band_keeps_the_70_line(mode):
-    # ARAM Mayhem (game mode KIWI) and every row with no benchmark carries
-    # band None: nothing on the page contradicts the 70 line.
+    # Every row with no benchmark carries band None: nothing on the page
+    # contradicts the 70 line (ARAM Mayhem is banded since S144-U-928).
     assert _has_standout(_row(mode, 72.0))
     assert _has_standout(_row(mode, 72.0, band=None, p75=None))
     assert not _has_standout(_row(mode, 69.9))

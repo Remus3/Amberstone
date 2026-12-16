@@ -36,6 +36,33 @@ from core.queue_modes import mode_key_from_queue_id
 # has no LCU enrichment (enriched.game_mode is preferred).
 _MODE_TO_BENCH = {"SR": "CLASSIC", "ARAM": "ARAM", "ARENA": "CHERRY"}
 
+# A game mode whose own benchmark group does not qualify -> the corpus it is
+# rated against instead (S144-U-928). The corpus is Match-V5, which serves no
+# event mode, so it holds one ARAM Mayhem (KIWI) match, under the 50-row
+# floor: every enriched Mayhem game painted no band, while an unenriched row
+# of the same store mode "ARAM" was rated against the ARAM corpus. Mayhem is
+# ARAM on the Howling Abyss, five a side, and save_rating stores it as ARAM.
+# The game's own group is tried first, so a KIWI group that reaches the
+# floor wins. KIWI only: no other mode borrows a corpus.
+_BENCH_FALLBACK_MODE = {"KIWI": "ARAM"}
+
+
+def _resolve_bench(role: object, mode: object, duration_s: int) -> tuple:
+    """Resolve the game's own benchmark, then its fallback mode's corpus.
+
+    Returns:
+        (bench_key, metrics) from core.carry_benchmarks.resolve: the game
+        mode's own group when one qualifies, else the _BENCH_FALLBACK_MODE
+        corpus for that mode, else (None, {}).
+
+    """
+    bench_key, metrics = _carry_benchmarks.resolve(role, mode, duration_s)
+    if bench_key is None and isinstance(mode, str) \
+            and mode in _BENCH_FALLBACK_MODE:
+        return _carry_benchmarks.resolve(
+            role, _BENCH_FALLBACK_MODE[mode], duration_s)
+    return bench_key, metrics
+
 
 def _bench_role(enriched, lcu_detail) -> str | None:
     """SR benchmark role (team_position vocabulary) for the operator.
@@ -90,7 +117,7 @@ def _carry_normalized(match_row: dict, enriched, lcu_detail) -> dict:
         mode = (enriched.get("game_mode") if enriched
                 else _MODE_TO_BENCH.get(match_row.get("mode")))
         role = _bench_role(enriched, lcu_detail)
-        bench_key, metrics = _carry_benchmarks.resolve(
+        bench_key, metrics = _resolve_bench(
             role, mode, int(match_row.get("duration_s") or 0))
         out: dict = {"bench_key": bench_key}
         for metric, v in values.items():
@@ -248,7 +275,8 @@ _CHRONIC_MODE_LABEL = {"SR": "SR", "ARAM": "ARAM", "ARENA": "Arena",
 # "AVG - p50 69" beside the standout: 15 of the 35 benchmarked ARAM games at
 # KP >= 70 in data/match_history.db, measured read-only 2026-12-16. Every SR
 # benchmark p75 is below 70, so no SR game is vetoed; a game with no band
-# (no benchmark, e.g. ARAM Mayhem) keeps the 70 line.
+# (no benchmark resolved) keeps the 70 line. ARAM Mayhem is banded against
+# the ARAM corpus (S144-U-928, _BENCH_FALLBACK_MODE), so it is vetoed too.
 # _compute_quick_review keeps its own `kp >= 70` test; the floor is named
 # here for the helpers below.
 _KP_STANDOUT_FLOOR = 70

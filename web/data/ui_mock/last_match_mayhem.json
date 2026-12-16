@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Post Game Review (Last Match) view - ARAM Mayhem variant (queue 2400, game mode KIWI, map 12, S144-U-920). Activated by ?ui_mock=1&mode=mayhem. The payload is exactly dashboard.builders_last_match._build_last_match() over a store holding one real recorded Mayhem game the way performance_tracker.save_rating stored it (mode ARAM, Caitlyn 13/13/15, 17:13, CS 50 at 2.9, unspent gold 286 at 17 per minute, KP 55, grade D), with match.enriched built by the real dashboard.builders_lcu_enrich._enrich_from_lcu() over a synthetic LCU detail carrying that game's own numbers: four augments per player, every rune id 0, no ban phase. Quick Review baseline: the same real run of 20 non-TFT games the SR / ARAM / Brawl pins use. Every name, puuid and the game id are synthetic and the stamps are moved to a synthetic date (RM-906). No Mayhem benchmark table exists, so carry_normalized has no bench key. Pinned by tests/snapshot_panels/test_ui_mock_mayhem_last_match_s144u920.py.",
+  "note": "Mock fixture for the Post Game Review (Last Match) view - ARAM Mayhem variant (queue 2400, game mode KIWI, map 12, S144-U-920). Activated by ?ui_mock=1&mode=mayhem. The payload is exactly dashboard.builders_last_match._build_last_match() over a store holding one real recorded Mayhem game the way performance_tracker.save_rating stored it (mode ARAM, Caitlyn 13/13/15, 17:13, CS 50 at 2.9, unspent gold 286 at 17 per minute, KP 55, grade D), with match.enriched built by the real dashboard.builders_lcu_enrich._enrich_from_lcu() over a synthetic LCU detail carrying that game's own numbers: four augments per player, every rune id 0, no ban phase. Quick Review baseline: the same real run of 20 non-TFT games the SR / ARAM / Brawl pins use. Every name, puuid and the game id are synthetic and the stamps are moved to a synthetic date (RM-906). The carry benchmark corpus holds no qualifying Mayhem group, so carry_normalized rates the game against the ARAM corpus (bench key ARAM|short, S144-U-928). Pinned by tests/snapshot_panels/test_ui_mock_mayhem_last_match_s144u920.py.",
   "found": true,
   "match": {
     "id": 9006,
@@ -526,30 +526,30 @@
     },
     "dmg_share_pct": 23.4,
     "carry_normalized": {
-      "bench_key": null,
+      "bench_key": "ARAM|short",
       "kp_pct": {
         "value": 55.0,
-        "p25": null,
-        "p50": null,
-        "p75": null,
-        "n": null,
-        "band": null
+        "p25": 60.5,
+        "p50": 68.8,
+        "p75": 77.1,
+        "n": 12274,
+        "band": "low"
       },
       "gold_share_pct": {
         "value": 20.6,
-        "p25": null,
-        "p50": null,
-        "p75": null,
-        "n": null,
-        "band": null
+        "p25": 18.4,
+        "p50": 19.8,
+        "p75": 21.3,
+        "n": 12274,
+        "band": "avg"
       },
       "dmg_share_pct": {
         "value": 23.4,
-        "p25": null,
-        "p50": null,
-        "p75": null,
-        "n": null,
-        "band": null
+        "p25": 15.7,
+        "p50": 19.7,
+        "p75": 24.1,
+        "n": 12274,
+        "band": "avg"
       }
     },
     "match_id": "MOCK_9006"
