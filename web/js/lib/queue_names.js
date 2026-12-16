@@ -15,6 +15,12 @@
 // 2400 set is ARAM Mayhem (RM-140). Pinned against core/queue_modes.py by
 // tests/snapshot_panels/test_queue_names_one_source_s144u901.py. TFT and
 // Jade queues are not League draft queues and have no row.
+//
+// The agent keeps its own names: the `_LOBBY_QUEUE_NAMES` map in
+// lcu/snapshot_shape.py, sent as the lobby envelope's queue_name (never on
+// the champ-select envelope, which is why champ select needed a local table
+// before this one). The lobby header reads it only for an id this table does
+// not name (the TFT / Swarm queues).
 
 const _MAYHEM = "ARAM Mayhem";
 const _ARENA = "Arena";

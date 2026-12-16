@@ -446,3 +446,60 @@ test("S144-T-1680: mapArtUrls puts only a plain dotted version into the DDragon 
   assert.deepStrictEqual(mapArtUrls("arena", "16.22.1"), []);
   assert.deepStrictEqual(mapArtUrls("__proto__", "16.22.1"), []);
 });
+
+// --- S144-U-915: the map is chosen by the game's family, not a hand-kept list --
+// MEASURED 2026-12-16 in data/rewind_history.db (matches joined to
+// timeline_frames with a stored position): 7 queue-720 ARAM Clash games and 1
+// queue-0 custom game with game mode ARAM sit on map 12 (positions up to
+// 12059 x 11716); 3 queue-1710 Arena games sit on map 30 (positions past
+// 22000); 4 queue-1300 NEXUSBLITZ games sit on map 21. Before, all of them
+// read "sr" and drew on the Summoner's Rift art at its 14800 world size.
+test("S144-U-915: ARAM Clash / Poro King and a custom ARAM game draw the ARAM map", () => {
+  for (const [q, gm] of [[720, "ARAM"], [720, ""], [720, undefined], ["720", null],
+                         [920, ""], [450, null], [0, "ARAM"], [0, " aram "],
+                         [null, "ARAM"]]) {
+    assert.strictEqual(mapKindForQueue(q, gm), "aram", JSON.stringify([q, gm]));
+  }
+});
+
+test("S144-U-915: Arena (every queue id or CHERRY / ARENA), Nexus Blitz and every ARAM Mayhem id have no map", () => {
+  for (const [q, gm] of [[1700, "CHERRY"], [1710, "CHERRY"], [1710, ""], [1750, undefined],
+                         ["1710", null], [0, "CHERRY"], [0, "ARENA"],
+                         [1300, "NEXUSBLITZ"], [1300, ""], [0, "NEXUSBLITZ"],
+                         [2400, "KIWI"], [2401, ""], [2403, ""], [2405, ""],
+                         [2410, ""], [2450, undefined], [0, "KIWI"]]) {
+    assert.strictEqual(mapKindForQueue(q, gm), null, JSON.stringify([q, gm]));
+  }
+});
+
+test("S144-U-915: Rift queues, rotating Rift modes, practice tool and junk stay on the Rift map", () => {
+  for (const [q, gm] of [[420, "CLASSIC"], [400, ""], [480, "SWIFTPLAY"], [700, "CLASSIC"],
+                         [900, "URF"], [1900, "URF"], [740, "URF"], [1020, "ONEFORALL"],
+                         [1400, "ULTBOOK"], [3140, "PRACTICETOOL"], [830, "CLASSIC"],
+                         [null, null], [0, ""], ["junk", 7], [-450, "x"], [450.5, ""]]) {
+    assert.strictEqual(mapKindForQueue(q, gm), "sr", JSON.stringify([q, gm]));
+  }
+});
+
+test("S144-U-915: buildModel reads the match's own game mode - an ARAM Clash game is drawn on ARAM, a 1710 Arena game is hidden", () => {
+  const clash = syntheticMatch();
+  clash.queue_id = 720;
+  clash.game_mode = "ARAM";
+  const mc = buildModel(clash);
+  assert.strictEqual(mc.hidden, false);
+  assert.strictEqual(mc.kind, "aram");
+  const custom = syntheticMatch();
+  custom.queue_id = 0;
+  custom.game_mode = "ARAM";
+  assert.strictEqual(buildModel(custom).kind, "aram");
+  for (const [q, gm] of [[1710, "CHERRY"], [1300, "NEXUSBLITZ"], [0, "CHERRY"], [2405, "KIWI"]]) {
+    const m = syntheticMatch();
+    m.queue_id = q;
+    m.game_mode = gm;
+    const built = buildModel(m);
+    assert.strictEqual(built.hidden, true, JSON.stringify([q, gm]));
+    assert.strictEqual(built.kind, null, JSON.stringify([q, gm]));
+  }
+  // An SR game keeps the Rift map.
+  assert.strictEqual(buildModel(syntheticMatch()).kind, "sr");
+});

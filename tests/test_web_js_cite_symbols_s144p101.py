@@ -53,7 +53,9 @@ NEW_PROSE = (
     ("web/js/panels/objective_gauges.js", '`out["game_time_s"]` in `liveclient_summary()`'),
     ("web/js/panels/objective_gauges.js", "`_dynamic_epic_callouts` / `_objective_callouts`"),
     ("web/js/panels/objective_gauges.js", "(`_soul_secured_at`)"),
-    ("web/js/panels/champ_select.js", "`_LOBBY_QUEUE_NAMES` map in lcu/snapshot_shape.py"),
+    # S144-U-915: the champ select queue table moved to lib/queue_names.js
+    # (S144-U-901) and its cross-reference with it.
+    ("web/js/lib/queue_names.js", "`_LOBBY_QUEUE_NAMES` map in lcu/snapshot_shape.py"),
     ("web/js/panels/champ_select.js", "`active_round` in lcu/champ_select_shape.py"),
     ("web/js/panels/ds_matchup.js", "`assignedPosition` (the role pip in web/js/panels/champ_select.js"),
     ("web/js/panels/ds_matchup.js", "`liveclient_summary()` in dashboard/_liveclient.py"),

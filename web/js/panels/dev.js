@@ -884,7 +884,9 @@ function _replayMapAttach(d) {
   const model = buildModel(d);
   _REPLAY_MAP.model = model;
   if (!fig) return;
-  // Event modes (queue 2400) and matches with no stored positions: no map.
+  // Event modes (ARAM Mayhem), Arena, Nexus Blitz (S144-U-915: by the
+  // game's family and stored game mode) and matches with no stored
+  // positions: no map.
   if (model.hidden) { fig.hidden = true; return; }
   fig.hidden = false;
   const tracked = (d.participants || []).find(p =>
