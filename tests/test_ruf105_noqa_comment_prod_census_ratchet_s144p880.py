@@ -606,7 +606,7 @@ _CENSUS = {
     'tools/progress_watch.py': 4,
     'tools/pseudo_screen_overlay.py': 1,
     'tools/pytest_guard.py': 1,
-    'tools/rc_facts.py': 24,
+    'tools/rc_facts.py': 23,  # S144-P-1199: a dead stdin reader def's BLE001 directive
     'tools/recover_match_via_match_v5.py': 1,
     'tools/regen_arena_laning_table.py': 1,
     'tools/regen_ranged_marksman_builds_item213.py': 3,
@@ -664,7 +664,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1878,
+    "BLE001": 1877,
     "D401": 1,
     "E402": 409,
     "E501": 1,
@@ -753,9 +753,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     # s194: +1 scripts/precommit_msg_check.py (optional warn-only module fails open, BLE001; re-derived).
-    assert sum(_CENSUS.values()) == 2421  # S144-P-1106: -4 coaches/aram_coach.py, -1 core/hotkeys.py; S144-P-1105: -1 coaches/_base_coach.py; s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert sum(_CENSUS.values()) == 2420  # S144-P-1199: -1 tools/rc_facts.py; S144-P-1106: -4 coaches/aram_coach.py, -1 core/hotkeys.py; S144-P-1105: -1 coaches/_base_coach.py; s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 602
-    assert sum(_CODES.values()) == 2421 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2420 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

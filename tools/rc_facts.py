@@ -2586,28 +2586,6 @@ def _read_hook_payload_with_reason(stream=None) -> tuple[dict, str]:
         return {}, "error"
 
 
-def _read_hook_payload(stream=None) -> dict:
-    """Hook payload JSON from stdin, or {} for anything else.
-
-    Reading stdin is a hang risk the previous design did not carry, so every
-    way it can go wrong returns {}: no stdin under pythonw.exe, a terminal
-    (isatty, where a read would block forever), empty input, non-JSON, or JSON
-    that is not an object.
-    """
-    try:
-        if stream is None:
-            stream = sys.stdin
-            if stream is None or stream.isatty():
-                return {}
-        raw = stream.read()
-        if not raw:
-            return {}
-        data = json.loads(raw)
-        return data if isinstance(data, dict) else {}
-    except Exception:  # noqa: BLE001 - stdin can fail in ways not worth enumerating
-        return {}
-
-
 def _append_atomic(p: Path, data: bytes) -> None:
     """Append `data` as one indivisible write, safe across PROCESSES.
 

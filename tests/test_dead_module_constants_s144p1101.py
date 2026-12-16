@@ -1,4 +1,4 @@
-"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198).
+"""Module names nothing read are gone (S144-P-1101, S144-P-1102, S144-P-1128, S144-P-1178, S144-P-1179, S144-P-1180, S144-P-1181, S144-P-1183, S144-P-1184, S144-P-1185, S144-P-1187, S144-P-1188, S144-P-1190, S144-P-1192, S144-P-1195, S144-P-1196, S144-P-1197, S144-P-1198, S144-P-1199).
 
 A tree scan (every top-level UPPER_CASE assignment in production .py whose
 name occurs once across every tracked text file) named them. Each was its
@@ -194,6 +194,17 @@ One more joined in S144-P-1198, from the single-occurrence scan above:
   tests/test_self_cast_log.py now checks it against every resource value in
   that data.
 
+One more joined in S144-P-1199, from the def-line-only scan above:
+
+- tools/rc_facts.py ``_read_hook_payload``: added in 52c2498a10 as the
+  hook's stdin reader; within the hour 11b0b2ced1 added
+  ``_read_hook_payload_with_reason`` beside it, and ``main`` has called that
+  one ever since, because an empty payload has to say WHY (``none`` /
+  ``tty`` / ``empty`` / ``notdict`` / ``error``) for the invocation log to
+  tell a missing stdin from a bad one. Only
+  tests/test_hook_invocation_log.py called the old reader after that; its
+  three cases now run against ``_read_hook_payload_with_reason``.
+
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
@@ -273,6 +284,10 @@ _CASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "core/self_cast_log.py": (
         ("EXCLUDED_RESOURCES",),
         ("TRACKED_RESOURCES", "is_tracked_resource", "SelfCastDetector", "match_slot"),
+    ),
+    "tools/rc_facts.py": (
+        ("_read_hook_payload",),
+        ("_read_hook_payload_with_reason", "_hook_source", "record_invocation", "main"),
     ),
 }
 # module -> names gone from that module only (another module binds the same
@@ -387,3 +402,6 @@ def test_token_scanner_controls():
     assert _token_hits("if rtype in scl.EXCLUDED_RESOURCES:") == ["EXCLUDED_RESOURCES"]
     assert _token_hits("scl.TRACKED_RESOURCES") == []
     assert _token_hits("MY_EXCLUDED_RESOURCES = set()") == []
+    assert _token_hits("p = rc_facts._read_hook_payload(stream)") == ["_read_hook_payload"]
+    assert _token_hits("payload, why = _read_hook_payload_with_reason()") == []
+    assert _token_hits("from tools.rc_facts import _read_hook_payload,") == ["_read_hook_payload"]

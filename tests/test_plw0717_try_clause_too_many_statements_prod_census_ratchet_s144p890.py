@@ -379,7 +379,7 @@ _CENSUS = {
     'tools/phase_watcher.py': 1,
     'tools/probe_101qq_hero_rank_double.py': 1,
     'tools/ratchet_rules_union.py': 1,
-    'tools/rc_facts.py': 10,
+    'tools/rc_facts.py': 9,  # S144-P-1199: a dead stdin reader def dropped
     'tools/regen_ranged_marksman_builds_item213.py': 1,
     'tools/replay_build_order_validate.py': 1,
     'tools/run_phase2_perf.py': 1,
@@ -474,7 +474,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 697
+    assert sum(_CENSUS.values()) == 696
     assert len(_CENSUS) == 330
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
@@ -555,7 +555,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 697
+    assert len(seen) == 696
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

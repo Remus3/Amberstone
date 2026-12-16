@@ -662,7 +662,7 @@ _CENSUS = {
     "tools/precommit_gate.py": 5,
     "tools/progress_watch.py": 7,
     "tools/ratchet_rules_union.py": 13,
-    "tools/rc_facts.py": 13,
+    "tools/rc_facts.py": 12,
     "tools/recover_match_via_match_v5.py": 1,
     "tools/regen_arena_laning_table.py": 1,
     "tools/repair_spend_ledger.py": 2,
@@ -693,14 +693,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1969
+_TOTAL = 1968
 _FILES = 630
 _TOP_DIRS = {
-    "core": 597, "tools": 528, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 597, "tools": 527, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1969, "function": 1968, "async_function": 1, "module_level": 1888,
-    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1205, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1968, "function": 1967, "async_function": 1, "module_level": 1887,
+    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1204, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.
