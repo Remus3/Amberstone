@@ -875,6 +875,10 @@ export function createCompsController(deps = {}) {
     // newer pick was made - never to an older pick that may itself be refused,
     // and never over a newer pick still on the wire.
     stored: undefined,
+    // S144-U-865: the card shows a rollback to the stored pick (no pick made
+    // since), so an older POST the server accepts later repaints to that pick
+    // at once instead of waiting for the follow-up read.
+    rolledBack: false,
     phase: undefined,
     mockPick: undefined,
     dom: null,
@@ -949,6 +953,7 @@ export function createCompsController(deps = {}) {
   async function pick(compId) {
     const prev = S.payload && S.payload.book ? S.payload.book.selected_comp_id : null;
     S.payload = _withPick(S.payload, compId);
+    S.rolledBack = false;
     repaint();
     if (isMock() || !fetchFn) {
       S.mockPick = compId;
@@ -965,11 +970,18 @@ export function createCompsController(deps = {}) {
       });
       releaseBody(r); if (!r || !r.ok) throw new Error("select");  // RM-2174: reply never read
       S.stored = compId;
+      // S144-U-865: the card shows a rollback and no pick was made since: it
+      // follows the pick the server now holds
+      if (S.rolledBack) {
+        S.payload = _withPick(S.payload, compId);
+        repaint();
+      }
     } catch (_e) {
       // S144-U-864: a newer pick owns the card; only the newest pick rolls back
       if (S.picks === mine) {
         const back = S.stored !== undefined ? S.stored : prev;
         S.payload = _withPick(S.payload, back === undefined ? null : back);
+        S.rolledBack = true;
         repaint();
       }
     } finally {

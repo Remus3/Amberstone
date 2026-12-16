@@ -1424,3 +1424,74 @@ test("S144-U-864: an older pick stored, then the newest refused, shows the store
     assert.ok(seen[0].includes("Yone line"), `a read moved the card off the stored pick: ${seen[0]}`);
   }
 });
+
+// --- S144-U-865: an older pick stored after the newest was refused shows at once ----------
+
+test("S144-U-865: the newest pick refused, then an older one stored, shows the older pick at once, before any read lands", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true); // the newest is refused; the card rolls back to the stored pick
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"), "rolled back to the stored pick");
+  older.go(); // the older pick is stored
+  await flush();
+  await flush();
+  assert.ok(srv.pending.some((p) => p.kind === "GET"), "a read is still in flight");
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the card still shows a pick the server no longer holds: ${seen[0]}`);
+  while (srv.pending.length) {
+    await srv.release("GET");
+    seen = pickedNames(t.body);
+    assert.strictEqual(seen.length, 1);
+    assert.ok(seen[0].includes("Yone line"), `a read moved the card off the stored pick: ${seen[0]}`);
+  }
+});
+
+test("S144-U-865: an older pick stored after a rollback never repaints over a pick made since", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true); // the newest is refused; rolled back to the stored pick
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"));
+  clickRow(t, "Yone line"); // the player picks again before the older POST answers
+  await flush();
+  const before = pickedNames(t.body);
+  older.go();
+  await flush();
+  await flush();
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.strictEqual(seen[0], before[0], "the card moved off the pick made since the rollback");
+  // the third pick is now the card's owner: its refusal rolls back to the stored older pick
+  await srv.release("POST", true);
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "rolled back to the stored older pick");
+});
+
+test("S144-U-865: a pick made after a rollback, then a third, keeps the newest when an older POST is stored", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true); // rollback to the stored pick
+  clickRow(t, "KDA 4 + Arcanist 2"); // a new pick since the rollback, still out
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"));
+  older.go();
+  await flush();
+  await flush();
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("KDA 4"), `an older stored pick repainted over a pending newer pick: ${seen[0]}`);
+});
