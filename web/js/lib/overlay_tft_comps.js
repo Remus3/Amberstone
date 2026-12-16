@@ -135,7 +135,8 @@ function _sourceLabel(c) {
 // gamesOnly: the PASSIVE pick card's form ("6 games", "only 2 games"). Its
 // metadata row holds the badges too, and a worded place does not fit beside
 // PINNED + INFERRED (68 px left) without a second line the 228 px slot does
-// not have (the worst card measures 225); the place rides the ACTIVE row.
+// not have (the worst card measured 225 of 226 before S144-U-837 put the carry
+// row on one line); the place rides the ACTIVE row.
 function _sampleText(c, label, gamesOnly = false) {
   if (label === "UNTESTED") return "UNTESTED";
   const s = _obj(c.sample);
@@ -304,7 +305,8 @@ const P = 'body[data-shell="overlay"] .ovt-panel ';
 export const COMPS_OVERLAY_CSS = [
   // The widget's usable height is the slot (y 836) down to 16 px above the screen
   // bottom (overlay_layout _applyPos --ovx-maxh = 228 design px); the tallest
-  // card (a 9-unit late board) is measured at ~214, so nothing scrolls or clips.
+  // card (OWN-HISTORY + INFERRED with its sample wrapped, a 9-unit late board)
+  // is measured at 216 of 226 (S144-U-837), so nothing scrolls or clips.
   P + ".ovc-root { display: flex; flex-direction: column; gap: 2px; min-width: 0; }",
   P + ".ovc-root [hidden] { display: none; }",
   P + ".ovc-root .ovt-head { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 5px; }",
@@ -369,15 +371,22 @@ export const COMPS_OVERLAY_CSS = [
   "  flex: none; color: rgba(var(--ovx-text), 0.80);",
   "  font-size: var(--fs-ov-head); font-variant-numeric: tabular-nums; white-space: nowrap;",
   "}",
+  // S144-U-837: the carry row is ONE line - "Carry Aurelion Sol 5-cost" - and
+  // never breaks a name or a cost inside itself. With the "*calc" key on it the
+  // row needed ~188 of its 180 px, so "Aurelion / Sol" and "5- / cost" split
+  // over two lines and cost the card the 13 px an OWN-HISTORY + INFERRED card
+  // needs for its wrapped sample. The key now ends the items row, beside the
+  // starred items it explains; a cost that still does not fit drops WHOLE.
   P + ".ovc-carry {",
-  "  display: flex; align-items: baseline; gap: 6px; min-width: 0;",
+  "  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0;",
   "  color: rgba(var(--ovx-text), 0.95); font-size: var(--fs-ov-chip); line-height: 1.25;",
   "}",
   P + ".ovc-carry-lab { color: rgba(var(--ovx-gold), 0.85); font-size: var(--fs-ov-head); font-weight: 700; }",
-  P + ".ovc-carry-name { font-weight: 700; }",
-  P + ".ovc-carry-cost { color: rgba(var(--ovx-text), 0.70); font-size: var(--fs-ov-head);",
-  "  font-variant-numeric: tabular-nums; }",
-  P + ".ovc-items { display: flex; flex-wrap: wrap; gap: 2px 3px; }",
+  P + ".ovc-carry-name { min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden;",
+  "  text-overflow: ellipsis; }",
+  P + ".ovc-carry-cost { flex: none; color: rgba(var(--ovx-text), 0.70); font-size: var(--fs-ov-head);",
+  "  font-variant-numeric: tabular-nums; white-space: nowrap; }",
+  P + ".ovc-items { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; }",
   // s182 C5 M2: carry items are payload the player reads in game, so >= 13px
   P + ".ovc-item {",
   "  padding: 0 4px; border-radius: 3px; border: 1px solid rgba(var(--ovx-gold), 0.18);",
@@ -542,7 +551,6 @@ function _build(doc, body, handlers) {
   carryNote.hidden = true;
   carry.appendChild(carryName);
   carry.appendChild(carryCost);
-  carry.appendChild(carryNote);
   card.appendChild(carry);
   const itemsEl = _el(doc, "div", "ovc-items");
   const items = [];
@@ -551,6 +559,9 @@ function _build(doc, body, handlers) {
     items.push(it);
     itemsEl.appendChild(it);
   }
+  // S144-U-837: the "*calc" key ends the items row, after the starred items it
+  // explains, so the carry row above stays one whole line.
+  itemsEl.appendChild(carryNote);
   card.appendChild(itemsEl);
   const stagesEl = _el(doc, "dl", "ovc-stages");
   const stages = {};
@@ -700,6 +711,8 @@ function _paint(dom, m, handlers) {
     // an UNTESTED comp's badge already says it; the slot then stays empty
     _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.card_sample_text);
     _setText(dom.carryName, s.carry.name);
+    // an ellipsised carry name keeps its whole text on title (S144-U-837)
+    _setAttr(dom.carryName, "title", s.carry.name);
     _setText(dom.carryCost, s.carry.cost === null ? DASH : `${s.carry.cost}-cost`);
     _setHidden(dom.carryNote, !s.carry.computed);
     for (let i = 0; i < dom.items.length; i += 1) _setText(dom.items[i], s.carry.item_text[i]);
