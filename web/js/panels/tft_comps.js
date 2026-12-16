@@ -93,6 +93,11 @@ const ITEMS_NOTE = Object.freeze({
 });
 export const INFERRED_TEXT = "INFERRED";
 export const COMPUTED_MARK = "*";
+// S144-U-889: what each starred item's "*" means, for a screen reader. The
+// star is an aria-hidden span; this word rides a clipped .tcb-sr span right
+// after the item, so the tree reads "Gargoyle Stoneplate computed" (the
+// overlay twin's COMPUTED_ITEM_WORD, S144-U-888).
+export const COMPUTED_ITEM_WORD = "computed";
 const BASIS_TEXT = Object.freeze({
   "riot-patch-notes": "Riot patch notes",
   "inferred-own-matches": "inferred from your matches",
@@ -165,22 +170,29 @@ function _sampleText(sample) {
   };
 }
 
+// S144-U-889: items keeps the eye's "<name>*" text; item_names holds the bare
+// names and item_calc which slot is computed, so the row paints the star as
+// its own aria-hidden span and says "computed" in words.
 function _carryItems(carry) {
   const c = _isObj(carry) ? carry : {};
   const ids = Array.isArray(c.items) ? c.items : [];
   const names = Array.isArray(c.item_names) ? c.item_names : [];
   const srcs = Array.isArray(c.item_sources) ? c.item_sources : [];
   const allComputed = srcs.length === 0 && _str(c.items_source) === "computed";
-  const out = [];
+  const items = [];
+  const bare = [];
+  const calc = [];
   for (let i = 0; i < 3; i += 1) {
     const n = _str(names[i]);
     let text = DASH;
     if (n) text = n;
     else if (ids[i]) text = _cleanApi(ids[i]);
-    if (text !== DASH && (srcs[i] === "computed" || allComputed)) text += COMPUTED_MARK;
-    out.push(text);
+    const isCalc = text !== DASH && (srcs[i] === "computed" || allComputed);
+    items.push(isCalc ? text + COMPUTED_MARK : text);
+    bare.push(text);
+    calc.push(isCalc);
   }
-  return out;
+  return { items, item_names: bare, item_calc: calc };
 }
 
 function _basisText(comp) {
@@ -204,6 +216,7 @@ function _rowModel(comp, selectedId) {
     .map((o) => (typeof o === "string" && Object.hasOwn(MERGED_WORDS, o) ? MERGED_WORDS[o] : ""))
     .filter(Boolean);
   const id = _str(comp.comp_id);
+  const carried = _carryItems(carry);
   return {
     comp_id: id,
     label: _str(comp.label) || DASH,
@@ -215,7 +228,9 @@ function _rowModel(comp, selectedId) {
     // S144-U-834: the shop cost as TFT names it ("4-cost", the overlay twin's
     // word), never "(4g)", which read as the sample line's "g" for games.
     carry_text: carryName ? (cost === null ? carryName : carryName + " (" + cost + "-cost)") : DASH,
-    items: _carryItems(carry),
+    items: carried.items,
+    item_names: carried.item_names,
+    item_calc: carried.item_calc,
     items_note: ITEMS_NOTE[_str(carry.items_source)] || "",
     stages: {
       early: _stageNames(comp, "early"),
@@ -419,6 +434,36 @@ function _buildRow(doc, comp_id) {
   const carryVal = _el(doc, "span", "tcb-v");
   const itemsLab = _el(doc, "span", "tcb-k", "Items");
   const itemsVal = _el(doc, "span", "tcb-v");
+  // S144-U-889: the star was part of each item's text, so a screen reader
+  // read "Gargoyle Stoneplate*" (the symbol name, or nothing). Each item is a
+  // name span plus an aria-hidden star span - the eye's text is unchanged -
+  // and a clipped words span after the item says " computed". Built once per
+  // row and painted in place; mark and words are empty and hidden on an
+  // observed item, so its text reads as before.
+  const itemSlots = [];
+  for (let i = 0; i < 3; i += 1) {
+    if (i) itemsVal.appendChild(doc.createTextNode(", "));
+    const it = _el(doc, "span", "tcb-item");
+    const name = _el(doc, "span", "tcb-item-name", DASH);
+    const mark = _el(doc, "span", "tcb-item-mark", "");
+    mark.setAttribute("aria-hidden", "true");
+    mark.hidden = true;
+    it.append(name, mark);
+    const words = _el(doc, "span", "tcb-sr tcb-item-words", "");
+    words.hidden = true;
+    itemsVal.append(it, words);
+    itemSlots.push({ name, mark, words });
+  }
+  // the items note, " (<note>)": its leading star (the key) is aria-hidden too
+  const itemsNote = _el(doc, "span", "tcb-items-note");
+  itemsNote.hidden = true;
+  const noteMark = _el(doc, "span", "tcb-items-note-mark", "");
+  noteMark.setAttribute("aria-hidden", "true");
+  noteMark.hidden = true;
+  const noteText = _el(doc, "span", "tcb-items-note-text", "");
+  const noteOpen = _el(doc, "span", "tcb-items-note-open", "");
+  itemsNote.append(noteOpen, noteMark, noteText);
+  itemsVal.appendChild(itemsNote);
   carryLine.append(carryLab, carryVal, itemsLab, itemsVal);
 
   const stages = _el(doc, "dl", "tcb-stages");
@@ -439,7 +484,8 @@ function _buildRow(doc, comp_id) {
   li.append(top, snip, detail);
   return {
     li, badge, srcSr, label, inf, sample, toggle, pick, snip, detail,
-    carryVal, itemsVal, stageVals, traitsVal, foot,
+    carryVal, itemsVal, itemSlots, itemsNote, noteOpen, noteMark, noteText,
+    stageVals, traitsVal, foot,
   };
 }
 
@@ -481,8 +527,26 @@ function _paintRow(parts, r, filter, open) {
   // the carry snippet is the one detail a collapsed row keeps on screen
   _setText(parts.snip, r.carry_text === DASH ? DASH : "Carry: " + r.carry_text);
   _setText(parts.carryVal, r.carry_text);
-  _setText(parts.itemsVal, r.items.join(", ")
-    + (r.items_note ? " (" + r.items_note + ")" : ""));
+  for (let i = 0; i < parts.itemSlots.length; i += 1) {
+    const slot = parts.itemSlots[i];
+    const calc = r.item_calc[i] === true;
+    _setText(slot.name, r.item_names[i]);
+    // empty as well as hidden, so an observed item's text stays "<name>"
+    _setText(slot.mark, calc ? COMPUTED_MARK : "");
+    _setHidden(slot.mark, !calc);
+    _setText(slot.words, calc ? " " + COMPUTED_ITEM_WORD : "");
+    _setHidden(slot.words, !calc);
+  }
+  // the note reads " (<note>)"; a leading "*" key is its own aria-hidden span
+  const note = r.items_note;
+  const keyed = note.startsWith(COMPUTED_MARK);
+  // every part is empty as well as hidden when there is no note, so the
+  // value's text is the items alone, as before
+  _setText(parts.noteOpen, note ? " (" : "");
+  _setText(parts.noteMark, keyed ? COMPUTED_MARK : "");
+  _setHidden(parts.noteMark, !keyed);
+  _setText(parts.noteText, note ? (keyed ? note.slice(COMPUTED_MARK.length) : note) + ")" : "");
+  _setHidden(parts.itemsNote, !note);
   for (const [key] of STAGES) _setText(parts.stageVals[key], r.stages[key].join(", "));
   _setText(parts.traitsVal, r.traits.length ? r.traits.join(", ") : DASH);
   const foot = [];

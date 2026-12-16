@@ -307,8 +307,12 @@ body[data-shell="overlay"] .tft-compbook-host {
  * drawn nowhere: a 1px clipped absolute box, out of flow, so it takes no
  * cell of the .tcb-top grid. No display value, so [hidden] still removes it
  * for an unknown source. Guard:
- * tests/snapshot_panels/test_tft_compbook_source_sr_s144u848.py. */
-.tft-compbook .tcb-src-sr {
+ * tests/snapshot_panels/test_tft_compbook_source_sr_s144u848.py.
+ * S144-U-889: .tcb-sr is the same box for the " computed" words after each
+ * computed carry item (the star the eye reads is aria-hidden). Guard:
+ * tests/snapshot_panels/test_tft_compbook_item_star_words_s144u889.py. */
+.tft-compbook .tcb-src-sr,
+.tft-compbook .tcb-sr {
   position: absolute;
   width: 1px;
   height: 1px;

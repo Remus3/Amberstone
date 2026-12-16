@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import {
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
   compBookViewModel, mountTftCompBook, unmountTftCompBook,
-  INFERRED_TEXT, COMPUTED_MARK, SOURCE_LABELS,
+  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_ITEM_WORD, SOURCE_LABELS,
 } from "./tft_comps.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -975,8 +975,10 @@ test("S144-U-850: each row button carries its source words as the app tooltip, n
 });
 
 test("css: S144-U-848 the source words are visually hidden, out of flow", () => {
-  const m = CSS.match(/\.tft-compbook \.tcb-src-sr\s*\{([^}]*)\}/);
-  assert.ok(m, "no .tcb-src-sr rule");
+  // S144-U-889: the rule's selector list also names .tcb-sr (the computed
+  // item words share the box)
+  const m = CSS.match(/\.tft-compbook \.tcb-src-sr,\s*\.tft-compbook \.tcb-sr\s*\{([^}]*)\}/);
+  assert.ok(m, "no .tcb-src-sr / .tcb-sr rule");
   for (const decl of ["position: absolute", "width: 1px", "height: 1px", "overflow: hidden",
     "clip-path: inset(50%)", "white-space: nowrap"]) {
     assert.ok(m[1].includes(decl), decl);
@@ -1221,8 +1223,44 @@ test("mount: the INFERRED tag shows only on inferred rows, and the foot names th
   // the sample line is still its own node (S5 tests read it)
   assert.strictEqual(rows[1].byClass("tcb-sample")[0].textContent, "UNTESTED");
   const items = rows[1].byClass("tcb-v").map((e) => e.textContent).find((t) => t.includes("Blue Buff"));
-  assert.ok(items.includes("Rabadon's Deathcap*, Blue Buff*, -"), items);
+  // S144-U-889: textContent also holds the clipped " computed" words
+  assert.ok(items.includes("Rabadon's Deathcap* computed, Blue Buff* computed, -"), items);
   assert.ok(items.includes("computed from component data"), items);
+});
+
+// S144-U-889: the eye's text of a value - text outside .tcb-sr and [hidden].
+function eyeText(el) {
+  if (el.hidden || String(el.className || "").split(/\s+/).includes("tcb-sr")) return "";
+  if (!el.children || !el.children.length) return el.textContent;
+  return el.children.map(eyeText).join("");
+}
+
+test("mount: S144-U-889 a computed item's star is aria-hidden and the item says 'computed'; observed items are bare", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: c4cPayload() } }), "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  const value = (row) => row.byClass("tcb-carry")[0].byClass("tcb-v")[1];
+  // the eye reads exactly what it read before
+  assert.strictEqual(eyeText(value(rows[1])),
+    "Rabadon's Deathcap*, Blue Buff*, - (* computed from component data, not seen yet)");
+  const marks = value(rows[1]).byClass("tcb-item-mark");
+  const words = value(rows[1]).byClass("tcb-item-words");
+  assert.deepStrictEqual(marks.map((e) => [e.textContent, e.getAttribute("aria-hidden"), e.hidden]),
+    [["*", "true", false], ["*", "true", false], ["", "true", true]]);
+  assert.deepStrictEqual(words.map((e) => [e.textContent, e.hidden]),
+    [[" " + COMPUTED_ITEM_WORD, false], [" " + COMPUTED_ITEM_WORD, false], ["", true]]);
+  const noteMark = value(rows[1]).byClass("tcb-items-note-mark")[0];
+  assert.deepStrictEqual([noteMark.textContent, noteMark.getAttribute("aria-hidden"), noteMark.hidden],
+    [COMPUTED_MARK, "true", false]);
+  // an observed / borrowed-recipe row: no star, no words, text as before
+  for (const i of [0, 2]) {
+    const v = value(rows[i]);
+    assert.ok(v.byClass("tcb-item-mark").every((e) => e.hidden && e.textContent === ""), i);
+    assert.ok(v.byClass("tcb-item-words").every((e) => e.hidden && e.textContent === ""), i);
+    assert.strictEqual(v.textContent, eyeText(v), i);
+    assert.ok(!v.textContent.includes(COMPUTED_MARK), v.textContent);
+  }
+  assert.strictEqual(COMPUTED_ITEM_WORD, "computed");
 });
 
 test("css: the INFERRED tag is styled and is not colour alone (the word carries it)", () => {
