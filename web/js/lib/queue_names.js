@@ -105,3 +105,44 @@ export function queueLabel(queueId) {
   if (q === null) return "";
   return queueName(q) || "queue " + q;
 }
+
+// S144-U-918: a stored game's word when its queue has no row. The Replay
+// list and its meta line read a match from data/rewind_history.db, which
+// keeps the game mode beside the queue id (core/replay_history.py
+// list_matches / match_detail). MEASURED 2026-12-16 there: 5 games on queue
+// 740 with game mode URF, 1 custom game on queue 0 with game mode ARAM and
+// 1 Practice Tool game on queue 3140 - painted "queue 740", "" and
+// "queue 3140". The words are this table's own; CLASSIC has none (it is
+// every Rift queue, so it names no one game). Pinned by
+// tests/snapshot_panels/test_replay_queue_game_mode_s144u918.py.
+export const GAME_MODE_WORDS = Object.freeze(Object.assign(Object.create(null), {
+  ARAM: QUEUE_NAMES[450],
+  KIWI: _MAYHEM,
+  CHERRY: _ARENA,
+  URF: QUEUE_NAMES[1900],
+  ARURF: QUEUE_NAMES[900],
+  ONEFORALL: QUEUE_NAMES[1020],
+  NEXUSBLITZ: QUEUE_NAMES[1300],
+  ULTBOOK: QUEUE_NAMES[1400],
+  SWIFTPLAY: QUEUE_NAMES[480],
+  PRACTICETOOL: "Practice Tool",
+}));
+
+// The word for a stored game mode (trimmed, case-insensitive), or "".
+export function gameModeWord(gameMode) {
+  if (typeof gameMode !== "string") return "";
+  const key = gameMode.trim().toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(GAME_MODE_WORDS, key)) return "";
+  return GAME_MODE_WORDS[key];
+}
+
+// A stored match's label: the queue's name; else its game mode's word;
+// queue 0 (Riot's custom-game queue) reads "Custom", plus the mode word
+// when there is one; else queueLabel's "queue <id>" / "".
+export function matchQueueLabel(queueId, gameMode) {
+  const name = queueName(queueId);
+  if (name) return name;
+  const word = gameModeWord(gameMode);
+  if (queueId === 0 || queueId === "0") return word ? "Custom " + word : "Custom";
+  return word || queueLabel(queueId);
+}

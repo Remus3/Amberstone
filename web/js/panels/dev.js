@@ -1,6 +1,6 @@
 // Dev panel - Settings view (incl. spend gates), replay scrubber + past-match minimap.
 import { el, releaseBody } from '../lib/helpers.js';
-import { queueLabel } from '../lib/queue_names.js';
+import { matchQueueLabel } from '../lib/queue_names.js';
 import { ITEMS, _resolveChampId, champDisplayName } from '../lib/items_index.js';
 import { applyTheme, saveTheme, readStoredTheme, queryTheme, DEFAULT_THEME } from '../lib/theme.js';
 // s220 PGR S5: Match-V5 timeline event ribbon for the Replay view.
@@ -284,8 +284,10 @@ function _replayIsMock() {
 // S144-U-901: the Replay row's queue label is the one shared table's
 // (lib/queue_names.js), the label champ select paints; this list used to
 // keep its own map ("Ranked Solo", no 1020 / 1300 / 1400 / Mayhem-variant
-// rows, so "queue 1020").
-const _replayQueueLabel = queueLabel;
+// rows, so "queue 1020"). S144-U-918: a queue the table does not name reads
+// the match's stored game mode ("URF" for a queue-740 game, "Custom ARAM"
+// for a queue-0 one), never "queue 740" or a blank label.
+const _replayQueueLabel = matchQueueLabel;
 function _replayDurStr(s) {
   const m = Math.floor(s / 60), ss = s % 60;
   return `${m}:${String(ss).padStart(2,"0")}`;
@@ -428,7 +430,7 @@ function _replayViewRefresh() {
         span2.textContent = _replayChampText(champTok) || "?";
         const span3 = document.createElement("span");
         span3.className = "replay-match-queue";
-        span3.textContent = _replayQueueLabel(m.queue_id);
+        span3.textContent = _replayQueueLabel(m.queue_id, m.game_mode);
         top.append(span1, span2, span3);
         const bot = document.createElement("span");
         bot.className = "replay-match-bot";
@@ -621,7 +623,7 @@ function _replayLoadMatch(matchId, rowEl, opts) {
                 ? " (L)"
                 : "")
           : "";
-        m.textContent = `${d.match_id} - ${_replayQueueLabel(d.queue_id)} - ${_replayDurStr(d.duration_s)} - patch ${d.patch || "?"}${v}`;
+        m.textContent = `${d.match_id} - ${_replayQueueLabel(d.queue_id, d.game_mode)} - ${_replayDurStr(d.duration_s)} - patch ${d.patch || "?"}${v}`;
       }
       {
         const me = (d.participants || []).find(p =>
