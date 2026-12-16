@@ -872,6 +872,24 @@ function _wireHeaders(tab, mount) {
   });
 }
 
+// S144-U-949: a table GET is aborted after this long (the guarded_fetch.js
+// GUARDED_TIMEOUT_MS figure, as _RUNE_DESC_TIMEOUT_MS above), so a request
+// that never answers rejects into finish(null): the tab paints its failMsg,
+// its in-flight mark clears, and the next visit asks again, instead of
+// holding "loading..." with the mark pinned for good.
+// Guard: tests/snapshot_panels/test_build_insights_table_hung_fetch_s144u949.py.
+const BI_FETCH_TIMEOUT_MS = 15 * 1000;
+function _biGetJson(url) {
+  const ctl = (typeof AbortController === 'function')
+            ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), BI_FETCH_TIMEOUT_MS) : null;
+  const opts = { cache: 'no-store' };
+  if (ctl) opts.signal = ctl.signal;
+  return fetch(url, opts)
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
 function _fetch(tab) {
   const st = _ST[tab.key];
   if (st.inFlight) return;
@@ -896,8 +914,7 @@ function _fetch(tab) {
     return;
   }
   const url = `${tab.endpoint}?min_n=${encodeURIComponent(_ST.minN)}`;
-  fetch(url, { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
+  _biGetJson(url)
     .then((d) => finish(d && d.ok ? d : null))
     .catch(() => finish(null));
 }

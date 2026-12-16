@@ -11,7 +11,7 @@ eb96d7c8afbfb23f5d4120b430094001c95c6c8dfe19b7e1672f44b662cfa15d  web/js/panels/
 
 79942a83a60353e45f374e206b02fe01258825b35731b447aae0f778d8863755  web/js/panels/branch_review.js
 
-f7df887797f1392e946df0c38d936b40279cb702d060f016f932e949c1db9b3c  web/js/panels/build_insights.js
+6ddae27ea84b329638e2e00001f844f3f4f46001357ca8ca03a102477ffd3c5e  web/js/panels/build_insights.js
 
 fd74bf00be8bf43e4bf38bb2a202ccc5afc9d9d999ab7a39a7125945a7df3300  web/js/panels/build_order.js
 
