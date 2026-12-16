@@ -1223,3 +1223,110 @@ test("S144-U-854: the PASSIVE card and brief badges are aria-hidden; a clipped s
   assert.strictEqual(id.querySelector(".ovc-sr").textContent, "from past lobbies");
   assert.strictEqual(id.querySelector(".ovc-badge").textContent, "CLUSTER", "the eye still reads the code");
 });
+
+// --- S144-U-863: a book read in flight at pick time never repaints the old pick ----------
+
+// A fetch whose every call waits until the test lets it go. The server state is
+// the stored pick, read when the call is MADE (that is what a real GET answers).
+function gatedServer(initialPick) {
+  const srv = { pick: initialPick, pending: [], posts: [] };
+  srv.fetchFn = makeFetch((u, init) => {
+    if (init.method === "POST") {
+      const id = JSON.parse(init.body).comp_id;
+      srv.posts.push(id);
+      return new Promise((resolve) => {
+        srv.pending.push({ kind: "POST", go: () => { srv.pick = id; resolve({ body: { ok: true, selected_comp_id: id } }); } });
+      });
+    }
+    const body = withSelected(readMock(), srv.pick);
+    return new Promise((resolve) => {
+      srv.pending.push({ kind: "GET", go: () => resolve({ body }) });
+    });
+  });
+  srv.release = async (kind) => {
+    const i = srv.pending.findIndex((p) => p.kind === kind);
+    assert.ok(i >= 0, `no ${kind} in flight`);
+    srv.pending.splice(i, 1)[0].go();
+    await flush();
+    await flush();
+  };
+  return srv;
+}
+
+const pickedNames = (body) => body.querySelectorAll(".ovc-row")
+  .filter((r) => r.getAttribute("aria-pressed") === "true")
+  .map((r) => r.textContent);
+
+async function mountGated() {
+  const srv = gatedServer("op-ahri-line");
+  const t = mountCtl({ active: true, fetchFn: srv.fetchFn });
+  t.render();
+  await srv.release("GET");
+  t.render();
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"), "starts on the stored pick");
+  return { srv, t };
+}
+
+test("S144-U-863: a refresh read in flight at pick time lands AFTER the POST and never repaints the old pick", async () => {
+  const { srv, t } = await mountGated();
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render(); // the 60 s refresh starts reading the pre-pick book
+  t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line")).click();
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "optimistic pick painted");
+  await srv.release("POST"); // stored; the post-pick reload queues behind the stale read
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "still the pick after the POST");
+  await srv.release("GET"); // the read made before the pick lands
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the stale read repainted the old pick: ${seen[0]}`);
+  await srv.release("GET"); // the queued read after the pick
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"));
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+  assert.deepStrictEqual(srv.posts, ["l-0be63f1a98"]);
+});
+
+test("S144-U-863: a read that lands BEFORE the POST is stored keeps the pick, and a read after it is trusted again", async () => {
+  const { srv, t } = await mountGated();
+  t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line")).click();
+  await flush();
+  // a phase change starts a read while the POST is still out
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await srv.release("GET");
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "a read made while the POST was out kept the pick");
+  await srv.release("POST");
+  await srv.release("GET"); // the post-pick read: the stored pick
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"));
+  // the book changed elsewhere (the dashboard picked another comp): a later read is the truth
+  srv.pick = "c-5d21e8a0b4";
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await srv.release("GET");
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(!seen[0].includes("Yone line") && !seen[0].includes("Ahri line"), `a clean read was not adopted: ${seen[0]}`);
+});
+
+test("S144-U-863: a failed POST with a read in flight shows the stored pick, never the failed one", async () => {
+  const srv = gatedServer("op-ahri-line");
+  const fetchFn = makeFetch((u, init) => {
+    if (init.method === "POST") return Promise.resolve({ ok: false, status: 400, body: { ok: false } });
+    return srv.fetchFn(u, init).then((r) => r.json().then((body) => ({ body })));
+  });
+  const t = mountCtl({ active: true, fetchFn });
+  t.render();
+  await srv.release("GET");
+  t.render();
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render();
+  t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line")).click();
+  await flush();
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"), "the failed pick rolled back");
+  await srv.release("GET");
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"));
+  await srv.release("GET");
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"));
+  assert.strictEqual(srv.pending.length, 0);
+});

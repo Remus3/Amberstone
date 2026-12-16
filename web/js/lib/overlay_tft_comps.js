@@ -864,6 +864,12 @@ export function createCompsController(deps = {}) {
     retryAt: 0,
     inflight: false,
     refetch: false,
+    // S144-U-863: picks made (picks) and picks whose POST is still out (posting).
+    // A read that started before a pick, or while one was still being stored,
+    // carries the old stored pick; its book is kept but the pick shown stays the
+    // one the player made, until a read started after the store says otherwise.
+    picks: 0,
+    posting: 0,
     phase: undefined,
     mockPick: undefined,
     dom: null,
@@ -893,6 +899,8 @@ export function createCompsController(deps = {}) {
     S.inflight = true;
     S.lastAt = now();
     if (S.fetchState === "idle") S.fetchState = "loading";
+    const picksAtStart = S.picks;
+    const cleanAtStart = S.posting === 0;
     try {
       const r = await fetchFn(isMock() ? COMPBOOK_MOCK_URL : COMPBOOK_URL, {
         headers: { Accept: "application/json" },
@@ -901,7 +909,11 @@ export function createCompsController(deps = {}) {
       if (!r || !r.ok) { releaseBody(r); throw new Error("http"); }  // RM-2174
       const body = await r.json();
       if (!_usable(body)) throw new Error("shape");
-      S.payload = isMock() && S.mockPick !== undefined ? _withPick(body, S.mockPick) : body;
+      const stalePick = !cleanAtStart || S.picks !== picksAtStart;
+      if (isMock() && S.mockPick !== undefined) S.payload = _withPick(body, S.mockPick);
+      else if (stalePick && S.payload && S.payload.book) {
+        S.payload = _withPick(body, S.payload.book.selected_comp_id);
+      } else S.payload = body;
       S.fetchState = "ok";
       S.retryAt = 0;
     } catch (_e) {
@@ -933,6 +945,8 @@ export function createCompsController(deps = {}) {
       S.mockPick = compId;
       return;
     }
+    S.picks += 1;
+    S.posting += 1;
     try {
       const r = await fetchFn(COMPBOOK_SELECT_URL, {
         method: "POST",
@@ -943,6 +957,8 @@ export function createCompsController(deps = {}) {
     } catch (_e) {
       S.payload = _withPick(S.payload, prev === undefined ? null : prev);
       repaint();
+    } finally {
+      S.posting -= 1;
     }
     await load(); // R4 (d): the book (and its version) after a pick
   }
