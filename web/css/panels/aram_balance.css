@@ -37,11 +37,17 @@
   gap: var(--space-1);
 }
 
+/* S144-U-868: a row whose chip run does not fit beside the name drops the
+ * chips to a second line (S144-U-823). That line sits --space-1 under the
+ * name, the same gap .ab-deltas puts between its own chip lines, so the
+ * name is never farther from its chips than they are from each other; the
+ * column gap (kind, name, chips on one line) stays --space-2. Pin:
+ * tests/snapshot_panels/test_aram_balance_row_line_gap_s144u868.py. */
 #aram-balance-panel .ab-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--panel-radius-sm);
   background: rgba(255, 255, 255, 0.03);
