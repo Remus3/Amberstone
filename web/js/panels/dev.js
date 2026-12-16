@@ -1070,12 +1070,58 @@ function _replayGridSyncFit(wrap, table) {
   const wide = table.getBoundingClientRect().width > wrap.clientWidth + 0.5;
   const mark = wide ? "true" : "false";
   if (wrap.dataset.xscroll !== mark) wrap.dataset.xscroll = mark;
+  _replayGridSyncHead(wrap, table);
+}
+// S144-U-893: where the table is wider than the wrap (923x1280, 640 and
+// under) the wrap stays a scroll container for the sideways scroll, so the
+// sticky head can only stick inside it, and it never scrolls on y: on a
+// 16-player game the head scrolled away with the page. A sticky box cannot
+// follow a y scroller past an x scroller, so here the head is moved down by
+// hand: --replay-head-shift is how far the table's top has gone above the
+// visible top edge (the highest clipping ancestor's padding edge, or the
+// window top), held inside the table so the head never runs past its last
+// row nor grows the wrap's scroll area. primitives.css turns it into a
+// translateY on the head cells only while data-xscroll is "true"; elsewhere
+// the property is removed and the CSS sticky head of S144-U-890 holds.
+// Guard: tests/snapshot_panels/test_replay_grid_xscroll_head_s144u893.py.
+function _replayGridSyncHead(wrap, table) {
+  const head = table.tHead;
+  if (wrap.dataset.xscroll !== "true" || !head || !wrap.getClientRects().length) {
+    if (wrap.style.getPropertyValue("--replay-head-shift")) {
+      wrap.style.removeProperty("--replay-head-shift");
+    }
+    return;
+  }
+  let edge = 0;
+  for (let el = wrap.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+    if (getComputedStyle(el).overflowY === "visible") continue;
+    edge = Math.max(edge, el.getBoundingClientRect().top + el.clientTop);
+  }
+  const tb = table.getBoundingClientRect();
+  const room = Math.max(0, tb.height - head.offsetHeight);
+  const shift = Math.round(Math.min(room, Math.max(0, edge - tb.top)));
+  const value = shift + "px";
+  if (wrap.style.getPropertyValue("--replay-head-shift") !== value) {
+    wrap.style.setProperty("--replay-head-shift", value);
+  }
 }
 function _replayGridWatchFit() {
   const wrap = document.querySelector(".replay-grid-wrap");
   const table = wrap && wrap.querySelector("table");
   if (!table) return;
   _replayGridSyncFit(wrap, table);
+  // S144-U-893: any scroll (the pane, or below 720 px the view section; a
+  // scroll event does not bubble, so it is caught on the way down) moves the
+  // table under the visible top edge. One read per frame.
+  let queued = false;
+  document.addEventListener("scroll", () => {
+    if (queued || wrap.dataset.xscroll !== "true") return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      _replayGridSyncHead(wrap, table);
+    });
+  }, { capture: true, passive: true });
   if (typeof ResizeObserver !== "function") return;
   const ro = new ResizeObserver(() => _replayGridSyncFit(wrap, table));
   ro.observe(wrap);

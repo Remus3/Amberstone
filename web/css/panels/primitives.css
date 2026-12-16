@@ -547,6 +547,15 @@ body > header { transition: height 180ms ease; }
   color: var(--text-dim);
   text-transform: uppercase;
 }
+/* S144-U-893: where the table scrolls sideways the wrap is the head's scroll
+ * container and never scrolls on y, so the sticky top above cannot follow
+ * the page. dev.js _replayGridSyncHead sets --replay-head-shift (how far the
+ * table's top has gone above the visible top edge, held inside the table)
+ * and the head cells move down by it. Pin:
+ * test_replay_grid_xscroll_head_s144u893.py. */
+.replay-grid-wrap[data-xscroll="true"] .replay-grid th {
+  transform: translateY(var(--replay-head-shift, 0px));
+}
 .replay-grid td {
   padding: var(--space-2) var(--panel-gap-tight);
   border-bottom: 1px solid var(--border-soft);
