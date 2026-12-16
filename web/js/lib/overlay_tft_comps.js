@@ -256,7 +256,14 @@ export function compCardModel(payload, opts) {
   }
   const p = _obj(payload);
   if (p.status === "warming") return say("warming");
-  if (p.status === "set_not_ingested") return say("set_not_ingested");
+  if (p.status === "set_not_ingested") {
+    // S144-U-845: name the set the route serves as live_set, as the dashboard
+    // twin does ("Set 19 data missing"); "this set" named nothing. The generic
+    // words stay for a body without a usable live set, never "Set null".
+    const live = Number.isInteger(p.live_set) && p.live_set > 0 ? p.live_set : null;
+    const miss = say("set_not_ingested");
+    return live === null ? miss : { ...miss, status_text: `Set ${live} data missing` };
+  }
   const comps = (Array.isArray(_obj(p.book).comps) ? p.book.comps : [])
     .filter((c) => c && typeof c === "object" && _ascii(c.comp_id, ID_MAX));
   if (p.status === "empty" || !comps.length) return say(p.status === "ready" || p.status === "empty" ? "empty" : "error");

@@ -409,9 +409,10 @@ test("model: the ACTIVE list carries EVERY comp (S1), so comps past 8 are pickab
 
 test("model: every backend status has its friendly text, and none shows a list", () => {
   const base = readMock();
+  // S144-U-845: the mock serves live_set 19, so the missing-set line names it.
   const want = {
     warming: "Comp Book loading",
-    set_not_ingested: "Set data missing for this set",
+    set_not_ingested: "Set 19 data missing",
     empty: "No comps yet",
   };
   for (const [status, text] of Object.entries(want)) {
@@ -425,6 +426,32 @@ test("model: every backend status has its friendly text, and none shows a list",
   // a ready book with no comps reads as empty
   const none = { ...base, book: { ...base.book, comps: [] } };
   assert.strictEqual(compCardModel(none, {}).status_text, "No comps yet");
+});
+
+// S144-U-845: the missing-set line names the set the route serves as
+// live_set, as the dashboard twin does since S144-U-844 ("Set 19 data
+// missing"), never "Set data missing for this set". With no usable live set
+// (absent, null, a string, a fraction, zero) it keeps the generic words.
+test("S144-U-845: the missing-set line names the live set", () => {
+  const miss = (live_set) => compCardModel(
+    { ok: true, status: "set_not_ingested", set_id: null, live_set, book: null }, { active: false });
+  assert.strictEqual(miss(19).status_text, "Set 19 data missing");
+  assert.strictEqual(miss(20).status_text, "Set 20 data missing");
+  assert.strictEqual(miss(19).visible, true);
+  assert.strictEqual(miss(19).status, "set_not_ingested");
+  assert.deepStrictEqual(miss(19).list, []);
+  assert.strictEqual(miss(19).selected, null);
+  for (const bad of [undefined, null, "19", 19.5, 0, -3, NaN]) {
+    assert.strictEqual(miss(bad).status_text, "Set data missing for this set", String(bad));
+  }
+  assert.strictEqual(compCardModel({ ok: true, status: "set_not_ingested", book: null }, {}).status_text,
+    "Set data missing for this set");
+  // the shared table keeps the generic words for the no-live-set case
+  assert.strictEqual(mod.STATUS_TEXT.set_not_ingested, "Set data missing for this set");
+  // ACTIVE says the same words
+  assert.strictEqual(compCardModel(
+    { ok: true, status: "set_not_ingested", live_set: 19, book: null }, { active: true }).status_text,
+  "Set 19 data missing");
 });
 
 test("model: no payload -> hidden while passive, friendly text only once ACTIVE", () => {
@@ -762,8 +789,9 @@ test("R1: a frozen-book payload paints like any other (live / frozen flags chang
 
 test("status payloads paint their friendly text in the same card", async () => {
   const base = readMock();
+  // S144-U-845: the mock serves live_set 19, so the missing-set line names it.
   const want = {
-    set_not_ingested: "Set data missing for this set",
+    set_not_ingested: "Set 19 data missing",
     empty: "No comps yet",
     warming: "Comp Book loading",
   };
