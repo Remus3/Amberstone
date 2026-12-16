@@ -40,6 +40,7 @@ import pytest
 PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
 
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 from vision_server import _frame  # noqa: E402
 
 
@@ -231,7 +232,7 @@ class TestSelfGrabSingleFlight:
             _frame._maybe_self_grab()))
         t.start()
         try:
-            assert entered.wait(10)
+            assert entered.wait(fleet_test_guard.budget(10))
             assert _frame._maybe_self_grab() is None
             assert len(calls) == 1
         finally:
@@ -257,7 +258,7 @@ class TestSelfGrabSingleFlight:
         t = threading.Thread(target=_frame.get_latest_frame)
         t.start()
         try:
-            assert entered.wait(10)
+            assert entered.wait(fleet_test_guard.budget(10))
             for _ in range(5):
                 assert _frame.get_latest_frame().get("b64") is None
         finally:

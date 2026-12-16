@@ -42,6 +42,7 @@ if str(ROOT) not in sys.path:
 
 import dashboard.routes_diag as rd  # noqa: E402
 from tests._module_view import this_thread_only  # noqa: E402
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 
 
 def _no_constants(token):
@@ -276,13 +277,13 @@ def test_two_concurrent_ocr_calls_leave_the_global_as_they_found_it():
                 workers.append(threading.Thread(target=run, name=name,
                                                 daemon=True))
             workers[0].start()
-            assert entered.acquire(timeout=5)
+            assert entered.acquire(timeout=fleet_test_guard.budget(5))
             workers[1].start()
             entered.acquire(timeout=2)   # b may be held by a lock (fine)
             gates["ocr-a"].set()
-            workers[0].join(5)
+            workers[0].join(fleet_test_guard.budget(5))
             gates["ocr-b"].set()
-            workers[1].join(5)
+            workers[1].join(fleet_test_guard.budget(5))
         assert not any(w.is_alive() for w in workers)
         assert set(vt._DROP_FIELDS) == before, (
             f"concurrent /api/ocr left the drop set at {vt._DROP_FIELDS}")

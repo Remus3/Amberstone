@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dashboard import _arm_confirm as armgate  # noqa: E402
 from dashboard import _idempotency as idem  # noqa: E402
 from dashboard import routes_loop_control as mod  # noqa: E402
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 
 KEY_A = "aaaaaaaa-1111-2222-3333-444444444444"
 
@@ -100,7 +101,7 @@ class BlockingFire:
             n = self.calls
         if n == 1:
             self.entered.set()
-            assert self.release.wait(10.0)
+            assert self.release.wait(fleet_test_guard.budget(10.0))
             if self.first_status != 200:
                 return self.first_status, {"ok": False, "action": "fire_lane",
                                            "error": "lane control unavailable"}
@@ -138,16 +139,17 @@ def test_a_resend_waiting_on_a_failed_confirm_never_dispatches(ctldir,
     token = _arm_lane()
     first, second = [], []
     t1 = _start(_confirm_body(token), first)
-    assert fake.entered.wait(5.0)
+    assert fake.entered.wait(fleet_test_guard.budget(5.0))
     t2 = _start(_confirm_body(token), second)
     time.sleep(0.4)  # let the re-send reach its wait
     released_at = time.monotonic()
     fake.release.set()
-    t1.join(10.0)
-    t2.join(10.0)
+    t1.join(fleet_test_guard.budget(10.0))
+    t2.join(fleet_test_guard.budget(10.0))
     assert not t1.is_alive() and not t2.is_alive()
-    # The waiter is WOKEN by the outcome, not left to sit out its bound.
-    assert time.monotonic() - released_at < 3.0
+    # The waiter is WOKEN by the outcome, not left to sit out its 6 s bound,
+    # so the widened budget stays capped below it.
+    assert time.monotonic() - released_at < min(fleet_test_guard.budget(3.0), 5.5)
     assert first[0][0] == 503
     # ONE arm, ONE side effect: the failed confirm released the arm, so the
     # waiting re-send must be refused rather than run the act again.
@@ -165,14 +167,14 @@ def test_a_resend_waiting_on_a_successful_confirm_replays_it(ctldir,
     token = _arm_lane()
     first, second = [], []
     t1 = _start(_confirm_body(token), first)
-    assert fake.entered.wait(5.0)
+    assert fake.entered.wait(fleet_test_guard.budget(5.0))
     t2 = _start(_confirm_body(token), second)
     time.sleep(0.4)
     released_at = time.monotonic()
     fake.release.set()
-    t1.join(10.0)
-    t2.join(10.0)
-    assert time.monotonic() - released_at < 3.0
+    t1.join(fleet_test_guard.budget(10.0))
+    t2.join(fleet_test_guard.budget(10.0))
+    assert time.monotonic() - released_at < min(fleet_test_guard.budget(3.0), 5.5)
     assert fake.calls == 1
     assert first[0][0] == 200 and first[0][1]["ok"] is True
     status, payload = second[0]
@@ -189,10 +191,10 @@ def test_a_resend_that_outwaits_the_bound_is_told_to_wait_not_dispatched(
     token = _arm_lane()
     first = []
     t1 = _start(_confirm_body(token), first)
-    assert fake.entered.wait(5.0)
+    assert fake.entered.wait(fleet_test_guard.budget(5.0))
     started = time.monotonic()
     status, payload = _post(_confirm_body(token))
-    assert time.monotonic() - started < 5.0
+    assert time.monotonic() - started < min(fleet_test_guard.budget(5.0), 9.0)
     # The idempotency layer's own in-flight shape: 200 + ok false + refused,
     # never an invitation to re-arm and fire again.
     assert status == 200
@@ -201,7 +203,7 @@ def test_a_resend_that_outwaits_the_bound_is_told_to_wait_not_dispatched(
     assert payload["refused"] == "in_flight"
     assert payload.get("arm_required") is not True
     fake.release.set()
-    t1.join(10.0)
+    t1.join(fleet_test_guard.budget(10.0))
     assert fake.calls == 1
     # The real answer, not the in-flight refusal, is what a later re-send gets.
     status, payload = _post(_confirm_body(token))

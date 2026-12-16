@@ -76,7 +76,7 @@ def _json_bytes(obj: object) -> bytes:
     json.dumps defaults to allow_nan=True and writes a bare NaN / Infinity
     token, which a browser JSON.parse rejects - so ONE non-finite value in a
     file a route serves (json.loads accepts the bare tokens, and
-    core/polled_json.atomic_write_json writes them) failed the whole panel's
+    core/polled_json.py writes them) failed the whole panel's
     poll, not just that field. A body with no non-finite float is
     byte-identical to the old json.dumps output; otherwise each non-finite
     float is served as null. Anything else json.dumps refuses still raises

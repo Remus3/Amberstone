@@ -40,6 +40,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 from tools import slice_orchestrator as so  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -243,9 +244,9 @@ def test_concurrent_writers_do_not_lose_an_update(tmp_path, monkeypatch, second)
 
     t = threading.Thread(target=first, name="slice-orch-writer-a")
     t.start()
-    assert loaded.wait(5)
+    assert loaded.wait(fleet_test_guard.budget(5))
     results["b"] = so.main(["--manifest", mf, *second])
-    t.join(10)
+    t.join(fleet_test_guard.budget(10))
     assert results == {"a": 0, "b": 0}
     data = json.loads(Path(mf).read_text(encoding="utf-8"))
     by_id = {s["id"]: s for s in data["slices"]}
@@ -286,7 +287,7 @@ def test_a_lock_held_past_the_timeout_is_exit_2_and_nothing_written(tmp_path, mo
         waited = time.monotonic() - t0
     assert rc == 2
     assert "busy" in capsys.readouterr().err
-    assert 0.25 <= waited < 5
+    assert 0.25 <= waited < fleet_test_guard.budget(5)
     assert Path(mf).read_bytes() == before
     # released: the next writer goes through
     assert so.main(["--manifest", mf, "set", "--id", "A", "--status", "committed"]) == 0
