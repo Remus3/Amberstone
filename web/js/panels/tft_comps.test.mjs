@@ -834,6 +834,72 @@ test("S144-U-847: badges and chips carry a title naming the source in words", as
   assert.strictEqual(odd.getAttribute("data-tt"), null);
 });
 
+test("S144-U-848: each row speaks its source words to a screen reader and to its buttons", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.origin !== "lobby");
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  assert.strictEqual(rows.length, 3);
+  const ids = new Set();
+  for (const li of rows) {
+    const [badge] = li.byClass("tcb-badge");
+    const [sr] = li.byClass("tcb-src-sr");
+    assert.ok(sr, "row has no screen-reader source words");
+    // the words sit right after the badge, so a reader hears "CLUSTER, From past lobbies"
+    const top = badge.parentNode;
+    assert.strictEqual(top.children[top.children.indexOf(badge) + 1], sr);
+    assert.strictEqual(sr.hidden, false);
+    assert.strictEqual(sr.textContent, badge.getAttribute("title"));
+    const id = sr.getAttribute("id");
+    assert.match(id, /^tcb-src-\d+$/);
+    ids.add(id);
+    for (const cls of ["tcb-pick", "tcb-toggle"]) {
+      assert.strictEqual(li.byClass(cls)[0].getAttribute("aria-describedby"), id, cls);
+    }
+  }
+  assert.strictEqual(ids.size, 3, "source-word ids repeat");
+  assert.deepStrictEqual(m.sec.byClass("tcb-src-sr").map((s) => s.textContent),
+    ["Pinned by you", "From your own games", "From set data, not played yet"]);
+  // a hover strips the badge title (initTooltips); the words a reader hears stay
+  const b0 = rows[0].byClass("tcb-badge")[0];
+  b0.setAttribute("data-tt", b0.getAttribute("title"));
+  b0.removeAttribute("title");
+  mountTftCompBook(m.host, { tft_context: { phase: "lobby" } }, { doc: m.doc });
+  await flush();
+  assert.strictEqual(rows[0].byClass("tcb-src-sr")[0].textContent, "Pinned by you");
+  // the source turns unknown: no words, no description, nothing stale
+  body.book.comps[0].origin = "bogus";
+  body.book.comps[0].source_label = "";
+  mountTftCompBook(m.host, { tft_context: { phase: "post" } }, { doc: m.doc });
+  await flush();
+  const odd = m.sec.byClass("tcb-row").find((li) => li.dataset.compId === body.book.comps[0].comp_id);
+  const oddSr = odd.byClass("tcb-src-sr")[0];
+  assert.strictEqual(oddSr.textContent, "");
+  assert.strictEqual(oddSr.hidden, true);
+  for (const cls of ["tcb-pick", "tcb-toggle"]) {
+    assert.strictEqual(odd.byClass(cls)[0].getAttribute("aria-describedby"), null, cls);
+  }
+  // and back: a known source restores both
+  body.book.comps[0].origin = "operator";
+  body.book.comps[0].source_label = "PINNED";
+  mountTftCompBook(m.host, { tft_context: { phase: "lobby" } }, { doc: m.doc });
+  await flush();
+  assert.strictEqual(oddSr.textContent, "Pinned by you");
+  assert.strictEqual(oddSr.hidden, false);
+  assert.strictEqual(odd.byClass("tcb-pick")[0].getAttribute("aria-describedby"), oddSr.getAttribute("id"));
+});
+
+test("css: S144-U-848 the source words are visually hidden, out of flow", () => {
+  const m = CSS.match(/\.tft-compbook \.tcb-src-sr\s*\{([^}]*)\}/);
+  assert.ok(m, "no .tcb-src-sr rule");
+  for (const decl of ["position: absolute", "width: 1px", "height: 1px", "overflow: hidden",
+    "clip-path: inset(50%)", "white-space: nowrap"]) {
+    assert.ok(m[1].includes(decl), decl);
+  }
+  assert.ok(!/display\s*:/.test(m[1]), "a display value would beat [hidden]");
+});
+
 test("a phase change refetches; the same phase does not", async () => {
   const f = fakeFetch({ [COMPBOOK_URL]: { body: payload() } });
   const m = mount(f, "lobby");

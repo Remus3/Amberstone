@@ -363,6 +363,14 @@ function _clearTitle(el) {
   }
 }
 
+function _dropAttr(el, name) {
+  if (el.getAttribute(name) !== null) el.removeAttribute(name);
+}
+
+// S144-U-848: one id per row's source words, unique in the document (a row is
+// built once per comp and painted in place; the counter never repeats).
+let _srcSeq = 0;
+
 // ------------------------------------------------------------ row skeleton
 
 function _buildRow(doc, comp_id) {
@@ -370,6 +378,14 @@ function _buildRow(doc, comp_id) {
   li.dataset.compId = comp_id;
   const top = _el(doc, "div", "tcb-top");
   const badge = _el(doc, "span", "tcb-badge");
+  // S144-U-848: the badge's words for a screen reader, right after the code
+  // and drawn nowhere (out of flow, so the header grid is unchanged). The
+  // badge title is mouse-only and the app tooltip deletes it on the first
+  // hover; this span is also the description of the row's two buttons, the
+  // only keyboard stops, so focus says "From past lobbies" too.
+  const srcSr = _el(doc, "span", "tcb-src-sr");
+  _srcSeq += 1;
+  srcSr.setAttribute("id", "tcb-src-" + _srcSeq);
   const label = _el(doc, "span", "tcb-label");
   const sub = _el(doc, "div", "tcb-sub");
   const inf = _el(doc, "span", "tcb-inf", INFERRED_TEXT);
@@ -392,7 +408,7 @@ function _buildRow(doc, comp_id) {
     b.setAttribute("tabindex", "-1");
     b.setAttribute("aria-keyshortcuts", ROW_KEYS);
   }
-  top.append(badge, label, sub, toggle, pick);
+  top.append(badge, srcSr, label, sub, toggle, pick);
 
   // the carry snippet rides the header so a collapsed row still names the carry
   const snip = _el(doc, "div", "tcb-snip");
@@ -422,7 +438,7 @@ function _buildRow(doc, comp_id) {
   detail.append(carryLine, stages, traitsLine, foot);
   li.append(top, snip, detail);
   return {
-    li, badge, label, inf, sample, toggle, pick, snip, detail,
+    li, badge, srcSr, label, inf, sample, toggle, pick, snip, detail,
     carryVal, itemsVal, stageVals, traitsVal, foot,
   };
 }
@@ -433,6 +449,12 @@ function _paintRow(parts, r, filter, open) {
   _setAttr(parts.badge, "data-src", r.source_label);
   if (r.source_title) _setAttr(parts.badge, "title", r.source_title);
   else _clearTitle(parts.badge);
+  _setText(parts.srcSr, r.source_title);
+  _setHidden(parts.srcSr, !r.source_title);
+  for (const b of [parts.pick, parts.toggle]) {
+    if (r.source_title) _setAttr(b, "aria-describedby", parts.srcSr.getAttribute("id"));
+    else _dropAttr(b, "aria-describedby");
+  }
   _setText(parts.label, r.label);
   _setHidden(parts.inf, !r.inferred);
   _setAttr(parts.inf, "title", r.basis_text || "inferred trait data");
