@@ -560,8 +560,9 @@ def item_vector(item) -> dict[str, float]:
     Returns a dense dict keyed by every name in AXES (missing axes -> 0.0).
     Stat axes come from normalized items.json stats; passive axes (on-hit / AH /
     %maxHP / true / bonusAD) each contribute a fixed unit magnitude (1.0) when
-    the corresponding effect flag is present. Lifesteal is stashed on the entry
-    as ``_lifesteal`` (not a vector axis - consumed by the anti-synergy only).
+    the corresponding effect flag is present. Lifesteal is not a vector axis and
+    is not written anywhere: ``anti_synergy_penalty`` reads it from the entry
+    through ``_item_lifesteal``. The entry itself is never mutated.
     """
     entry = _resolve_item(item)
     vec: dict[str, float] = dict.fromkeys(AXES, 0.0)
