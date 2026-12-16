@@ -4728,6 +4728,43 @@ def _func_redef_view(state: dict, name: str) -> dict:
     return {**state, "defs": defs}
 
 
+def _func_redef_runner(state: dict, name: str) -> bool:
+    """Return whether a call of NAME runs a redefinition (S144-Q-463).
+
+    True under _FUNC_SELF_REDEF when STATE holds a redefinition NAME's
+    body makes, of NAME itself ("redefs") or of another name ("xredefs"):
+    the call defines that body for every statement after it, so a body
+    text keeps the call a statement (_func_body_text) for its walk to
+    read in order. A redefinition of NAME itself counts only while NAME
+    still reads its outer body: read through _func_redef_view, NAME is
+    the inner body, which defines none. Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return False
+    redef = state.get("redefs", {}).get(name)
+    return bool((redef is not None and state["defs"].get(name) != redef)
+                or state.get("xredefs", {}).get(name))
+
+
+def _func_redef_ran(state: dict, name: str) -> dict:
+    """Return a copy of STATE after a call of NAME ran (S144-Q-463).
+
+    As _func_redef_apply, without changing STATE: a shallow copy whose
+    "defs" holds each body NAME's body defines under another name
+    ("xredefs") and the inner body NAME's body defines under NAME
+    ("redefs", which the copy no longer holds), so a later statement of
+    the body being read (_func_body_text) calls those. STATE itself when
+    NAME runs none (_func_redef_runner). Pure.
+    """
+    if not _func_redef_runner(state, name):
+        return state
+    defs = {**state["defs"], **state.get("xredefs", {}).get(name, {})}
+    redefs = dict(state.get("redefs", {}))
+    if name in redefs:
+        defs[name] = redefs.pop(name)
+    return {**state, "defs": defs, "redefs": redefs}
+
+
 def _func_self_redef_hint(command: str) -> bool:
     """Return whether COMMAND reads differently under _FUNC_SELF_REDEF.
 
@@ -8120,7 +8157,11 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
     S144-Q-360: a statement continuation entries follow is one line with
     them glued on (_func_glued), never replaced by a called body.
     S144-Q-428: a call read in NAME's `{` body resolves through
-    _func_redef_view (NAME's own name: the inner body NAME defines). Pure.
+    _func_redef_view (NAME's own name: the inner body NAME defines).
+    S144-Q-463: a call of a `{` body that holds a redefinition
+    (_func_redef_runner) stays a statement too, so the body's walk runs
+    it in order (_func_redef_note) and a later statement of NAME's body
+    reads the body it defined. Pure.
     """
     lines = []
     subdefs = (state.get("subdefs", {})
@@ -8137,10 +8178,15 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
         lead, called = _call_parts(rest)
         called_sub = called not in state["defs"] and called in subdefs
         if called in state["defs"] or called_sub:
-            if depth + 1 < _FUNC_CALL_DEPTH and _func_nested_kept(
-                    state, called, depth + 1, sub=called_sub):
+            runner = not called_sub and _func_redef_runner(state, called)
+            if depth + 1 < _FUNC_CALL_DEPTH and (
+                    runner or _func_nested_kept(state, called, depth + 1,
+                                                sub=called_sub)):
                 # S144-Q-426: the call stays; the body's walk makes it.
                 lines.append(rest)
+                # S144-Q-463: a later statement reads what it defined.
+                if runner:
+                    state = _func_redef_ran(state, called)
             elif depth + 1 < _FUNC_CALL_DEPTH:
                 text = _func_body_text(state, called, depth + 1,
                                        prefix=prefix, sub=called_sub)
@@ -8707,15 +8753,28 @@ def _func_sub_scan(seed: tuple) -> str:
     variable-use prechecks, so a body that only calls a function (`g`) is
     walked when that function's body holds them. S144-Q-376: the subshell
     bodies SEED hands on too (_FUNC_SUB_SDEFS_KEY), after the `{` ones.
-    Pure.
+    S144-Q-463: and the redefinition bodies it hands on
+    (_FUNC_SUB_REDEFS_KEY, _func_sub_redefs), after those: a walk that
+    runs a redefining call (`f a; f -n`) reaches the inner body by its
+    call alone. Pure.
     """
     found = dict.fromkeys((_FUNC_SUB_KEY, _FUNC_SUB_SDEFS_KEY), ())
+    redefs = ()
     for name, value in seed:
         if name in found:
             found[name] = value
+        elif name == _FUNC_SUB_REDEFS_KEY:
+            redefs = value
+    bodies = [body for value in found.values() for _name, body in value]
+    for kind, items in redefs:
+        for _name, held in items:
+            if kind == "xredefs":
+                bodies.extend(body for _target, body in held)
+            else:
+                bodies.append(held)
     # S144-Q-360: a continuation entry as its bare piece.
-    return "\n".join(_func_entry(statement) for value in found.values()
-                     for _name, body in value for statement in body)
+    return "\n".join(_func_entry(statement) for body in bodies
+                     for statement in body)
 
 
 def _nameref(variables, name):

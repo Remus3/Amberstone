@@ -33,7 +33,9 @@ DECISIONS (recorded in the commit):
   `f(){ f(){ ... $1; }; f $2; }; g(){ f $1 $2; }; g a -n` now counts.
 - Filed, not fixed (STILL_MISSED): a body text inlines a called body's
   text, so a body calling a redefining function and THEN the redefined
-  name, with no position read in between, loses the order; and a
+  name, with no position read in between, loses the order (S144-Q-463
+  (a) and (b), since fixed: those two shapes moved to its file); a
+  top-level call whose body runs the redefining function; and a
   subshell body that runs the inner definition is not recorded.
 """
 from __future__ import annotations
@@ -86,11 +88,9 @@ NOT_RUN = [
 STILL_MISSED = [
     # A top-level call whose body runs the redefining g (transitive).
     "f(){ g(){ f(){ git -C ../rc commit $1; }; }; g; }; f; f -n",
-    # A body's call of a redefining function, then a later statement of
-    # that body calling the redefined name: the body text inlines each
-    # call's own (empty) text, so the order is lost.
-    "f(){ g(){ f(){ git -C ../rc commit $1; }; }; g; f $2; }; f a -n",
-    "f(){ f(){ git -C ../rc commit $1; }; }; g(){ f a; f -n; }; g",
+    # (A body's call of a redefining function, then a later statement of
+    # that body calling the redefined name, counts since S144-Q-463:
+    # tests/test_stop_claim_gate_func_redef_order_s144q463.py.)
     # A subshell body as the one that runs the inner definition.
     "f(){ g() ( f(){ git -C ../rc commit $1; }; f $2 ); g $1 $2; };"
     " f a -n",
