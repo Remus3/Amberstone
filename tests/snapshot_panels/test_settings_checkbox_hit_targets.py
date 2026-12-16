@@ -10,7 +10,8 @@ check that the label really is the target, and the pin that keeps it so.
 
 Measured in headless Chromium under /?ui_mock=1#settings, 1920x920 and
 923x1280, with Dev mode on and two synthetic spend gates routed in:
-- 8 static rows (CLIENT SETTINGS / DISPLAY / API SPEND GATES) wrap their box
+- 7 static rows (CLIENT SETTINGS / DISPLAY / API SPEND GATES; 8 until
+  S144-U-942 removed the dead Force Flash + Snowball row) wrap their box
   in label.settings-row, 51px tall;
 - the JS-built spend gates (web/js/panels/dev.js renderSpendGates) use
   label.settings-row spend-gate-row, 81px tall with a two-line explain;
@@ -161,12 +162,12 @@ def test_every_settings_checkbox_label_clears_hit_min(mock_server, pw_browser, v
         page.close()
         ctx.close()
     assert hit >= 42, f"--hit-min resolved to {hit}px"
-    # Anchor: an empty or half-built view must not pass. 8 static rows,
+    # Anchor: an empty or half-built view must not pass. 7 static rows,
     # both synthetic gates, and the panel-visibility grid (7 rows on the
     # OUT-OF-GAME tab this page opens on: S144-U-664 offers ARAM Balance
     # Grid on the ARAM tab only).
     kinds = _kinds(boxes)
-    assert kinds["settings-row"] == 8, f"static settings rows: {kinds}"
+    assert kinds["settings-row"] == 7, f"static settings rows: {kinds}"
     assert kinds["spend-gate-row"] == 2, f"spend-gate rows: {kinds}"
     assert kinds["pv-cell"] >= 7, f"panel-visibility cells: {kinds}"
     bad = [b for b in boxes if b["kind"] == "(no label)"]
@@ -234,7 +235,7 @@ def test_click_on_label_outside_the_box_toggles(mock_server, pw_browser, vp):
         page.close()
         ctx.close()
     # S144-U-664: the OUT-OF-GAME tab offers 7 panel rows, not 8.
-    assert clicked >= 16, f"only {clicked} checkboxes clicked"
+    assert clicked >= 15, f"only {clicked} checkboxes clicked"
     assert not failures, failures[:5]
     assert not errors, f"JS errors: {errors[:3]}"
 
@@ -266,7 +267,7 @@ def test_every_settings_checkbox_shows_a_focus_ring(mock_server, pw_browser, vp)
         page.close()
         ctx.close()
     # S144-U-664: the OUT-OF-GAME tab offers 7 panel rows, not 8.
-    assert len(rings) >= 17, f"only {len(rings)} checkboxes measured"
+    assert len(rings) >= 16, f"only {len(rings)} checkboxes measured"
     bad = [r for r in rings if not r["fv"] or "0px 0px 0px 2px" not in r["shadow"]]
     assert not bad, f"checkbox without a 2px focus ring: {bad[:3]}"
     assert not errors, f"JS errors: {errors[:3]}"
@@ -325,10 +326,10 @@ def test_every_settings_checkbox_draws_the_one_system_focus_ring(
     for theme, got in by_theme.items():
         token, rings = got["token"], got["rings"]
         # Anchor: the token resolved to a real 2px ring, and the whole view
-        # was measured (8 static rows + 2 gates + the panel grid).
+        # was measured (7 static rows + 2 gates + the panel grid).
         assert "0px 0px 0px 2px" in token, f"{theme}: --focus-ring = {token!r}"
         kinds = _kinds(rings)
-        assert kinds["settings-row"] == 8, f"{theme}: {kinds}"
+        assert kinds["settings-row"] == 7, f"{theme}: {kinds}"
         assert kinds["spend-gate-row"] == 2, f"{theme}: {kinds}"
         assert kinds["pv-cell"] >= 7, f"{theme}: {kinds}"
         assert all(r["fv"] for r in rings), f"{theme}: not :focus-visible"
@@ -387,7 +388,7 @@ def test_every_settings_checkbox_keeps_its_square_box_at_every_width(
         ctx.close()
     # Anchor: the whole view was measured, Dev mode row included.
     kinds = _kinds(sizes)
-    assert kinds["settings-row"] == 8, f"static settings rows: {kinds}"
+    assert kinds["settings-row"] == 7, f"static settings rows: {kinds}"
     assert kinds["spend-gate-row"] == 2, f"spend-gate rows: {kinds}"
     assert kinds["pv-cell"] >= 7, f"panel-visibility cells: {kinds}"
     assert any(s["id"] == "set-dev-mode" for s in sizes), sizes[:3]

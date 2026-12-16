@@ -70,8 +70,12 @@ function _settingsRefresh() {
   };
   // S144-U-877: set-voice-on and set-voice-name are main.js
   // setupVoiceToggle's (the live voice state, never the stored key).
-  cb("set-force-flash-snowball", "rc-force-flash-snowball");
-  cb("set-zen", "rc-zen", (v) => { document.body.dataset.zen = v ? "1" : ""; });
+  // S144-U-942: the "Force Flash + Snowball in ARAM" box and a set-zen
+  // wiring are gone. The first stored rc-force-flash-snowball, which nothing
+  // has read since s208 retired the #cs-overlay override for good (ARAM
+  // spells are Flash + Snowball by the backend default anyway); index.html
+  // has no #set-zen (zen is the Z key's). Guard:
+  // tests/snapshot_panels/test_settings_no_dead_controls_s144u942.py.
   // UI scale v2 (2026-05-23, docs/UI_SCALE_SPEC_V2.md): the page-zoom
   // slider was removed in favor of a per-element 25% scale across the
   // token layer. Mock-data toggle replaces it - dev affordance for
