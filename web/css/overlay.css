@@ -1128,6 +1128,21 @@ body[data-shell="overlay"] .ovx-widget .cd-chip-sigil {
 body[data-shell="overlay"] .ov-pulse {
   animation: ov-pulse-edge 1.2s ease-out 1;
 }
+/* 5a. Reduced motion (S144-U-933): REPLACE the glow, do not kill it
+ * (web/css/tokens.css RC2 D2). The input_activity.css catch-all runs every
+ * keyframe in 0.01ms under reduce, so the EMERGENCY / lethal / URGENT-cross
+ * glow - the overlay's one motion cue - simply never showed. Instead the pane
+ * holds the keyframe's own 25% peak ring, static, for as long as
+ * overlay_pulse.js keeps .ov-pulse on (PULSE_MS). !important: the pane's own
+ * chrome box-shadow comes from a more specific selector, and the keyframe
+ * replaced it for the same window anyway.
+ * Pin: tests/snapshot_panels/test_overlay_pulse_reduced_motion_s144u933.py. */
+@media (prefers-reduced-motion: reduce) {
+  body[data-shell="overlay"] .ov-pulse {
+    animation: none !important;
+    box-shadow: 0 0 14px 2px rgba(var(--ovx-cyan), 0.55) !important;
+  }
+}
 
 /* 6. Idle recede (overlay_idle.js stamps data-rc-idle="1" after ~8s quiet). The
  * field recedes so a quiet HUD stops competing with the game; opacity only.

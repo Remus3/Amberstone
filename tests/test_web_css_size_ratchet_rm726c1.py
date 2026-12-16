@@ -103,6 +103,9 @@ bottom-row cues, instead of a 320 px scroll box) and S144-U-824 grew
 last_match.css 189 bytes (70724; .lm-bench-part nowrap, so the Damage
 benchmark line breaks between its two groups, never mid-phrase). Neither
 raised its row.
+S144-U-933 raised overlay.css 833 bytes (72943): under
+prefers-reduced-motion the overlay change-pulse holds the keyframe's peak
+cyan ring instead of running in 0.01 ms (the RC2 D2 replace-not-kill rule).
 """
 import re
 import subprocess
@@ -116,7 +119,7 @@ CAP_BYTES = 60 * 1024
 # Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
-    "web/css/overlay.css": 72110,
+    "web/css/overlay.css": 72943,
     "web/css/panels/champ_select_view.css": 118150,
     "web/css/panels/header.css": 192710,
     "web/css/panels/last_match.css": 70724,
