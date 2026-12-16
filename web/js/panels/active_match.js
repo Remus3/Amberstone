@@ -1619,12 +1619,21 @@ const _AM_IDLE_AFTER = new Set(["WaitingForStats", "PreEndOfGame", "EndOfGame", 
 // Mayhem lobby is "aram", a One for All queue "sr"), so where that queue
 // folds into that mode the line names the game (foldedQueueWord), as the
 // live line does from the feed's gameMode. It never fills a missing mode.
-export function amIdleSubLine(mode, phase, queueId) {
+//
+// S144-U-902: liveGameMode is the Live Client gameMode the game that just
+// ended was played under (amLiveGameModeLatch below); the feed and, once the
+// player leaves the post-game lobby, the queue id are gone by EndOfGame, so
+// a URF game read "BRAWL - Game over" seconds after it read "URF - ...". In
+// the after-game phases only, and only where RC folded that mode
+// (foldedModeWord), it names the game; the game that ended wins over a
+// lobby's queue, since "Game over" speaks of that game.
+export function amIdleSubLine(mode, phase, queueId, liveGameMode) {
   const m = String(mode == null ? "" : mode).trim().toLowerCase();
   const ph = String(phase == null ? "" : phase).trim();
   const parts = [];
   if (Object.prototype.hasOwnProperty.call(_AM_IDLE_MODE, m)) {
-    parts.push(foldedQueueWord(m, queueId) || _AM_IDLE_MODE[m]);
+    const ended = _AM_IDLE_AFTER.has(ph) ? foldedModeWord(m, liveGameMode) : "";
+    parts.push(ended || foldedQueueWord(m, queueId) || _AM_IDLE_MODE[m]);
   }
   if (ph && ph !== "-") {
     parts.push(Object.prototype.hasOwnProperty.call(_AM_IDLE_PHASE, ph)
@@ -1634,6 +1643,37 @@ export function amIdleSubLine(mode, phase, queueId) {
   parts.push(parts.length ? tail : tail.charAt(0).toUpperCase() + tail.slice(1));
   return parts.join(" - ");
 }
+
+// S144-U-902: the Live Client gameMode of the game in progress, held into
+// that game's after-game phases for amIdleSubLine. InProgress latches the
+// feed's gameMode for the served mode; a feed blink (no gameMode) keeps the
+// last one for the same mode. Reconnect, a blank LCU phase (the agent's
+// snapshot blink, see amStickyPhase) and the after-game phases keep it, read
+// for the same mode only. Any other phase (lobby, queue, champ select,
+// loading, an unknown one) starts a new game and releases it. Mutates memo;
+// returns the latched gameMode for this mode, or "".
+const _AM_LATCH_KEEP = new Set(["", "-", "Reconnect", ..._AM_IDLE_AFTER]);
+
+export function amLiveGameModeLatch(memo, mode, phase, gameMode) {
+  const m = String(mode == null ? "" : mode).trim().toLowerCase();
+  const ph = String(phase == null ? "" : phase).trim();
+  const gm = typeof gameMode === "string" ? gameMode.trim() : "";
+  if (ph === "InProgress") {
+    if (gm || memo.mode !== m) {
+      memo.mode = m;
+      memo.gameMode = gm;
+    }
+    return memo.gameMode;
+  }
+  if (_AM_LATCH_KEEP.has(ph)) {
+    return memo.mode === m && typeof memo.gameMode === "string" ? memo.gameMode : "";
+  }
+  memo.mode = "";
+  memo.gameMode = "";
+  return "";
+}
+
+const _AM_LIVE_GAME_MODE = {};
 
 // S144-U-832: the #am-sub line while a game is live. It used to end in the
 // raw LCU enum ("SR - Jinx - 31:20 - phase InProgress", and "ARENA - Vayne -
@@ -2061,6 +2101,12 @@ export function renderActiveMatch(payload, ctx) {
   const p = payload || {};
   const mode = (ctx && ctx.mode) || "-";
   const phase = (ctx && ctx.lcuPhase) || "-";
+  // S144-U-902: hold the live game's gameMode into its after-game phases.
+  // Before the no-feed fallback below returns, so a phase it paints still
+  // releases the latch.
+  const _ctxLc = ctx && ctx.liveclient;
+  const _endedGameMode = amLiveGameModeLatch(_AM_LIVE_GAME_MODE, mode, phase,
+    (_ctxLc && typeof _ctxLc === "object") ? _ctxLc.game_mode : null);
 
   // S134 T1: a live game with no :2999 feed (TFT, or a mode RC has not
   // resolved) gets the honest no-feed panes instead of the League scaffold.
@@ -2121,7 +2167,8 @@ export function renderActiveMatch(payload, ctx) {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
       // S144-U-899: a folded queue names the game ("ARAM MAYHEM").
-      sub.textContent = amIdleSubLine(mode, phase, ctx && ctx.queueId);
+      // S144-U-902: after a game, the game that ended names it ("URF").
+      sub.textContent = amIdleSubLine(mode, phase, ctx && ctx.queueId, _endedGameMode);
     }
     _amStampSubState(sub, isLive ? "live" : "idle");
   }
