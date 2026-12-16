@@ -1,10 +1,11 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Replay view (state-coverage check 5/7 per docs/UI_SCALE_SPEC_V2.md). Activated by ?ui_mock=1 URL flag or the Settings > Display > Dev UI mock data toggle. Each match is self-contained: list-shape metadata at the top level + participants + snapshots + events inline. Shape follows core/replay_history.py match_detail: each snapshot carries the frame's own timestamp_ms (minute = round(timestamp_ms / 60000, 1)); the SR win carries a pos on every frame entry and a kills list (one row per CHAMPION_KILL event) so the minimap draws. Frame times, frame positions, kill positions and assists are copied from one stored normal-draft match (seat by seat; a kill takes the same killer and victim pair, else the same killer nearest in time); ids, names and stat lines stay synthetic. The ranked row keeps no pos (the no-positions map state). Each SR CHAMPION_KILL ribbon event carries its kill row's timestamp_ms, as /api/replay/events serves every event (S144-U-195); the other ribbon events keep clock_s only, so the no-ms seek stays covered.",
+  "note": "Mock fixture for the Replay view (state-coverage check 5/7 per docs/UI_SCALE_SPEC_V2.md). Activated by ?ui_mock=1 URL flag or the Settings > Display > Dev UI mock data toggle. Each match is self-contained: list-shape metadata at the top level + participants + snapshots + events inline. Shape follows core/replay_history.py match_detail: each snapshot carries the frame's own timestamp_ms (minute = round(timestamp_ms / 60000, 1)); the SR win carries a pos on every frame entry and a kills list (one row per CHAMPION_KILL event) so the minimap draws. Frame times, frame positions, kill positions and assists are copied from one stored normal-draft match (seat by seat; a kill takes the same killer and victim pair, else the same killer nearest in time); ids, names and stat lines stay synthetic. The ranked row keeps no pos (the no-positions map state). Each SR CHAMPION_KILL ribbon event carries its kill row's timestamp_ms, as /api/replay/events serves every event (S144-U-195); the other ribbon events keep clock_s only, so the no-ms seek stays covered. Each row carries the store list row's game_mode, the word data/rewind_history.db holds for its queue (400 / 420 CLASSIC, 450 ARAM, 1700 CHERRY; S144-U-919).",
   "matches": [
     {
       "match_id": "MOCK_NORMAL_DRAFT_WIN",
       "queue_id": 400,
+      "game_mode": "CLASSIC",
       "duration_s": 2123,
       "patch": "16.10",
       "game_creation_ts": 1684022400000,
@@ -119,6 +120,7 @@
     {
       "match_id": "MOCK_ARENA_LOSS_OVERFLOW_LONG_NAME_FOR_ELLIPSIS_TEST",
       "queue_id": 1700,
+      "game_mode": "CHERRY",
       "duration_s": 612,
       "patch": "16.10",
       "game_creation_ts": 1683936000000,
@@ -166,6 +168,7 @@
     {
       "match_id": "MOCK_ARAM_NEUTRAL",
       "queue_id": 450,
+      "game_mode": "ARAM",
       "duration_s": 1234,
       "patch": "16.10",
       "game_creation_ts": 1683849600000,
@@ -186,6 +189,7 @@
     {
       "match_id": "MOCK_RANKED_SOLO_WIN_ZERO_KDA",
       "queue_id": 420,
+      "game_mode": "CLASSIC",
       "duration_s": 1845,
       "patch": "16.10",
       "game_creation_ts": 1683763200000,
