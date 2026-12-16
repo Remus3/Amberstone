@@ -22,7 +22,7 @@
 // a raw error string - repo Error-Handling rule).
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName, _resolveChampId } from '../lib/items_index.js';
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { escHtml } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'bi-bench-mount';

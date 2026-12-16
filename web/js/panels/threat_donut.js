@@ -22,7 +22,6 @@
 //   filled async once the fetch resolves. Re-rendering with the same
 //   (champId, items) within 60s hits the cache instead of refetching.
 
-import { releaseBody } from "../lib/helpers.js";
 import { createGuardedFetch } from "../lib/guarded_fetch.js";
 // Damage-type hues come from the Y-07 data-viz tier (web/css/tokens.css
 // --data-dmg-*, re-pointed onto --ovx-dmg-* parts inside the overlay shell).

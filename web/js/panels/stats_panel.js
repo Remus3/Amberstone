@@ -38,7 +38,6 @@
 // its last live block on its own, at most 3 times in a row.
 
 import { championTags } from "../lib/champion_tags.js";
-import { releaseBody } from "../lib/helpers.js";
 import { createGuardedFetch } from "../lib/guarded_fetch.js";
 import {
   readBenchmarkRankTier, readRoleOverride, PGR_RANK_KEY, RANK_TIER_EVENT,

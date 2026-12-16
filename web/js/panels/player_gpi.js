@@ -34,7 +34,6 @@
 // crisply at the 1920x1080 baseline with no raster blur.
 
 import { CHAMPS, champDisplayName } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _GPI_CACHE = Object.create(null);     // mode|champ -> response JSON

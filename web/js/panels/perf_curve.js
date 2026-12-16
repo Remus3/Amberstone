@@ -21,7 +21,7 @@
 // TTL, guarded fetch (S144-U-638), sig-dedup, no DOM writes outside
 // renderPerfCurve(), degraded-mode text on error (never a raw error string).
 
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { escHtml } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'bi-flow-mount';

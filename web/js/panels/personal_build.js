@@ -41,7 +41,6 @@
 // the answer already cached.
 
 import { champDisplayName } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _PBW_CACHE = Object.create(null);     // cacheKey -> response JSON

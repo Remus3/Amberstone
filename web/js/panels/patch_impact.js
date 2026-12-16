@@ -25,7 +25,7 @@
 // renderPatchImpact(), degraded text on error. Detail rides in title= tooltips
 // so a long change list can never overflow the row.
 
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { escHtml } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'patch-impact-card';

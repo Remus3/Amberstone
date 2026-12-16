@@ -21,7 +21,7 @@
 // only, single cache + TTL, inflight guard, sig-dedup, no DOM writes outside
 // renderPlaystyleLabels(), degraded text on error.
 
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { escHtml } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'playstyle-labels-card';

@@ -26,7 +26,6 @@
 // ASCII only, sig-dedup gate, no DOM writes outside renderSpikeMarkers().
 // Mirrors the cc_conditional_pressure.js / spike_curve.js patterns.
 
-import { releaseBody } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 const _SPM_CACHE = Object.create(null);     // cacheKey -> response JSON
 // S144-U-642: the fetch runs through the shared guarded GET

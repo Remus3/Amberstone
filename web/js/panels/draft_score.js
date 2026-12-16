@@ -43,7 +43,6 @@
 
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
-import { releaseBody } from '../lib/helpers.js';
 
 const _DS_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DS_GUARD = createGuardedFetch();

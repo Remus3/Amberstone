@@ -23,7 +23,6 @@
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
 import { registerEscapeLayer } from "../lib/escape_layers.js";
-import { releaseBody } from "../lib/helpers.js";
 import { createGuardedFetch } from "../lib/guarded_fetch.js";
 
 const _DE_CACHE = Object.create(null); // cacheKey -> response JSON
