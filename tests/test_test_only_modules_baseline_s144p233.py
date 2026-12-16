@@ -10,19 +10,26 @@ orphans); this makes it a ratchet.
 Rule: every tracked `.py` module under the library packages below must have its module
 NAME (a whole-word match of the file stem) in at least one tracked non-test code file
 (`.py`, `.ps1`, `.bat`, `.cmd`, `.sh`, `.yml`, `.yaml`, `.toml`) other than itself, or
-sit in `_TEST_ONLY_BASELINE`. The match is deliberately loose (a bare word, not an
-import statement), so a name collision can only HIDE an unwired module, never invent
-one: every baseline row is genuinely unreferenced by shipped code. A new module
+sit in `_TEST_ONLY_BASELINE`. In a `.py` file only CODE counts: comments and module /
+class / function docstrings are dropped (S144-P-1237 - an importer-list docstring
+hid core/meta_crawl.py), while a string literal in code (a dynamic import path)
+still counts. The match is otherwise deliberately loose (a bare word, not an import
+statement), so a name collision can only HIDE an unwired module, never invent one:
+every baseline row is genuinely unreferenced by shipped code. A new module
 that nothing ships a reference to fails `test_no_new_test_only_modules`; a baseline
 row that gains a consumer (or is deleted) fails `test_baseline_is_exact` until it is
 dropped. The set only shrinks. Documented-as-unwired is a state, not a licence to
 delete: removal needs the prove-it-dead bar and the owner row (see the reason per row).
 
-Measured 2026-11-06 at local main plus this lane's commits: 9 modules.
+Measured 2026-11-06 at local main plus this lane's commits: 9 modules. Re-measured
+2026-12-16 with the code-only scan (S144-P-1237): 19 modules.
 """
 from __future__ import annotations
 
+import ast
+import io
 import re
+import tokenize
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
@@ -34,18 +41,30 @@ _CODE_PATTERNS = ("*.py", "*.ps1", "*.bat", "*.cmd", "*.sh", "*.yml", "*.yaml", 
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 # module -> why it has no shipped consumer yet. Only shrinks.
-# core/meta_crawl.py left this set without gaining a consumer: it is still unwired
-# (kill-switch gated, not scheduled), but core/queue_modes.py's docstring now names
-# it as an importer (S144-P-1210's guard requires that list), and the loose word
-# match counts a docstring mention. Filed as S144-P-1237 (scan code, not prose).
+# S144-P-1237 (2026-12-16): the scan stopped counting comments and docstrings, so
+# twelve modules named ONLY in shipped prose (an importer-list docstring, a
+# cross-reference comment) joined the set; each reason below was read in the
+# module's own docstring or in the prose that names it.
 _TEST_ONLY_BASELINE = {
+    "coaches/champ_pool_recommender.py": "no production caller since item 186 retired its route (own docstring); tools/amberstone.spec only bundles it",
+    "coaches/voice_coach.py": "POST /api/speak left in RM-762; kept for a future in-process caller (BACKLOG F1)",
+    "core/aftergame_summary.py": "zero production importers, reachable only via its own __main__ (core/coaching_data_lock.py)",
     "core/anthropic_client.py": "tracked_anthropic shim; shipped call sites record via cost_tracker directly",
+    "core/build_planner_legality.py": "DS legality predicate for core/build_planner/relax.py; no caller builds it yet",
+    "core/data_retention.py": "RM-117 report-first CLI (python -m core.data_retention); nothing in RC calls it",
     "core/highlight_reel.py": "RM-639 death-reel clipper; ffmpeg is an external binary the operator installs",
     "core/lcu_mastery.py": "key-free champion mastery for any PUUID via the LCU; consumer not wired",
     "core/mayhem_augment_source.py": "RM-866 Mayhem augment magnitudes from CommunityDragon; surfaces not wired",
+    "core/meta_crawl.py": "participant-graph crawler for event-mode stats; kill-switch gated, not scheduled",
+    "core/precomputed_replay_narrative.py": "shadow-only replay narrative builder; the replay coach it shadows is dormant",
     "core/pro_match_index.py": "marked unwired in its own docstring (RM-1732)",
     "core/provider_cascade.py": "marked unwired in its own docstring (RM-1732)",
+    "core/replay_camera.py": "/replay/render back-projection; core/replay_analysis.py cites it in a comment only",
+    "core/replay_narrative_shadow.py": "shadow recorder, not wired into any served route (own docstring)",
     "core/replay_seek.py": "second producer of replay_analysis.Timeline; no live caller yet",
+    "core/sgp_client.py": "SGP event-mode match history; three shipped files cite it in comments, none imports it",
+    "core/vision_atlas_precompute.py": "offline build-time atlas generator run via its own __main__",
+    "core/vod_retention.py": "RM-640 report-first CLI (python -m core.vod_retention); nothing in RC calls apply()",
 }
 
 
@@ -56,6 +75,38 @@ def _is_test_code(rel: str) -> bool:
 
 def _words(text: str) -> set[str]:
     return set(_WORD.findall(text))
+
+
+def _docstring_starts(tree: ast.Module) -> set[tuple[int, int]]:
+    """(line, column) of every module / class / function docstring literal."""
+    starts = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            first = node.body[0] if node.body else None
+            if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                    and isinstance(first.value.value, str)):
+                starts.add((first.value.lineno, first.value.col_offset))
+    return starts
+
+
+def _code_words(text: str) -> set[str]:
+    """Words of a .py source with comments and docstrings dropped.
+
+    Unparseable source falls back to the loose whole-text scan: that can only
+    hide an unwired module, never report a wired one. A docstring's ast column
+    and its token column agree because indentation is ASCII.
+    """
+    try:
+        docs = _docstring_starts(ast.parse(text))
+        words: set[str] = set()
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.COMMENT or (
+                    tok.type == tokenize.STRING and tok.start in docs):
+                continue
+            words.update(_WORD.findall(tok.string))
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return _words(text)
+    return words
 
 
 def _unreferenced(modules: list[str], corpus: dict[str, set[str]]) -> list[str]:
@@ -76,9 +127,10 @@ def _tree() -> tuple[list[str], dict[str, set[str]]]:
         if _is_test_code(rel):
             continue
         try:
-            corpus[rel] = _words(path.read_text(encoding="utf-8", errors="ignore"))
+            text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
+        corpus[rel] = _code_words(text) if rel.endswith(".py") else _words(text)
         if (rel.endswith(".py") and rel.split("/", 1)[0] in _LIBRARY_PACKAGES
                 and "/" in rel and not rel.endswith("__init__.py")):
             modules.append(rel)
@@ -101,6 +153,36 @@ def test_scanner_reads_a_whole_word_reference_in_another_file_only():
     # A mention in the module itself does not count.
     corpus["core/c_mod.py"] = _words("c_mod = 1")
     assert _unreferenced(mods, corpus) == ["core/c_mod.py"]
+
+
+def test_a_comment_or_docstring_mention_is_not_a_consumer():
+    # S144-P-1237: an importer-list docstring hid core/meta_crawl.py. Prose in a
+    # .py file (comments, module / class / function docstrings) names a module
+    # without consuming it; a string literal in code (a dynamic import path) and
+    # a non-Python launcher still count.
+    src_prose = (
+        '"""Importers: core/d_mod.py."""\n'
+        "# d_mod is cited here too\n"
+        "class K:\n"
+        '    """See d_mod."""\n'
+        "    def f(self):\n"
+        '        """d_mod again."""\n'
+        "        return 1\n")
+    src_dynamic = 'import importlib\nm = importlib.import_module("core.e_mod")\n'
+    words = _code_words(src_prose)
+    assert "d_mod" not in words and {"class", "K", "f"} <= words
+    corpus = {
+        "core/a.py": _code_words(src_prose),
+        "core/b.py": _code_words(src_dynamic),
+        "core/d_mod.py": _code_words("x = 1\n"),
+        "core/e_mod.py": _code_words("y = 2\n"),
+        "core/f_mod.py": _code_words("z = 3\n"),
+        "ops/run.ps1": _words("# launches f_mod\npython -m core.f_mod"),
+    }
+    mods = ["core/d_mod.py", "core/e_mod.py", "core/f_mod.py"]
+    assert _unreferenced(mods, corpus) == ["core/d_mod.py"]
+    # Unparseable source falls back to the loose word scan (hides, never invents).
+    assert "g_mod" in _code_words("def (:\n  g_mod\n")
 
 
 def test_no_new_test_only_modules():
