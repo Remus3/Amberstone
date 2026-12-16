@@ -114,16 +114,16 @@ ZERO = re.compile(r"^0+$")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 # An identity (name or address) that is Claude / Anthropic or a bot / tool.
-AI_RX = re.compile(r"claude|anthropic", re.I)
+AI_RX = re.compile(r"claude|anthropic", re.IGNORECASE)
 BOT_RX = re.compile(r"\[bot\]|dependabot|github-actions|renovate|copilot|"
-                    r"(?:^|[\s<._+-])bot(?:$|[\s>@._+-])", re.I)
+                    r"(?:^|[\s<._+-])bot(?:$|[\s>@._+-])", re.IGNORECASE)
 # Forbidden attribution lines in a commit message or PR body.
-_TRAILER = re.compile(r"^\s*(?:co-authored-by|signed-off-by|co-developed-by)\s*:\s*(.*)$", re.I)
+_TRAILER = re.compile(r"^\s*(?:co-authored-by|signed-off-by|co-developed-by)\s*:\s*(.*)$", re.IGNORECASE)
 # v34 (AL item 4): any `<Key>-by:` trailer (Reviewed-by, Tested-by, Helped-by ...)
-_BY_TRAILER = re.compile(r"^\s*[A-Za-z][A-Za-z0-9-]*-by\s*:\s*(.*)$", re.I)
-_CLAUDE_TRAILER = re.compile(r"^\s*claude-[a-z0-9-]+\s*:", re.I)
-_GENERATED = re.compile(r"generated\s+(?:with|by)\s+\[?" + "cla" + r"ude(?:\s+code)?\]?", re.I)
-_SESSION_URL = re.compile(r"^\s*<?https?://claude\.ai/code/\S*>?\s*$", re.I)
+_BY_TRAILER = re.compile(r"^\s*[A-Za-z][A-Za-z0-9-]*-by\s*:\s*(.*)$", re.IGNORECASE)
+_CLAUDE_TRAILER = re.compile(r"^\s*claude-[a-z0-9-]+\s*:", re.IGNORECASE)
+_GENERATED = re.compile(r"generated\s+(?:with|by)\s+\[?" + "cla" + r"ude(?:\s+code)?\]?", re.IGNORECASE)
+_SESSION_URL = re.compile(r"^\s*<?https?://claude\.ai/code/\S*>?\s*$", re.IGNORECASE)
 
 
 def is_ai_or_bot(ident):
@@ -191,7 +191,7 @@ def _git(cwd, *args, timeout=60):
     git = os.environ.get("FLEET_GIT") or "git"
     try:
         r = subprocess.run([git, "-C", str(cwd), *args], capture_output=True, timeout=timeout,
-                           creationflags=_NO_WINDOW)
+                           creationflags=_NO_WINDOW, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
@@ -231,7 +231,7 @@ def _git_in(cwd, args, text, timeout=60, env=None):
     try:
         r = subprocess.run([git, "-C", str(cwd), *args], input=text.encode("utf-8"),
                            capture_output=True, timeout=timeout, env=full,
-                           creationflags=_NO_WINDOW)
+                           creationflags=_NO_WINDOW, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
@@ -379,7 +379,7 @@ def commit_msg(msgfile, cwd=None):
 
 def _report(found, what):
     for short, cls in found[:20]:
-        _say("IDENTITY: {} {}".format(short, cls))
+        _say(f"IDENTITY: {short} {cls}")
     _say(f"IDENTITY: {what} refused - {len(found)} violation(s); no AI or bot "
          f"attribution and only the operator identity (local git config {CONFIG_KEY}) "
          "may reach a remote")
@@ -387,14 +387,14 @@ def _report(found, what):
 
 def _no_operator(cwd, what):
     """v14 (SS 0025 1a-2): name the missing key and the fix, loudly."""
-    msg = ("IDENTITY: {} refused - git config key {} is NOT SET in this clone's LOCAL "
+    msg = (f"IDENTITY: {what} refused - git config key {CONFIG_KEY} is NOT SET in this clone's LOCAL "
            "git config (a fresh clone never carries it). Set it once: git config --local "
-           "--add {} \"Name <address>\"".format(what, CONFIG_KEY, CONFIG_KEY))
+           f"--add {CONFIG_KEY} \"Name <address>\"")
     _say(msg)
     with contextlib.suppress(OSError, ValueError):
         print(msg)
     _log(cwd, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-               "event": "{}-no-operator-ident".format(what)})
+               "event": f"{what}-no-operator-ident"})
 
 
 _SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
@@ -499,7 +499,7 @@ def check(rev_range, cwd=None, idents=None, runner=None):
         return 1
     rows = commits(cwd, [rev_range], runner)
     if rows is None:
-        _say("IDENTITY: could not list {}".format(rev_range))
+        _say(f"IDENTITY: could not list {rev_range}")
         return 1
     found = violations(rows, idents)
     if found:
@@ -621,18 +621,17 @@ def ci_check(base, head, event="push", cwd=None, runner=None, out=None):
         return 2
     fail, note = ci_violations(rows, web_merge_fails=(event == "push"))
     for short, cls in note[:20]:
-        print("::notice::IDENTITY {} {} (fails on a push to the default branch)".format(
-            short, cls), file=out)
+        print(f"::notice::IDENTITY {short} {cls} (fails on a push to the default branch)", file=out)
     for short, cls in fail[:50]:
-        print("::error::IDENTITY {} {}".format(short, cls), file=out)
+        print(f"::error::IDENTITY {short} {cls}", file=out)
     scope = "whole history" if whole else "range"
     if fail:
-        print("IDENTITY ci-check: {} violation(s) in {} commit(s) ({}, {}); no AI or bot "
+        print(f"IDENTITY ci-check: {len(fail)} violation(s) in {len(rows)} commit(s) ({event}, {scope}); no AI or bot "
               "author, committer or attribution may reach the default branch (FLEET-COMMON "
               "17). A Dependabot PR is never merged on GitHub: re-apply it locally."
-              .format(len(fail), len(rows), event, scope), file=out)
+              , file=out)
         return 1
-    print("IDENTITY ci-check: {} commit(s) clean ({}, {})".format(len(rows), event, scope),
+    print(f"IDENTITY ci-check: {len(rows)} commit(s) clean ({event}, {scope})",
           file=out)
     return 0
 

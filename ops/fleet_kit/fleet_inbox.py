@@ -102,7 +102,7 @@ SKIP, ACK, WORK, TRIAGE = "skip", "ack", "work", "triage"
 # (an ANSWER that mentions defects is still an answer).
 REPLY_CLASSES = ("ANSWER", "ACK", "RECEIVED", "POLL-ANSWER", "CORRECTION-ACCEPTED",
                  "RESPONDER", "REPLY", "AUTO-REPLY")
-_FIX_HEADING = re.compile(r"^\s*#{1,6}\s.*\((?:KIT-)?(?:FIX|DEFECT)\)\s*$", re.I)
+_FIX_HEADING = re.compile(r"^\s*#{1,6}\s.*\((?:KIT-)?(?:FIX|DEFECT)\)\s*$", re.IGNORECASE)
 VERDICTS = ("NOREPLY", "ACK", "ANSWER")
 KINDS = ("build", "inbox", "triage", "order", "report", "probe", "unattributed")  # v30
 SEEN_REL = Path("ops/loop/control/inbox_seen.jsonl")
@@ -133,15 +133,15 @@ GROUP_ADDRESSEES = ("ALL",)  # -to-ALL-..., -to-ALL-SEVEN-...: every tree
 _AUTO = re.compile(r"(?:^|[-_])(?i:from)-[A-Z]+-(?i:auto[-_]?reply)(?:[-_.]|$)")
 _TITLE = re.compile(r"^#+\s*(?i:from)\s+([A-Z]+)\b(?:\s*\([^)]*\))?"
                     r"(?:\s*-\s*([A-Z][A-Za-z-]*))?")
-_RESPONDER_TAG = re.compile(r"^\[([A-Z]+)-RESPONDER\]", re.M)
-_HOP = re.compile(r"^\s*HOP:\s*(\d+)\s*$", re.M)
+_RESPONDER_TAG = re.compile(r"^\[([A-Z]+)-RESPONDER\]", re.MULTILINE)
+_HOP = re.compile(r"^\s*HOP:\s*(\d+)\s*$", re.MULTILINE)
 # v33 SS-FIX-1959: `HOP: <n>` may also END a header line ("ORDER (...). HOP: 0").
 # v35 GT-CLASSIFY-DEFECT: or sit ANYWHERE on it ("RULING ... HOP: 2. TERMINAL").
 _HOP_TRAIL = re.compile(r"(?:^|[\s.;,(])HOP:\s*(\d+)\b")
 _NO_REPLY_PROSE = re.compile(
     r"\bno\s+(?:reply|answer|response)\s+(?:is\s+)?(?:needed|required|owed|expected)\b"
-    r"|\bdo\s+not\s+(?:reply|send\s+(?:an?\s+)?(?:reply|answer))\b", re.I)
-_VERDICT = re.compile(r"^\s*VERDICT:\s*([A-Z-]+)\s*$", re.M)
+    r"|\bdo\s+not\s+(?:reply|send\s+(?:an?\s+)?(?:reply|answer))\b", re.IGNORECASE)
+_VERDICT = re.compile(r"^\s*VERDICT:\s*([A-Z-]+)\s*$", re.MULTILINE)
 _MARK = r"(?:TERMINAL|NO[-_ ]?REPLY)"
 _MARKER = re.compile(r"^(?:CLASS\s+)?" + _MARK + r"(?:\s*[-.,:;/]?\s*" + _MARK +
                      r")*\s*[.!]?$")
@@ -153,7 +153,7 @@ TRIAGE_PROMPT = (
 
 
 class Decision:
-    __slots__ = ("action", "cls", "sender", "reason", "hop")
+    __slots__ = ("action", "cls", "hop", "reason", "sender")
 
     def __init__(self, action, cls, sender, reason, hop):
         self.action, self.cls, self.sender = action, cls, sender
@@ -359,7 +359,7 @@ def _local_day(epoch):
         return (_EPOCH + _dt.timedelta(seconds=epoch)).strftime("%Y-%m-%d")
 
 
-_EPOCH = _dt.datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
+_EPOCH = _dt.datetime(1970, 1, 1, tzinfo=_dt.UTC)
 
 
 def _iso(epoch):

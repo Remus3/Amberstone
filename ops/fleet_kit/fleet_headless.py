@@ -436,7 +436,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-KIT_VERSION = 37
+KIT_VERSION = 38
 KIT_PATCH = 0
 TMPDIR_ENV = "CLAUDE_CODE_TMPDIR"  # v22: headless child temp root (sidecar)
 SCRATCH_ENV = "FLEET_SCRATCH"  # v33 E-ROOT-KIT K2: a headless run's scratch dir (sidecar)

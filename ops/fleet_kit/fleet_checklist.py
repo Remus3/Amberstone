@@ -236,7 +236,7 @@ def over_line(over_ids):
     return f"(+{len(over_ids)} more past the {ROWS_MAX}-row cap: {ids})"
 
 
-def item(id, task, state=None, eta_s=None, pct=None, started=None):  # noqa: A002
+def item(id, task, state=None, eta_s=None, pct=None, started=None):  # noqa: A002, RUF100
     """One validated checklist row {id, task, state, eta_s}, plus "pct" and
     "started" (epoch seconds) when given (v20)."""
     if not isinstance(id, str) or not _ID.match(id):
@@ -324,7 +324,7 @@ class Checklist:
         if row.get("state") and row["state"] != PENDING and "started" not in row:
             row["started"] = float(self._clock())
 
-    def _row(self, id):  # noqa: A002
+    def _row(self, id):  # noqa: A002, RUF100
         for r in self._rows:
             if r["id"] == id:
                 return r
@@ -337,12 +337,12 @@ class Checklist:
         return render(self.session, self.remaining(), self.note, now=self._clock(),
                       cap=True)
 
-    def add(self, id, task, state=None, eta_s=None, pct=None):  # noqa: A002
+    def add(self, id, task, state=None, eta_s=None, pct=None):  # noqa: A002, RUF100
         row = self._append(item(id, task, state, eta_s, pct))
         self._added.add(row["id"])
         return row
 
-    def set_state(self, id, state, eta_s=None, pct=None):  # noqa: A002
+    def set_state(self, id, state, eta_s=None, pct=None):  # noqa: A002, RUF100
         """New state / ETA; pct (v20) re-estimates the total from elapsed / pct."""
         r = self._row(id)
         new = item(id, r["task"], state, eta_s, pct)
@@ -351,7 +351,7 @@ class Checklist:
             r["pct"] = new["pct"]
         self._stamp(r)
 
-    def complete(self, id):  # noqa: A002
+    def complete(self, id):  # noqa: A002, RUF100
         """Mark done. Returns the remaining-only update once 4+ tasks completed
         since the last print, else None. Returns None when nothing remains:
         the caller then runs /done (all_done())."""

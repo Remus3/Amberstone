@@ -81,7 +81,7 @@ def _default_runner(argv, timeout):
     try:
         done = subprocess.run(argv, shell=False, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              timeout=timeout, creationflags=_NO_WINDOW)
+                              timeout=timeout, creationflags=_NO_WINDOW, check=False)
         rc, out = done.returncode, done.stdout or b""
     except (subprocess.SubprocessError, OSError, ValueError):
         failed = True

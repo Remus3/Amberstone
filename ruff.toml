@@ -74,10 +74,6 @@ exclude = [
 "lcu/lcu_client.py" = ["BLE001"]
 "ops/rc_dev_runtime.py" = ["B", "BLE001"]
 "ops/rc_supervisor.py" = ["B", "BLE001"]
-# FLEET-KIT files are vendored byte-for-byte from MAIN and pinned by
-# ops/fleet_kit/MANIFEST.json - a local lint fix would fail conformance, so
-# MAIN owns their style (kit v8 fleet_inbox.py carries UP031 %-formats).
-"ops/fleet_kit/*.py" = ["UP", "E", "B", "BLE001"]
 # Every key above names a tracked file or matches one:
 # tests/test_ruff_per_file_ignores_resolve_s144p283.py (the bridge tools' keys went with ADR-012).
 

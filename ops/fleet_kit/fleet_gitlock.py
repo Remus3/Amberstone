@@ -414,7 +414,7 @@ def clear_index_lock(cwd, clock=time.time, sleep=time.sleep, alive_git=git_alive
     """Make sure no leftover index.lock blocks the run. Returns 'none',
     'removed' or 'cleared' (it went away while we waited). Staleness is judged
     per tree by age (v14): any git elsewhere on the box no longer pins it."""
-    top, gitdir, main = tree(cwd)
+    _top, gitdir, main = tree(cwd)
     il = Path(gitdir) / "index.lock"
     begin, seen = clock(), False
     while True:
@@ -444,7 +444,7 @@ def clear_index_lock(cwd, clock=time.time, sleep=time.sleep, alive_git=git_alive
 def _git_out(top, *args):
     git = os.environ.get("FLEET_GIT") or "git"
     r = subprocess.run([git, "-C", str(top), *args], capture_output=True, text=True,
-                       timeout=60, creationflags=_NO_WINDOW)
+                       timeout=60, creationflags=_NO_WINDOW, check=False)
     return [ln for ln in r.stdout.splitlines() if ln.strip()] if r.returncode == 0 else []
 
 
@@ -682,7 +682,7 @@ def _git_var(top, name):
     git = os.environ.get("FLEET_GIT") or "git"
     try:
         r = subprocess.run([git, "-C", str(top), "var", name], capture_output=True, text=True,
-                           timeout=30, creationflags=_NO_WINDOW)
+                           timeout=30, creationflags=_NO_WINDOW, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -751,7 +751,7 @@ def run(argv, cwd=None, runner=None, **kw):
     owner, timeout, cmd, (verb, args, cdir) = parse(argv)
     check_owner(owner)
     where = (cwd / cdir) if cdir and not Path(cdir).is_absolute() else Path(cdir or cwd)
-    runner = runner or (lambda c: subprocess.run(c, cwd=str(cwd), **quiet_inherit()).returncode)
+    runner = runner or (lambda c: subprocess.run(c, cwd=str(cwd), check=False, **quiet_inherit()).returncode)
     with git_lock(where, owner, verb, timeout=timeout, **kw):
         clear_index_lock(where)
         if verb == "cherry-pick":

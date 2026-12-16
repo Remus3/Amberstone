@@ -9,8 +9,8 @@ without building a (key, value) tuple per step. The fix is behaviour-neutral for
 that has ``values()`` and no side effect on iteration; ruff marks it an unsafe fix only because it
 cannot see a custom ``items()``, and every receiver here is a plain dict or a ``Mapping``.
 
-``_BASELINE`` holds the findings that stay because someone else owns the file: the vendored fleet kit
-(byte-pinned to MAIN's MANIFEST). The modules once held there while another lane branch changed them
+``_BASELINE`` holds the findings that stay because someone else owns the file. It is empty: the vendored
+fleet kit left it when kit v38 came in clean. The modules once held there while another lane branch changed them
 (``tools/daemon_slayer_wiki_ability_extract.py``, ``tools/ddragon_mirror_refresh.py``) left once that
 lane's cd7fb1a5c fixed them. A baseline entry that stops offending fails
 ``test_baseline_is_exact`` until it is dropped; a new finding anywhere else fails
@@ -48,9 +48,7 @@ _OUT_OF_SCOPE = (
     "tools/ds_cross_eval/",
 )
 # file -> finding count that stays because another owner holds the file. Only shrinks.
-_BASELINE = {
-    "ops/fleet_kit/fleet_claims.py": 1,
-}
+_BASELINE: dict[str, int] = {}
 _FIXED = (
     "core/data_retention.py",
     "core/rune_wpa.py",

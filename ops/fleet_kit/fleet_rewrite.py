@@ -134,7 +134,7 @@ identity = _sibling("fleet_identity")
 def git(root, *args, check=True, timeout=600):
     exe = os.environ.get("FLEET_GIT") or "git"
     r = subprocess.run([exe, "-C", str(root), *args], capture_output=True, timeout=timeout,
-                       creationflags=_NO_WINDOW)
+                       creationflags=_NO_WINDOW, check=False)
     out = r.stdout.decode("utf-8", "replace")
     if check and r.returncode != 0:
         raise Refused(f"REWRITE: git {args[0]} failed (exit {r.returncode})")
@@ -247,12 +247,12 @@ def _local_only(root, p, what):
         return p
     code, _ = git(root, "ls-files", "--error-unmatch", "--", rel, check=False)
     if code == 0:
-        raise Refused("REWRITE: the {} file is TRACKED; it holds leaked values and "
-                      "must stay local (git rm --cached it and ignore it)".format(what))
+        raise Refused(f"REWRITE: the {what} file is TRACKED; it holds leaked values and "
+                      "must stay local (git rm --cached it and ignore it)")
     code, _ = git(root, "check-ignore", "-q", "--", rel, check=False)
     if code != 0:
-        raise Refused("REWRITE: the {} file is inside the worktree and not ignored; "
-                      "ignore it or move it outside".format(what))
+        raise Refused(f"REWRITE: the {what} file is inside the worktree and not ignored; "
+                      "ignore it or move it outside")
     return p
 
 
@@ -270,8 +270,7 @@ def replace_entries(path):
                 out.append((kind, needle[len(kind) + 1:]))
                 break
         else:
-            if needle.startswith("literal:"):
-                needle = needle[len("literal:"):]
+            needle = needle.removeprefix("literal:")
             out.append(("literal", needle))
     return out
 
@@ -294,7 +293,7 @@ def operator_ident(root):
 def plan_id(tips, rfile, full, rng=None, mfile=None, stash=None):
     h = hashlib.sha256()
     for ref in sorted(tips):
-        h.update(("{} {}\n".format(ref, tips[ref])).encode("ascii"))
+        h.update((f"{ref} {tips[ref]}\n").encode("ascii"))
     h.update((_sha_file(rfile) if rfile else "-").encode("ascii"))
     h.update(repr(full).lower().encode("utf-8"))
     if rng:  # v27: a range plan never matches a whole-history id
@@ -321,13 +320,13 @@ def check_range(root, rng):
     for rev in (base, tip):
         if git(root, "rev-parse", "--verify", "--quiet", rev + "^{commit}",
                check=False)[0] != 0:
-            raise Refused("REWRITE: --range {} does not resolve".format(rev))
+            raise Refused(f"REWRITE: --range {rev} does not resolve")
     if git(root, "show-ref", "--verify", "--quiet", "refs/heads/" + tip,
            check=False)[0] != 0:
         raise Refused("REWRITE: --range end must be a local branch")
     if git(root, "merge-base", "--is-ancestor", base, tip, check=False)[0] != 0:
         raise Refused("REWRITE: --range base is not an ancestor of the branch")
-    return "{}..{}".format(base, tip)
+    return f"{base}..{tip}"
 
 
 def sha_change(root, flagged, graph=None, rng=None):
@@ -401,7 +400,7 @@ def plan(root, given=None, clock=_now, rng=None, msg=None):
     idents, full = operator_ident(root)
     if not idents:
         raise Refused("REWRITE: set the operator identity in LOCAL git config first: "
-                      "git config --local --add {} \"Name <address>\"".format(identity.CONFIG_KEY))
+                      f"git config --local --add {identity.CONFIG_KEY} \"Name <address>\"")
     tips = ref_tips(root)
     doc = {"at": clock(), "plan_id": plan_id(tips, rfile, full, rng, mfile, stash_tip(root)),
            "tips": tips, "replace_sha256": _sha_file(rfile) if rfile else None,
@@ -474,9 +473,9 @@ def preflight(root, confirm, given=None, clock=_now, have_filter_repo=None, rng=
                       "run `plan` again")
     rfile = replace_file(root, given)
     mfile = message_file(root, msg)
-    idents, full = operator_ident(root)
+    _idents, full = operator_ident(root)
     if full is None:
-        raise Refused("REWRITE: {} needs a `Name <address>` value for the mailmap".format(identity.CONFIG_KEY))
+        raise Refused(f"REWRITE: {identity.CONFIG_KEY} needs a `Name <address>` value for the mailmap")
     tips = ref_tips(root)
     if plan_id(tips, rfile, full, rng, mfile, stash_tip(root)) != pl["plan_id"]:
         raise Refused("REWRITE: refs, the stash, the replace file or the message file "
@@ -529,7 +528,7 @@ def mailmap_text(root, full, idents, rng=None):
             if identity.is_operator(n, a, idents) or (n, a) in seen:
                 continue
             seen.add((n, a))
-            lines.append("{} <{}> {} <{}>".format(full[0], full[1], n, a))
+            lines.append(f"{full[0]} <{full[1]}> {n} <{a}>")
     return "\n".join(lines) + ("\n" if lines else "")
 
 
@@ -596,7 +595,7 @@ def rehearse(root, given=None, clock=_now, runner=None, msg=None):
     to the real repo. Foreign refs are left out, as `run` requires them gone."""
     moved = [k for k in GIT_ENV_REDIRECTS if os.environ.get(k)]
     if moved:
-        raise Refused("REWRITE: rehearse refuses while {} is set".format(moved[0]))
+        raise Refused(f"REWRITE: rehearse refuses while {moved[0]} is set")
     pl = _load(root, "plan.json")
     if not pl:
         raise Refused("REWRITE: no plan - run `plan` (the dry-run count) first")
@@ -605,7 +604,7 @@ def rehearse(root, given=None, clock=_now, runner=None, msg=None):
     rfile, mfile = replace_file(root, given), message_file(root, msg)
     idents, full = operator_ident(root)
     if full is None:
-        raise Refused("REWRITE: {} needs a `Name <address>` value for the mailmap".format(identity.CONFIG_KEY))
+        raise Refused(f"REWRITE: {identity.CONFIG_KEY} needs a `Name <address>` value for the mailmap")
     tips = ref_tips(root)
     stash = stash_tip(root)
     if plan_id(tips, rfile, full, None, mfile, stash) != pl["plan_id"]:
@@ -617,7 +616,7 @@ def rehearse(root, given=None, clock=_now, runner=None, msg=None):
     mm = sd / "mailmap"
     mm.write_text(mailmap_text(root, full, idents), encoding="utf-8", newline="\n")
     runner = runner or (lambda a: subprocess.run(a, cwd=str(scratch), capture_output=True,
-                                                 creationflags=_NO_WINDOW).returncode)
+                                                 creationflags=_NO_WINDOW, check=False).returncode)
     try:
         git(sd, "init", "-q", "--bare", SCRATCH)
         info = scratch / "objects" / "info"
@@ -673,7 +672,7 @@ def run(root, confirm, given=None, clock=_now, runner=None, have_filter_repo=Non
     argv = filter_argv(mm, rfile, rng, mfile)
     top = top_of(root)
     runner = runner or (lambda a: subprocess.run(a, cwd=str(top),
-                                                 creationflags=_NO_WINDOW).returncode)
+                                                 creationflags=_NO_WINDOW, check=False).returncode)
     rc = runner(argv)
     if rc != 0:
         raise Refused(f"REWRITE: git filter-repo failed (exit {rc}); restore from the "

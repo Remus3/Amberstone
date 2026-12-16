@@ -114,6 +114,12 @@ that holds itself back calls note_pause (or the CLI `pause --reason`) with the
 reason. pause_state is the READ ONLY answer for a tree idle over 2 h; status
 prints it. "none_recorded" = nothing says why: no driver, no work, or a gate
 that writes no row.
+DISK FLOOR (v38 W50 disk floor): key min_free_gb in the same file (default 25,
+0 = off). A lane acquire refuses ("disk_floor") while the free space on the
+tree's drive or its sidecar drive is below it, logged like a cap hit: one
+JSONL line in ops/loop/control/lanes/disk_floor.jsonl and a pause row (reason
+"disk"). An unreadable reading admits. `status` prints the floor and the
+reading.
 
 Pure stdlib (psutil used only if present). No machine path, account id or repo
 name appears in this file; the governor root derives from %ProgramData%.
@@ -160,10 +166,11 @@ CONFIG_ENV = "FLEET_LANES_CONFIG"
 CONFIG_NAME = "lanes.json"
 CONFIG_LOG = "lanes_config.log"
 CONFIG_DEFAULTS = {"governor_width": GOVERNOR_WIDTH, "lane_cap_max": LANE_CAP_MAX,
-                   "ram_floor_mb": 2048, "cpu_ceiling_pct": 90.0}
+                   "ram_floor_mb": 2048, "cpu_ceiling_pct": 90.0, "min_free_gb": 25.0}
 # (type, low, high) inclusive; cpu_ceiling_pct 100 = no ceiling.
 CONFIG_BOUNDS = {"governor_width": (int, 1, 32), "lane_cap_max": (int, 1, 32),
-                 "ram_floor_mb": (int, 0, 1 << 20), "cpu_ceiling_pct": (float, 1.0, 100.0)}
+                 "ram_floor_mb": (int, 0, 1 << 20), "cpu_ceiling_pct": (float, 1.0, 100.0),
+                 "min_free_gb": (float, 0.0, float(1 << 20))}
 # The RC request's suggested starting point - recorded, never applied by the kit.
 RECOMMENDED_CONFIG = {"governor_width": 7, "lane_cap_max": 7, "ram_floor_mb": 4096,
                       "cpu_ceiling_pct": 90.0}
@@ -190,7 +197,10 @@ ERROR_PAUSE_COUNT = 3
 ERROR_PAUSE_S = 1800.0
 PAUSE_GAP_S = 7200.0
 PAUSE_DEDUPE_S = 3600.0
-PAUSE_REASONS = ("budget", "limit", "operator", "error", "usd_ceiling", "none_recorded", "quiet")
+PAUSE_REASONS = ("budget", "limit", "operator", "error", "usd_ceiling", "none_recorded", "quiet",
+                 "disk")
+# v38 W50 disk floor: free-disk floor for new lanes (key min_free_gb in CONFIG_DEFAULTS).
+DISK_LOG_REL = Path("ops/loop/control/lanes/disk_floor.jsonl")
 PAUSE_LOG_REL = Path("ops/loop/control/lanes/pause.jsonl")
 BUDGET_REL = Path("ops/loop/control/headless_budget.json")
 STATUS_REL = Path("ops/loop/control/inbox_status.json")
@@ -409,7 +419,7 @@ def quiet_window_owners(config=None):
 def lane_model(code, lane=None, note=None, config=None):
     """v30 LANE-MODEL: the default model of tree `code`'s lane, named by `lane`
     or by a lane-* note, or None. The longest matching key wins. Never raises."""
-    try:
+    with contextlib.suppress(Exception):
         cfg = load_config() if config is None else config
         lanes = (cfg.get(LANE_MODEL_KEY) or {}).get(str(code or "").upper()) or {}
         if lane in lanes:
@@ -417,8 +427,6 @@ def lane_model(code, lane=None, note=None, config=None):
         for key in sorted(lanes, key=len, reverse=True):
             if _note_names_lane(note, key):
                 return lanes[key]
-    except Exception:  # noqa: BLE001
-        pass
     return None
 
 
@@ -646,9 +654,9 @@ def spent_today(repo_root, now=None):
     return total
 
 
-def _usd_log(root, rec):
+def _usd_log(root, rec, rel=USD_LOG_REL):
     with contextlib.suppress(OSError):
-        p = Path(root) / USD_LOG_REL
+        p = Path(root) / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("a", encoding="ascii", newline="\n") as fh:
             fh.write(json.dumps(rec, sort_keys=True) + "\n")
@@ -1183,7 +1191,7 @@ def lane_cap(cap=None, config=None):
     if cap is None:
         cap = cfg["lane_cap_max"]
     if isinstance(cap, bool):
-        raise ValueError(f"lane cap {cap!r} is not an integer")
+        raise ValueError(f"lane cap {cap!r} is not an integer")  # noqa: TRY004, RUF100 - API
     try:
         cap = int(cap)
     except (TypeError, ValueError):
@@ -1371,7 +1379,7 @@ def _age(path):
 def try_acquire_lane(repo_root, code, lane, run_id, cap=None, exclusive=True, admit=None):
     """Claim the lowest free (or reclaimable) lane index. Returns
     {"ok": True, "index", "token", "worktree", "lane", "run_id"} or
-    {"ok": False, "refused": "lanes_full" | "lane_held" | "admission",
+    {"ok": False, "refused": "lanes_full" | "lane_held" | "admission" | "disk_floor",
     "holders": [...]} - a refusal writes no lane lock. exclusive=True refuses a
     lane NAME that is already running. Lanes never expire on age.
     v25: cap None = the live lane_cap_max (config re-read here, every call);
@@ -1384,6 +1392,15 @@ def try_acquire_lane(repo_root, code, lane, run_id, cap=None, exclusive=True, ad
         return {"ok": False, "refused": "admission", "reason": adm["reason"],
                 "admission": adm, "holders": []}
     root = main_tree(repo_root)
+    disk = _disk_reading(admit, root)
+    floor_gb = cfg.get("min_free_gb", CONFIG_DEFAULTS["min_free_gb"])
+    if isinstance(disk, (int, float)) and floor_gb > 0 and disk < floor_gb:  # v38 W50 disk floor
+        reason = f"disk {disk:.1f} GB free below the floor {floor_gb:g} GB"
+        _usd_log(root, {"event": "disk-floor", "tree": str(code), "lane": str(lane),
+                        "free_gb": round(float(disk), 1), "floor_gb": floor_gb,
+                        "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, DISK_LOG_REL)
+        note_pause(root, code, lane, "disk", reason)
+        return {"ok": False, "refused": "disk_floor", "reason": reason, "holders": []}
     ceil = usd_ceiling(code, cfg)
     if ceil is not None:  # v27 KIT-LANES-USD-CEIL
         spent = spent_today(root)
@@ -1498,7 +1515,7 @@ def _git(*args, git=None):
     if not exe:
         raise LaneRefused("git not found on PATH (working directory excluded)")
     return subprocess.run([exe, *args], capture_output=True, text=True, timeout=300,
-                          env=env, creationflags=_NO_WINDOW)
+                          env=env, creationflags=_NO_WINDOW, check=False)
 
 
 def ensure_worktree(repo_root, path, base="HEAD", run=_git, clock=time.time):
@@ -1617,6 +1634,42 @@ def readings():
     return {"free_ram_mb": free_ram_mb(), "cpu_pct": cpu_pct()}
 
 
+def free_disk_gb(paths):
+    """v38: the lowest free space in GB over the drives holding `paths` (the
+    nearest existing ancestor of each), or None when none can be read."""
+    import shutil
+    best = None
+    for p in paths:
+        if not p:
+            continue
+        try:
+            p = Path(p)
+            while not p.exists() and p.parent != p:
+                p = p.parent
+            gb = shutil.disk_usage(str(p)).free / float(1 << 30)
+        except (OSError, ValueError):
+            continue
+        best = gb if best is None else min(best, gb)
+    return best
+
+
+def _disk_reading(admit, root):
+    """free_disk_gb for a lane of `root`: an admit= callable's "free_disk_gb"
+    (tests), None under pytest, else the tree drive and the sidecar drive."""
+    if callable(admit):
+        try:
+            return admit().get("free_disk_gb")
+        except Exception:  # noqa: BLE001 - an unreadable reading admits
+            return None
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    try:
+        side = sidecar_root()
+    except Exception:  # noqa: BLE001
+        side = None
+    return free_disk_gb([root, side])
+
+
 def _readings(admit):
     if callable(admit):
         return admit()
@@ -1682,6 +1735,8 @@ def status(root=None, trees=None, admit=None, config=None, now=None):
            "free_slots": max(0, cfg["governor_width"] - running),
            "holders": holders, "queue": queue,
            "admission": admission(cfg, _readings(admit)), "trees": {},
+           "disk": {"min_free_gb": cfg.get("min_free_gb", CONFIG_DEFAULTS["min_free_gb"]),
+                    "free_gb": _status_disk(admit, trees)},
            "lane_model": dict(cfg.get(LANE_MODEL_KEY) or {}),
            "error_pause": sorted(cfg.get(ERROR_PAUSE_KEY) or {}), "pauses": {}}
     for code, repo in (trees or {}).items():
@@ -1699,17 +1754,27 @@ def status(root=None, trees=None, admit=None, config=None, now=None):
     return out
 
 
+def _status_disk(admit, trees):
+    roots = [Path(r) for r in (trees or {}).values() if r] or [Path.cwd()]
+    vals = [v for v in (_disk_reading(admit, r) for r in roots) if isinstance(v, (int, float))]
+    return round(min(vals), 1) if vals else None
+
+
 def status_lines(doc):
     """One `key: value` / `- item: value` line per item (FLEET-COMMON 19)."""
     c, a = doc["config"], doc["admission"]
-    lines = [f"config: width {c['governor_width']}, cap {c['lane_cap_max']}, ram floor "
-             f"{c['ram_floor_mb']} MB, cpu ceiling {c['cpu_ceiling_pct']:.0f} percent "
-             f"({'file' if c['source'] != 'defaults' else 'defaults'})"]
+    lines = [(f"config: width {c['governor_width']}, cap {c['lane_cap_max']}, ram floor "
+              f"{c['ram_floor_mb']} MB, cpu ceiling {c['cpu_ceiling_pct']:.0f} percent "
+              f"({'file' if c['source'] != 'defaults' else 'defaults'})")]
     lines += [f"config error: {e}" for e in c["errors"]]
     ram = "?" if a["free_ram_mb"] is None else f"{a['free_ram_mb']:.0f} MB"
     cpu = "?" if a["cpu_pct"] is None else f"{a['cpu_pct']:.0f} percent"
     lines.append(f"admission: {'admit' if a['admit'] else 'refuse - ' + a['reason']}, "
                  f"free ram {ram}, cpu {cpu}")
+    dk = doc.get("disk")
+    if dk:
+        free = "?" if dk.get("free_gb") is None else f"{dk['free_gb']:.1f} GB"
+        lines.append(f"disk floor: {dk['min_free_gb']:g} GB, free {free}")
     rc = doc.get("runs_cap") or {"default": RUNS_CAP_DEFAULT, "trees": {}}
     lines.append(f"runs cap: default {rc['default']} per 24 h, max {rc.get('max', RUNS_CAP_MAX)}")
     lines += [f"- {c} runs cap: {n}" for c, n in rc["trees"].items()]
@@ -1843,7 +1908,7 @@ def _units(repo_root, lane):
     try:
         doc = json.loads(p.read_text(encoding="ascii"))
         if not isinstance(doc, dict) or not isinstance(doc.get("done"), list):
-            raise ValueError("shape")
+            raise ValueError("shape")  # noqa: TRY004, RUF100 - caught below
         return doc
     except (OSError, ValueError, UnicodeError) as exc:
         # never cleared or rewritten: an unreadable record resumes nothing
@@ -1929,7 +1994,7 @@ def run_lane(repo_root, code, lane_name, run_id, cap=None, base="HEAD",
                                              run=run)["saved_ref"]
         try:
             pct = _usage_of(usage)
-        except Exception:  # a broken usage source never blocks the lane
+        except Exception:  # noqa: BLE001 - a broken usage source never blocks the lane
             pct = None
         claim["usage_pct"] = pct if isinstance(pct, (int, float)) and \
             not isinstance(pct, bool) else None

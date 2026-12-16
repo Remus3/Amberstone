@@ -100,8 +100,8 @@ OVER_ROW_ID = "+more"  # never a task id: ids are [A-Za-z0-9._-]
 ROWS_CAP = 20  # = fleet_checklist.ROWS_MAX
 # v20 (CHECKLIST-ETA-CLOCK): `38% ~20m of 32m [2:27PM]` is the ETA part too.
 _CLOCK = re.compile(r"^(?:\d{1,3}% ~|started \d{1,2}:\d{2}[AP]M - )")
-_OPERATOR = re.compile(r"\b(operator|you|waiting)\b", re.I)
-_BLOCKED = re.compile(r"\bblocked\b", re.I)
+_OPERATOR = re.compile(r"\b(operator|you|waiting)\b", re.IGNORECASE)
+_BLOCKED = re.compile(r"\bblocked\b", re.IGNORECASE)
 
 
 def is_headless(environ=None):

@@ -101,6 +101,15 @@ Never fails closed: any exception -> exit 0, no output.
 v27 (KIT-HOOK-FAST): subprocess is imported only by porcelain_paths (the one
 git call), not at hook start.
 
+v38 (KIT-V38-CLAIMS-DENY-LOG, RC FIX 2026-12-10): a Bash/PowerShell row in
+claims.jsonl carries "command", the denied command secret-scrubbed
+(scrub_command: tokens, keys, e-mail, UUIDs, key=value secrets, the user
+folder name) and cut to COMMAND_LOG_MAX (400) characters. A SUITE-GATE deny
+names the fail-closed shape bare_whole_suite matched (suite_shape: "no file
+named", "@argsfile", "$(...)", "variable expansion", "directory") at the end
+of its reason and as the row's "shape". The shapes and the decision are
+unchanged from v37.
+
 Pure stdlib. No machine path, account id or repo name appears in this file.
 """
 
@@ -190,7 +199,7 @@ def norm(path):
 def rel_in(path, top):
     """path relative to top, posix; the absolute norm when outside."""
     p, t = norm(path), norm(top).rstrip("/") + "/"
-    return p[len(t):] if p.startswith(t) else p
+    return p.removeprefix(t)
 
 
 def exempt(rel):
@@ -526,7 +535,7 @@ _TARGET = r"""("[^"]+"|'[^']+'|[^\s;&|<>()]+)"""
 _REDIR = re.compile(r"(?<![<>&])\d?>>?\s*(?!&)" + _TARGET)
 _TEE = re.compile(r"\btee\s+(?:-a\s+|--append\s+)?" + _TARGET)
 _PS_WRITE = re.compile(r"\b(?:Set-Content|Add-Content|Out-File)\b\s+"
-                       r"(?:-(?:Path|FilePath|LiteralPath)\s+)?" + _TARGET, re.I)
+                       r"(?:-(?:Path|FilePath|LiteralPath)\s+)?" + _TARGET, re.IGNORECASE)
 _SINKS = {"/dev/null", "$null", "nul", "null", "/dev/stderr", "/dev/stdout"}
 _GITLOCK = "fleet_gitlock.py"
 _GATE = "fleet_suite_gate.py"
@@ -558,7 +567,7 @@ def _words(segment):
 
 def _git_verb(words):
     """(verb, args, -C dir) for a `git ...` word list, else None."""
-    if not words or not re.search(r"(?:^|[/\\])git(?:\.exe)?$", words[0], re.I):
+    if not words or not re.search(r"(?:^|[/\\])git(?:\.exe)?$", words[0], re.IGNORECASE):
         return None
     i, cdir = 1, None
     while i < len(words) and words[i].startswith("-"):
@@ -575,7 +584,7 @@ def _git_verb(words):
 
 
 _HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-_HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n.*?\r?\n\1@", re.S)
+_HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n.*?\r?\n\1@", re.DOTALL)
 _SHELLS = frozenset(("sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"))
 _SEARCH = frozenset(("grep", "egrep", "fgrep", "rg", "ag", "ack", "findstr",
                      "select-string", "sls"))
@@ -583,7 +592,7 @@ _SEARCH = frozenset(("grep", "egrep", "fgrep", "rg", "ag", "ack", "findstr",
 
 def _base(word):
     w = re.split(r"[/\\]", word or "")[-1].lower()
-    return w[:-4] if w.endswith(".exe") else w
+    return w.removesuffix(".exe")
 
 
 def strip_heredocs(command):
@@ -681,9 +690,7 @@ def inplace_targets(words):
         elif w.startswith("-") and len(w) > 1:
             if _INPLACE.match(w):
                 inplace = True
-            if w in takes:
-                script, i = True, i + 1
-            elif tool == "perl" and re.match(r"-[A-Za-z]*[eE]$", w):
+            if w in takes or tool == "perl" and re.match(r"-[A-Za-z]*[eE]$", w):
                 script, i = True, i + 1
         else:
             rest.append(w)
@@ -767,7 +774,7 @@ def _cd_target(words):
 
 
 _ENVSET = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_GITDIR = re.compile(r"--git-dir|--work-tree|\bGIT_DIR\b|\bGIT_WORK_TREE\b", re.I)
+_GITDIR = re.compile(r"--git-dir|--work-tree|\bGIT_DIR\b|\bGIT_WORK_TREE\b", re.IGNORECASE)
 _MSYS = re.compile(r"^/([A-Za-z])(?=/|$)")
 
 
@@ -864,7 +871,7 @@ def _bare_git(command, cwd, project, verbs):
 
 _PYTEST_INFO = frozenset(("--version", "-V", "-h", "--help", "--co", "--collect-only",
                           "--fixtures", "--markers", "--fixtures-per-test"))
-_PYTEST_WORD = re.compile(r"(?:^|[/\\])(?:py\.test|pytest)(?:\.exe)?$", re.I)
+_PYTEST_WORD = re.compile(r"(?:^|[/\\])(?:py\.test|pytest)(?:\.exe)?$", re.IGNORECASE)
 
 
 def _pytest_at(words):
@@ -877,8 +884,41 @@ def _pytest_at(words):
     return None
 
 
-def bare_whole_suite(command):
-    """True when a segment runs pytest naming no test FILE, not via the gate."""
+COMMAND_LOG_MAX = 400
+SUITE_SHAPES = ("no file named", "@argsfile", "$(...)", "variable expansion", "directory")
+_VAR_WORD = re.compile(r"\$|%[A-Za-z_][A-Za-z0-9_]*%")
+_SCRUB = (
+    (re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}|\bsk-[A-Za-z0-9]{32,}"
+                r"|\bgh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+                r"|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}"
+                r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), "<secret>"),
+    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE), r"\1 <secret>"),
+    (re.compile(r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|auth)[A-Za-z_]*"
+                r"(?:\s*[=:]\s*|\s+))(\"[^\"]*\"|'[^']*'|[^\s'\"]+)"), r"\1<secret>"),
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"), "<email>"),
+    (re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"),
+     "<id>"),
+    (re.compile(r"(?i)([\\/]Users[\\/])[^\\/\s'\"]+"), r"\1<user>"),
+)
+
+
+def scrub_command(command, limit=COMMAND_LOG_MAX):
+    """v38: `command` for claims.jsonl - secrets, e-mail, ids and the user
+    folder name masked, whitespace folded, at most `limit` characters
+    (a cut one ends in "..."). ASCII only. Never raises."""
+    try:
+        text = " ".join(str(command or "").split())
+        for rx, sub in _SCRUB:
+            text = rx.sub(sub, text)
+        text = text.encode("ascii", "replace").decode("ascii")
+    except Exception:  # noqa: BLE001 - a log field never blocks the hook
+        return ""
+    return text if len(text) <= limit else text[:max(0, limit - 3)] + "..."
+
+
+def suite_shape(command):
+    """v38: the fail-closed shape of the first segment that runs pytest
+    naming no test FILE, not via the gate (SUITE_SHAPES), else None."""
     for seg in _segments(command):
         if names_helper(seg, _GATE):
             continue
@@ -893,8 +933,20 @@ def bare_whole_suite(command):
             continue
         named = [w for w in rest if not w.startswith("-") and (".py" in w or "::" in w)]
         if not named and "-k" not in rest:
-            return True
-    return False
+            loose = [w for w in rest if not w.startswith("-")]
+            if any(w.startswith("@") for w in loose):
+                return "@argsfile"
+            if "$(" in seg or "`" in seg:
+                return "$(...)"
+            if any(_VAR_WORD.search(w) for w in loose):
+                return "variable expansion"
+            return "directory" if loose else "no file named"
+    return None
+
+
+def bare_whole_suite(command):
+    """True when a segment runs pytest naming no test FILE, not via the gate."""
+    return suite_shape(command) is not None
 
 
 def owner_flag_missing(command, me):
@@ -1011,7 +1063,7 @@ def porcelain_paths(top, specs, runner=None):
     """Absolute paths `git status --porcelain` reports under the pathspecs
     (v17, `git add -A` / `.` / a directory or glob). ONE git call; any git
     error or timeout returns [] (claim nothing, never deny)."""
-    import subprocess  # noqa: PLC0415 - v27 KIT-HOOK-FAST: lazy, ~4-28 ms per hook start
+    import subprocess  # noqa: PLC0415, RUF100 - v27 KIT-HOOK-FAST: lazy, ~4-28 ms per hook start
     runner = runner or subprocess.run
     git = os.environ.get("FLEET_GIT") or "git"
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WIN else 0
@@ -1084,7 +1136,7 @@ def claim_shell(payload, me, cwd, files, specs, now, ttl_s, porcelain=None):
         t = tree_of(s if not _GLOB.search(str(s)) else _glob_base(s))
         if t is not None:
             by_main.setdefault(str(t[2]), (t, [], []))[2].append(s)
-    for main, (t, fs, ss) in by_main.items():
+    for t, fs, ss in by_main.values():
         if ss:
             for p in porcelain(t[0], ss):
                 tt = tree_of(p)
@@ -1108,11 +1160,12 @@ def decide_shell(payload, me, now, ttl_s):
                         "python <kit>/fleet_gitlock.py run --owner {} -- git {} ...".format(verb, me or "<owner>", verb))
     helper = owner_flag_missing(command, me)
     if helper:
-        return "deny", ("CLAIMS: pass your own owner id to {}: run --owner {} -- ...".format(helper, me))
-    if bare_whole_suite(command):
+        return "deny", (f"CLAIMS: pass your own owner id to {helper}: run --owner {me} -- ...")
+    shape = suite_shape(command)
+    if shape:
         return "deny", ("SUITE-GATE: run whole suites through fleet_suite_gate.py: "
-                        "python <kit>/fleet_suite_gate.py run --owner %s -- <suite cmd>"
-                        % (me or "<owner>"))
+                        "python <kit>/fleet_suite_gate.py run --owner {} -- <suite cmd> "
+                        "(shape: {})".format(me or "<owner>", shape))
     files, specs = shell_targets(command, cwd)
     for p in files + [s for s in specs if not _GLOB.search(str(s))]:
         tt = tree_of(p)
@@ -1187,10 +1240,18 @@ def run_hook(stdin_text, env=None, now=None):
         return ""
     if decision == "nudge":
         return json.dumps(nudge_output(reason))
-    log(root, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "tool": payload.get("tool_name"),
-               "thread": "sub" if payload.get("agent_id") else "main",
-               "decision": decision if m == "deny" else "would-deny", "mode": m,
-               "reason": reason})
+    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "tool": payload.get("tool_name"),
+           "thread": "sub" if payload.get("agent_id") else "main",
+           "decision": decision if m == "deny" else "would-deny", "mode": m,
+           "reason": reason}
+    if payload.get("tool_name") in SHELL_TOOLS:  # v38 KIT-V38-CLAIMS-DENY-LOG
+        ti = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+        command = str(ti.get("command") or "")
+        row["command"] = scrub_command(command)
+        if reason.startswith("SUITE-GATE"):
+            with contextlib.suppress(Exception):
+                row["shape"] = suite_shape(command)
+    log(root, row)
     return json.dumps(deny_output(reason)) if m == "deny" else ""
 
 
@@ -1271,7 +1332,7 @@ def main(argv=None):
             try:
                 text = sys.stdin.read()
                 out = run_hook(text) if argv[0] == "hook" else run_release_hook(text)
-            except Exception:  # never fail closed in-process; the launcher proves life
+            except Exception:  # noqa: BLE001 - never fail closed in-process; the launcher proves life
                 return 0
             if out:
                 sys.stdout.write(out + "\n")

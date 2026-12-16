@@ -10,9 +10,9 @@ to ruff that the value is deliberately discarded. It is behaviour-neutral: only 
 changes.
 
 ``_BASELINE`` holds the findings that stay because someone else owns the file: the frozen
-``app/_game_lifecycle.py`` (CLAUDE.md frozen list, no inline edit), the vendored fleet kit
-(byte-pinned to MAIN's MANIFEST) and ``docs/_rescore/aggregation_sweep.py`` (a pre-registered
-analysis script whose bytes are cited by the adjudication notes next to it). An entry in
+``app/_game_lifecycle.py`` (CLAUDE.md frozen list, no inline edit) and
+``docs/_rescore/aggregation_sweep.py`` (a pre-registered analysis script whose bytes are cited by
+the adjudication notes next to it). The vendored fleet kit left it when kit v38 came in clean. An entry in
 ``_BASELINE`` that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new
 finding anywhere else fails ``test_no_new_findings``.
 
@@ -51,8 +51,6 @@ _OUT_OF_SCOPE = (
 _BASELINE = {
     "app/_game_lifecycle.py": 1,
     "docs/_rescore/aggregation_sweep.py": 1,
-    "ops/fleet_kit/fleet_gitlock.py": 1,
-    "ops/fleet_kit/fleet_rewrite.py": 1,
 }
 _FIXED = (
     "core/comp_coverage.py",

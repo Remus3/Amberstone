@@ -151,7 +151,7 @@ def main(argv=None):
     try:
         try:
             out = run(sys.stdin.read())
-        except Exception:  # never fail closed in-process; the launcher proves life
+        except Exception:  # noqa: BLE001 - never fail closed in-process; the launcher proves life
             return 0
         if out:
             sys.stdout.write(out + "\n")

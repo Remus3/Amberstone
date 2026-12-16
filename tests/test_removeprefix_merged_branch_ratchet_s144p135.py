@@ -8,9 +8,8 @@ FURB188 is ruff's own fix (``s[len(p):] if s.startswith(p) else s`` is exactly
 ``s.removeprefix(p)``). The SIM114 pairs were merged by hand, with explicit parentheses
 where ruff's fix left a bare ``a or b and c``.
 
-``_BASELINE`` holds the findings that stay because someone else owns the file: the vendored
-fleet kit (byte-pinned to MAIN's MANIFEST) and ``ops/launcher`` (packaged-app path, main
-session). ``tools/ddragon_mirror_refresh.py`` was in it while another lane branch changed that
+``_BASELINE`` holds the findings that stay because someone else owns the file: ``ops/launcher``
+(packaged-app path, main session). The vendored fleet kit left it when kit v38 came in clean. ``tools/ddragon_mirror_refresh.py`` was in it while another lane branch changed that
 file; RM-1537 merged its SIM114 pair and dropped the row. An entry in ``_BASELINE`` that stops
 offending fails ``test_baseline_is_exact`` until it is dropped; a new finding anywhere else
 fails ``test_no_new_findings``.
@@ -48,9 +47,6 @@ _OUT_OF_SCOPE = (
 )
 # file -> finding count that stays because another owner holds the file. Only shrinks.
 _BASELINE = {
-    "ops/fleet_kit/fleet_claims.py": 3,
-    "ops/fleet_kit/fleet_done.py": 1,
-    "ops/fleet_kit/fleet_rewrite.py": 1,
     "ops/launcher/updater.py": 1,
 }
 _FIXED = (

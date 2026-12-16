@@ -92,6 +92,26 @@ v31 (FI-A15 / KIT-HANDOFF-ARCHIVE; ruling 2026-11-14-s76-model-effort D4):
         sections (a section starts at a column-0 line after a blank line or
         at a framed heading), so the next relocation is chosen by size.
 
+v38 (KIT-HANDOFF-ARCHIVE remainder; AL at the cap, W50):
+    archive --auto also TRIMS: when the hand-off is still at
+        HANDOFF_SOON_BYTES (27648, under 28 KB) or more after the closed and
+        STATE OBSERVED moves, it moves DATED RECORDS, oldest session first,
+        one at a time until the hand-off is under 27648 B or none is left.
+        A DATED RECORD is a column-0 line starting `NOTE`, `Do NOT redo`,
+        `Status`, `In flight` or `Read back` whose first 48 characters name
+        `session <n>` (e.g. `NOTE (session 68, 2026-12-11): ...`,
+        `Status (session 74 /done): ...`), plus the indented non-blank lines
+        after it. NEVER moved (carried-forward items are never dropped):
+        a record of the newest session named by any record; a record whose
+        text has an open word (the closed-block list above); a record inside
+        a CARRIED SPAN - from a column-0 line whose head (to its first colon)
+        has an open word, e.g. `Carried forward (not acted on yet):`, to the
+        next blank line, or a framed block whose heading has one; and every
+        line that is not a record (bullets, Next action, operator records).
+        Its place keeps one line `(record "<head>" archived to
+        docs/handoff-archive/<file>)`. archive(target=N) runs the same trim
+        to N bytes; a plain `archive --apply` does not trim.
+
 v22 (KIT-V22-REAP):
     python fleet_done.py reap [--apply] [--root R]
         Lists every LINKED worktree of the tree and, with --apply, removes
@@ -138,8 +158,12 @@ HANDOFF_SOON_BYTES = HANDOFF_WARN_BYTES * 9 // 10  # v30 CARRY-7
 ARCHIVE_REL = Path("docs/handoff-archive")
 _RULE = re.compile(r"^={20,}\s*$")
 _STATE = re.compile(r"^STATE OBSERVED\b")  # v31 FI-A15
+# v38 KIT-HANDOFF-ARCHIVE: a dated record line (the trim tier of archive --auto)
+_RECORD = re.compile(r"^(?:NOTE|Do NOT redo|Status|In flight|Read back)\b")
+_RECORD_SESSION = re.compile(r"\bsession\s+(\d+)\b", re.IGNORECASE)
+RECORD_HEAD_CHARS = 48
 _OPEN_WORDS = re.compile(r"\b(NOT CLOSED|STILL OPEN|OPEN ITEMS?|CARRIED|CARRY FORWARD|TODO|"
-                         r"NEXT ACTION|WAITING|BLOCKED|PENDING)\b", re.I)
+                         r"NEXT ACTION|WAITING|BLOCKED|PENDING)\b", re.IGNORECASE)
 # v11: three git calls at most per stop-hook run, so 3 x 10 s stays under the
 # 45 s Stop hook timeout (v9-v10 used 15 s each = exactly 45 s).
 GIT_TIMEOUT = 10
@@ -187,7 +211,7 @@ def _git(root, *args):
         # locale raised an uncaught UnicodeDecodeError on bytes 0x81 / 0x8D ...
         r = subprocess.run([exe, "-C", str(root), *args], capture_output=True,
                            text=True, encoding="utf-8", errors="replace",
-                           timeout=GIT_TIMEOUT, creationflags=_NO_WINDOW)
+                           timeout=GIT_TIMEOUT, creationflags=_NO_WINDOW, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -231,7 +255,7 @@ def sha256_file(path):
 
 
 def _utc(epoch):
-    return _dt.datetime.fromtimestamp(epoch, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _dt.datetime.fromtimestamp(epoch, _dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _one_line(text):
@@ -258,7 +282,7 @@ def mark(root, session, status, reason=None, bg=0, env=None, clock=None):
     env = os.environ if env is None else env
     now = (clock or time.time)()
     if status not in STATUSES:
-        raise ValueError("status {!r} not in {}".format(status, STATUSES))
+        raise ValueError(f"status {status!r} not in {STATUSES}")
     session = int(session)
     bg = max(0, int(bg or 0))
     root = Path(root)
@@ -301,8 +325,8 @@ def size_reason(size, limit=HANDOFF_WARN_BYTES):
     """Why an oversized hand-off fails mark (v18), else None."""
     if size is None or size <= limit:
         return None
-    return ("hand-off {} KB > {} KB; archive closed blocks "
-            "(fleet_done.py archive --apply)").format((size + 1023) // 1024, limit // 1024)
+    return (f"hand-off {(size + 1023) // 1024} KB > {limit // 1024} KB; archive closed blocks "
+            "(fleet_done.py archive --apply)")
 
 
 def size_warning(size, limit=HANDOFF_WARN_BYTES):
@@ -324,15 +348,13 @@ def soon_warning(path, limit=HANDOFF_WARN_BYTES, soon=HANDOFF_SOON_BYTES):
     text = raw.decode("ascii", "replace")
     lines = text.split("\n")
     sized = [(len("\n".join(lines[s:e])), h) for s, e, h in plan_archive(text)[0]]
-    head = "warn: hand-off {} B is over 90 percent of the {} KB cap; ".format(
-        len(raw), limit // 1024)
+    head = f"warn: hand-off {len(raw)} B is over 90 percent of the {limit // 1024} KB cap; "
     if not sized:
         return head + "archive would move no closed block"
     size, heading = max(sized, key=lambda x: x[0])
     # ASCII for any stdout: decode("ascii", "replace") left U+FFFD in a non-ASCII heading
     name = _heading_key(heading)[:60].encode("ascii", "replace").decode("ascii")
-    return head + 'largest closed block "{}" {} B (fleet_done.py archive --apply)'.format(
-        name, size)
+    return head + f'largest closed block "{name}" {size} B (fleet_done.py archive --apply)'
 
 
 # ---------------------------------------------------------------- archive (v16)
@@ -442,7 +464,76 @@ def plan_archive(text, keep=1):
     return moves, kept
 
 
-def archive(root, apply=False, keep=1, today=None, clock=None):
+def _carried_lines(lines):
+    """v38: the set of line indices inside a CARRIED SPAN (module doc)."""
+    out = set()
+    for start, end, heading in framed_blocks(lines):
+        if _OPEN_WORDS.search(heading):
+            out.update(range(start, end))
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.strip() and line[:1] not in (" ", "\t") and _OPEN_WORDS.search(line.split(":", 1)[0]):
+            j = i
+            while j < len(lines) and lines[j].strip():
+                out.add(j)
+                j += 1
+            i = j
+        i += 1
+    return out
+
+
+def record_blocks(lines, taken=()):
+    """v38: [(session, start, end, head)] for every movable DATED RECORD,
+    oldest session first (module doc); `taken` = [(start, end, ...)] spans
+    already moving."""
+    found = []
+    for i, line in enumerate(lines):
+        if not _RECORD.match(line):
+            continue
+        m = _RECORD_SESSION.search(line[:RECORD_HEAD_CHARS])
+        if not m:
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j].strip() and lines[j][:1] in (" ", "\t"):
+            j += 1
+        found.append((int(m.group(1)), i, j, line))
+    if not found:
+        return []
+    newest = max(f[0] for f in found)
+    carried = _carried_lines(lines)
+    out = []
+    for session, i, j, line in found:
+        if session >= newest or i in carried:
+            continue
+        if any(t[0] <= i < t[1] for t in taken):
+            continue
+        if any(_OPEN_WORDS.search(b) for b in lines[i:j]):
+            continue
+        head = line.split(":", 1)[0] if ":" in line[:80] else line[:60]
+        out.append((session, i, j, head.strip()))
+    return sorted(out)
+
+
+def _render(lines, moves, rel):
+    """(new text, [chunk]) for `lines` with `moves` [(start, end, heading,
+    kind)] replaced by their one-line pointers."""
+    out, chunks, i = [], [], 0
+    for start, end, heading, kind in sorted(moves):
+        out.extend(lines[i:start])
+        chunks.append("\n".join(lines[start:end]).rstrip("\n") + "\n")
+        if kind == "record":
+            out.append(f'(record "{heading[:60]}" archived to {rel.as_posix()})')
+        else:
+            out.append(f'({kind} block "{_heading_key(heading)[:80]}" archived to {rel.as_posix()})')
+            if kind == "closed":
+                out.append("")
+        i = end
+    out.extend(lines[i:])
+    return "\n".join(out), chunks
+
+
+def archive(root, apply=False, keep=1, today=None, clock=None, target=None):
     """Plan, and with apply=True do, the move of closed blocks. Returns
     {handoff, archive, moved: [heading], kept: [(heading, why)], bytes_before,
     bytes_after, applied}. Raises ValueError (no hand-off) or OSError (a
@@ -457,28 +548,25 @@ def archive(root, apply=False, keep=1, today=None, clock=None):
     text = raw.decode("ascii")
     moves, kept = plan_archive(text, keep)
     day = today or _dt.date.today().isoformat()
-    rel = ARCHIVE_REL / "{}-{}.txt".format(tree_code(name), day)
+    rel = ARCHIVE_REL / f"{tree_code(name)}-{day}.txt"
     lines = text.split("\n")
-    out, chunks, i = [], [], 0
-    for start, end, heading in moves:
-        out.extend(lines[i:start])
-        chunks.append("\n".join(lines[start:end]).rstrip("\n") + "\n")
-        state = is_state_heading(heading)
-        out.append('({} block "{}" archived to {})'.format(
-            "state" if state else "closed", _heading_key(heading)[:80], rel.as_posix()))
-        if not state:
-            out.append("")
-        i = end
-    out.extend(lines[i:])
-    new = "\n".join(out)
-    doc = {"handoff": name, "archive": rel.as_posix(), "moved": [m[2] for m in moves],
+    plan = [(s0, e0, h, "state" if is_state_heading(h) else "closed") for s0, e0, h in moves]
+    new, chunks = _render(lines, plan, rel)
+    if target is not None and len(new.encode("ascii")) >= target:  # v38 trim tier
+        for _session, s0, e0, head in record_blocks(lines, plan):
+            plan.append((s0, e0, head, "record"))
+            new, chunks = _render(lines, plan, rel)
+            if len(new.encode("ascii")) < target:
+                break
+    plan.sort()
+    doc = {"handoff": name, "archive": rel.as_posix(), "moved": [m[2] for m in plan],
            "kept": kept, "bytes_before": len(raw), "bytes_after": len(new.encode("ascii")),
            "applied": False}
-    if not apply or not moves:
+    if not apply or not plan:
         return doc
     dest = root / rel
     prior = dest.read_bytes() if dest.is_file() else b""
-    stamp = "# archived from {} at {}\n".format(name, _utc((clock or time.time)()))
+    stamp = f"# archived from {name} at {_utc((clock or time.time)())}\n"
     add = (stamp + "".join(chunks)).encode("ascii")
     sep = b"" if not prior or prior.endswith(b"\n") else b"\n"
     _atomic_write(dest, (prior + sep + add).decode("ascii"))
@@ -512,7 +600,7 @@ def validate(root, doc=None, session_id=None, pane=None, head_fn=head):
         return None, "schema {!r}".format(doc.get("schema"))
     status = doc.get("status")
     if status not in STATUSES:
-        return None, "status {!r}".format(status)
+        return None, f"status {status!r}"
     if status == "done" and doc.get("safe_to_clear") is not True:
         return None, "done but not safe to clear ({} bg)".format(doc.get("background_tasks"))
     if session_id:
@@ -570,7 +658,7 @@ def stop_hook(data, root=None):
         _atomic_write(seen, "{}\n".format(doc.get("at")))
     except OSError:
         return {}
-    title = "{} DONE S{} - safe to clear".format(code, n)
+    title = f"{code} DONE S{n} - safe to clear"
     return {"terminalSequence": _osc(2, title) + _osc(9, title)}
 
 
@@ -578,7 +666,7 @@ def stop_hook(data, root=None):
 # KIT-V22-REAP: /done removes a linked worktree only when nothing can be lost.
 
 REAP_TIMEOUT = 300
-_LANE_NAME = re.compile(r"(^|[-_])lanes?([-_]|$)", re.I)  # lane-0, rc-lane-ds, ...
+_LANE_NAME = re.compile(r"(^|[-_])lanes?([-_]|$)", re.IGNORECASE)  # lane-0, rc-lane-ds, ...
 _LOCK_PID = re.compile(r"\(pid (\d+)\)")
 
 
@@ -591,7 +679,7 @@ def _gitr(root, *args, timeout=REAP_TIMEOUT):
     try:
         r = subprocess.run([exe, "-C", str(root), *args], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout,
-                           creationflags=_NO_WINDOW)
+                           creationflags=_NO_WINDOW, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         return None, "", exc.__class__.__name__
     return r.returncode, r.stdout, r.stderr
@@ -643,7 +731,7 @@ def parse_worktrees(text):
         elif key == "HEAD":
             cur["head"] = val
         elif key == "branch":
-            cur["branch"] = val[len("refs/heads/"):] if val.startswith("refs/heads/") else val
+            cur["branch"] = val.removeprefix("refs/heads/")
         elif key == "locked":
             cur["locked"] = val
         elif key == "prunable":
@@ -715,11 +803,11 @@ def _in_use(path):
     try:
         os.rename(path, probe)
     except OSError as exc:
-        return "in use ({})".format(exc.__class__.__name__)
+        return f"in use ({exc.__class__.__name__})"
     try:
         os.rename(probe, path)
     except OSError as exc:  # pragma: no cover - renamed away and not back
-        return "PROBE LEFT AT {} ({})".format(probe.name, exc.__class__.__name__)
+        return f"PROBE LEFT AT {probe.name} ({exc.__class__.__name__})"
     return None
 
 
@@ -754,14 +842,14 @@ def classify_worktree(row, base, run, alive=pid_alive, lanes=(), here=None, clai
         if not m:
             return "listed", "locked with no owner pid"
         if alive(int(m.group(1))):
-            return "kept", "owner pid {} alive".format(m.group(1))
+            return "kept", f"owner pid {m.group(1)} alive"
     if not base:
         return "listed", "main checkout has no branch to compare with"
     rc, out, _err = run(path, "status", "--porcelain", "--untracked-files=all")
     if rc != 0:
         return "listed", "git status failed"
     if out.strip():
-        return "listed", "dirty ({} path(s))".format(len(out.strip().splitlines()))
+        return "listed", f"dirty ({len(out.strip().splitlines())} path(s))"
     tip = row.get("branch") or row.get("head")
     if not tip:
         return "listed", "no HEAD"
@@ -770,8 +858,8 @@ def classify_worktree(row, base, run, alive=pid_alive, lanes=(), here=None, clai
         return "listed", "git cherry failed"
     plus = [ln for ln in out.splitlines() if ln.startswith("+")]
     if plus:
-        return "listed", "{} commit(s) not on {} by patch".format(len(plus), base)
-    return "remove", "clean, every commit on {} by patch".format(base)
+        return "listed", f"{len(plus)} commit(s) not on {base} by patch"
+    return "remove", f"clean, every commit on {base} by patch"
 
 
 def _orphaned(main, path, run):
@@ -799,7 +887,7 @@ def reap(root, apply=False, run=None, alive=pid_alive, cwd=None):
     root = Path(root)
     rc, out, err = run(root, "worktree", "list", "--porcelain")
     if rc != 0:
-        raise ValueError("git worktree list failed: {}".format(_one_line(err)))
+        raise ValueError(f"git worktree list failed: {_one_line(err)}")
     rows = parse_worktrees(out)
     main = rows[0]["path"] if rows else str(root)
     rc, b, _e = run(main, "symbolic-ref", "--quiet", "--short", "HEAD")
@@ -824,9 +912,9 @@ def reap(root, apply=False, run=None, alive=pid_alive, cwd=None):
             if rc != 0 and _orphaned(main, row["path"], run):
                 rec.update(verdict="listed", orphaned=True, why=(
                     "ORPHANED: git deregistered it but the folder is left (remove failed: "
-                    "{}); delete it with the long-path form".format(_one_line(e)[:100])))
+                    f"{_one_line(e)[:100]}); delete it with the long-path form"))
             elif rc != 0:
-                rec.update(verdict="listed", why="remove failed: {}".format(_one_line(e)[:120]))
+                rec.update(verdict="listed", why=f"remove failed: {_one_line(e)[:120]}")
             else:
                 rec["done"] = "removed"
                 if row.get("branch") and row["branch"] != base:
@@ -864,13 +952,11 @@ def main(argv=None, stdin=None, stdout=None):
     r.add_argument("--root")
     args = ap.parse_args(argv)
     if args.cmd == "stop-hook":
-        try:
+        with contextlib.suppress(Exception):  # a Stop hook never fails the turn
             raw = (stdin or sys.stdin).read()
             out = stop_hook(json.loads(raw) if raw.strip() else {})
             if out:
                 stdout.write(json.dumps(out) + "\n")
-        except Exception:  # noqa: BLE001 - a Stop hook never fails the turn
-            pass
         return 0
     root = Path(args.root) if args.root else main_checkout(os.getcwd())
     if args.cmd == "mark":
@@ -906,11 +992,11 @@ def main(argv=None, stdin=None, stdout=None):
             name = find_handoff(root)
             size = handoff_bytes(root / name) if name else None
             if size is not None and size < HANDOFF_SOON_BYTES:
-                stdout.write("archive skipped: hand-off {} B is under {} B\n".format(
-                    size, HANDOFF_SOON_BYTES))
+                stdout.write(f"archive skipped: hand-off {size} B is under {HANDOFF_SOON_BYTES} B\n")
                 return 0
         try:
-            doc = archive(root, apply=args.apply or args.auto, keep=max(0, args.keep))
+            doc = archive(root, apply=args.apply or args.auto, keep=max(0, args.keep),
+                          target=HANDOFF_SOON_BYTES if args.auto else None)
         except (OSError, ValueError) as exc:
             stdout.write("archive: refused - {}\n".format(_one_line(exc) or "error"))
             return 1
@@ -919,14 +1005,14 @@ def main(argv=None, stdin=None, stdout=None):
             "applied" if doc["applied"] else "dry-run", verb, len(doc["moved"]),
             doc["archive"], doc["bytes_before"], doc["bytes_after"]))
         for heading in doc["moved"]:
-            stdout.write("  {}: {}\n".format(verb, _heading_key(heading)[:80]))
+            stdout.write(f"  {verb}: {_heading_key(heading)[:80]}\n")
         for heading, why in doc["kept"]:
-            stdout.write("  kept: {} ({})\n".format(_heading_key(heading)[:80], why))
+            stdout.write(f"  kept: {_heading_key(heading)[:80]} ({why})\n")
         if doc["bytes_after"] >= HANDOFF_SOON_BYTES:  # v31 FI-A15
             with contextlib.suppress(OSError, UnicodeError, ValueError):
                 text = (root / doc["handoff"]).read_bytes().decode("ascii", "replace")
                 for size, name in largest_sections(text):
-                    stdout.write('  section: "{}" {} B\n'.format(name, size))
+                    stdout.write(f'  section: "{name}" {size} B\n')
         return 0
     verdict, why = validate(root, session_id=args.session_id
                             or os.environ.get("CLAUDE_CODE_SESSION_ID"), pane=args.pane)
