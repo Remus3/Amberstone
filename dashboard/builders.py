@@ -111,7 +111,9 @@ def _load_match_rows(limit: int | None = None) -> list[dict]:
     # which the per-match win/loss is resolved (item 77 WIN-CAPTURE
     # keystone) - match_history.db has no win column. Pre-ingest rows
     # resolve to win=None (no result tint, not a guessed outcome).
-    from dashboard.builders_home import _lcu_game_mode, _lcu_win
+    # S144-U-930: a row holding a LATER game's detail (the pre-item-211
+    # ingest race) reads as a pre-ingest row (_own_game_raw).
+    from dashboard.builders_home import _lcu_game_mode, _lcu_win, _own_game_raw
     sql = ("SELECT timestamp, mode, champion, grade, kda_str, "
            "       game_time_s, kills, deaths, assists, label, raw_data "
            "FROM matches WHERE mode != 'TFT' "
@@ -121,17 +123,18 @@ def _load_match_rows(limit: int | None = None) -> list[dict]:
     try:
         rows = []
         for ts, mode, champ, grade, kda, dur, k, d, a, label, raw_data in conn.execute(sql):
+            own = _own_game_raw(raw_data, ts, dur)
             rows.append({
                 "timestamp": ts, "mode": mode or "?", "champion": champ or "?",
                 "grade": grade or "-", "kda": kda or f"{k}/{d}/{a}",
                 "duration_s": int(dur or 0),
                 "kills": int(k or 0), "deaths": int(d or 0), "assists": int(a or 0),
                 "label": label or "",
-                "win": _lcu_win(raw_data),
+                "win": _lcu_win(own),
                 # S144-U-896: the stored gameMode token (KIWI, URF, ...) or
                 # None, so the History / Session match rows can name a game
                 # RC folded into "ARAM" / "BRAWL" by its own name.
-                "game_mode": _lcu_game_mode(raw_data),
+                "game_mode": _lcu_game_mode(own),
             })
             # RM-610: the History view tallies W-L / win rate and badges
             # rows off this one resolved-result stamp (remake = game_time_s

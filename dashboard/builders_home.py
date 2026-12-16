@@ -17,6 +17,7 @@ from dashboard._context import (
     DB_CONN_LOCAL as _DB_CONN_LOCAL,
     ro_conn as _ro_conn,
 )
+from dashboard.builders_lcu_enrich import detail_is_later_game
 
 
 def _lcu_build_items(raw_data: str | None) -> list[int]:
@@ -76,6 +77,23 @@ def _lcu_detail(rd: dict | None) -> dict | None:
     absent, empty or not an object."""
     detail = rd.get("lcu_match_detail") if rd else None
     return detail if isinstance(detail, dict) and detail else None
+
+
+# S144-U-930: the match lists' half of S144-U-929. The pre-item-211 ingest
+# race stamped the NEXT game's LCU detail on the previous row (measured
+# 2026-12-16: 10 of 354 non-TFT rows), so History / Session tinted such a
+# row with the other game's result and named it by the other game's mode,
+# and Home's Recent strip would show that game's items. A row whose detail
+# is a later game (builders_lcu_enrich.detail_is_later_game, the PGR's own
+# rule) hands the readers None, so it renders like a pre-ingest row. Any
+# other blob, unreadable ones included, comes back as the same object.
+def _own_game_raw(raw_data: object, row_ts: object,
+                  row_game_time_s: object) -> object:
+    """Return a row's raw_data, or None when its LCU detail is a later game."""
+    detail = _lcu_detail(_lcu_blob(raw_data))
+    if detail_is_later_game(detail, row_ts, row_game_time_s):
+        return None
+    return raw_data
 
 
 # queueId -> ARAM sub-variant label. The operator's A6 concern (HOME QA
@@ -277,6 +295,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         )
         for (ts, mode, champ, grade, kda, dur, k, d, a, cs, cspm,
              label, raw_data) in cur:
+            own = _own_game_raw(raw_data, ts, dur)  # S144-U-930
             out["recent"].append({
                 "timestamp": ts, "mode": mode, "champion": champ or "?",
                 "grade": grade or "-", "kda": kda or f"{k}/{d}/{a}",
@@ -288,11 +307,11 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
                 # Classic/Mayhem split from the queueId already stored in
                 # the lcu_match_detail blob - None for pre-ingest / SR /
                 # Arena rows.
-                "items": _lcu_build_items(raw_data),
-                "mode_subtype": _lcu_queue_subtype(raw_data),
+                "items": _lcu_build_items(own),
+                "mode_subtype": _lcu_queue_subtype(own),
                 # WIN-CAPTURE keystone (item 77): win/loss from the LCU
                 # ingest blob already in raw_data; None for pre-ingest rows.
-                "win": _lcu_win(raw_data),
+                "win": _lcu_win(own),
             })
         # Today's session - group all rows whose timestamp date == today.
         # TFT excluded for the same reason as Recent 3: keeps the "N
