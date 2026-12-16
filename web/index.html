@@ -760,11 +760,12 @@
          5-panel grid with a lobby-themed layout. The inline #lobby-
          overlay is hidden when this view is active (its content lives
          here instead). -->
-    <section id="view-lobby" class="view-section" hidden>
+    <section id="view-lobby" class="view-section" hidden
+             aria-labelledby="lv-view-title">
       <!-- s162 v5: NORMAL DRAFT + PARTY titles relocated back into
            their respective panels (anchored centering - no JS math). -->
       <div class="view-section-head">
-        <h2>Pre-Game Lobby</h2>
+        <h2 id="lv-view-title">Pre-Game Lobby</h2>
         <span class="view-section-sub" id="lv-window">awaiting LCU lobby data...</span>
       </div>
       <div class="view-section-body">
@@ -980,9 +981,10 @@
     <!-- Champ Select view (s164 - Phase 3 step 3 scaffold).
          Top-level page rendered while lcu.phase === "ChampSelect".
          Layout: 3-col grid - ALLIES | MY PICK + BUILDS | ENEMIES. -->
-    <section id="view-champ-select" class="view-section" hidden>
+    <section id="view-champ-select" class="view-section" hidden
+             aria-labelledby="csv-view-title">
       <div class="view-section-head">
-        <h2>Champ Select</h2>
+        <h2 id="csv-view-title">Champ Select</h2>
         <span class="view-section-sub" id="csv-sub">scaffold · waiting for champ-select data</span>
       </div>
       <div class="view-section-body">
@@ -1171,9 +1173,10 @@
       </div>
     </section>
 
-    <section id="view-session" class="view-section" hidden>
+    <section id="view-session" class="view-section" hidden
+             aria-labelledby="session-view-title">
       <div class="view-section-head">
-        <h2>SESSION</h2>
+        <h2 id="session-view-title">SESSION</h2>
         <span class="view-section-sub" id="session-window">-</span>
       </div>
       <div class="view-section-body" id="session-body">
@@ -1261,9 +1264,10 @@
       </div>
     </section>
 
-    <section id="view-history" class="view-section" hidden>
+    <section id="view-history" class="view-section" hidden
+             aria-labelledby="history-view-title">
       <div class="view-section-head">
-        <h2>HISTORY</h2>
+        <h2 id="history-view-title">HISTORY</h2>
         <div class="view-section-tabs" id="history-scope-tabs">
           <button type="button" class="view-tab active" aria-pressed="true" data-scope="14d">14 Days</button>
           <button type="button" class="view-tab" aria-pressed="false" data-scope="season">Whole Season</button>
@@ -1335,9 +1339,10 @@
          coaches/sr_user_builds.py, dashboard/routes_sr_user_builds.py).
          Builds saved here APPEND to the 3 engine-generated profiles in the
          SR-draft chooser. They are never auto-edited by the engine. -->
-    <section id="view-user-builds" class="view-section" hidden>
+    <section id="view-user-builds" class="view-section" hidden
+             aria-labelledby="ub-view-title">
       <div class="view-section-head">
-        <h2>USER BUILDS</h2>
+        <h2 id="ub-view-title">USER BUILDS</h2>
         <span class="view-section-sub">Your saved builds, offered in the Champ Select build chooser below its own builds</span>
       </div>
       <div class="view-section-body" id="user-builds-body">
@@ -1462,9 +1467,10 @@
          competitor-WPA lift). Two tabs: Items consumes GET /api/item-wpa
          (#bi-table-mount), Skills consumes GET /api/skill-wpa
          (#bi-skill-table-mount). build_insights.js fills both. -->
-    <section id="view-build-insights" class="view-section" hidden>
+    <section id="view-build-insights" class="view-section" hidden
+             aria-labelledby="bi-view-title">
       <div class="view-section-head">
-        <h2>BUILD INSIGHTS</h2>
+        <h2 id="bi-view-title">BUILD INSIGHTS</h2>
         <span class="view-section-sub">How items, skills, runes and spells did in your games, against the win chance expected at the time</span>
       </div>
       <div class="view-section-body">
@@ -1532,9 +1538,10 @@
       </div>
     </section>
 
-    <section id="view-settings" class="view-section" hidden>
+    <section id="view-settings" class="view-section" hidden
+             aria-labelledby="settings-view-title">
       <div class="view-section-head">
-        <h2>SETTINGS</h2>
+        <h2 id="settings-view-title">SETTINGS</h2>
       </div>
       <div class="view-section-body settings-body" id="settings-body">
         <!-- R30 page-9 design review: settings quick-filter. Type to show only
@@ -1668,9 +1675,10 @@
          data/rewind_history.db (2846 matches as of writing) via
          /api/replay/matches and /api/replay/match/<id>. Slider scrubs
          per-minute snapshots; player grid reflects the selected minute. -->
-    <section id="view-replay" class="view-section" hidden>
+    <section id="view-replay" class="view-section" hidden
+             aria-labelledby="replay-view-title">
       <div class="view-section-head">
-        <h2>REPLAY</h2>
+        <h2 id="replay-view-title">REPLAY</h2>
         <span class="view-section-sub">Scrub through past matches</span>
       </div>
       <div class="view-section-body replay-body" id="replay-body">
@@ -2204,9 +2212,10 @@
          It reuses the lm-* CSS classes for visual identity but renders a
          focused core PGR (hero + stats + ally/enemy rosters) from
          /api/last-match?match_ts=. The BACK button returns to History. -->
-    <section id="view-historical-pgr" class="view-section" hidden>
+    <section id="view-historical-pgr" class="view-section" hidden
+             aria-labelledby="hpgr-view-title">
       <div class="view-section-head">
-        <h2>POST GAME REVIEW <span class="hpgr-tag" id="hpgr-archive-tag">ARCHIVE</span></h2>
+        <h2 id="hpgr-view-title">POST GAME REVIEW <span class="hpgr-tag" id="hpgr-archive-tag">ARCHIVE</span></h2>
         <span class="view-section-sub" id="hpgr-meta">loading...</span>
         <button type="button" class="hpgr-back" id="hpgr-back"
                 data-tt="Return to History">&#8592; Back</button>
@@ -2291,9 +2300,10 @@
       </div>
     </section>
 
-    <section id="view-active-match" class="view-section" hidden>
+    <section id="view-active-match" class="view-section" hidden
+             aria-labelledby="am-view-title">
       <div class="view-section-head">
-        <h2>ACTIVE MATCH</h2>
+        <h2 id="am-view-title">ACTIVE MATCH</h2>
         <span class="view-section-sub" id="am-sub">Waiting for in-game data</span>
       </div>
       <div class="view-section-body am-grid">
