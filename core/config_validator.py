@@ -519,6 +519,44 @@ _CONFIG_SPECS = [
 
 _FEATURE_FLAGS_REL = "config/feature_flags.json"
 
+# The feature_flags mode / feature matrix and decision values. The runtime
+# reader core/feature_policy.py (_KNOWN_FEATURES, _VALID_DECISIONS) is the
+# authority; this copy and config/schema/feature_flags.schema.json are pinned
+# to it by tests/test_feature_flags_matrix_parity_s144p1244.py.
+# vod_record: RM-637 / ADR-016 OBS match recording, default OFF.
+_FEATURE_FLAGS_MATRIX = {
+    "sr":    {"live_coaching", "vod_record"},
+    "aram":  {"live_coaching", "vod_record"},
+    "arena": {"live_coaching", "vod_record"},
+    "brawl": {"live_coaching", "vod_record"},
+    "tft":   {"live_coaching", "tft_vision_analysis", "vod_record"},
+}
+_FEATURE_FLAGS_DECISIONS = {"allow", "disabled"}
+# Top-level vod_record queue allowlist (feature_policy._VOD_RECORD_QUEUES_KEY).
+_VOD_RECORD_QUEUES_KEY = "_vod_record_queues"
+
+
+# feature_policy.vod_record_allowed reads a non-list `_vod_record_queues` as
+# "record no queue" and never matches a non-integer (or boolean) entry, so
+# either silently turns recording off. The reload is still accepted, so the
+# boot check is a WARNING; null reads as absent at runtime (every queue).
+def _vod_record_queue_issues(queues: object) -> list[str]:
+    """WARNINGs for a `_vod_record_queues` value the runtime cannot match."""
+    if queues is None:
+        return []
+    if not isinstance(queues, list):
+        found = _describe_json_type(queues)
+        msg = (f"WARNING: '{_VOD_RECORD_QUEUES_KEY}' must be a list of integer "
+               f"queue ids, got {found}; vod_record then records no queue in any mode")
+        return [msg]
+    bad = [q for q in queues if isinstance(q, bool) or not isinstance(q, int)]
+    if not bad:
+        return []
+    listed = ", ".join(repr(q) for q in bad)
+    msg = (f"WARNING: '{_VOD_RECORD_QUEUES_KEY}' entries {listed} are not "
+           f"integer queue ids and never match a queue")
+    return [msg]
+
 
 def _validate_rc_config() -> ValidationResult:
     return _validate_spec(_RC_CONFIG_SPEC)
@@ -564,35 +602,25 @@ def _validate_feature_flags() -> ValidationResult:
                 f"(a '{{...}}' mapping), got {found}"
             ],
         )
-    _KNOWN_MODES = {"sr", "aram", "arena", "brawl", "tft"}
-    # vod_record: RM-637 / ADR-016 OBS match recording, default OFF.
-    _KNOWN_FEATURES = {
-        "sr":    {"live_coaching", "vod_record"},
-        "aram":  {"live_coaching", "vod_record"},
-        "arena": {"live_coaching", "vod_record"},
-        "brawl": {"live_coaching", "vod_record"},
-        "tft":   {"live_coaching", "tft_vision_analysis", "vod_record"},
-    }
-    _VALID_DECISIONS = {"allow", "disabled"}
     issues: List[str] = []
     for key, block in data.items():
         if key.startswith("_"):
             continue  # metadata keys
-        if key not in _KNOWN_MODES:
+        if key not in _FEATURE_FLAGS_MATRIX:
             issues.append(f"WARNING: unknown mode key '{key}'")
             continue
         if not isinstance(block, dict):
             issues.append(f"ERROR: mode '{key}' must be an object, got {type(block).__name__}")
             continue
         for feat, decision in block.items():
-            known = _KNOWN_FEATURES.get(key, set())
-            if feat not in known:
+            if feat not in _FEATURE_FLAGS_MATRIX[key]:
                 issues.append(f"WARNING: unknown feature '{feat}' in mode '{key}'")
-            if decision not in _VALID_DECISIONS:
+            if decision not in _FEATURE_FLAGS_DECISIONS:
                 issues.append(
                     f"ERROR: '{key}.{feat}' has invalid decision {decision!r} "
                     f"(expected 'allow' or 'disabled')"
                 )
+    issues.extend(_vod_record_queue_issues(data.get(_VOD_RECORD_QUEUES_KEY)))
     errors  = [i for i in issues if i.startswith("ERROR")]
     status  = "ERROR" if errors else ("WARNING" if issues else "OK")
     message = f"{len(errors)} error(s), {len(issues)-len(errors)} warning(s)" if issues else "All mode/feature decisions valid"

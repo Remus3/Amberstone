@@ -9,7 +9,7 @@
     "_vod_record_queues": {
       "type": "array",
       "items": { "type": "integer" },
-      "description": "Optional queue allowlist for vod_record (RM-637, ADR-016). Absent = every queue of an opted-in mode."
+      "description": "Optional queue allowlist for vod_record (RM-637, ADR-016). Absent or null = every queue of an opted-in mode. A non-list value or a non-integer entry fails closed at runtime (records nothing / never matches); the boot validator warns on both."
     },
     "sr":    { "$ref": "#/definitions/modePolicy" },
     "aram":  { "$ref": "#/definitions/modePolicy" },

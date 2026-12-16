@@ -17,6 +17,10 @@ behaviour gain.
   inside a function and pins the target-shape, case and privacy splits, so a site cannot change kind under a count that
   happens to stay level.
 
+S144-P-1244: ``core/config_validator.py`` hoisted its three feature_flags tables (``_KNOWN_MODES``,
+``_KNOWN_FEATURES``, ``_VALID_DECISIONS``; private all-caps simple assignments) to module level, so the census is
+82 findings in 42 files.
+
 Test code is not pinned. The run uses NO config (``--isolated``).
 """
 from __future__ import annotations
@@ -49,7 +53,6 @@ _CENSUS = {
     "core/anvil_shadow.py": 1,
     "core/augment_shadow.py": 1,
     "core/champ_select_shadow.py": 1,
-    "core/config_validator.py": 3,
     "core/det_coach_shadow.py": 1,
     "core/ds_coach_shadow.py": 1,
     "core/hz_build_shadow.py": 1,
@@ -159,8 +162,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 85
-    assert len(_CENSUS) == 43
+    assert sum(_CENSUS.values()) == 82  # S144-P-1244: -3 core/config_validator.py
+    assert len(_CENSUS) == 42
     assert _CENSUS["core/minimap_blob_detect.py"] == 11
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
     assert (len(tools), sum(tools.values())) == (6, 15)
@@ -187,11 +190,11 @@ def test_every_site_is_a_function_local_store():
         owners[type(owner).__name__] += 1
         names[name] += 1
         checked += 1
-    assert checked == 85
-    assert dict(shapes) == {"Assign": 72, "tuple_unpack": 13}, f"the target-shape split moved: {dict(shapes)}"
-    assert dict(case) == {"all_caps": 81, "mixed": 4}, f"the case split moved: {dict(case)}"
-    assert dict(private) == {False: 63, True: 22}, f"the privacy split moved: {dict(private)}"
-    assert dict(owners) == {"FunctionDef": 85}, f"a finding left a plain def: {dict(owners)}"
+    assert checked == 82
+    assert dict(shapes) == {"Assign": 69, "tuple_unpack": 13}, f"the target-shape split moved: {dict(shapes)}"
+    assert dict(case) == {"all_caps": 78, "mixed": 4}, f"the case split moved: {dict(case)}"
+    assert dict(private) == {False: 63, True: 19}, f"the privacy split moved: {dict(private)}"
+    assert dict(owners) == {"FunctionDef": 82}, f"a finding left a plain def: {dict(owners)}"
     assert names["ENGINE_VERSION"] == 11
     assert names["_ARAM_MODES"] == 3
 

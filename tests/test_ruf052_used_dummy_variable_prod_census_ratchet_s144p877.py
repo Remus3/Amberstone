@@ -88,7 +88,6 @@ _CENSUS = {
     "coaches/tft_coach.py": 3,
     "core/archetype_picks.py": 2,
     "core/build_order.py": 1,
-    "core/config_validator.py": 3,
     "core/cost_tracker.py": 2,
     "core/daemon_slayer_client.py": 21,
     "core/event_callouts.py": 2,
@@ -147,10 +146,11 @@ _CENSUS = {
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 595, "except": 78}  # S144-P-1106: -3 (_ai, _ai2, _cb)
-_POSITIONS = 634
-_MULTIPLICITY = {1: 595, 2: 39}
-_DISTINCT_NAMES = 556
+# S144-P-1244: -3 more (core/config_validator.py _KNOWN_MODES, _KNOWN_FEATURES, _VALID_DECISIONS hoisted).
+_KINDS = {"assign": 592, "except": 78}  # S144-P-1106: -3 (_ai, _ai2, _cb)
+_POSITIONS = 631
+_MULTIPLICITY = {1: 592, 2: 39}
+_DISTINCT_NAMES = 553
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -238,8 +238,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 673  # S144-P-1106: -3 coaches/aram_coach.py
-    assert len(_CENSUS) == 86
+    assert sum(_CENSUS.values()) == 670  # S144-P-1106: -3 coaches/aram_coach.py; S144-P-1244: -3 core/config_validator.py
+    assert len(_CENSUS) == 85
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
 
