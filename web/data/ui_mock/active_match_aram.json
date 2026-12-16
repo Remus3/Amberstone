@@ -16,7 +16,7 @@
     "action": "Stay back and farm souls - poke with Q at max range",
     "immediate": "Save Q for Yasuo all-in attempt",
     "next": "Wait for Ashe ult to land before committing to fight",
-    "objective": "First Mountain Soul team wins - track at 14:30",
+    "objective": "Poke the enemy tower; do not chase past T1 range without allies.",
     "daemon_slayer_picks": [
       {
         "id": "3036",
