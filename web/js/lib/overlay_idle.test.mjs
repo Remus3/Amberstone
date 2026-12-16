@@ -272,6 +272,38 @@ test("a pointerdown anywhere in the (interactive) overlay still wakes it", () =>
   h.stop();
 });
 
+// ---- S144-U-934: a key press in the (focused, ACTIVE) overlay wakes it ------
+// The overlay window takes keyboard focus only on the operator's explicit
+// ACTIVE intent (rc-shell effectiveFocusable), so a keydown reaching the page
+// is overlay activity by definition, as a pointerdown is. Tab / Enter / arrows
+// through the launcher menu used to leave the HUD receded mid-interaction.
+
+test("a keydown in the (focused) overlay wakes it", () => {
+  const { doc, clock, h } = setup();
+  clock.t += 9000;
+  h.tick();
+  assert.ok(isIdleNow(doc));
+  doc.fire("keydown", doc.body);
+  assert.ok(!isIdleNow(doc), "a key press is overlay activity");
+  // and it restarts the quiet window, not just the attribute
+  clock.t += 7000;
+  h.tick();
+  assert.ok(!isIdleNow(doc), "the quiet window restarts at the key press");
+  clock.t += 2000;
+  h.tick();
+  assert.ok(isIdleNow(doc));
+  h.stop();
+});
+
+test("the keydown listener is capture-phase and stop() removes it", () => {
+  const { doc, h } = setup();
+  const kd = doc.listeners.filter((l) => l.type === "keydown");
+  assert.strictEqual(kd.length, 1, "exactly one keydown listener");
+  assert.strictEqual(kd[0].cap, true, "capture phase: a target handler cannot swallow it");
+  h.stop();
+  assert.strictEqual(doc.listeners.filter((l) => l.type === "keydown").length, 0);
+});
+
 // ---- S144-T-1904: monotonic clock + step-back ------------------------------
 
 test("default clock is monotonic: a wall-clock step does not change the decision", () => {

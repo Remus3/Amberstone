@@ -49,7 +49,7 @@ a6c48b3fdf399e1de9dc6a3b820810638f0cfc32c76918666db39967acc521ef  web/js/lib/mat
 
 ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/overlay_hotkeys.js
 
-3918861b9d9723fc1a45d4371c72e9cc15c981284f645b8de7c602776182ff1a  web/js/lib/overlay_idle.js
+24e08528561b1a65a8b7e94929f4078c188749002e8c1dee8c8660f006529742  web/js/lib/overlay_idle.js
 
 31b02487b0a6687724d32dbafb46a20f64f1d90d6ad1eabf680dda8c5f6b9df2  web/js/lib/overlay_item_radial.js
 
