@@ -360,7 +360,7 @@ test("view model: filters count rows per label; chips are off while a game is li
 test("view model: status texts (warming, set_not_ingested, empty, null)", () => {
   assert.strictEqual(compBookViewModel({ status: "warming", book: null }, "match").status_text, "Comp Book loading");
   const miss = compBookViewModel({ status: "set_not_ingested", live_set: 19, book: null }, "match");
-  assert.strictEqual(miss.status_text, "Set data missing for this set (set 19)");
+  assert.strictEqual(miss.status_text, "Set 19 data missing");
   assert.deepStrictEqual(miss.rows, []);
   assert.strictEqual(compBookViewModel({ status: "empty", book: { comps: [] } }, "lobby").status_text, "No comps yet");
   assert.strictEqual(compBookViewModel(null, "match").status_text, "Comp Book unavailable - will retry");
@@ -372,7 +372,7 @@ test("view model: set_not_ingested never shows another set's comps", () => {
   const vm = compBookViewModel(p, "match");
   assert.strictEqual(vm.rows.length, 0);
   assert.strictEqual(vm.selected_comp_id, null);
-  assert.strictEqual(vm.status_text, "Set data missing for this set (set 19)");
+  assert.strictEqual(vm.status_text, "Set 19 data missing");
 });
 
 test("view model: junk rows and fields degrade to '-', never throw", () => {
@@ -413,7 +413,7 @@ test("mount: constants and first paint (loading state, then the list)", async ()
   const rows = m.sec.byClass("tcb-row");
   assert.strictEqual(rows.length, 4);
   assert.strictEqual(m.sec.byClass("tcb-empty")[0].hidden, true);
-  assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "4 comps - set 18");
+  assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "4 comps - Set 18");
   assert.strictEqual(m.timers.handlers.length, 1);
   assert.strictEqual(m.timers.handlers[0].ms, COMPBOOK_REFRESH_MS);
 });
@@ -692,7 +692,7 @@ test("a later fetch error keeps the last good list and says so", async () => {
 
 test("set_not_ingested, empty and warming draw their text inside the reserved list region", async () => {
   const cases = [
-    [{ status: "set_not_ingested", live_set: 19, set_id: null, book: null }, "Set data missing for this set (set 19)"],
+    [{ status: "set_not_ingested", live_set: 19, set_id: null, book: null }, "Set 19 data missing"],
     [{ status: "empty", set_id: 18, book: { version: "v", selected_comp_id: null, comps: [] } }, "No comps yet"],
     [{ status: "warming", set_id: null, book: null }, "Comp Book loading"],
   ];
@@ -1193,4 +1193,38 @@ test("s189 S3: a collapsed row gives its label its own line (no mid-word wrap be
   assert.ok(rule, "no container rule for the narrow row head");
   assert.ok(/"label\s+label\s+label"/.test(rule[1]), rule[1]);
   assert.ok(/\.tft-compbook \.tcb-row\s*\{[^}]*container-type:\s*inline-size/.test(CSS));
+});
+
+// S144-U-844: the head meta names the count in a word that agrees with it
+// ("1 comp", as the overlay twin's "Comp Book - 1 comp") and the set as the
+// game and the Post Game Review name it ("Set 19", never "set 19"); an empty
+// book with a known set reads "Set 18", never "- - Set 18". The missing-set
+// notice names the set once: "Set 19 data missing", never "Set data missing
+// for this set (set 19)"; with no live set it keeps the overlay twin's words.
+test("S144-U-844: head meta and missing-set notice read as words", () => {
+  const one = payload();
+  one.book.comps = one.book.comps.slice(0, 1);
+  assert.strictEqual(compBookViewModel(payload(), "match").meta_text, "4 comps - Set 18");
+  assert.strictEqual(compBookViewModel(one, "match").meta_text, "1 comp - Set 18");
+  assert.strictEqual(compBookViewModel(payload({ set_id: null }), "match").meta_text, "4 comps");
+  const empty = payload({ status: "empty" });
+  empty.book.comps = [];
+  assert.strictEqual(compBookViewModel(empty, "match").meta_text, "Set 18");
+  assert.strictEqual(compBookViewModel(null, "match").meta_text, "-");
+  assert.strictEqual(compBookViewModel({ status: "set_not_ingested", live_set: 19, set_id: null, book: null }, "match").meta_text, "-");
+  assert.strictEqual(compBookViewModel({ status: "set_not_ingested", live_set: 19, book: null }, "match").status_text, "Set 19 data missing");
+  assert.strictEqual(compBookViewModel({ status: "set_not_ingested", live_set: null, book: null }, "match").status_text, "Set data missing for this set");
+  for (const vm of [compBookViewModel(payload(), "match"), compBookViewModel(one, "lobby"), compBookViewModel(empty, "post")]) {
+    assert.ok(!/\bset \d/.test(vm.meta_text), vm.meta_text);
+    assert.ok(!/\b1 comps\b/.test(vm.meta_text), vm.meta_text);
+    assert.ok(!/^- -/.test(vm.meta_text), vm.meta_text);
+  }
+});
+
+test("S144-U-844: the painted head reads 1 comp - Set 18 for a one-comp book", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.slice(0, 1);
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "match");
+  await flush();
+  assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "1 comp - Set 18");
 });

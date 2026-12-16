@@ -199,13 +199,28 @@ function _rowModel(comp, selectedId) {
   };
 }
 
+// S144-U-844: the head meta. The count in a word that agrees with it ("1
+// comp", as the overlay twin's "Comp Book - 1 comp"), then the set as the
+// game and the Post Game Review name it ("Set 19"), joined by " - ". An empty
+// book of a known set reads "Set 18" alone, never the no-data dash plus the
+// separator ("- - set 18"); "-" only when neither is known.
+function _metaText(count, setId) {
+  const parts = [];
+  if (count > 0) parts.push(count + (count === 1 ? " comp" : " comps"));
+  if (setId !== null) parts.push("Set " + setId);
+  return parts.length ? parts.join(" - ") : DASH;
+}
+
 function _statusText(payload) {
   if (!_isObj(payload)) return "Comp Book unavailable - will retry";
   const status = _str(payload.status);
   if (status === "warming") return "Comp Book loading";
   if (status === "set_not_ingested") {
+    // S144-U-844: name the set once, as the game does ("Set 19 data
+    // missing"), never "Set data missing for this set (set 19)"; with no
+    // live set served, the overlay twin's words.
     const live = _num(payload.live_set);
-    return "Set data missing for this set" + (live === null ? "" : " (set " + live + ")");
+    return live === null ? "Set data missing for this set" : "Set " + live + " data missing";
   }
   if (status === "empty") return "No comps yet";
   return "";
@@ -247,12 +262,14 @@ export function compBookViewModel(payload, phase) {
   for (const r of rows) counts[r.source_label] = (counts[r.source_label] || 0) + 1;
   const origins = LABEL_ORDER.map((label) => ({ label, count: counts[label] || 0 }));
 
+  const setId = p ? _num(p.set_id) : null;
   return {
     status_text: statusText,
+    meta_text: _metaText(rows.length, setId),
     show_fit: showFit,
     fit_text: fitText,
     selected_comp_id: selectedId,
-    set_id: p ? _num(p.set_id) : null,
+    set_id: setId,
     version: usable ? _str(book.version) : "",
     // Source filter chips: lobby / post only (R1: nothing to re-slice live).
     show_filters: phase !== "match" && rows.length > 0,
@@ -584,8 +601,7 @@ function _render(ctl) {
   const sh = ctl.shell;
 
   const count = vm.rows.length;
-  _setText(sh.meta, (count ? count + " comps" : DASH)
-    + (vm.set_id === null ? "" : " - set " + vm.set_id));
+  _setText(sh.meta, vm.meta_text);
   const selectedRow = vm.rows.find((r) => r.is_selected);
   _setAttr(sh.clear, "aria-disabled", selectedRow ? "false" : "true");
   _setAttr(sh.clear, "data-active", selectedRow ? "1" : "0");
