@@ -1816,9 +1816,10 @@
          Replay view (s220 S5); the match id is stashed in
          sessionStorage.rc-replay-focus-match so that page auto-selects
          this match on load. -->
-    <section id="view-last-match" class="view-section" hidden>
+    <section id="view-last-match" class="view-section" hidden
+             aria-labelledby="lm-view-title">
       <div class="view-section-head">
-        <h2>POST GAME REVIEW</h2>
+        <h2 id="lm-view-title">POST GAME REVIEW</h2>
         <span class="view-section-sub" id="lm-meta">loading...</span>
       </div>
       <!-- RM-616 / s134 QA D4: TFT Post Game Review mount. Filled by

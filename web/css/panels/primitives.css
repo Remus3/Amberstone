@@ -465,6 +465,17 @@ body > header { transition: height 180ms ease; }
   outline: none;
   box-shadow: var(--focus-ring);
 }
+/* S144-U-885: a view that scrolls with no control inside (the TFT Post Game
+ * Review at 1600 and 1280 wide) is a Tab stop too. Same ring, outer: an
+ * inset one paints under the opaque cards that scroll past the 2 px edge.
+ * z-index lifts the bottom edge over the footer that follows (the section
+ * is a flex item of body, so no position change and no new containing
+ * block). Pin: test_implicit_scroll_stops_ring_s144u885.py. */
+.view-section:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  z-index: 1;
+}
 /* RM-1785: narrow windows and high zoom (300% of the 1920x920 baseline
  * is 640 wide, 400% is 480; WCAG 1.4.10 reflows at 320) - the 720px line
  * of Home (RM-1431), Active Match (RM-1772) and the view heads
