@@ -25,7 +25,7 @@
 // The four source labels are fixed by the route (R2): PINNED (the operator's
 // own file), OWN-HISTORY, CLUSTER (past lobbies, aggregate) and UNTESTED (the
 // trait-math seeds). UNTESTED never shows a number; a thin own sample says so
-// plainly ("(low)").
+// plainly ("only 2 games").
 //
 // R1 - STATIC. The card never reads game state: no board fit, no owned-unit
 // highlight, no contest count, no re-ordering. render() takes the TFT overlay
@@ -126,16 +126,25 @@ function _sourceLabel(c) {
   return SOURCE_LABELS.includes(c.source_label) ? c.source_label : "UNTESTED";
 }
 
-// "6g avg 3.2" for a measured comp, "UNTESTED" for an untested one (never a
-// number), "2g avg 4.5 (low)" when the sample sits under the games floor.
-function _sampleText(c, label) {
+// "6 games, avg place 3.2" for a measured comp, "UNTESTED" for an untested one
+// (never a number), "only 2 games, avg place 4.5" when the sample sits under
+// the games floor (Risk 9, said plainly). S144-U-835: the old "6g avg 3.2" /
+// "2g avg 4.5 (low)" named neither games nor place, and "(low)" said low what.
+// "avg place", not the dashboard's "average place": the ACTIVE row is 178 px
+// wide. A missing average adds no segment, never a "-".
+// gamesOnly: the PASSIVE pick card's form ("6 games", "only 2 games"). Its
+// metadata row holds the badges too, and a worded place does not fit beside
+// PINNED + INFERRED (68 px left) without a second line the 228 px slot does
+// not have (the worst card measures 225); the place rides the ACTIVE row.
+function _sampleText(c, label, gamesOnly = false) {
   if (label === "UNTESTED") return "UNTESTED";
   const s = _obj(c.sample);
   const games = _int(s.games, 0, 9999);
   if (games === null) return DASH;
   const avg = typeof s.avg_placement === "number" && Number.isFinite(s.avg_placement)
-    ? s.avg_placement.toFixed(1) : DASH;
-  return `${games}g avg ${avg}${s.insufficient === true ? " (low)" : ""}`;
+    ? s.avg_placement.toFixed(1) : null;
+  const n = `${s.insufficient === true ? "only " : ""}${games} ${games === 1 ? "game" : "games"}`;
+  return avg === null || gamesOnly ? n : `${n}, avg place ${avg}`;
 }
 
 function _traits(c) {
@@ -212,6 +221,8 @@ function _selectedModel(c, label, sample) {
     stage_text: stageText,
     traits,
     traits_text: traits.length ? traits.join(", ") : DASH,
+    // S144-U-835: the pick card's own short form; sample_text stays whole
+    card_sample_text: _sampleText(c, label, true),
   };
 }
 
@@ -327,7 +338,12 @@ export const COMPS_OVERLAY_CSS = [
   // bare 0.58 frame the 11 px names measured under contrast over bright game pixels
   P + ".ovc-card { display: flex; flex-direction: column; min-width: 0; padding: 2px 6px;",
   "  border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9); }",
-  P + ".ovc-id { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; }",
+  // S144-U-835: the row wraps, so a sample that does not fit beside its badges
+  // (OWN-HISTORY + INFERRED, 38 px left) drops WHOLE to its own line; no-wrap,
+  // it ran 52 px past the row and the widget's overflow-x cut it ("(low)" was
+  // the cut part).
+  P + ".ovc-id { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;",
+  "  gap: 0 5px; min-width: 0; }",
   // s182 C5: the label is ONE line in the compact in-game card (the full label
   // rides the ACTIVE list row and the dashboard); a long one ellipsises rather
   // than spend a second line of the 228 px budget M1/M2 need.
@@ -670,7 +686,7 @@ function _paint(dom, m, handlers) {
     // the whole text on title so a clamped line is never silently lost
     _setAttr(dom.cardLabel, "title", s.label);
     // an UNTESTED comp's badge already says it; the slot then stays empty
-    _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.sample_text);
+    _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.card_sample_text);
     _setText(dom.carryName, s.carry.name);
     _setText(dom.carryCost, s.carry.cost === null ? DASH : `${s.carry.cost}-cost`);
     _setHidden(dom.carryNote, !s.carry.computed);

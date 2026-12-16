@@ -263,7 +263,7 @@ test("model: the selected comp reads label, badge, sample, carry, items, stages,
   assert.strictEqual(s.comp_id, "op-ahri-line");
   assert.strictEqual(s.label, "Ahri line (own games)");
   assert.strictEqual(s.source_label, "PINNED");
-  assert.strictEqual(s.sample_text, "6g avg 3.2");
+  assert.strictEqual(s.sample_text, "6 games, avg place 3.2");
   assert.strictEqual(s.carry.name, "Ahri");
   assert.strictEqual(s.carry.cost, 4);
   assert.deepStrictEqual(s.carry.items, ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"]);
@@ -315,8 +315,8 @@ test("model: the four source labels, and UNTESTED never carries a number", () =>
   const byLabel = {};
   for (const r of m.list) byLabel[r.source_label] = byLabel[r.source_label] || r; // first of each
   assert.deepStrictEqual(Object.keys(byLabel).sort(), ["CLUSTER", "OWN-HISTORY", "PINNED", "UNTESTED"]);
-  assert.strictEqual(byLabel.PINNED.sample_text, "6g avg 3.2");
-  assert.strictEqual(byLabel.CLUSTER.sample_text, "9g avg 3.9");
+  assert.strictEqual(byLabel.PINNED.sample_text, "6 games, avg place 3.2");
+  assert.strictEqual(byLabel.CLUSTER.sample_text, "9 games, avg place 3.9");
   assert.strictEqual(byLabel.UNTESTED.sample_text, "UNTESTED");
   for (const r of m.list.filter((x) => x.source_label === "UNTESTED")) {
     assert.ok(!/\d/.test(r.sample_text), "no digit on an untested row");
@@ -326,7 +326,33 @@ test("model: the four source labels, and UNTESTED never carries a number", () =>
 test("model: a thin sample is shown plainly as low, never hidden", () => {
   const m = compCardModel(withSelected(readMock(), null), {});
   const row = m.list.find((r) => r.comp_id === "c-5d21e8a0b4");
-  assert.strictEqual(row.sample_text, "2g avg 4.5 (low)");
+  assert.strictEqual(row.sample_text, "only 2 games, avg place 4.5");
+});
+
+// S144-U-835: games and place in words; "6g avg 3.2" named neither, "(low)"
+// named nothing, and a missing average painted "6g avg -".
+test("model: the sample says games and average place in words, singular and partial", () => {
+  const p = withSelected(readMock(), null);
+  const c = p.book.comps.find((x) => x.comp_id === "op-ahri-line");
+  const say = (sample) => {
+    c.sample = sample;
+    return compCardModel(p, {}).list.find((r) => r.comp_id === "op-ahri-line").sample_text;
+  };
+  assert.strictEqual(say({ games: 1, avg_placement: 4, insufficient: true }), "only 1 game, avg place 4.0");
+  assert.strictEqual(say({ games: 1, avg_placement: 2.25 }), "1 game, avg place 2.3");
+  assert.strictEqual(say({ games: 6 }), "6 games");
+  assert.strictEqual(say({ games: 6, avg_placement: null, insufficient: true }), "only 6 games");
+  assert.strictEqual(say({ games: 0, avg_placement: Number.NaN }), "0 games");
+  assert.strictEqual(say({}), "-", "no games count stays the dash");
+  // the PASSIVE pick card's short form: games in words, the place on the ACTIVE row
+  c.sample = { games: 2, avg_placement: 4.5, insufficient: true };
+  const sel = compCardModel(withSelected(p, "op-ahri-line"), {}).selected;
+  assert.strictEqual(sel.sample_text, "only 2 games, avg place 4.5");
+  assert.strictEqual(sel.card_sample_text, "only 2 games");
+  for (const r of compCardModel(withSelected(readMock(), null), {}).list) {
+    assert.ok(!/\b\d+g\b/.test(r.sample_text), r.sample_text);
+    assert.ok(!r.sample_text.includes("(low)") && !r.sample_text.endsWith(" -"), r.sample_text);
+  }
 });
 
 test("model: a solver comp that arrives WITH a sample is still UNTESTED, and an unknown label degrades to UNTESTED", () => {
@@ -490,11 +516,13 @@ test("passive card with a pick: label, badge, sample, carry, items, Start / Fina
   const text = allText(t.body);
   // s182 C5 M1: the compact card paints the opener ("Start") and the FINAL board
   // ("Final") only - Mid is dropped to free the height the 13 px text needs.
-  for (const want of ["Ahri line (own games)", "PINNED", "6g avg 3.2", "Ahri", "Rabadon's Deathcap",
+  for (const want of ["Ahri line (own games)", "PINNED", "6 games", "Ahri", "Rabadon's Deathcap",
     "Blue Buff", "Jeweled Gauntlet", "Start", "Final", "Lillia, Neeko, Gragas, Annie",
     "Akali KDA", "Arcanist 4", "Bodyguard 2"]) {
     assert.ok(text.includes(want), `missing "${want}" in: ${text}`);
   }
+  // S144-U-835: the pick card's metadata row says games in words only
+  assert.strictEqual(t.body.querySelector(".ovc-card").querySelector(".ovc-sample").textContent, "6 games");
   assert.strictEqual(zones(t.body).length, 0, "the passive card is fully click-through");
   assert.ok(!IMPERATIVE.test(text));
   assert.ok(!text.toLowerCase().includes(ENGINE.toLowerCase()));
@@ -564,7 +592,7 @@ test("ACTIVE: each row names its badge, sample and label; the pick is marked", a
   const picked = rows.filter((r) => r.getAttribute("aria-pressed") === "true");
   assert.strictEqual(picked.length, 1);
   assert.ok(picked[0].textContent.includes("Ahri line (own games)"));
-  assert.ok(picked[0].textContent.includes("6g avg 3.2"));
+  assert.ok(picked[0].textContent.includes("6 games, avg place 3.2"));
   const untested = rows.find((r) => r.querySelector(".ovc-label").textContent === "Bodyguard 4");
   assert.ok(untested.textContent.includes("UNTESTED"));
   assert.ok(!/\d/.test(untested.querySelector(".ovc-row-sample").textContent.replace(/Bodyguard 4/, "")));
