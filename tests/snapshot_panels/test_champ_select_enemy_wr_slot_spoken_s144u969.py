@@ -136,7 +136,10 @@ def _cell_ax(page, cid):
     # list between the read and the snapshot still resolves. An EMPTY
     # snapshot is never the state under test (every assertion needs the
     # cell's words), so it is re-taken up to twice: a sibling guard
-    # (S144-U-968) once read '' from a painted slot under load (S144-U-971).
+    # (S144-U-968) once read '' from a painted slot. The cause (S144-U-971,
+    # measured): aria_snapshot resolves the node, then snapshots it in a
+    # second round trip, and a list rebuild between the two leaves it the
+    # detached old node; see _live_ax in that guard.
     loc = page.locator(
         "#view-champ-select #csv-enemies-list li:has("
         f".csv-enemy-wr-slot[data-champ-id='{cid}'])")

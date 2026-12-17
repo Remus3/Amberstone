@@ -45,6 +45,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _UP = "\u25b2"
@@ -115,6 +117,37 @@ def _open(pw_browser, mock_server, path, width=1920, height=920,
 
 def _no_glyph(text: str) -> bool:
     return not any(g in text for g in _GLYPHS)
+
+
+def _live_ax(page, selector, tries=3):
+    # S144-U-971 (cause measured in s144 uiux cycle 909): a live read of
+    # a node the page re-renders. Playwright's Locator.aria_snapshot
+    # (1.59) takes two round trips: it resolves the selector to a
+    # handle, then snapshots that handle, and nothing between them
+    # re-checks that the node is still in the document. The SR Champ
+    # Select view rebuilds #csv-enemies-list (`innerHTML = ""`) three
+    # times in about the first 150 ms of a ?ui_mock=1 boot, and the
+    # slots are painted (from the first fetch) before the last rebuild.
+    # When that rebuild lands between the two round trips, the snapshot
+    # is of the detached old slot and reads '' while the new slot in
+    # the document reads "62%". Measured: 8 of 24 first reads taken
+    # right after the paint wait were '', each with a rebuild in the
+    # window (one boot traced for 6 s: no rebuild after the third). The
+    # new slot is painted in the same task from the settled cache, so a
+    # retake (the locator resolves afresh) reads it. An empty read is
+    # never the state under
+    # test here (every caller asserts on the node's words), so it is
+    # retaken at most tries - 1 times; a last '' is returned as it is
+    # and fails the caller's assertion loudly.
+    loc = page.locator(selector)
+    ax = ""
+    for i in range(tries):
+        if i:
+            page.wait_for_timeout(100)
+        ax = loc.aria_snapshot(timeout=10_000)
+        if ax.strip():
+            break
+    return ax
 
 
 def test_every_family_draws_the_glyph_and_reads_a_word_or_nothing(
@@ -200,9 +233,10 @@ def test_champ_select_enemy_slots_speak_the_band(mock_server, pw_browser):
         for cid, (band, glyph, word) in want.items():
             s = by[cid]
             assert band in s["cls"], s
-            ax = page.locator(
+            ax = _live_ax(
+                page,
                 "#view-champ-select #csv-enemies-list"
-                f" .csv-enemy-wr-slot[data-champ-id='{cid}']").aria_snapshot()
+                f" .csv-enemy-wr-slot[data-champ-id='{cid}']")
             assert s["text"] in ax, (s, ax)
             assert _no_glyph(ax), (s, ax)
             if glyph:
@@ -217,6 +251,49 @@ def test_champ_select_enemy_slots_speak_the_band(mock_server, pw_browser):
         assert errors == [], errors
     finally:
         ctx.close()
+
+
+class _FakeLocator:
+    def __init__(self, reads):
+        self.reads = list(reads)
+        self.calls = 0
+
+    def aria_snapshot(self, timeout=None):
+        self.calls += 1
+        return self.reads.pop(0)
+
+
+class _FakePage:
+    def __init__(self, reads):
+        self.loc = _FakeLocator(reads)
+        self.selectors: list[str] = []
+        self.waits = 0
+
+    def locator(self, selector):
+        self.selectors.append(selector)
+        return self.loc
+
+    def wait_for_timeout(self, _ms):
+        self.waits += 1
+
+
+@pytest.mark.parametrize(("reads", "want", "calls", "waits"), [
+    # A first read that is not empty is taken as it is: no retake.
+    (["- text: Favoured 62%"], "- text: Favoured 62%", 1, 0),
+    # A detached-node '' (S144-U-971) is retaken; the retake reads it.
+    (["", "- text: Favoured 62%"], "- text: Favoured 62%", 2, 1),
+    (["", " \n", "- text: 50%"], "- text: 50%", 3, 2),
+    # Bounded: a node that keeps reading '' is never retaken a fourth
+    # time, and the '' is returned so the caller's assertion fails.
+    (["", "", "", "- text: late"], "", 3, 2),
+])
+def test_live_ax_retakes_only_an_empty_read(reads, want, calls, waits):
+    page = _FakePage(reads)
+    assert _live_ax(page, "#x") == want
+    assert page.loc.calls == calls
+    assert page.waits == waits
+    # One lazy locator: each retake resolves the selector afresh.
+    assert page.selectors == ["#x"]
 
 
 def test_build_insights_wpa_cells_never_read_the_triangle(
