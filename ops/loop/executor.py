@@ -153,7 +153,7 @@ _DONE_SHA_RE = re.compile(r"[0-9a-f]{7,64}", re.ASCII)
 
 def done_sha(raw: object) -> str:
     """Return a cycle's reported sha as a lower-case 7..64 hex id, else ""."""
-    # "" is the controller's cue to read HEAD itself (`rec.sha or head()`).
+    # "" is the controller's cue to read HEAD alone (cycle_sha in the controller).
     # DONE_SCHEMA types sha as any string, so model text must not stand in
     # for a commit: it would steer the no-progress guard and the audit range.
     if not isinstance(raw, str):

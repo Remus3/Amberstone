@@ -467,6 +467,29 @@ def git(*args):
 def head():
     return git("rev-parse", "HEAD")
 
+
+def cycle_sha(reported: object) -> str:
+    """Return HEAD as the cycle's commit, cross-checking the reported sha."""
+    # S144-P-1269. DONE_SCHEMA asks for "the live git HEAD after your commit",
+    # so HEAD is the authority. A reported id is model text even after
+    # executor.done_sha vets its shape: a fabricated id kept the no-progress
+    # guard from ever firing, an abbreviated one never equalled the 40-char
+    # prev_sha, and an older real commit was audited instead of what landed.
+    # A report that does not resolve to HEAD is logged and HEAD wins. Only when
+    # HEAD cannot be read does a vetted report stand in, as it did before.
+    here = head()
+    sha = executor.done_sha(reported)
+    if not sha:
+        return here
+    if not here:
+        log(f"HEAD unreadable; using the reported sha {sha[:12]}")
+        return sha
+    named = _rev_parse(f"{sha}^{{commit}}").lower()
+    if named != here:
+        what = f"names {named[:8]}" if named else "names no commit"
+        log(f"done sha {sha[:12]} {what}, not HEAD {here[:8]}; using HEAD")
+    return here
+
 def _rev_parse(ref):
     """Resolve a git ref to a sha, or '' when it does not exist (e.g. HEAD~2 in a
     young repo). git() already degrades a bad ref / failure to '' (rev-parse
@@ -1609,7 +1632,7 @@ def main():
         prog.complete("C2")
         done = rec.raw
         last_done = done
-        new_sha = rec.sha or head()
+        new_sha = cycle_sha(rec.sha)
         log(f"cycle {cycle}: claude.done sha={new_sha[:8]} tests={done.get('tests_pass')} regress={done.get('regressions')}")
 
         claude_info = meter(start_ts)  # informational only - NO cap on Claude (operator directive)

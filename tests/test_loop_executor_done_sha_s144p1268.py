@@ -219,10 +219,12 @@ def test_the_controller_falls_back_to_head_and_can_log_it(raw):
     assert f"{new_sha[:8]}" == "ffffffff"
 
 
-def test_the_controller_still_reads_rec_sha_first():
-    """Pin the seam this fix relies on, so a controller rewrite re-opens it."""
+def test_the_controller_still_reads_rec_sha_through_its_seam():
+    """Pin the seam this fix relies on, so a controller rewrite re-opens it.
+    S144-P-1269 moved the C2 read from `rec.sha or head()` to cycle_sha(),
+    which reads HEAD itself and only cross-checks rec.sha."""
     src = (ROOT / "ops" / "loop" / "loop_controller.py").read_text(encoding="utf-8")
-    assert "new_sha = rec.sha or head()" in src
+    assert "new_sha = cycle_sha(rec.sha)" in src
 
 
 def test_done_schema_still_types_sha_as_a_bare_string():
