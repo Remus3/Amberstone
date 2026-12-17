@@ -23,7 +23,9 @@ assign these names directly), so the sites are counted, not rewritten.
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 545 findings in 147 files (counts quoted above are
-earlier measurements; the pinned constants below are authoritative).
+earlier measurements; the pinned constants below are authoritative). S144-Q-236 (queue cycle 535) added two on
+purpose: dashboard/routes_ds_knobs.py declares ``_SNAPSHOT_BUILT`` beside ``_SNAPSHOT`` in its two existing
+``global`` statements, the routes_ds_relscore patch-flip shape (547 findings, 492 positions, 320 statements).
 """
 from __future__ import annotations
 
@@ -147,7 +149,7 @@ _CENSUS = {
     "dashboard/routes_coach_choice.py": 1,
     "dashboard/routes_damage_mix.py": 4,
     "dashboard/routes_dictionary.py": 1,
-    "dashboard/routes_ds_knobs.py": 2,
+    "dashboard/routes_ds_knobs.py": 4,
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_ds_profile.py": 4,
     "dashboard/routes_ds_relscore.py": 4,
@@ -264,7 +266,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 545
+    assert sum(_CENSUS.values()) == 547
     assert len(_CENSUS) == 147
 
 
@@ -284,8 +286,8 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 542, "method": 3}
-    assert len(positions) == 490
+    assert scope == {"function": 544, "method": 3}
+    assert len(positions) == 492
     assert len(statements) == 320
 
 

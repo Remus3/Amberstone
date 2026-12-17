@@ -45,6 +45,8 @@ Re-pinned at the s182 Comp Book merge: ``dashboard/routes_tft.py`` 27 -> 26 (the
 
 Re-pinned at the s197 true-audit landing to the merged tree: 1266 findings in 325 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+S144-Q-236 (queue cycle 535): the ``under_if`` split 203 -> 202. ``dashboard/routes_ds_knobs.py`` ``_get_snapshot`` now
+imports ``DataSnapshot`` past its patch-flip check instead of under ``if _SNAPSHOT is None``; the file's count is unchanged.
 """
 from __future__ import annotations
 
@@ -420,7 +422,7 @@ _TOP_DIRS = {
 }
 _SPLITS = {
     "import": 247, "from": 1019, "relative": 60, "in_function": 1266, "method": 288, "nested": 5,
-    "async": 15, "under_try": 632, "under_if": 203, "multiline": 40,
+    "async": 15, "under_try": 632, "under_if": 202, "multiline": 40,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).
