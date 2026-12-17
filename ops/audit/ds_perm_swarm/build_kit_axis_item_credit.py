@@ -148,8 +148,10 @@ def _ds_patch() -> str:
     return text
 
 
-def _items_index() -> dict:
-    raw = json.loads((_DS_DIR / _ds_patch() / "items.json").read_text(encoding="utf-8"))
+def _items_index(patch: str | None = None) -> dict:
+    if patch is None:
+        patch = _ds_patch()
+    raw = json.loads((_DS_DIR / patch / "items.json").read_text(encoding="utf-8"))
     return raw.get("data", raw)
 
 
@@ -288,11 +290,14 @@ def _ezreal_from_rewind(items: dict) -> list[dict]:
 
 
 def build() -> dict:
-    items = _items_index()
+    # S144-Q-493: read the pointer ONCE, so the _meta.ds_patch stamp names the
+    # catalog the picks were resolved against even if current.txt moves
+    # mid-build (the S144-T-2801 shape of the survivability builders).
+    patch = _ds_patch()
+    items = _items_index(patch)
     rows = _report_rows()
     champs: dict[str, dict] = {}
     for champ, axis in _CHAMP_AXIS.items():
-        allow = _AXIS_ITEM_IDS[axis]
         picked: list[dict] = []
         if champ == "Ezreal":
             src = _ezreal_from_rewind(items)
@@ -301,7 +306,9 @@ def build() -> dict:
             src = r.get("buried_winners", []) if r else []
         for b in src:
             iid = str(b.get("id"))
-            if iid not in allow:
+            # The axis allow-set is read inline (not bound) so the S144-Q-493
+            # `patch` local keeps build() inside the PLR0914 census bound.
+            if iid not in _AXIS_ITEM_IDS[axis]:
                 continue
             if int(b.get("n") or 0) < _MIN_N:
                 continue
@@ -340,7 +347,7 @@ def build() -> dict:
         "_meta": {
             "source": "DSP11 build_kit_axis_item_credit.py",
             "anchored_to": "ops/audit/ds_perm_swarm/report/dsp10_consolidated.json, then fresh-DB gated against rewind_history.db (all modes)",
-            "ds_patch": _ds_patch(),
+            "ds_patch": patch,
             "min_rewind_n": _MIN_N,
             "note": "DEFAULT-OFF prefer_kit_axis_by_win seam input. Cluster A excluded (operator-gated). Every pick fresh-DB re-validated: buried-winner floats must clear the current all-mode champ baseline, off-class staples keep within the band.",
         },
