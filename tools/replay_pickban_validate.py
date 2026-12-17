@@ -148,10 +148,18 @@ def wilson_interval(successes: int, n: int, z: float = 1.96) -> Tuple[Optional[f
 
 
 def _current_patch() -> str:
+    # The pointer may carry a UTF-8 BOM; anything but one patch name is ""
+    # (no targets), so load_targets never reads outside the DS root
+    # (S144-Q-488). Imported here for the reason _write_report gives.
+    if str(_ROOT) not in sys.path:
+        sys.path.insert(0, str(_ROOT))
+    from core.ds_patch_resolver import is_patch_name
+
     try:
-        return (_DS_DATA / "current.txt").read_text(encoding="utf-8").strip()
-    except OSError:
+        text = (_DS_DATA / "current.txt").read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError):
         return ""
+    return text if is_patch_name(text) else ""
 
 
 def load_targets(path: Optional[Path] = None) -> Dict[str, Dict[str, set]]:

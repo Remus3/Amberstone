@@ -547,7 +547,7 @@ _CENSUS = {
     'tools/gated_g418_jhin_lethality.py': 1,
     'tools/gated_g426_pgr_edge.py': 1,
     'tools/gated_g505_mode_mods.py': 9,
-    'tools/gated_g5_focus_layout.py': 3,
+    'tools/gated_g5_focus_layout.py': 4,
     'tools/gated_g704_st_census.py': 1,
     'tools/gated_g714_hp_curve.py': 1,
     'tools/gated_g715_crit_share.py': 1,
@@ -669,7 +669,7 @@ _CODES = {
     "B018": 1,
     "BLE001": 1845,
     "D401": 1,
-    "E402": 410,
+    "E402": 411,
     "E501": 1,
     "E731": 2,
     "F401": 31,
@@ -758,9 +758,10 @@ def test_census_totals():
     # s194: +1 scripts/precommit_msg_check.py (optional warn-only module fails open, BLE001; re-derived).
     # RM-2017: -1 core/archetype_picks.py, -1 core/build_planner/kit_synergy.py (BLE001 pointer reads narrowed).
     # S144-Q-483: -1 core/build_order_precompute.py, -1 core/laning_scenario_precompute.py (resolve_patch narrowed).
-    assert sum(_CENSUS.values()) == 2389  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    # S144-Q-488: +1 tools/gated_g5_focus_layout.py (E402, the is_patch_name import after its sys.path insert).
+    assert sum(_CENSUS.values()) == 2390  # s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 602
-    assert sum(_CODES.values()) == 2389 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2390 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

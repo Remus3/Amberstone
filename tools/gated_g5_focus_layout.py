@@ -74,6 +74,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import focus_board_live as fbl  # noqa: E402
+from core.ds_patch_resolver import is_patch_name  # noqa: E402
 from tools.gated_frame_readback import main_checkout  # noqa: E402
 from tools.gated_g717_arena_readback import (  # noqa: E402
     after,
@@ -98,9 +99,13 @@ def load_json(path: Path | None) -> Any:
 
 def load_champions(root: Path = _ROOT) -> dict:
     """DDragon ``data`` (id -> record with ``key`` / ``name``) for the pinned patch."""
+    # The pointer may carry a UTF-8 BOM; only one patch name is joined, so a
+    # path token never reads champions.json outside the DS root (S144-Q-488).
     try:
-        patch = (root / DS_DATA_REL / "current.txt").read_text(encoding="utf-8").strip()
+        patch = (root / DS_DATA_REL / "current.txt").read_text(encoding="utf-8-sig").strip()
     except (OSError, UnicodeDecodeError):
+        return {}
+    if not is_patch_name(patch):
         return {}
     doc = load_json(root / DS_DATA_REL / patch / "champions.json")
     data = doc.get("data") if isinstance(doc, dict) else None

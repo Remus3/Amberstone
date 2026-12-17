@@ -47,6 +47,9 @@ Re-pinned at the s197 true-audit landing to the merged tree: 1266 findings in 32
 earlier measurements; the pinned constants below are authoritative).
 S144-Q-236 (queue cycle 535): the ``under_if`` split 203 -> 202. ``dashboard/routes_ds_knobs.py`` ``_get_snapshot`` now
 imports ``DataSnapshot`` past its patch-flip check instead of under ``if _SNAPSHOT is None``; the file's count is unchanged.
+S144-Q-488 (queue cycle 546): +1, 1267 findings. ``tools/replay_pickban_validate.py`` ``_current_patch`` imports
+``is_patch_name`` in the function for the reason its ``_write_report`` gives (a script run has tools/ on sys.path);
+``from`` 1019 -> 1020, ``in_function`` 1266 -> 1267, ``tools`` 202 -> 203.
 """
 from __future__ import annotations
 
@@ -372,7 +375,7 @@ _CENSUS = {
     'tools/replay_build_order_validate.py': 4,
     'tools/replay_laning_verdict_validate.py': 5,
     'tools/replay_matchup_validate.py': 3,
-    'tools/replay_pickban_validate.py': 1,
+    'tools/replay_pickban_validate.py': 2,  # S144-Q-488: _current_patch takes is_patch_name the way _write_report takes polled_json
     'tools/replay_roster_pull.py': 1,
     'tools/rofl_archiver.py': 1,
     'tools/run_packaged_smoke.py': 1,
@@ -400,7 +403,7 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1266  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
+_TOTAL = 1267  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends); S144-Q-488: +1 tools/replay_pickban_validate.py
 _FILES = 325
 _TOP_DIRS = {
     '<root>': 21,
@@ -417,11 +420,11 @@ _TOP_DIRS = {
     'ops': 94,
     'scripts': 14,
     'tft': 93,
-    'tools': 202,
+    'tools': 203,
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 247, "from": 1019, "relative": 60, "in_function": 1266, "method": 288, "nested": 5,
+    "import": 247, "from": 1020, "relative": 60, "in_function": 1267, "method": 288, "nested": 5,
     "async": 15, "under_try": 632, "under_if": 202, "multiline": 40,
 }
 
