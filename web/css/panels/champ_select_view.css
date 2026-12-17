@@ -2269,10 +2269,16 @@
   grid-template-columns: 30px 1fr;
   align-items: center;
   column-gap: 8px;
-  /* s214 v6: width matches the badge above (130px) so they share a
-   * right boundary. min-height bumped 32->38px to accommodate a
-   * guaranteed-2-row keystone name below. */
-  width: 130px;
+  /* s214 v6: width matches the badge above so they share a right
+   * boundary. min-height bumped 32->38px to accommodate a
+   * guaranteed-2-row keystone name below.
+   * S144-U-958: the badge is 200 px (--csv-badge-w, operator 2026-05-23
+   * round 2) but this strip had stayed 130 px, a 92 px name column:
+   * "Grasp of the Undying" wrapped to 3 lines (the 2-line slot cut
+   * "Undying") and "Stormraider's" (109 px) was cut sideways. 200 px
+   * gives a 162 px column; min() keeps it inside a narrower meta.
+   * Pin: tests/snapshot_panels/test_csv_keystone_name_whole_s144u958.py. */
+  width: min(200px, 100%);
   min-height: 38px;
   border-radius: 4px;
   cursor: help;
@@ -2326,7 +2332,15 @@
   word-break: normal;
   overflow-wrap: normal;
   overflow: hidden;
-  height: 2.3em;
+  /* S144-U-958: the face's content area is taller than the 1.15 line,
+   * so a 2.3em clip cut the second line's descenders (1-8 px of ink on
+   * "Glacial Augment" / "Lethal Tempo"). The clip box reaches 0.15em
+   * under the second line (border-box, so the height carries it) and
+   * the equal negative margin gives it back: the slot stays 2.3em and a
+   * third line still never shows (the S144-U-957 pattern). */
+  height: 2.45em;
+  padding-bottom: 0.15em;
+  margin-bottom: -0.15em;
   min-width: 0;
   /* S144-U-878: a hidden (failed) icon never moves the name into the
    * 30 px disc column. */

@@ -116,6 +116,10 @@ S144-U-957 raised last_match.css 464 bytes (71188): the Post Game Review
 hero champion name's clip box reaches 0.15em under its last line
 (padding-bottom, given back by an equal negative margin), so the bottoms
 of g / y / p are no longer cut off.
+S144-U-958 raised champ_select_view.css 896 bytes (119046): the build row
+keystone strip takes the badge's 200 px (it had stayed 130 px, so "Grasp
+of the Undying" lost its third line and "Stormraider's" was cut sideways)
+and the name's 2-line clip box reaches 0.15em under its second line.
 """
 import re
 import subprocess
@@ -130,7 +134,7 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 72943,
-    "web/css/panels/champ_select_view.css": 118150,
+    "web/css/panels/champ_select_view.css": 119046,
     "web/css/panels/header.css": 193051,
     "web/css/panels/last_match.css": 71188,
 }
