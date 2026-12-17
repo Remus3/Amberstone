@@ -1029,11 +1029,11 @@ def _retaint(stmt, tainted, late=frozenset()) -> None:
     # a store off any receiver but `self` may land on a class
     # (`C.g = lambda self, m: ...`, `cls.g = ...`), which binds `self`.
     # S144-Q-96: so is a mutating helper (`_MUTATTR`, `_attr_store_marks`).
+    # S144-Q-496: and an attribute inside a tuple / list target, split as
+    # the names are (`_attr_bindings`: `self.p, n = log.info, 1`).
     attr_marks = set()
     for target in targets if plain else []:
-        if isinstance(target, ast.Attribute):
-            attr_marks |= _attr_store_marks(target.attr, target.value, value,
-                                            tainted, late)
+        attr_marks |= _attr_bindings(target, value, tainted, late)
     tainted |= attr_marks
     # RM-1794: the object marks the binding makes, judged before it ends
     # the targets' own marks (`a = a.q` still reaches what `a` did).
@@ -2214,8 +2214,13 @@ def _alias_bindings(target, value, tainted):
     element on either side (`p, q = log.info, fetch` makes only `p` an
     alias). Any other split of a literal value - a starred side or a length
     mismatch - marks EVERY name in the target if ANY leaf of the value is a
-    logging function or logger object: the safe side. A non-literal value
-    (`p, q = pair()`) is not tracked (residual)."""
+    logging function or logger object: the safe side. S144-Q-496: a
+    tuple / list target over a non-literal value (`p, q = xs`) unpacks an
+    element of it (`_unpacked_leaves`), so every name is judged as `xs[0]`
+    is, as a `for` over it binds its target (S144-Q-495). Residual: a
+    value only a def's `return` hands back (`p, q = pair()` after
+    `def pair(): return log.info, fetch`) is not read: no binding records
+    what a call returns."""
     if isinstance(target, ast.Name):
         return [(target, _log_alias_kind(value, tainted),
                  _is_logger_expr(value, tainted))]
@@ -2226,7 +2231,7 @@ def _alias_bindings(target, value, tainted):
                         for e in target.elts + value.elts)):
         return [b for t, v in zip(target.elts, value.elts)
                 for b in _alias_bindings(t, v, tainted)]
-    leaves = _literal_elts(value)
+    leaves = _unpacked_leaves(target, value)
     if not leaves:
         return []
     kinds = {_log_alias_kind(e, tainted) for e in leaves}
@@ -2238,6 +2243,83 @@ def _alias_bindings(target, value, tainted):
     plain = {id(n) for n in _target_names(target)}
     return [(n, is_alias if id(n) in plain else (_ELT if is_alias else False), is_obj)
             for n in _target_names(target, held=True)]
+
+
+def _element_of(value):
+    """S144-Q-495 / S144-Q-496: a synthesized `value[0]`, read as any
+    element of `value` is (the marks have no index)."""
+    return ast.Subscript(value=value, slice=ast.Constant(value=0), ctx=ast.Load())
+
+
+def _unpacked_leaves(target, value):
+    """S144-Q-496: the values a split of `value` over `target` may bind
+    to one of its parts: the leaves of a literal (`_literal_elts`), or,
+    for a tuple / list target over a non-literal value (`p, q = xs`), one
+    element of it (`_element_of`). Empty for anything else."""
+    leaves = _literal_elts(value)
+    if leaves is None and isinstance(target, (ast.Tuple, ast.List)):
+        return [_element_of(value)]
+    return leaves or []
+
+
+def _target_attrs(target, held=False):
+    """S144-Q-496: the attribute targets inside a binding target, as
+    `_target_names` gives its plain names: a bare attribute, or one inside
+    a tuple / list target (a starred tuple / list unpacks into its parts).
+    A starred attribute (`*self.p`) binds a LIST, kept only with `held`."""
+    if isinstance(target, ast.Attribute):
+        return [target]
+    if isinstance(target, ast.Starred):
+        inner = target.value
+        if isinstance(inner, (ast.Tuple, ast.List)):
+            return _target_attrs(inner, held)
+        return [inner] if held and isinstance(inner, ast.Attribute) else []
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [a for elt in target.elts for a in _target_attrs(elt, held)]
+    return []
+
+
+def _attr_bindings(target, value, tainted, late=frozenset()):
+    """S144-Q-496: the attribute marks (`_attr_store_marks`) binding
+    `target` from `value` makes, split as `_alias_bindings` splits the
+    plain names: a bare attribute takes the whole value (`self.p =
+    log.info`), a tuple / list target is paired BY POSITION with a literal
+    of the same length and no starred element (`self.p, n = log.info, 1`),
+    and any other split gives EVERY attribute in the target the union of
+    the marks of what `_unpacked_leaves` gives (a non-literal value's
+    element included: `self.p, n = xs`), the safe side. A starred
+    attribute (`n, *self.fs = 1, log.info`) holds a LIST of them, so it is
+    marked as a container holding one (`_LOGELTATTR`)."""
+    if isinstance(target, ast.Attribute):
+        return _attr_store_marks(target.attr, target.value, value, tainted, late)
+    if (isinstance(target, (ast.Tuple, ast.List))
+            and isinstance(value, (ast.Tuple, ast.List))
+            and len(target.elts) == len(value.elts)
+            and not any(isinstance(e, ast.Starred)
+                        for e in target.elts + value.elts)):
+        return set().union(*(_attr_bindings(t, v, tainted, late)
+                             for t, v in zip(target.elts, value.elts)))
+    leaves = _unpacked_leaves(target, value)
+    plain = {id(a) for a in _target_attrs(target)}
+    marks = set()
+    for attr in _target_attrs(target, held=True):
+        for leaf in leaves:
+            held = leaf if id(attr) in plain else ast.List(elts=[leaf], ctx=ast.Load())
+            marks |= _attr_store_marks(attr.attr, attr.value, held, tainted, late)
+    return marks
+
+
+def _iter_attr_bindings(target, iterable, tainted, late=frozenset()):
+    """S144-Q-496: the attribute marks a `for` or comprehension target
+    makes (`for self.p in (log.info,)`), unioned over the items as
+    `_iter_alias_bindings` unions the names: a literal's or a
+    comprehension's items (`_iter_item_views`), or one element of any
+    other iterable (`for self.p in xs`)."""
+    if isinstance(iterable, (ast.List, ast.Tuple, ast.Set, ast.Dict)
+                  + _COMPREHENSIONS):
+        return set().union(*(_attr_bindings(target, item, view, late)
+                             for item, view in _iter_item_views(iterable, tainted, late)))
+    return _attr_bindings(target, _element_of(iterable), tainted, late)
 
 
 def _held_views(expr, tainted):
@@ -2313,7 +2395,7 @@ def _iter_alias_bindings(target, iterable, tainted):
                   + _COMPREHENSIONS):
         return [b for item, view in _iter_item_views(iterable, tainted)
                 for b in _alias_bindings(target, item, view)]
-    elt = ast.Subscript(value=iterable, slice=ast.Constant(value=0), ctx=ast.Load())
+    elt = _element_of(iterable)
     is_alias = _log_alias_kind(elt, tainted)
     is_obj = _is_logger_expr(elt, tainted)
     return [(n, is_alias, is_obj) for n in _target_names(target, held=True)]
@@ -3023,7 +3105,11 @@ def _comp_bind(gen, view, late):
     wrappers = _iter_wrapper_bindings(gen.target, gen.iter, view, late)
     muts = _iter_wrapper_bindings(gen.target, gen.iter, view, late,
                                   _value_mut_specs)    # S144-Q-96
-    inner = set(view)
+    # S144-Q-496: an attribute target (`[self.p(m) for self.p in xs]`).
+    # Residual: its mark stays in the view; the store outlives the
+    # comprehension, but a read after it is not reached.
+    attr_marks = _iter_attr_bindings(gen.target, gen.iter, view, late)
+    inner = set(view) | attr_marks
     # RM-1794: the target is the comprehension's own name.
     _drop_target_aliases(gen.target, inner)
     _bind_names(gen.target, found, inner, clear=False)
@@ -3432,9 +3518,48 @@ def _iter_kind_bindings(target, iterable):
     """RM-1563: `_kind_bindings` for a class-level `for` target over each
     item of a literal iterable (`for h in (g,)`), unioned over the items.
     S144-Q-79: the items are `_iter_items`' (a dict display's keys, a
-    starred literal spliced item by item); a comprehension iterable is not
-    read here (no state to bind its generators against: residual)."""
+    starred literal spliced item by item). S144-Q-496: a comprehension
+    iterable yields its element (a dict comprehension its key), bound as
+    a `for` target over it would be, with a name its own generators bind
+    read as what they bind it to (`_comp_kind_bindings`), so
+    `for h in [g for g in (staticmethod(...),)]` binds `h` as `static`."""
+    if isinstance(iterable, _COMPREHENSIONS):
+        return _comp_kind_bindings(target, iterable)
     return [b for item in _iter_items(iterable) for b in _kind_bindings(target, item)]
+
+
+def _comp_kind_bindings(target, comp):
+    """S144-Q-496: `_kind_bindings` for `target` over the element of
+    comprehension `comp`. Its generators are read in order, each over
+    `_iter_kind_bindings` of its iterable, and an alias source that names
+    one of the comprehension's own targets is replaced by what that target
+    was bound to: the comprehension's names never reach the class body. A
+    source no generator binds stays a class-level alias (the outermost
+    iterable is read in the class scope), the safe side."""
+    local = {}
+
+    def resolve(own, sources):
+        own, rest = set(own), set()
+        for s in sources:
+            if s in local:
+                own |= local[s][0]
+                rest |= local[s][1]
+            else:
+                rest.add(s)
+        return own, rest
+
+    for gen in comp.generators:
+        for name, own, sources in _iter_kind_bindings(gen.target, gen.iter):
+            got = resolve(own, sources)
+            have = local.setdefault(name, (set(), set()))
+            have[0].update(got[0])
+            have[1].update(got[1])
+    elt = comp.key if isinstance(comp, ast.DictComp) else comp.elt
+    out = []
+    for name, own, sources in _kind_bindings(target, elt):
+        got = resolve(own, sources)
+        out.append((name, got[0], got[1]))
+    return out
 
 
 def _class_attr_marks(body, out, cls_name=""):
@@ -3764,6 +3889,11 @@ class _Flow:
                     # manager enters, so every name it binds may be one.
                     for name in _target_names(item.optional_vars, held=True):
                         _bind_log_alias(name, False, state, is_obj)
+                    # S144-Q-496: so may every attribute it stores
+                    # (`with get_logger() as self.lg`), add-only.
+                    if is_obj:
+                        state |= {_LOGOBJATTR + a.attr for a in
+                                  _target_attrs(item.optional_vars, held=True)}
             # Any context manager may SUPPRESS an exception from its body
             # (`contextlib.suppress`), so every state seen inside the body can
             # resume after the `with` - even when the body ends in a return,
@@ -3831,6 +3961,9 @@ class _Flow:
         wrappers = _iter_wrapper_bindings(stmt.target, stmt.iter, state, self.ever)
         muts = _iter_wrapper_bindings(stmt.target, stmt.iter, state, self.ever,
                                       _value_mut_specs)    # S144-Q-96
+        # S144-Q-496: an attribute target (`for self.p in (log.info,)`)
+        # makes the marks a store of each item makes, add-only.
+        attr_marks = _iter_attr_bindings(stmt.target, stmt.iter, state, self.ever)
 
         def run_pass(entry):
             # The target is assigned once per item, so a sink in it
@@ -3838,6 +3971,7 @@ class _Flow:
             body_in = self._expr_step([stmt.target], stmt, entry)
             _drop_target_aliases(stmt.target, body_in)    # RM-1794
             _bind_names(stmt.target, found, body_in, clear=False)
+            body_in |= attr_marks    # S144-Q-496
             # RM-1563: add-only, like the value binding above; RM-1563:
             # so is a wrapper (`for h in (g,)`).
             for name, is_alias, is_obj in aliases:
@@ -6725,6 +6859,97 @@ _CHECKER_SAMPLES = (
     ("a wrapper parameter shadows an enclosing container's element mark",
      "def f(url):\n    xs = [log.info]\n    def h(xs, m):\n        xs[0](m)\n"
      "    h([fetch], url)\n", False),
+    # S144-Q-496: an attribute inside any binding target - a `for`, a
+    # comprehension, a tuple / list / starred assignment, a with-as -
+    # makes the marks a plain attribute store makes (`_attr_bindings`,
+    # `_iter_attr_bindings`); a tuple / list target over a non-literal
+    # value unpacks an element of it (`_unpacked_leaves`); and a
+    # class-level `for` over a comprehension binds its target's method
+    # kinds through the comprehension's own names (`_comp_kind_bindings`).
+    ("for attribute target over a literal of logging functions",
+     "class C:\n    def f(self, url):\n        for self.p in (log.info,):\n"
+     "            self.p(url)\n", True),
+    ("for attribute target over a literal of logger objects",
+     "class C:\n    def f(self, url):\n        for self.lg in (logging.getLogger(),):\n"
+     "            self.lg.info(url)\n", True),
+    ("for attribute target over a literal of containers",
+     "class C:\n    def f(self, url):\n        for self.fs in ([log.info],):\n"
+     "            self.fs[0](url)\n", True),
+    ("for tuple target holding an attribute",
+     "class C:\n    def f(self, url):\n        for self.p, n in ((log.info, 1),):\n"
+     "            self.p(url)\n", True),
+    ("for attribute target over a name holding logging functions",
+     "class C:\n    def f(self, url):\n        xs = [log.info]\n"
+     "        for self.p in xs:\n            self.p(url)\n", True),
+    ("for tuple target holding an attribute over a non-literal",
+     "class C:\n    def f(self, url):\n        xs = [(log.info, 1)]\n"
+     "        for self.p, n in xs:\n            self.p(url)\n", True),
+    ("for attribute target read after the loop off another receiver",
+     "def f(o, url):\n    for o.p in (log.info,):\n        pass\n    o.p(url)\n", True),
+    ("comprehension attribute target",
+     "class C:\n    def f(self, url):\n"
+     "        [self.p(url) for self.p in (log.info,)]\n", True),
+    ("tuple assignment target holding an attribute",
+     "class C:\n    def f(self, url):\n        self.p, n = log.info, 1\n"
+     "        self.p(url)\n", True),
+    ("starred attribute assignment target",
+     "class C:\n    def f(self, url):\n        n, *self.p = 1, log.info\n"
+     "        self.p[0](url)\n", True),
+    ("with-as attribute target off a logger object",
+     "class C:\n    def f(self, url):\n        with get_logger() as self.lg:\n"
+     "            self.lg.info(url)\n", True),
+    ("tuple target over a name holding logging functions",
+     "def f(url):\n    xs = [log.info, log.info]\n    p, q = xs\n    p(url)\n", True),
+    ("tuple target over a name holding logger objects",
+     "def f(url):\n    xs = [logging.getLogger()]\n    p, = xs\n    p.info(url)\n",
+     True),
+    ("starred target over a name holding logging functions",
+     "def f(url):\n    xs = [log.info]\n    p, *q = xs\n    q[0](url)\n", True),
+    ("for pair target over a literal holding a container name",
+     "def f(url):\n    xs = [log.info]\n    for p, q in (xs,):\n        p(url)\n", True),
+    ("class-level for over a comprehension of a static wrapper",
+     "class C:\n    for h in [g for g in (staticmethod(lambda m, n: log.info(n)),)]:\n"
+     "        pass\ndef f(o, url):\n    o.h('x', url)\n", True),
+    ("class-level for over a comprehension of a plain lambda",
+     "class C:\n    for h in [g for g in (lambda self, m: log.info(m),)]:\n"
+     "        pass\ndef f(o, url):\n    o.h(url)\n", True),
+    ("class-level for over a dict comprehension's key",
+     "class C:\n    for h in {g: 1 for g in (staticmethod(lambda m, n: log.info(n)),)}:\n"
+     "        pass\ndef f(o, url):\n    o.h('x', url)\n", True),
+    ("class-level for over a two-generator comprehension",
+     "class C:\n    for h in [k for g in (staticmethod(lambda m, n: log.info(n)),)"
+     " for k in (g,)]:\n        pass\ndef f(o, url):\n    o.h('x', url)\n", True),
+    # S144-Q-496 keep-greens.
+    ("for attribute target over a literal of clean callables",
+     "class C:\n    def f(self, url):\n        for self.p in (fetch,):\n"
+     "            self.p(url)\n", False),
+    ("for attribute target over an unmarked parameter",
+     "class C:\n    def f(self, url, xs):\n        for self.p in xs:\n"
+     "            self.p(url)\n", False),
+    ("tuple attribute target paired with its clean half",
+     "class C:\n    def f(self, url):\n        self.p, n = fetch, log.info\n"
+     "        self.p(url)\n", False),
+    ("starred attribute target holds a container, not a function",
+     "class C:\n    def f(self, url):\n        n, *self.fs = 1, log.info\n"
+     "        self.fs(url)\n", False),
+    ("with-as attribute target off a clean manager",
+     "class C:\n    def f(self, url):\n        with g() as self.lg:\n"
+     "            self.lg.info(url)\n", False),
+    ("with-as attribute target logs a sanitized value",
+     "class C:\n    def f(self, url):\n        with get_logger() as self.lg:\n"
+     "            self.lg.info(_safe_url(url))\n", False),
+    ("tuple target over a name holding clean callables",
+     "def f(url):\n    xs = [fetch]\n    p, q = xs\n    p(url)\n", False),
+    ("tuple target over an unmarked parameter",
+     "def f(url, xs):\n    p, q = xs\n    p(url)\n", False),
+    ("starred target over a name holding logging functions is a container",
+     "def f(url):\n    xs = [log.info]\n    p, *q = xs\n    q(url)\n", False),
+    ("class-level for over a comprehension of a static wrapper binds no receiver",
+     "class C:\n    for h in [g for g in (staticmethod(lambda m, n: log.info(n)),)]:\n"
+     "        pass\ndef f(o, url):\n    o.h(url, 'x')\n", False),
+    ("class-level for over a comprehension of a wrapper logging a literal",
+     "class C:\n    for h in [g for g in (staticmethod(lambda m: log.info('k')),)]:\n"
+     "        pass\ndef f(o, url):\n    o.h(url)\n", False),
 )
 
 
