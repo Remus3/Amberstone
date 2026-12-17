@@ -203,7 +203,7 @@ def test_positive_control_slots_painted_and_refetched(measured):
         assert "refresh failed" in later[k]["title"], later[k]
 
 
-@pytest.mark.parametrize("cid,band_word,pct,who,wins,losses", [
+@pytest.mark.parametrize(("cid", "band_word", "pct", "who", "wins", "losses"), [
     ("122", "Favoured", "62%", "Darius", 5, 3),
     ("157", "Unfavoured", "38%", "Yasuo", 3, 5),
     ("121", None, "50%", "Kha'Zix", 3, 3),
@@ -227,7 +227,7 @@ def test_a_rate_says_whose_record_it_is(measured, cid, band_word, pct, who,
     assert "last known" not in ax, ax
 
 
-@pytest.mark.parametrize("cid,head,tail", [
+@pytest.mark.parametrize(("cid", "head", "tail"), [
     # 145 answered ok:true sample_n 0: a real "no games".
     ("145", "No games against ", " in the last 30 days"),
     # 412 failed (503) with nothing kept: unavailable, not empty.
@@ -245,7 +245,7 @@ def test_dash_dash_reads_words_not_dash_dash(measured, cid, head, tail):
     assert head.strip() in ax, ax
 
 
-@pytest.mark.parametrize("cid,pct", [("122", "62%"), ("157", "38%"),
+@pytest.mark.parametrize(("cid", "pct"), [("122", "62%"), ("157", "38%"),
                                      ("121", "50%")])
 def test_a_kept_rate_says_it_is_last_known(measured, cid, pct):
     s = measured["later"][cid]
