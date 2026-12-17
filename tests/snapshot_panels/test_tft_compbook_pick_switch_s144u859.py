@@ -192,7 +192,7 @@ def test_fresh_pages_lead_with_their_pick(painted):
         assert got["tabbable"] == [got["order"][0]], got["tabbable"]
 
 
-@pytest.mark.parametrize("step,pick", [
+@pytest.mark.parametrize(("step", "pick"), [
     ("to-lobby", _LOBBY),
     ("back", _OP),
     ("cleared", None),

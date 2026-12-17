@@ -143,7 +143,7 @@ def _audit(ctx, page):
         cdp.detach()
 
 
-@pytest.mark.parametrize("url,floor", _URLS, ids=[u for u, _ in _URLS])
+@pytest.mark.parametrize(("url", "floor"), _URLS, ids=[u for u, _ in _URLS])
 def test_every_rendered_control_has_a_real_name(url, floor, mock_server,
                                                 pw_browser):
     mock_server._store["data"] = {}

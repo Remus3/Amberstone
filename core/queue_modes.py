@@ -189,6 +189,11 @@ def _as_id(value: object) -> Optional[int]:
     return None
 
 
+# The public name of the parser: dashboard/builders_last_match.py reads an id
+# exactly as mode_key_from_queue_id does.
+queue_id_of = _as_id
+
+
 def mode_key_from_queue_id(queue_id: object) -> Optional[str]:
     """Return the lowercase dashboard mode_key for a Riot LCU queue_id.
 

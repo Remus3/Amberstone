@@ -150,7 +150,7 @@ def test_brawl_audit_page_names_urf(mock_server, pw_browser):
     _assert_line(got, "URF - Smolder - 11:00")
 
 
-@pytest.mark.parametrize("game_mode,word", _WORDS)
+@pytest.mark.parametrize(("game_mode", "word"), _WORDS)
 def test_brawl_page_names_the_feed_game(mock_server, pw_browser, game_mode,
                                         word):
     mock_server._store["data"] = {}
@@ -183,7 +183,7 @@ def _live_row(game_mode: str) -> dict:
     return row
 
 
-@pytest.mark.parametrize("game_mode,want", [
+@pytest.mark.parametrize(("game_mode", "want"), [
     ("ONEFORALL", "ONE FOR ALL - Smolder - 11:00"),
     ("NEXUSBLITZ", "NEXUS BLITZ - Smolder - 11:00"),
     ("GAMEMODEX", "BRAWL - Smolder - 11:00"),

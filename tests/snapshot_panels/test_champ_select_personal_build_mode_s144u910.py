@@ -118,7 +118,7 @@ def test_control_sr_queue_asks_sr(queue_id, mock_server, pw_browser):
     assert modes == ["sr"], (cs_mode, modes)
 
 
-@pytest.mark.parametrize("fixture,queue_id,want", [
+@pytest.mark.parametrize(("fixture", "queue_id", "want"), [
     ("aram", 450, "aram"), ("aram", 720, "aram"), ("aram", 2401, "aram"),
     ("arena", 1750, "arena"),
 ])

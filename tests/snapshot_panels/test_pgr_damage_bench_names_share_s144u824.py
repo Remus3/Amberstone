@@ -115,7 +115,7 @@ def _open(mock_server, pw_browser, mode, width, height):
     return ctx, page, errors
 
 
-@pytest.mark.parametrize("mode,width,height", [
+@pytest.mark.parametrize(("mode", "width", "height"), [
     ("sr", 1920, 1080), ("sr", 1920, 920), ("sr", 1600, 900),
     ("sr", 1440, 900), ("sr", 1366, 768), ("sr", 1280, 720),
     ("sr", 920, 1280), ("sr", 480, 900),
@@ -186,7 +186,7 @@ _HIST_JUNK = {"value": "n/a", "p25": 21.0, "p50": 26.3, "p75": 31.8,
               "n": 240, "band": "low"}
 
 
-@pytest.mark.parametrize("metric,expected", [
+@pytest.mark.parametrize(("metric", "expected"), [
     (_HIST_SHARE, "AVG - 27% share, p50 26%"),
     # A share value that is not a number keeps band and median, still
     # naming the unit.

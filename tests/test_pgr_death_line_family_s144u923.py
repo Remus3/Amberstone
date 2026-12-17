@@ -95,14 +95,14 @@ def test_the_measured_lines():
         assert word not in _DEATH_COST_WHY["aram"]
 
 
-@pytest.mark.parametrize("queue_id,game_mode", ARAM_FAMILY)
+@pytest.mark.parametrize(("queue_id", "game_mode"), ARAM_FAMILY)
 def test_aram_family_twelve_deaths_is_not_flagged(queue_id, game_mode):
     # 12 is the recorded ARAM median: the Rift line flagged it.
     assert _enriched_rows(queue_id, game_mode, 12) == []
     assert _enriched_rows(queue_id, game_mode, 14) == []
 
 
-@pytest.mark.parametrize("queue_id,game_mode", ARAM_FAMILY)
+@pytest.mark.parametrize(("queue_id", "game_mode"), ARAM_FAMILY)
 def test_aram_family_fifteen_deaths_reads_the_aram_line(queue_id, game_mode):
     rows = _enriched_rows(queue_id, game_mode, 15)
     assert len(rows) == 1, rows
@@ -113,7 +113,7 @@ def test_aram_family_fifteen_deaths_reads_the_aram_line(queue_id, game_mode):
         assert word not in why, why
 
 
-@pytest.mark.parametrize("queue_id,game_mode", RIFT_FAMILY)
+@pytest.mark.parametrize(("queue_id", "game_mode"), RIFT_FAMILY)
 def test_rift_buckets_keep_the_ten_death_line_and_wording(queue_id, game_mode):
     assert _enriched_rows(queue_id, game_mode, 9) == []
     rows = _enriched_rows(queue_id, game_mode, 10)
@@ -131,7 +131,7 @@ def test_blank_enrichment_mode_falls_back_to_the_store_word():
     assert len(_enriched_rows(420, "CLASSIC", 10, mode="ARAM")) == 1
 
 
-@pytest.mark.parametrize("deaths,expected", [(12, 0), (14, 0), (15, 1)])
+@pytest.mark.parametrize(("deaths", "expected"), [(12, 0), (14, 0), (15, 1)])
 def test_unenriched_aram_row_reads_the_aram_line(deaths, expected):
     rows = _fallback_rows("ARAM", deaths)
     assert len(rows) == expected, rows
@@ -158,7 +158,7 @@ def test_an_unenriched_row_whose_enrichment_names_aram_reads_aram():
                                             "teams": []}) == []
 
 
-@pytest.mark.parametrize("name,has_line", [
+@pytest.mark.parametrize(("name", "has_line"), [
     ("last_match_mayhem.json", False),  # queue 2400, 13 deaths
     ("last_match_brawl.json", True),    # queue 900 URF, 13 deaths
 ])

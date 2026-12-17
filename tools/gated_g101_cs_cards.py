@@ -245,7 +245,7 @@ _DECIMAL_ID = re.compile(r"[1-9][0-9]{0,8}")
 _MAX_SAFE_INT = 2 ** 53 - 1
 
 
-def _queue_id(v) -> int | None:
+def _queue_id(v: object) -> int | None:
     """lib/queue_names.js queueIdOf: a positive integer or its plain decimal string."""
     if isinstance(v, bool):
         return None

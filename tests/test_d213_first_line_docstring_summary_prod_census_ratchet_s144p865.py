@@ -517,7 +517,7 @@ _CENSUS = {
     'dashboard/_writers.py': 5,
     'dashboard/api_schema.py': 3,
     'dashboard/builders.py': 8,
-    'dashboard/builders_home.py': 14,
+    'dashboard/builders_home.py': 13,
     'dashboard/builders_last_match.py': 11,
     'dashboard/builders_lcu_enrich.py': 11,
     'dashboard/routes_adaptive_summoners.py': 11,
@@ -1098,9 +1098,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 933, 'FunctionDef': 6454, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7659, 'r"""': 86}
-_COLUMNS = {0: 933, 4: 6373, 8: 439}
+_OWNERS = {'Module': 933, 'FunctionDef': 6453, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7658, 'r"""': 86}
+_COLUMNS = {0: 933, 4: 6372, 8: 439}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1216,7 +1216,9 @@ def test_census_totals():
     # s144 S144-Q-473: +4 tools/stop_claim_gate.py (_group_words_hint,
     # _group_words_scan, _group_words_text, _group_tail_ok; repo style
     # D212), on purpose.
-    assert sum(_CENSUS.values()) == 7745
+    # s197 landing: +3 from lane uiux, kept on purpose (repo style D212):
+    # dashboard/builders_last_match.py 1, dashboard/builders_lcu_enrich.py 2.
+    assert sum(_CENSUS.values()) == 7744
     assert len(_CENSUS) == 1033
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 522
@@ -1280,7 +1282,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7745
+    assert total == 7744
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

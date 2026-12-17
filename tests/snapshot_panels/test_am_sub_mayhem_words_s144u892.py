@@ -143,7 +143,7 @@ def _live_row(game_mode: str) -> dict:
     return row
 
 
-@pytest.mark.parametrize("game_mode,want", [
+@pytest.mark.parametrize(("game_mode", "want"), [
     ("KIWI", "ARAM MAYHEM - Ziggs - 9:47"),
     ("ARAM", "ARAM - Ziggs - 9:47"),
 ])

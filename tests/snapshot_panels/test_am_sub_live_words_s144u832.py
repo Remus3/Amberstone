@@ -105,7 +105,7 @@ def painted(mock_server, pw_browser):
     return got
 
 
-@pytest.mark.parametrize("mode,want", _CASES)
+@pytest.mark.parametrize(("mode", "want"), _CASES)
 def test_live_sub_line_names_the_game_in_words(painted, mode, want):
     got = painted[mode]
     assert got, mode
@@ -115,7 +115,7 @@ def test_live_sub_line_names_the_game_in_words(painted, mode, want):
     assert got["fontPx"] >= 16, got
 
 
-@pytest.mark.parametrize("mode,want", _CASES)
+@pytest.mark.parametrize(("mode", "want"), _CASES)
 def test_live_sub_line_carries_no_enum_or_bare_dash(painted, mode, want):
     text = painted[mode]["text"]
     assert "phase" not in text.lower(), text
@@ -125,7 +125,7 @@ def test_live_sub_line_carries_no_enum_or_bare_dash(painted, mode, want):
     assert " - - " not in text, text
 
 
-@pytest.mark.parametrize("mode,want", _CASES)
+@pytest.mark.parametrize(("mode", "want"), _CASES)
 def test_live_sub_line_is_stamped_live(painted, mode, want):
     assert painted[mode]["state"] == "live", painted[mode]
 

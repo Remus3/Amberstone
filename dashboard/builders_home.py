@@ -162,12 +162,12 @@ def _lcu_queue_subtype(raw_data: str | None) -> str | None:
 _GAME_MODE_TOKEN = re.compile(r"[A-Za-z0-9_]{1,32}")
 
 
-def _lcu_game_mode(raw_data: str | None) -> str | None:
-    """The Riot gameMode stored in a match row's ``lcu_match_detail`` blob
-    (S144-U-896), trimmed, or None for a pre-ingest row, a blob that is not
-    a JSON object, or a value that is not a gameMode token. The match lists
-    read it to name a game RC folded into one of its own modes (KIWI under
-    "ARAM", URF under "BRAWL"); the stored mode stays the row's mode."""
+def _lcu_game_mode(raw_data: object) -> "str | None":
+    """Return the Riot gameMode in a row's LCU detail, trimmed, or None (S144-U-896)."""
+    # None for a pre-ingest row, a blob that is not a JSON object, or a value
+    # that is not a gameMode token. The match lists read it to name a game RC
+    # folded into one of its own modes (KIWI under "ARAM", URF under "BRAWL");
+    # the stored mode stays the row's mode.
     detail = _raw_blob(raw_data).get("lcu_match_detail")
     gm = detail.get("gameMode") if isinstance(detail, dict) else None
     if not isinstance(gm, str):

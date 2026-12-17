@@ -72,7 +72,7 @@ def _figure_hidden(page):
         "() => document.getElementById('replay-map-figure').hidden")
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (720, "ARAM"),       # ARAM Clash
     (720, ""),           # ARAM Clash, blank stored mode: the queue reads it
     (0, "ARAM"),         # custom game on Howling Abyss: the mode reads it
@@ -96,7 +96,7 @@ def test_aram_family_game_draws_the_aram_map(pw_browser, mock_server,
         ctx.close()
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (1710, "CHERRY"),     # legacy Arena queue the old list missed
     (1750, ""),           # live Arena queue, blank stored mode
     (0, "CHERRY"),        # Arena read from the stored mode alone

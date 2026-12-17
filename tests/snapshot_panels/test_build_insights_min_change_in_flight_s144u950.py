@@ -131,7 +131,7 @@ def _change_min(page, value):
     page.evaluate(_SETTLE)
 
 
-@pytest.mark.parametrize("tab,stale_first", [
+@pytest.mark.parametrize(("tab", "stale_first"), [
     ("items", True), ("items", False), ("skills", False)])
 def test_a_min_change_in_flight_asks_again_and_new_rows_win(
         tab, stale_first, mock_server, pw_browser):

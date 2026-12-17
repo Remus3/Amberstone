@@ -80,7 +80,7 @@ def _bucket_why(bucket):
 
 # -- Rift queues the hand list missed run the SR checks -------------------
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (480, "SWIFTPLAY"), (480, ""), (490, ""), (700, ""), (710, ""),
     (870, ""), ("420", ""), (420, "CLASSIC")])
 def test_a_rift_game_names_an_enemy_soul(queue_id, game_mode):
@@ -88,7 +88,7 @@ def test_a_rift_game_names_an_enemy_soul(queue_id, game_mode):
     assert any(t.startswith(SOUL) for t in texts), (queue_id, game_mode, out)
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (480, "SWIFTPLAY"), (490, ""), (700, ""), (420, "CLASSIC")])
 def test_a_rift_game_no_flags_why_is_the_sr_one(queue_id, game_mode):
     why = _no_flags_why(queue_id, game_mode)
@@ -97,7 +97,7 @@ def test_a_rift_game_no_flags_why_is_the_sr_one(queue_id, game_mode):
 
 # -- the whole ARAM family runs the ARAM tower-trade check ----------------
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (920, "KINGPORO"), (920, ""), (720, ""), (2401, ""), (2403, ""),
     (2405, ""), (2410, ""), (2450, ""), ("450", ""), (450.0, ""),
     (0, "KINGPORO"), (0, " kiwi "), (450, "ARAM"), (2400, "KIWI")])
@@ -107,7 +107,7 @@ def test_an_aram_family_game_names_every_tower_lost(queue_id, game_mode):
     assert not any(t.startswith(SOUL) for t in texts), out
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (920, "KINGPORO"), (720, ""), (2401, ""), ("450", "")])
 def test_an_aram_family_no_flags_why_is_the_aram_one(queue_id, game_mode):
     why = _no_flags_why(queue_id, game_mode)
@@ -116,7 +116,7 @@ def test_an_aram_family_no_flags_why_is_the_aram_one(queue_id, game_mode):
 
 # -- rotating Rift modes keep the S144-U-498 "other" bucket (control) -----
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (900, "ARURF"), (900, "URF"), (1900, "URF"), (1020, "ONEFORALL"),
     (1400, "ULTBOOK"), (900, ""), (1900, ""), (0, ""), (99999, ""),
     (None, None)])
@@ -134,7 +134,7 @@ def test_an_unknown_game_no_flags_why_is_the_other_one():
 
 # -- junk shapes never raise -----------------------------------------------
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     ([450], 5), ({"q": 450}, ["ARAM"]), (float("nan"), b"ARAM"),
     (True, ""), ("4_50", "")])
 def test_junk_queue_or_mode_reads_other_and_never_raises(queue_id, game_mode):
@@ -159,7 +159,7 @@ def test_the_enriched_branch_reads_the_store_arena_word():
     assert qr["wrong_team"] == [dict(ARENA_TEAM_ROW)], qr["wrong_team"]
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (1750, ""), ("1750", ""), (1710, ""), (0, "cherry")])
 def test_an_arena_enrichment_sends_the_arena_line(queue_id, game_mode):
     from dashboard.builders_last_match import ARENA_TEAM_ROW

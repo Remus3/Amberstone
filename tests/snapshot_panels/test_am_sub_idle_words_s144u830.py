@@ -119,7 +119,7 @@ def painted(mock_server, pw_browser):
     return got
 
 
-@pytest.mark.parametrize("mode_key,phase,want", _CASES)
+@pytest.mark.parametrize(("mode_key", "phase", "want"), _CASES)
 def test_idle_sub_line_names_the_phase_in_words(painted, mode_key, phase,
                                                 want):
     got = painted[(mode_key, phase)]
@@ -128,7 +128,7 @@ def test_idle_sub_line_names_the_phase_in_words(painted, mode_key, phase,
     assert got["lines"] == 1, got
 
 
-@pytest.mark.parametrize("mode_key,phase,want", _CASES)
+@pytest.mark.parametrize(("mode_key", "phase", "want"), _CASES)
 def test_idle_sub_line_carries_no_code_words(painted, mode_key, phase, want):
     text = painted[(mode_key, phase)]["text"]
     assert text, (mode_key, phase)

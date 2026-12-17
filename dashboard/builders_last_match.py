@@ -26,11 +26,10 @@ from dashboard.builders_lcu_enrich import (
 )
 from core import carry_benchmarks as _carry_benchmarks
 from core.carry_share import dmg_share_pct, gold_share_pct
-# _as_id is the module's own documented id parser (its input contract), the
-# one mode_key_from_queue_id applies; reused so the rotating-queue check
+# queue_id_of is the module's own documented id parser (its input contract),
+# the one mode_key_from_queue_id applies; reused so the rotating-queue check
 # reads an id exactly as the family lookup did.
-from core.queue_modes import _as_id as _queue_id_of
-from core.queue_modes import mode_key_from_queue_id
+from core.queue_modes import mode_key_from_queue_id, queue_id_of as _queue_id_of
 
 # match_history.db mode strings -> the Match-V5 game_mode keys the carry
 # benchmark corpus (rewind_history.db) groups on. Used only when the row

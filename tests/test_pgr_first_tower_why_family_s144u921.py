@@ -61,7 +61,7 @@ ARAM_FAMILY = [
 ]
 
 
-@pytest.mark.parametrize("queue_id,game_mode", ARAM_FAMILY)
+@pytest.mark.parametrize(("queue_id", "game_mode"), ARAM_FAMILY)
 def test_aram_family_first_tower_why_has_no_rift_prose(queue_id, game_mode):
     why = _first_tower_why(queue_id, game_mode)
     low = why.lower()
@@ -72,7 +72,7 @@ def test_aram_family_first_tower_why_has_no_rift_prose(queue_id, game_mode):
     assert "Howling Abyss" in why
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (420, "CLASSIC"),    # Ranked Solo / Duo
     (480, "SWIFTPLAY"),  # Swiftplay
     (900, "URF"),        # ARURF: "other" bucket, still Summoner's Rift
@@ -94,7 +94,7 @@ def test_the_two_whys_differ_and_are_ascii():
         assert why.isascii() and why.strip() == why and why
 
 
-@pytest.mark.parametrize("name,bucket", [
+@pytest.mark.parametrize(("name", "bucket"), [
     ("last_match_mayhem.json", "aram"),   # queue 2400, KIWI
     ("last_match_brawl.json", "sr"),      # queue 900 URF on the Rift
 ])

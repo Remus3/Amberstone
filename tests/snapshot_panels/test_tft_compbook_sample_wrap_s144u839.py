@@ -132,7 +132,7 @@ def painted(mock_server, pw_browser):
 _CASES = [(w, m) for (w, _h) in _VIEWPORTS for m in _MODES]
 
 
-@pytest.mark.parametrize("width,mode", _CASES)
+@pytest.mark.parametrize(("width", "mode"), _CASES)
 def test_text_unchanged_and_low_sample_present(painted, width, mode):
     got = painted[(width, mode)]
     texts = [r["text"] for r in got["rows"]]
@@ -141,7 +141,7 @@ def test_text_unchanged_and_low_sample_present(painted, width, mode):
     assert "6 games, average place 3.2 - top 4 rate 83%" in texts, texts
 
 
-@pytest.mark.parametrize("width,mode", _CASES)
+@pytest.mark.parametrize(("width", "mode"), _CASES)
 def test_no_part_of_a_sample_line_splits(painted, width, mode):
     for r in painted[(width, mode)]["rows"]:
         line_of = _lines(r["chars"])
@@ -151,7 +151,7 @@ def test_no_part_of_a_sample_line_splits(painted, width, mode):
             assert len(seen) == 1, (r["text"], part, sorted(seen))
 
 
-@pytest.mark.parametrize("width,mode", _CASES)
+@pytest.mark.parametrize(("width", "mode"), _CASES)
 def test_a_wrapped_line_starts_with_a_word(painted, width, mode):
     for r in painted[(width, mode)]["rows"]:
         line_of = _lines(r["chars"])
@@ -164,7 +164,7 @@ def test_a_wrapped_line_starts_with_a_word(painted, width, mode):
                 prev = ln
 
 
-@pytest.mark.parametrize("width,mode", _CASES)
+@pytest.mark.parametrize(("width", "mode"), _CASES)
 def test_low_sample_line_fits(painted, width, mode):
     got = painted[(width, mode)]
     assert not got["overflowX"], got["overflowX"]

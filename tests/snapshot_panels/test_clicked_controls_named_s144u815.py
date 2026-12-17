@@ -147,7 +147,7 @@ def _unstated(page) -> list[str]:
                                         list(_STATE_EXEMPT)])
 
 
-@pytest.mark.parametrize("url,floor", _URLS, ids=[u for u, _ in _URLS])
+@pytest.mark.parametrize(('url', 'floor'), _URLS, ids=[u for u, _ in _URLS])
 def test_every_clicked_state_names_its_controls_and_their_state(
         url, floor, mock_server, pw_browser):
     mock_server._store["data"] = {}
@@ -231,7 +231,7 @@ def test_history_scope_aria_pressed_moves_with_the_scope(mock_server,
         ctx.close()
 
 
-@pytest.mark.parametrize("trigger,sel", [
+@pytest.mark.parametrize(('trigger', 'sel'), [
     ("#lv-lane-primary", "#lv-lane-popup .lobby-lane-popup-cell"),
     ("#lv-lane-secondary", "#lv-lane-popup .lobby-lane-popup-cell"),
     ("#lv-mode-trigger", "#lv-mode-menu .lq-mode-item"),

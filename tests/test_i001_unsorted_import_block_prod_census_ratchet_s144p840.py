@@ -272,8 +272,8 @@ _FROZEN_ROWS = {
 # s144 S144-Q-430: +1 `from` line in the tools/stop_claim_gate.py top import
 # block (rows 55-70), on purpose.
 # s197 token fix: +4 ImportFrom / +4 rows - already-unsorted blocks gained the core.loopback_http import.
-_STATEMENTS = {"ImportFrom": 972, "Import": 461, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2574
+_STATEMENTS = {"ImportFrom": 971, "Import": 461, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2573
 _MODULE_LEVEL = 177
 _NESTED = 99
 

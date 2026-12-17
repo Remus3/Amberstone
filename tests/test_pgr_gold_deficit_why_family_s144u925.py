@@ -59,7 +59,7 @@ ARAM_FAMILY = [
 ]
 
 
-@pytest.mark.parametrize("queue_id,game_mode", ARAM_FAMILY)
+@pytest.mark.parametrize(("queue_id", "game_mode"), ARAM_FAMILY)
 def test_aram_family_gold_deficit_why_has_no_rift_advice(queue_id, game_mode):
     from dashboard.builders_last_match import _GOLD_DEFICIT_REVIEW
     text, why = _gold_why(queue_id, game_mode)
@@ -74,7 +74,7 @@ def test_aram_family_gold_deficit_why_has_no_rift_advice(queue_id, game_mode):
                           "items' worth across the team"), why
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (420, "CLASSIC"),    # Ranked Solo / Duo
     (480, "SWIFTPLAY"),  # Swiftplay
     (900, "URF"),        # ARURF: "other" bucket, still Summoner's Rift
@@ -86,7 +86,7 @@ def test_rift_buckets_keep_the_original_gold_deficit_why(queue_id, game_mode):
     assert why.endswith(" - review mid-game objective trades."), why
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [(450, "ARAM"), (420, "CLASSIC")])
+@pytest.mark.parametrize(("queue_id", "game_mode"), [(450, "ARAM"), (420, "CLASSIC")])
 def test_the_8000g_line_is_unchanged_in_both_buckets(queue_id, game_mode):
     from dashboard.builders_last_match import (
         _compute_wrong_team_from_enriched)

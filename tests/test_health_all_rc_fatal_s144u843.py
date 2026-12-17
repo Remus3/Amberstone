@@ -79,7 +79,7 @@ def _serve(fatal, *, fatal_raises: bool = False) -> dict:
     h = _H()
     with mock.patch.object(rs, "read_json", side_effect=_rj), \
             pytest.MonkeyPatch.context() as mp, \
-            mock.patch("core.cost_tracker.get_tracker", lambda: _Tracker()), \
+            mock.patch("core.cost_tracker.get_tracker", return_value=_Tracker()), \
             mock.patch("ops.rc_dev_runtime.fatal_stats", side_effect=_fs), \
             mock.patch.object(rs, "_agent6_audit_outcomes_ex",
                               return_value=([], True)):

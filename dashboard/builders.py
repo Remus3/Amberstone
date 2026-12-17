@@ -170,7 +170,7 @@ def _match_row(cells: tuple) -> dict:
     """
     ts, mode, champ, grade, kda, dur, k, d, a, label, raw_data = cells
     kills, deaths, assists = _count(k), _count(d), _count(a)
-    own = _own_game_raw(raw_data, ts, dur)
+    raw_data = _own_game_raw(raw_data, ts, dur)
     row = {
         "timestamp": _text(ts, ""), "mode": _text(mode, "?"),
         "champion": _text(champ, "?"), "grade": _text(grade, "-"),
@@ -178,11 +178,11 @@ def _match_row(cells: tuple) -> dict:
         "duration_s": _count(dur),
         "kills": kills, "deaths": deaths, "assists": assists,
         "label": _text(label, ""),
-        "win": _lcu_win(own),
+        "win": _lcu_win(raw_data),
         # S144-U-896: the stored gameMode token (KIWI, URF, ...) or None, so
         # the History / Session match rows can name a game RC folded into
         # "ARAM" / "BRAWL" by its own name.
-        "game_mode": _lcu_game_mode(own),
+        "game_mode": _lcu_game_mode(raw_data),
     }
     # RM-610: the History view tallies W-L / win rate and badges rows off
     # this one resolved-result stamp (remake = game_time_s under

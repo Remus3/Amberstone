@@ -109,7 +109,7 @@ def test_an_arena_enrichment_without_teams_is_arena_whatever_the_row_mode():
         assert qr["wrong_team"] == [ARENA_TEAM_ROW], (enriched, qr)
 
 
-@pytest.mark.parametrize("mode,deaths_line", [
+@pytest.mark.parametrize(("mode", "deaths_line"), [
     ("SR", True), ("BRAWL", True),
     # 12 deaths is under the 15-death ARAM line (S144-U-923).
     ("ARAM", False),
@@ -148,7 +148,7 @@ def test_the_sr_no_flags_why_is_unchanged():
     assert "soul/baron" in why, why
 
 
-@pytest.mark.parametrize("queue_id,game_mode", [
+@pytest.mark.parametrize(("queue_id", "game_mode"), [
     (450, "ARAM"), (2400, "KIWI"), (0, "ARAM"), (900, "URF"),
     (1900, "URF"), (0, "")])
 def test_a_non_sr_no_flags_why_names_no_sr_objective(queue_id, game_mode):

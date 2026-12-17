@@ -139,7 +139,7 @@ def painted(mock_server, pw_browser):
     return got
 
 
-@pytest.mark.parametrize("case,want", [(c, w) for (c, _m, _id, _o, w) in _CASES])
+@pytest.mark.parametrize(("case", "want"), [(c, w) for (c, _m, _id, _o, w) in _CASES])
 def test_foot_names_the_folded_sources_in_words(painted, case, want):
     got = painted[case]
     assert got["open"] == "1", got

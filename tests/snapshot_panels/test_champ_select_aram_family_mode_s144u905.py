@@ -131,7 +131,7 @@ def test_aram_clash_lays_out_as_aram(mock_server, pw_browser):
     assert out["bench"] > 0 and out["pickban"] == "", out
 
 
-@pytest.mark.parametrize("queue_id,role", [
+@pytest.mark.parametrize(("queue_id", "role"), [
     (450, "ARAM"), (920, "ARAM"), (2400, "MAYHEM"),
 ])
 def test_control_classic_aram_queues_unchanged(queue_id, role, mock_server,

@@ -135,7 +135,7 @@ _CASES = [
 ]
 
 
-@pytest.mark.parametrize("layout,queue_id,want", _CASES)
+@pytest.mark.parametrize(("layout", "queue_id", "want"), _CASES)
 def test_cc_chips_ask_the_queue_mode(layout, queue_id, want, mock_server,
                                      pw_browser):
     out = _open_read(mock_server, pw_browser, layout, queue_id)

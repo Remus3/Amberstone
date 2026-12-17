@@ -167,7 +167,7 @@ def _open_as(pw_browser, mock_server, rows, viewport):
 @pytest.mark.parametrize("viewport", [{"width": 1920, "height": 920},
                                       {"width": 923, "height": 1280}],
                          ids=["1920", "923"])
-@pytest.mark.parametrize("rows,want", [(_ROWS_A, _WANT_A), (_ROWS_B, _WANT_B)],
+@pytest.mark.parametrize(("rows", "want"), [(_ROWS_A, _WANT_A), (_ROWS_B, _WANT_B)],
                          ids=["named-by-mode", "fallbacks"])
 def test_replay_list_names_the_game(pw_browser, mock_server, viewport,
                                     rows, want):

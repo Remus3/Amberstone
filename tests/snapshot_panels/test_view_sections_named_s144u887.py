@@ -103,7 +103,7 @@ def _ax(page, cdp, selector):
     return role, " ".join(str(name).split())
 
 
-@pytest.mark.parametrize("view,query", VIEWS,
+@pytest.mark.parametrize(("view", "query"), VIEWS,
                          ids=[q.split("?", 1)[1] for _, q in VIEWS])
 def test_shown_view_section_is_a_region_named_by_its_heading(
         pw_browser, mock_server, view, query):

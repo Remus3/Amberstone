@@ -153,7 +153,7 @@ def painted(mock_server, pw_browser):
     return got
 
 
-@pytest.mark.parametrize("case,head,listed",
+@pytest.mark.parametrize(("case", "head", "listed"),
                          [(c, h, li) for (c, _m, h, li) in _CASES])
 def test_head_and_list_words(painted, case, head, listed):
     got = painted[case]

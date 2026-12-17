@@ -154,7 +154,7 @@ def _ax_name(ctx, page, el_id: str) -> dict:
         cdp.detach()
 
 
-@pytest.mark.parametrize("view,el_id,role,ready", _RENDERED,
+@pytest.mark.parametrize(("view", "el_id", "role", "ready"), _RENDERED,
                          ids=[r[0] for r in _RENDERED])
 def test_rendered_input_is_named_by_its_label_not_its_placeholder(
         view, el_id, role, ready, mock_server, pw_browser):
