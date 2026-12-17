@@ -351,8 +351,9 @@ _CENSUS = {
 # s185 C49: tools/build_portable.py build 33 -> 32 (the copy loops moved to _write_bundle_files).
 # s144 S144-P-1109: lane/repo 5c42a9201f (S144-P-1106) dropped the dead overlay status-bar reads from
 # coaches/aram_coach.py, so Coach._run_coach 54 -> 53.
+# s144 S144-P-1262: ops/loop/loop_controller.py main 27 -> 28 (the vetted slot width is read once into `lanes`).
 _SIZES = {
-    26: 12, 17: 35, 20: 28, 16: 61, 27: 17, 19: 33, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 14, 114: 1,
+    26: 12, 17: 35, 20: 28, 16: 61, 27: 16, 19: 33, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 8, 22: 14, 114: 1,
     110: 1, 57: 1, 34: 7, 18: 27, 37: 3, 29: 5, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 2, 58: 2, 21: 18, 30: 4,
     35: 3, 49: 2, 24: 12, 53: 2, 54: 1, 23: 19, 38: 2, 32: 6, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2, 64: 1,
     73: 1,

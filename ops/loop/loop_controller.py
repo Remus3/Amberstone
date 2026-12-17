@@ -24,12 +24,14 @@ bridge reads. Every stage is stateless per cycle; continuity lives on disk
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 # The controller is loaded by absolute file path (launcher + tests), so ops/loop
@@ -357,6 +359,41 @@ def pre_hold_reap(max_slots, root=None):
         slots.reap(root, max_slots, slots.DEFAULT_STALE_AFTER, log)
     except Exception as exc:  # noqa: BLE001
         log(f"slots: pre-hold reap skipped ({type(exc).__name__}: {exc})")
+
+
+# S144-P-1262: the slot-bucket width read from config. A raw int() let null or
+# "abc" raise out of the cycle (no handler above main), true read as 1, and 0 or
+# a negative width made slots.hold wait forever: range(0) never acquires and
+# reap() over an empty range frees nothing. A width past the ceiling made every
+# pre-hold reap walk that many lock names. Junk reads as the default, which is
+# never wider than the declared value (3), so a fallback can only throttle.
+DEFAULT_MAX_CONCURRENT_LANES = 2
+MAX_CONCURRENT_LANES_CEILING = 16
+_LOG_REPR_MAX = 60
+
+
+def max_concurrent_lanes(raw: object, log_fn: Callable[[str], object]) -> int:
+    """Return the slot-bucket width: an integer 1..ceiling, else the default."""
+    # Usable: an int, an integral finite float or an ASCII decimal digit string.
+    # A bool is junk, not 1. A junk value logs one line through log_fn.
+    value = None
+    if isinstance(raw, bool):
+        value = None
+    elif isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, float) and math.isfinite(raw) and raw.is_integer():
+        value = int(raw)
+    elif isinstance(raw, str) and raw.strip().isdecimal() and raw.strip().isascii():
+        value = int(raw.strip())
+    if value is not None and 1 <= value <= MAX_CONCURRENT_LANES_CEILING:
+        return value
+    shown = repr(raw)
+    if len(shown) > _LOG_REPR_MAX:
+        shown = shown[:_LOG_REPR_MAX - 3] + "..."
+    log_fn(f"max_concurrent_lanes {shown} is not an integer 1.."
+           f"{MAX_CONCURRENT_LANES_CEILING}; using the default "
+           f"{DEFAULT_MAX_CONCURRENT_LANES}")
+    return DEFAULT_MAX_CONCURRENT_LANES
 
 
 def halt_if_disarmed(where):
@@ -1423,12 +1460,17 @@ def main():
         # cycle.txt, budget.json and the metering below.
         # Slot held ONLY around the executor call - never around git, the director
         # or the auditor, so a long merge in this repo cannot starve the other one.
-        pre_hold_reap(int(CFG.get("max_concurrent_lanes", 2)))
-        prog.set_state("C2", "executor running", CFG.get("cycle_deadline_sec"))
+        lanes = max_concurrent_lanes(
+            CFG.get("max_concurrent_lanes", DEFAULT_MAX_CONCURRENT_LANES), log)
+        pre_hold_reap(lanes)
+        # The display ETA is the deadline the executor actually waits on; the
+        # raw value raised in the kit's item() on "abc", NaN or Infinity. The
+        # executor logs a junk deadline itself, so no log here.
+        prog.set_state("C2", "executor running", executor.cycle_deadline_sec(CFG))
         # FLEET-KIT v6: this slots.hold IS the executor call's ONE governor
         # slot. Never also pass the kit's governor kwarg to a spawn made inside it - two slots
         # in one call deadlock three lanes against a width of three.
-        with slots.hold(int(CFG.get("max_concurrent_lanes", 2)),
+        with slots.hold(lanes,
                         repo=str(ROOT), run_id=RUN_ID, cycle=cycle, log=log):
             rec = EXEC.run(cycle, body, src)
         prog.complete("C2")

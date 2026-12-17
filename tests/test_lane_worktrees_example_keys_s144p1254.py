@@ -159,7 +159,7 @@ def test_template_copied_verbatim_is_inert(tmp_path):
     assert got == tmp_path / "chosen"
 
 
-@pytest.mark.parametrize("body", ["[]", "\"x\"", "{not json", "null"])
+@pytest.mark.parametrize("body", ["[]", '"x"', "{not json", "null"])
 def test_non_object_or_invalid_file_counts_as_absent(tmp_path, body):
     cfg = tmp_path / "lane_worktrees.json"
     cfg.write_text(body, encoding="ascii")

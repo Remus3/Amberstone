@@ -112,7 +112,7 @@ def _ahk_run(cfg: dict) -> tuple[list, list, list]:
                 wait_for=wait_for, wait_gone=lambda p, d: True,
                 rjson=lambda p, d=None: {"sha": "a" * 40}, stall_action=lambda n: "stop",
                 stall_recovery_directive=lambda c: "")
-    rec = executor.build({"channel": "ahk", **cfg}, Path("."), **deps).run(1, "body", "fixed")
+    rec = executor.build({"channel": "ahk", **cfg}, Path(), **deps).run(1, "body", "fixed")
     assert rec.sha == "a" * 40
     return offsets, logs, stopped
 
@@ -150,7 +150,7 @@ def test_the_ahk_stall_recovery_extends_by_the_vetted_deadline():
                 wait_for=wait_for, wait_gone=lambda p, d: True,
                 rjson=lambda p, d=None: {"sha": "b" * 40},
                 stall_action=lambda n: "recover", stall_recovery_directive=lambda c: "r")
-    executor.build({"channel": "ahk", "cycle_deadline_sec": True}, Path("."),
+    executor.build({"channel": "ahk", "cycle_deadline_sec": True}, Path(),
                    **deps).run(1, "body", "fixed")
     assert len(offsets) == 2
     assert all(DEFAULT - 60 < o <= DEFAULT for o in offsets), offsets
