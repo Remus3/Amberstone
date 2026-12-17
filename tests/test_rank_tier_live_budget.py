@@ -2101,9 +2101,14 @@ def _bind_log_alias(target, is_alias, tainted, is_obj=False) -> None:
 def _target_names(target):
     """The plain names a binding target may bind a logging function or logger
     object to: a bare name, or one inside a tuple / list target. A starred
-    name always binds a LIST, and an element or attribute is not tracked."""
+    name always binds a LIST, and an element or attribute is not tracked.
+    S144-Q-79: a starred tuple / list (`*(p, q), = ...`) unpacks into its
+    names, so they are read as a tuple target's are."""
     if isinstance(target, ast.Name):
         return [target]
+    if isinstance(target, ast.Starred) and isinstance(target.value,
+                                                      (ast.Tuple, ast.List)):
+        return _target_names(target.value)
     if isinstance(target, (ast.Tuple, ast.List)):
         return [n for elt in target.elts for n in _target_names(elt)]
     return []
@@ -2155,20 +2160,50 @@ def _alias_bindings(target, value, tainted):
     return [(n, is_alias, is_obj) for n in _target_names(target)]
 
 
-def _iter_alias_bindings(target, iterable, tainted):
-    """RM-1563: what a `for` target binds from each item of a literal
-    tuple / list / set iterable (`for p in (log.info,)`), unioned over the
-    items: the loop may stop at any of them. A non-literal iterable is not
-    tracked (residual)."""
+def _iter_items(iterable):
+    """S144-Q-79: the items a literal iterable yields, in order: the
+    elements of a tuple / list / set display, the keys of a dict display
+    (`{log.info: 1}` yields `log.info`; a `**d` splat yields nothing
+    tracked). A starred literal element is spliced in ITEM BY ITEM, never
+    flattened, so `(*[(fetch, log.info)],)` yields the one pair and a pair
+    target keeps its pairing. A non-literal yields nothing (residual)."""
+    if isinstance(iterable, ast.Dict):
+        return [k for k in iterable.keys if k is not None]
     if not isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
         return []
     items = []
     for elt in iterable.elts:
         if isinstance(elt, ast.Starred):
-            items.extend(_literal_elts(elt.value) or [])
+            items.extend(_iter_items(elt.value))
         else:
             items.append(elt)
-    return [b for item in items for b in _alias_bindings(target, item, tainted)]
+    return items
+
+
+def _iter_item_views(iterable, tainted, late=frozenset()):
+    """S144-Q-79: (item, state) for every item a `for` or comprehension
+    iterable yields: a literal's items (`_iter_items`) judged with
+    `tainted`, or a comprehension's element (a dict comprehension's key)
+    judged with the state its own generators bind (`_comp_bind`), so
+    `for p in [x for x in (log.info,)]` binds `p` as `x` is bound."""
+    if isinstance(iterable, _COMPREHENSIONS):
+        view = tainted
+        for gen in iterable.generators:
+            view = _comp_bind(gen, view, late)
+        elt = iterable.key if isinstance(iterable, ast.DictComp) else iterable.elt
+        return [(elt, view)]
+    return [(item, tainted) for item in _iter_items(iterable)]
+
+
+def _iter_alias_bindings(target, iterable, tainted):
+    """RM-1563: what a `for` target binds from each item of a literal
+    tuple / list / set iterable (`for p in (log.info,)`), unioned over the
+    items: the loop may stop at any of them. S144-Q-79: the items are
+    `_iter_item_views`' (a dict display's keys, a comprehension's element,
+    a starred literal spliced item by item). Any other iterable is not
+    tracked (residual)."""
+    return [b for item, view in _iter_item_views(iterable, tainted)
+            for b in _alias_bindings(target, item, view)]
 
 
 def _wrapper_bindings(target, value, tainted, late=frozenset(),
@@ -2202,17 +2237,10 @@ def _iter_wrapper_bindings(target, iterable, tainted, late=frozenset(),
                            judge=_value_wrapper_specs):
     """RM-1563: what a `for` or comprehension target binds as a wrapper
     from each item of a literal iterable (`for h in (g,)`), unioned over the
-    items as `_iter_alias_bindings` does. Non-literal: not tracked."""
-    if not isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
-        return []
-    items = []
-    for elt in iterable.elts:
-        if isinstance(elt, ast.Starred):
-            items.extend(_literal_elts(elt.value) or [])
-        else:
-            items.append(elt)
-    return [b for item in items
-            for b in _wrapper_bindings(target, item, tainted, late, judge)]
+    items as `_iter_alias_bindings` does (S144-Q-79: `_iter_item_views`).
+    Non-literal: not tracked."""
+    return [b for item, view in _iter_item_views(iterable, tainted, late)
+            for b in _wrapper_bindings(target, item, view, late, judge)]
 
 
 def _log_args(call, tainted=frozenset()):
@@ -3287,16 +3315,11 @@ def _kind_bindings(target, value):
 
 def _iter_kind_bindings(target, iterable):
     """RM-1563: `_kind_bindings` for a class-level `for` target over each
-    item of a literal iterable (`for h in (g,)`), unioned over the items."""
-    if not isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
-        return []
-    items = []
-    for elt in iterable.elts:
-        if isinstance(elt, ast.Starred):
-            items.extend(_literal_elts(elt.value) or [])
-        else:
-            items.append(elt)
-    return [b for item in items for b in _kind_bindings(target, item)]
+    item of a literal iterable (`for h in (g,)`), unioned over the items.
+    S144-Q-79: the items are `_iter_items`' (a dict display's keys, a
+    starred literal spliced item by item); a comprehension iterable is not
+    read here (no state to bind its generators against: residual)."""
+    return [b for item in _iter_items(iterable) for b in _kind_bindings(target, item)]
 
 
 def _class_attr_marks(body, out, cls_name=""):
@@ -4443,6 +4466,61 @@ _CHECKER_SAMPLES = (
     ("tuple alias of an earlier logger object",
      "import logging\ndef f(url):\n    lg = logging.getLogger()\n"
      "    a, b = 0, lg\n    b.info(url)\n", True),
+    # S144-Q-79: a starred literal of pairs in a `for` iterable is spliced
+    # in item by item, so its pairs keep their pairing; a starred tuple /
+    # list target binds its names; a `for` over a dict display iterates its
+    # keys, and over a comprehension its element, judged with the
+    # comprehension's own bindings.
+    ("for over a starred literal of pairs pairs by position",
+     "def f(url):\n    for p, q in (*[(fetch, log.info)],):\n        q(url)\n", True),
+    ("for over a starred literal of pairs, first position",
+     "def f(url):\n    for p, q in (*[(log.info, fetch)],):\n        p(url)\n", True),
+    ("starred tuple target",
+     "def f(url):\n    *(p, q), = log.info, fetch\n    p(url)\n", True),
+    ("starred list target",
+     "def f(url):\n    [*[p, q]] = fetch, log.info\n    q(url)\n", True),
+    ("starred tuple target logger object",
+     "import logging\ndef f(url):\n    *(lg, n), = logging.getLogger(), 0\n"
+     "    lg.info(url)\n", True),
+    ("for over dict keys",
+     "def f(url):\n    for p in {log.info: 1}:\n        p(url)\n", True),
+    ("for over a starred dict in a literal",
+     "def f(url):\n    for p in (fetch, *{log.info: 1}):\n        p(url)\n", True),
+    ("for over a list comprehension",
+     "def f(url):\n    for p in [x for x in (log.info,)]:\n        p(url)\n", True),
+    ("for over a generator expression",
+     "def f(url):\n    for p in (x for x in (fetch, log.info)):\n        p(url)\n", True),
+    ("for over a set comprehension of pairs",
+     "def f(url):\n    for p, q in {(x, y) for x, y in ((fetch, log.info),)}:\n"
+     "        q(url)\n", True),
+    ("for over a dict comprehension's keys",
+     "def f(url):\n    for p in {x: 0 for x in (log.info,)}:\n        p(url)\n", True),
+    ("for over a comprehension of an earlier alias",
+     "def f(url, xs):\n    a = log.info\n    for p in [a for _ in xs]:\n        p(url)\n", True),
+    ("comprehension over a comprehension",
+     "def f(url):\n    [p(url) for p in [x for x in (log.info,)]]\n", True),
+    ("for over a comprehension of logger objects",
+     "import logging\ndef f(url, ns):\n    for lg in [logging.getLogger(n) for n in ns]:\n"
+     "        lg.info(url)\n", True),
+    # S144-Q-79 keep-greens.
+    ("for over a starred literal of pairs keeps the pairing",
+     "def f(url):\n    for p, q in (*[(fetch, log.info)],):\n        p(url)\n", False),
+    ("a bare target over a starred literal of pairs binds the pair",
+     "def f(url):\n    for p in (*[(fetch, log.info)],):\n        p(url)\n", False),
+    ("starred tuple target over non-log values",
+     "def f(url):\n    *(p, q), = fetch, send\n    p(url)\n", False),
+    ("for over dict values binds no log function",
+     "def f(url):\n    for p in {fetch: log.info}:\n        p(url)\n", False),
+    ("for over a comprehension of non-log functions",
+     "def f(url):\n    for p in [x for x in (fetch,)]:\n        p(url)\n", False),
+    ("for over a dict comprehension's values binds nothing",
+     "def f(url, xs):\n    for p in {k: log.info for k in xs}:\n        p(url)\n", False),
+    ("for over a comprehension pairs its element by position",
+     "def f(url):\n    for p, q in [(y, x) for x, y in ((log.info, fetch),)]:\n"
+     "        p(url)\n", False),
+    ("a comprehension binding does not flow out to a later for",
+     "def f(url):\n    for p in [x for x in (log.info,)]:\n        pass\n"
+     "    for q in (x,):\n        q(url)\n", False),
     # RM-1563 tuple-alias keep-greens.
     ("tuple alias pairs by position",
      "def f(url):\n    p, q = log.info, fetch\n    q(url)\n", False),
@@ -4894,6 +4972,24 @@ _CHECKER_SAMPLES = (
      "        k(url)\n", True),
     ("comprehension target bound to a wrapper",
      "def g(m):\n    log.info(m)\ndef f(url):\n    [h(url) for h in (g,)]\n", True),
+    # S144-Q-79 same root for a wrapper: a spliced starred literal of pairs,
+    # a dict display's keys, a comprehension's element, a starred target.
+    ("for over a starred literal of pairs binds a wrapper by position",
+     "def g(m):\n    log.info(m)\ndef f(url):\n    for h, k in (*[(fetch, g)],):\n"
+     "        k(url)\n", True),
+    ("for over dict keys binds a wrapper",
+     "def g(m):\n    log.info(m)\ndef f(url):\n    for h in {g: 0}:\n        h(url)\n", True),
+    ("for over a comprehension binds a wrapper",
+     "def g(m):\n    log.info(m)\ndef f(url):\n    for h in [x for x in (g,)]:\n"
+     "        h(url)\n", True),
+    ("starred tuple target binds a wrapper",
+     "def g(m):\n    log.info(m)\ndef f(url):\n    *(h, k), = fetch, g\n    k(url)\n", True),
+    ("for over a starred literal of pairs keeps a wrapper's pairing",
+     "def g(m):\n    log.info(m)\ndef f(url):\n    for h, k in (*[(fetch, g)],):\n"
+     "        h(url)\n", False),
+    ("for over dict values binds no wrapper",
+     "def g(m):\n    log.info(m)\ndef f(url):\n    for h in {fetch: g}:\n        h(url)\n",
+     False),
     # RM-1563 wrapper-binding keep-greens.
     ("tuple target pairs a wrapper by position",
      "def g(m):\n    log.info(m)\ndef f(url):\n    h, k = g, fetch\n    k(url)\n", False),
@@ -4920,6 +5016,21 @@ _CHECKER_SAMPLES = (
     ("class-level for alias of a method wrapper",
      "class C:\n    def g(self, m):\n        log.info(m)\n    for h in (g,):\n        pass\n"
      "    def k(self, url):\n        self.h(url)\n", True),
+    # S144-Q-79: a class-level `for` reads the same items (`_iter_items`).
+    ("class-level for over dict keys aliases a method wrapper",
+     "class C:\n    def g(self, m):\n        log.info(m)\n    for h in {g: 0}:\n        pass\n"
+     "    def k(self, url):\n        self.h(url)\n", True),
+    ("class-level for over a starred literal of pairs aliases by position",
+     "class C:\n    def g(self, m):\n        log.info(m)\n"
+     "    for h, j in (*[(len, g)],):\n        pass\n"
+     "    def k(self, url):\n        self.j(url)\n", True),
+    ("class-level for over a starred literal of pairs keeps the pairing",
+     "class C:\n    def g(self, m):\n        log.info(m)\n"
+     "    for h, j in (*[(len, g)],):\n        pass\n"
+     "    def k(self, url):\n        self.h(url)\n", False),
+    ("class-level for over dict values aliases nothing",
+     "class C:\n    def g(self, m):\n        log.info(m)\n    for h in {len: g}:\n        pass\n"
+     "    def k(self, url):\n        self.h(url)\n", False),
     ("class-level walrus alias of a method wrapper",
      "class C:\n    def g(self, m):\n        log.info(m)\n    (h := g)\n"
      "    def k(self, url):\n        self.h(url)\n", True),
