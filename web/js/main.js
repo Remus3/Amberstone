@@ -4994,8 +4994,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // the modes as a list of names; the card shows only for an honest
     // champion, and every other read keeps honest text only.
     const pickChamp = pick ? _textOf(pick.champion) : "";
+    // S144-U-995: every word, attribute and hidden flag on the card is
+    // written only when it changes (_putText); a same-value write threw the
+    // text node away every 20 s Home tick (14 writes over two still ticks).
     if (pickChamp) {
-      pickCard.hidden = false;
+      if (pickCard.hidden) pickCard.hidden = false;
       const img = document.getElementById("home-coach-pick-img");
       const champ = document.getElementById("home-coach-pick-champ");
       const reason = document.getElementById("home-coach-pick-reason");
@@ -5010,9 +5013,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         img.onerror = () => { img.style.visibility = "hidden"; };
       }
       if (champ) {
-        champ.textContent = pickChamp;
-        champ.dataset.champion = pickChamp;
-        champ.setAttribute("aria-label", `${pickChamp}, open in History`);
+        _putText(champ, pickChamp);
+        if (champ.dataset.champion !== pickChamp) champ.dataset.champion = pickChamp;
+        const champLabel = `${pickChamp}, open in History`;
+        if (champ.getAttribute("aria-label") !== champLabel) champ.setAttribute("aria-label", champLabel);
         // s218 v7: clicking the champion name jumps to History filtered
         // by this champion. RM-1545: the name is a <button>, wired ONCE
         // and reading the champion off data-champion, so the 20 s Home
@@ -5038,9 +5042,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const modeStr = (Array.isArray(pick.modes) ? pick.modes : [])
           .map(_textOf).filter(Boolean).join("/");
         const gradeT = _gradeKey(pick.grade) !== "-" ? _textOf(pick.grade) : "";
-        reason.textContent = [
+        _putText(reason, [
           _textOf(pick.reason), modeStr, gradeT ? `best ${gradeT}` : "",
-        ].filter(Boolean).join(" \u00B7 ") || "-";
+        ].filter(Boolean).join(" \u00B7 ") || "-");
       }
       // item 281: Good/Bad/Ugly tips wired from the this_week aggregate
       // (_home_pick_tips). The backend returns "" for a tip it suppressed
@@ -5057,20 +5061,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const tip = _textOf(val);
         const has = !!tip && tip !== "-";
         const row = el.closest(".home-pick-tip-row");
-        if (row) row.hidden = false;
-        el.textContent = has ? tip : "-";
+        if (row && row.hidden) row.hidden = false;
+        _putText(el, has ? tip : "-");
         el.classList.toggle("is-empty", !has);
       };
       setTip("home-pick-good", pick.tips && pick.tips.good);
       setTip("home-pick-bad", pick.tips && pick.tips.bad);
       setTip("home-pick-ugly", pick.tips && pick.tips.ugly);
-    } else {
+    } else if (!pickCard.hidden) {
       pickCard.hidden = true;
     }
     // HOME_QA A8: #home-combo now wraps ONLY the pick card, so it shows iff
     // the pick is present (the old trends-visibility inference referenced a
     // #home-trends.hidden property that was never set).
-    combo.hidden = pickCard.hidden;
+    if (combo.hidden !== pickCard.hidden) combo.hidden = pickCard.hidden;
   }
   // Champion motif on the hero bg. Picks the most-played champion from
   // this_week (or the most-recent match as a fallback) and sets the
