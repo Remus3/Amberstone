@@ -259,10 +259,14 @@ def test_late_sr_reply_after_all_tab_stays_unpainted(mock_server,
             "() => requestAnimationFrame(r)))"
         )
         page.wait_for_timeout(250)
-        assert _dial(page) == "33", (
+        # Since S144-U-1001 the SR pick paints the card's empty "loading..."
+        # state (ARAM's 33 is gone by design), so the proof is that SR's
+        # model (dial 71, "SR last 24h") never landed in the hidden card.
+        assert _dial(page) != "71" and "SR last 24h" not in _card_text(page), (
             "the late SR reply wrote SR's model into the hidden card on the "
             f"ALL tab: dial reads {_dial(page)!r}"
         )
+        assert "loading" in _card_text(page), _card_text(page)
     finally:
         page.close()
         ctx.close()
@@ -319,9 +323,13 @@ def test_card_hides_when_all_is_picked_after_a_mode(mock_server,
 
 def test_fix_stamps_a_snapshot_generation():
     """Source pin: the snapshot generation is bumped before the ALL early
-    return and checked in both the reply and the failure branch."""
+    return and checked in both the reply and the failure branch. Since
+    S144-U-1001 the bump and the ALL hide live in _homeSnapshotForTab,
+    which _renderHomeSnapshot calls first and the tab pick calls too."""
     src = MAIN_JS.read_text(encoding="utf-8")
-    start = src.index("function _renderHomeSnapshot(")
+    start = src.index("function _homeSnapshotForTab(")
+    assert start < src.index("function _renderHomeSnapshot(")
+    assert "const gen = _homeSnapshotForTab(mode, el);" in src
     body = src[start:src.index("function _homeFetchFailed(", start)]
     bump = body.index("_HOME.snapGen = (_HOME.snapGen || 0) + 1")
     assert bump < body.index('if (mode === "ALL")')

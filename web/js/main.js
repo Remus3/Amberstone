@@ -4770,15 +4770,39 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // ARAM tab. The ALL tab bumps the generation too, so a reply still in
   // flight never writes into the hidden card that the next mode tab shows.
   // Guard: tests/snapshot_panels/test_home_snapshot_stale_reply_s144u998.py.
+  // S144-U-1001: a tab pick waits two round trips (the summary, then this
+  // snapshot) before the card repaints, and the card used to keep the
+  // previous mode's model all that time - SR's dial under the ARAM tab, SR's
+  // card under ALL until the ALL summary landed, ARAM's old card un-hidden
+  // by a pick of SR after ALL. _homeSnapshotForTab runs at the pick itself
+  // (and again from _renderHomeSnapshot): it supersedes any reply in flight,
+  // hides the card at once on ALL, and paints the card's own empty
+  // "loading..." state (reserved height, no reflow) when the mode the card
+  // shows (_HOME.snapMode) is not the picked one. A same-mode refetch (the
+  // 20 s poll, a re-click of the active tab) keeps its painted card.
+  // Guard: tests/snapshot_panels/test_home_snapshot_mode_switch_s144u1001.py.
+  function _homeSnapshotForTab(mode, el) {
+    const gen = (_HOME.snapGen = (_HOME.snapGen || 0) + 1);
+    if (!el) return gen;
+    if (mode === "ALL") {
+      el.hidden = true;
+      return gen;
+    }
+    el.hidden = false;
+    if (_HOME.snapMode !== mode) {
+      _HOME.snapMode = null;
+      renderPlayerSnapshot(el, {
+        empty: true, dial: { label: "loading..." },
+        confidence: "insufficient", sample_n: 0,
+      });
+    }
+    return gen;
+  }
   function _renderHomeSnapshot(mode, rank) {
     const el = document.getElementById("home-snapshot-card");
     if (!el) return;
-    const gen = (_HOME.snapGen = (_HOME.snapGen || 0) + 1);
-    if (mode === "ALL") {
-      el.hidden = true;
-      return;
-    }
-    el.hidden = false;
+    const gen = _homeSnapshotForTab(mode, el);
+    if (mode === "ALL") return;
     const apiMode = mode.toLowerCase();
     fetch("/api/player-snapshot?mode=" + encodeURIComponent(apiMode)
           + "&hours=24", { cache: "no-store" })
@@ -4793,10 +4817,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           model.header.rank_tier = rank.display || model.header.rank_tier;
           model.header.rank_lp = (rank.lp != null) ? rank.lp : model.header.rank_lp;
         }
+        _HOME.snapMode = mode;
         renderPlayerSnapshot(el, model);
       })
       .catch(() => {
         if (gen !== _HOME.snapGen) return;
+        _HOME.snapMode = mode;
         renderPlayerSnapshot(el, {
           empty: true, dial: { label: "coaching paused - retrying" },
           confidence: "insufficient", sample_n: 0,
@@ -4926,6 +4952,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     });
     const overlay = document.getElementById("home-overlay");
     if (overlay) overlay.dataset.modeTab = tab;
+    // S144-U-1001: reset the snapshot card at the pick, not two replies on.
+    _homeSnapshotForTab(tab, document.getElementById("home-snapshot-card"));
     _HOME.fetching = false;
     _HOME.lastFetchAt = 0;
     _homeFetchAndRender();
