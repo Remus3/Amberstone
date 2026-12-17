@@ -990,15 +990,64 @@ def auditor(prev_sha, new_sha, clean_sha=None):
         return "VERDICT: CLEAN\n(auditor adjudicator error - could not audit this cycle; treated as non-regress)"
     return verdict
 
+
 # ---- budget meter: sum active-session JSONL usage since start_ts -------
+# S144-P-1264: _price read CFG["price_per_mtok"][tier][field] and the token
+# counts raw, so an absent table or tier, a row missing a cache price, a
+# non-number price or count, a list-shaped usage record or a non-string model
+# raised inside meter's PER-FILE handler and silently dropped every later
+# record of that transcript, and a NaN price wrote a bare NaN into
+# budget.json. No price is invented here: a record with no usable row or a
+# junk count adds nothing, and meter says how many it skipped.
+_METER_PRICED = (("input_tokens", "input"), ("output_tokens", "output"),
+                 ("cache_creation_input_tokens", "cache_write"),
+                 ("cache_read_input_tokens", "cache_read"))
+# A per-record estimate above this is junk, not a measurement; the ceiling
+# also keeps a SUM of accepted records finite.
+_METER_MAX_RECORD_USD = 1e12
+
+
+def _meter_number(value: object) -> "float | None":
+    """`value` as a finite float >= 0, or None. A bool is not a number here."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        num = float(value)
+    except OverflowError:
+        return None
+    return num if math.isfinite(num) and num >= 0.0 else None
+
+
+def meter_price_row(table: object, model: object) -> "dict | None":
+    """Return the model's per-Mtok prices as {field: float}, else the default row's, else None."""
+    # A row is usable only when it is a mapping whose four prices are finite
+    # numbers >= 0; the tier is keyed opus / sonnet / haiku off the model name.
+    tbl = table if isinstance(table, dict) else {}
+    name = model.lower() if isinstance(model, str) else ""
+    key = next((k for k in ("opus", "sonnet", "haiku") if k in name), "default")
+    for row in (tbl.get(key), tbl.get("default")):
+        if not isinstance(row, dict):
+            continue
+        prices = {f: _meter_number(row.get(f)) for _, f in _METER_PRICED}
+        if all(v is not None for v in prices.values()):
+            return prices
+    return None
+
+
 def _price(model, usage):
-    t = CFG["price_per_mtok"]
-    key = next((k for k in ("opus", "sonnet", "haiku") if k in (model or "").lower()), "default")
-    p = t[key]
-    return (usage.get("input_tokens", 0) * p["input"]
-            + usage.get("output_tokens", 0) * p["output"]
-            + usage.get("cache_creation_input_tokens", 0) * p["cache_write"]
-            + usage.get("cache_read_input_tokens", 0) * p["cache_read"]) / 1_000_000
+    """One usage record's estimated USD, or None when it cannot be priced."""
+    row = meter_price_row(CFG.get("price_per_mtok"), model)
+    if row is None or not isinstance(usage, dict):
+        return None
+    total = 0.0
+    for count_key, price_key in _METER_PRICED:
+        raw = usage.get(count_key)
+        count = 0.0 if raw is None else _meter_number(raw)
+        if count is None:
+            return None
+        total += count * row[price_key]
+    usd = total / 1_000_000
+    return usd if math.isfinite(usd) and usd <= _METER_MAX_RECORD_USD else None
 
 def _iso(ts):
     try:
@@ -1020,23 +1069,37 @@ def session_files():
 
 def meter(start_ts):
     spent = 0.0
+    unpriced = 0
+    unreadable = 0
     for f in session_files():
         try:
-            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    o = json.loads(line)
-                except Exception:  # noqa: BLE001
-                    continue
-                msg = o.get("message", {})
-                usage = msg.get("usage")
-                if not usage:
-                    continue
-                ts = _iso(o.get("timestamp", ""))
-                if ts and ts < start_ts:
-                    continue
-                spent += _price(msg.get("model", ""), usage)
-        except Exception:  # noqa: BLE001
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            unreadable += 1
             continue
+        for line in text.splitlines():
+            try:
+                o = json.loads(line)
+            except Exception:  # noqa: BLE001
+                continue
+            msg = o.get("message") if isinstance(o, dict) else None
+            if not isinstance(msg, dict):
+                continue
+            usage = msg.get("usage")
+            if not usage:
+                continue
+            ts = _iso(o.get("timestamp", ""))
+            if ts and ts < start_ts:
+                continue
+            usd = _price(msg.get("model", ""), usage)
+            if usd is None:
+                unpriced += 1
+            else:
+                spent += usd
+    if unpriced or unreadable:
+        log(f"meter: skipped {unpriced} usage record(s) with no usable price_per_mtok "
+            f"row or a junk token count, and {unreadable} transcript file(s) that "
+            f"could not be read; claude_usd_info excludes them")
     return round(spent, 4)
 
 # ---- AHK bridge liveness ------------------------------------------------

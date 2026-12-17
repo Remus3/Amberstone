@@ -306,7 +306,7 @@ _CENSUS = {
     'ops/loop/lane_launcher.py': 2,
     'ops/loop/lane_run_ledger.py': 1,
     'ops/loop/lanes.py': 1,
-    'ops/loop/loop_controller.py': 3,
+    'ops/loop/loop_controller.py': 2,  # S144-P-1264: meter's per-file try holds only the read now
     'ops/loop/proc_tree.py': 1,
     'ops/loop/repo_review.py': 1,
     'ops/loop/usage_cause.py': 1,
@@ -479,7 +479,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 690
+    assert sum(_CENSUS.values()) == 689
     assert len(_CENSUS) == 332
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
@@ -560,7 +560,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 690
+    assert len(seen) == 689
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE
