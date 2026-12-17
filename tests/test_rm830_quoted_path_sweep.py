@@ -220,7 +220,11 @@ def test_ci_watchdog_diff_names_step_reads_the_real_name(tmp_path, git_env):
     rel = "core/" + _NAME + ".py"
     _add(repo, run, rel)
     run("update-ref", "refs/remotes/origin/main", "HEAD")
+    # S144-Q-130: diff_names reads the pushed ci-fix branch, so the change is
+    # committed there, as the fixer commits it.
+    run("checkout", "-q", "-b", cw.branch_name(1))
     (repo / rel).write_bytes(b"changed\n")
+    run("commit", "-qam", "change")
     steps = dict(cw.plan_dispatch(1, "0" * 40, worktree=repo, repo="o/r"))
     rc, out = cw._run(steps["diff_names"], cwd=repo)
     assert rc == 0, out

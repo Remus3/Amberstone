@@ -196,7 +196,7 @@ def test_repo_slug_and_run_list_fields_are_what_list_runs_runs() -> None:
 def test_tests_today_section_names_real_watchdog_tests() -> None:
     section = _TEXT.split("## Tests today", 1)[1]
     named = re.findall(r"`(tests/test_ci_watchdog[A-Za-z0-9_]*\.py)`", section)
-    assert len(set(named)) == 5, named
+    assert len(set(named)) == 6, named
     tracked = _tracked()
     for rel in named:
         assert rel in tracked, rel

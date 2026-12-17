@@ -33,6 +33,9 @@ Safety:
   - HALT sentinel kills the loop instantly.
   - Frozen-file refusal (touches_frozen) AND the headless tool whitelist keep
     fixes off the CLAUDE.md frozen list + off behavior-change surfaces.
+  - Gate-path refusal (touches_gate, S144-Q-130): a fix may not edit the hook
+    bodies, the CI definitions or the vendored kit that judge it. Both
+    refusals read the pushed branch, not the working tree.
   - 2-strike per-run-id escalation; max 3 PR creations / 24h hard cap.
   - Headless claude runs in the dedicated worktree `resolve_worktree()`
     names (env RC_CI_WATCHDOG_WORKTREE, else RC-CIWatchdog beside the
@@ -138,7 +141,16 @@ _CLAUDE_ALLOWED_TOOLS = (
     *(f"Bash(git {verb}:*)" for verb in _CLAUDE_GIT_VERBS),
     "Bash(python -m py_compile:*)", "Bash(pytest:*)",
 )
-_CLAUDE_DISALLOWED_TOOLS = ("Write", "Bash(git push:*)")
+# S144-Q-130: the gates that judge a fix are not the fixer's to edit - the
+# tracked hook bodies (core.hooksPath is the tracked dir, so they run on the
+# child's commit and on land_commit), the CI the PR self-gate reads, and the
+# vendored fleet kit (FLEET-COMMON item 11). touches_gate is the hard check,
+# run on the pushed branch; the Edit deny below is defence in depth only.
+_GATE_PREFIXES = (".githooks/", ".github/", "ops/fleet_kit/")
+_CLAUDE_DISALLOWED_TOOLS = (
+    "Write", "Bash(git push:*)",
+    *(f"Edit({prefix}**)" for prefix in _GATE_PREFIXES),
+)
 # Context the executor writes into the worktree for claude to Read.
 _CONTEXT_FILE = ".ci_watchdog_context.md"
 
@@ -330,6 +342,28 @@ def touches_frozen(changed_files: list[str]) -> list[str]:
     return sorted(norm & FROZEN_FILES)
 
 
+def touches_gate(changed_files: list[str]) -> list[str]:
+    """Return the paths in ``changed_files`` under a ``_GATE_PREFIXES`` folder."""
+    # Normalised as touches_frozen does. The prefix match ignores case, as NTFS
+    # does, so a new path in another case that lands in a hook folder is still
+    # caught. Empty means the fix leaves every gate alone.
+    norm = {_strip_dot_prefix(f.strip().replace("\\", "/")) for f in changed_files}
+    return sorted(p for p in norm if p.casefold().startswith(_GATE_PREFIXES))
+
+
+def _guard_refusal(changed: list[str]) -> dict | None:
+    """Return the escalation for a fix that touches a frozen file or a gate."""
+    frozen = touches_frozen(changed)
+    if frozen:
+        return {"action": "escalate", "changed": changed,
+                "reason": "fix touches frozen file(s): " + ", ".join(frozen)}
+    gates = touches_gate(changed)
+    if gates:
+        return {"action": "escalate", "changed": changed,
+                "reason": "fix touches gate path(s): " + ", ".join(gates)}
+    return None
+
+
 def branch_name(run_id: int) -> str:
     """The per-run ci-fix branch the headless fix is committed onto."""
     return f"ci-fix/{run_id}"
@@ -402,8 +436,12 @@ def plan_dispatch(run_id: int, head_sha: str, *, worktree: Path = WORKTREE,
         ("gather_diff", ["git", "-C", wt, "show", head_sha]),
         ("claude_fix", claude),
         # RM-830: quotepath off, so the frozen guard reads real names.
+        # S144-Q-130: the guards read what is PUSHED - the branch tip, not the
+        # working tree (a change committed then reverted in the tree was
+        # pushed unseen) - and with renames off, so a moved file names its
+        # old path too.
         ("diff_names", ["git", "-C", wt, "-c", "core.quotepath=false", "diff",
-                        "--name-only", "origin/main"]),
+                        "--no-renames", "--name-only", "origin/main", branch]),
         ("push", ["git", "-C", wt, "push", "-u", "origin", branch]),
         ("pr_create", ["gh", "pr", "create", "--repo", repo, "--base", "main",
                        "--head", branch,
@@ -706,16 +744,16 @@ def execute_dispatch(run_id: int, head_sha: str, *, arm: bool,
         return {"action": "escalate", "reason": _first_escalate_line(fix_out),
                 "detail": (fix_out or "")[:2000]}
 
-    # 4. frozen-file guard BETWEEN the fix and any push (defense in depth vs the
-    #    whitelist) - refuse + escalate rather than land a frozen-file edit
+    # 4. frozen-file and gate-path guards BETWEEN the fix and any push (defense
+    #    in depth vs the whitelist) - refuse + escalate rather than land an
+    #    edit to a frozen file or to a gate that judges the fix (S144-Q-130)
     _, names_out = runner("diff_names", steps["diff_names"])
     changed = [ln.strip() for ln in (names_out or "").splitlines() if ln.strip()]
     if not changed:
         return {"action": "no_change", "detail": "headless fix produced no edits"}
-    frozen = touches_frozen(changed)
-    if frozen:
-        return {"action": "escalate", "changed": changed,
-                "reason": "fix touches frozen file(s): " + ", ".join(frozen)}
+    refusal = _guard_refusal(changed)
+    if refusal:
+        return refusal
 
     # 5. push -> open PR (the self-gate + local landing follow in steps 6-7)
     rc, out = runner("push", steps["push"])
