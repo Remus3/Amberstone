@@ -4936,6 +4936,43 @@ _CHECKER_SAMPLES = (
      "def f(url, xs):\n    [0 for y in [log.info(x) for x in 'a'] for x in [url]]\n", False),
     ("a generator's own target does not reach its own iterable",
      "def f(url):\n    [0 for x in (url, log.info(x))]\n", False),
+    # S144-Q-81: a comprehension target read through a lambda default, and
+    # a lambda default read through a comprehension target, compose the two
+    # RM-1563 bindings (`_comp_bind`, then `_default_bindings` in
+    # `_call_views`). Filed as missed under 38d63bc5a; caught on local main
+    # 7bb63c25f6 by measurement, pinned here so neither half can drop.
+    ("lambda default reads a generator expression's target",
+     "def f(url):\n    ((lambda m=x: log.info(m)) for x in [url])\n", True),
+    ("lambda default reads a list comprehension's target, called",
+     "def f(url):\n    [(lambda m=x: log.info(m))() for x in [url]]\n", True),
+    ("keyword-only lambda default reads a comprehension's target",
+     "def f(url):\n    [(lambda *, m=x: log.info(m))() for x in [url]]\n", True),
+    ("lambda default reads a later generator's target",
+     "def f(url):\n    [(lambda m=y: log.info(m))() for x in [url] for y in [x]]\n",
+     True),
+    ("lambda default in a comprehension condition reads its target",
+     "def f(url):\n    [0 for x in [url] if (lambda m=x: log.info(m))()]\n", True),
+    ("generator expression in a lambda body reads the lambda default",
+     "def f(url):\n    lambda m=url: list(log.info(x) for x in [m])\n", True),
+    ("dict comprehension in a lambda body reads the lambda default, called",
+     "def f(url):\n    h = lambda m=url: {x: log.info(x) for x in [m]}\n    h()\n",
+     True),
+    ("lambda default in a comprehension feeds a generator in its body",
+     "def f(url):\n    [(lambda m=x: list(log.info(z) for z in [m]))() for x in [url]]\n",
+     True),
+    # S144-Q-81 keep-greens.
+    ("lambda default reads a comprehension target over a clean iterable",
+     "def f(url):\n    [(lambda m=x: log.info(m))() for x in ['a']]\n", False),
+    ("literal lambda default in a comprehension over a tainted iterable",
+     "def f(url):\n    [(lambda m='a': log.info(m))() for x in [url]]\n", False),
+    ("generator in a lambda body over a sanitized default",
+     "def f(url):\n    h = lambda m=_safe_url(url): list(log.info(x) for x in [m])\n"
+     "    h()\n", False),
+    ("generator in a lambda body logs a clean later target",
+     "def f(url):\n    h = lambda m=url: list(log.info(y) for x in [m] for y in 'ab')\n"
+     "    h()\n", False),
+    ("a lambda default bound in a comprehension does not flow out",
+     "def f(url):\n    [(lambda m=x: 0) for x in [url]]\n    log.info(m)\n", False),
     # RM-1563 wrapper bindings past a bare `=`: a tuple target paired by
     # position, a starred or mismatched split (every name, the safe side), a
     # walrus, a `for` target and a comprehension target over a literal
