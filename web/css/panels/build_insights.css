@@ -432,7 +432,9 @@
 /* WPA cell - the hero. Signed pp value + redundant status glyph (never
  * hue alone, WCAG 1.4.1) + 5-segment confidence bar. The glyph is a CSS
  * escape (ASCII source): \25B2 up-triangle for a positive residual,
- * \25BC down-triangle for negative. */
+ * \25BC down-triangle for negative. The value is aria-hidden beside a
+ * spoken run (S144-U-406); alt text "" keeps the glyph silent anyway
+ * (S144-U-968). */
 .bi-c-wpa {
   white-space: nowrap;
 }
@@ -451,10 +453,12 @@
 }
 .bi-wpa-val.bi-pos::before {
   content: "\25B2 ";
+  content: "\25B2 " / "";
   font-size: var(--fs-xs);
 }
 .bi-wpa-val.bi-neg::before {
   content: "\25BC ";
+  content: "\25BC " / "";
   font-size: var(--fs-xs);
 }
 

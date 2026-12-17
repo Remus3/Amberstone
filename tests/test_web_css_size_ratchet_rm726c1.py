@@ -129,6 +129,10 @@ bytes (71378): each win / loss triangle rule adds CSS alt text after its
 plain content (`/ ""` beside a VICTORY / DEFEAT word, `/ "Win "` or
 `/ "Loss "` where the triangle is the only non-hue result cue), so a
 screen reader reads a word or nothing, never the glyph name.
+S144-U-968 raised champ_select_view.css 148 bytes (119219): the enemy
+win-rate slot triangles add CSS alt text after their plain content
+(`/ "Favoured "` or `/ "Unfavoured "`, the slot's only words being a
+percent), so a screen reader reads the band, never the glyph name.
 """
 import re
 import subprocess
@@ -143,7 +147,7 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 72943,
-    "web/css/panels/champ_select_view.css": 119071,
+    "web/css/panels/champ_select_view.css": 119219,
     "web/css/panels/header.css": 193159,
     "web/css/panels/last_match.css": 71378,
 }

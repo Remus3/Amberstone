@@ -223,9 +223,10 @@ def test_the_painted_wpa_cell_is_unchanged(mock_server, pw_browser):
         "sample confidence (107)", "sample confidence (6)",
         "sample confidence (40)", "sample confidence (40)",
         "sample confidence (21)"], rows
-    # The redundant status glyph still paints (WCAG 1.4.1).
-    assert rows[0]["glyph"].replace(" ", "") == f'"{_UP}"', rows[0]
-    assert rows[-1]["glyph"].replace(" ", "") == f'"{_DN}"', rows[-1]
+    # The redundant status glyph still paints (WCAG 1.4.1), with CSS alt
+    # text "" after it (S144-U-968), so it is drawn and never read.
+    assert rows[0]["glyph"].replace(" ", "") == f'"{_UP}"/""', rows[0]
+    assert rows[-1]["glyph"].replace(" ", "") == f'"{_DN}"/""', rows[-1]
     assert not errors, errors[:3]
 
 

@@ -234,15 +234,16 @@
  * touches the element's own text content. Unicode is authored as CSS
  * escapes (ASCII source, repo hard rule): \25B2 up-triangle, \25BC
  * down-triangle, \26A0 warning sign. The trailing space in content
- * separates the glyph from the value. aria-hidden is unnecessary - CSS
- * generated content is already ignored by most screen readers, and the
- * adjacent text label carries the meaning. */
+ * separates the glyph from the value. The element's own words must carry
+ * the status: Chromium DOES read ::before text into the accessible name
+ * (measured S144-U-968), so each glyph adds CSS alt text "" after its
+ * plain content - drawn, never read as a glyph name. */
 .status-good { color: var(--signal-good); }
 .status-warn { color: var(--signal-warn); }
 .status-bad  { color: var(--signal-bad); }
-.status-good::before { content: "\25B2 "; }   /* up triangle    */
-.status-warn::before { content: "\26A0 "; }   /* warning sign   */
-.status-bad::before  { content: "\25BC "; }   /* down triangle  */
+.status-good::before { content: "\25B2 "; content: "\25B2 " / ""; }
+.status-warn::before { content: "\26A0 "; content: "\26A0 " / ""; }
+.status-bad::before  { content: "\25BC "; content: "\25BC " / ""; }
 
 /* ----- Reduced-motion: REPLACE the signal, do not kill it (RC2 D2) -
  * prefers-reduced-motion exists for vestibular reasons; the correct

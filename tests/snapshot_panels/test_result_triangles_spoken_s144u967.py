@@ -90,15 +90,12 @@ _MOUNT = """(html) => {
           text: el.textContent.trim()};
 }"""
 
-# Triangle content rules this unit did not measure. Each is a filed
-# follow-up (S144-U-968): the meaning of the triangle there is not yet
-# ruled (spoken or silent), so the source sweep names them instead of
-# guessing. Remove a row when its rule gains the alt form.
-_NOT_YET_RULED = {
-    "web/css/panels/build_insights.css",       # WPA delta (own spoken test)
-    "web/css/panels/champ_select_view.css",    # enemy WR slot is-good/bad
-    "web/css/tokens.css",                      # .status-good / .status-bad
-}
+# Triangle content rules this unit did not measure. Each was a filed
+# follow-up; S144-U-968 ruled the last three files (build_insights.css
+# WPA, champ_select_view.css enemy WR slot, tokens.css status tokens;
+# its own guard is test_status_triangles_spoken_s144u968.py), so the set
+# is empty. Add a row only with a filed follow-up id beside it.
+_NOT_YET_RULED: set[str] = set()
 
 
 def _open(pw_browser, mock_server, path, width=1920, height=920):

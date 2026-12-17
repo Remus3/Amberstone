@@ -447,9 +447,14 @@
  * as CSS escapes (ASCII source hard rule): \25B2 up-tri (favoured matchup),
  * \25BC down-tri (losing matchup); the even band stays glyph-less since its
  * amber + the raw % already read as neutral. Pure-CSS ::before so no JS
- * class churn and the render stays idempotent (_csvComputeSig untouched). */
-.csv-enemy-wr-slot.is-good::before { content: "\25B2 "; font-size: 0.85em; }
-.csv-enemy-wr-slot.is-bad::before  { content: "\25BC "; font-size: 0.85em; }
+ * class churn and the render stays idempotent (_csvComputeSig untouched).
+ * S144-U-968: the slot's only words are "62%", so alt text speaks the band. */
+.csv-enemy-wr-slot.is-good::before {
+  content: "\25B2 "; content: "\25B2 " / "Favoured "; font-size: 0.85em;
+}
+.csv-enemy-wr-slot.is-bad::before {
+  content: "\25BC "; content: "\25BC " / "Unfavoured "; font-size: 0.85em;
+}
 
 .csv-team-cell-nm {
   /* UI scale v2.1: 14 -> --fs-sm (18). Champion name reads more
