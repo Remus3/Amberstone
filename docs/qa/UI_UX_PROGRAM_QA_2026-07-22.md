@@ -8953,3 +8953,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - No MUST-FIX.
 - FUTURE (not fixed here): the enemy slot's percent says nothing about what it measures except through its `title` ("your record vs Darius - last 30d (5W 3L)"), which a screen reader may not read for a plain span. Filed as S144-U-969.
 - Reverses if: a word naming the band is added beside the enemy slot (then its triangle goes silent), the WPA value leaves its aria-hidden wrapper without a spoken run (then its triangle must speak), or a panel opts into a `.status-*` token without its own status words (then that panel needs its own words, not a spoken token).
+
+## S144-U-969 (s144 uiux cycle 906, 2026-12-17): the Champ Select enemy win-rate slot says whose record it is
+
+- Measured (headless Chromium, /?ui_mock=1&mode=sr#champ-select, /api/personal-vs routed to synthetic records, RM-906): the slot's accessible text was only the band word and the percent ("Favoured 62%"), or "--" read as "dash dash". Whose record, the wins / losses and the 30 day window lived only in the `title`, which a screen reader does not read for a plain span and which is not in the accessibility snapshot. A kept rate after a failed refresh was "last known" only in the title too.
+- RULING: the slot is followed, inside the same enemy cell, by a visually hidden sibling `.csv-enemy-wr-sr` (the 1px clipped absolute box of `.bi-sr` / `.am-tft-sr`, so the grid cell keeps its geometry) that speaks what the title says:
+  - a rate: ", your win rate against Darius: 5 wins, 3 losses, last 30 days" (singular "win" / "loss" / "day" at 1);
+  - a kept rate: the same plus " (last known, refresh failed)";
+  - "--" from a real no-games answer (ok:true, sample_n 0): "No games against Darius in the last 30 days"; "--" from a failed fetch with nothing kept (a null payload): "Your record against Darius is unavailable right now". Either way the painted "--" gets `aria-hidden="true"` (removed again when a rate paints).
+  - The slot's own text stays the painted figure (every slot guard reads its textContent), its S144-U-968 band word still reads first, and the title is unchanged for mouse users.
+  - The sibling is appended right after the slot and before the fetch, because a cached answer paints synchronously and `_csvWrSlotApply` finds the sibling by position (`nextElementSibling`).
+- Guard: `tests/snapshot_panels/test_champ_select_enemy_wr_slot_spoken_s144u969.py` (10 tests; 9 red on the prior tree, the painted / refetched positive control green on both). It reads each cell's aria snapshot fresh and after a 70 s clock jump with failing refetches, and measures every painted child box of every enemy cell with the siblings present and removed (equal).
+- Size ratchet: champ_select_view.css up 526 bytes (119745), reason in tests/test_web_css_size_ratchet_rm726c1.py. Live-half digests re-captured for champ_select_view.css and champ_select.js.
+- 5-phase audit: STRUCTURE - every painted child box of the five enemy cells identical with and without the siblings (guard); TYPOGRAPHY - no painted text changed; HIT-TARGETS - none added; ASCII - 0 non-ASCII bytes, 0 CR in the touched files; HIERARCHY - unchanged. No MUST-FIX.
+- FUTURE (not fixed here): a FAILED first fetch (503, nothing kept) still carries the title "no games vs ...", which is not true: the record is unavailable, not empty. The spoken form says so now; the hover title should match. Filed as S144-U-970.
+- Reverses if: the slot gains visible words naming the record (then the sibling repeats them and goes), or the slot becomes a focusable control (then an accessible name on the control replaces the sibling).

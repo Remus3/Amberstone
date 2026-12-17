@@ -133,6 +133,11 @@ S144-U-968 raised champ_select_view.css 148 bytes (119219): the enemy
 win-rate slot triangles add CSS alt text after their plain content
 (`/ "Favoured "` or `/ "Unfavoured "`, the slot's only words being a
 percent), so a screen reader reads the band, never the glyph name.
+S144-U-969 raised champ_select_view.css 526 bytes (119745): the enemy
+win-rate slot is followed by a visually hidden sibling
+(.csv-enemy-wr-sr, a 1px clipped absolute box plus its comment) that
+speaks whose record the percent is, the wins / losses and the window,
+which before lived only in the slot's title.
 """
 import re
 import subprocess
@@ -147,7 +152,7 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 72943,
-    "web/css/panels/champ_select_view.css": 119219,
+    "web/css/panels/champ_select_view.css": 119745,
     "web/css/panels/header.css": 193159,
     "web/css/panels/last_match.css": 71378,
 }

@@ -554,24 +554,56 @@ function _csvWrWho(champNm, payload) {
   return routed || cell;
 }
 
+// S144-U-969: the slot paints only "62%" or "--"; what it measures lived
+// in its title, which a screen reader does not read on a plain span. The
+// visually hidden sibling that follows it (.csv-enemy-wr-sr, built beside
+// the slot in _csvRenderTeam) speaks the same facts, and the painted "--"
+// is aria-hidden so it is not read as "dash dash". The slot's own text
+// stays the painted figure; its S144-U-968 band word still reads first.
+function _csvWrSrFor(el) {
+  const sr = el.nextElementSibling;
+  return (sr && sr.classList.contains("csv-enemy-wr-sr")) ? sr : null;
+}
+
 function _csvWrSlotApply(el, payload, champNm, stale) {
   if (!el) return;
+  const sr = _csvWrSrFor(el);
   const n = payload && payload.ok ? (payload.sample_n | 0) : 0;
   if (!payload || !payload.ok || n <= 0) {
+    const who = _csvWrWho(champNm, payload) || "this champion";
     el.textContent = "--";
     el.className = "csv-enemy-wr-slot is-new";
-    el.title = "no games vs " + (_csvWrWho(champNm, payload) || "this champion")
-             + " in last " + _CSV_WR_DAYS + "d";
+    el.setAttribute("aria-hidden", "true");
+    el.title = "no games vs " + who + " in last " + _CSV_WR_DAYS + "d";
+    // A failed fetch with nothing kept settles a null payload: that
+    // record is unavailable, not empty, so it is not spoken as "no games".
+    if (sr) {
+      sr.textContent = payload
+        ? "No games against " + who + " in the last " + _CSV_WR_DAYS + " days"
+        : "Your record against " + who + " is unavailable right now";
+    }
     return;
   }
   const wr = payload.wr_pct | 0;
+  const who = _csvWrWho(champNm, payload);
+  const days = payload.days | 0;
+  const wins = payload.wins | 0;
+  const losses = payload.losses | 0;
   el.textContent = wr + "%";
   el.className = "csv-enemy-wr-slot " + _csvPrTint(wr)
                + (stale ? " is-stale" : "");
-  el.title = "your record vs " + _csvWrWho(champNm, payload)
-           + " - last " + (payload.days | 0) + "d ("
-           + (payload.wins | 0) + "W " + (payload.losses | 0) + "L)"
+  el.removeAttribute("aria-hidden");
+  el.title = "your record vs " + who
+           + " - last " + days + "d ("
+           + wins + "W " + losses + "L)"
            + (stale ? " - last known, refresh failed" : "");
+  if (sr) {
+    sr.textContent = ", your win rate against " + who + ": "
+                   + wins + (wins === 1 ? " win, " : " wins, ")
+                   + losses + (losses === 1 ? " loss, " : " losses, ")
+                   + "last " + days + (days === 1 ? " day" : " days")
+                   + (stale ? " (last known, refresh failed)" : "");
+  }
 }
 
 function _csvWrSlotFetch(champId, champNm, el) {
@@ -773,14 +805,20 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     // this enemy. First child so every enemy icon stays aligned.
     // QA 2026-07-03 slice A (A4): fed per-champion by /api/personal-vs
     // via _csvWrSlotFetch (the aggregate lifetime-record fetch is gone).
+    // S144-U-969: the spoken sibling goes in right after the slot, and
+    // both are in the cell before the fetch, because a cached answer
+    // paints synchronously and finds the sibling by position.
     if (isEnemyList && opts && opts.withWinRate) {
       const wrSlot = document.createElement("span");
       wrSlot.className = "csv-enemy-wr-slot";
+      const wrSr = document.createElement("span");
+      wrSr.className = "csv-enemy-wr-sr";
+      li.appendChild(wrSlot);
+      li.appendChild(wrSr);
       if (cid) {
         wrSlot.dataset.champId = String(cid);
         _csvWrSlotFetch(cid, champLabel, wrSlot);
       }
-      li.appendChild(wrSlot);
     }
 
     const icon = document.createElement("div");

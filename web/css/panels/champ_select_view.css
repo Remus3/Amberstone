@@ -455,6 +455,23 @@
 .csv-enemy-wr-slot.is-bad::before {
   content: "\25BC "; content: "\25BC " / "Unfavoured "; font-size: 0.85em;
 }
+/* S144-U-969: the words a screen reader hears after the slot (whose
+ * record, wins / losses, the window, a failed refresh), drawn nowhere: a
+ * 1px clipped absolute box, out of flow, so the enemy cell's grid keeps
+ * its geometry. Guard:
+ * tests/snapshot_panels/test_champ_select_enemy_wr_slot_spoken_s144u969.py. */
+.csv-enemy-wr-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 
 .csv-team-cell-nm {
   /* UI scale v2.1: 14 -> --fs-sm (18). Champion name reads more
