@@ -20,7 +20,7 @@ Test code is not pinned. Each census row is exact: a count that moves, a file th
 goes clean fails the test, so the table never carries a dead or stale row. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree, then when the RC
-token senders moved to ``core/loopback_http.py`` ``open_local``: 102 findings in 65 files (counts quoted above are
+token senders moved to ``core/loopback_http.py`` ``open_local``: 98 findings in 65 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
@@ -52,7 +52,7 @@ _CENSUS = {
     "core/augment_external_source.py": 1,
     "core/daemon_slayer_client.py": 1,
     "core/loopback_http.py": 1,
-    "core/moon_proxy.py": 8,
+    "core/moon_proxy.py": 4,
     "core/rank_tier_source.py": 1,
     "core/replay_camera.py": 2,
     "core/replay_seek.py": 4,
@@ -114,7 +114,7 @@ _CENSUS = {
     "vision_server/_relay.py": 1,
 }
 
-_CALLEES = {"urlopen": 38, "Request": 64}
+_CALLEES = {"urlopen": 34, "Request": 64}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -203,9 +203,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 102
+    assert sum(_CENSUS.values()) == 98
     assert len(_CENSUS) == 65
-    assert sum(_CALLEES.values()) == 102
+    assert sum(_CALLEES.values()) == 98
 
 
 def test_callee_vocabulary_is_closed():
@@ -228,7 +228,7 @@ def test_no_site_names_a_non_http_scheme_literal():
                 f"{rel}:{row} the literal URL prefix {prefix[:12]!r} is not http / https"
             )
         checked += 1
-    assert checked == 102
+    assert checked == 98
 
 
 def test_probe_is_live():

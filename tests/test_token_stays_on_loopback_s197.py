@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from agents import _supervisor_http
-from core import live_session_recorder, liveclient_cache, loopback_http
+from core import live_session_recorder, liveclient_cache, loopback_http, moon_proxy
 from dashboard import (
     _liveclient,
     routes_diag,
@@ -271,6 +271,57 @@ def test_a_remote_target_never_gets_the_token(monkeypatch, serve, send, base):
     assert all(tok is None for _path, tok in proxy.hits)
 
 
+# -- core/moon_proxy.py: four calls, /health without a token -----------------
+
+_MOON_CALLS = {
+    "/health": (lambda p: p._ping(), None),
+    "/vision": (lambda p: p.extract_vision("aW1n"), _TOKEN),
+    "/coach": (lambda p: p.get_coaching("prompt"), _TOKEN),
+    "/ocr": (lambda p: p.ocr_crops({"gold": "aW1n"}), _TOKEN),
+}
+_each_moon_call = pytest.mark.parametrize("path", _MOON_CALLS)
+
+
+def _moon(mp, base) -> moon_proxy.MoonProxy:
+    mp.setattr(moon_proxy, "MOON_BASE", base)
+    mp.setattr(moon_proxy, "AUTH_TOKEN", _TOKEN)
+    proxy = moon_proxy.MoonProxy()
+    mp.setattr(proxy, "is_available", lambda: True)
+    return proxy
+
+
+@_each_moon_call
+def test_moon_proxy_call_skips_the_proxy(monkeypatch, serve, path):
+    target, proxy = serve(), serve()
+    _use_proxy(monkeypatch, proxy)
+    call, token = _MOON_CALLS[path]
+    call(_moon(monkeypatch, target.base))
+    assert proxy.hits == []
+    assert target.hits == [(path, token)]
+
+
+@_each_moon_call
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_moon_proxy_call_stops_at_a_redirect(monkeypatch, serve, path, status):
+    other = serve()
+    target = serve(status=status, location=other.base + "/elsewhere")
+    call, token = _MOON_CALLS[path]
+    assert not call(_moon(monkeypatch, target.base))
+    assert other.hits == []
+    assert target.hits == [(path, token)]
+
+
+@pytest.mark.parametrize(("path", "want", "fails"), [
+    ("/health", False, 0), ("/vision", None, 1), ("/coach", None, 1), ("/ocr", None, 0)])
+def test_moon_proxy_callers_see_the_same_when_the_server_is_down(
+        monkeypatch, serve, path, want, fails):
+    gone = serve()
+    gone.close()
+    proxy = _moon(monkeypatch, gone.base)
+    assert _MOON_CALLS[path][0](proxy) is want
+    assert proxy.status()["fail_count"] == fails
+
+
 # -- the hotkey listener, the reported defect -------------------------------
 
 def test_hotkey_withholds_the_token_warns_and_never_logs_it(
@@ -344,9 +395,6 @@ def test_open_local_refuses_a_token_for_a_remote_host(monkeypatch):
 # Files that name the token header AND call urllib's own urlopen. Each listed
 # call was read: it carries no RC token. A new entry needs the same reading.
 _PLAIN_URLOPEN_OK = {
-    # frozen file (CLAUDE.md): fixed 127.0.0.1:8889, proxy + redirect holes
-    # still open, reported s197 for an operator-approved edit.
-    "core/moon_proxy.py": {"_ping", "extract_vision", "get_coaching", "ocr_crops"},
     "dashboard/_handler.py": {"_proxy_to_supervisor"},
     "game_reader/poller.py": {"_get", "_lcu_get"},
     "tools/calibrate_vision.py": {"main"},

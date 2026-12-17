@@ -21,6 +21,7 @@ log = logging.getLogger("rc.moon_proxy")
 MOON_HOST    = "127.0.0.1"
 MOON_PORT    = 8889
 MOON_BASE    = f"http://{MOON_HOST}:{MOON_PORT}"
+from core.loopback_http import open_local
 # AUDIT (2026-04-22): token resolved via core.vision_token; see docstring.
 from core.vision_token import get_vision_token as _get_vision_token
 AUTH_TOKEN   = _get_vision_token()
@@ -79,7 +80,7 @@ class MoonProxy:
         # shutdown. Health probe only cares about network + parse errors.
         try:
             req = urllib.request.Request(f"{MOON_BASE}/health")
-            with urllib.request.urlopen(req, timeout=CONNECT_TTL) as r:
+            with open_local(req, timeout=CONNECT_TTL) as r:
                 data = json.loads(r.read().decode())
                 return bool(data.get("alive")) and bool(data.get("api_key_ok"))
         except (urllib.error.URLError, TimeoutError, OSError,
@@ -124,7 +125,7 @@ class MoonProxy:
                 f"{MOON_BASE}/vision", data=payload,
                 headers={"Content-Type": "application/json", AUTH_HEADER: AUTH_TOKEN},
             )
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            with open_local(req, timeout=TIMEOUT_S) as r:
                 resp = json.loads(r.read().decode())
             if resp.get("ok"):
                 log.debug("Moon vision OK (%dms)", resp.get("latency_ms", -1))
@@ -167,7 +168,7 @@ class MoonProxy:
                 f"{MOON_BASE}/coach", data=payload,
                 headers={"Content-Type": "application/json", AUTH_HEADER: AUTH_TOKEN},
             )
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            with open_local(req, timeout=TIMEOUT_S) as r:
                 resp = json.loads(r.read().decode())
             if resp.get("ok"):
                 log.debug("Moon coach OK (%dms)", resp.get("latency_ms", -1))
@@ -198,7 +199,7 @@ class MoonProxy:
                 f"{MOON_BASE}/ocr", data=payload,
                 headers={"Content-Type": "application/json", AUTH_HEADER: AUTH_TOKEN},
             )
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            with open_local(req, timeout=TIMEOUT_S) as r:
                 resp = json.loads(r.read().decode())
             if resp.get("ok"):
                 return resp.get("result")
