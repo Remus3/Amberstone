@@ -3306,36 +3306,56 @@ function _amUpdateMapText(vs) {
   const staleS = _amMapStaleS(_AM_MAP.feed, Date.now());
   const stale = _amMapIsStale(staleS);
 
+  // S144-U-979: this runs on every 500 ms vision tick, fresh answer or
+  // cached, so each layer is written only when its words change. The status
+  // line used to swap its text node twice a second with the same words, and
+  // the roster was thrown away and re-made twice a second with the same
+  // rows - a mutation record and a map-pane invalidation each, for nothing.
   if (status) {
-    status.textContent = _amMapStatusText(vs, staleS);
+    const words = _amMapStatusText(vs, staleS);
+    if (status.textContent !== words) status.textContent = words;
   }
 
   if (roster) {
-    const frag = document.createDocumentFragment();
+    const rows = [];
     for (const [name, e] of Object.entries(enemies)) {
       if (!e || typeof e !== "object") continue;
-      const row = document.createElement("div");
-      row.className = "am-mr-row";
       const rowState = _amMapRosterState(e, stale);
-      row.dataset.state = rowState.state;
-      const stateTxt = rowState.text;
-      const nm = document.createElement("span");
-      nm.className = "am-mr-name";
-      nm.textContent = String(name).slice(0, 10);
-      row.appendChild(nm);
-      if (e.level) {
-        const lvl = document.createElement("span");
-        lvl.className = "am-mr-lvl";
-        lvl.textContent = "lv" + e.level;
-        row.appendChild(lvl);
-      }
-      const st = document.createElement("span");
-      st.className = "am-mr-state";
-      st.textContent = stateTxt;
-      row.appendChild(st);
-      frag.appendChild(row);
+      rows.push({
+        state: rowState.state,
+        name: String(name).slice(0, 10),
+        lvl: e.level ? "lv" + e.level : "",
+        text: rowState.text,
+      });
     }
-    roster.replaceChildren(frag);
+    // The rows' words and states, kept on the roster node itself, so a
+    // shell rebuilt by _renderAmMap (a fresh, empty roster) always paints.
+    const key = JSON.stringify(rows);
+    if (roster._amRowsKey !== key) {
+      roster._amRowsKey = key;
+      const frag = document.createDocumentFragment();
+      for (const r of rows) {
+        const row = document.createElement("div");
+        row.className = "am-mr-row";
+        row.dataset.state = r.state;
+        const nm = document.createElement("span");
+        nm.className = "am-mr-name";
+        nm.textContent = r.name;
+        row.appendChild(nm);
+        if (r.lvl) {
+          const lvl = document.createElement("span");
+          lvl.className = "am-mr-lvl";
+          lvl.textContent = r.lvl;
+          row.appendChild(lvl);
+        }
+        const st = document.createElement("span");
+        st.className = "am-mr-state";
+        st.textContent = r.text;
+        row.appendChild(st);
+        frag.appendChild(row);
+      }
+      roster.replaceChildren(frag);
+    }
   }
 }
 
