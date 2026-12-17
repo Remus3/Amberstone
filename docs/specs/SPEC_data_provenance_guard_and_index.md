@@ -2002,7 +2002,7 @@ to "the implementer should decide".
   "corrected".
 - Line citations into LIVING docs (`ROADMAP.md`, `docs/OPERATIONS.md`, `docs/LEDGER.md`) are
   replaced by stable label anchors throughout. Revision 1 criticized ROADMAP for stale line
-  numbers and then cited `ROADMAP.md:231` three times; that cite went stale DURING the audit,
+  numbers and then cited `ROADMAP.md` line 231 three times; that cite went stale DURING the audit,
   and Phase 1 deliverable 6 edits that very row.
 
 **Gaps resolved that no themed agent owned** (resolved by direct measurement in this pass):
