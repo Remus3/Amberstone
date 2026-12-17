@@ -490,6 +490,29 @@ def cycle_sha(reported: object) -> str:
         log(f"done sha {sha[:12]} {what}, not HEAD {here[:8]}; using HEAD")
     return here
 
+
+def next_streak(streak: int, prev_sha: str, new_sha: str) -> int:
+    """Return the same-sha streak after a cycle that ended at new_sha."""
+    # S144-P-1270. An empty new_sha means HEAD was unreadable and nothing was
+    # reported (cycle_sha), so whether the cycle moved HEAD is unknown: hold
+    # the streak. "" != prev_sha used to reset it, so an outage read as progress.
+    if not new_sha:
+        return streak
+    return streak + 1 if new_sha == prev_sha else 0
+
+
+def settle_cycle(prev_sha: str, clean_sha: str, new_sha: str,
+                 regress: bool) -> tuple[str, str]:
+    """Return the (prev, last-clean) anchors the next cycle starts from."""
+    # S144-P-1270. With no commit id both anchors stay put. Advancing them to
+    # "" dropped an open R61 REGRESS window (the clean anchor) and made the
+    # next cycle re-audit already-scored commits as new (the prev anchor).
+    # R61: the clean anchor advances only on a CLEAN verdict.
+    if not new_sha:
+        return prev_sha, clean_sha
+    return new_sha, (clean_sha if regress else new_sha)
+
+
 def _rev_parse(ref):
     """Resolve a git ref to a sha, or '' when it does not exist (e.g. HEAD~2 in a
     young repo). git() already degrades a bad ref / failure to '' (rev-parse
@@ -982,7 +1005,11 @@ def director(last_done, last_audit):
                   "Output ONLY the directive markdown for the next cycle. No preamble.")
 
 def auditor(prev_sha, new_sha, clean_sha=None):
-    if not new_sha or prev_sha == new_sha:
+    if not new_sha:
+        # S144-P-1270: HEAD unreadable and no id reported - nothing to diff.
+        # N3: an un-auditable cycle is not a regression, but say so plainly.
+        return "VERDICT: CLEAN\n(no commit id this cycle - HEAD unreadable, none reported; not audited)"
+    if prev_sha == new_sha:
         return "VERDICT: CLEAN\n(no new commit this cycle)"
     rng = audit_range(clean_sha, new_sha)
     # The manifest is complete and authoritative; the diff body is head-truncated
@@ -1634,6 +1661,9 @@ def main():
         last_done = done
         new_sha = cycle_sha(rec.sha)
         log(f"cycle {cycle}: claude.done sha={new_sha[:8]} tests={done.get('tests_pass')} regress={done.get('regressions')}")
+        if not new_sha:
+            log(f"cycle {cycle}: no commit id (HEAD unreadable, none reported); "
+                "streak and audit anchors held")
 
         claude_info = meter(start_ts)  # informational only - NO cap on Claude (operator directive)
         brain = _ADJ_STATE.get("active") or adjudicator.ClaudeAdjudicator.name
@@ -1663,7 +1693,7 @@ def main():
             f"executor_info=${claude_info} (both estimates, uncapped)")
 
         if not CFG.get("ignore_no_progress"):
-            same_sha_streak = same_sha_streak + 1 if new_sha == prev_sha else 0
+            same_sha_streak = next_streak(same_sha_streak, prev_sha, new_sha)
             if same_sha_streak >= 2:
                 stop("no progress: same sha 2 cycles")
 
@@ -1673,18 +1703,17 @@ def main():
                        "cycle (regressions flag). Fix this before any new work.\n\n" + verdict)
         last_audit = verdict
         regress = verdict.strip().upper().startswith("VERDICT: REGRESS")
-        # R61: advance the clean anchor only on a CLEAN verdict; a REGRESS keeps
-        # the window open back to the last known-good sha so the eventual fix is
-        # audited WITH the commits it repairs (never a lone docs-sync commit).
-        if not regress:
-            last_clean_sha = new_sha
+        # R61: the clean anchor advances only on a CLEAN verdict (settle_cycle,
+        # below); a REGRESS keeps the window open back to the last known-good
+        # sha so the eventual fix is audited WITH the commits it repairs (never
+        # a lone docs-sync commit).
         log(f"cycle {cycle}: audit -> {'REGRESS' if regress else 'CLEAN'}")
         prog.complete("C3")
         # Persist the resolved directive to the chain so the NEXT director cycle
         # sees what was already issued + shipped and builds on it (continuity fix).
         record_directive_outcome(cycle, body, prev_sha, new_sha, done, verdict)
         prog.complete("C4")
-        prev_sha = new_sha
+        prev_sha, last_clean_sha = settle_cycle(prev_sha, last_clean_sha, new_sha, regress)
 
     stop(f"max_cycles {CFG['max_cycles']} reached")
 
