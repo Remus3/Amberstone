@@ -192,11 +192,11 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 | 15 | W/L pip strip + season WR | NEW | OPEN | season_stats exists; no pips/WR% |
 | 16 | Score decomposition sub-bars | NEW | OPEN | composite grade chip only |
 | 17 | Weekly summary digest card | NEW | OPEN | digest icon != 7-day synthesis card |
-| 18 | Rank/tier/LP identity header | GATED | SHIPPED | E9 lcu_ranked.py + web/js/main.js:4466 `_homeRenderRank` |
-| 19 | Champ-pool per-champ trend arrow | NEW | SHIPPED | web/js/main.js:2046 `renderAdaptation` recent-vs-baseline arrow |
+| 18 | Rank/tier/LP identity header | GATED | SHIPPED | E9 lcu_ranked.py + web/js/main.js:4508 `_homeRenderRank` |
+| 19 | Champ-pool per-champ trend arrow | NEW | SHIPPED | web/js/main.js:2084 `renderAdaptation` recent-vs-baseline arrow |
 | 20 | GPI single-match dot on radar | NEW | OPEN | longitudinal polygon only |
 | 21 | Last-session recap on lobby | NEW | OPEN | today-hero streak only |
-| 22 | Finish ready-check auto-accept | NEW | SHIPPED | E6 web/js/main.js:7605 `_syncAutoAcceptUI` |
+| 22 | Finish ready-check auto-accept | NEW | SHIPPED | E6 web/js/main.js:7694 `_syncAutoAcceptUI` |
 | 23 | Duo synergy at the lobby | NEW | OPEN | champ-select-only today |
 | 24 | Party/Top8 recent-form chips | NEW | OPEN | Top8 hue-highlight only |
 | 25 | Counter-picks vs live enemy comp | NEW | SHIPPED | E4 routes_pickban.py:1280 `_serve_counter_picks` |
@@ -209,15 +209,15 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 | 32 | aggregator-G-style PGR reframe (s220) | GATED | GATED-LIVE | LIVE_GAME_GATED_SYNC PGR S3/4/5 |
 | 33 | Timeline OP-Score trajectory | NEW | SHIPPED | op_score.js GET /api/op-score-curve |
 | 34 | carry-efficiency grade default-ON | FLIP | GATED-LIVE | re-grades historic rows |
-| 35 | Result-first win-colored history row | NEW | SHIPPED | web/js/main.js:2737 `_historyMatchRowEl` + 8150670d |
+| 35 | Result-first win-colored history row | NEW | SHIPPED | web/js/main.js:2775 `_historyMatchRowEl` + 8150670d |
 | 36 | History champ/queue/result filters | NEW | OPEN | scope tabs only |
 | 37 | Per-session W-L header | NEW | OPEN | _agg_session emits no W-L |
 | 38 | Richer row + expand accordion | NEW | OPEN | routes to PGR, no accordion |
 | 39 | Gold-diff chart + event ribbon + story | NEW | OPEN | ribbon ships; chart/story absent |
 | 40 | Lane @10/@15 breakpoints + bands | NEW | OPEN | single @N row only |
 | 41 | Kill-clustering ribbon + death heatmap | NEW | OPEN | no kill_pos plot |
-| 42 | prefers-reduced-motion replacement | NEW | SHIPPED | web/css/tokens.css:260 `prefers-reduced-motion` (E8 eff7ca7c) |
-| 43 | Redundant status glyphs | NEW | SHIPPED | web/css/tokens.css:243 `status-good` triangle glyphs (E8) |
+| 42 | prefers-reduced-motion replacement | NEW | SHIPPED | web/css/tokens.css:261 `prefers-reduced-motion` (E8 eff7ca7c) |
+| 43 | Redundant status glyphs | NEW | SHIPPED | web/css/tokens.css:244 `status-good` triangle glyphs (E8) |
 | 44 | Threshold status helper `statusFor()` | NEW | SHIPPED | status.js:43 (E8) |
 | 45 | Quiet-by-default motion sweep | NEW | OPEN | ~9 infinite loops live |
 | 46 | Two-tier design tokens | NEW | OPEN | --signal-good still literal |

@@ -1423,6 +1423,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // force argument is a no-op when the class is already where it should be).
   const _putText = (n, w) => { w = String(w); if (n.textContent !== w) n.textContent = w; };
   const _putClass = (n, c) => { if (n.className !== c) n.className = c; };
+  // S144-U-985: what the #self-spells pair last drew (see renderHeader).
+  let _selfSpellsSig = null;
 
   function renderHeader(p) {
     // In lobby / matchmaking / champ-select / aftergame (state.mode === "client")
@@ -1593,12 +1595,33 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // but every coach tick was still creating + destroying spell cells
     // that never rendered. Cheap getComputedStyle check on a stable
     // element is fine here (we don't iterate it).
-    if (selfSpellsEl && getComputedStyle(selfSpellsEl).display !== "none") {
+    // S144-U-985: when shown, the pair is rebuilt only when what it draws
+    // changes (champion, spell names, resolved icon, DDragon version). The
+    // per-tick innerHTML rebuild re-fetched both icons every tick
+    // (Cache-Control no-store) and threw away the cooldown ticker's
+    // .on-cd / .cd-label / title paint (map_state.js _tickSpellCooldowns)
+    // until its next 1 s pass, so a spell on cooldown blinked to ready.
+    const selfSpellsShown = !!selfSpellsEl && getComputedStyle(selfSpellsEl).display !== "none";
+    // classList.remove rewrites the class attribute even when the class is
+    // absent, so it runs only when .hidden is really there.
+    if (selfSpellsShown && selfSpellsEl.classList.contains("hidden")) {
       selfSpellsEl.classList.remove("hidden");
+    }
+    const selfSpellsSig = !selfSpellsShown ? null
+      : (selfSpellsData && selfSpellsData.length)
+        ? JSON.stringify([p.champion, (ITEMS && ITEMS.version) || DDRAGON_FALLBACK_VERSION,
+          selfSpellsData.slice(0, 2).map(s => {
+            const sname = typeof s === "string" ? s : (s && s.spell);
+            const spell = _resolveSpell(sname);
+            return [sname, spell ? spell.img : "", spell ? spell.name : ""];
+          })])
+        : "placeholder";
+    if (selfSpellsShown && _selfSpellsSig !== selfSpellsSig) {
+      _selfSpellsSig = selfSpellsSig;
       selfSpellsEl.innerHTML = "";
       if (selfSpellsData && selfSpellsData.length) {
         selfSpellsData.slice(0, 2).forEach(s => {
-          const sname = typeof s === "string" ? s : s.spell;
+          const sname = typeof s === "string" ? s : (s && s.spell);
           const spell = _resolveSpell(sname);
           const cell = document.createElement("span");
           cell.className = "self-spell";

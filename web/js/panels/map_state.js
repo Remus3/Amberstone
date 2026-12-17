@@ -54,18 +54,24 @@ function _tickSpellCooldowns() {
     const rem = _currentSpellCd(key);
     const label = cell.querySelector(".cd-label");
     const baseTitle = String(cell.title || "").split(" - ")[0];
+    // S144-U-985: every write is a change-only write. classList.add /
+    // remove rewrite the class attribute even when nothing moves, and a
+    // textContent set swaps the text node for the same words; toggle with a
+    // force argument is a no-op when the class is already right.
     if (rem > 0) {
-      cell.classList.add("on-cd");
-      if (label) label.textContent = rem >= 60 ? Math.round(rem / 60) + "m" : String(rem);
-      cell.title = baseTitle + ` - ${rem}s`;
+      cell.classList.toggle("on-cd", true);
+      const words = rem >= 60 ? Math.round(rem / 60) + "m" : String(rem);
+      if (label && label.textContent !== words) label.textContent = words;
+      const title = baseTitle + ` - ${rem}s`;
+      if (cell.title !== title) cell.title = title;
     } else {
       // If the cell was on cooldown last tick, briefly flash "ready".
       if (cell.classList.contains("on-cd")) {
         cell.classList.add("cd-ready-flash");
         setTimeout(() => cell.classList.remove("cd-ready-flash"), 1100);
       }
-      cell.classList.remove("on-cd");
-      if (label) label.textContent = "";
+      cell.classList.toggle("on-cd", false);
+      if (label && label.textContent !== "") label.textContent = "";
       if (cell.title !== baseTitle) cell.title = baseTitle;
     }
   });

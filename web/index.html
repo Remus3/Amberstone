@@ -88,8 +88,8 @@
       </div>
       <span class="champion-pill" id="champion-pill" title="from live-client or fallback">-</span>
       <!-- self-spells (D/F summoners) hidden via .self-spells { display:none }
-           per user 2026-04-25. JS still populates the cells so the data
-           is queryable; un-hide one line of CSS to restore. -->
+           per user 2026-04-25. While hidden, JS builds no cells (renderHeader
+           skips a display:none slot); un-hide one line of CSS to restore. -->
       <span class="self-spells" id="self-spells" aria-hidden="true"></span>
       <!-- WIN pill moved to row 1 (2026-04-25), occupying the slot
            where the summoner-spells used to live. Anchors the win-prob
