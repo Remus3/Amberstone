@@ -162,6 +162,31 @@ def _params(obj) -> list[str]:
     return [p for p in sig.parameters if not p.startswith("_")]
 
 
+def _positional_slots(call: ast.Call, engine: object) -> list[str | None]:
+    """Name the parameter each positional argument binds to; None if unknown or private."""
+    # Python's binding, not a raw index into ``_params`` (S144-Q-247): an
+    # ``_underscore`` positional still takes a slot, the excess past the
+    # positional parameters goes to ``*args`` (never to a keyword-only name),
+    # and no slot at or after a starred argument is known until every
+    # positional parameter is filled.
+    try:
+        params = list(inspect.signature(engine).parameters.values())
+    except (TypeError, ValueError):
+        return [None] * len(call.args)
+    positional = [p.name for p in params
+                  if p.kind in {p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD}]
+    star = next((p.name for p in params if p.kind is p.VAR_POSITIONAL), None)
+    n = len(positional)
+    first_star = next((i for i, arg in enumerate(call.args)
+                       if isinstance(arg, ast.Starred)), len(call.args))
+    slots: list[str | None] = []
+    for i in range(len(call.args)):
+        unknown = first_star < n and i >= first_star
+        slot = None if unknown else (positional[i] if i < n else star)
+        slots.append(None if slot is None or slot.startswith("_") else slot)
+    return slots
+
+
 def build_map() -> dict[str, dict]:
     server = _server_module()
     tree = ast.parse(SERVER_PY.read_text(encoding="utf-8"))
@@ -200,11 +225,14 @@ def build_map() -> dict[str, dict]:
                 if p not in engine_params:
                     engine_params.append(p)
 
-            for i, arg in enumerate(call.args):
+            bound: dict[str, set[str]] = {}
+            slots = _positional_slots(call, getattr(server, name))
+            for arg, slot in zip(call.args, slots, strict=True):
                 got = _keys_in(arg)
                 forwarded_keys |= got
-                if i < len(params):
-                    carried[params[i]] = min(got) if got else ""
+                if slot is not None:
+                    bound.setdefault(slot, set()).update(got)
+            carried.update({p: min(got) if got else "" for p, got in bound.items()})
             for kw in call.keywords:
                 got = _keys_in(kw.value)
                 forwarded_keys |= got

@@ -27,6 +27,15 @@ row's Reverses-if, made mechanical: if it goes red, the raw-index bind is
 mis-attributing ``carried`` on a live route, and the fix is in
 ``build_map`` (bind against the real positional parameters, and stop binding
 at the first starred argument), not in this test.
+
+S144-Q-247 made that fix: ``build_map`` now binds through
+``ds_parity_map._positional_slots``, Python's rule (an underscore positional
+keeps its slot, the excess goes to ``*args``). So two of the three hazards
+are gone and ``_hazard`` keeps only what the map still cannot know: a starred
+argument before every positional parameter is filled (its later slots are
+unknown, so the map under-reports ``carried``), and positional overflow on an
+engine with no ``*args`` (Python refuses that call). The excess on a ``*args``
+engine is NOT a hazard: Python puts it into ``*args`` and so does the map.
 """
 from __future__ import annotations
 
@@ -38,19 +47,18 @@ from tools import ds_parity_map
 
 def _hazard(call: ast.Call, engine) -> str | None:
     """Why the raw-index bind of ``call`` against ``engine`` is unsound, or None."""
-    if any(isinstance(arg, ast.Starred) for arg in call.args):
-        return "starred positional argument"
     params = inspect.signature(engine).parameters.values()
     positional = [
         p.name for p in params
         if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
+    has_star_args = any(p.kind is p.VAR_POSITIONAL for p in params)
+    starred = [i for i, arg in enumerate(call.args) if isinstance(arg, ast.Starred)]
+    if starred and starred[0] < len(positional):
+        return "starred positional argument"
     n = len(call.args)
-    if n > len(positional):
+    if n > len(positional) and not has_star_args:
         return f"{n} positional arguments, {len(positional)} positional parameters"
-    filtered = ds_parity_map._params(engine)
-    if filtered[:n] != positional[:n]:
-        return f"raw index binds {filtered[:n]}, Python binds {positional[:n]}"
     return None
 
 
@@ -107,10 +115,23 @@ def test_hazard_flags_a_starred_argument() -> None:
     assert _hazard(_call("_h(x, *ys)"), _h) == "starred positional argument"
 
 
-def test_hazard_flags_an_underscore_positional_shift() -> None:
-    why = _hazard(_call("_f(x, y, z)"), _f)
-    assert why is not None
-    assert "['a', 'c']" in why
+def test_an_underscore_positional_is_no_longer_a_hazard() -> None:
+    # S144-Q-247: build_map binds by Python's rule, so ``_b`` keeps its slot.
+    assert _hazard(_call("_f(x, y, z)"), _f) is None
+    assert ds_parity_map._positional_slots(_call("_f(x, y, z)"), _f) == ["a", None, "c"]
+
+
+def test_excess_positionals_on_a_star_args_engine_are_not_a_hazard() -> None:
+    # S144-Q-247: Python puts the excess into ``*rest``, and so does the map.
+    assert _hazard(_call("_h(x, y, z)"), _h) is None
+    assert _hazard(_call("_h(x, y, z, w)"), _h) is None
+    assert ds_parity_map._positional_slots(_call("_h(x, y, z, w)"), _h) == [
+        "a", "b", "rest", "rest"]
+
+
+def test_hazard_ignores_a_starred_argument_past_the_positionals() -> None:
+    # Every positional parameter is filled first, so the star feeds ``*rest``.
+    assert _hazard(_call("_h(x, y, *zs)"), _h) is None
 
 
 def test_hazard_flags_overflow_onto_keyword_only() -> None:
