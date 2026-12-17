@@ -438,6 +438,21 @@ def require_max_cycles(cfg: dict, stop_fn: Callable[[str], object]) -> int:
     return 0  # only reached if stop_fn returns: an empty range runs no cycle
 
 
+def cfg_text(cfg: dict, key: str, log_fn: Callable[[str], object]) -> str:
+    """Return a free-text CFG key as a str: a str verbatim, absent or null "" silently, else "" with one log line."""
+    # S144-P-1274: directive_suffix was concatenated raw onto the director
+    # context and session_jsonl was passed raw to Path(), so a number, list or
+    # object raised TypeError out of director() and out of meter() every cycle.
+    raw = cfg.get(key) if isinstance(cfg, dict) else None
+    if raw is None or isinstance(raw, str):
+        return raw or ""
+    shown = repr(raw)
+    if len(shown) > _LOG_REPR_MAX:
+        shown = shown[:_LOG_REPR_MAX - 3] + "..."
+    log_fn(f"{key} {shown} is not text; ignoring it")
+    return ""
+
+
 def halt_if_disarmed(where):
     if disarm_path() is not None:
         log(f"durable DISARMED sentinel present ({where}) - not running")
@@ -501,7 +516,7 @@ def next_streak(streak: int, prev_sha: str, new_sha: str) -> int:
     return streak + 1 if new_sha == prev_sha else 0
 
 
-def settle_cycle(prev_sha: str, clean_sha: str, new_sha: str,
+def settle_cycle(prev_sha: str, clean_sha: str, new_sha: str, *,
                  regress: bool) -> tuple[str, str]:
     """Return the (prev, last-clean) anchors the next cycle starts from."""
     # S144-P-1270. With no commit id both anchors stay put. Advancing them to
@@ -963,7 +978,7 @@ def build_director_context(last_done, last_audit, *, root=None, ctl=None,
     if escalation:
         ctx += ("\n\n=== EXECUTOR ESCALATION (resolve FIRST; the directive MUST encode this "
                 "decision + instruct the scaffolding + any ROADMAP/BACKLOG reshape) ===\n" + escalation)
-    suffix = CFG.get("directive_suffix", "")
+    suffix = cfg_text(CFG, "directive_suffix", log)
     if suffix:
         ctx += "\n\n" + DIRECTIVE_SUFFIX_HEADER + "\n" + suffix
     return ctx
@@ -1130,7 +1145,7 @@ def _iso(ts):
 
 def session_files():
     d = _transcript_dir()
-    pin = CFG.get("session_jsonl")
+    pin = cfg_text(CFG, "session_jsonl", log)
     if pin:
         p = Path(pin)
         return [p, *list((d / p.stem / "subagents").glob("*.jsonl"))]
@@ -1595,7 +1610,7 @@ def main():
     start_ts = time.time()
     # persistent-session model: pin the session active at launch (the executor being
     # driven via /clear) so the meter bills it for the whole run, not whatever is newest.
-    if not CFG.get("session_jsonl"):
+    if not cfg_text(CFG, "session_jsonl", log):  # S144-P-1274: junk pin = unpinned
         d = _transcript_dir()
         tops = sorted(d.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
         if tops:
@@ -1736,7 +1751,7 @@ def main():
         # sees what was already issued + shipped and builds on it (continuity fix).
         record_directive_outcome(cycle, body, prev_sha, new_sha, done, verdict)
         prog.complete("C4")
-        prev_sha, last_clean_sha = settle_cycle(prev_sha, last_clean_sha, new_sha, regress)
+        prev_sha, last_clean_sha = settle_cycle(prev_sha, last_clean_sha, new_sha, regress=regress)
 
     stop(f"max_cycles {CFG['max_cycles']} reached")
 
