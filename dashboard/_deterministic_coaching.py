@@ -49,6 +49,7 @@ from core.coach_choices import (
     synthesize_simple_choices,
     to_jsonable,
 )
+from core.ds_patch_resolver import is_patch_name
 from core.event_callouts import _sort_key as _callout_sort_key
 from core.event_callouts import dragon_soul_callout, next_callouts
 from core.failed_load_gate import FailedLoadGate
@@ -108,12 +109,18 @@ _LEGENDARY_CATALOG_GATE = FailedLoadGate()
 _DS_DATA_LOCK = threading.Lock()
 
 
+# The patch named by current.txt, or "" when it names none. S144-Q-487: read
+# utf-8-sig, so a pointer saved with a BOM (PS 5.1 -Encoding UTF8) is the patch
+# rather than a missing "\ufeff<patch>" dir; and only a
+# core.ds_patch_resolver.is_patch_name token is used, because the loaders join
+# it onto _DS_DATA and a "../x" token read outside the DS data root.
 def _current_patch() -> str:
     try:
-        return (_DS_DATA / "current.txt").read_text(encoding="utf-8").strip()
+        token = (_DS_DATA / "current.txt").read_text(encoding="utf-8-sig").strip()
     # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
     except (OSError, UnicodeDecodeError):
         return ""
+    return token if is_patch_name(token) else ""
 
 
 def _require_patch() -> str:
