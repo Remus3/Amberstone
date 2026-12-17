@@ -4668,16 +4668,31 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _homeRenderWlStrip(last20) {
     const box = document.getElementById("home-hero-rank-wl");
     if (!box) return;
+    // S144-U-992: the Home tick re-paints from the same payload every 20 s.
+    // The strip's class, hidden state and nodes are written only when they
+    // differ from what is drawn, so a reading position on the form line
+    // survives a still tick. Nodes put there by anything else (the first
+    // child is not the one drawn) are painted over on the next call.
+    // Guard: tests/snapshot_panels/test_home_wl_strip_write_once_s144u992.py.
+    const paint = (html, reserved, hidden) => {
+      if (box.classList.contains("is-reserved") !== reserved) {
+        box.classList.toggle("is-reserved", reserved);
+      }
+      if (box.__rcWlHtml !== html || box.__rcWlFirst !== box.firstChild) {
+        box.__rcWlHtml = null;
+        box.innerHTML = html;
+        box.__rcWlHtml = html;
+        box.__rcWlFirst = box.firstChild;
+      }
+      if (box.hidden !== hidden) box.hidden = hidden;
+    };
     const results = (last20 && Array.isArray(last20.results))
       ? last20.results : [];
     if (!results.length) {
-      const filtered = (_HOME.modeTab && _HOME.modeTab !== "ALL");
-      box.classList.toggle("is-reserved", filtered);
-      box.hidden = !filtered;
-      box.innerHTML = "";
+      const filtered = !!(_HOME.modeTab && _HOME.modeTab !== "ALL");
+      paint("", filtered, !filtered);
       return;
     }
-    box.classList.remove("is-reserved");
     const pips = results.slice(0, 20).map((r) => {
       const win = r === "W";
       const cls = win ? "home-wl-pip is-win" : "home-wl-pip is-loss";
@@ -4691,10 +4706,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // Operator ruling (HOME mode-tabs slice, 2026-07-04): the "L20" tag is
     // trimmed - "last 20" is inferred from the 20-pip strip itself.
     const form = `${wins}-${losses} (${wr}%)`;
-    box.innerHTML =
-      `<span class="home-wl-pips">${pips}</span>`
-      + `<span class="home-wl-form tabular-nums">${form}</span>`;
-    box.hidden = false;
+    paint(`<span class="home-wl-pips">${pips}</span>`
+      + `<span class="home-wl-form tabular-nums">${form}</span>`, false, false);
   }
   // Task 6 (spec 7.1): Home player-snapshot adapter. Fetches the
   // rewind_history.db-pure model (Task 4, dashboard/routes_player_snapshot.py)
