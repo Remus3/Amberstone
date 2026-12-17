@@ -120,7 +120,7 @@ def test_a_non_string_note_is_ignored(lc):
 
 
 def test_every_controller_clean_literal_yields_a_note(lc, tmp_path):
-    """Class guard: each "VERDICT: CLEAN\\n(...)" the controller writes."""
+    """Class guard: each CLEAN-plus-parenthesised-line literal the controller writes."""
     src = _SRC.read_text(encoding="utf-8")
     found = re.findall(r'"VERDICT: CLEAN\\n(\([^"]*\))"', src)
     assert len(found) >= 4, found

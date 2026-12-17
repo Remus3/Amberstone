@@ -862,9 +862,14 @@ def read_directive_history(n, ctl=None):
         if not line:
             continue
         try:
-            recs.append(json.loads(line))
+            rec = json.loads(line)
         except Exception:  # noqa: BLE001
             continue
+        # S144-P-1273: a line that parses to a list, number, string or null
+        # is not a record; _format_directive_chain calls .get on each one, and
+        # this never-cleared file would crash every director cycle on it.
+        if isinstance(rec, dict):
+            recs.append(rec)
     return recs[-n:]
 
 def _format_directive_chain(recs):
