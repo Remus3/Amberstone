@@ -4152,18 +4152,71 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         shown.map((m) => _resolveChampId(_textOf(m && m.champion)) || "")]);
     } catch (_) { return null; }
   }
+  // S144-U-989: a Home paint that ran before the champions index landed drew
+  // raw-name portrait URLs ("Kai'Sa.png", "Renata%20Glasc.png"; both 404, so
+  // onerror hid them) until the next 20 s tick. On rc:champs-ready (and
+  // rc:champ-aliases-ready) the RECENT portraits, the item icons when the
+  // DDragon version moved, and the Tonight's Pick portrait are re-pointed IN
+  // PLACE: no card rebuild, so a focused card keeps its focus, and the sig is
+  // re-taken so the next tick does not rebuild either.
+  // S144-U-988: a portrait whose src changes is shown again (an earlier
+  // failed load hid it, and nothing reset that); a new src that fails hides
+  // it again through its own onerror.
+  // Guard: tests/snapshot_panels/test_home_portraits_index_late_s144u989.py.
+  function _homeVer() {
+    return (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
+  }
+  function _homePortraitSrc(champT, ver) {
+    const cid = _resolveChampId(champT) || encodeURIComponent(champT);
+    return `/data/ddragon/${ver}/img/champion/${cid}.png`;
+  }
+  function _homeSetPortrait(img, src) {
+    if (img.getAttribute("src") === src) return;
+    img.style.visibility = "";
+    img.src = src;
+  }
+  function _homeRepaintPortraits() {
+    const ver = _homeVer();
+    const ul = document.getElementById("home-recent-list");
+    if (ul && ul.firstChild && ul.__rcRecentFirst === ul.firstChild
+        && Array.isArray(ul.__rcRecentShown)) {
+      ul.querySelectorAll("img.home-recent-img").forEach((img) => {
+        if (typeof img.__rcChamp === "string") {
+          _homeSetPortrait(img, _homePortraitSrc(img.__rcChamp, ver));
+        }
+      });
+      if (ul.__rcRecentVer !== ver) {
+        ul.querySelectorAll(".home-recent-item-icon[data-item-id]").forEach((ii) => {
+          delete ii.dataset.cdnRetry;
+          _homeSetPortrait(ii, `/data/ddragon/${ver}/img/item/${ii.dataset.itemId}.png`);
+        });
+        ul.__rcRecentVer = ver;
+      }
+      ul.__rcRecentSig = _homeRecentSig(ul.__rcRecentShown);
+    }
+    const pick = document.getElementById("home-coach-pick-img");
+    if (pick && typeof pick.__rcChamp === "string" && pick.__rcChamp) {
+      _homeSetPortrait(pick, _homePortraitSrc(pick.__rcChamp, ver));
+    }
+  }
+  document.addEventListener("rc:champs-ready", _homeRepaintPortraits);
+  document.addEventListener("rc:champ-aliases-ready", _homeRepaintPortraits);
   function _homeRenderRecent(rows) {
     const ul = document.getElementById("home-recent-list");
     if (!ul) return;
-    const sig = _homeRecentSig(Array.isArray(rows) ? rows.slice(0, 3) : []);
+    const shown = Array.isArray(rows) ? rows.slice(0, 3) : [];
+    const sig = _homeRecentSig(shown);
     if (sig !== null && ul.firstChild && ul.__rcRecentSig === sig
         && ul.__rcRecentFirst === ul.firstChild) return;
     ul.__rcRecentSig = null;
+    ul.__rcRecentShown = null;
     const focusSnap = _homeRecentFocusSnap(ul);
     ul.innerHTML = "";
     if (!rows || !rows.length) {
       ul.innerHTML = '<div class="home-empty">no matches yet</div>';
       ul.__rcRecentSig = sig;
+      ul.__rcRecentShown = shown;
+      ul.__rcRecentVer = _homeVer();
       ul.__rcRecentFirst = ul.firstChild;
       return;
     }
@@ -4235,13 +4288,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // so display names like "Kai'Sa" / "Wukong" / "Renata Glasc" map to
       // their DDragon file ids ("Kaisa" / "MonkeyKing" / "Renata") instead
       // of trying to load a 404'ing URL-encoded version of the raw name.
-      const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
+      const ver = _homeVer();
       const img = document.createElement("img");
       img.className = "home-recent-img";
       img.alt = "";
       img.loading = "lazy";
-      const cid = _resolveChampId(champT) || encodeURIComponent(champT);
-      img.src = `/data/ddragon/${ver}/img/champion/${cid}.png`;
+      img.__rcChamp = champT;  // S144-U-989 in-place re-point
+      img.src = _homePortraitSrc(champT, ver);
       img.onerror = () => { img.style.visibility = "hidden"; };
       const main = document.createElement("div");
       main.className = "home-recent-main";
@@ -4333,6 +4386,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     _homeRecentFocusRestore(ul, focusSnap);
     ul.__rcRecentSig = sig;
+    ul.__rcRecentShown = shown;
+    ul.__rcRecentVer = _homeVer();
     ul.__rcRecentFirst = ul.firstChild;
   }
   function _homeRenderWeek(rows) {
@@ -4889,12 +4944,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const champ = document.getElementById("home-coach-pick-champ");
       const reason = document.getElementById("home-coach-pick-reason");
       if (img) {
-        const pickCid = _resolveChampId(pickChamp) || encodeURIComponent(pickChamp);
         // S144-U-987: re-assigning the same src re-ran the image load (a
         // new portrait request every 20 s tick, no-store), so src and alt
-        // are written only when they change.
-        const pickSrc = `/data/ddragon/${ver}/img/champion/${pickCid}.png`;
-        if (img.getAttribute("src") !== pickSrc) img.src = pickSrc;
+        // are written only when they change. S144-U-988: a changed src is
+        // shown again after an earlier failed load hid it.
+        img.__rcChamp = pickChamp;  // S144-U-989 in-place re-point
+        _homeSetPortrait(img, _homePortraitSrc(pickChamp, ver));
         if (img.alt !== pickChamp) img.alt = pickChamp;
         img.onerror = () => { img.style.visibility = "hidden"; };
       }
