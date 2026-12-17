@@ -112,6 +112,10 @@ instead of the --good "copied" mark they used to show regardless.
 S144-U-956 raised header.css 92 bytes (193051): the Lobby copy outcome
 line (#view-lobby .lv-copy-say) joins the visually hidden spoken-line
 rule, so a screen reader hears "Copied ..." or "Not copied ...".
+S144-U-957 raised last_match.css 464 bytes (71188): the Post Game Review
+hero champion name's clip box reaches 0.15em under its last line
+(padding-bottom, given back by an equal negative margin), so the bottoms
+of g / y / p are no longer cut off.
 """
 import re
 import subprocess
@@ -128,7 +132,7 @@ BASELINE = {
     "web/css/overlay.css": 72943,
     "web/css/panels/champ_select_view.css": 118150,
     "web/css/panels/header.css": 193051,
-    "web/css/panels/last_match.css": 70724,
+    "web/css/panels/last_match.css": 71188,
 }
 
 MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass

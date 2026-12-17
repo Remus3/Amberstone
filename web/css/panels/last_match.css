@@ -517,6 +517,14 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  /* S144-U-957: the font's content area is taller than the 1.12 line
+   * box, so the clip edge cut the bottoms of g / y / p (3 px rows of
+   * "Gragas", "Jayce", "Willump"). The padding moves the clip edge under
+   * the last line's descenders; the equal negative margin gives the
+   * length back, so the hero row keeps its size.
+   * Pin: tests/snapshot_panels/test_pgr_hero_champ_descenders_s144u957.py. */
+  padding-bottom: 0.15em;
+  margin-bottom: -0.15em;
 }
 /* S144-U-344: the pointer and the hover underline belong to a name that
  * opens History (last_match.js _setChampLink arms role=button) - never the
