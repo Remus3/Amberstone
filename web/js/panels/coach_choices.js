@@ -417,12 +417,31 @@ export function renderCoachChoices(state) {
   // S144-U-766: the status line paints with the chips (empty), so it is in
   // the accessibility tree before the first pick writes to it.
   _saySeq += 1;
+  // S144-U-954: the innerHTML swap destroys a focused chip and drops focus
+  // to <body> mid-game. Focus that was on a chip moves to the new chip with
+  // the same key, else to the first chip; focus anywhere else is not moved.
+  const focusKey = _focusedChipKey(mount);
   mount.innerHTML = choices.map(_chipHtml).join("") + SAY_HTML;
   _chipByKey = {};
   mount.querySelectorAll(".rc-chip").forEach((chip) => {
     _chipByKey[chip.dataset.key] = chip;
     chip.addEventListener("click", () => _activateChip(mount, chip, _latestState));
   });
+  if (focusKey !== null) {
+    const next = _chipByKey[focusKey] || mount.querySelector(".rc-chip");
+    if (next && typeof next.focus === "function") next.focus({ preventScroll: true });
+  }
+}
+
+// The key of the chip in `mount` that holds focus, or null when focus is
+// not on one of its chips.
+function _focusedChipKey(mount) {
+  if (typeof document === "undefined") return null;
+  const ae = document.activeElement;
+  if (!ae || typeof ae.closest !== "function") return null;
+  const chip = ae.closest(".rc-chip");
+  if (!chip || !mount.contains(chip)) return null;
+  return (chip.dataset && chip.dataset.key) || "";
 }
 
 // Test seam.
