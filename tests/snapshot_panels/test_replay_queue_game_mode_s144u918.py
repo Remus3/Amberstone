@@ -3,7 +3,7 @@ table has no row.
 
 tests/snapshot_panels/test_replay_queue_game_mode_s144u918.py
 S144-U-918 (s144 uiux). web/js/panels/dev.js painted every Replay list row
-and the picked match's meta line with lib/queue_names.js queueLabel, read
+and the picked match's meta line with web/js/lib/queue_names.js queueLabel, read
 from the queue id alone: a queue the table does not name read "queue <id>"
 and queue 0 read nothing. MEASURED 2026-12-16 in data/rewind_history.db
 (SELECT queue_id, game_mode, count(*) FROM matches GROUP BY 1, 2): 5 stored
@@ -13,7 +13,7 @@ game mode PRACTICETOOL - the list painted "queue 740", "" and "queue 3140",
 although core/replay_history.py list_matches and match_detail serve each
 row's game_mode beside its queue id.
 
-Ruling pinned here (lib/queue_names.js matchQueueLabel):
+Ruling pinned here (web/js/lib/queue_names.js matchQueueLabel):
   - the queue table's name wins whenever it has one (a 2405 game reads
     ARAM Mayhem whatever its stored mode says);
   - else the stored game mode names the game, with the words the queue

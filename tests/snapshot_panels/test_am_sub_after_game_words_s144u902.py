@@ -17,7 +17,7 @@ THE FIX. renderActiveMatch latches the feed's gameMode while the phase is
 InProgress (amLiveGameModeLatch, same mode only; a feed blink, a Reconnect
 and an LCU phase blink keep it; any phase that starts a new game releases
 it) and amIdleSubLine takes it fourth: in the after-game phases only, and
-only where RC folded that mode (lib/mode_words.js foldedModeWord), it names
+only where RC folded that mode (web/js/lib/mode_words.js foldedModeWord), it names
 the game; else the queue word (S144-U-899), else the mode word.
 
 WHAT IS MEASURED (headless Chromium, one page per sequence, the served

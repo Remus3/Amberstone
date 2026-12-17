@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from tests._timing_budget import fleet_test_guard
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -159,7 +160,8 @@ def _measure(mock_server, pw_browser, case):
         # Steady: the strip has not moved for _STEADY_MS.
         last, since = page.evaluate(_SIG), time.monotonic()
         while (time.monotonic() - since) * 1000 < _STEADY_MS:
-            assert time.monotonic() - t0 < _RELEASE_BY_S - 1, (
+            assert time.monotonic() - t0 < min(
+                    fleet_test_guard.budget(_RELEASE_BY_S - 1), _RELEASE_BY_S - 1), (
                 "the strip never went steady before the release deadline")
             page.wait_for_timeout(250)
             cur = page.evaluate(_SIG)

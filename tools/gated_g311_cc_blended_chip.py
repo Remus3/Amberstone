@@ -200,16 +200,20 @@ def route_names(url) -> dict | None:
             "mode": (qs.get("mode") or [""])[0].upper()}
 
 
+# The page's queue -> route mode map: champ_select.js `_csvCcMode` (S144-U-908).
+# Pinned against the page by tests/test_gated_cc_mode_map_s197.py.
+_MODE_QUEUES = {
+    "KIWI": frozenset({2400, 2401, 2403, 2405, 2410, 2450}),
+    "ARENA": frozenset({1700, 1710, 1750}),
+    "SR": frozenset({400, 420, 430, 440, 480, 490, 700, 710, 830, 840, 850,
+                     870, 880, 890, 893, 900, 1020, 1300, 1400, 1900}),
+}
+
+
 def mode_for_queue(queue_id) -> str:
-    """The page's queue -> route mode map (champ_select.js gate)."""
+    """Return the mode the page asks the CC routes for; ARAM by default."""
     q = queue_id if _is_num(queue_id) else 0
-    if q == 2400:
-        return "KIWI"
-    if q in (1700, 1710, 1750):
-        return "ARENA"
-    if q in (420, 400, 430, 700):
-        return "SR"
-    return "ARAM"
+    return next((m for m, ids in _MODE_QUEUES.items() if q in ids), "ARAM")
 
 
 def roster_tie(rn, names, queue_id) -> bool | None:

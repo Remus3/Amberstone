@@ -25,7 +25,7 @@ state.latest.lcu feed.
 
 The fixture's lobby.queue_id (420) populates #lv-queue-name (its pre-render
 placeholder is "-"): since S144-U-909 _lobbyViewRefresh names the queue from
-the shared lib/queue_names.js table first and keeps the envelope's own
+the shared web/js/lib/queue_names.js table first and keeps the envelope's own
 queue_name as the fallback for an id the table does not name
 (`queueName(lobby.queue_id) || lobby.queue_name`), then uppercases it, so
 the header reads "RANKED SOLO/DUO". Waiting for that text to leave
@@ -100,7 +100,7 @@ def test_lobby_view_renders(mock_server, pw_browser):
         ).strip()
         assert qname and qname != "-", "queue name not rendered from fixture"
         # S144-U-943: pin the rendered text, not just "not the placeholder".
-        # Queue 420 is named by lib/queue_names.js and the header uppercases
+        # Queue 420 is named by web/js/lib/queue_names.js and the header uppercases
         # it; a "QUEUE 420" fallback or a raw-case name is a regression.
         # Blind spot: the fixture's own queue_name reads the same, so this
         # pin cannot tell the table path from the queue_name fallback.

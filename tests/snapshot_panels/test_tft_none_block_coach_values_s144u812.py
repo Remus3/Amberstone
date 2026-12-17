@@ -150,7 +150,7 @@ def test_overlay_none_block_with_coach_values_paints_no_source_tag(
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    page.route(_ROUTE, lambda route: route.fulfill(
+    page.route(f"{_ROUTE}", lambda route: route.fulfill(
         status=200, content_type="application/json", body=body))
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=tft&overlay=1" + extra,

@@ -267,13 +267,13 @@ _CENSUS = {
     'tools/ds_patch_diff.py': 1,
     'tools/gated_bench_swap_probe.py': 1,
     'tools/gated_g101_cs_cards.py': 1,
-    'tools/gated_g103_cc_pressure.py': 3,
+    'tools/gated_g103_cc_pressure.py': 1,
     'tools/gated_g232_layout_diff.py': 1,
     'tools/gated_g240_ratio_spot.py': 3,
     'tools/gated_g245_spawn_stream.py': 2,
     'tools/gated_g246_killer_readers.py': 5,
     'tools/gated_g303_variant_reach.py': 1,
-    'tools/gated_g311_cc_blended_chip.py': 3,
+    'tools/gated_g311_cc_blended_chip.py': 1,
     'tools/gated_g314_tower_input.py': 1,
     'tools/gated_g505_mode_mods.py': 2,
     'tools/gated_g506_debounce_lag.py': 1,
@@ -318,8 +318,8 @@ _CENSUS = {
     'vision_server/_http.py': 3,
 }
 
-_OPERATORS = {"In": 372, "NotIn": 139}
-_TUPLE_SIZES = {2: 370, 3: 80, 4: 40, 5: 16, 6: 3, 7: 1, 22: 1}
+_OPERATORS = {"In": 368, "NotIn": 139}
+_TUPLE_SIZES = {2: 370, 3: 78, 4: 38, 5: 16, 6: 3, 7: 1, 22: 1}
 _MULTILINE_SITES = 15
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -390,10 +390,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 511
+    assert sum(_CENSUS.values()) == 507
     assert len(_CENSUS) == 255
-    assert sum(_OPERATORS.values()) == 511
-    assert sum(_TUPLE_SIZES.values()) == 511
+    assert sum(_OPERATORS.values()) == 507
+    assert sum(_TUPLE_SIZES.values()) == 507
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

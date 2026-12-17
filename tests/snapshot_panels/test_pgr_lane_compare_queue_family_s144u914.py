@@ -1,7 +1,7 @@
 """
 tests/snapshot_panels/test_pgr_lane_compare_queue_family_s144u914.py
 S144-U-914 (s144 uiux): the Post Game Review LANE MATCHUP card reads a
-finished game's family from the core-pinned queue table (lib/match_family.js
+finished game's family from the core-pinned queue table (web/js/lib/match_family.js
 matchFamily, S144-U-911), so an ARAM Clash, Poro King or ARAM Mayhem-variant
 game with no stored mode text, a blank game mode and no map id hides the card
 instead of pairing pid +/- 5 on an ARAM roster.
@@ -11,7 +11,7 @@ own no-lane queue list, 450 / 2400 / 1700 / 1710 / 1750, and read the queue id
 only as a number. S144-U-911 moved the rest of the review (result pill, Team
 Comp, team chart, View Profile) onto matchFamily, which reads every ARAM and
 Arena queue in core/queue_modes.py (720 / 920 / 2401 / 2403 / 2405 / 2410 /
-2450 too) and a plain decimal string id the way lib/queue_names.js queueIdOf
+2450 too) and a plain decimal string id the way web/js/lib/queue_names.js queueIdOf
 does. So on one page a 720 game with a blank game mode read ARAM in the pill
 and the chart while the Build tab drew "LANE MATCHUP" with the operator (pid 1)
 against the ARAM enemy on pid 6, and a "450" string queue read ARAM above and

@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels._route_match import on_path
 from tests.snapshot_panels.conftest import _WS_STUB
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +72,7 @@ def _paint(pw_browser, url: str, mayhem_body: dict | None = None) -> dict:
         if mayhem_body is not None:
             body = json.dumps(mayhem_body)
             page.route(
-                lambda u: u.split("?")[0].endswith(_MAYHEM_PATH),
+                on_path(_MAYHEM_PATH),
                 lambda route: route.fulfill(
                     status=200, content_type="application/json", body=body),
             )

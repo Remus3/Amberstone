@@ -12,7 +12,7 @@ read "sr", so the Replay page drew its positions on the Summoner's Rift art.
 Ruling pinned here (the pure-logic half is in
 web/js/panels/replay_minimap.test.mjs, run by
 tests/test_replay_minimap_crosscheck.py):
-  - the map reads lib/match_family.js matchFamily over the match's queue id
+  - the map reads web/js/lib/match_family.js matchFamily over the match's queue id
     AND its stored game mode (core/replay_history.py match_detail serves
     both): an ARAM family game draws the ARAM art, an Arena game has no map;
   - Nexus Blitz (1300 / NEXUSBLITZ) and ARAM Mayhem (every id the queue

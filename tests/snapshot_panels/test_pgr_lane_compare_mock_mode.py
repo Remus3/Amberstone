@@ -129,7 +129,7 @@ _EMPTY_CASES = [
     ["mayhem_kiwi_only", "aram",
      "(e) => { e.game_mode = 'KIWI'; delete e.queue_id; delete e.map_id; }"],
     # Junk signal types read as no signal (the SR control stays drawn).
-    # S144-U-914: the queue is read by lib/queue_names.js queueIdOf (through
+    # S144-U-914: the queue is read by web/js/lib/queue_names.js queueIdOf (through
     # matchFamily), which takes a plain decimal string "450" as queue 450, as
     # the review's pill and chart do; "450.0" is still junk there.
     ["sr_junk_signals", "sr",

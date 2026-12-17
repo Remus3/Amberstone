@@ -131,7 +131,7 @@ def test_backend_names_in_the_cases_are_the_envelope_names():
 
 def test_the_lobby_refresh_asks_the_table_before_the_envelope():
     """Read the shipped files: the refresh asks queueName() before the
-    envelope's name, and main.js imports it from lib/queue_names.js."""
+    envelope's name, and main.js imports it from web/js/lib/queue_names.js."""
     src = (ROOT / "web" / "js" / "main.js").read_text(encoding="utf-8")
     assert "queueName(lobby.queue_id) || lobby.queue_name" in src
     imports = [ln for ln in src.splitlines()

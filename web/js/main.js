@@ -9765,9 +9765,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => { if (byFocus) hide(); }, 0);
     });
+    // Bubble phase: lib/escape_layers.js owns the ONE capture-phase Escape
+    // listener. It only prevents the default, so this still sees the press.
     document.addEventListener("keydown", e => {
       if (e.key === "Escape" && activeEl) hide();
-    }, true);
+    });
     // Kill any stuck tip when the anchor scrolls / resizes / user clicks.
     // A focus-shown tip follows its control through a scroll (a Tab stop
     // scrolled into view must not lose its tip).

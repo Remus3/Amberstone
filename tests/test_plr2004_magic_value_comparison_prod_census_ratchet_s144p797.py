@@ -394,7 +394,7 @@ _CENSUS = {
     "tools/gated_b29_window_parity.py": 1,
     "tools/gated_frame_readback.py": 2,
     "tools/gated_g101_cs_cards.py": 2,
-    "tools/gated_g103_cc_pressure.py": 4,
+    "tools/gated_g103_cc_pressure.py": 3,
     "tools/gated_g232_layout_diff.py": 1,
     "tools/gated_g239_wave_clock.py": 3,
     "tools/gated_g241_ocr_native.py": 2,
@@ -402,7 +402,7 @@ _CENSUS = {
     "tools/gated_g245_spawn_stream.py": 2,
     "tools/gated_g246_killer_readers.py": 2,
     "tools/gated_g303_variant_reach.py": 1,
-    "tools/gated_g311_cc_blended_chip.py": 4,
+    "tools/gated_g311_cc_blended_chip.py": 3,
     "tools/gated_g314_tower_input.py": 2,
     "tools/gated_g416_counter_chips.py": 2,
     "tools/gated_g417_onhit_render.py": 1,
@@ -548,11 +548,11 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1423
+    assert sum(_CENSUS.values()) == 1421
     assert len(_CENSUS) == 418
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 321
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 319
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 130
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 28
     assert sum(1 for rel in _CENSUS if rel.startswith(_RESERVED)) == 10
@@ -582,9 +582,9 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1230, "float": 179, "signed": 14}
-    assert dict(side) == {"comparator": 1366, "left": 57}
-    assert dict(shape) == {"chained": 215, "equality": 283}
+    assert dict(kinds) == {"int": 1228, "float": 179, "signed": 14}
+    assert dict(side) == {"comparator": 1364, "left": 57}
+    assert dict(shape) == {"chained": 215, "equality": 281}
 
 
 def test_probe_is_live():

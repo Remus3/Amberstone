@@ -14,9 +14,9 @@ carries its replacement prose, (c) a ratchet: any other tracked non-test web/js
 is dropped.
 
 RM-1402 moved last_match.js, build_insights.js and active_match.js out of the
-baseline into ``FIXED``. The rows left are the ones ``_BASELINE`` names:
-``web/js/main.js`` and ``web/js/panels/review_player_model.js``, each with the
-reason it may keep a line cite.
+baseline into ``FIXED``, and the s197 landing emptied ``_BASELINE``: the lane
+that held ``web/js/main.js`` and ``web/js/panels/review_player_model.js`` had
+already dropped their line cites.
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ NEW_PROSE = (
     ("web/js/panels/objective_gauges.js", '`out["game_time_s"]` in `liveclient_summary()`'),
     ("web/js/panels/objective_gauges.js", "`_dynamic_epic_callouts` / `_objective_callouts`"),
     ("web/js/panels/objective_gauges.js", "(`_soul_secured_at`)"),
-    # S144-U-915: the champ select queue table moved to lib/queue_names.js
+    # S144-U-915: the champ select queue table moved to web/js/lib/queue_names.js
     # (S144-U-901) and its cross-reference with it.
     ("web/js/lib/queue_names.js", "`_LOBBY_QUEUE_NAMES` map in lcu/snapshot_shape.py"),
     ("web/js/panels/champ_select.js", "`active_round` in lcu/champ_select_shape.py"),
@@ -97,10 +97,7 @@ ANCHORS = (
 _LINE_CITE = re.compile(r"[\w./\\-]+\.(?:py|md|js|css|ps1|html|toml|ya?ml|json):\d+")
 
 # rel path -> why it may keep a line cite. Only shrinks.
-_BASELINE = {
-    "web/js/main.js": "another lane branch changed it",
-    "web/js/panels/review_player_model.js": "another lane branch changed it",
-}
+_BASELINE: dict[str, str] = {}
 
 
 def _read(rel: str) -> str:
@@ -151,10 +148,11 @@ def test_ratchet_baseline_only_shrinks():
 
 
 def test_ratchet_sees_files():
-    """An empty enumeration must not pass: the walk finds the known citers."""
-    citers = _citers()
-    assert "web/js/main.js" in citers
-    assert len(list(repo_files(REPO_ROOT, ("*.js",)))) > 50
+    """An empty enumeration must not pass: the walk reaches the known modules."""
+    seen = {p.relative_to(REPO_ROOT).as_posix()
+            for p in repo_files(REPO_ROOT, ("*.js",))}
+    assert "web/js/main.js" in seen
+    assert len(seen) > 50
 
 
 _DOC_QUALIFIERS = ("production", "test", "non-test", "other-lane", "fixed", "web/js")

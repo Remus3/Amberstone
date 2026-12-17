@@ -86,7 +86,7 @@ def _page(pw_browser, mock_server, viewport, query, data):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    page.route(_ROUTE, lambda route: route.fulfill(
+    page.route(f"{_ROUTE}", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps(data)))
     page.goto(mock_server.url + "/?ui_mock=1&mode=tft" + query,
               wait_until="domcontentloaded", timeout=15_000)

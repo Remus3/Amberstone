@@ -113,7 +113,7 @@ class LastMatchJsTests(unittest.TestCase):
 
     def test_tooltip_extended_with_bench_key(self):
         # S144-U-825: the cohort tooltip (and its data-tt-base idempotency
-        # stash) lives in the shared lib/bench_cohort.js, which both PGR
+        # stash) lives in the shared web/js/lib/bench_cohort.js, which both PGR
         # panels import; the rendered text is pinned by
         # tests/snapshot_panels/test_pgr_bench_cohort_words_s144u825.py.
         js = _read(PANEL_JS)

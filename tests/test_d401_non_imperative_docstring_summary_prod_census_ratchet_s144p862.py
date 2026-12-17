@@ -589,7 +589,7 @@ _CENSUS = {
     "tools/gated_ds_flag_eyeball.py": 2,
     "tools/gated_frame_readback.py": 1,
     "tools/gated_g101_cs_cards.py": 1,
-    "tools/gated_g103_cc_pressure.py": 2,
+    "tools/gated_g103_cc_pressure.py": 1,
     "tools/gated_g236_loadout_push.py": 1,
     "tools/gated_g237_lband_shadow.py": 2,
     "tools/gated_g238_top_pick_flip.py": 1,
@@ -598,7 +598,7 @@ _CENSUS = {
     "tools/gated_g245_spawn_stream.py": 1,
     "tools/gated_g246_killer_readers.py": 1,
     "tools/gated_g303_variant_reach.py": 1,
-    "tools/gated_g311_cc_blended_chip.py": 2,
+    "tools/gated_g311_cc_blended_chip.py": 1,
     "tools/gated_g312_aram_debounce_lag.py": 1,
     "tools/gated_g313_mayhem_aug.py": 1,
     "tools/gated_g314_tower_input.py": 3,
@@ -694,13 +694,13 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1961
+_TOTAL = 1959
 _FILES = 628
 _TOP_DIRS = {
-    "core": 597, "tools": 521, "dashboard": 214, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 597, "tools": 519, "dashboard": 214, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1961, "function": 1960, "async_function": 1, "module_level": 1880,
+    "docstring_node": 1959, "function": 1958, "async_function": 1, "module_level": 1878,
     "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1202, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 

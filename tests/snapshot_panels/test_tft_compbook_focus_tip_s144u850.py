@@ -145,7 +145,7 @@ def _open(ctx, url, make):
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     if make is not None:
-        page.route(_MOCK_PATH, _serve(json.dumps(make())))
+        page.route(f"{_MOCK_PATH}", _serve(json.dumps(make())))
     page.goto(url + "/?ui_mock=1&mode=tft_round#active-match",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(

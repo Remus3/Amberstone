@@ -451,10 +451,8 @@ def test_mode_map_matches_the_page_gate():
     src = CHAMP_SELECT.read_text(encoding="utf-8")
     gate = src[src.index("function _csvRenderCcConditionalPressure"):]
     gate = gate[:gate.index(chr(10) + "}" + chr(10))]
-    assert 'if (q === 2400) mode = "KIWI";' in gate
-    assert 'q === 1700 || q === 1710 || q === 1750) mode = "ARENA";' in gate
-    assert 'q === 420 || q === 400 || q === 430 || q === 700) mode = "SR";' in gate
-    assert 'let mode = "ARAM";' in gate
+    # The map itself is pinned by tests/test_gated_cc_mode_map_s197.py.
+    assert "const mode = _csvCcMode(cs);" in gate
     assert [g.mode_for_queue(q) for q in (2400, 1750, 420, 400, 450, None, 9999)] == [
         "KIWI", "ARENA", "SR", "SR", "ARAM", "ARAM", "ARAM"]
 

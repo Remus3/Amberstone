@@ -27,6 +27,7 @@ import math
 import pytest
 
 from core import obs_frame_source, obs_publisher
+from tests._asyncio_isolation import run_coro
 
 _DEFAULTS = {
     "url": "ws://127.0.0.1:4455",
@@ -200,7 +201,7 @@ def _drive_one_tick(monkeypatch, cfg):
     monkeypatch.setattr(obs_publisher.OBSPublisher, "_drain_pending", _drain)
     monkeypatch.setattr(obs_publisher, "grab_source_screenshot", _grab)
     monkeypatch.setattr(obs_publisher, "_render_state", lambda: "state")
-    asyncio.run(asyncio.wait_for(pub._async_loop(cfg), timeout=10))
+    run_coro(asyncio.wait_for(pub._async_loop(cfg), timeout=10))
     return seen
 
 
@@ -227,6 +228,6 @@ def test_an_unusable_endpoint_ends_the_loop_with_a_warning_and_no_connect(monkey
                         lambda url, **_kw: seen.append(url))
     pub = obs_publisher.OBSPublisher()
     with caplog.at_level("WARNING", logger=obs_publisher._log.name):
-        asyncio.run(asyncio.wait_for(pub._async_loop(cfg), timeout=10))
+        run_coro(asyncio.wait_for(pub._async_loop(cfg), timeout=10))
     assert seen == []
     assert any("unusable host or port" in r.getMessage() for r in caplog.records)

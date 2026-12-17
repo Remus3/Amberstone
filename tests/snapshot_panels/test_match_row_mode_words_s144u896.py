@@ -192,7 +192,7 @@ def _page(pw_browser, mock_server, route, body, url):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     text = json.dumps(body)
-    page.route(route, lambda r: r.fulfill(status=200, content_type="application/json",
+    page.route(f"{route}", lambda r: r.fulfill(status=200, content_type="application/json",
                                           body=text))
     page.goto(mock_server.url + url, wait_until="domcontentloaded", timeout=15_000)
     return ctx, page, errors

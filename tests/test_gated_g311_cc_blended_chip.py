@@ -245,10 +245,8 @@ def test_champ_select_gate_mode_map_and_drawer_default():
     gate = gate[:gate.index("\n}\n")]
     assert "cs.their_team" in gate
     assert "block.hidden = true;" in gate
-    assert 'if (q === 2400) mode = "KIWI";' in gate
-    assert 'q === 1700 || q === 1710 || q === 1750) mode = "ARENA";' in gate
-    assert 'q === 420 || q === 400 || q === 430 || q === 700) mode = "SR";' in gate
-    assert 'let mode = "ARAM";' in gate
+    # The map itself is pinned by tests/test_gated_cc_mode_map_s197.py.
+    assert "const mode = _csvCcMode(cs);" in gate
     assert [g.mode_for_queue(q) for q in (2400, 1750, 420, 400, 450, None, 9999)] == [
         "KIWI", "ARENA", "SR", "SR", "ARAM", "ARAM", "ARAM"]
     assert "if (body) body.hidden = !open;" in src

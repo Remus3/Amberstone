@@ -69,8 +69,8 @@ class IndexHtmlTests(unittest.TestCase):
             self.assertIn(f'id="{el_id}"', self.text)
 
     def test_block_is_in_the_active_match_map_pane(self) -> None:
-        # s189-S4: #item-build sits in the top-level <main>, which every
-        # view hides, so the block rendered nowhere there. It now heads the
+        # s189-S4: #item-build sits in the coaching grid, which every view
+        # hides, so the block rendered nowhere there. It now heads the
         # Active Match MAP pane, before #am-map-body (whose innerHTML the map
         # render replaces). Visibility per mode is pinned by
         # tests/snapshot_panels/test_augment_reco_active_match_mount.py.
@@ -81,10 +81,12 @@ class IndexHtmlTests(unittest.TestCase):
         self.assertLess(view_at, pane_at)
         self.assertLess(pane_at, block_at)
         self.assertLess(block_at, body_at)
-        main_at = self.text.index("<main")
-        main_end = self.text.index("</main>")
-        self.assertFalse(main_at < block_at < main_end,
-                         "the block is back inside the hidden <main>")
+        # S144-U-785 made the hidden grid a <div>; <main> now holds the views.
+        grid_at = self.text.index('<div class="coaching-grid"')
+        self.assertFalse(grid_at < block_at < view_at,
+                         "the block is back inside the hidden coaching grid")
+        self.assertLess(grid_at, self.text.index('id="item-build"'))
+        self.assertLess(self.text.index('id="item-build"'), view_at)
 
 
 class PanelJsTests(unittest.TestCase):

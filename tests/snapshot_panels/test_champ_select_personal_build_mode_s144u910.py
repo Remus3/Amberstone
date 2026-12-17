@@ -8,7 +8,7 @@ web/js/panels/personal_build.js pbwModeForQueue read its own 13-id table
 (_PBW_MODE_MAP: "aram" for 450 / 920 / 2400, "arena" for 1700 / 1710 /
 1750) through `queueId | 0`. The card lives in the Suggestions panel, which
 champ select renders on the SR layout only (_csvRenderSuggestions, mode
-"sr"), and the layout reads the queue through lib/queue_names.js queueIdOf,
+"sr"), and the layout reads the queue through web/js/lib/queue_names.js queueIdOf,
 where " 450", "0450", "450.0", "0x1c2" or "2400 " is no queue (S144-U-907).
 `| 0` read every one of those as 450 / 2400, so on an SR draft the card
 asked the route for the operator's ARAM item win rates (and " 1750" for

@@ -75,8 +75,9 @@ _MEASURE = """async () => {
   const host = document.getElementById('view-active-match');
   // S144-U-383: the strip's visually hidden "not available" (.am-tft-sr) is
   // drawn nowhere - no contrast to read, and its 1px clip box is no cut.
+  // So are the Comp Book's .tcb-src-sr / .tcb-sr words (S144-U-848).
   const lines = [...host.querySelectorAll('*')]
-    .filter((e) => !e.classList.contains('am-tft-sr'))
+    .filter((e) => !e.matches('.am-tft-sr, .tcb-src-sr, .tcb-sr'))
     .filter((e) => [...e.childNodes].some(
       (n) => n.nodeType === 3 && n.textContent.trim()))
     .filter((e) => e.checkVisibility())

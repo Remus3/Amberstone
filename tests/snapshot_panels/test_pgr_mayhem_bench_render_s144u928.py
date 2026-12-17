@@ -11,7 +11,7 @@ own payload: 17:13 game, KP 55, Gold% 20.6, Damage 23.4, rated against
 ARAM|short) at 1920x1080 and 1920x920 and reads:
   - #lm-kp-bench / #lm-gold-share-bench / #lm-dmg-bench
     (web/js/panels/last_match.js _setBenchSub) - visible, band word first;
-  - each stat cell's data-tt (lib/bench_cohort.js setCellCohortTooltip) -
+  - each stat cell's data-tt (web/js/lib/bench_cohort.js setCellCohortTooltip) -
     its last row names "ARAM players in games under 20 min" with that
     metric's own sample count.
 Before the fix all three sub-lines were hidden and no cohort row was added.

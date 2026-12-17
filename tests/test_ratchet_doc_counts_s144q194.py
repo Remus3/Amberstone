@@ -1003,7 +1003,8 @@ def test_a_slice12_docstring_no_longer_restates_its_baseline(stem: str, stale: s
     assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
 
 
-@pytest.mark.parametrize("stem", _SLICE12)
+# The s197 landing emptied p101's baseline (its own ratchet keeps it so).
+@pytest.mark.parametrize("stem", [s for s in _SLICE12 if not s.endswith("_s144p101")])
 def test_a_slice12_docstring_names_every_row_its_baseline_holds(stem: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     assert module._BASELINE, f"{stem} holds no baseline row, so this pin reads nothing"

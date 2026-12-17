@@ -44,6 +44,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._timing_budget import fleet_test_guard
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -249,7 +250,7 @@ def test_the_reading_is_linear(text):
     """RM-829: no quadratic scan on a long command."""
     start = time.perf_counter()
     gate._heredoc_line_reading(text)
-    assert time.perf_counter() - start < 1.0
+    assert time.perf_counter() - start < fleet_test_guard.budget(1.0)
 
 
 def test_readings_add_it_only_under_the_mode():

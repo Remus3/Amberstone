@@ -26,7 +26,7 @@ function fakeDom() {
     set innerHTML(v) {
       this._html = String(v);
       this.ctl = this._html.includes("op-controls")
-        ? { listeners: [], addEventListener(_t, fn) { this.listeners.push(fn); } }
+        ? { listeners: [], addEventListener(t, fn) { if (t === "click") this.listeners.push(fn); } }
         : null;
     },
     get innerHTML() { return this._html; },

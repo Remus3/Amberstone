@@ -129,7 +129,7 @@ def painted(mock_server, pw_browser):
             page.add_init_script(_WS_STUB)
             page.on("pageerror", lambda err: errors.append(str(err)))
             if make is not None:
-                page.route(_MOCK_PATH, _serve(json.dumps(make())))
+                page.route(f"{_MOCK_PATH}", _serve(json.dumps(make())))
             page.goto(mock_server.url + "/?ui_mock=1&mode=tft_round#active-match",
                       wait_until="domcontentloaded", timeout=15_000)
             # Wait until the card has painted its fetched book (rows, or a

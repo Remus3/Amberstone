@@ -9,7 +9,7 @@ named the role "ARAM" only for 450 / 920 and "MAYHEM" only for 2400 (with a
 strict ===, so a digit-string id named neither). core/queue_modes.py maps
 720 (ARAM Clash) and the Mayhem variants 2401 / 2403 / 2405 / 2410 / 2450 to
 "aram" too, and so does the dashboard's own core-pinned copy
-(lib/cs_adaptation.js CS_ADAPT_MODE). An envelope for one of those queues
+(web/js/lib/cs_adaptation.js CS_ADAPT_MODE). An envelope for one of those queues
 without is_aram (an older agent, a replayed envelope, a fixture) got the SR
 draft layout: data-cs-mode "sr", the sub-line "SR DRAFT . ARAM Mayhem", the
 Pick & Ban panel, and an SR role read from an ARAM cell (no position, so

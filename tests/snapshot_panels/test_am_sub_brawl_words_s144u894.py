@@ -46,6 +46,7 @@ from pathlib import Path
 import pytest
 
 from core.game_snapshot import MODE_BRAWL, mode_from_game_mode_string
+from tests.snapshot_panels._route_match import on_path
 from tests.snapshot_panels.conftest import _WS_STUB
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,7 +98,7 @@ def _paint(pw_browser, url: str, body: dict | None = None,
         if body is not None:
             served = json.dumps(body)
             page.route(
-                lambda u: u.split("?")[0].endswith(_BRAWL_PATH),
+                on_path(_BRAWL_PATH),
                 lambda route: route.fulfill(
                     status=200, content_type="application/json", body=served),
             )

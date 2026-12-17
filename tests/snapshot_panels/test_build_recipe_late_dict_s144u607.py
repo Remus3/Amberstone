@@ -32,6 +32,7 @@ import time
 
 import pytest
 
+from tests._timing_budget import fleet_test_guard
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_build_recipe_pip_s144u603 import (
     _DS_PREVIEW,
@@ -130,7 +131,8 @@ def _measure(mock_server, pw_browser, case):
         # Steady: the signature has not moved for _STEADY_MS.
         last, since = page.evaluate(_SIG), time.monotonic()
         while (time.monotonic() - since) * 1000 < _STEADY_MS:
-            assert time.monotonic() - t0 < _RELEASE_BY_S - 1, (
+            assert time.monotonic() - t0 < min(
+                    fleet_test_guard.budget(_RELEASE_BY_S - 1), _RELEASE_BY_S - 1), (
                 "the row never went steady before the dictionary deadline")
             page.wait_for_timeout(250)
             cur = page.evaluate(_SIG)

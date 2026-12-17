@@ -57,7 +57,7 @@ def _load(pw_browser, mock_server, route, body, url, ready):
     page.add_init_script(_WS_STUB)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.route(route, _fulfil(json.dumps(body)))
+    page.route(f"{route}", _fulfil(json.dumps(body)))
     page.goto(mock_server.url + url, wait_until="domcontentloaded",
               timeout=15_000)
     page.wait_for_function(ready, timeout=12_000)

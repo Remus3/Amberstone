@@ -40,12 +40,7 @@ FIXED = (
 
 # Files that still cite by line and are owned elsewhere or not yet swept.
 # Only shrinks. A pending file that stops citing fails until it is dropped.
-_PENDING = {
-    "lane-widget/src/model.js": "lane/true-audit carries unlanded edits to it",
-    "lane-widget/src/poll.js": "lane/true-audit carries unlanded edits to it",
-    "lane-widget/test/model.test.js": "its subject module is pending",
-    "lane-widget/test/poll.test.js": "its subject module is pending",
-}
+_PENDING: dict[str, str] = {}
 
 # (file, prose it must still carry)
 NEW_PROSE = (
