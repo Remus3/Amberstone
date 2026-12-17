@@ -4185,6 +4185,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     img.style.visibility = "";
     img.src = src;
   }
+  // S144-U-997: the hero motif (#home-hero-bg) is written through here only,
+  // so it is written only when its file changes, an empty src clears it, and
+  // the champion it names is kept on the node for the late-index re-point.
+  // Guard: tests/snapshot_panels/test_home_hero_motif_write_once_s144u997.py.
+  function _homeSetMotif(bg, champT, src) {
+    bg.__rcChamp = champT;
+    if (bg.__rcMotifSrc === src) return;
+    bg.__rcMotifSrc = src;
+    bg.style.backgroundImage = src ? `url("${src}")` : "";
+  }
   function _homeRepaintPortraits() {
     const ver = _homeVer();
     const ul = document.getElementById("home-recent-list");
@@ -4207,6 +4217,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const pick = document.getElementById("home-coach-pick-img");
     if (pick && typeof pick.__rcChamp === "string" && pick.__rcChamp) {
       _homeSetPortrait(pick, _homePortraitSrc(pick.__rcChamp, ver));
+    }
+    const motif = document.getElementById("home-hero-bg");
+    if (motif && typeof motif.__rcChamp === "string" && motif.__rcChamp) {
+      _homeSetMotif(motif, motif.__rcChamp, _homePortraitSrc(motif.__rcChamp, ver));
     }
   }
   document.addEventListener("rc:champs-ready", _homeRepaintPortraits);
@@ -4799,7 +4813,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     paint("home-recent-list", "matches did not load - retrying");
     paint("home-week-list", "week did not load - retrying");
     const bg = document.getElementById("home-hero-bg");
-    if (bg) bg.style.backgroundImage = "";
+    if (bg) _homeSetMotif(bg, "", "");
     _homeRenderCoach(null);
     // The snapshot card is its own fetch; re-aim it at the active tab so a
     // failed tab switch never leaves the previous tab's card (rank unknown).
@@ -5079,7 +5093,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // Champion motif on the hero bg. Picks the most-played champion from
   // this_week (or the most-recent match as a fallback) and sets the
   // local DDragon icon as the hero background. Local-only - no CDN
-  // round-trip; falls back silently if no champion data is available.
+  // round-trip. S144-U-997: a payload with no champion (a mode tab with
+  // no games) clears the motif; it used to return early and keep the
+  // previous payload's champion beside a RECENT list reading "no matches
+  // yet". Written only when its file changes (_homeSetMotif).
   function _homeUpdateHeroMotif(data) {
     const bg = document.getElementById("home-hero-bg");
     if (!bg) return;
@@ -5090,11 +5107,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const r = (data && data.recent) || [];
       if (r.length && r[0]) champ = _textOf(r[0].champion);
     }
-    if (!champ) return;
-    const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
-    const motifCid = _resolveChampId(champ) || encodeURIComponent(champ);
-    bg.style.backgroundImage =
-      `url("/data/ddragon/${ver}/img/champion/${motifCid}.png")`;
+    if (!champ) { _homeSetMotif(bg, "", ""); return; }
+    _homeSetMotif(bg, champ, _homePortraitSrc(champ, _homeVer()));
   }
   function renderHomePanel(lcu) {
     const overlay = document.getElementById("home-overlay");
