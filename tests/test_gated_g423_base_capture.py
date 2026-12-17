@@ -245,3 +245,104 @@ def test_run_rejects_bad_sample_count(tmp_path):
     assert g423.main(["watch", "--samples", "0", "--root", str(tmp_path)]) == 2
     with pytest.raises(ValueError):
         g423.run(args, sampler=dict)
+
+
+# ---- s144 true-audit hardening (S144-T-2407..2413) -------------------------------
+
+def _strict(text: str) -> dict:
+    # parse_constant only sees NaN / Infinity / -Infinity: any of them is a KeyError.
+    return json.loads(text, parse_constant={}.__getitem__)
+
+
+def test_unreadable_foreground_is_unknown_not_league_and_not_alt_tab():
+    # _foreground_image_name returns "" on any error / no foreground window:
+    # that is no reading, not evidence the desktop held focus (S144-T-2407).
+    s = g423.make_sample(T0, True, "", CK, _old_refs())
+    assert s["fg_league"] is None
+    w = [_s(0, False, True, _old_refs())]
+    w += [g423.make_sample(T0 + t, True, "", CK, _old_refs()) for t in (2, 4, 6, 8, 10, 12)]
+    w += [_s(14, True, True, _old_refs()), _s(16, True, True, _with_new(15.0))]
+    r = g423.grade(w)
+    assert r["verdict"] == "NOT_EXERCISED" and r["alt_tab"]["samples"] == 0
+
+
+def test_write_with_unreadable_foreground_on_both_sides_is_not_a_clobber():
+    w = [g423.make_sample(T0, True, "", CK, _old_refs()),
+         g423.make_sample(T0 + 2, True, "", CK, _with_new(1.0))]
+    r = g423.grade(w)
+    assert r["verdict"] == "AMBIGUOUS" and "foreground" in r["reason"]
+
+
+def test_meta_ts_inside_the_after_samples_own_listing_is_in_bracket():
+    # The still was not in sample i-1's listing and is in sample i's, so it was
+    # written before sample i's listing ENDED, not before its start (S144-T-2408).
+    w = _pass_window()
+    for s in w[-2:]:
+        s["refs"][f"{vp._safe(CK)}.jpg"]["ts"] = T0 + 16.004
+    w[-2]["t_end"] = T0 + 16.009
+    r = g423.grade(w)
+    assert r["verdict"] == "PASS_CANDIDATE" and r["bracket"]["meta_in_bracket"] is True
+
+
+def test_live_sample_stamps_t_end_after_the_refs_listing(tmp_path, monkeypatch):
+    clock = iter([100.0, 100.5])
+    monkeypatch.setattr(g423.time, "time", lambda: next(clock))
+    s = g423._sample_live(tmp_path, key=lambda: CK, fg=lambda: g423.LEAGUE_EXE)
+    assert s["t"] == 100.0 and s["t_end"] == 100.5
+
+
+def test_over_range_integer_meta_ts_reads_as_no_ts(tmp_path):
+    d = tmp_path / "ref"
+    d.mkdir()
+    (d / "a.jpg").write_bytes(b"j")
+    (d / "a.json").write_text('{"ts": 1' + "0" * 400 + "}", encoding="utf-8")
+    assert g423.snapshot_refs(d)["a.jpg"]["ts"] is None   # S144-T-2409
+
+
+@pytest.mark.parametrize("ts", [1e20, -1e10, 1e300])
+def test_refs_report_survives_an_out_of_range_meta_ts(tmp_path, capsys, ts):
+    refs = _old_refs()
+    refs[f"{vp._safe(OLD_CK)}.jpg"]["ts"] = ts
+    args = argparse.Namespace(cmd="refs", root=str(tmp_path))
+    assert g423.run(args, sampler=lambda: _s(0, False, True, refs)) == 0   # S144-T-2410
+    assert _strict(capsys.readouterr().out)["stills"][0]["written"] is None
+
+
+def test_deeply_nested_meta_and_health_json_read_as_unreadable(tmp_path):
+    deep = "[" * 100_000 + "]" * 100_000
+    d = tmp_path / "ref"
+    d.mkdir()
+    (d / "a.jpg").write_bytes(b"j")
+    (d / "a.json").write_text(deep, encoding="utf-8")
+    assert g423.snapshot_refs(d)["a.jpg"]["ts"] is None   # S144-T-2411
+    h = tmp_path / "health.json"
+    h.write_text(deep, encoding="utf-8")
+    assert g423.read_has_game(h) is None
+
+
+def test_refs_report_is_strict_json_over_junk_meta(tmp_path, capsys):
+    d = tmp_path / "data" / "vision_calib_reference"
+    d.mkdir(parents=True)
+    (d / "a.jpg").write_bytes(b"j")
+    (d / "a.json").write_text('{"ts": NaN, "width": NaN, "height": Infinity, '
+                              '"config_key": [1, 2], "state": 7}', encoding="utf-8")
+    snap = g423.snapshot_refs(d)["a.jpg"]
+    assert snap["w"] is None and snap["h"] is None and snap["config_key"] is None
+    assert snap["state"] is None   # not a str: never read as the base still
+    args = argparse.Namespace(cmd="refs", root=str(tmp_path))
+    assert g423.run(args, sampler=lambda: g423.make_sample(
+        T0, None, "", CK, {"a.jpg": snap})) == 0   # S144-T-2412
+    rep = _strict(capsys.readouterr().out)
+    assert rep["stills"][0]["dims"] == [None, None]
+
+
+def test_watch_refuses_an_interval_longer_than_a_minute_before_sampling(tmp_path):
+    calls = []
+    for interval in (61.0, 1e9, 1e300):
+        args = argparse.Namespace(cmd="watch", samples=2, interval=interval, json=False,
+                                  root=str(tmp_path))
+        with pytest.raises(ValueError, match="interval"):
+            g423.run(args, sampler=lambda: calls.append(1) or {}, sleep=calls.append)
+    assert calls == []   # S144-T-2413
+    assert g423.main(["watch", "--samples", "2", "--interval", "1e300",
+                      "--root", str(tmp_path)]) == 2

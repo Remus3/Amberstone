@@ -21,6 +21,9 @@ assign these names directly), so the sites are counted, not rewritten.
   that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 545 findings in 147 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -77,7 +80,7 @@ _CENSUS = {
     "core/archetype_picks.py": 12,
     "core/arena_augment_playline.py": 6,
     "core/augment_external_source.py": 7,
-    "core/auto_accept_pref.py": 5,
+    "core/auto_accept_pref.py": 7,
     "core/build_planner/champ_kit_data.py": 10,
     "core/build_planner/fed_threat.py": 1,
     "core/build_planner/kit_synergy.py": 8,
@@ -148,7 +151,6 @@ _CENSUS = {
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_ds_profile.py": 4,
     "dashboard/routes_ds_relscore.py": 4,
-    "dashboard/routes_ds_skill_order.py": 3,
     "dashboard/routes_ds_statcheck.py": 6,
     "dashboard/routes_ds_sweep.py": 6,
     "dashboard/routes_duo_synergy.py": 2,
@@ -262,8 +264,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 546
-    assert len(_CENSUS) == 148
+    assert sum(_CENSUS.values()) == 545
+    assert len(_CENSUS) == 147
 
 
 def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_holds():
@@ -282,9 +284,9 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 543, "method": 3}
-    assert len(positions) == 493
-    assert len(statements) == 323
+    assert scope == {"function": 542, "method": 3}
+    assert len(positions) == 490
+    assert len(statements) == 320
 
 
 def test_probe_is_live():

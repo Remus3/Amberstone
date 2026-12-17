@@ -17,6 +17,8 @@ per action, in GLOBAL action order (the flattened ``session.actions`` groups):
   assigned_position  the cell's assignedPosition ('' for enemies in solo
                      queue, where LCU hides it)
   action_type        'ban' | 'pick' | whatever LCU sent
+                     (both text fields: an ASCII word of at most 32
+                     characters, else '')
   champion_id        championId ON THE ACTION (what was locked at the time)
   completed          0 | 1
   final_champion_id  the cell's championId in myTeam/theirTeam at finalize,
@@ -94,20 +96,60 @@ _ROW_COLS = (
 # out-of-range LCU field (s144 true-audit F2).
 _SQLITE_INT_MIN = -(2 ** 63)
 _SQLITE_INT_MAX = 2 ** 63 - 1
+# int64 is at most 19 digits; the cap runs before int(), which raises past
+# 4300 digits.
+_MAX_ID_DIGITS = 19
+_JSON_WS = " \t\n\r"
+
+# S144-T-2614: a text field is a short ASCII word or "". LCU sends
+# "ban" / "pick" / "ten_bans_reveal" and "top" ... "utility" / "".
+_MAX_WORD = 32
+_WORD_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+
+# S144-T-2615: more actions (or action groups) than any draft has is not a
+# draft. Ranked draft is 20 actions plus a ban reveal; Arena's 16 players
+# with bans stay well under this.
+_MAX_ACTIONS = 128
 
 
+# S144-T-2613: int() coerced too much. A fractional float was TRUNCATED (a
+# localPlayerCellId 2.5 marked cell 2 local, a championId 11.7 was stored as
+# 11), and a str read "1_1" as 11, "+5", NBSP padding and non-ASCII digits as
+# ids, and bytes as an id. An id is now an int, a finite INTEGRAL float, or a
+# str of ASCII digits (one optional leading "-", JSON whitespace trimmed) -
+# the lcu/champ_select_shape._as_int rule - inside SQLite's INTEGER range.
+# A str stays accepted: lcu/snapshot_shape passes the game id as str(int).
 def _as_int(value, default):
     if isinstance(value, bool):
         return default
-    try:
+    if isinstance(value, int):
         out = int(value)
-    except (TypeError, ValueError, OverflowError):
+    elif isinstance(value, float):
+        # is_integer() is False for inf and nan too.
+        if not value.is_integer():
+            return default
+        out = int(value)
+    elif isinstance(value, str):
+        text = value.strip(_JSON_WS)
+        digits = text.removeprefix("-")
+        if not (len(digits) <= _MAX_ID_DIGITS
+                and digits.isascii() and digits.isdigit()):
+            return default
+        out = int(text)
+    else:
         return default
     return out if _SQLITE_INT_MIN <= out <= _SQLITE_INT_MAX else default
 
 
 def _as_str(value) -> str:
-    return value if isinstance(value, str) else ""
+    # S144-T-2614: was any str, so control bytes, a megabyte value and
+    # non-ASCII look-alikes ("m" + U+0131 + "ddle" upper-cases to MIDDLE)
+    # were stored and resolved.
+    if (isinstance(value, str) and len(value) <= _MAX_WORD
+            and all(ch in _WORD_CHARS for ch in value)):
+        return value
+    return ""
 
 
 def _as_list(value) -> list:
@@ -153,16 +195,22 @@ def parse_draft(sess) -> list[dict]:
     """Flatten ``sess.actions`` into ordered draft rows (see module doc).
 
     Pure: no I/O, never raises on a malformed session (returns what parses).
+    More than ``_MAX_ACTIONS`` actions or groups is not a draft: [].
     """
     sess = _as_dict(sess)
+    groups = _as_list(sess.get("actions"))
+    if len(groups) > _MAX_ACTIONS:
+        return []
     ally = _cells(sess.get("myTeam"))
     enemy = _cells(sess.get("theirTeam"))
     local_cell = _as_int(sess.get("localPlayerCellId"), -1)
     rows: list[dict] = []
-    for turn, group in enumerate(_as_list(sess.get("actions"))):
+    for turn, group in enumerate(groups):
         for action in _as_list(group):
             if not isinstance(action, dict):
                 continue
+            if len(rows) >= _MAX_ACTIONS:
+                return []
             cell = _as_int(action.get("actorCellId"), -1)
             if cell in ally:
                 side, entry = "ally", ally[cell]
@@ -222,9 +270,21 @@ def store_draft(conn: sqlite3.Connection, game_id, rows, *,
             "INSERT INTO draft_log (game_id, " + ", ".join(_ROW_COLS)
             + ", queue_id, draft_source, captured_at) VALUES ("
             + ", ".join("?" * (len(_ROW_COLS) + 4)) + ")",
-            [(gid, *(r.get(c) for c in _ROW_COLS),
+            [(gid, *_text_clean(r).values(),
               _as_int(queue_id, 0), DRAFT_SOURCE_LCU, now) for r in rows])
     return len(rows)
+
+
+# S144-T-2614: the text columns pass the word rule on the way in AND out, so a
+# caller's raw row is never persisted and a row an older build stored raw
+# reads clean (the already-bad state, repaired at read time).
+_TEXT_COLS = frozenset({"side", "assigned_position", "action_type"})
+
+
+# ``row`` restricted to ``_ROW_COLS`` in order, text columns cleaned.
+def _text_clean(row: dict) -> dict:
+    return {c: (_as_str(row.get(c)) if c in _TEXT_COLS else row.get(c))
+            for c in _ROW_COLS}
 
 
 def _table_exists(conn, name: str) -> bool:
@@ -241,7 +301,7 @@ def load_draft(conn: sqlite3.Connection, game_id) -> list[dict]:
     cur = conn.execute(
         "SELECT " + ", ".join(_ROW_COLS)
         + " FROM draft_log WHERE game_id = ? ORDER BY action_index", (gid,))
-    return [dict(zip(_ROW_COLS, r)) for r in cur.fetchall()]
+    return [_text_clean(dict(zip(_ROW_COLS, r))) for r in cur.fetchall()]
 
 
 def _match_roster(conn, match_id: str) -> list[tuple]:

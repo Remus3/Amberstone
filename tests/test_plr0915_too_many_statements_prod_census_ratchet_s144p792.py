@@ -33,6 +33,9 @@ line. Splitting them means inventing helper boundaries and threading local state
   function / method / async split, the per-size histogram and the loose AST bound.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 274 findings in 211 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -110,8 +113,8 @@ _CENSUS = {
     'coaches/aram_team_analyzer.py': 1,
     'coaches/arena_coach.py': 1,
     'coaches/brawl_coach.py': 1,
+    "coaches/champ_select_coach.py": 1,
     'coaches/loadout_resolver.py': 1,
-    'core/augment_recommender.py': 1,
     'core/build_order.py': 1,
     'core/build_planner/planner.py': 1,
     'core/build_planner/replan.py': 1,
@@ -152,7 +155,6 @@ _CENSUS = {
     'dashboard/routes_ds_combo.py': 1,
     'dashboard/routes_ds_knobs.py': 1,
     'dashboard/routes_ds_statcheck.py': 1,
-    'dashboard/routes_ds_sweep.py': 1,
     'dashboard/routes_events.py': 1,
     'dashboard/routes_loop_monitor.py': 1,
     'dashboard/routes_post_game_wpa.py': 1,
@@ -167,7 +169,6 @@ _CENSUS = {
     'docs/_rsc_score/tally_ab.py': 1,
     'docs/_rsc_score/tally_cal.py': 2,
     'game_reader/snapshot_normalizer.py': 3,
-    'item_advisor.py': 1,
     'lcu/lcu_postgame_collector.py': 1,
     'lcu/lcu_rune_writer.py': 1,
     'lcu/snapshot_shape.py': 1,
@@ -272,7 +273,6 @@ _CENSUS = {
     'tools/timeline_ingest.py': 1,
     'tools/upstream_drift_check.py': 1,
     'tools/vision_atlas_validate.py': 1,
-    'vision_server/_frame.py': 1,
     'vision_server/_http.py': 1,
     'vision_server/_inference.py': 1,
 }
@@ -282,12 +282,12 @@ _CENSUS = {
 # s185 C49: tools/build_portable.py build 100 -> 97 (the copy loops moved to _write_bundle_files).
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 52 -> 54 (task-route-off branch).
 _SIZES = {
-    51: 16, 52: 12, 53: 15, 54: 9, 55: 13, 56: 10, 57: 8, 58: 13, 59: 6, 60: 7, 61: 5, 62: 7, 63: 9, 64: 7, 65: 5,
-    66: 2, 67: 4, 68: 7, 69: 6, 70: 5, 71: 3, 72: 1, 73: 7, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
+    51: 14, 52: 11, 53: 16, 54: 9, 55: 11, 56: 10, 57: 7, 58: 13, 59: 7, 60: 7, 61: 5, 62: 7, 63: 10, 64: 9, 65: 4,
+    66: 2, 67: 4, 68: 6, 69: 6, 70: 5, 71: 3, 72: 1, 73: 7, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
     82: 3, 83: 3, 85: 1, 87: 6, 88: 2, 89: 2, 92: 1, 93: 2, 94: 2, 95: 4, 96: 1, 97: 4, 98: 1, 99: 3, 100: 2, 102: 3,
-    103: 2, 107: 3, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 132: 1, 133: 1, 135: 3, 139: 1, 144: 1, 155: 1,
+    103: 2, 107: 3, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 133: 1, 135: 3, 139: 1, 144: 1, 155: 1,
     162: 1, 170: 1, 185: 1, 190: 1, 193: 1, 196: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1, 289: 1, 294: 1,
-    319: 1, 342: 1, 347: 1, 380: 1, 729: 1, 131: 1,
+    319: 1, 342: 1, 347: 1, 380: 1, 729: 1, 131: 2,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -360,9 +360,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 277
-    assert len(_CENSUS) == 214
-    assert sum(_SIZES.values()) == 277
+    assert sum(_CENSUS.values()) == 274
+    assert len(_CENSUS) == 211
+    assert sum(_SIZES.values()) == 274
 
 
 def test_every_finding_is_a_long_def_and_shape_split_holds():
@@ -387,11 +387,11 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 239, "method": 36, "async method": 2}
+    assert kinds == {"function": 236, "method": 36, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 277
+    assert len(positions) == 274
     assert mains == 45
-    assert sum(1 for n in sizes.elements() if n < 60) == 102
+    assert sum(1 for n in sizes.elements() if n < 60) == 98
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 12
 

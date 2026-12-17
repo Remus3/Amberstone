@@ -20,10 +20,14 @@ Request shape:
                     [&level=11][&max=300][&step=25]
 
   champion : canonical DDragon id ("Caitlyn") OR numeric LCU key (51).
-             Numeric keys are resolved to the slug via the DDragon map.
+             Numeric keys (1-6 ASCII digits) are resolved to the slug via
+             the DDragon map. Anything but 1-32 ASCII letters / digits -> 400
+             (S144-T-2159).
   axis     : armor | mr | level (also accepts target_armor / target_mr).
              Defaults armor. Unknown axis -> 400.
-  item_ids : optional comma-separated item ids. When omitted/blank the route
+  item_ids : optional comma-separated item ids, at most ``_MAX_ITEMS`` (6),
+             each 1-8 ASCII digits; blank tokens are skipped; anything else
+             -> 400 (S144-T-2159). When omitted/blank the route
              resolves the champion's canonical archetype build (the
              routes_spike_curve._ARCHETYPE_BUILDS table) so the curve is not zeroed
              by an itemless body.
@@ -55,8 +59,10 @@ Response shape:
   }
 
 Failure modes:
-  - 400  champion param missing/blank, axis not in {armor, mr, level}, or
-         mode not in {SR, ARAM, ARENA, BRAWL} (fixed text + supported list).
+  - 400  champion param missing/blank or not champion-shaped, axis not in
+         {armor, mr, level}, mode not in {SR, ARAM, ARENA, BRAWL}, or an
+         item_ids list that is too long or holds a non-id token (fixed text,
+         never the caller's value).
   - 200  ok=false reason=no_points when the sweep resolves zero points
          (unknown champion / degenerate build - compute_dps_sweep fail-softs).
   - 503  dps_sweep import fails or the DS snapshot is unloadable.
@@ -87,6 +93,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -133,6 +140,19 @@ _DEFAULT_STEP = 25
 _MAX_CEILING = 1000
 _MAX_STEP = 100
 _DEFAULT_LEVEL = 11
+
+# S144-T-2159: the shapes a caller's champion and item tokens may take.
+# Every DDragon champion id is ASCII letters / digits (173 of 173, longest
+# 12, measured 2026-12-03); a numeric LCU champion key is at most 6 digits.
+# ``str.isdigit`` alone let U+00B2 through to an ``int()`` that raised (the
+# route's 500) and resolved Arabic-Indic digits to a real champion.
+_CHAMPION_RE = re.compile(r"[A-Za-z0-9]{1,32}", re.ASCII)
+_CHAMPION_KEY_RE = re.compile(r"[0-9]{1,6}", re.ASCII)
+# An item id: the routes_damage_mix shape. A build holds at most six items;
+# eight copies of one item came back ok:true with a DPS curve no real build
+# reaches, and a 3000-token list was echoed in full and cached.
+_ITEM_ID_RE = re.compile(r"[0-9]{1,8}", re.ASCII)
+_MAX_ITEMS = 6
 
 # Canonical per-archetype 6-item builds used when the caller omits item_ids:
 # routes_spike_curve's table, imported above, not a hand-synced copy
@@ -217,6 +237,26 @@ def _id_map_signature() -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size)
 
 
+def _id_map_entry(entry: object) -> tuple[int, str] | None:
+    """Return one DDragon champion row as ``(key, slug)``, or None for a junk row.
+
+    The key is a positive int or an ASCII-digit string (never a bool, which
+    ``int()`` read as champion 1, nor a float it truncated); the slug is a
+    champion-shaped string (never a dict or an int coerced by ``str()``).
+    """
+    if not isinstance(entry, dict):
+        return None
+    key = entry.get("key")
+    slug = entry.get("id")
+    if not (isinstance(slug, str) and _CHAMPION_RE.fullmatch(slug)):
+        return None
+    if isinstance(key, str) and _CHAMPION_KEY_RE.fullmatch(key):
+        key = int(key)
+    if type(key) is not int or key <= 0:
+        return None
+    return key, slug
+
+
 def _load_id_to_slug() -> dict[int, str]:
     """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Garen'). Mirrors
     routes_spike_curve._load_id_to_slug; fail-soft to {} on any error.
@@ -235,18 +275,9 @@ def _load_id_to_slug() -> dict[int, str]:
         if sig is not None:
             try:
                 raw = json.loads(_DDRAGON_CHAMPIONS.read_text(encoding="utf-8"))
-                data = raw.get("data", raw)
-                for entry in data.values():
-                    if not isinstance(entry, dict):
-                        continue
-                    key = entry.get("key")
-                    slug = entry.get("id")
-                    if not (key and slug):
-                        continue
-                    try:
-                        mapping[int(key)] = str(slug)
-                    except (TypeError, ValueError):
-                        continue
+                data = raw.get("data", raw) if isinstance(raw, dict) else {}
+                entries = data.values() if isinstance(data, dict) else ()
+                mapping = dict(filter(None, map(_id_map_entry, entries)))
             except Exception as exc:  # noqa: BLE001
                 log.warning("ds-sweep: id_to_slug load failed: %s", exc)
         _ID_TO_SLUG_SIG = sig
@@ -255,20 +286,24 @@ def _load_id_to_slug() -> dict[int, str]:
         return _ID_TO_SLUG
 
 
-def _resolve_champion(raw: str) -> str:
+def _resolve_champion(raw: str) -> str | None:
     """Accept either a slug or a numeric LCU key; return the slug.
 
-    A purely-numeric token is resolved via the DDragon id->slug map (so the
-    frontend may pass cs.my_champion directly). A non-numeric token is taken
-    as a slug verbatim. Unresolvable numerics fall through as the original
-    string (compute_dps_sweep then fail-softs to no_points)."""
+    A token of 1-6 ASCII digits is resolved via the DDragon id->slug map (so
+    the frontend may pass cs.my_champion directly). Any other token of 1-32
+    ASCII letters / digits is taken as a slug verbatim. Unresolvable numerics
+    fall through as the original string (compute_dps_sweep then fail-softs
+    to no_points). A blank token answers ""; any other token (a Unicode
+    digit, markup, a space, an over-long string) answers None, the route's
+    fixed 400 (S144-T-2159)."""
     s = (raw or "").strip()
     if not s:
         return ""
-    if s.isdigit():
-        slug = _load_id_to_slug().get(int(s))
-        return slug or s
-    return s
+    if _CHAMPION_KEY_RE.fullmatch(s):
+        return _load_id_to_slug().get(int(s)) or s
+    if _CHAMPION_RE.fullmatch(s):
+        return s
+    return None
 
 
 def _resolve_archetype(slug: str) -> str:
@@ -286,15 +321,21 @@ def _resolve_archetype(slug: str) -> str:
     return _FALLBACK_ARCHETYPE
 
 
-def _parse_item_ids(raw: str) -> list[str]:
-    """Split a comma-separated item-id list, strip blanks."""
-    if not raw:
-        return []
+def _parse_item_ids(raw: str) -> list[str] | None:
+    """Split a comma-separated item-id list, skipping blank tokens.
+
+    None (the route's fixed 400) when a token is not 1-8 ASCII digits or
+    the list holds more than ``_MAX_ITEMS`` ids; the walk stops at the
+    seventh id, so a 3000-token list is refused without reading the rest.
+    """
     out: list[str] = []
-    for part in raw.split(","):
+    for part in (raw or "").split(","):
         s = part.strip()
-        if s:
-            out.append(s)
+        if not s:
+            continue
+        if len(out) >= _MAX_ITEMS or not _ITEM_ID_RE.fullmatch(s):
+            return None
+        out.append(s)
     return out
 
 
@@ -324,6 +365,21 @@ def _cache_key(
     level: int, max_v: int, step: int,
 ) -> tuple:
     return (champion, axis, tuple(sorted(item_ids)), mode, level, max_v, step)
+
+
+def _cache_get(key: tuple, now: float, tag: object) -> dict | None:
+    """Return a copy of the live entry under ``key``, or None.
+
+    Live means younger than the TTL and computed from the DS patch ``tag``.
+    Only the lookup holds ``_CACHE_LOCK``: the caller serialises and writes
+    the reply after it is released, so one slow reader never stalls every
+    other /api/ds-sweep request (S144-T-2159).
+    """
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+        if cached and (now - cached[0]) < _CACHE_TTL_S and cached[2] == tag:
+            return dict(cached[1])
+    return None
 
 
 def _cache_put(key: tuple, now: float, payload: dict, tag: object) -> None:
@@ -392,54 +448,62 @@ def _compute(
     }
 
 
+def _first(qs: dict, name: str, default: str = "") -> str:
+    """Return the first value of query param ``name``, stripped."""
+    return (qs.get(name) or [default])[0].strip()
+
+
+# The fixed 400 bodies: never the caller's value (RM-1255, RM-1327,
+# S144-T-2159).
+_CHAMPION_REQUIRED = {"ok": False, "error": "champion param required"}
+_BAD_CHAMPION = {"ok": False, "error": "unsupported champion"}
+_BAD_AXIS = {"ok": False, "error": "unsupported axis",
+             "supported": ["armor", "mr", "level"]}
+_BAD_MODE = {"ok": False, "error": "unsupported mode",
+             "supported": list(_SUPPORTED_MODES)}
+_BAD_ITEMS = {"ok": False, "error": "unsupported item_ids",
+              "max_items": _MAX_ITEMS}
+
+
+def _parse_request(qs: dict) -> tuple[tuple | None, dict | None]:
+    """Validate the query: ``(params, None)`` or ``(None, fixed 400 body)``.
+
+    ``params`` is ``(champion, axis, mode, item_ids, level, max_v, step)``.
+    """
+    if "champion" not in qs:
+        return None, _CHAMPION_REQUIRED
+    champion = _resolve_champion(_first(qs, "champion"))
+    if champion is None:
+        return None, _BAD_CHAMPION
+    if not champion:
+        return None, _CHAMPION_REQUIRED
+    axis = _AXIS_ALIASES.get(_first(qs, "axis", "armor").lower() or "armor")
+    if axis is None:
+        return None, _BAD_AXIS
+    mode = _first(qs, "mode", "SR").upper() or "SR"
+    if mode not in _SUPPORTED_MODES:
+        return None, _BAD_MODE
+    item_ids = _parse_item_ids(_first(qs, "item_ids"))
+    if item_ids is None:
+        return None, _BAD_ITEMS
+    level = _parse_int(_first(qs, "level"), _DEFAULT_LEVEL, 1, 18)
+    max_v = _parse_int(_first(qs, "max"), _DEFAULT_MAX, _MAX_STEP,
+                       _MAX_CEILING)
+    step = _parse_int(_first(qs, "step"), _DEFAULT_STEP, 1, _MAX_STEP)
+    return (champion, axis, mode, item_ids, level, max_v, step), None
+
+
 def _serve_ds_sweep(h) -> None:
     """GET /api/ds-sweep handler."""
     t0 = time.time()
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
-        if "champion" not in qs:
-            h._send(400, json.dumps({
-                "ok":    False,
-                "error": "champion param required",
-            }, allow_nan=False).encode("utf-8"), "application/json")
+        params, refusal = _parse_request(qs)
+        if params is None:
+            h._send(400, json.dumps(refusal, allow_nan=False).encode("utf-8"),
+                    "application/json")
             return
-
-        champ_raw = (qs.get("champion") or [""])[0].strip()
-        champion = _resolve_champion(champ_raw)
-        if not champion:
-            h._send(400, json.dumps({
-                "ok":    False,
-                "error": "champion param required",
-            }, allow_nan=False).encode("utf-8"), "application/json")
-            return
-
-        axis_raw = (qs.get("axis") or ["armor"])[0].strip().lower() or "armor"
-        axis = _AXIS_ALIASES.get(axis_raw)
-        if axis is None:
-            h._send(400, json.dumps({
-                "ok":        False,
-                # RM-1255: a fixed line, never the caller's value.
-                "error":     "unsupported axis",
-                "supported": ["armor", "mr", "level"],
-            }, allow_nan=False).encode("utf-8"), "application/json")
-            return
-
-        mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
-        if mode not in _SUPPORTED_MODES:
-            h._send(400, json.dumps({
-                "ok":        False,
-                # RM-1327: a fixed line, never the caller's value.
-                "error":     "unsupported mode",
-                "supported": list(_SUPPORTED_MODES),
-            }, allow_nan=False).encode("utf-8"), "application/json")
-            return
-        item_ids = _parse_item_ids((qs.get("item_ids") or [""])[0].strip())
-        level = _parse_int((qs.get("level") or [""])[0].strip(),
-                           _DEFAULT_LEVEL, 1, 18)
-        max_v = _parse_int((qs.get("max") or [""])[0].strip(),
-                           _DEFAULT_MAX, _MAX_STEP, _MAX_CEILING)
-        step = _parse_int((qs.get("step") or [""])[0].strip(),
-                          _DEFAULT_STEP, 1, _MAX_STEP)
+        champion, axis, mode, item_ids, level, max_v, step = params
 
         # Load the DS snapshot BEFORE the cache lookup (S144-Q-236): a cached
         # answer is served only while the snapshot is still the patch it was
@@ -456,16 +520,13 @@ def _serve_ds_sweep(h) -> None:
 
         key = _cache_key(champion, axis, item_ids, mode, level, max_v, step)
         now = time.time()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if (cached and (now - cached[0]) < _CACHE_TTL_S
-                    and cached[2] == tag):
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                body = json.dumps(payload, allow_nan=False).encode("utf-8")
-                h._send(200, body, "application/json")
-                return
+        payload = _cache_get(key, now, tag)
+        if payload is not None:
+            payload["cached"] = True
+            payload["elapsed_ms"] = int((time.time() - t0) * 1000)
+            body = json.dumps(payload, allow_nan=False).encode("utf-8")
+            h._send(200, body, "application/json")
+            return
 
         try:
             payload = _compute(champion, axis, item_ids, mode,

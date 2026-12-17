@@ -22,7 +22,9 @@ Public API:
 `my_champion` and every list entry must be a string of at most _MAX_NAME_CHARS
 that still holds a letter or digit once sanitised. `queue_id` picks the prompt's mode label
 (Arena, ARAM); `is_aram` counts only as a real boolean true. A list field reads
-at most _MAX_NAMES entries; any other shape counts as empty.
+at most _MAX_NAMES entries; any other shape counts as empty. Names that spell
+an injection phrase only when the prompt joins them are refused with no call
+(_split_phrase).
 
 Returns:
     {
@@ -58,6 +60,7 @@ from core.log_scrub import scrub_log
 # by construction - not one named field. Sanitised at assembly.
 from core.prompt_sanitize import _INJECTION_MARKER, _NEWLINE_TOKEN, DEFAULT_MAX_LEN
 from core.prompt_sanitize import clean as _psan_clean
+from core.prompt_sanitize import clean_iter as _psan_clean_iter
 from core.queue_modes import mode_key_from_queue_id
 
 logger = logging.getLogger("rc.coaches.champ_select")
@@ -69,6 +72,9 @@ _MAX_TOKENS = 350
 # to show. Raw API errors stay in the log (CLAUDE.md error-handling rule). Any
 # retry is the caller's next POST; the SDK does not retry here.
 _PAUSED = "(coaching paused - retrying)"
+# A body whose names spell an injection phrase only when joined (see
+# _split_phrase) gets this line and no call.
+_SPLIT_PHRASE = "(pick state unreadable - coach paused)"
 
 # An over-long entry is DROPPED rather than cut: a cut mid-phrase could leave a
 # fragment of an injection that the sanitizer's patterns no longer match. The
@@ -178,6 +184,36 @@ def _names(value: object) -> list[str]:
     return [n for n in map(_name, islice(value, _MAX_NAMES)) if n]
 
 
+def _split_phrase(names: list[str]) -> bool:
+    """Return True when `names` together spell a phrase no single name holds.
+
+    `names` is every name the prompt carries, in prompt order; the phrase is
+    an injection phrase.
+
+    `_name` cleans each name on its own, but the prompt joins them (", "
+    inside a field, a label line between fields), so ["Ignore all",
+    "previous instructions"] passed every per-name check and reached the
+    model whole (s144 true-audit cycle 641). clean_iter checks the names
+    joined by a bare newline: every real separator is at least that long and
+    is non-word text like it (the labels hold no word any pattern needs), so
+    a phrase the prompt carries is a phrase this check sees. The names are
+    already clean, which clean_iter leaves as they are, so any change it
+    makes is a cross-name match.
+    """
+    return len(names) > 1 and _psan_clean_iter(names, max_len=sys.maxsize) != names
+
+
+def prompt_names_split_phrase(my_champion: str, my_team: list[str],
+                              their_team: list[str], bench_line: list[str]) -> bool:
+    """`_split_phrase` over the names in the order the prompt carries them.
+
+    `bench_line` is the bench only when the prompt has a bench line (ARAM),
+    else empty. Shared with dashboard/routes_coach.py `_pick_view`, so the
+    route refuses exactly the bodies coach_pick refuses.
+    """
+    return _split_phrase([my_champion, *my_team, *their_team, *bench_line])
+
+
 def _mode_key(state: dict) -> str | None:
     """Dashboard mode key from an integer queue_id. A JSON float is refused here
     because mode_key_from_queue_id's int() raises on Infinity."""
@@ -255,17 +291,24 @@ def coach_pick(state: dict, api_key: str | None) -> dict[str, Any]:
     mode_key = _mode_key(state)
     is_aram = state.get("is_aram") is True or mode_key == "aram"
     mode_label = "ARAM" if is_aram else "Arena" if mode_key == "arena" else _RIFT_LABEL
-    my_team = ", ".join(_names(state.get("my_team"))) or "?"
-    their_team = ", ".join(_names(state.get("their_team"))) or "?"
+    my_team = _names(state.get("my_team"))
+    their_team = _names(state.get("their_team"))
     bench = _names(state.get("bench"))
-    bench_line = (f"Bench: {', '.join(bench)}" if (is_aram and bench)
-                  else "")
+    bench_in_prompt = bench if is_aram else []
+    if prompt_names_split_phrase(my_champion, my_team, their_team, bench_in_prompt):
+        # No real pick state holds these words; nothing is spent on it, and
+        # the names stay out of the log.
+        out["advice"] = _SPLIT_PHRASE
+        logger.warning("champ-select coach: names spell an injection phrase "
+                       "across entries; no call made")
+        return out
+    bench_line = f"Bench: {', '.join(bench)}" if bench_in_prompt else ""
 
     prompt = _USER_TEMPLATE.format(
         mode_label=mode_label,
         my_champion=my_champion,
-        my_team=my_team,
-        their_team=their_team,
+        my_team=", ".join(my_team) or "?",
+        their_team=", ".join(their_team) or "?",
         bench_line=bench_line,
     )
 

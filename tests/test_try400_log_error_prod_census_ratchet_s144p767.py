@@ -17,6 +17,9 @@ poll, so the sites are counted, not rewritten to ``logging.exception``.
   site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 71 findings in 23 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -64,7 +67,6 @@ _CENSUS = {
     "tools/ds_matchdb_mcp_server.py": 2,
     "tools/hotkey_listener.py": 1,
     "tools/lcu_agent.py": 12,
-    "tools/liveclient_relay.py": 2,
     "tools/screen_agent.py": 1,
 }
 
@@ -133,8 +135,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 73
-    assert len(_CENSUS) == 24
+    assert sum(_CENSUS.values()) == 71
+    assert len(_CENSUS) == 23
 
 
 def test_every_site_is_a_bare_error_call_in_a_handler():
@@ -155,13 +157,13 @@ def test_every_site_is_a_bare_error_call_in_a_handler():
         ):
             bound += 1
         checked += 1
-    assert checked == 73
+    assert checked == 71
     # The one keyword site passes the caught exception INSTANCE (``exc_info=_exc``), which ruff still reports.
     assert dict(keyword_sites) == {("coach_integration/_profiles.py", ("exc_info",)): 1}, (
         f"the keyword-carrying site set moved: {dict(keyword_sites)}"
     )
-    assert dict(receivers) == {"log": 39, "logger": 34}, f"the receiver split moved: {dict(receivers)}"
-    assert bound == 68, f"the share that formats the bound exception moved: {bound}"
+    assert dict(receivers) == {"log": 37, "logger": 34}, f"the receiver split moved: {dict(receivers)}"
+    assert bound == 66, f"the share that formats the bound exception moved: {bound}"
 
 
 def test_probe_is_live():

@@ -28,6 +28,9 @@ counted, not rewritten.
   the function / method split, the value-return split and the per-size histogram.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 320 findings in 244 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -98,6 +101,7 @@ _CENSUS = {
     "core/aram_tenacity_context.py": 1,
     "core/archetype_mismatch.py": 1,
     "core/arena_coach_shadow.py": 1,
+    "core/augment_recommender.py": 1,
     "core/benchmarks.py": 1,
     "core/build_planner/champ_kit_data.py": 2,
     "core/carry_share.py": 1,
@@ -166,7 +170,6 @@ _CENSUS = {
     "dashboard/_handler.py": 3,
     "dashboard/_json_flags.py": 1,
     "dashboard/_state_builder.py": 1,
-    "dashboard/builders_home.py": 2,
     "dashboard/routes_archetype.py": 1,
     "dashboard/routes_cc_blended_ehp_threat.py": 1,
     "dashboard/routes_cc_conditional_pressure.py": 1,
@@ -177,6 +180,7 @@ _CENSUS = {
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_ds_knobs.py": 1,
     "dashboard/routes_ds_relscore.py": 1,
+    "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_loadout.py": 1,
@@ -185,7 +189,7 @@ _CENSUS = {
     "dashboard/routes_peel_priority.py": 1,
     "dashboard/routes_personal_build.py": 1,
     "dashboard/routes_post_game_rubric.py": 1,
-    "dashboard/routes_recordings.py": 2,
+    "dashboard/routes_recordings.py": 1,
     "dashboard/routes_spike_curve.py": 2,
     "dashboard/routes_spike_markers.py": 1,
     "dashboard/routes_sr_user_builds.py": 1,
@@ -261,6 +265,8 @@ _CENSUS = {
     "tools/gated_g423_base_capture.py": 1,
     "tools/gated_g601_shell_fresh.py": 1,
     "tools/gated_g704_st_census.py": 1,
+    "tools/gated_g718_carry_fold.py": 1,
+    "tools/gated_lx04_cast_check.py": 1,
     "tools/gated_lx06_events_check.py": 1,
     "tools/gated_rm881_duo_lobby.py": 2,
     "tools/gated_tft15_planner.py": 1,
@@ -301,7 +307,7 @@ _CENSUS = {
 
 # number of return statements (ruff's own count) -> number of findings.
 _SIZES = {
-    7: 133, 8: 72, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
+    7: 129, 8: 74, 9: 45, 10: 21, 11: 14, 12: 7, 13: 8, 14: 2, 15: 6, 16: 3, 17: 1, 18: 4, 19: 1, 22: 1, 25: 2,
     27: 1, 107: 1,
 }
 
@@ -389,9 +395,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 319
-    assert len(_CENSUS) == 241
-    assert sum(_SIZES.values()) == 319
+    assert sum(_CENSUS.values()) == 320
+    assert len(_CENSUS) == 244
+    assert sum(_SIZES.values()) == 320
 
 
 def test_every_finding_is_a_many_return_def_and_shape_split_holds():
@@ -413,10 +419,10 @@ def test_every_finding_is_a_many_return_def_and_shape_split_holds():
         sizes[len(rets)] += 1
         values["has_value_return" if any(_carries_value(r) for r in rets) else "only_bare_or_none"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 276, "method": 43}
+    assert kinds == {"function": 277, "method": 43}
     assert dict(sizes) == _SIZES
-    assert values == {"has_value_return": 299, "only_bare_or_none": 20}
-    assert len(positions) == 319
+    assert values == {"has_value_return": 300, "only_bare_or_none": 20}
+    assert len(positions) == 320
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

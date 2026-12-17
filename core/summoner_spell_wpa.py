@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -72,31 +73,44 @@ _SUMMONER_JSON = _DDRAGON_DIR / "16.11.1" / "summoner.json"
 
 def _latest_pulled_version() -> str:
     """The bundle version ``lib.ddragon.fetch`` recorded as current in
-    ``_index.json`` (``latest_pulled``). "" when absent/malformed."""
+    ``_index.json`` (``latest_pulled``). "" when absent/malformed.
+
+    Malformed includes a file nested past the interpreter stack (the
+    decoder raises RecursionError, which is not a ValueError) and a
+    ``latest_pulled`` that is not a string: a list or an object is not a
+    version, and str()-ing it only builds a junk directory name."""
     try:
         doc = json.loads(
             (_DDRAGON_DIR / "_index.json").read_text(encoding="utf-8")
         )
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return ""
-    ver = doc.get("latest_pulled") if isinstance(doc, dict) else ""
-    return str(ver or "").strip()
+    ver = doc.get("latest_pulled") if isinstance(doc, dict) else None
+    return ver.strip() if isinstance(ver, str) else ""
 
 
 def _default_summoner_json() -> Path:
     """Patch-current summoner catalog path, pinned-snapshot fallback.
 
-    Prefers ``<latest_pulled>/summoner.json`` when that file exists;
-    otherwise the pinned ``_SUMMONER_JSON`` (the pre-fix behavior).
+    Prefers ``<latest_pulled>/summoner.json`` when that file exists AND
+    resolves inside the ddragon directory; otherwise the pinned
+    ``_SUMMONER_JSON`` (the pre-fix behavior). A ``latest_pulled`` of
+    ``..`` or an absolute path would otherwise load a catalog from
+    anywhere on disk, so the candidate is resolved and contained the
+    ``dashboard/routes_static.py`` way (``relative_to``, never a prefix
+    or ``..`` filter). The unresolved candidate is what is returned.
     Fail-soft: any IO error degrades to the pin.
     """
     ver = _latest_pulled_version()
     if ver:
         try:
             cand = _DDRAGON_DIR / ver / "summoner.json"
+            cand.resolve().relative_to(_DDRAGON_DIR.resolve())
             if cand.is_file():
                 return cand
-        except OSError:
+        except (OSError, ValueError, RuntimeError):
+            # ValueError: the candidate escapes the ddragon directory.
+            # RuntimeError: a symlink loop while resolving.
             pass
     return _SUMMONER_JSON
 
@@ -142,6 +156,8 @@ def load_spell_catalog(
     or ``data`` that is not an object) returns ``{}``; a single malformed
     entry (not an object, or a ``key`` that is not an integral number -
     a JSON ``true`` is not spell 1) is skipped and the rest are kept.
+    Unparseable includes nesting past the interpreter stack, which the
+    decoder reports as RecursionError rather than a ValueError.
     """
     path = (
         Path(summoner_json) if summoner_json is not None
@@ -150,7 +166,7 @@ def load_spell_catalog(
     try:
         with path.open("r", encoding="utf-8") as f:
             raw = json.load(f)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         log.warning("load_spell_catalog: %s -> %s", path, exc)
         return {}
     out: dict[int, tuple[str, str]] = {}
@@ -217,6 +233,29 @@ def _participant_spells(
     return out
 
 
+def _team_expectation(
+    base_rows: list[tuple],
+    base_t_s: float,
+    team_id: int,
+    model: WpaModel | None,
+) -> float | None:
+    # The team's pre-game expected win-prob, or None when it is unknown.
+    #
+    # A NaN or infinite value - a trained model file carrying a non-finite
+    # weight, or an infinite weight meeting a zero feature - would turn
+    # every spell row it reached into NaN, leave the sort order undefined
+    # and make the strict-JSON /api/summspell-wpa body refuse the whole
+    # answer: a 500 on every request until the model file changed. So it is
+    # a data error of the match being read (a ValueError, one of
+    # _MATCH_DATA_ERRORS): the sweep skips that match whole and logs it,
+    # exactly as it does a malformed frame.
+    exp = _expected_win_for_team(base_rows, base_t_s, team_id, model)
+    if exp is not None and not math.isfinite(exp):
+        msg = f"non-finite expected win-prob for team {team_id}"
+        raise ValueError(msg)
+    return exp
+
+
 def compute_summoner_spell_wpa(
     conn: sqlite3.Connection,
     *,
@@ -255,6 +294,9 @@ def compute_summoner_spell_wpa(
       * a match with no frames or no participants, a participant with an
         unknown outcome or team, and an empty or unreadable spell slot are
         each skipped (see ``_participant_spells``);
+      * a NaN or infinite expected win-prob is a data error of its match
+        (see ``_team_expectation``), so no row ever carries a value a
+        strict-JSON body refuses;
       * a match whose frames are malformed (``TypeError`` / ``ValueError``
         / ``ArithmeticError``) is skipped WHOLE: its contribution is rolled
         back, so a skipped match is never half-counted;
@@ -302,8 +344,8 @@ def compute_summoner_spell_wpa(
                 known = [sid for sid in spell_ids if sid in catalog]
                 if not known:
                     continue
-                exp = _expected_win_for_team(base_rows, base_t_s, team_id,
-                                             model)
+                exp = _team_expectation(base_rows, base_t_s, team_id,
+                                        model)
                 if exp is None:
                     continue
                 for sid in known:

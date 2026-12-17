@@ -20,11 +20,17 @@ with ``sk-ant-``, has something after the prefix, is not the template
 install.bat writes (``sk-ant-YOUR-KEY-HERE``), and is printable ASCII with  # rc-credential-scan: allow-fixture
 no whitespace or control character anywhere (the SDK sends it in an HTTP
 header; a key with an internal newline, a Ctrl-Z, a DEL or a non-ASCII
-character fails every request, and clients are cached on first use).
+character fails every request, and clients are cached on first use). It is
+ONE key: a value that starts with the template or holds a second ``sk-ant-``
+(the template with the key pasted after it, two keys pasted together) is
+refused, and a value that opens with a quote is refused naming the quote
+(s144 true-audit second pass, S144-T-2628).
 
 The key file is read as UTF-8 (a BOM is dropped) or, when it opens with a
 UTF-16 BOM, as UTF-16 - PowerShell 5.1 ``>`` and ``Out-File`` write UTF-16LE.
-A file over MAX_KEY_FILE_BYTES is not a key file and is never read whole.
+A file over MAX_KEY_FILE_BYTES is not a key file and is never read whole. A
+folder (any non-regular file) at the key path is PRESENT and refused, not
+read as the quiet no-key state.
 
 Never raises, never logs or prints the value, never writes os.environ - so a
 key read from the file is never re-exported into the environment that
@@ -43,12 +49,14 @@ patch point covers every reader. ``coaches._base_coach.read_api_key`` is the
 long-standing re-export. Stdlib only: the launchers load this file with
 ``python -I`` through runpy. Pinned by
 tests/test_api_key_single_lookup_env_apikey.py,
-tests/test_api_key_load_order.py and tests/test_anthropic_key_true_audit_s144.py.
+tests/test_api_key_load_order.py, tests/test_anthropic_key_true_audit_s144.py
+and tests/test_anthropic_key_true_audit_s144_pass2.py.
 """
 from __future__ import annotations
 
 import logging
 import os
+import stat
 import threading
 from pathlib import Path
 
@@ -102,6 +110,13 @@ def _key_problem(key) -> str | None:
         return "is empty"
     if not key.isascii():
         return "contains a non-ASCII character"
+    # cmd's ``set VAR="value"`` keeps the quotes; name the opening quote
+    # rather than the missing prefix it hides. Still refused: the launchers
+    # keep or clear the RAW env value, so unwrapping here would split the
+    # two. (Only the OPENING quote: a trailing one is printable ASCII and
+    # the first pass pins such a key usable.)
+    if key[0] in "\"'":
+        return "starts with a quote character"
     if not key.startswith(KEY_PREFIX):
         return "is missing the " + KEY_PREFIX + " prefix"
     # Printable ASCII only: space, tab, CR / LF, NUL, Ctrl-Z, ESC and DEL
@@ -110,8 +125,14 @@ def _key_problem(key) -> str | None:
         return "contains whitespace or a control character"
     if key == KEY_PREFIX:
         return "has nothing after the " + KEY_PREFIX + " prefix"
-    if key == TEMPLATE_PLACEHOLDER:
+    # The template with the real key pasted after it on the same line, or
+    # two keys pasted together, is one header value that fails every
+    # request. A real key body is base64url text and never repeats the
+    # prefix.
+    if key.startswith(TEMPLATE_PLACEHOLDER):
         return "is the install.bat template placeholder"
+    if KEY_PREFIX in key[len(KEY_PREFIX):]:
+        return "holds more than one " + KEY_PREFIX + " prefix"
     return None
 
 
@@ -136,10 +157,17 @@ def _read_key_file(root: Path | str | None) -> tuple[str, str | None]:
     """(usable key or "", why a PRESENT file was refused or None)."""
     try:
         p = key_file_path(root)
-        if not p.is_file():
-            return "", None
+        # An explicit stat, not Path.is_file(): is_file() answers False for
+        # a folder at the key path, so a PRESENT but unusable key path read
+        # as the quiet no-key state instead of being warned.
+        if not stat.S_ISREG(p.stat().st_mode):
+            return "", "is not a regular file"
         with p.open("rb") as fh:
             raw = fh.read(MAX_KEY_FILE_BYTES + 1)
+    except (FileNotFoundError, NotADirectoryError):
+        # No key file (or one deleted between the stat and the open):
+        # absent, the quiet no-key state - not unreadable.
+        return "", None
     except (OSError, ValueError, TypeError) as exc:
         # The class only: an OSError message carries the full path.
         return "", "is unreadable (" + type(exc).__name__ + ")"

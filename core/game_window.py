@@ -36,6 +36,12 @@ handles are compared by ``_hwnd_key`` (their low 32 bits - the only
 significant ones on 64-bit Windows), because the callback and
 ``GetForegroundWindow`` can spell one handle two ways.
 
+s144 true-audit second pass (S144-T-2667..2668): a rect coordinate outside
+the Win32 LONG range is junk (``plan_crop`` raised OverflowError on one and
+planned a 2**40-wide client as fullscreen), and ``crop_to_plan`` returns the
+frame unchanged for a non-dict plan or a missing / junk bbox instead of
+raising.
+
 S144-R-19 (a): moved here from the vision package, whose old
 ``vision_server/_game_window.py`` path no longer exists (no re-export
 shim), so the RC process can read the client rect (TFT-HUD-02)
@@ -81,9 +87,15 @@ def rect_intersection(a, b) -> Rect:
     return (left, t, max(left, r), max(t, btm))
 
 
+# A Win32 RECT is four 32-bit LONGs; a coordinate outside that range is not
+# a real rect (it overflowed the float maths below - S144-T-2667).
+_LONG_MIN, _LONG_MAX = -(2 ** 31), 2 ** 31 - 1
+
+
 def _valid_rect(r) -> bool:
     return (isinstance(r, (tuple, list)) and len(r) == 4
-            and all(isinstance(v, int) and not isinstance(v, bool) for v in r)
+            and all(isinstance(v, int) and not isinstance(v, bool)
+                    and _LONG_MIN <= v <= _LONG_MAX for v in r)
             and r[2] > r[0] and r[3] > r[1])
 
 
@@ -116,10 +128,18 @@ def plan_crop(client, screen) -> Optional[dict]:
 
 
 def crop_to_plan(img, plan):
-    """``img`` cut to a windowed ``plan`` (``plan_crop``), else ``img``."""
-    if not plan or plan.get("mode") != "windowed":
+    """``img`` cut to a windowed ``plan`` (``plan_crop``), else ``img``.
+
+    Anything but a dict with ``"mode": "windowed"`` and a valid ``bbox``
+    (four Win32-range ints, right > left, bottom > top) returns ``img``
+    unchanged rather than raising (S144-T-2668).
+    """
+    if not isinstance(plan, dict) or plan.get("mode") != "windowed":
         return img
-    return img.crop(tuple(plan["bbox"]))
+    bbox = plan.get("bbox")
+    if not _valid_rect(bbox):
+        return img
+    return img.crop(tuple(bbox))
 
 
 def _hwnd_key(hwnd) -> int:

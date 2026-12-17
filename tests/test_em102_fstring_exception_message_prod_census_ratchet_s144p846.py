@@ -25,6 +25,9 @@ either assign the message to a variable first, or add a row here on purpose.
   replacement-field split, so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so the ruff.toml select list cannot hide a finding.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1169 findings in 261 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -333,7 +336,7 @@ _TOP_EXCEPTIONS = {"ValueError": 440, "RuntimeError": 61, "TypeError": 38, "Syst
 _DISTINCT_EXCEPTIONS = 117   # REL-4 s185 C39: updater.ShellTooOldError (2 sites moved off ManifestError)
 _MULTI_LINE_FSTRINGS = 192
 _ATTRIBUTE_CALLEES = 16
-_FIELD_SPLIT = {1: 714, 2: 357, 3: 76, 4: 21, 5: 1}
+_FIELD_SPLIT = {1: 712, 2: 361, 3: 74, 4: 21, 5: 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:

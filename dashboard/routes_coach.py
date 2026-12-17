@@ -195,7 +195,8 @@ _SHADOW_WARNED = False
 
 def _pick_view(payload) -> dict | None:
     """The pick state coach_pick reads out of a request body, or None when
-    coach_pick refuses the body (not an object, or no usable champion).
+    coach_pick refuses the body (not an object, no usable champion, or names
+    that spell an injection phrase only when joined).
 
     coach_pick's OWN rules, imported rather than restated: names sanitised and
     length-capped (`_name`), list fields only a list or tuple of at most
@@ -207,19 +208,31 @@ def _pick_view(payload) -> dict | None:
     raw body itself, and the name rule is not idempotent (a marker can grow a
     63-character name past the 64-character cap, so a second pass would refuse
     a name the prompt carried)."""
-    from coaches.champ_select_coach import _mode_key, _name, _names
+    from coaches.champ_select_coach import (
+        _mode_key,
+        _name,
+        _names,
+        prompt_names_split_phrase,
+    )
     if not isinstance(payload, dict):
         return None
     my_champion = _name(payload.get("my_champion"))
     if not my_champion:
         return None
-    return {
+    view = {
         "my_champion": my_champion,
         "is_aram": payload.get("is_aram") is True or _mode_key(payload) == "aram",
         "my_team": _names(payload.get("my_team")),
         "their_team": _names(payload.get("their_team")),
         "bench": _names(payload.get("bench")),
     }
+    # s144 true-audit cycle 641: names that spell an injection phrase only
+    # when joined are refused by coach_pick before any call, so they are
+    # refused here too (same helper, same bench-only-in-ARAM order).
+    if prompt_names_split_phrase(view["my_champion"], view["my_team"], view["their_team"],
+                                 view["bench"] if view["is_aram"] else []):
+        return None
+    return view
 
 
 def _exc_text(exc: BaseException, secret: str) -> str:
@@ -236,15 +249,25 @@ def _exc_text(exc: BaseException, secret: str) -> str:
     return scrub_log(text)
 
 
-def _champ_select_shadow(payload, view: dict, result) -> None:
+def _champ_select_shadow(payload, result) -> None:
     """Do-not-flip-blind shadow: record the deterministic pick-advisor beside
     the live Haiku advice so the precompute path can be validated offline
     before any flip. Never raises. A failure (both callees are fail-soft, so in
     practice an import failure) is a WARNING once, then DEBUG until a pass
     completes - a silent DEBUG-only failure would stop the corpus growing with
-    nothing in the log."""
+    nothing in the log.
+
+    s144 true-audit cycle 658: the pick view is built HERE, inside the guard.
+    The route used to build it before calling in, so a failure in
+    `_pick_view` (a renamed coach_pick helper, a bug in a name rule) turned a
+    Haiku answer that was already paid for into a 500 on every request. A body
+    coach_pick refuses (view None) writes nothing and leaves the warn-once
+    state as it was."""
     global _SHADOW_WARNED
     try:
+        view = _pick_view(payload)
+        if view is None:
+            return
         from core.champ_select_advisor_deterministic import advise_pick
         from core.champ_select_shadow import log_champ_select_advice
         log_champ_select_advice(payload, native=result,
@@ -283,10 +306,9 @@ def _serve_champ_select_coach_post(h, payload) -> None:
         # ignored (so an ARAM queue meant Rift), lists uncapped and unsanitised
         # - and the shadow row's deterministic half described another request.
         # It now reads coach_pick's view, and runs only for a body coach_pick
-        # accepted (the shadow writes no row for any other).
-        view = _pick_view(payload)
-        if view is not None:
-            _champ_select_shadow(payload, view, result)
+        # accepted (the shadow writes no row for any other). The view is built
+        # inside the shadow's never-raises guard (cycle 658).
+        _champ_select_shadow(payload, result)
         _send_json(h, 200, result)
     except Exception as exc:  # noqa: BLE001
         # One log line, the key removed: send_error would log str(exc)
@@ -330,8 +352,17 @@ def _serve_coach_toggle_post(h, payload) -> None:
             h._send(400, bad_flag_body("disabled"), "application/json")
             return
         from core.cost_tracker import get_tracker as _gt
-        cur = _gt().set_coach_disabled(mode, disabled)
-        _send_json(h, 200, {"ok": True, "disabled_modes": cur})
+        t = _gt()
+        t.set_coach_disabled(mode, disabled)
+        # s144 true-audit cycle 658: report the disabled GATE names, the truth
+        # GET /api/coach/state and every coach read, never the raw persisted
+        # list set_coach_disabled returns. That list echoed entries that are
+        # no gate (5, "ARAM"), and a NaN / Infinity in a hand-edited
+        # coach_settings.json made the strict response raise - a 500 AFTER
+        # the toggle was stored. The client repaints from GET either way.
+        gates = t.gates_state()
+        disabled_modes = [g for g, s in gates.items() if s["disabled"]]
+        _send_json(h, 200, {"ok": True, "disabled_modes": disabled_modes})
     except Exception as exc:  # noqa: BLE001
         log.warning("api/coach/toggle: %s", exc)
         send_error(h, exc)

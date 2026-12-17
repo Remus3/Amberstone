@@ -18,6 +18,9 @@ The sites are best-effort cleanups, probes and optional-dependency fallbacks, an
   count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 250 findings in 120 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -69,7 +72,6 @@ _CENSUS = {
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 8,
     "coaches/brawl_coach.py": 5,
-    "coaches/experimental_builder.py": 1,
     "coaches/sr_coach.py": 2,
     "core/anvil_shadow.py": 1,
     "core/augment_shadow.py": 1,
@@ -87,8 +89,7 @@ _CENSUS = {
     "core/liveclient_cache.py": 1,
     "core/log_setup.py": 4,
     "core/macro_decision_tree.py": 1,
-    "core/metrics_cache.py": 2,
-    "core/minimap_blob_detect.py": 2,
+    "core/metrics_cache.py": 1,
     "core/obs_publisher.py": 4,
     "core/obs_recorder.py": 4,
     "core/player_gpi.py": 2,
@@ -142,7 +143,6 @@ _CENSUS = {
     "ops/loop/inbox_tick.py": 2,
     "ops/phase3_file_audit.py": 1,
     "ops/rc_dev_runtime.py": 2,
-    "ops/rc_incident_log.py": 3,
     "ops/rc_self_monitor.py": 8,
     "ops/rc_supervisor.py": 11,
     "scripts/data_pipeline.py": 5,
@@ -228,8 +228,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 257
-    assert len(_CENSUS) == 123
+    # S144-T-2625 (cycle 642): coaches/experimental_builder.py now logs its spend-gate catch (-1).
+    assert sum(_CENSUS.values()) == 250
+    assert len(_CENSUS) == 120
 
 
 def test_every_site_is_except_exception_pass():
@@ -243,7 +244,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 257
+    assert checked == 250
 
 
 def test_probe_is_live():

@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select RUF105`` (ruff 0.17.3, the CI pin)
 over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored
-``ops/fleet_kit`` and the agent3 suite: 2415 findings in 594 files (re-pinned at the s180 repo landing), one message ("`noqa` comment used instead of
+``ops/fleet_kit`` and the agent3 suite: 2414 findings in 594 files (re-pinned at the s180 repo landing), one message ("`noqa` comment used instead of
 `ruff: ignore`"), and no test named the rule (``ruff.toml`` does not select it and the stable rule set reports nothing
 for it). It is the one rule that counts every inline suppression directive in the tree, so the census doubles as a
 suppression ratchet. Ruff anchors one finding on the ``# noqa: ...`` comment, from the ``#`` to the end of the
@@ -16,7 +16,7 @@ directive. The shapes, read from the source lines:
   ``ops/rc_supervisor.py`` 3 and three ``ops/launcher`` files 10): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten: ``ruff: ignore`` is a ruff-0.17-only spelling, the tree still runs older ruff in
-places (and ``# noqa`` is read by other tools), and rewriting 2415 comments would touch frozen and packaging files for
+places (and ``# noqa`` is read by other tools), and rewriting 2414 comments would touch frozen and packaging files for
 no behaviour gain. A NEW suppression is a new finding: fix the code, or add or bump a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -27,6 +27,9 @@ no behaviour gain. A NEW suppression is a new finding: fix the code, or add or b
 
 Test code is not pinned. The run uses NO config (``--isolated``). Run it under the CI ruff (0.17.3); a different ruff
 may count differently (S144-P-874 measured the same trap for E272).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 2400 findings in 602 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -108,7 +111,7 @@ _CENSUS = {
     'agents/supervisor.py': 18,
     'app/_game_lifecycle.py': 2,
     'coach_integration/__init__.py': 3,
-    'coach_integration/_coach.py': 15,
+    'coach_integration/_coach.py': 14,
     'coach_integration/_sr_prompt.py': 1,
     'coach_integration/archetype_dispatch.py': 2,
     'coach_integration/enemy_stats.py': 3,
@@ -215,7 +218,7 @@ _CENSUS = {
     'core/match_db.py': 5,
     'core/mayhem_detect.py': 1,
     'core/meta_crawl.py': 2,
-    'core/metrics_cache.py': 9,
+    'core/metrics_cache.py': 7,
     'core/mia_reachability.py': 3,
     'core/minimap_blob_detect.py': 11,
     'core/minimap_districts.py': 7,
@@ -252,7 +255,7 @@ _CENSUS = {
     'core/smoothed_rates_101qq.py': 4,
     'core/sr_aram_worker.py': 9,
     'core/tft_worker.py': 9,
-    'core/vision_atlas_precompute.py': 17,
+    'core/vision_atlas_precompute.py': 11,
     'core/vision_fusion.py': 9,
     'core/vision_profiles.py': 20,
     'core/vision_region_atlas.py': 7,
@@ -277,8 +280,8 @@ _CENSUS = {
     'dashboard/_screen_read.py': 4,
     'dashboard/_state_builder.py': 20,
     'dashboard/_vision_watchdog.py': 8,
-    'dashboard/builders.py': 8,
-    'dashboard/builders_home.py': 4,
+    'dashboard/builders.py': 6,
+    'dashboard/builders_home.py': 1,
     'dashboard/builders_last_match.py': 4,
     'dashboard/builders_lcu_enrich.py': 2,
     'dashboard/routes_adaptive_summoners.py': 3,
@@ -302,8 +305,8 @@ _CENSUS = {
     'dashboard/routes_ds_profile.py': 4,
     'dashboard/routes_ds_relscore.py': 3,
     'dashboard/routes_ds_shape.py': 1,
-    'dashboard/routes_ds_skill_order.py': 5,
-    'dashboard/routes_ds_statcheck.py': 6,
+    'dashboard/routes_ds_skill_order.py': 3,
+    'dashboard/routes_ds_statcheck.py': 5,
     'dashboard/routes_ds_sweep.py': 6,
     'dashboard/routes_duo_synergy.py': 3,
     'dashboard/routes_duration_winrate.py': 2,
@@ -341,7 +344,7 @@ _CENSUS = {
     'dashboard/routes_static.py': 5,
     'dashboard/routes_team_context.py': 4,
     'dashboard/routes_tft.py': 10,
-    'dashboard/routes_vision_calibrator.py': 12,
+    'dashboard/routes_vision_calibrator.py': 11,
     'dashboard/routes_ward_heat.py': 2,
     'dashboard/server.py': 10,
     'docs/_rescore/aggregation_sweep.py': 1,
@@ -401,7 +404,7 @@ _CENSUS = {
     'ops/migrate/e_move_helpers.py': 1,
     'ops/phase3_file_audit.py': 2,
     'ops/phase3_setup.py': 1,
-    'ops/rc_incident_log.py': 8,
+    'ops/rc_incident_log.py': 2,
     'ops/rc_self_monitor.py': 14,
     'ops/rc_state_validator.py': 3,
     'ops/rc_supervisor.py': 3,
@@ -483,11 +486,11 @@ _CENSUS = {
     'tools/cost_health_watchdog.py': 2,
     'tools/credential_history_scan.py': 2,
     'tools/daemon_slayer_abilities_extract.py': 2,
-    'tools/daemon_slayer_build_orders_generate.py': 2,
+    'tools/daemon_slayer_build_orders_generate.py': 1,
     'tools/daemon_slayer_cdragon_ratio_extract.py': 4,
     'tools/daemon_slayer_cdragon_spell_extract.py': 4,
     'tools/daemon_slayer_extract.py': 5,
-    'tools/daemon_slayer_pickban_targets_generate.py': 2,
+    'tools/daemon_slayer_pickban_targets_generate.py': 1,
     'tools/daemon_slayer_wiki_ability_extract.py': 3,
     'tools/daemon_slayer_wiki_stats_extract.py': 6,
     'tools/ddragon_mirror_refresh.py': 5,
@@ -549,12 +552,12 @@ _CENSUS = {
     'tools/gated_g714_hp_curve.py': 1,
     'tools/gated_g715_crit_share.py': 1,
     'tools/gated_g717_arena_readback.py': 2,
-    'tools/gated_g718_carry_fold.py': 3,
+    'tools/gated_g718_carry_fold.py': 4,
     'tools/gated_live_probe.py': 5,
     'tools/gated_lx01_draft_check.py': 2,
     'tools/gated_lx02_payload_check.py': 2,
     'tools/gated_lx03_session_check.py': 2,
-    'tools/gated_lx04_cast_check.py': 3,
+    'tools/gated_lx04_cast_check.py': 2,
     'tools/gated_lx05_tape_check.py': 3,
     'tools/gated_lx06_events_check.py': 2,
     'tools/gated_lx07_recap_check.py': 2,
@@ -649,7 +652,7 @@ _CENSUS = {
     'tools/web_ascii_sweep.py': 1,
     'vision_server/__init__.py': 2,
     'vision_server/_config.py': 1,
-    'vision_server/_frame.py': 12,
+    'vision_server/_frame.py': 11,
     'vision_server/_http.py': 4,
     'vision_server/_inference.py': 2,
     'vision_server/_pool.py': 3,
@@ -664,9 +667,9 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1884,
+    "BLE001": 1856,
     "D401": 1,
-    "E402": 409,
+    "E402": 410,
     "E501": 1,
     "E731": 2,
     "F401": 31,
@@ -753,9 +756,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     # s194: +1 scripts/precommit_msg_check.py (optional warn-only module fails open, BLE001; re-derived).
-    assert sum(_CENSUS.values()) == 2427  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert sum(_CENSUS.values()) == 2400  # s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 602
-    assert sum(_CODES.values()) == 2427 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2400 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

@@ -18,13 +18,22 @@ Binding rules (ADR-016 "Serving"; the dashboard is loopback-only since the
 2026-12-08 operator order, but recordings carry other players' voices, so the
 rules stay as defence in depth):
   * A file is served ONLY when a sidecar names it (``obs_output_path``, which
-    the recorder writes for RC-owned recordings only). The client never sends
-    a path, so a path that no sidecar names is unreachable by construction.
-    No folder glob, no "recordings folder" is assumed.
+    the recorder writes for RC-owned recordings only) AND that sidecar says
+    ``owner == "rc"`` - the route holds the recorder's rule itself rather than
+    trusting every sidecar to obey it. The client never sends a path, so a
+    path that no sidecar names is unreachable by construction. No folder
+    glob, no "recordings folder" is assumed.
   * The named path must be absolute, a regular file with a video extension,
-    contain NO symlink or junction anywhere in its chain, and resolve by
+    name no NTFS alternate data stream (no ":" past the drive), contain NO
+    symlink or junction anywhere in its chain, and resolve by
     os.path.realpath to itself (which also catches mount points and any other
-    reparse point). The sidecar file itself must not be a link.
+    reparse point). The sidecar file itself must not be a link and is read
+    only up to MAX_SIDECAR_BYTES.
+  * The opened handle must be the file the checks saw (os.path.samestat
+    against the check-time stat) and still a regular file, so a swap between
+    the check and the open is refused rather than streamed.
+  * The summary carries scalars only: a list or object where a scalar field
+    belongs reads as null, so no nested sidecar value reaches the reply.
   * Behind the existing auth: the RC_DASH_TOKEN / X-RC-Token gate of
     dashboard/_handler.py (inert while the env var is unset, exactly as for
     the control endpoints).
@@ -70,6 +79,10 @@ _CHUNK = 256 * 1024
 _WRITE_STALL_S = 60.0
 
 UNSATISFIABLE = "unsatisfiable"
+
+# s144 second true-audit G5: a sidecar is a few KB (one bookmark per event);
+# anything past this is not one the recorder wrote, and is not parsed.
+MAX_SIDECAR_BYTES = 4 * 1024 * 1024
 
 # re.ASCII: a str-pattern \d also matches non-ASCII decimal digits (and int()
 # accepts them); the Range grammar is ASCII.
@@ -167,12 +180,27 @@ def _same(a: str, b: str) -> bool:
 
 def resolve_recording_path(raw) -> str | None:
     """The servable real path for a sidecar's ``obs_output_path``, or None."""
+    found = _resolve(raw)
+    return found[0] if found else None
+
+
+def _shape_ok(raw: object) -> bool:
+    """Say whether ``raw`` is an absolute, stream-free video path string."""
     if not isinstance(raw, str) or not raw or "\x00" in raw:
-        return None
+        return False
     if not os.path.isabs(raw):
-        return None
-    ext = os.path.splitext(raw)[1].lower()
-    if ext not in _VIDEO_TYPES:
+        return False
+    # G1: "notes.txt:x.mp4" names an alternate data stream of notes.txt. Its
+    # extension reads as .mp4 and realpath / stat accept it, so a colon past
+    # the drive is refused outright (no real recording path carries one).
+    if ":" in os.path.splitdrive(raw)[1]:
+        return False
+    return os.path.splitext(raw)[1].lower() in _VIDEO_TYPES
+
+
+def _resolve(raw: object) -> tuple[str, os.stat_result] | None:
+    """Return (real path, its check-time lstat) when servable, else None."""
+    if not _shape_ok(raw):
         return None
     absp = os.path.abspath(raw)
     cur = absp
@@ -192,7 +220,14 @@ def resolve_recording_path(raw) -> str | None:
         return None
     if not stat.S_ISREG(st.st_mode):
         return None
-    return real
+    return real, st
+
+
+def _servable(data: dict) -> tuple[str, os.stat_result] | None:
+    """Return the sidecar's recording when RC owns it and _resolve passes (G4)."""
+    if data.get("owner") != "rc":
+        return None
+    return _resolve(data.get("obs_output_path"))
 
 
 def load_sidecar(raw_id: str):
@@ -205,8 +240,14 @@ def load_sidecar(raw_id: str):
     if not os.path.isfile(sp) or _is_link(sp):
         return 404, None, name
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        with p.open("rb") as fh:
+            raw = fh.read(MAX_SIDECAR_BYTES + 1)
+        if len(raw) > MAX_SIDECAR_BYTES:
+            return 404, None, name
+        # G5: json.loads raises RecursionError (not ValueError) on deep
+        # nesting; uncaught, it was a 500 from the route's catch-all.
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
         return 404, None, name
     if not isinstance(data, dict):
         return 404, None, name
@@ -246,28 +287,92 @@ def _json(h, code: int, body: dict) -> None:
     h._send(code, raw, "application/json")
 
 
+def _scalar(v: object) -> object:
+    """Return ``v`` when it is a JSON scalar (finite if a float), else None (G5).
+
+    A nested list / object in a scalar field used to pass straight through:
+    deep enough, _strict's recursion over it raised RecursionError (a 500),
+    and any value at all - a path included - reached the reply.
+    """
+    if v is None or isinstance(v, (str, bool, int)):
+        return v
+    if isinstance(v, float) and math.isfinite(v):
+        return v
+    return None
+
+
 def _summary(data: dict, name: str) -> dict:
-    servable = resolve_recording_path(data.get("obs_output_path")) is not None
+    servable = _servable(data) is not None
     bms = data.get("bookmarks") if isinstance(data.get("bookmarks"), list) else []
     keep = ("event_id", "name", "game_time", "video_time", "provisional", "own_death")
     return {
         "ok": True,
         "match_id": name,
-        "status": data.get("status"),
-        "owner": data.get("owner"),
-        "game_time_offset_s": data.get("game_time_offset_s"),
-        "start_game_time_s": data.get("start_game_time_s"),
-        "death_count": data.get("death_count"),
-        "bookmarks": [{k: b.get(k) for k in keep if k in b}
+        "status": _scalar(data.get("status")),
+        "owner": _scalar(data.get("owner")),
+        "game_time_offset_s": _scalar(data.get("game_time_offset_s")),
+        "start_game_time_s": _scalar(data.get("start_game_time_s")),
+        "death_count": _scalar(data.get("death_count")),
+        "bookmarks": [{k: _scalar(b.get(k)) for k in keep if k in b}
                       for b in bms if isinstance(b, dict)],
         "has_video": servable,
         "video_url": f"{_PREFIX}{name}/video" if servable else None,
     }
 
 
-def _stream(h, real: str) -> None:
+class _RefusedError(Exception):
+    # The recording cannot be opened; carries the JSON status only.
+
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+# status -> the error the reply names: fixed text, never read off the exception.
+_REFUSALS = {404: "no_video", 503: "video_unavailable"}
+
+
+def _open_checked(real: str, checked: os.stat_result) -> int:
+    """Open ``real`` for streaming and return the fd, or raise _RefusedError.
+
+    G2: the path was checked by name and is opened by name again, so the
+    handle is held to the identity the check saw - a file swapped in between
+    (os.replace onto the name, a link planted on it) is a different file and
+    is refused, never streamed. G3: a file that vanished in between is 404
+    no_video and a locked one (OBS still writing, a sharing violation) is
+    503 video_unavailable, not a generic 500 with a traceback.
+
+    Raises:
+        _RefusedError: the file vanished, is locked or is a different file.
+
+    """
+    try:
+        fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    except FileNotFoundError:
+        raise _RefusedError(404) from None
+    except OSError as exc:
+        log.warning("api/recordings: video open failed: %s errno=%s",
+                    type(exc).__name__, exc.errno)
+        raise _RefusedError(503) from None
+    try:
+        now = os.fstat(fd)
+    except OSError:
+        now = None
+    if now is None or not stat.S_ISREG(now.st_mode) or not os.path.samestat(now, checked):
+        os.close(fd)
+        log.warning("api/recordings: video changed between check and open")
+        raise _RefusedError(404)
+    return fd
+
+
+def _stream(h, real: str, checked: os.stat_result) -> None:
     ctype = _VIDEO_TYPES[os.path.splitext(real)[1].lower()]
-    with open(real, "rb") as fh:
+    try:
+        fd = _open_checked(real, checked)
+    except _RefusedError as r:
+        _json(h, r.code, {"ok": False, "error": _REFUSALS[r.code]})
+        return
+    with open(fd, "rb") as fh:  # takes ownership of fd (closefd)
         size = os.fstat(fh.fileno()).st_size
         rng = parse_range(h.headers.get("Range"), size)
         if rng == UNSATISFIABLE:
@@ -366,11 +471,11 @@ def _serve_recordings(h) -> None:
         if not want_video:
             _json(h, 200, _summary(data, name))
             return
-        real = resolve_recording_path(data.get("obs_output_path"))
-        if real is None:
+        found = _servable(data)
+        if found is None:
             _json(h, 404, {"ok": False, "error": "no_video"})
             return
-        _stream(h, real)
+        _stream(h, *found)
     except Exception as exc:  # never leak a path in a reply
         # The traceback goes to the local log only (s144 F5); the reply below
         # stays generic.

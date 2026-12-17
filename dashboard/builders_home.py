@@ -6,9 +6,18 @@ Payload-boundary slice of the former monolithic `dashboard.builders`
 `_home_trends_14d`, `_home_streaks`).
 
 `dashboard.builders` re-exports these names so existing call sites keep
-working without churn. Function bodies are extracted byte-verbatim -
+working without churn. Function bodies were extracted byte-verbatim;
 behavior is pinned by the dashboard panel snapshot + home tests.
+
+Every reader here is fed bytes RC did not shape on this call: the LCU
+end-of-game blob stored in ``matches.raw_data`` and SQLite's dynamically
+typed columns. One junk row used to raise out of ``_build_home_summary``
+(and ``_lcu_win`` out of the History loader), which the route turns into
+a 500 for the WHOLE home page, so each reader now skips or zeroes the bad
+cell instead (s144 true-audit, S144-T-2153..2157).
 """
+import json
+import math
 import sqlite3
 
 from dashboard._context import (
@@ -16,6 +25,74 @@ from dashboard._context import (
     DB_CONN_LOCAL as _DB_CONN_LOCAL,
     ro_conn as _ro_conn,
 )
+
+# Largest id a League item / queue can carry here; past it the value is junk.
+_MAX_ID = 2**31 - 1
+# Longest digit string read as an id (int() of a 5000-digit one raises).
+_MAX_ID_DIGITS = 10
+# Longest numeric text cell parsed as a stat.
+_MAX_NUM_TEXT = 32
+# A stat cell whose magnitude passes this is not a real game number.
+_MAX_STAT = 1e12
+# Grade order for the week's best grade, S best; anything else ranks last.
+_GRADE_RANK = {g: i for i, g in enumerate("SABCDF-")}
+
+
+def _raw_blob(raw_data: object) -> dict:
+    """Return a row's decoded ``raw_data`` blob when it is a JSON object, else {}."""
+    if not raw_data or not isinstance(raw_data, (str, bytes, bytearray)):
+        return {}
+    try:
+        rd = json.loads(raw_data)
+    except (ValueError, TypeError, RecursionError):
+        # ValueError covers a JSON syntax error and a non-UTF-8 blob.
+        return {}
+    return rd if isinstance(rd, dict) else {}
+
+
+def _as_id(value: object) -> int:
+    """Return ``value`` as a positive int id, or 0 (no id) for junk (S144-T-2154)."""
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, float):
+        if not value.is_integer():
+            return 0
+        value = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not (0 < len(text) <= _MAX_ID_DIGITS and text.isascii()
+                and text.isdigit()):
+            return 0
+        value = int(text)
+    if not isinstance(value, int) or not 0 <= value <= _MAX_ID:
+        return 0
+    return value
+
+
+def _num(value: object) -> float:
+    """Return a stat cell as a finite float, 0.0 for NULL or junk (S144-T-2156)."""
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) > _MAX_NUM_TEXT:
+            return 0.0
+        try:
+            value = float(text)
+        except ValueError:
+            return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        out = float(value)
+    except OverflowError:
+        return 0.0
+    if not math.isfinite(out) or abs(out) > _MAX_STAT:
+        return 0.0
+    return out
+
+
+def _text(value: object, default: str) -> str:
+    """Return a text cell when it is a non-empty str, else ``default`` (S144-T-2157)."""
+    return value if isinstance(value, str) and value else default
 
 
 def _lcu_build_items(raw_data: str | None) -> list[int]:
@@ -27,36 +104,14 @@ def _lcu_build_items(raw_data: str | None) -> list[int]:
     strip only needs the build items, not the full 10-player roster.
     Returns ``[]`` for matches that predate the s219 LCU-ingest pipeline
     (no ``lcu_match_detail``) or on any structural mismatch - the
-    frontend then renders empty placeholder slots.
+    frontend then renders empty placeholder slots. A slot whose value is
+    not an item id (a bool, a fraction, a non-digit string, a negative)
+    reads as 0, an empty slot (S144-T-2154).
     """
-    if not raw_data:
+    stats = _lcu_match_stats(raw_data)
+    if stats is None:
         return []
-    import json
-    try:
-        rd = json.loads(raw_data)
-    except Exception:  # noqa: BLE001
-        return []
-    lcu_detail = rd.get("lcu_match_detail") or {}
-    tracked_puuid = (rd.get("tracked_puuid") or "").strip()
-    if not lcu_detail or not tracked_puuid:
-        return []
-    identities = lcu_detail.get("participantIdentities") or []
-    participants = lcu_detail.get("participants") or []
-    if not identities or not participants:
-        return []
-    me_pid = None
-    for ident in identities:
-        player = ident.get("player") or {}
-        if str(player.get("puuid") or "").strip() == tracked_puuid:
-            me_pid = ident.get("participantId")
-            break
-    if me_pid is None:
-        return []
-    for p in participants:
-        if p.get("participantId") == me_pid:
-            s = p.get("stats") or {}
-            return [int(s.get(f"item{i}") or 0) for i in range(6)]
-    return []
+    return [_as_id(stats.get(f"item{i}")) for i in range(6)]
 
 
 # queueId -> ARAM sub-variant label. The operator's A6 concern (HOME QA
@@ -77,19 +132,10 @@ def _lcu_queue_subtype(raw_data: str | None) -> str | None:
     """Derive the ARAM sub-variant (Classic vs Mayhem) from the queueId
     inside a row's stored ``lcu_match_detail`` blob. Returns None for
     pre-ingest rows (no blob) and for modes with no sub-variant split."""
-    if not raw_data:
+    detail = _raw_blob(raw_data).get("lcu_match_detail")
+    if not isinstance(detail, dict):
         return None
-    import json
-    try:
-        rd = json.loads(raw_data)
-    except Exception:  # noqa: BLE001
-        return None
-    detail = rd.get("lcu_match_detail") or {}
-    try:
-        qid = int(detail.get("queueId") or 0)
-    except (TypeError, ValueError):
-        return None
-    return _QUEUE_SUBTYPE.get(qid)
+    return _QUEUE_SUBTYPE.get(_as_id(detail.get("queueId")))
 
 
 def _lcu_match_stats(raw_data: str | None) -> dict | None:
@@ -100,33 +146,36 @@ def _lcu_match_stats(raw_data: str | None) -> dict | None:
     Returns ``None`` for rows that predate the s219 LCU-ingest pipeline
     (no ``lcu_match_detail``) or on any structural mismatch. Centralises
     the walk so per-stat accessors (win, items, ...) stay consistent.
+    A wrong-typed field (a non-object blob, detail, identity, player,
+    participant or stats, a non-list roster, a non-str puuid) is a
+    mismatch, never a raise (S144-T-2153); an absent stats reads as {}.
     """
-    if not raw_data:
+    rd = _raw_blob(raw_data)
+    lcu_detail = rd.get("lcu_match_detail")
+    tracked_puuid = rd.get("tracked_puuid")
+    if not isinstance(lcu_detail, dict) or not isinstance(tracked_puuid, str):
         return None
-    import json
-    try:
-        rd = json.loads(raw_data)
-    except Exception:  # noqa: BLE001
-        return None
-    lcu_detail = rd.get("lcu_match_detail") or {}
-    tracked_puuid = (rd.get("tracked_puuid") or "").strip()
-    if not lcu_detail or not tracked_puuid:
-        return None
-    identities = lcu_detail.get("participantIdentities") or []
-    participants = lcu_detail.get("participants") or []
-    if not identities or not participants:
+    tracked_puuid = tracked_puuid.strip()
+    identities = lcu_detail.get("participantIdentities")
+    participants = lcu_detail.get("participants")
+    if (not tracked_puuid or not isinstance(identities, list)
+            or not isinstance(participants, list)):
         return None
     me_pid = None
     for ident in identities:
-        player = ident.get("player") or {}
-        if str(player.get("puuid") or "").strip() == tracked_puuid:
+        player = ident.get("player") if isinstance(ident, dict) else None
+        puuid = player.get("puuid") if isinstance(player, dict) else None
+        if isinstance(puuid, str) and puuid.strip() == tracked_puuid:
             me_pid = ident.get("participantId")
             break
     if me_pid is None:
         return None
     for p in participants:
-        if p.get("participantId") == me_pid:
-            return p.get("stats") or {}
+        if isinstance(p, dict) and p.get("participantId") == me_pid:
+            stats = p.get("stats")
+            if isinstance(stats, dict):
+                return stats
+            return {} if stats is None else None
     return None
 
 
@@ -139,14 +188,14 @@ def _lcu_win(raw_data: str | None) -> bool | None:
     the tracked player. Returns ``True``/``False`` when resolvable, or
     ``None`` for matches that predate the ingest pipeline (the row then
     renders with no win/loss tint - unknown, not a guessed result).
+    Only a real JSON bool is a result: a truthy string such as "false" or
+    "Fail" used to read as a WIN (S144-T-2155), so anything else is None.
     """
     stats = _lcu_match_stats(raw_data)
     if not stats:
         return None
     win = stats.get("win")
-    if win is None:
-        return None
-    return bool(win)
+    return win if isinstance(win, bool) else None
 
 
 # HOME mode tabs (HOME QA round 1): the only mode values the summary
@@ -237,13 +286,19 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
             " ORDER BY timestamp DESC LIMIT 3",
             mode_args
         )
+        # Every cell goes through _num / _text: a junk TEXT in a numeric
+        # column raised, a NaN / inf made the strict encoder 500, and a
+        # BLOB text cell could not be JSON-encoded (S144-T-2156 / 2157).
         for (ts, mode, champ, grade, kda, dur, k, d, a, cs, cspm,
              label, raw_data) in cur:
+            kills, deaths, assists = (int(_num(v)) for v in (k, d, a))
             out["recent"].append({
-                "timestamp": ts, "mode": mode, "champion": champ or "?",
-                "grade": grade or "-", "kda": kda or f"{k}/{d}/{a}",
-                "duration_s": int(dur or 0), "label": label or "",
-                "cs": int(cs or 0), "cs_per_min": float(cspm or 0.0),
+                "timestamp": ts if isinstance(ts, str) else None,
+                "mode": _text(mode, "?"),
+                "champion": _text(champ, "?"),
+                "grade": _text(grade, "-"), "kda": _text(kda, f"{kills}/{deaths}/{assists}"),
+                "duration_s": int(_num(dur)), "label": _text(label, ""),
+                "cs": int(_num(cs)), "cs_per_min": _num(cspm),
                 # s219 LCU-ingest build items when present; [] for matches
                 # that predate the ingest pipeline (frontend renders empty
                 # slots). mode_subtype (A6, 2026-07-04) derives the ARAM
@@ -270,9 +325,10 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         modes:  dict[str, int] = {}
         tk = td = ta = 0
         for mode, _champ, g, k, d, a in rows:
-            grades[g or "-"] = grades.get(g or "-", 0) + 1
-            modes[mode or "?"] = modes.get(mode or "?", 0) + 1
-            tk += int(k or 0); td += int(d or 0); ta += int(a or 0)
+            grade_key, mode_key = _text(g, "-"), _text(mode, "?")
+            grades[grade_key] = grades.get(grade_key, 0) + 1
+            modes[mode_key] = modes.get(mode_key, 0) + 1
+            tk += int(_num(k)); td += int(_num(d)); ta += int(_num(a))
         out["today"] = {
             "games": len(rows),
             "grades": grades,
@@ -295,17 +351,20 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         )
         champ_agg: dict[str, dict] = {}
         for champ, mode, g, k, d, a, cs, _cspm, dur in cur:
-            row = champ_agg.setdefault(champ, {
+            name = _text(champ, "")
+            if not name:
+                continue
+            row = champ_agg.setdefault(name, {
                 "games": 0, "k": 0, "d": 0, "a": 0,
                 "cs_total": 0, "time_total_s": 0.0,
                 "grades": [], "modes": set(),
             })
             row["games"] += 1
-            row["k"] += int(k or 0); row["d"] += int(d or 0); row["a"] += int(a or 0)
-            row["cs_total"] += int(cs or 0)
-            row["time_total_s"] += float(dur or 0)
-            row["grades"].append(g or "-")
-            row["modes"].add(mode or "?")
+            row["k"] += int(_num(k)); row["d"] += int(_num(d)); row["a"] += int(_num(a))
+            row["cs_total"] += int(_num(cs))
+            row["time_total_s"] += _num(dur)
+            row["grades"].append(_text(g, "-"))
+            row["modes"].add(_text(mode, "?"))
         # Round 2 (5 -> 3): the PANEL shows the top 3 by games, but the
         # full week aggregate is kept (week_rows) so Tonight's Pick still
         # scouts every champion played this week - the display cap must
@@ -314,7 +373,9 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         ranked = sorted(champ_agg.items(), key=lambda kv: -kv[1]["games"])
         week_rows: list[dict] = []
         for champ, r in ranked:
-            best = min(r["grades"], key=lambda x: "SABCDF-".index(x) if x in "SABCDF-" else 99)
+            # Exact grade lookup: the old substring test ranked a junk "SA"
+            # as S and "AB" as A (S144-T-2157).
+            best = min(r["grades"], key=lambda x: _GRADE_RANK.get(x, 99))
             mins = r["time_total_s"] / 60.0 if r["time_total_s"] else 0.0
             week_rows.append({
                 "champion": champ, "games": r["games"],
@@ -488,11 +549,14 @@ def _home_trends_14d(db_path, mode_filter: str | None = None) -> dict:
             day = (ts or "")[:10]
             if day not in by_day_cs:
                 continue
-            if csm and csm > 0:
-                by_day_cs[day].append(float(csm))
-            if gpm and gpm > 0:
-                by_day_gp[day].append(float(gpm))
-            kda_v = (int(k or 0) + int(a or 0)) / max(int(d or 0), 1)
+            # A text stat cell raised and an inf one reached the strict
+            # encoder through the day's mean (S144-T-2156).
+            cs_v, gp_v = _num(csm), _num(gpm)
+            if cs_v > 0:
+                by_day_cs[day].append(cs_v)
+            if gp_v > 0:
+                by_day_gp[day].append(gp_v)
+            kda_v = (int(_num(k)) + int(_num(a))) / max(int(_num(d)), 1)
             by_day_kda[day].append(kda_v)
     except sqlite3.Error:
         getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db_path), None)

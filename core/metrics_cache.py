@@ -76,6 +76,30 @@ _log = logging.getLogger(__name__)
 REFRESH_INTERVAL_S: float = 5.0          # background refresh cadence
 INCIDENT_TAIL_BYTES: int = 8 * 1024      # read at most this many bytes from log tail
 MAX_INCIDENTS: int = 5                   # incidents to surface in summary
+INCIDENT_FIELD_CAP: int = 120            # max chars kept per incident string field
+
+# The five string fields every compact incident dict carries.
+_INCIDENT_FIELDS = ("ts", "severity", "subsystem", "trigger", "detail")
+
+# Bytes stripped from each incident line's edges before it is parsed.
+# S144-T-2122: a crash can leave a run of NUL bytes where an append was due
+# (measured in the live log, S144-T-2116), and str.strip() does not strip
+# NUL, so the real entry after the run failed json.loads and was dropped.
+# Same set as the writer's _LINE_PAD in ops/rc_incident_log.py.
+_LINE_PAD = b"\x00 \t\r\n\x0b\x0c"
+
+
+def _incident_field(value: object) -> str:
+    """Render one incident field as a string capped at INCIDENT_FIELD_CAP."""
+    # S144-T-2125: fields used to pass through untyped, so a null ts reached
+    # callers as None (get_summary promises five string fields), a null
+    # detail rendered as the text "None", and a nested object was shared by
+    # reference with every snapshot.  None is "", a string is kept, any
+    # other parsed JSON value is re-serialised as ASCII JSON text.
+    if value is None:
+        return ""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=True)
+    return text[:INCIDENT_FIELD_CAP]
 
 
 # ---------------------------------------------------------------------------
@@ -438,6 +462,32 @@ class MetricsCache:
                 faults.append(f"{field}: {type(exc).__name__}: {exc}")
             return None
 
+    @staticmethod
+    def _as_bool(value: object, field: str, faults: list[str] | None) -> bool | None:
+        """Accept only a real JSON boolean; anything else is None and a fault."""
+        # S144-T-2126: bool() on an upstream field read the string "false" as
+        # True, and process_running=True is the gate that lets current_mode
+        # through, so a wrong-typed status.json surfaced a stale mode for a
+        # dead process.  The supervisor writes real booleans.  The PEP 604
+        # annotations are 3.9-safe: `from __future__ import annotations`
+        # keeps every annotation an unevaluated string.
+        if value is None or isinstance(value, bool):
+            return value
+        if faults is not None:
+            faults.append(f"{field}: expected a boolean, got {type(value).__name__}")
+        return None
+
+    @staticmethod
+    def _as_str(value: object, field: str, faults: list[str] | None) -> str | None:
+        """Accept only a real JSON string; anything else is None and a fault."""
+        # S144-T-2126: str() turned a wrong-typed dict or list into its
+        # Python repr, which then read as a legitimate state or mode name.
+        if value is None or isinstance(value, str):
+            return value
+        if faults is not None:
+            faults.append(f"{field}: expected a string, got {type(value).__name__}")
+        return None
+
     def _read_status(
         self, s: MetricsSummary, faults: Optional[List[str]] = None
     ) -> None:
@@ -446,14 +496,18 @@ class MetricsCache:
         if data is None:
             return
         # arch: phase 0.7 - supervisor_state added to status.json; tolerate absence in older files
-        raw_state = data.get("supervisor_state")
-        s.supervisor_state = str(raw_state) if raw_state is not None else None
+        s.supervisor_state = self._as_str(
+            data.get("supervisor_state"), "status.json:supervisor_state", faults,
+        )
         # process_running always present
-        pr = data.get("process_running")
-        s.process_running = bool(pr) if pr is not None else None
-        # awaiting_first_heartbeat
-        afh = data.get("awaiting_first_heartbeat")
-        s.awaiting_first_heartbeat = bool(afh) if afh is not None else None
+        s.process_running = self._as_bool(
+            data.get("process_running"), "status.json:process_running", faults,
+        )
+        s.awaiting_first_heartbeat = self._as_bool(
+            data.get("awaiting_first_heartbeat"),
+            "status.json:awaiting_first_heartbeat",
+            faults,
+        )
         # stable_ticks is NOT in status.json - would need a new supervisor field
         s.stable_ticks = None
 
@@ -479,8 +533,9 @@ class MetricsCache:
         # circuit_breaker.tripped
         cb = data.get("circuit_breaker")
         if isinstance(cb, dict):
-            tripped = cb.get("tripped")
-            s.circuit_breaker_tripped = bool(tripped) if tripped is not None else None
+            s.circuit_breaker_tripped = self._as_bool(
+                cb.get("tripped"), "monitor_state.json:circuit_breaker.tripped", faults,
+            )
 
     def _read_health(
         self, s: MetricsSummary, faults: Optional[List[str]] = None
@@ -505,8 +560,7 @@ class MetricsCache:
         data = self._load_json("health.json", faults)
         if data is None:
             return
-        mode = data.get("mode")
-        s.current_mode = str(mode) if mode is not None else None
+        s.current_mode = self._as_str(data.get("mode"), "health.json:mode", faults)
 
     def _read_last_coaching_ts(
         self, s: MetricsSummary, faults: Optional[List[str]] = None
@@ -602,16 +656,26 @@ class MetricsCache:
 
         Tail strategy:
           1. Open the file and seek to max(0, size - INCIDENT_TAIL_BYTES).
-          2. Read from that offset to EOF.
-          3. Discard the first (potentially partial) line.
-          4. Parse each remaining line as JSON; skip malformed lines.
-          5. Return the last MAX_INCIDENTS entries as compact dicts.
+          2. Read from that offset up to the size stat() measured.
+          3. Discard the first line when it is a genuine mid-record split.
+          4. Strip NUL / whitespace from each line's edges, parse it as JSON,
+             skip a line that is malformed or not a JSON object.
+          5. Return the last MAX_INCIDENTS entries as compact dicts whose
+             five fields are strings capped at INCIDENT_FIELD_CAP.
 
-        No full-file read ever occurs in this method.
+        No full-file read ever occurs in this method.  A vanished file is an
+        empty list; any other OSError raises for _refresh to name.
         """
         log_path = self._runtime_dir / "incident_log.jsonl"
         if not log_path.exists():
             return []
+        # S144-T-2123: only a file that vanished between exists() and the
+        # read is a quiet empty list.  Any other OSError (a PermissionError
+        # while the supervisor's purge holds the file, say) propagates to
+        # _refresh's per-reader guard, which names it on refresh_error.  The
+        # old `except Exception: return []` around this whole body made the
+        # incident list go empty with refresh_error None - the one silent
+        # fault in a module whose rule is "tolerated does not mean silent".
         try:
             file_size = log_path.stat().st_size
             if file_size == 0:
@@ -630,38 +694,47 @@ class MetricsCache:
             #
             # The extra byte does not weaken the bounded-memory promise: the
             # read is INCIDENT_TAIL_BYTES + 1.
+            #
+            # S144-T-2124: the read is bounded by the size stat() measured,
+            # not run to EOF.  A bare fh.read() also took every byte appended
+            # between the stat and the read, so the ~8 KB bound held only
+            # while nothing was writing - and the supervisor appends from
+            # another process at any moment.
             probe_pos = seek_pos - 1 if seek_pos > 0 else 0
             with log_path.open("rb") as fh:
                 fh.seek(probe_pos)
-                raw = fh.read()
-            # Decode, split lines
-            text = raw.decode("utf-8", errors="replace")
-            if seek_pos > 0:
-                # text[0] is the byte immediately BEFORE the window.  If it is
-                # a newline the window starts on a record boundary and nothing
-                # is partial.
-                boundary_aligned = text[:1] == "\n"
-                lines = text[1:].splitlines()
-                if not boundary_aligned and lines:
-                    lines = lines[1:]
-            else:
-                lines = text.splitlines()
-            entries: List[Dict[str, Any]] = []
-            for raw_line in lines:
-                line = raw_line.strip()
-                if not line:
-                    continue
-                try:
-                    e = json.loads(line)
-                    entries.append({
-                        "ts":        e.get("ts", ""),
-                        "severity":  e.get("severity", ""),
-                        "subsystem": e.get("subsystem", ""),
-                        "trigger":   e.get("trigger", ""),
-                        "detail":    str(e.get("detail", ""))[:120],
-                    })
-                except Exception:  # noqa: BLE001
-                    pass  # skip malformed lines silently
-            return entries[-MAX_INCIDENTS:]
-        except Exception:  # noqa: BLE001
+                raw = fh.read(file_size - probe_pos)
+        except FileNotFoundError:
             return []
+        # Split BYTES on LF, the writer's only record separator, then decode
+        # each line on its own.  str.splitlines() also split on \x85,
+        # and friends, which a JSON string value may legally hold raw.
+        if seek_pos > 0:
+            # raw[:1] is the byte immediately BEFORE the window.  If it is a
+            # newline the window starts on a record boundary and nothing is
+            # partial.  If it is NUL the window starts inside crash padding
+            # (S144-T-2122), which is not part of any record, so the first
+            # line's content after the padding is a whole entry, not a tail
+            # fragment.
+            before = raw[:1]
+            lines = raw[1:].split(b"\n")
+            if before not in (b"\n", b"\x00") and lines:
+                lines = lines[1:]
+        else:
+            lines = raw.split(b"\n")
+        entries: List[Dict[str, Any]] = []
+        for raw_line in lines:
+            line = raw_line.strip(_LINE_PAD)
+            if not line:
+                continue
+            # A malformed line is skipped, not reported: a torn append is a
+            # normal transient while the writer is mid-write, and the writer
+            # ages such lines out at its next purge.
+            try:
+                e = json.loads(line.decode("utf-8", errors="replace"))
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(e, dict):
+                continue
+            entries.append({n: _incident_field(e.get(n)) for n in _INCIDENT_FIELDS})
+        return entries[-MAX_INCIDENTS:]

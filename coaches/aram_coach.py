@@ -1465,49 +1465,96 @@ class Coach(BaseCoach):
 # State parser
 # ==============================================================================
 
+def _dict_or_empty(value: object) -> dict:
+    """Return *value* when it is a dict, else {} (a foreign :2999 field)."""
+    return value if isinstance(value, dict) else {}
+
+
+def _list_or_empty(value: object) -> list:
+    """Return *value* when it is a list, else [] (a foreign :2999 field)."""
+    return value if isinstance(value, list) else []
+
+
+def _str_or(value: object, default: str) -> str:
+    """Return a non-empty str *value*, else *default*."""
+    return value if isinstance(value, str) and value else default
+
+
+def _name_head(value: object) -> str:
+    """Return the part of a str name before any '#' tag; '' for a non-str."""
+    return value.split("#")[0] if isinstance(value, str) else ""
+
+
+def _count(value: object) -> int:
+    """Return a finite, non-negative real number as an int (truncated), else 0."""
+    # A bool is not a count (True would render as 1 kill), and a str / NaN /
+    # negative score renders as 0 instead of reaching the coach prompt verbatim.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    n = finite(value) if isinstance(value, float) else value
+    return int(n) if n > 0 else 0
+
+
+def _pct(cur: int, cap: int) -> int:
+    """Return cur / cap as a percent clamped to 0..100 (cap 0 reads as 1)."""
+    return max(0, min(100, int(100 * cur / max(cap, 1))))
+
+
+def _item_names(row: dict) -> list[str]:
+    """Return the non-empty str item displayNames of one allPlayers row."""
+    return [
+        _it["displayName"]
+        for _it in _list_or_empty(row.get("items"))
+        if isinstance(_it, dict) and _str_or(_it.get("displayName"), "")
+    ]
+
+
 def _parse_state(raw: dict) -> dict:
-    ap    = raw.get("activePlayer", {})
-    gd    = raw.get("gameData", {})
-    all_p = [p for p in (raw.get("allPlayers", []) or []) if isinstance(p, dict)]
+    # S144-T-2190: every container is foreign :2999 JSON. A wrong-typed one
+    # reads as absent instead of raising out of the parse (the BaseCoach poll
+    # loop swallows the raise at debug level and the whole tick is lost).
+    raw = _dict_or_empty(raw)
+    ap    = _dict_or_empty(raw.get("activePlayer"))
+    gd    = _dict_or_empty(raw.get("gameData"))
+    all_p = [p for p in _list_or_empty(raw.get("allPlayers")) if isinstance(p, dict)]
 
-    game_time = finite(gd.get("gameTime", 0))
-    game_mode = gd.get("gameMode", "ARAM")
-    mins, secs = int(game_time // 60), int(game_time % 60)
+    # S144-T-2192: a negative clock read "-1:59".
+    game_time = max(0.0, finite(gd.get("gameTime", 0)))
+    game_mode = _str_or(gd.get("gameMode"), "ARAM")
 
-    stats  = ap.get("championStats", {}) or {}
+    stats  = _dict_or_empty(ap.get("championStats"))
     hp     = int(finite(stats.get("currentHealth",  0)))
     hp_max = int(finite(stats.get("maxHealth",      1), 1))
     mp     = int(finite(stats.get("resourceValue",  0)))
     mp_max = int(finite(stats.get("resourceMax",    1), 1))
 
-    my_name = (ap.get("summonerName") or ap.get("riotIdGameName") or "").split("#")[0]
+    # S144-T-2187: only a non-empty name or a non-empty str championName
+    # matches. A nameless active player used to adopt the first nameless
+    # row ('' == '') and a championName-less one the first championName-less
+    # row (None == None), serving a stranger's scores, items and team.
+    my_name = _name_head(ap.get("summonerName")) or _name_head(ap.get("riotIdGameName"))
+    my_champ = _str_or(ap.get("championName"), "")
     me = None
     my_team = "ORDER"
     for p in all_p:
-        pn = (p.get("summonerName") or "").split("#")[0]
-        if pn == my_name or p.get("championName") == ap.get("championName"):
+        pn = _name_head(p.get("summonerName"))
+        if (my_name and pn == my_name) or (my_champ and p.get("championName") == my_champ):
             me = p
-            my_team = p.get("team", "ORDER")
+            my_team = _str_or(p.get("team"), "ORDER")
             break
 
     allies  = [p for p in all_p if p.get("team") == my_team]
     enemies = [p for p in all_p if p.get("team") != my_team]
-    sc = ((me or {}).get("scores") or {})
-    items = [
-        it.get("displayName", "")
-        for it in ((me or {}).get("items") or [])
-        if isinstance(it, dict) and it.get("displayName")
-    ]
+    sc = _dict_or_empty((me or {}).get("scores"))
+    items = _item_names(me or {})
 
     enemy_items_map = {}
     enemies_struct: list[dict] = []
     for _e in enemies:
-        _en = _e.get("championName", "?")
-        _ei = [
-            _it.get("displayName", "")
-            for _it in (_e.get("items") or [])
-            if isinstance(_it, dict) and _it.get("displayName")
-        ]
+        # S144-T-2191: a non-str championName (list / dict) raised TypeError
+        # as an enemy_items_map key; it reads as "?" like an absent one.
+        _en = _str_or(_e.get("championName"), "?")
+        _ei = _item_names(_e)
         if _ei:
             enemy_items_map[_en] = _ei
         # s74 - structured per-enemy entries for daemon_slayer
@@ -1530,29 +1577,30 @@ def _parse_state(raw: dict) -> dict:
 
     return {
         "game_mode":     game_mode,
-        "game_time":     f"{mins}:{secs:02d}",
+        "game_time":     f"{int(game_time // 60)}:{int(game_time % 60):02d}",
         "game_seconds":  game_time,
-        "champion":      (me or ap).get("championName", "Unknown"),
-        "hp_pct":        int(100 * hp / max(hp_max, 1)),
+        "champion":      _str_or((me or ap).get("championName"), "Unknown"),
+        # S144-T-2192: clamped to 0..100 (maxHealth 0 read as 50000 percent).
+        "hp_pct":        _pct(hp, hp_max),
         # R5 self-HP: raw numeric hp/hp_max so dispatch_for_coach can derive
         # caster_missing_hp_pct (state.get("hp") was absent -> seam zeroed).
         "hp":            hp,
         "hp_max":        hp_max,
-        "mana_pct":      int(100 * mp / max(mp_max, 1)),
+        "mana_pct":      _pct(mp, mp_max),
         "gold":          int(finite(ap.get("currentGold", 0))),
         "level":         int(finite(ap.get("level", 1), 1)),
-        "kda":           f"{sc.get('kills',0)}/{sc.get('deaths',0)}/{sc.get('assists',0)}",
+        "kda":           f"{_count(sc.get('kills',0))}/{_count(sc.get('deaths',0))}/{_count(sc.get('assists',0))}",
         "items":         items,
         "my_team":       my_team,
         "ally_comp":     [
-            a.get("championName", "?") for a in allies
-            if a.get("championName") != (me or {}).get("championName")
+            _str_or(a.get("championName"), "?") for a in allies
+            if a is not me
         ],
-        "enemy_comp":    [e.get("championName", "?") for e in enemies],
+        "enemy_comp":    [e["name"] for e in enemies_struct],
         "enemy_items":   enemy_items_str,
         "enemies":       enemies_struct,  # s74 - structured per-enemy {name,is_dead,items}
-        "dead_enemies":     [e.get("championName", "?") for e in enemies if e.get("isDead")],
-        "alive_enemies":    [e.get("championName", "?") for e in enemies if not e.get("isDead")],
+        "dead_enemies":     [e["name"] for e in enemies_struct if e["is_dead"]],
+        "alive_enemies":    [e["name"] for e in enemies_struct if not e["is_dead"]],
         "dead_respawn_str": raw.get("dead_respawn_str", ""),  # from game_reader
         "my_abilities":  raw.get("my_abilities", {}),
         "my_runes":      my_runes,

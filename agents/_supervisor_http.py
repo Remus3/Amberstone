@@ -87,6 +87,49 @@ _UNPRINTABLE_CAUSE = "<unprintable exception>"
 # ``_guarded_dispatch`` 500); the cause goes to the supervisor log only.
 _HANDLER_FAILED_ERROR = "internal error - see supervisor log"
 
+# s144 true-audit cycle 624 (S144-T-2565 / 2566 / 2567): every client-sized
+# value a log line here carries is cut. The supervisor log is a 3 MB rotating
+# file with 3 backups, and measured before: one refused POST with a 20000-
+# character Origin wrote a 20121-character line, a 60000-character request
+# target a 60044-character access line, a raising route a 90090-character
+# line, and POST /api/analyze with a 200000-character "mode" a line of that
+# size (Analyzer puts the mode into its ValueError) - a few hundred requests
+# flushed the whole history. A field keeps _LOG_FIELD_CAP characters, an
+# access line or an exception's text _LOG_LINE_CAP, and a repeated header
+# shows its first _LOG_MAX_HEADER_LINES lines. The rule is
+# dashboard._handler._log_value's (cut BEFORE the scrub, so a value of
+# control bytes, escaped up to four characters each, stays bounded), kept
+# local so this module imports no further private name.
+_LOG_FIELD_CAP = 256
+_LOG_LINE_CAP = 1024
+_LOG_MAX_HEADER_LINES = 4
+
+
+def _log_clip(text: str, cap: int = _LOG_FIELD_CAP) -> str:
+    # ``text`` cut to ``cap`` characters with a "[... N chars cut]" marker,
+    # then control-escaped by the RM-228 scrub.
+    if len(text) > cap:
+        text = f"{text[:cap]}[... {len(text) - cap} chars cut]"
+    return _scrub_log(text)
+
+
+def _log_header_lines(values: list[str] | None) -> str:
+    # Every line of a header for a log field (S144-T-2565): "None" when it is
+    # absent, the clipped value when it is sent once (the line reads as it
+    # always did), and the repr of the first _LOG_MAX_HEADER_LINES lines plus
+    # a "(+N more lines)" count when it is repeated, so a foreign Origin sent
+    # after a same-host one is shown. Each line is pre-cut so one long line
+    # cannot hide the others' start, and the whole repr is cut again.
+    if not values:
+        return "None"
+    if len(values) == 1:
+        return _log_clip(str(values[0]))
+    shown = [str(v)[:_LOG_FIELD_CAP + 1] for v in values[:_LOG_MAX_HEADER_LINES]]
+    text = _log_clip(repr(shown), _LOG_FIELD_CAP * _LOG_MAX_HEADER_LINES)
+    more = len(values) - len(shown)
+    return f"{text} (+{more} more lines)" if more else text
+
+
 # S144-R-31 (a2): the fixed 400 for a ``?since=`` value ``_parse_since``
 # refuses (a zero, negative or out-of-range Nh / Nd count). Never the value.
 _SINCE_INVALID_ERROR = (
@@ -245,14 +288,14 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             route()
         except Exception as exc:  # noqa: BLE001 - the dispatch boundary
             self.close_connection = True
-            path = _scrub_log(str(self.path).split("?", 1)[0])
-            kind = _scrub_log(type(exc).__name__)
+            path = _log_clip(str(self.path).split("?", 1)[0])
+            kind = _log_clip(type(exc).__name__)
             if isinstance(exc, ConnectionError):
                 log.debug("web %s %s: client went away: %s",
                           self.command, path, kind)
                 return
             try:
-                cause = f"{kind}: {_scrub_log(str(exc))}"
+                cause = f"{kind}: {_log_clip(str(exc), _LOG_LINE_CAP)}"
             except Exception:  # noqa: BLE001 - never cost the reply
                 cause = f"{kind}: {_UNPRINTABLE_CAUSE}"
             log.warning("web %s %s: uncaught handler failure peer=%s "
@@ -350,10 +393,10 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
         if not _same_origin_ok(self.headers):
             log.warning("web POST cross-origin reject peer=%s path=%s "
                         "origin=%s referer=%s host=%s",
-                        self.address_string(), _scrub_log(self.path),
-                        _scrub_log(str(self.headers.get("Origin"))),
-                        _scrub_log(str(self.headers.get("Referer"))),
-                        _scrub_log(str(self.headers.get("Host"))))
+                        self.address_string(), _log_clip(str(self.path)),
+                        _log_header_lines(self.headers.get_all("Origin")),
+                        _log_header_lines(self.headers.get_all("Referer")),
+                        _log_header_lines(self.headers.get_all("Host")))
             # Drain the (capped) body first and discard it: closing with it
             # unread makes Windows send an RST, and the client then reads a
             # reset instead of this 403 (the DS _drain_request_body note).
@@ -416,7 +459,8 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
 
         RM-863: logged with its type name and its text through ``_scrub_log``
         (the RM-321 delegate of ``core.log_scrub.scrub_log``; the RM-853
-        dispatcher idiom). The supervisor logger has no scrub filter, so an
+        dispatcher idiom). The supervisor logger had no scrub filter then
+        (it carries one since S144-T-2568, as a backstop), so an
         exception carrying a client's control characters (a terminal escape,
         a CR/LF that forges a log line) used to reach the log raw. The text
         is rendered eagerly now, so an exception whose own ``str()`` raises
@@ -425,7 +469,8 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
         """
         if exc is not None:
             try:
-                cause = f"{type(exc).__name__}: {_scrub_log(str(exc))}"
+                cause = (f"{_log_clip(type(exc).__name__)}: "
+                         f"{_log_clip(str(exc), _LOG_LINE_CAP)}")
             except Exception:  # noqa: BLE001 - never cost the reply
                 cause = _UNPRINTABLE_CAUSE
             log.warning("%s: %s", public_msg, cause)
@@ -1262,7 +1307,10 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
         # reads logs/YYYY-MM-DD.log with cat or tail.
         #
         # The peer (address_string) was already correct here and is kept.
-        log.info("web %s - %s", self.address_string(), _scrub_log(format % args))
+        # s144 true-audit cycle 624 (S144-T-2566): cut to _LOG_LINE_CAP, then
+        # scrubbed - the request line can be 65536 characters.
+        log.info("web %s - %s", self.address_string(),
+                 _log_clip(format % args, _LOG_LINE_CAP))
 
 
 class _CappedStartEvent(threading.Event):

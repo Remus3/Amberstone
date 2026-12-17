@@ -22,30 +22,97 @@ from core.polled_json import atomic_write_text
 from ._profiles import CHAMPION_PROFILES, GENERIC_PROFILE, HAS_ROLE_PROFILES, get_role_profile
 from ._sr_prompt import (
     SR_SYSTEM_PROMPT, _load_sr_rune_rec, _load_sr_build_note, _load_lane_matchup_note,
-    _build_user_prompt, WaveTracker,
+    _build_user_prompt, WaveTracker, _finite,
 )
 
 logger = logging.getLogger("coach")
+
+_SETTINGS_PATH = Path(__file__).parent.parent / "config" / "coach_settings.json"
+_MAX_DEBOUNCE_S = 3600
+_MAX_TIMEOUT_S = 600
+
+
+def _load_settings(path: Path) -> dict:
+    """Return the validated overrides from coach_settings.json (S144-T-2420).
+
+    Returns only the keys that hold a usable value: ``debounce_s`` (a finite
+    number of seconds in 0..3600), ``timeout_s`` (finite, above 0, at most
+    600) and ``model`` (a non-blank str). A missing, unreadable, non-JSON or
+    non-object file is no override. A str debounce used to be stored as is
+    and raised TypeError in every ``_should_coach``, which ended SR coaching
+    for the life of the process.
+    """
+    try:
+        if not path.exists():
+            return {}
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("coach_settings unreadable (%s) - defaults kept",
+                       type(exc).__name__)
+        return {}
+    if not isinstance(cfg, dict):
+        logger.warning("coach_settings is not an object - defaults kept")
+        return {}
+    out: dict = {}
+    debounce = _finite(cfg.get("debounce_seconds"))
+    if debounce is not None and 0 <= debounce <= _MAX_DEBOUNCE_S:
+        out["debounce_s"] = debounce
+    timeout = _finite(cfg.get("timeout_seconds"))
+    if timeout is not None and 0 < timeout <= _MAX_TIMEOUT_S:
+        out["timeout_s"] = timeout
+    model = cfg.get("model")
+    if isinstance(model, str) and model.strip():
+        out["model"] = model.strip()
+    for key, name in (("debounce_seconds", "debounce_s"),
+                      ("timeout_seconds", "timeout_s"), ("model", "model")):
+        if key in cfg and name not in out:
+            logger.warning("coach_settings %s rejected - default kept", key)
+    return out
+
+
+def _response_text(response: object) -> str:
+    """Return the text of a Messages reply: every ``text`` block, joined.
+
+    A reply may open with a non-text block or carry no content at all (a
+    refusal); ``content[0].text`` raised there, before the call's cost was
+    recorded (S144-T-2416). One text block reads back byte-identical.
+    """
+    parts = []
+    for block in getattr(response, "content", None) or []:
+        if getattr(block, "type", "text") != "text":
+            continue
+        text = getattr(block, "text", None)
+        if isinstance(text, str):
+            parts.append(text)
+    return "\n".join(parts)
+
+
+def _caster_hp(game_state: dict) -> object:
+    """Return the current HP for the DS R5 self-HP seam (S144-T-2419).
+
+    On SR ``hp`` is the display string "300/1000 (30%)", which the dispatch
+    guard reads as no signal, so R5 never reached the SR dispatch. The number
+    is ``hp_abs``; a numeric ``hp`` still serves when it is absent.
+    """
+    hp_abs = game_state.get("hp_abs")
+    return hp_abs if _finite(hp_abs) is not None else game_state.get("hp")
+
+
+def _seq(value: object) -> list:
+    """Return a list / tuple as a list, anything else as [] (a str is not a comp)."""
+    return list(value) if isinstance(value, (list, tuple)) else []
+
 
 class CoachIntegration:
     def __init__(self, data_file: Path, debug: bool = False):
         self.data_file = Path(data_file)
         self.debug = debug
 
-        self._debounce_s = 3.0
-        self._timeout_s  = 20
-        self._model = "claude-haiku-4-5-20251001"
+        settings = _load_settings(_SETTINGS_PATH)
+        self._debounce_s = settings.get("debounce_s", 3.0)
+        self._timeout_s  = settings.get("timeout_s", 20)
+        self._model = settings.get("model", "claude-haiku-4-5-20251001")
         self._patch = "current"
-
-        cfg_path = Path(__file__).parent.parent / "config" / "coach_settings.json"
-        if cfg_path.exists():
-            try:
-                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-                self._debounce_s = cfg.get("debounce_seconds", self._debounce_s)
-                self._timeout_s  = cfg.get("timeout_seconds",  self._timeout_s)
-                self._model      = cfg.get("model",            self._model)
-            except Exception as _e:  # QUAL-002  # noqa: BLE001
-                logger.debug("coach_settings reload: %s", _e)
 
         # ENV-APIKEY (s112): this read the environment ONLY, so with the
         # Machine-scope variable removed SR auto-coaching went off even with
@@ -82,6 +149,11 @@ class CoachIntegration:
                 return
         except Exception:  # noqa: BLE001
             pass
+        # S144-T-2421: a call is in flight, so _run_safe would skip this
+        # state. Recording it as submitted consumed its trigger (an HP drop,
+        # a new kill) and it was never coached; leave it for the next tick.
+        if self._lock.locked():
+            return
         if not self._should_coach(game_state):
             return
         self._last_submitted_state = game_state
@@ -110,6 +182,13 @@ class CoachIntegration:
         self._last_coach_time = float("-inf")
         self._pending = False
         self._wave = WaveTracker()
+        # S144-T-2417: forget the previous game's DS picks, signature and raw
+        # state. A cache hit on the next game's first tick wrote the last
+        # champion's DS picks and stats into the fresh artifact, and an equal
+        # signature skipped the new game's first call.
+        self._last_ds_rows = None
+        self._last_sig = None
+        self._last_gs = {}
         try:
             blank = self._default_data()
             blank["mode"] = "game"
@@ -169,10 +248,13 @@ class CoachIntegration:
             return ""
 
     def _should_coach(self, state: dict) -> bool:
+        # S144-T-2415: every number is read through _finite and every timer
+        # map through _timer, so a None / str / NaN field is its default
+        # instead of a TypeError out of submit_state on every tick.
         now = time.monotonic()
 
-        dead_count = state.get("dead_count", 0)
-        last_dead  = self._last_submitted_state.get("dead_count", 0)
+        dead_count = _finite(state.get("dead_count"), 0)
+        last_dead  = _finite(self._last_submitted_state.get("dead_count"), 0)
         new_kills  = dead_count > last_dead
         kill_window = state.get("kill_window", False)
 
@@ -186,16 +268,21 @@ class CoachIntegration:
         if not last:
             return True
 
-        hp_delta     = abs(state.get("hp_pct", 50) - last.get("hp_pct", 50))
-        gold_changed = (state.get("gold", 0) // 300) != (last.get("gold", 0) // 300)
+        hp_delta     = abs(_finite(state.get("hp_pct"), 50)
+                           - _finite(last.get("hp_pct"), 50))
+        gold_changed = ((_finite(state.get("gold"), 0) // 300)
+                        != (_finite(last.get("gold"), 0) // 300))
 
-        cur_obj  = state.get("obj_timers_dict", {})
-        last_obj = last.get("obj_timers_dict", {})
-        obj_trigger = any(
-            cur_obj.get(k) is not None and cur_obj.get(k, 9999) < 90
-            and last_obj.get(k, 9999) >= 90
-            for k in ("dragon", "baron")
-        )
+        def _timer(snapshot: dict, key: str) -> "float | None":
+            timers = snapshot.get("obj_timers_dict")
+            return _finite(timers.get(key)) if isinstance(timers, dict) else None
+
+        # A None last timer is "no data" (RM-236(f)), read like an absent key.
+        obj_trigger = False
+        for k in ("dragon", "baron"):
+            cur_t, last_t = _timer(state, k), _timer(last, k)
+            if cur_t is not None and cur_t < 90 and (last_t is None or last_t >= 90):
+                obj_trigger = True
 
         return hp_delta >= 10 or gold_changed or obj_trigger
 
@@ -321,7 +408,7 @@ class CoachIntegration:
                 enemy_stats=_es,
                 top=5,
                 # R5 self-HP: absent -> dispatch guard yields 0.0 (OFF).
-                caster_hp=game_state.get("hp"),
+                caster_hp=_caster_hp(game_state),
                 caster_hp_max=game_state.get("hp_max"),
             )
             if _ds_dispatch is not None:
@@ -387,7 +474,6 @@ class CoachIntegration:
                 }],
                 messages=[{"role": "user", "content": user}],
             )
-            raw = response.content[0].text
             # AUDIT 2026-04-28 (5.8 + 2.5): record token telemetry +
             # persistent coach trace for the "why did the coach say that?"
             # dashboard tab. usage may include cache_*_input_tokens
@@ -402,16 +488,11 @@ class CoachIntegration:
                     _cw   = getattr(u, "cache_creation_input_tokens", 0) or 0
             except Exception:  # noqa: BLE001
                 pass
-            try:
-                from core.cost_tracker import get_tracker as _gt
-                _gt().record_call(
-                    model=self._model,
-                    input_tokens=_tin, output_tokens=_tout,
-                    cache_read=_cr, cache_write=_cw,
-                    purpose="sr_coach",
-                )
-            except Exception as _exc:  # noqa: BLE001
-                logger.debug("cost_tracker record_call: %s", _exc)
+            self._record_cost(_tin, _tout, _cr, _cw)
+            # S144-T-2416: the text is read AFTER the cost is recorded, so a
+            # reply with no leading text block still counts against the
+            # daily budget (content[0].text raised before the record).
+            raw = _response_text(response)
             try:
                 from core.coach_trace import append as _trace_append
                 _trace_append(
@@ -426,6 +507,12 @@ class CoachIntegration:
                 )
             except Exception as _exc:  # noqa: BLE001
                 logger.debug("coach_trace append: %s", _exc)
+            if not raw.strip():
+                # Nothing to parse, cache or show; the next trigger retries.
+                logger.warning("Claude reply carried no text (stop_reason=%s)",
+                               getattr(response, "stop_reason", None))
+                self._write_status_field("(coach paused - empty reply)")
+                return
             self._last_sig = sig
         except _APITimeoutError:
             logger.warning("Claude API timeout after %ds - will retry at next trigger", self._timeout_s)
@@ -466,23 +553,43 @@ class CoachIntegration:
         self._cache.set(coach_state, raw)
         self._write_fields(raw, cache_hit=False)
 
+    def _record_cost(self, tin: int, tout: int, cache_read: int, cache_write: int) -> None:
+        """Record one call's tokens against the daily budget (never raises)."""
+        try:
+            from core.cost_tracker import get_tracker as _gt
+            _gt().record_call(
+                model=self._model,
+                input_tokens=tin, output_tokens=tout,
+                cache_read=cache_read, cache_write=cache_write,
+                purpose="sr_coach",
+            )
+        except Exception as _exc:  # noqa: BLE001
+            logger.debug("cost_tracker record_call: %s", _exc)
+
     def _convert(self, gs: dict) -> dict:
-        hp_pct = gs.get("hp_pct", 100) / 100.0
-        mp_pct = gs.get("mana_pct", 100) / 100.0
-        game_s = gs.get("game_seconds", 0)
+        # S144-T-2414: every number is a finite real or its default (bool,
+        # str, None, NaN, inf and an int past float range refused), so a
+        # None hp_pct no longer raises here on every tick ("(coach paused -
+        # internal error)") and a NaN no longer breaks the state signature.
+        # A valid snapshot converts byte-identically.
+        hp_pct = _finite(gs.get("hp_pct"), 100) / 100.0
+        mp_pct = _finite(gs.get("mana_pct"), 100) / 100.0
+        game_s = _finite(gs.get("game_seconds"), 0)
+        cs = _finite(gs.get("cs"), 0)
 
-        wave = self._wave.update(gs.get("cs", 0), game_s)
+        wave = self._wave.update(cs, game_s)
 
-        enemy_comp = gs.get("enemy_comp", [])
+        enemy_comp = _seq(gs.get("enemy_comp"))
+        timers = gs.get("obj_timers_dict")
         return {
             "champion":         gs.get("champion", ""),
             "game_time_s":      game_s,
             "my_hp_pct":        hp_pct,
             "my_mana_pct":      mp_pct,
-            "my_gold":          gs.get("gold", 0),
+            "my_gold":          _finite(gs.get("gold"), 0),
             "my_items":         gs.get("items", []),
-            "my_level":         gs.get("level", 1),
-            "my_cs":            gs.get("cs", 0),
+            "my_level":         _finite(gs.get("level"), 1),
+            "my_cs":            cs,
             "wave_state":       wave,
             "ally_comp":        gs.get("ally_comp", []),
             "enemy_comp":       enemy_comp,
@@ -491,7 +598,7 @@ class CoachIntegration:
                 "enemy_sup": enemy_comp[1] if len(enemy_comp) > 1 else "unknown",
             },
             "nearby_enemies":   [],
-            "objective_timers": gs.get("obj_timers_dict", {}),
+            "objective_timers": timers if isinstance(timers, dict) else {},
             "patch_version":    self._patch,
             "kda":              gs.get("kda", ""),
             "dead_count":       gs.get("dead_count", 0),
@@ -678,16 +785,13 @@ class CoachIntegration:
         for attempt in range(retries):
             try:
                 with coaching_data_lock():
-                    if self.data_file.exists():
-                        current = json.loads(self.data_file.read_text(encoding="utf-8"))
-                        # 2026-04-27 audit: a partially-flushed file or a bad
-                        # external write could leave non-dict JSON here, and
-                        # current.update(...) would crash on TypeError. Treat
-                        # it like a fresh start rather than propagating.
-                        if not isinstance(current, dict):
-                            logger.warning("coaching_data.json was %s, resetting", type(current).__name__)
-                            current = self._default_data()
-                    else:
+                    current = self._read_artifact()
+                    # 2026-04-27 audit: a partially-flushed file or a bad
+                    # external write could leave non-dict JSON here, and
+                    # current.update(...) would crash on TypeError. Treat
+                    # it like a fresh start rather than propagating.
+                    if not isinstance(current, dict):
+                        logger.warning("coaching_data.json was %s, resetting", type(current).__name__)
                         current = self._default_data()
 
                     current.update(fields)
@@ -707,6 +811,10 @@ class CoachIntegration:
                         log = current.get("log", [])
                         if isinstance(log, str):
                             log = [log]
+                        elif not isinstance(log, list):
+                            # S144-T-2418: a dict / number / null log raised
+                            # on .append in every write; start a fresh one.
+                            log = []
                         ts = datetime.now().strftime("%H:%M")
                         suffix = " [C]" if cache_hit else ""
                         log.append(f"[{ts}] {imm[:60]}{suffix}")
@@ -731,6 +839,25 @@ class CoachIntegration:
                     time.sleep(0.05)
                 else:
                     logger.error("Failed to write coaching_data.json: %s", e)
+
+    def _read_artifact(self) -> object:
+        """Return the parsed artifact, or the default dict when absent or undecodable.
+
+        S144-T-2418: every writer of this file replaces it atomically, so
+        undecodable bytes are not a transient read - they stay, and re-raising
+        failed all three write attempts on every tick (the coach went dark for
+        the session). An OSError (a reader racing a replace) still raises, so
+        the caller's retry covers it. The value may be any JSON type; the
+        caller resets a non-dict.
+        """
+        if not self.data_file.exists():
+            return self._default_data()
+        try:
+            return json.loads(self.data_file.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            logger.warning("coaching_data.json unreadable (%s), resetting",
+                           type(exc).__name__)
+            return self._default_data()
 
     def _write_status_field(self, status: str) -> None:
         self._write_fields(f"Immediate: {status}", update_ts=False)

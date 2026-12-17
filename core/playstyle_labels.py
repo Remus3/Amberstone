@@ -21,15 +21,31 @@ means only, never from the WR / KDA means.
 
 Read-only. Never writes to the db. Never raises - an absent db or empty
 corpus returns a well-formed ok payload with a null baseline and no champions.
+A db that cannot be opened or queried, or a bad argument, returns the
+degraded payload {"ok": False, "source": "unavailable" | "invalid_argument",
+"error": <fixed reason>} - never raw exception text, and never an empty
+corpus that would read as "no games yet".
+
+Only RESOLVED games count (RM-610, core.resolved_wr.classify): a remake or a
+game whose result is unknown is not a playstyle observation, so it enters
+neither the WR nor the K/D/A means; "unresolved" counts them. A stored row
+whose champion id or K/D/A cannot be read as a non-negative whole number is
+skipped and counted in "rows_skipped" (it is never truncated onto a real
+value). A kp that is not a finite percent in 0..100 is dropped from the kp
+means only, like a NULL kp (S144-T-2291).
 """
 from __future__ import annotations
 
 import logging
 import math
+import os
 import sqlite3
+from itertools import islice
 from pathlib import Path
 from typing import Iterable, Optional
 
+from core.resolved_wr import classify, resolution_select
+from core.session_hygiene import MAX_QUEUE_IDS, _queue_filter
 from core.smoothed_rates import blend, laplace_rate, shrink
 
 log = logging.getLogger("rc.playstyle_labels")
@@ -52,48 +68,123 @@ CV_LOW = 0.35
 CV_HIGH = 0.70
 
 
-def _open_ro(db_path: Path) -> Optional[sqlite3.Connection]:
-    if not db_path.exists():
+def _degraded(source: str, error: str) -> dict:
+    """Return the ok=False payload: a fixed reason, never exception text."""
+    return {"ok": False, "source": source, "error": error}
+
+
+# The top of the kill-participation percent scale (tracked_kp is 0..100).
+_KP_MAX = 100.0
+
+
+def _whole(value: object) -> int | None:
+    """Return *value* as a non-negative int, else None."""
+    # An int (never a bool) or an integral finite float reads; a fraction, a
+    # negative, NaN / inf, text, a BLOB or NULL does not (S144-T-2291: int()
+    # used to truncate 2.5 to 2 and raise on 'abc' or inf).
+    if isinstance(value, bool):
         return None
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return None
+        value = int(value)
+    if not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _kp(value: object) -> float | None:
+    """Return a kill-participation percent in 0..100 as a float, else None."""
+    # None (dropped from the kp means only) for NULL, a bool, text, a BLOB,
+    # NaN / inf or a value outside 0..100: one such row used to turn the
+    # baseline kp into inf / a skewed mean for every champion (S144-T-2291).
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or not 0.0 <= number <= _KP_MAX:
+        return None
+    return number
+
+
+def _queue_ids(queue_ids: object) -> tuple[tuple | None, bool]:
+    """Return (ids, valid) for the optional queue filter (S144-T-2293)."""
+    # None = no filter. An explicit empty iterable stays the documented
+    # "matches nothing" filter, (); anything else is validated by
+    # core.session_hygiene._queue_filter (ints, never bools, in SQLite's
+    # INTEGER range, at most MAX_QUEUE_IDS entries; a str / bytes / mapping
+    # is refused rather than iterated one character at a time).
+    if queue_ids is None:
+        return (None, True)
+    if isinstance(queue_ids, (str, bytes, bytearray, dict)):
+        return (None, False)
     try:
-        return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    except sqlite3.Error as exc:
-        log.warning("playstyle_labels open: %s", exc)
-        return None
+        items = list(islice(iter(queue_ids), MAX_QUEUE_IDS + 1))
+    except TypeError:
+        return (None, False)
+    if not items:
+        return ((), True)
+    return _queue_filter(items)
+
+
+def _open_ro(db_path: Path) -> tuple[sqlite3.Connection | None, str]:
+    """Return (conn, source): source is "absent", "unavailable" or "db"."""
+    # The URI comes from Path.as_uri() so a '#', '?' or '%' in the path is
+    # percent-encoded instead of ending the path or decoding to a different
+    # file (S144-T-2290, sibling of S144-T-1086 / S144-T-2114).
+    try:
+        if not db_path.exists():
+            return (None, "absent")
+        uri = db_path.resolve().as_uri() + "?mode=ro"
+        # The caller closes it (compute_playstyle_labels' finally).
+        conn = sqlite3.connect(uri, uri=True)
+        return (conn, "db")
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        log.warning("playstyle_labels open: %s", type(exc).__name__)
+        return (None, "unavailable")
 
 
 def _load_rows(conn: sqlite3.Connection,
-               queue_ids: Optional[Iterable[int]]) -> list:
-    """Return the tracked player's games with usable KDA.
+               queue_ids: tuple | None) -> tuple[list, int, int]:
+    """Return (rows, skipped, unresolved) for the tracked player's games.
 
-    Drops rows with a null kill/death/assist (cannot fingerprint). Each item:
-    (champ_id, champ_name, win, kills, deaths, assists, kp | None).
+    Drops rows with a null kill/death/assist in SQL (cannot fingerprint).
+    Each kept item: (champ_id, champ_name, win 1 / 0, kills, deaths,
+    assists, kp | None). skipped = rows whose champion id or K/D/A is not a
+    usable whole number; unresolved = remakes and unknown results (RM-610).
+    queue_ids is a pre-validated tuple (_queue_ids) or None.
     """
-    where = ["tracked_kills IS NOT NULL", "tracked_deaths IS NOT NULL",
-             "tracked_assists IS NOT NULL"]
+    if queue_ids == ():
+        return [], 0, 0
+    where = ["m.tracked_kills IS NOT NULL", "m.tracked_deaths IS NOT NULL",
+             "m.tracked_assists IS NOT NULL"]
     params: list = []
     if queue_ids is not None:
-        ids = [int(q) for q in queue_ids]
-        if not ids:
-            return []
-        placeholders = ",".join("?" for _ in ids)
-        where.append(f"queue_id IN ({placeholders})")
-        params.extend(ids)
-    sql = ("SELECT tracked_champion_id, tracked_champion_name, tracked_win, "
-           "tracked_kills, tracked_deaths, tracked_assists, tracked_kp "
-           "FROM matches WHERE " + " AND ".join(where))
+        placeholders = ",".join("?" for _ in queue_ids)
+        where.append(f"m.queue_id IN ({placeholders})")
+        params.extend(queue_ids)
+    sql = ("SELECT m.tracked_champion_id, m.tracked_champion_name, "
+           "m.tracked_win, m.tracked_kills, m.tracked_deaths, "
+           "m.tracked_assists, m.tracked_kp" + resolution_select(conn, "m")
+           + " FROM matches m WHERE " + " AND ".join(where))
+    cur = conn.execute(sql, params)
+    names = [d[0] for d in cur.description]
     out = []
-    for cid, cname, win, k, d, a, kp in conn.execute(sql, params).fetchall():
-        out.append((
-            cid,
-            cname or "",
-            int(bool(win)),
-            int(k),
-            int(d),
-            int(a),
-            None if kp is None else float(kp),
-        ))
-    return out
+    skipped = 0
+    unresolved = 0
+    for raw in cur.fetchall():
+        cid = _whole(raw[0])
+        k, d, a = _whole(raw[3]), _whole(raw[4]), _whole(raw[5])
+        if cid is None or cid == 0 or k is None or d is None or a is None:
+            skipped += 1
+            continue
+        kind = classify(dict(zip(names, raw)))
+        if kind not in ("win", "loss"):
+            unresolved += 1
+            continue
+        cname = raw[1] if isinstance(raw[1], str) else ""
+        out.append((cid, cname, 1 if kind == "win" else 0, k, d, a,
+                    _kp(raw[6])))
+    return out, skipped, unresolved
 
 
 def _mean(values: list) -> Optional[float]:
@@ -192,6 +283,61 @@ def _labels_for(champ: dict, baseline: dict, rel: float) -> list:
     return labels
 
 
+def _arguments(db_path: object, min_games: object, rel_threshold: object,
+               queue_ids: object,
+               conn: object) -> tuple[tuple | None, dict | None]:
+    """Return (queue filter, None), or (None, the degraded payload)."""
+    # S144-T-2293: a str min_games used to raise, a NaN / negative
+    # rel_threshold built a NaN payload or labelled every champion, and a
+    # junk conn / db_path raised AttributeError / TypeError.
+    bad = None
+    if not isinstance(db_path, (str, os.PathLike)):
+        bad = "db_path"
+    elif (isinstance(min_games, bool) or not isinstance(min_games, int)
+            or min_games < 0):
+        bad = "min_games"
+    elif (isinstance(rel_threshold, bool)
+            or not isinstance(rel_threshold, (int, float))
+            or not math.isfinite(rel_threshold) or rel_threshold < 0):
+        bad = "rel_threshold"
+    elif conn is not None and not isinstance(conn, sqlite3.Connection):
+        bad = "conn"
+    queue_filter, queue_ok = _queue_ids(queue_ids)
+    if bad is None and not queue_ok:
+        bad = "queue_ids"
+    if bad is not None:
+        return (None, _degraded("invalid_argument", bad))
+    return (queue_filter, None)
+
+
+def _read_corpus(db_path: Path, queue_ids: tuple | None,
+                 conn: sqlite3.Connection | None) -> tuple[list, dict]:
+    """Return (rows, counts), or ([], the degraded payload) on a db failure."""
+    # counts = {"unresolved": n, "rows_skipped": n}. An injected conn is
+    # never closed here; an own read-only handle always is.
+    own = conn is None
+    if own:
+        conn, source = _open_ro(db_path)
+        if source == "unavailable":
+            return ([], _degraded("unavailable", "open"))
+        if conn is None:
+            return ([], {"unresolved": 0, "rows_skipped": 0})
+    try:
+        rows, skipped, unresolved = _load_rows(conn, queue_ids)
+    except sqlite3.Error as exc:
+        # A missing table, a non-sqlite file or a locked db is not an
+        # empty corpus: say so instead of "no games yet".
+        log.warning("playstyle_labels query: %s", type(exc).__name__)
+        return ([], _degraded("unavailable", "query"))
+    finally:
+        if own:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    return (rows, {"unresolved": unresolved, "rows_skipped": skipped})
+
+
 def compute_playstyle_labels(db_path: Path = DEFAULT_DB,
                              min_games: int = MIN_GAMES,
                              rel_threshold: float = REL_THRESHOLD,
@@ -203,29 +349,22 @@ def compute_playstyle_labels(db_path: Path = DEFAULT_DB,
         WR and no labels (means stay for transparency). rel_threshold: the
         relative deviation from the player's baseline a champion mean must
         clear before a directional label fires. queue_ids: optional queue
-        filter (default all). conn: optional injected sqlite handle (else a
-        read-only handle to db_path is opened + closed).
+        filter (default all; an empty iterable matches nothing). conn:
+        optional injected sqlite handle (else a read-only handle to db_path
+        is opened + closed; an injected handle is never closed here).
 
     Never raises. An absent db / empty corpus yields ok=True, n=0, a null
-    baseline, and no champions.
+    baseline, and no champions. A bad argument yields the ok=False payload
+    with source "invalid_argument" and the argument's name as error; a db
+    that cannot be opened or queried yields source "unavailable" (error
+    "open" / "query"). n / overall_wins count RESOLVED games only.
     """
-    own = conn is None
-    if own:
-        conn = _open_ro(Path(db_path))
-
-    rows: list = []
-    if conn is not None:
-        try:
-            rows = _load_rows(conn, queue_ids)
-        except sqlite3.Error as exc:
-            log.warning("playstyle_labels query: %s", exc)
-            rows = []
-        finally:
-            if own:
-                try:
-                    conn.close()
-                except sqlite3.Error:
-                    pass
+    queue_ids, status = _arguments(db_path, min_games, rel_threshold,
+                                   queue_ids, conn)
+    if status is None:
+        rows, status = _read_corpus(Path(db_path), queue_ids, conn)
+    if status.get("ok") is False:
+        return status
 
     total_games = len(rows)
     total_wins = sum(r[2] for r in rows)
@@ -308,6 +447,7 @@ def compute_playstyle_labels(db_path: Path = DEFAULT_DB,
         "rel_threshold": rel_threshold,
         "overall_wr": round(overall_wr, 4),
         "overall_wins": total_wins,
+        **status,
         "baseline": rounded_baseline,
         "champions": champions,
     }

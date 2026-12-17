@@ -92,8 +92,9 @@ def test_refused_swap_keeps_the_source_and_leaves_no_scratch(
         raise PermissionError(5, "Access is denied")
 
     monkeypatch.setattr(polled_json, "_replace_with_retry", _refuse)
-    with pytest.raises(PermissionError):
-        _run(monkeypatch, "--allow-frozen", "doc.py")
+    # S144-T-2372: the refusal is reported as a write-fail (exit 2), not
+    # raised out of main() before the rest of the list is swept.
+    assert _run(monkeypatch, "--allow-frozen", "doc.py") == 2
     assert len(fired) == 1
     assert target.read_bytes() == _SRC
     assert sorted(p.name for p in root.iterdir()) == ["doc.py"]

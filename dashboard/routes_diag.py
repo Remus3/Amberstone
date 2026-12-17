@@ -39,11 +39,18 @@ any hand-rolled 5xx anywhere; it did not, and promising more than a guard
 delivers is how the RM-134 guard came to be trusted while this module leaked.
 `diagnostics_cached` is imported directly from `dashboard._diagnostics`
 (Tier 2 #2 helper-shake - no longer routed through web_dashboard).
+
+s144 true-audit cycle 559 (S144-T-2208..2211): every JSON body this module
+builds goes through `_json_bytes`, so it is strict JSON (a non-finite float
+is served as null); the POST decision id is percent-decoded; /api/ocr never
+rebinds the process-wide OCR drop set; and a pending decision's `options`
+counts only when it is a list of non-empty strings.
 """
 import json
 from dashboard._errors import send_error
 import logging
-from urllib.parse import parse_qs, urlparse
+import math
+from urllib.parse import parse_qs, unquote, urlparse
 
 from dashboard._context import APP_DIR, read_json
 from dashboard._diagnostics import diagnostics_cached
@@ -52,11 +59,58 @@ from dashboard._dispatch import equals, prefix
 log = logging.getLogger("rc.web_dashboard")
 
 
+def _finite_only(obj: object) -> object:
+    """Copy of a JSON-shaped value with every NaN / Infinity float as None."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite_only(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_finite_only(v) for v in obj]
+    return obj
+
+
+def _json_bytes(obj: object) -> bytes:
+    """Serialize a response body as STRICT JSON (S144-T-2209).
+
+    json.dumps defaults to allow_nan=True and writes a bare NaN / Infinity
+    token, which a browser JSON.parse rejects - so ONE non-finite value in a
+    file a route serves (json.loads accepts the bare tokens, and
+    core/polled_json.py writes them) failed the whole panel's
+    poll, not just that field. A body with no non-finite float is
+    byte-identical to the old json.dumps output; otherwise each non-finite
+    float is served as null. Anything else json.dumps refuses still raises
+    into the caller's send_error path.
+    """
+    try:
+        return json.dumps(obj, allow_nan=False).encode("utf-8")
+    except ValueError:
+        return json.dumps(_finite_only(obj), allow_nan=False).encode("utf-8")
+
+
+def _str_options(raw: object) -> list:
+    """Return a pending decision's options, or [] when they are malformed (S144-T-2211).
+
+    The pending file is RC-authored, but list_pending only checks each
+    entry's id. A str "safe" used to become set("safe"), so choice "s" was
+    journalled; an unhashable option raised TypeError into a 500; and
+    respond_active indexed a str or dict, or journalled a non-str option, as
+    the player's choice. Only a list of non-empty strings counts; anything
+    else leaves "skip" (and dismiss) as the only way to resolve it.
+    """
+    if isinstance(raw, list) and all(isinstance(o, str) and o for o in raw):
+        return list(raw)
+    if raw is not None and raw != []:
+        log.warning("decision options malformed (%s) - only skip allowed",
+                    type(raw).__name__)
+    return []
+
+
 def _serve_vision_state(h) -> None:
     # Fog-of-war state derived by core/vision_tracker from Live Client
     # position freshness. Empty {} when no game running.
     d = read_json("data/vision_state.json") or {}
-    h._send(200, json.dumps(d).encode("utf-8"), "application/json")
+    h._send(200, _json_bytes(d), "application/json")
 
 
 def _serve_decisions(h) -> None:
@@ -83,8 +137,7 @@ def _serve_decisions(h) -> None:
         pending = DecisionStore().list_pending()
         if pending and read_heartbeat().get("alive") is not True:
             pending = []
-        h._send(200, json.dumps({"pending": pending}).encode("utf-8"),
-                "application/json")
+        h._send(200, _json_bytes({"pending": pending}), "application/json")
     except Exception as exc:  # noqa: BLE001
         log.warning("api/decisions: %s", exc)
         # Lane 8 cycle 18: the wire string is unchanged (it was already a
@@ -181,8 +234,7 @@ def _serve_decisions_log(h) -> None:
                 if isinstance(e, dict) and e.get("id"):
                     entries.append(e)
         # `entries` is already newest-first - it was built from the tail back.
-        h._send(200, json.dumps({"entries": entries}).encode("utf-8"),
-                "application/json")
+        h._send(200, _json_bytes({"entries": entries}), "application/json")
     except Exception as exc:  # noqa: BLE001
         log.warning("api/decisions/log: %s", exc)
         # Same as the sibling above - curated wire string preserved verbatim,
@@ -231,34 +283,30 @@ def _serve_ocr(h) -> None:
             # presents as OCR quietly re-reading fields the Live Client owns.
             log.debug("api/ocr: liveclient relay probe failed (%s: %s) - "
                       "dropping no fields", type(exc).__name__, exc)
-        # Lane 8 cycle 18: `_DROP_FIELDS` is a MODULE GLOBAL
-        # (core/vision_tesseract.py `_DROP_FIELDS`), rebound by
-        # configure_drop_fields and honoured by read_fast_fields REGARDLESS of
-        # an explicit fields= argument. core/vision_routing.py calls
-        # read_fast_fields in this same process, so this diagnostic endpoint
-        # was silently disabling up to 9 fields for the COACH's OCR path until
-        # the next /api/ocr call happened to reset them. Save and restore, so a
-        # diagnostic GET has no lasting effect on anything else.
+        # `_DROP_FIELDS` (core/vision_tesseract.py) is a process-wide
+        # global that read_fast_fields honours for EVERY caller. Lane 8 cycle
+        # 18 stopped this endpoint leaving it set by saving and restoring it
+        # around the call, but that still raced (S144-T-2210): the dashboard
+        # is a ThreadingHTTPServer, so a second /api/ocr saved the first's
+        # drop set and restored it AFTER the first had restored the original,
+        # leaving nine fields disabled for every later caller. The drop set
+        # is now passed as the explicit `fields=` list instead, and the
+        # global is never touched here. An empty list is not passed on:
+        # read_fast_fields reads EVERY region for an empty `fields`.
         from core import vision_tesseract as _vt
-        _prev_drop = set(_vt._DROP_FIELDS)
-        _vt.configure_drop_fields(drop)
-        try:
-            req = _ur.Request("http://127.0.0.1:8889/latest-frame", headers=_AUTH)
-            with _ur.urlopen(req, timeout=4) as r:
-                frame = json.loads(r.read())
-            from core.vision_tesseract import read_fast_fields, _regions
-            t0 = time.time()
-            fields = read_fast_fields(frame["b64"])
-            ms = int((time.time() - t0) * 1000)
-            payload = {"fields": fields, "regions_used": list(_regions().keys()),
-                       "frame_age_s": time.time() - frame.get("ts", 0),
-                       "ocr_ms": ms}
-            h._send(200, json.dumps(payload).encode(), "application/json")
-        finally:
-            # Restore unconditionally - the return path AND every
-            # exception path, or a failed OCR call leaves the coach's
-            # fields disabled, which is the worse of the two states.
-            _vt.configure_drop_fields(_prev_drop)
+        req = _ur.Request("http://127.0.0.1:8889/latest-frame", headers=_AUTH)
+        with _ur.urlopen(req, timeout=4) as r:
+            frame = json.loads(r.read())
+        regions_used = list(_vt._regions().keys())
+        targets = [name for name in regions_used if name not in drop]
+        t0 = time.time()
+        fields = (_vt.read_fast_fields(frame["b64"], fields=targets)
+                  if targets else {})
+        ms = int((time.time() - t0) * 1000)
+        payload = {"fields": fields, "regions_used": regions_used,
+                   "frame_age_s": time.time() - frame.get("ts", 0),
+                   "ocr_ms": ms}
+        h._send(200, _json_bytes(payload), "application/json")
     except Exception as exc:  # noqa: BLE001
         log.warning("api/ocr: %s", exc)
         # Lane 8 cycle 18: was json.dumps({"error": str(exc)}). The urlopen
@@ -283,7 +331,19 @@ def _serve_decision_choice_post(h, payload) -> None:
     # contest|give|skip; new detectors use safe|punish, reset|force, etc).
     # Validate against the actual pending decision's options instead.
     try:
-        decision_id = h.path[len("/api/decisions/"):].split("?", 1)[0]
+        raw_id = h.path[len("/api/decisions/"):].split("?", 1)[0]
+        # S144-T-2208: every id core/decision_detector.py mints carries ":"
+        # ("objective_contest:Dragon:300"). A client that percent-encodes the
+        # path segment sends "%3A", and the RAW segment never matched, so the
+        # click answered 404 for a decision that was pending. unquote, not
+        # unquote_plus: "+" in a path is a literal "+". Bytes that are not
+        # UTF-8 are a caller error, not a 500.
+        try:
+            decision_id = unquote(raw_id, errors="strict")
+        except UnicodeDecodeError:
+            h._send(400, b'{"error":"id is not valid percent-encoded UTF-8"}',
+                    "application/json")
+            return
         if not decision_id:
             h._send(400, b'{"error":"id required"}', "application/json"); return
         # Lane 8 cycle 18: `(payload.get("choice") or "").strip()` assumed a
@@ -305,13 +365,13 @@ def _serve_decision_choice_post(h, payload) -> None:
         match = next((d for d in pending if d.get("id") == decision_id), None)
         if match is None:
             h._send(404, b'{"error":"id not pending"}', "application/json"); return
-        allowed = set(match.get("options") or [])
+        allowed = set(_str_options(match.get("options")))
         allowed.add("skip")
         if choice not in allowed:
-            h._send(400, json.dumps({
+            h._send(400, _json_bytes({
                 "error": "choice not in options",
                 "allowed": sorted(allowed),
-            }).encode(), "application/json"); return
+            }), "application/json"); return
         extra = {}
         if "note" in payload:
             extra["note"] = str(payload.get("note") or "")[:500]
@@ -326,8 +386,8 @@ def _serve_decision_choice_post(h, payload) -> None:
                              b'now - it is still pending, please retry"}',
                         "application/json"); return
             h._send(404, b'{"error":"id not pending"}', "application/json"); return
-        h._send(200, json.dumps({"ok": True, "id": entry["id"],
-                                  "choice": entry["choice"]}).encode(),
+        h._send(200, _json_bytes({"ok": True, "id": entry["id"],
+                                  "choice": entry["choice"]}),
                 "application/json")
     except Exception as exc:  # noqa: BLE001
         log.warning("api/decisions POST: %s", exc)
@@ -356,7 +416,7 @@ def _serve_decisions_heartbeat(h) -> None:
     try:
         from core.decision_detector import read_heartbeat
         payload = read_heartbeat()
-        h._send(200, json.dumps(payload).encode("utf-8"), "application/json")
+        h._send(200, _json_bytes(payload), "application/json")
     except Exception as exc:  # noqa: BLE001
         log.warning("api/decisions/heartbeat: %s", exc)
         send_error(h, exc)
@@ -376,7 +436,7 @@ def _serve_incident_summary(h) -> None:
     try:
         from ops.rc_incident_log import read_summary
         payload = read_summary(_INCIDENT_RUNTIME_DIR)
-        h._send(200, json.dumps(payload).encode("utf-8"), "application/json")
+        h._send(200, _json_bytes(payload), "application/json")
     except Exception as exc:  # noqa: BLE001
         log.warning("api/incidents/summary: %s", exc)
         send_error(h, exc)
@@ -391,8 +451,10 @@ def _serve_decisions_respond_active_post(h, payload) -> None:
     `options[choice_index]` (or "skip" when dismiss=true). Intended for
     the Legion keybind listener - single endpoint that doesn't require
     the caller to know which decision is currently pending or which
-    options apply, so Numpad 1 / Numpad 2 / Numpad 0 stay constant
-    across detector types."""
+    options apply, so the tools/keybind_listener.py keys (Left Alt + 1 ->
+    choice_index 0, Left Alt + 2 -> choice_index 1, Left Alt + 3 ->
+    dismiss) stay constant across detector types. (This used to name
+    Numpad 1 / 2 / 0, which the listener no longer binds.)"""
     try:
         from core.decision_detector import DecisionStore
         store = DecisionStore()
@@ -402,7 +464,7 @@ def _serve_decisions_respond_active_post(h, payload) -> None:
                     "application/json"); return
         active = pending[0]
         active_id = active.get("id") or ""
-        options = active.get("options") or []
+        options = _str_options(active.get("options"))
         # Lane 8 cycle 18: this was `bool(payload.get("dismiss", False))`, so
         # ANY non-empty JSON string was truthy - {"dismiss": "false"} threw the
         # caller's real choice away and journalled a dismissal, and
@@ -427,10 +489,10 @@ def _serve_decisions_respond_active_post(h, payload) -> None:
                         "application/json"); return
             idx = raw_idx
             if idx < 0 or idx >= len(options):
-                h._send(400, json.dumps({
+                h._send(400, _json_bytes({
                     "error": "choice_index out of range",
                     "options": options,
-                }).encode(), "application/json"); return
+                }), "application/json"); return
             choice = options[idx]
         extra = {"via": "respond_active"}
         if "note" in payload:
@@ -446,9 +508,9 @@ def _serve_decisions_respond_active_post(h, payload) -> None:
                         "application/json"); return
             h._send(404, b'{"error":"decision vanished mid-respond"}',
                     "application/json"); return
-        h._send(200, json.dumps({
+        h._send(200, _json_bytes({
             "ok": True, "id": entry["id"], "choice": entry["choice"],
-        }).encode(), "application/json")
+        }), "application/json")
     except Exception as exc:  # noqa: BLE001
         log.warning("api/decisions/respond_active: %s", exc)
         send_error(h, exc)

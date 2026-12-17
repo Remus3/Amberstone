@@ -14,7 +14,9 @@ the same event type:
 
 ``real`` = the production function is called on the capture
 (``core.decision_detector._team_of``, ``core.live_event_deriver.derive_events``,
-``core.death_recap.resolve_player``). ``mirror`` = the module cannot be imported
+``core.death_recap.resolve_player``); the gates around each call (who "me" is,
+what counts as a side) follow the production caller exactly, an empty ``team``
+included. ``mirror`` = the module cannot be imported
 without a vision token (``dashboard/_liveclient.py``, ``game_reader/snapshot_normalizer.py``
 both pull ``core.vision_token``), so its rule is re-stated here and pinned against
 its source by ``tests/test_gated_g246_killer_readers.py``. The dashboard mirror is
@@ -27,15 +29,21 @@ carry the SAME form. The tool records the form PER CLASS and says which.
 
 It is READ-ONLY: it parses the capture files and prints. No network call, no
 write, no tick. NO NAME IS EVER PRINTED (RM-906): names are reduced to forms by
-``gated_lx02_payload_check.name_form``; only counts, fixed reader names and the
-fixed in-scope EventNames reach the output.
+``gated_lx02_payload_check.name_form``; only counts, fixed reader names, the
+fixed in-scope EventNames and a string ``gameMode`` reach the output (a
+non-string ``gameMode`` is printed as its JSON type, never by ``repr``). The
+--json output is strict JSON: a relay ts span that is not finite is ``None``.
 
 VERDICTS (stated before any game):
   - per reader, over its in-scope events whose killer is a roster member
     (form ``champion`` or ``player``) and where the reader could identify the
     active player when it needs to: RESOLVES (every one put on a side / row),
     BLIND (none), PARTIAL, NO_DATA. ``no_self``, ``ambiguous`` (a mirror
-    champion) and ``both`` forms are counted, never graded.
+    champion), ``no_time`` (the dashboard drops an objective whose EventTime
+    is not a number in 0..10**6 s, so it never reaches a callout) and
+    ``both`` forms are counted, never graded. Counts are per capture: the
+    Live Client event list is cumulative, so one take seen by N captures
+    counts N times; only presence decides a verdict.
   - per class (``ChampionKill``, ``objective``): CHAMPION / PLAYER / MIXED /
     NONE over the roster-member killer forms.
   - ``g246.verdict``: NO_RESULT (capture set not VALID: synthetic, duplicate,
@@ -59,8 +67,8 @@ Exit 0 = SETTLED, 3 = any other verdict (record and re-capture or file),
 from __future__ import annotations
 
 import argparse
-import copy
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -86,6 +94,8 @@ MEMBER_FORMS = ("champion", "player")
 # (core/event_callouts.py _epic_kind / _elemental_drake_counts); a grub take
 # feeds voidgrub_callout instead and does not decide them.
 EPIC_EVENTS = ("DragonKill", "BaronKill")
+# dashboard/_liveclient.py ``_MAX_GAME_S``: its ``_event_time`` bound
+DASH_MAX_GAME_S = 10 ** 6
 _NAME_KEYS = ("championName", "summonerName", "riotIdGameName", "riotId",
               "riotIdPlusTagLine", "team")
 
@@ -115,18 +125,54 @@ def sn_resolves(killer: Any, rows: list) -> bool:
     return bool(k) and (k in order - shared or k in chaos - shared)
 
 
+def dash_event_time(t: object) -> float | None:
+    """Mirror dashboard/_liveclient.py ``_event_time`` (None = event dropped)."""
+    # a real int / float (never a bool) in 0..DASH_MAX_GAME_S, else None - and
+    # the dashboard drops that objective before it reads its KillerName
+    if isinstance(t, bool) or not isinstance(t, (int, float)):
+        return None
+    if isinstance(t, int):
+        return float(t) if 0 <= t <= DASH_MAX_GAME_S else None
+    return t if 0.0 <= t <= DASH_MAX_GAME_S else None
+
+
+def _dash_skip(event_time: object, *, dash_me: bool) -> str | None:
+    """Return why the dashboard reader never sides this objective, else None."""
+    # it drops an unusable EventTime before anything else, then needs "me"
+    if dash_event_time(event_time) is None:
+        return "no_time"
+    return None if dash_me else "no_self"
+
+
+def _span(tss: list) -> float | None:
+    """Return the relay ts span, or None when there is none or it overflows."""
+    span = (max(tss) - min(tss)) if tss else None
+    return span if span is not None and math.isfinite(span) else None
+
+
+def _deriver_self(payload: dict) -> bool:
+    """Whether derive_events can put a killer on a side for this capture."""
+    # its my_team is the team of the FIRST deduplicated row sharing an identity
+    # with activePlayer (a str team), and _killer_team reads "" as no team
+    active = live_event_deriver._active_ids(payload)
+    for row in live_event_deriver._players(payload).values():
+        ids = live_event_deriver._identities(row)
+        if active & ids and isinstance(row.get("team"), str):
+            return bool(row["team"])
+    return False
+
+
 def _deriver_teams(payload: dict) -> tuple[bool, dict]:
     """(self_identified, {EventID: killer_team}) from the REAL derive_events,
     fed the capture against a copy of itself with an empty event list, so every
     objective in the capture is new to it. No other field differs, so no death,
-    level or item event is emitted."""
-    prev = copy.deepcopy(payload)
+    level or item event is emitted. derive_events is pure, so a shallow copy
+    with a fresh ``events`` dict is enough (a deep copy raised RecursionError on
+    a deeply nested capture)."""
+    prev = dict(payload)
     if isinstance(prev.get("events"), dict):
-        prev["events"]["Events"] = []
-    cp = live_event_deriver._players(payload)
-    active = live_event_deriver._active_ids(payload)
-    me_ok = any(active & live_event_deriver._identities(r)
-                and isinstance(r.get("team"), str) for r in cp.values())
+        prev["events"] = dict(prev["events"], Events=[])
+    me_ok = _deriver_self(payload)
     teams: dict = {}
     for ev in live_event_deriver.derive_events(prev, payload, completed_ids=()):
         if ev.get("kind") == live_event_deriver.OBJECTIVE_TAKEN:
@@ -177,12 +223,27 @@ def _sane(payload: dict) -> dict:
     return out
 
 
+_MODE_TYPES = ((bool, "<bool>"), ((int, float), "<number>"), (list, "<list>"),
+               (dict, "<object>"))
+
+
+def _mode_label(gd: object) -> str:
+    """Report ``gameMode`` by value when a string, else by JSON type."""
+    # None / absent read "None"; never the repr of a dict or list, which would
+    # print any string inside it (a name included)
+    v = gd.get("gameMode") if isinstance(gd, dict) else None
+    if v is None or isinstance(v, str):
+        return str(v)
+    return next((tag for kind, tag in _MODE_TYPES if isinstance(v, kind)),
+                f"<{type(v).__name__}>")
+
+
 def check(loaded: list[tuple[dict, Optional[float], str]]) -> dict:
     """Summarise the loaded captures. Never returns a raw name."""
     payloads = [_sane(p) for p, _ts, _sha in loaded]
     shas = [s for _p, _ts, s in loaded]
     tss = [t for _p, t, _s in loaded if t is not None]
-    span = (max(tss) - min(tss)) if tss else None
+    span = _span(tss)
     gts = [lx02._num(p["gameData"].get("gameTime")) if isinstance(p.get("gameData"), dict)
            else None for p in payloads]
     out: dict = {
@@ -192,9 +253,7 @@ def check(loaded: list[tuple[dict, Optional[float], str]]) -> dict:
         "relay_ts_span_s": span,
         "distinct_game_times": len({t for t in gts if t is not None}),
         "game_time_max": max((t for t in gts if t is not None), default=None),
-        "game_modes": sorted({str(p["gameData"].get("gameMode"))
-                              if isinstance(p.get("gameData"), dict) else "None"
-                              for p in payloads}),
+        "game_modes": sorted({_mode_label(p.get("gameData")) for p in payloads}),
     }
     # two files of one relay body re-stamped with a new ts are one read: each
     # capture must also be a distinct game moment
@@ -215,7 +274,7 @@ def check(loaded: list[tuple[dict, Optional[float], str]]) -> dict:
         dd_self = decision_detector._team_of(rows, decision_detector._self_name(p))
         led_me, led_teams = _deriver_teams(p)
         selfs["dashboard_liveclient"] += int(dash_me)
-        selfs["decision_detector"] += int(dd_self is not None)
+        selfs["decision_detector"] += int(bool(dd_self))
         selfs["live_event_deriver"] += int(led_me)
         for e in lx02._events(p):
             en = e.get("EventName")
@@ -236,8 +295,8 @@ def check(loaded: list[tuple[dict, Optional[float], str]]) -> dict:
                 lx02._bump(tally[reader], outcome)
 
             if is_obj:
-                if not dash_me:
-                    mark("dashboard_liveclient", "no_self")
+                if skip := _dash_skip(e.get("EventTime"), dash_me=dash_me):
+                    mark("dashboard_liveclient", skip)
                 else:
                     side = lx02.reader_team(killer, enemy, ally)
                     oc = ("ambiguous" if side == "ambiguous"
@@ -259,12 +318,13 @@ def check(loaded: list[tuple[dict, Optional[float], str]]) -> dict:
                     mark("snapshot_normalizer",
                          "resolved" if sn_resolves(killer, rows) else "unresolved")
             else:
-                if dd_self is None:
+                # detect_postfight_objective: `if not self_team: return None`,
+                # then any killer_team that `is not None` is put on a side
+                if not dd_self:
                     mark("decision_detector", "no_self")
                 else:
-                    mark("decision_detector",
-                         "resolved" if decision_detector._team_of(rows, killer)
-                         else "unresolved")
+                    mark("decision_detector", "resolved" if decision_detector._team_of(
+                        rows, killer) is not None else "unresolved")
                 mark("death_recap",
                      "resolved" if death_recap.resolve_player(killer, rows) is not None
                      else "unresolved")

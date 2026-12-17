@@ -35,6 +35,9 @@ with a non-imperative word: reword it, or add a row here on purpose.
   raw-prefix splits, so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1970 findings in 628 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -384,7 +387,6 @@ _CENSUS = {
     "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_relscore.py": 2,
     "dashboard/routes_ds_shape.py": 1,
-    "dashboard/routes_ds_skill_order.py": 1,
     "dashboard/routes_ds_statcheck.py": 2,
     "dashboard/routes_ds_sweep.py": 2,
     "dashboard/routes_duo_synergy.py": 3,
@@ -553,7 +555,6 @@ _CENSUS = {
     "tools/bytecode_hygiene.py": 2,
     "tools/champ_select_shadow_report.py": 7,
     "tools/champion_loadout_cleanup_pollution_item213.py": 1,
-    "tools/champion_loadout_invariants.py": 2,
     "tools/ci_impact_selector.py": 1,
     "tools/ci_watchdog.py": 12,
     "tools/citation_audit.py": 2,
@@ -616,7 +617,7 @@ _CENSUS = {
     "tools/gated_g704_st_census.py": 1,
     "tools/gated_g714_hp_curve.py": 1,
     "tools/gated_g717_arena_readback.py": 3,
-    "tools/gated_g718_carry_fold.py": 4,
+    "tools/gated_g718_carry_fold.py": 2,
     "tools/gated_live_probe.py": 1,
     "tools/gated_lx01_draft_check.py": 3,
     "tools/gated_lx02_payload_check.py": 5,
@@ -693,14 +694,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1975
-_FILES = 630
+_TOTAL = 1970
+_FILES = 628
 _TOP_DIRS = {
-    "core": 599, "tools": 532, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 599, "tools": 528, "dashboard": 214, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1975, "function": 1974, "async_function": 1, "module_level": 1894,
-    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1206, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1970, "function": 1969, "async_function": 1, "module_level": 1889,
+    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1204, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

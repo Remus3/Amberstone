@@ -8,10 +8,21 @@
 # resolved it correctly, because PowerShell sets $PSScriptRoot for a script file
 # before it binds parameters. That keeps the default relative to wherever this
 # repo is checked out instead of pinning a machine checkout path into a param block.
+#
+# [CmdletBinding()] and the ranges are the s144 true-audit fix (S144-T-2338).
+# Without them a mistyped name (`-Cycels 3`) fell into $args unseen and the
+# night ran the 12-cycle default; -Cycles 0 or below reached the driver, which
+# clamps to zero cycles and exits 0 - the success banner over a no-op this
+# file exists to prevent; and a negative -Settle crashed the driver after
+# cycle 1, because time.sleep() refuses a negative length.
+[CmdletBinding()]
 param(
-  [int]$Cycles = 12,
-  [int]$Settle = 45,
-  [string]$Log  = "$PSScriptRoot\reports\queue_loop.log",
+  [ValidateRange(1, 1000)]  [int]$Cycles = 12,
+  [ValidateRange(0, 86400)] [int]$Settle = 45,
+  [ValidateNotNullOrEmpty()] [string]$Log = "$PSScriptRoot\reports\queue_loop.log",
+  # How long to watch the new driver for an early exit before printing the
+  # banner (S144-T-2339, below). 0 skips the watch.
+  [ValidateRange(0, 120)]   [int]$ProbeSeconds = 5,
   # See the sentinel pre-check below. -Force starts the driver over a stop file
   # that is already present; it does NOT override the driver's own check.
   [switch]$Force
@@ -75,6 +86,14 @@ if ($present.Count -gt 0) {
 # gets a sibling. Both are truncated on each launch, which is fine because the
 # DURABLE record is ops/loop/reports/queue_loop.jsonl - these two are the human
 # tail, not the ledger.
+#
+# A relative -Log is resolved against the caller's location FIRST (S144-T-2340).
+# A bare file name used to give Split-Path an empty parent, and Test-Path ""
+# throws a parameter-binding error, so `-Log q.log` was refused; resolving also
+# makes the banner below print the path the driver really writes. The provider
+# resolver is used, not [IO.Path]::GetFullPath, because .NET's current
+# directory is not PowerShell's $PWD.
+$Log    = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Log)
 $logDir = Split-Path $Log -Parent
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
 $errLog = "$Log.err"
@@ -102,6 +121,34 @@ $proc = Start-Process -FilePath $py -ArgumentList $argList `
                       -WorkingDirectory $repo `
                       -WindowStyle Hidden -PassThru `
                       -RedirectStandardOutput $Log -RedirectStandardError $errLog
+
+# EARLY-EXIT WATCH (S144-T-2339). Start-Process returns a real pid even for a
+# driver that dies at once, and the banner below used to print over it with
+# exit 0. Routes to that, read from queue_loop.py: a second launch while a
+# driver runs (the new one tests DRIVER_MUTEX with timeout=0.0 and exits
+# EXIT_ALREADY_RUNNING = 3 at once), an import error, a broken interpreter. A driver still alive
+# after -ProbeSeconds has passed its singleton and stop-file checks, which run
+# before cycle 1. Reading Handle first is deliberate: a -PassThru process that
+# never had its handle opened can report ExitCode as $null after it exits.
+$null = $proc.Handle
+if ($ProbeSeconds -gt 0 -and $proc.WaitForExit($ProbeSeconds * 1000)) {
+  $code = $proc.ExitCode
+  Write-Warning "queue-loop driver pid=$($proc.Id) EXITED within ${ProbeSeconds}s (exit code: $code) - it is NOT running."
+  foreach ($f in @($Log, $errLog)) {
+    if (Test-Path -LiteralPath $f) {
+      $tail = @(Get-Content -LiteralPath $f -Tail 15 -ErrorAction SilentlyContinue)
+      if ($tail.Count -gt 0) {
+        Write-Warning "  last lines of ${f}:"
+        foreach ($line in $tail) { Write-Warning "    $line" }
+      }
+    }
+  }
+  # The driver's own code is passed through so one number keeps one meaning
+  # (2 = stop sentinel, 3 = already running, ...). A 0 or unreadable code is
+  # still a failure here: nothing is running.
+  if ($null -ne $code -and $code -ne 0) { exit $code }
+  exit 1
+}
 
 "queue-loop driver started pid=$($proc.Id) cycles=$Cycles settle=$Settle"
 "  log:    $Log"

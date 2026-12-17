@@ -41,6 +41,7 @@ LCU round-trip is spent on a payload the caller would discard.
 """
 from __future__ import annotations
 
+import math
 from typing import Callable
 
 from lcu import draft_log as _draft_log
@@ -104,7 +105,32 @@ def _as_list(value) -> list:
     return value if isinstance(value, list) else []
 
 
-def _as_int(value, default: int) -> int:
+# Champ-select ids, cells, queue and spell ids are int32 in the LCU schema.
+_INT32_MIN = -(2 ** 31)
+_INT32_MAX = 2 ** 31 - 1
+# summonerId and the trade / swap ids are int64.
+_INT64_MIN = -(2 ** 63)
+_INT64_MAX = 2 ** 63 - 1
+# JSON whitespace only (RFC 8259): NBSP, VT, FF and friends are not padding.
+_JSON_WS = " \t\n\r"
+# Longest digit run an int64 needs (19 digits); a longer run is never an id.
+_MAX_ID_DIGITS = 19
+# Longest published string: a puuid is 78 characters, a phase / state /
+# position / team name far shorter. A longer value is not one of them.
+_MAX_STR = 256
+
+
+# S144-T-2578: ``int()`` coerced too much. A non-integral float was
+# TRUNCATED (a cellId 0.5 beside local cell 0 named a second slot "You"), and
+# a str read "1_0" as 10, "+5" as 5, non-ASCII digits and NBSP / VT padding as
+# ids; bytes read as ids; any magnitude went through. An id is now an int, a
+# finite INTEGRAL float, or a str of ASCII digits (one optional leading "-",
+# JSON whitespace trimmed; s155 measured string-typed ids), and only inside
+# ``[lo, hi]``. Anything else is ``default``.
+def _as_int(
+    value, default: int | None, *,
+    lo: int = _INT32_MIN, hi: int = _INT32_MAX,
+) -> int | None:
     """``int(value)`` when it coerces, else ``default``.
 
     A ``.get(key, default)`` default only fires for an ABSENT key, so a
@@ -118,10 +144,66 @@ def _as_int(value, default: int) -> int:
     """
     if isinstance(value, bool):
         return default
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError):
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float):
+        # is_integer() is False for inf and nan too.
+        if not value.is_integer():
+            return default
+        number = int(value)
+    elif isinstance(value, str):
+        text = value.strip(_JSON_WS)
+        digits = text.removeprefix("-")
+        # The length cap runs first: int() raises past 4300 digits.
+        if not (len(digits) <= _MAX_ID_DIGITS
+                and digits.isascii() and digits.isdigit()):
+            return default
+        number = int(text)
+    else:
         return default
+    return number if lo <= number <= hi else default
+
+
+# S144-T-2579: the phase, state, position, puuid and team name were copied
+# raw. A non-finite float there made the payload non-strict JSON (the
+# dashboard's /api/state is dumped with the default ``allow_nan=True`` and the
+# browser's JSON.parse refuses ``NaN`` / ``Infinity``), and a non-string
+# assignedPosition reached ``pos.toUpperCase()`` in
+# web/js/panels/champ_select.js and threw. ``value`` when it is a str of at
+# most ``_MAX_STR`` chars, else ``default``.
+def _as_str(value: object, default: str | None) -> str | None:
+    if isinstance(value, str) and len(value) <= _MAX_STR:
+        return value
+    return default
+
+
+# S144-T-2580: LCU flags were read by truthiness, so a string "false"
+# ``isInProgress`` put a cell on the clock and a string "false" pick
+# ``completed`` read as LOCKED. The JS consumers already require ``=== true``
+# (champ_select.js ``_csvCellLocked``, the ``my_completed`` gates); the
+# producer now agrees: True only for the JSON boolean ``true``.
+def _is_true(value: object) -> bool:
+    return value is True
+
+
+# A JSON-safe stand-in for one raw ``cs_debug.queue_obj`` field. The
+# breadcrumb records the LIVE shape, so a str stays a str (cycle 463) and a
+# real int / float / bool / None reads through. S144-T-2579: a non-finite
+# float made the whole payload non-strict JSON, so it is written as its repr;
+# a container as ``<type>``; an oversized str is cut; an int past int64 is
+# named by bit length.
+def _debug_scalar(value: object) -> object:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if _INT64_MIN <= value <= _INT64_MAX:
+            return value
+        return f"<int {value.bit_length()} bits>"
+    if isinstance(value, float):
+        return value if math.isfinite(value) else repr(value)
+    if isinstance(value, str):
+        return value if len(value) <= _MAX_STR else value[:_MAX_STR] + "..."
+    return f"<{type(value).__name__}>"
 
 
 def _is_local(cell_id, local_cell) -> bool:
@@ -162,7 +244,7 @@ def active_round(sess: dict) -> dict | None:
         if not isinstance(group, list):
             continue
         in_progress = [a for a in group
-                       if isinstance(a, dict) and a.get("isInProgress")]
+                       if isinstance(a, dict) and _is_true(a.get("isInProgress"))]
         if not in_progress:
             continue
         # Group should be homogeneous (all bans or all picks). Pick the
@@ -193,12 +275,21 @@ def swap_entries(arr) -> list[dict]:
         if not isinstance(e, dict):
             continue
         out.append({
-            "id":     e.get("id"),
+            # S144-T-2579: id and state typed (were copied raw).
+            "id":     _as_int(e.get("id"), None, lo=_INT64_MIN, hi=_INT64_MAX),
             # RM-461: default None, NOT 0 - cell 0 is a real cell.
             "cellId": _as_int(e.get("cellId"), None),
-            "state":  e.get("state"),
+            "state":  _as_str(e.get("state"), None),
         })
     return out
+
+
+# The sub-team's id: ``subteamId``, else ``id``, as an int or None. The ``or``
+# keeps the historical fallback (a 0 / absent subteamId reads ``id``).
+# S144-T-2579: both were copied raw, so a non-finite float id made the payload
+# non-strict JSON and a container was published as one.
+def _subteam_id(tm: dict) -> int | None:
+    return _as_int(tm.get("subteamId"), 0) or _as_int(tm.get("id"), None)
 
 
 def arena_teams(sess: dict) -> list[dict]:
@@ -226,13 +317,13 @@ def arena_teams(sess: dict) -> list[dict]:
             if any(isinstance(m, dict)
                    and _as_int(m.get("cellId"), -2) == local_cell
                    for m in members):
-                my_subteam = tm.get("subteamId") or tm.get("id")
+                my_subteam = _subteam_id(tm)
                 break
     out = []
     for tm in raw:
         if not isinstance(tm, dict):
             continue
-        sid = tm.get("subteamId") or tm.get("id")
+        sid = _subteam_id(tm)
         cells = []
         for m in _as_list(tm.get("members")):
             if not isinstance(m, dict):
@@ -250,7 +341,7 @@ def arena_teams(sess: dict) -> list[dict]:
             })
         out.append({
             "id":    sid,
-            "name":  tm.get("name") or f"Team {sid}",
+            "name":  _as_str(tm.get("name"), "") or f"Team {sid}",
             "is_me": (my_subteam is not None and sid == my_subteam),
             "cells": cells,
         })
@@ -317,7 +408,9 @@ def _team_picks(team_arr, local_cell=None) -> list[dict]:
             "championId":  cid_effective,
             "champion_pick_intent": cid_intent,
             "champion_locked": cid_locked,
-            "summonerId":  p.get("summonerId"),
+            # S144-T-2579: typed (int64, bots read 0) instead of raw.
+            "summonerId":  _as_int(p.get("summonerId"), None,
+                                   lo=0, hi=_INT64_MAX),
             # Riot compliance 2026-08-11: the real LCU name is NOT emitted here.
             # Obfuscation happens at the PRODUCER so every consumer - dashboard,
             # overlay, coach prompt, mock fixtures - inherits it and no renderer
@@ -328,9 +421,9 @@ def _team_picks(team_arr, local_cell=None) -> list[dict]:
             # to Riot Web API. theirTeam may carry empty puuid
             # before reveal in some queue types - that's fine,
             # the route's worker skips entries with no puuid.
-            "puuid":       p.get("puuid") or "",
-            "completed":   p.get("completed", False),
-            "assignedPosition": p.get("assignedPosition") or "",
+            "puuid":       _as_str(p.get("puuid"), ""),
+            "completed":   _is_true(p.get("completed")),
+            "assignedPosition": _as_str(p.get("assignedPosition"), ""),
             # s166 Phase 3 step 4: per-player summoner-spell ids
             # so the Loading view can render the D/F icons next
             # to each summoner. 0/0 when not yet picked.
@@ -357,7 +450,7 @@ def _local_pick_completed(sess: dict, local_cell) -> bool:
                 continue
             if not _is_local(action.get("actorCellId"), local_cell):
                 continue
-            if action.get("completed"):
+            if _is_true(action.get("completed")):
                 return True
     return False
 
@@ -388,11 +481,8 @@ def shape_champ_select(
 
     _q = _as_dict(_as_dict(sess.get("gameData")).get("queue"))
     cs_debug["queue_obj"] = {
-        "id":       _q.get("id"),
-        "mapId":    _q.get("mapId"),
-        "gameMode": _q.get("gameMode"),
-        "type":     _q.get("type"),
-        "category": _q.get("category"),
+        key: _debug_scalar(_q.get(key))
+        for key in ("id", "mapId", "gameMode", "type", "category")
     }
     cs_debug["bench_len"] = len(_as_list(sess.get("benchChampions")))
 
@@ -411,7 +501,8 @@ def shape_champ_select(
     # id here. Read raw, a list / dict id RAISED at the frozenset membership
     # below, a string "450" read is_aram False and skipped the Arena roster,
     # and a string "0" is truthy, so the s154 fallback below never ran.
-    # cs_debug.queue_obj above stays RAW on purpose: it records the live shape.
+    # cs_debug.queue_obj above is NOT coerced: it records the live shape (a str
+    # stays a str); _debug_scalar only replaces non-JSON-safe values.
     queue_id = _as_int(_q.get("id"), 0)
     # 2026-05-09 (s154): /lol-champ-select/v1/session frequently omits
     # gameData during BAN_PICK, leaving queue_id=0. The dashboard's
@@ -455,13 +546,14 @@ def shape_champ_select(
                                   for c in _as_list(sess.get("benchChampions"))
                                   if isinstance(c, dict))
                   if cid is not None],
-        "phase": _as_dict(sess.get("timer")).get("phase"),
+        "phase": _as_str(_as_dict(sess.get("timer")).get("phase"), None),
         "my_team":     _team_picks(sess.get("myTeam"), local_cell),
         "their_team":  _team_picks(sess.get("theirTeam"), local_cell),
         "trades": [
             # RM-461: cellId through _as_int, default None (cell 0 is real).
-            {"id": t.get("id"), "cellId": _as_int(t.get("cellId"), None),
-             "state": t.get("state")}
+            {"id": _as_int(t.get("id"), None, lo=_INT64_MIN, hi=_INT64_MAX),
+             "cellId": _as_int(t.get("cellId"), None),
+             "state": _as_str(t.get("state"), None)}
             for t in _as_list(sess.get("trades"))
             if isinstance(t, dict)
         ],

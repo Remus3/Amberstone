@@ -15,6 +15,14 @@ code and tests consume. So this tool works per TOKEN:
   * comment or docstring -> an ASCII transliteration (prose, nobody consumes
     it as a value; an escape there would just be unreadable). A docstring IS a
     constant, so it is excluded from the AST-equality proof and nothing else is.
+    A docstring is the leading string of a module, class or function body,
+    found by its AST span (not its line), and a curly quote that would map to
+    the docstring's OWN delimiter maps to the other quote instead, so the
+    literal cannot close early (S144-T-2363, S144-T-2364).
+  * a leading UTF-8 BOM is dropped (Python ignores it; it is not ASCII), and
+    every line keeps its own LF or CRLF ending (S144-T-2365, S144-T-2367).
+  * a file that is not UTF-8, or a named file that does not exist, is
+    REFUSED, never skipped silently (S144-T-2366).
   * raw string -> REFUSED and reported. ``r"\u2192"`` is a backslash and a 'u',
     not an arrow, so an escape would change the value. Fix those by hand (for a
     regex pattern, ``re`` itself understands \uNNNN, so writing the escape in
@@ -76,37 +84,56 @@ def _escape(ch: str) -> str:
     return f"\\U{cp:08x}"
 
 
-def _prose(ch: str) -> str:
+def _prose(ch: str, quote: str = "") -> str:
+    """Transliterate ``ch``; inside a docstring never emit its delimiter."""
     cp = ord(ch)
-    return _PROSE.get(cp, f"U+{cp:04X}")
+    text = _PROSE.get(cp, f"U+{cp:04X}")
+    if quote and quote in text:
+        text = text.replace(quote, "'" if quote == '"' else '"')
+    return text
 
 
-def _docstring_lines(tree: ast.AST) -> set[int]:
-    """Every source line covered by a module / class / function docstring."""
-    out: set[int] = set()
+# Python's own definition of a docstring: the leading string of these bodies.
+_DOC_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _docstring_nodes(tree: ast.AST) -> list[ast.Constant]:
+    """Return the docstring Constant of every module / class / function."""
+    out: list[ast.Constant] = []
     for node in ast.walk(tree):
-        if not isinstance(node, (ast.Module, ast.ClassDef,
-                                 ast.FunctionDef, ast.AsyncFunctionDef)):
+        if not isinstance(node, _DOC_OWNERS) or not node.body:
             continue
-        body = getattr(node, "body", None) or []
-        if not body:
-            continue
-        first = body[0]
+        first = node.body[0]
         if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
                 and isinstance(first.value.value, str)):
-            out.update(range(first.lineno, (first.end_lineno or first.lineno) + 1))
+            out.append(first.value)
     return out
 
 
+def _char_col(line: str, byte_col: int) -> int:
+    # ast columns are UTF-8 byte offsets; tokenize columns are characters.
+    return len(line.encode("utf-8")[:byte_col].decode("utf-8", errors="ignore"))
+
+
+def _docstring_spans(tree: ast.AST, lines: list[str]) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """(start, end) tokenize positions of every docstring, by AST span."""
+    spans = []
+    for node in _docstring_nodes(tree):
+        end_row = node.end_lineno or node.lineno
+        end_col = node.end_col_offset or 0
+        spans.append(((node.lineno, _char_col(lines[node.lineno - 1], node.col_offset)),
+                      (end_row, _char_col(lines[end_row - 1], end_col))))
+    return spans
+
+
+def _quote_of(token: str) -> str:
+    """Return the delimiter of a STRING token (after any r/b/u/f/t prefix)."""
+    return token.lstrip("rRbBuUfFtT")[:1]
+
+
 def _strip_docstrings(tree: ast.AST) -> ast.AST:
-    for node in ast.walk(tree):
-        body = getattr(node, "body", None)
-        if not isinstance(body, list) or not body:
-            continue
-        first = body[0]
-        if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
-                and isinstance(first.value.value, str)):
-            first.value.value = ""
+    for const in _docstring_nodes(tree):
+        const.value = ""
     return tree
 
 
@@ -129,13 +156,15 @@ def convert(text: str, name: str = "<src>") -> str:
     Raises RawStringError for non-ASCII inside a raw string, and ValueError if
     the rewrite would change any non-docstring constant (AST inequality).
     """
+    # A leading BOM is legal source that Python ignores, and it is not ASCII.
+    text = text.removeprefix("\ufeff")
     if all(ord(c) < 128 for c in text):
         return text
-    tree = ast.parse(text, name)
-    doc_lines = _docstring_lines(tree)
     # readlines, not splitlines: splitlines also breaks on \x0c / \x1c..., which
     # tokenize does not, and the (row, col) positions below are tokenize's.
     lines = io.StringIO(text).readlines()
+    tree = ast.parse(text, name)
+    doc_spans = _docstring_spans(tree, lines)
     # (row, col) -> replacement for each non-ASCII char, decided by its token.
     plan: dict[tuple[int, int], str] = {}
     fstring_raw: list[bool] = []
@@ -152,6 +181,8 @@ def convert(text: str, name: str = "<src>") -> str:
                 "FSTRING_MIDDLE", "TSTRING_MIDDLE"):
             continue
         (sr, sc), (er, ec) = tok.start, tok.end
+        is_doc = tok.type == tokenize.STRING and any(
+            start <= tok.start and tok.end <= end for start, end in doc_spans)
         for row in range(sr, er + 1):
             line = lines[row - 1]
             c0 = sc if row == sr else 0
@@ -160,10 +191,9 @@ def convert(text: str, name: str = "<src>") -> str:
                 ch = line[col]
                 if ord(ch) < 128:
                     continue
-                if tok.type == tokenize.COMMENT or (
-                    tok.type == tokenize.STRING and row in doc_lines
-                ):
-                    plan[(row, col)] = _prose(ch)
+                if tok.type == tokenize.COMMENT or is_doc:
+                    plan[(row, col)] = _prose(
+                        ch, _quote_of(tok.string) if is_doc else "")
                 else:
                     if tok.type == tokenize.STRING and fstring_raw:
                         # A string nested in an f-string replacement field:
@@ -195,11 +225,35 @@ def convert(text: str, name: str = "<src>") -> str:
                     f"{name}:{i}: U+{ord(ch):04X} outside any string or comment")
         out_lines.append("".join(buf))
     new = "".join(out_lines)
-    before = ast.dump(_strip_docstrings(ast.parse(text, name)))
-    after = ast.dump(_strip_docstrings(ast.parse(new, name)))
-    if before != after:
+    if (ast.dump(_strip_docstrings(ast.parse(text, name)))
+            != ast.dump(_strip_docstrings(ast.parse(new, name)))):
         raise ValueError(f"{name}: rewrite changed a constant - refused")
     return new
+
+
+_MISSING = "not a file"
+
+
+def _read_source(path: Path, *, named: bool) -> tuple[str | None, str | None]:
+    """(text, None) to work on, (None, why) to refuse, (None, None) to skip."""
+    if not path.is_file():
+        return None, (_MISSING if named else None)
+    try:
+        return path.read_bytes().decode("utf-8"), None
+    except UnicodeDecodeError as exc:
+        return None, f"not UTF-8 (byte 0x{exc.object[exc.start]:02x} at offset {exc.start})"
+
+
+def _convert_keeping_newlines(text: str, name: str) -> str:
+    """convert() on LF text, then give every line back its own CRLF or LF."""
+    new = convert(text.replace("\r\n", "\n"), name)
+    if "\r\n" not in text:
+        return new
+    # convert() never adds or removes a "\n", so line i of the result is line
+    # i of the source. Only a part FOLLOWED by "\n" can have lost a "\r".
+    crlf = [part.endswith("\r") for part in text.split("\n")[:-1]] + [False]
+    return "\n".join(part + "\r" if cr else part
+                     for part, cr in zip(new.split("\n"), crlf, strict=True))
 
 
 def tracked_py() -> list[str]:
@@ -220,25 +274,23 @@ def main(argv: list[str] | None = None) -> int:
     failed = 0
     for rel in rels:
         path = REPO / rel
-        if not path.is_file():
-            continue
-        raw = path.read_bytes()
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        n = sum(1 for c in text if ord(c) > 127)
-        if not n:
-            continue
-        dirty += 1
-        try:
-            # Preserve the file's own newlines: decode/encode never translates.
-            new = convert(text.replace("\r\n", "\n"), rel)
-            if "\r\n" in text:
-                new = new.replace("\n", "\r\n")
-        except (ValueError, SyntaxError) as exc:
+        # A named file must exist; a census row that is in the index but gone
+        # from the working tree is simply nothing to do.
+        text, refusal = _read_source(path, named=bool(args.files))
+        n = sum(1 for c in text or "" if ord(c) > 127)
+        new = text or ""
+        if n:
+            try:
+                new = _convert_keeping_newlines(new, rel)
+            except (ValueError, SyntaxError) as exc:
+                refusal = str(exc)
+        if refusal != _MISSING and (n or refusal):
+            dirty += 1
+        if refusal:
             failed += 1
-            print(f"REFUSED {rel}: {exc}")
+            print(f"REFUSED {rel}: {refusal}")
+            continue
+        if not n:
             continue
         print(f"{n:5d}  {rel}")
         if args.apply:

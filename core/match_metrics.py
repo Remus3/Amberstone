@@ -36,7 +36,11 @@ usable match_id or metric key (ValueError) and coerces every other column
 to a bindable shape, so one malformed row can never fail the whole
 executemany batch and wedge the buffer behind it. A flush whose schema
 has vanished (DB file or data dir deleted under a running process)
-re-creates it and retries once (RM-1450).
+re-creates it and retries once (RM-1450). A game clock above
+MAX_GAME_TIME_S is NULL and a lone surrogate in any text column is
+replaced by "?" at record() time (S144-T-2671 / S144-T-2672): either one
+used to make every flush raise on the same row, re-queue it at the front
+and take every healthy row behind it down with it.
 """
 from __future__ import annotations
 import logging
@@ -88,6 +92,12 @@ PROVENANCE_TIERS = ("source_truth", "inferred_tight", "inferred_wide")
 # broken. ~90 metric rows per snapshot x ~50 snapshots per match keeps
 # a full match comfortably under the cap.
 _REQUEUE_MAX = 5000
+
+# Ceiling on a recorded game clock, in seconds (S144-T-2671). No real game
+# runs 24 h; past it the clock is junk, and past 2**63-1 it is not even
+# bindable (OverflowError on every flush). Same ceiling as
+# core/metric_streamer.py MAX_GAME_TIME_S.
+MAX_GAME_TIME_S = 86400
 
 # Canonical milestone tags - the coach emits one of these at the right
 # moment so post-game tooling can slice the match at well-known phases.
@@ -172,11 +182,30 @@ def row_count() -> int:
 # Every bound parameter must be str / int / None: anything else makes
 # sqlite3 raise ProgrammingError for the WHOLE executemany batch.
 
+def _bindable(text: str) -> str:
+    """Return `text` in a form sqlite3 can bind (S144-T-2672).
+
+    A lone surrogate (json.loads returns one for an unpaired surrogate
+    escape) cannot be encoded as UTF-8 and made the WHOLE batch raise
+    UnicodeEncodeError, so each one becomes "?". Valid text is unchanged.
+
+    Returns:
+        The text, with any lone surrogate replaced by "?".
+
+    """
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", "replace").decode("utf-8")
+    return text
+
+
 def _text_or_none(value: Any) -> Optional[str]:
-    """A bindable optional TEXT column: str kept, int / finite float
-    stringified, anything else (dict, list, bool, NaN, objects) -> None."""
+    """A bindable optional TEXT column: str kept (a lone surrogate replaced),
+    int / finite float stringified, anything else (dict, list, bool, NaN,
+    objects) -> None."""
     if isinstance(value, str):
-        return value
+        return _bindable(value)
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -191,19 +220,20 @@ def _required_text(value: Any, what: str) -> str:
     if isinstance(value, int) and not isinstance(value, bool):
         return str(value)
     if isinstance(value, str) and value:
-        return value
+        return _bindable(value)
     raise ValueError(f"match_metrics: {what} must be a non-empty str or int, "
                      f"got {type(value).__name__}")
 
 
 def _game_time_or_none(value: Any) -> Optional[int]:
-    """Game clock in whole seconds: a non-negative finite number, else None
-    (a bool, string, NaN, infinity or negative clock is not a game time)."""
+    """Game clock in whole seconds: a finite number in [0, MAX_GAME_TIME_S],
+    else None (a bool, string, NaN, infinity, negative clock or a clock past
+    any real game is not a game time - S144-T-2671)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if isinstance(value, float) and not math.isfinite(value):
         return None
-    if value < 0:
+    if value < 0 or value > MAX_GAME_TIME_S:
         return None
     return int(value)
 
@@ -253,7 +283,9 @@ class Recorder:
         coerced to a bindable shape: an unusable champion / mode /
         session_id / milestone_tag becomes NULL, an unusable metric_type
         falls back to "text", and a game clock that is not a non-negative
-        finite number becomes NULL (floats truncate to whole seconds).
+        finite number up to MAX_GAME_TIME_S becomes NULL (floats truncate
+        to whole seconds). A lone surrogate in any text column (the key and
+        value included) is replaced by "?" so the row stays bindable.
         """
         mid = _required_text(match_id, "match_id")
         if not isinstance(key, str) or not key:
@@ -261,12 +293,14 @@ class Recorder:
                              f"got {type(key).__name__}")
         if provenance not in PROVENANCE_TIERS:
             provenance = "inferred_wide"  # unknown tier -> treat as widest
-        mtype = metric_type if isinstance(metric_type, str) and metric_type else "text"
+        mtype = (_bindable(metric_type)
+                 if isinstance(metric_type, str) and metric_type else "text")
         wall = datetime.now(timezone.utc).isoformat()
         row = (
             mid, _text_or_none(session_id), _text_or_none(champion),
             _text_or_none(mode),
-            key, "" if value is None else str(value), mtype,
+            _bindable(key), "" if value is None else _bindable(str(value)),
+            mtype,
             _game_time_or_none(game_time_s), wall,
             _text_or_none(milestone_tag), provenance,
         )

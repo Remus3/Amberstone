@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -93,31 +94,44 @@ _RUNES_JSON = _DDRAGON_DIR / "16.11.1" / "runesReforged.json"
 
 def _latest_pulled_version() -> str:
     """The bundle version ``lib.ddragon.fetch`` recorded as current in
-    ``_index.json`` (``latest_pulled``). "" when absent/malformed."""
+    ``_index.json`` (``latest_pulled``). "" when absent/malformed.
+
+    Malformed includes a file nested past the interpreter stack (the
+    decoder raises RecursionError, which is not a ValueError) and a
+    ``latest_pulled`` that is not a string: a list or an object is not a
+    version, and str()-ing it only builds a junk directory name."""
     try:
         doc = json.loads(
             (_DDRAGON_DIR / "_index.json").read_text(encoding="utf-8")
         )
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return ""
-    ver = doc.get("latest_pulled") if isinstance(doc, dict) else ""
-    return str(ver or "").strip()
+    ver = doc.get("latest_pulled") if isinstance(doc, dict) else None
+    return ver.strip() if isinstance(ver, str) else ""
 
 
 def _default_runes_json() -> Path:
     """Patch-current runes catalog path, pinned-snapshot fallback.
 
-    Prefers ``<latest_pulled>/runesReforged.json`` when that file exists;
-    otherwise the pinned ``_RUNES_JSON`` (the pre-fix behavior). Fail-soft:
-    any IO error degrades to the pin.
+    Prefers ``<latest_pulled>/runesReforged.json`` when that file exists
+    AND resolves inside the ddragon directory; otherwise the pinned
+    ``_RUNES_JSON`` (the pre-fix behavior). A ``latest_pulled`` of ``..``
+    or an absolute path would otherwise load a catalog from anywhere on
+    disk, so the candidate is resolved and contained the
+    ``dashboard/routes_static.py`` way (``relative_to``, never a prefix or
+    ``..`` filter). The unresolved candidate is what is returned.
+    Fail-soft: any IO error degrades to the pin.
     """
     ver = _latest_pulled_version()
     if ver:
         try:
             cand = _DDRAGON_DIR / ver / "runesReforged.json"
+            cand.resolve().relative_to(_DDRAGON_DIR.resolve())
             if cand.is_file():
                 return cand
-        except OSError:
+        except (OSError, ValueError, RuntimeError):
+            # ValueError: the candidate escapes the ddragon directory.
+            # RuntimeError: a symlink loop while resolving.
             pass
     return _RUNES_JSON
 
@@ -137,14 +151,21 @@ _MATCH_DATA_ERRORS = (TypeError, ValueError, ArithmeticError)
 
 
 def _opt_int(value: object) -> int | None:
-    """``int(value)``, or ``None`` when it is missing, a bool or not a
-    number."""
+    """``value`` as an int, or ``None`` when it is missing, a bool, not a
+    number, or a non-integral float (a fractional id is not truncated onto
+    a real one, and a fractional outcome is not a loss)."""
     if value is None or isinstance(value, bool):
         return None
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
 
 
 def _dicts(value: object) -> list[dict]:
@@ -164,15 +185,17 @@ def load_rune_catalog(
     shards are NOT in this file, so they are naturally absent.
 
     Fail-soft: a missing, unparseable or wrong-shape catalog returns
-    ``{}``. A tree / slot / rune entry that is not an object, a ``slots``
-    or ``runes`` field that is not a list, and a rune whose id is missing,
-    a bool or not a number are each skipped; the rest is kept.
+    ``{}``. Unparseable includes nesting past the interpreter stack, which
+    the decoder reports as RecursionError rather than a ValueError. A
+    tree / slot / rune entry that is not an object, a ``slots`` or
+    ``runes`` field that is not a list, and a rune whose id is missing, a
+    bool or not an integral number are each skipped; the rest is kept.
     """
     path = Path(runes_json) if runes_json is not None else _default_runes_json()
     try:
         with path.open("r", encoding="utf-8") as f:
             raw = json.load(f)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         log.warning("load_rune_catalog: %s -> %s", path, exc)
         return {}
     if not isinstance(raw, list):
@@ -205,10 +228,16 @@ def _participant_runes(
     The first id in the rune list is the keystone (``rune_keystone_id``,
     which mirrors ``rune_p0``); the rest are the minor selections
     (``rune_p1..p3`` + ``rune_s0..s1``). Authoritative from the
-    ``participants`` table. A participant whose id / team / win is not a
-    number is absent. A rune column that is NULL or not a number reads as
-    0 (an empty slot the caller skips), so one malformed rune drops that
-    rune only - never the participant, never the rest of the match.
+    ``participants`` table.
+
+    ``win`` is always 0 or 1. A participant whose outcome is unknown (a
+    NULL, out-of-range, fractional or non-numeric ``win``) is ABSENT:
+    reading an unknown outcome as a loss would bias observed_winrate down.
+    So is a participant whose id is not a number. A NULL or non-numeric
+    team reads as 0, which the caller skips. A rune column that is NULL or
+    not an integral number reads as 0 (an empty slot the caller skips), so
+    one malformed rune drops that rune only - never the participant, never
+    the rest of the match.
     """
     cur = conn.execute(
         "SELECT participant_id, team_id, win, rune_keystone_id, "
@@ -218,15 +247,36 @@ def _participant_runes(
     )
     out: dict[int, tuple[int, int, list[int]]] = {}
     for row in cur:
-        try:
-            pid = int(row[0])
-            team_id = int(row[1] or 0)
-            win = int(row[2] or 0)
-        except (TypeError, ValueError):
+        pid = _opt_int(row[0])
+        win = _opt_int(row[2])
+        if pid is None or win not in {0, 1}:
             continue
         rune_ids = [_opt_int(v) or 0 for v in row[3:9]]
-        out[pid] = (team_id, win, rune_ids)
+        out[pid] = (_opt_int(row[1]) or 0, win, rune_ids)
     return out
+
+
+def _team_expectation(
+    base_rows: list[tuple],
+    base_t_s: float,
+    team_id: int,
+    model: WpaModel | None,
+) -> float | None:
+    # The team's pre-game expected win-prob, or None when it is unknown.
+    #
+    # A NaN or infinite value - a trained model file carrying a non-finite
+    # weight, or an infinite weight meeting a zero feature - would turn
+    # every rune row it reached into NaN, leave the sort order undefined
+    # and make the strict-JSON /api/rune-wpa body refuse the whole answer:
+    # a 500 on every request until the model file changed. So it is a data
+    # error of the match being read (a ValueError, one of
+    # _MATCH_DATA_ERRORS): the sweep skips that match whole and logs it,
+    # exactly as it does a malformed frame.
+    exp = _expected_win_for_team(base_rows, base_t_s, team_id, model)
+    if exp is not None and not math.isfinite(exp):
+        msg = f"non-finite expected win-prob for team {team_id}"
+        raise ValueError(msg)
+    return exp
 
 
 def compute_rune_wpa(
@@ -269,8 +319,13 @@ def compute_rune_wpa(
 
     Fail-soft on DATA, fail-loud on everything else (the core.item_wpa
     contract):
-      * a match with no frames or no participants is skipped, and a
-        malformed rune column skips that rune only;
+      * a match with no frames or no participants is skipped, a
+        participant with an unknown outcome is absent (see
+        ``_participant_runes``), and a malformed rune column skips that
+        rune only;
+      * a NaN or infinite expected win-prob is a data error of its match
+        (see ``_team_expectation``), so no row ever carries a value a
+        strict-JSON body refuses;
       * a match whose frames are malformed (``TypeError`` / ``ValueError``
         / ``ArithmeticError``) is skipped WHOLE: its contribution is rolled
         back, so a skipped match is never half-counted;
@@ -315,8 +370,8 @@ def compute_rune_wpa(
                 continue
             base_t_s = float(base_ts_ms or 0) / 1000.0
             for team_id, win, rune_ids in runes.values():
-                exp = _expected_win_for_team(base_rows, base_t_s, team_id,
-                                             model)
+                exp = _team_expectation(base_rows, base_t_s, team_id,
+                                        model)
                 if exp is None:
                     continue
                 seen: set[tuple[int, str]] = set()

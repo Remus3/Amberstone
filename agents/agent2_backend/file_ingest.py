@@ -298,7 +298,12 @@ class FileIngest:
                 lcu_phase = lcu_snapshot.get("phase")
             new_mode = self._compute_effective_mode(data, lcu_phase)
             prev_mode = self._last_mode
-            if new_mode != prev_mode:
+            # None is UNKNOWN (mode missing, "" or not a str), never a mode:
+            # it neither fires the hook nor replaces the last known mode.
+            # As a mode, game -> None read as a game end in the supervisor,
+            # and the following None -> game was swallowed by the first-sight
+            # guard below, so game-start never fired (S144-T-2679).
+            if new_mode is not None and new_mode != prev_mode:
                 self._last_mode = new_mode
                 if self._on_mode_transition is not None and prev_mode is not None:
                     try:
@@ -325,6 +330,8 @@ class FileIngest:
         Only a str mode counts: str() of a bool / number / container
         (mode=True read as "true") would fire a bogus mode transition. A
         non-str phase already matches no branch (== / tuple membership).
+        None means UNKNOWN: _check_one keeps the last known mode and fires
+        nothing on it.
         """
         raw_mode = health.get("mode")
         health_mode = (raw_mode.lower() or None) if isinstance(raw_mode, str) else None

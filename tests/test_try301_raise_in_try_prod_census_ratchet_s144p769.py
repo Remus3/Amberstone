@@ -17,6 +17,9 @@ counted, not rewritten.
   under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 83 findings in 50 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -181,7 +184,7 @@ def test_every_site_is_a_raise_in_a_handled_try_body():
         raised[ast.unparse(exc)] += 1
         checked += 1
     assert checked == 83
-    assert dict(handlers) == {1: 69, 2: 8, 3: 6}, f"the handler-count split moved: {dict(handlers)}"
+    assert dict(handlers) == {1: 68, 2: 8, 3: 7}, f"the handler-count split moved: {dict(handlers)}"
     named = {k: raised[k] for k in ("ValueError", "RuntimeError", "OSError", "TypeError")}
     assert named == {"ValueError": 33, "RuntimeError": 9, "OSError": 7, "TypeError": 7}, f"the raised-type split moved: {named}"
 

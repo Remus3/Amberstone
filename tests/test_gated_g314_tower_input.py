@@ -257,7 +257,7 @@ def test_cli_grade_file(tmp_path, capsys):
     assert out.startswith("G3-14 tower input: PASS") and "not a tick" in out
     assert g.main(["--grade", str(p), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["verdict"] == "PASS"
-    assert g.main(["--grade", str(tmp_path / "missing.jsonl")]) == 1
+    assert g.main(["--grade", str(tmp_path / "missing.jsonl")]) == g.REFUSED  # S144-T-2440
     assert str(tmp_path) not in capsys.readouterr().err
 
 

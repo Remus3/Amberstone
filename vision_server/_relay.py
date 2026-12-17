@@ -158,6 +158,13 @@ def lcu_get_result(cmd_id: int) -> dict | None:
 # -- Live Client API relay --------------------------------------------------
 _liveclient_lock = threading.Lock()
 _liveclient: dict = {"data": None, "ts": 0.0, "size": 0}
+# s144 true-audit (S144-T-2583): a write counter, bumped under _liveclient_lock
+# on every _liveclient write. A self-read notes it before its :2999 fetch and
+# writes only if it is unchanged afterwards, so a push that landed during the
+# fetch is never overwritten by the older read (whose ts was taken before the
+# fetch, so the cache ts moved backward too). A counter, not a ts compare:
+# time.time() has a coarse tick on Windows and two writes can share one.
+_liveclient_writes = [0]
 
 # 1-PC self-heal config (ADR-011). League's :2999 is HTTPS with a self-signed
 # Riot cert; verify=off like every other RC reader (poller, lcu_client).
@@ -168,24 +175,77 @@ _LIVE_API_URL = f"https://{GAME_HOST}:2999/liveclientdata/allgamedata"
 _SELF_READ_STALE_S = 2.0          # serve the cache as-is when fresher than this
 _SELF_READ_MIN_INTERVAL_S = 1.5   # min gap between :2999 self-read attempts
 _SELF_READ_TIMEOUT_S = 1.0
+# s144 true-audit (S144-T-2581): the body is read under a byte cap, the same
+# 10 MiB the relay agent applies to this endpoint (tools/liveclient_relay.py
+# MAX_PAYLOAD_BYTES, S144-T-2348) and the upload route applies to the pushed
+# copy (vision_server/_http.py MAX_BODY_BYTES). A real allgamedata body is a
+# small fraction of it.
+_SELF_READ_MAX_BYTES = 10 * 1024 * 1024
+# s144 true-audit (S144-T-2582): _SELF_READ_TIMEOUT_S bounds each socket
+# operation, not the read, so a body that keeps trickling held the caller (a
+# /latest-liveclient request thread) for as long as it trickled. The whole
+# fetch now ends by this monotonic deadline.
+_SELF_READ_DEADLINE_S = 2.0
+_SELF_READ_CHUNK = 64 * 1024
 _self_read_ssl = client_context_noverify()   # RM-752 floor; S144-P-743 (was the private ssl call)
 _self_read_lock = threading.Lock()
 _last_self_read_attempt = 0.0
+# A refused :2999 body (over the cap or past the deadline) is logged at most
+# once per _REFUSAL_LOG_EVERY_S, keyed on the monotonic clock: the throttle
+# allows a self-read every 1.5 s, so an unthrottled warning would write one
+# line per attempt for as long as the anomaly lasts.
+_REFUSAL_LOG_EVERY_S = 60.0
+_last_refusal_log = [float("-inf")]
+
+
+def _note_refusal(why: str) -> None:
+    mono = time.monotonic()
+    if mono - _last_refusal_log[0] >= _REFUSAL_LOG_EVERY_S:
+        _last_refusal_log[0] = mono
+        log.warning("liveclient self-read refused: %s", why)
+
+
+def _read_capped(r: object, deadline: float) -> bytes | None:
+    # The :2999 body, or None (after logging why) when it passes
+    # _SELF_READ_MAX_BYTES or the read is still running at `deadline`. Never
+    # asks the response for more than one byte past the cap.
+    chunks = []
+    total = 0
+    while True:
+        if time.monotonic() > deadline:
+            _note_refusal(f"body read past {_SELF_READ_DEADLINE_S} s")
+            return None
+        want = min(_SELF_READ_CHUNK, _SELF_READ_MAX_BYTES + 1 - total)
+        chunk = r.read(want)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > _SELF_READ_MAX_BYTES:
+            _note_refusal(f"body over {_SELF_READ_MAX_BYTES} bytes")
+            return None
 
 
 def _fetch_liveclient_direct():
     """One in-process read of Riot's :2999 /allgamedata. Returns the parsed
     dict or None on any failure (no game -> instant localhost connection
-    refusal; not a timeout). Patchable seam for tests."""
+    refusal; not a timeout). Patchable seam for tests.
+
+    The body is read under _SELF_READ_MAX_BYTES and _SELF_READ_DEADLINE_S; an
+    empty object is None too (S144-T-2584: it is not a snapshot)."""
+    deadline = time.monotonic() + _SELF_READ_DEADLINE_S
     try:
         req = urllib.request.Request(_LIVE_API_URL)
         with urllib.request.urlopen(
             req, context=_self_read_ssl, timeout=_SELF_READ_TIMEOUT_S
         ) as r:
-            parsed = json.loads(r.read())
+            body = _read_capped(r, deadline)
+        if body is None:
+            return None
+        parsed = json.loads(body)
     except Exception:  # noqa: BLE001
         return None
-    return parsed if isinstance(parsed, dict) else None
+    return parsed if isinstance(parsed, dict) and parsed else None
 
 
 def _reset_self_read_state() -> None:
@@ -193,6 +253,7 @@ def _reset_self_read_state() -> None:
     global _last_self_read_attempt
     with _self_read_lock:
         _last_self_read_attempt = 0.0
+    _last_refusal_log[0] = float("-inf")
     with _liveclient_lock:
         _liveclient.update({"data": None, "ts": 0.0, "size": 0})
         _liveclient.pop("source", None)
@@ -217,10 +278,17 @@ def _maybe_self_read():
         if mono - _last_self_read_attempt < _SELF_READ_MIN_INTERVAL_S:
             return None
         _last_self_read_attempt = mono
+    with _liveclient_lock:
+        writes_before = _liveclient_writes[0]
     parsed = _fetch_liveclient_direct()
     if not isinstance(parsed, dict):
         return None
     with _liveclient_lock:
+        if _liveclient_writes[0] != writes_before:
+            # S144-T-2583: a write landed while :2999 was being read; it is
+            # newer than this read's start, so it stays and is served.
+            return dict(_liveclient)
+        _liveclient_writes[0] += 1
         _liveclient.update(
             {"data": parsed, "ts": now, "size": 0, "source": "self_read"}
         )
@@ -264,10 +332,16 @@ def handle_upload_liveclient(body: bytes) -> dict:
     # malfunctioning agent did not merely pass through, it actively SUPPRESSED
     # the :2999 self-read that exists to keep coaching alive when that agent
     # fails, for 2 s per push.
-    if not isinstance(parsed, dict):
+    #
+    # s144 true-audit (S144-T-2584): an EMPTY object is refused too. GET
+    # /latest-liveclient serves an empty "data" as 404 no_liveclient_yet, so
+    # caching {} replaced the last good snapshot with nothing usable while its
+    # fresh ts suppressed the self-read, the same suppression as above.
+    if not isinstance(parsed, dict) or not parsed:
         _record("liveclient_upload", int((time.time() - t0) * 1000), ok=False)
         return {"error": "bad_body"}
     with _liveclient_lock:
+        _liveclient_writes[0] += 1
         # AUDIT 2026-08-30 (lane 8 cycle 25): the ack used to be built from
         # _liveclient["ts"] AFTER this block released the lock, so a second
         # upload landing in between made the agent's ack report a timestamp

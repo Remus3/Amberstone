@@ -49,6 +49,11 @@ A blank or non-string champion or API key is treated as missing, so it never
 spends a Haiku call or writes a key. A failed store write is logged and
 reported (None / False / verdict "save_failed"), never raised.
 (s144 true-audit, S144-T-1313..1318.)
+
+The Haiku prompt is 7-bit ASCII, and every stored history field and the
+champion reach it through core.prompt_sanitize with a length cap, so a
+hand edit or a model-written label cannot forge a prompt line or carry an
+override phrase in (second pass, S144-T-2623..2626).
 """
 from __future__ import annotations
 
@@ -62,8 +67,19 @@ from pathlib import Path
 from typing import Any
 
 from core.polled_json import atomic_write_json, atomic_write_text
+from core.prompt_sanitize import clean, clean_iter
 
 logger = logging.getLogger("rc.coaches.experimental")
+
+# Prompt caps (S144-T-2624): a stored label / item / champion, a short
+# stored token (iteration, grade, kda, kp, verdict, rune name) and one whole
+# history line. 60 matches the label cap _parse_haiku already applies.
+_FIELD_CAP = 60
+_SHORT_FIELD_CAP = 24
+_LINE_CAP = 400
+# The longest item display name is well under this; a longer Items token is
+# a sentence the model wrote, not an item (S144-T-2626).
+_ITEM_NAME_CAP = 60
 
 # Serialises every load-modify-save of the builds store inside this process.
 # Never held across the Haiku call: _create_iteration reloads after it.
@@ -257,11 +273,12 @@ def _parse_haiku(raw: str) -> dict:
             break
     while len(summ_ids) < 2:
         summ_ids.append(4 if 4 not in summ_ids else 32)
-    # Items (split on comma), first occurrence of each kept.
+    # Items (split on comma), first occurrence of each kept; a token longer
+    # than any item name is prose, not an item (S144-T-2626).
     items: list[str] = []
     for tok in fields["items"].split(","):
         name = tok.strip()
-        if name and name not in items:
+        if name and len(name) <= _ITEM_NAME_CAP and name not in items:
             items.append(name)
     items = items[:6]
     return {
@@ -273,31 +290,52 @@ def _parse_haiku(raw: str) -> dict:
     }
 
 
+def _prompt_field(value: object, cap: int = _FIELD_CAP) -> str:
+    """One stored value as a prompt-safe single line, "?" when empty.
+
+    The store is hand-editable and its labels, runes and items were written
+    by the model, so a value may carry a newline, an override phrase or any
+    length (S144-T-2624).
+    """
+    return clean(value, max_len=cap) or "?"
+
+
 def _build_history_block(history: list[dict]) -> str:
-    """Format prior attempts compactly so Haiku can reason about them."""
+    """Format prior attempts compactly so Haiku can reason about them.
+
+    One ASCII line per attempt (S144-T-2623). Every field is cleaned and
+    capped on its own, then the lines go through clean_iter, which also
+    catches an override phrase split across two fields, two items or two
+    attempts - the caller joins the lines with a newline, the separator
+    clean_iter checks with (S144-T-2624).
+    """
     if not history:
         return "  (none - this is the first attempt)"
     lines = []
     entries = [h for h in history if isinstance(h, dict)]
     for entry in entries[-6:]:           # last 6 attempts is plenty of context
-        it = entry.get("iteration", "?")
-        label = entry.get("label", "?")
+        it = _prompt_field(entry.get("iteration"), _SHORT_FIELD_CAP)
+        label = _prompt_field(entry.get("label"))
         runes = entry.get("runes")
         runes = runes if isinstance(runes, dict) else {}
         items = entry.get("items")
-        items = [str(i) for i in items] if isinstance(items, list) else []
+        items = items if isinstance(items, list) else []
         result = entry.get("result")
         result = result if isinstance(result, dict) else {}
-        grade = result.get("grade", "?")
-        kda = result.get("kda_str", "?")
-        kp = result.get("kp_pct", "?")
-        verdict = entry.get("verdict", "?")
-        item_short = ", ".join(items[:4]) + (", ..." if len(items) > 4 else "")
+        grade = _prompt_field(result.get("grade"), _SHORT_FIELD_CAP)
+        kda = _prompt_field(result.get("kda_str"), _SHORT_FIELD_CAP)
+        kp = _prompt_field(result.get("kp_pct"), _SHORT_FIELD_CAP)
+        verdict = _prompt_field(entry.get("verdict"), _SHORT_FIELD_CAP)
+        keystone = _prompt_field(runes.get("keystone"), _SHORT_FIELD_CAP)
+        primary = _prompt_field(runes.get("primary"), _SHORT_FIELD_CAP)
+        item_short = ", ".join(_prompt_field(i) for i in items[:4])
+        item_short += ", ..." if len(items) > 4 else ""
         lines.append(
-            f"  it.{it} ({label}): {runes.get('keystone','?')}/{runes.get('primary','?')} "
-            f"\u2192 {item_short} | grade={grade} kda={kda} kp={kp}% verdict={verdict}"
+            f"  it.{it} ({label}): {keystone}/{primary} "
+            f"-> {item_short} | grade={grade} kda={kda} kp={kp}% verdict={verdict}"
         )
-    return "\n".join(lines) or "  (none - this is the first attempt)"
+    return "\n".join(clean_iter(lines, max_len=_LINE_CAP)) or (
+        "  (none - this is the first attempt)")
 
 
 def _reply_text(resp: Any) -> str:
@@ -318,13 +356,17 @@ def _call_haiku(champion: str, history: list[dict], api_key: str) -> dict | None
         from core.cost_tracker import get_tracker as _gt
         if _gt().gate_disabled("champ_select"):
             return None
-    except Exception:  # noqa: BLE001
-        pass
+    # A gate that cannot be read stays open, as at every other gate_disabled
+    # site, but it is logged: the operator may believe this switch is off
+    # (S144-T-2625; champ_select_coach does the same).
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("experimental: spend gate unreadable: %s",
+                       type(exc).__name__)
     client = None
     try:
         import anthropic
         prompt = (
-            f"Champion: {champion}\n"
+            f"Champion: {_prompt_field(champion)}\n"
             f"Mode: ARAM Mayhem (queue 920) / ARAM (queue 450)\n\n"
             f"Prior attempts:\n{_build_history_block(history)}\n\n"
             f"Design the next experimental build."

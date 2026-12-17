@@ -29,9 +29,17 @@ external reference F; the rank tables are game rules, stated in our words):
   malformed hand-built ``SkillReading``, or a clock that is not an int /
   float within +-_MAX_GAME_TIME_S (bool, str, NaN, inf, a long int, 1e300)
   is "no reading" - nothing
-  transitions, nothing fires, nothing raises. A non-str champion is unknown,
-  and an unknown champion on one tick keeps the kit already stored in the
-  state rather than flipping to the standard kit.
+  transitions, nothing fires, nothing raises. A non-str or whitespace-only
+  champion is unknown, and an unknown champion on one tick keeps the kit
+  already stored in the state rather than flipping to the standard kit.
+* The carried state is untrusted too (s144 true-audit pass 2): a state that
+  is not a TrackerState, or one whose level, stamps or champion are
+  malformed, reads as unseen - the tick reseeds silently and the callout
+  is None, never a raise.
+* Champion identity is the normalised name: surrounding whitespace is
+  stripped and spaces, apostrophes and dots are ignored, case-insensitive,
+  so "Lee Sin" / "LeeSin" and "Kai'Sa" / "KaiSa" are one champion, not a
+  new game.
 
 Events (dicts, kind-tagged, ASCII):
   {"kind": "skill_point", "t_s", "unspent", "champion"}
@@ -115,15 +123,29 @@ SPECIAL_KITS = {
 
 
 def _champ(champion) -> str:
-    """The champion name, or "" (unknown) for anything that is not a str."""
-    return champion if isinstance(champion, str) else ""
+    """The stripped champion name, or "" (unknown) for a non-str."""
+    # A whitespace-only str strips to "" and is unknown too.
+    return champion.strip() if isinstance(champion, str) else ""
+
+
+def _champ_key(champion: object) -> str:
+    """Return the champion name without spaces, apostrophes or dots."""
+    # The display name "Lee Sin" / "Kai'Sa" / "Dr. Mundo" and the Match-V5 /
+    # DDragon key "LeeSin" / "KaiSa" / "DrMundo" give the same key.
+    return (_champ(champion).replace(" ", "").replace("'", "")
+            .replace(".", ""))
+
+
+def _same_champ(a: object, b: object) -> bool:
+    """Return True when ``a`` and ``b`` name one champion."""
+    # Case-insensitive, so "Cho'Gath" and the DDragon key "Chogath" agree.
+    return _champ_key(a).casefold() == _champ_key(b).casefold()
 
 
 def kit_rules(champion) -> KitRules:
     """Rules for ``champion`` (Live Client championName / Match-V5
     championName); unknown, empty or not a str -> the standard kit."""
-    key = _champ(champion).replace(" ", "").replace("'", "")
-    return SPECIAL_KITS.get(key, STANDARD)
+    return SPECIAL_KITS.get(_champ_key(champion), STANDARD)
 
 
 @dataclass(frozen=True)
@@ -285,16 +307,45 @@ class TrackerState:
     champion: str = ""
 
 
+# No real state holds more stamps than the open room across four slots.
+_MAX_HELD = len(SLOTS) * _MAX_RANK
+
+
+def _state_ok(state: object) -> bool:
+    """Return True for a TrackerState that ``step`` could have built."""
+    # That is a bool ``seen``, an int level in 0.._MAX_LEVEL, a tuple of at
+    # most _MAX_HELD stamps that are each a valid game time, and a str
+    # champion. A hand-built or corrupted state (a str stamp, a str level,
+    # ``since=None``, None itself) is not, and reads as unseen.
+    if not isinstance(state, TrackerState):
+        return False
+    if not isinstance(state.seen, bool) or not _is_int(state.level, 0,
+                                                       _MAX_LEVEL):
+        return False
+    since = state.since
+    if not isinstance(since, tuple) or len(since) > _MAX_HELD:
+        return False
+    if not isinstance(state.champion, str):
+        return False
+    return all(_game_time(s) is not None for s in since)
+
+
 def step(state: TrackerState, reading: SkillReading | None, now_s,
          champion) -> tuple:
     """Advance one tick. Returns (new_state, events).
 
-    A tick with no champion (or a non-str one) keeps the champion already
-    stored in ``state``: it is neither a new game nor a kit change."""
+    A tick with no champion (or a non-str or whitespace-only one) keeps
+    the champion already stored in ``state``: it is neither a new game nor
+    a kit change, and neither is another spelling of the same name. A
+    malformed ``state`` reads as unseen, so the tick reseeds silently."""
     t = _game_time(now_s)
     if t is None or not _valid(reading):
         return state, []
-    champ = _champ(champion) or state.champion
+    if not _state_ok(state):
+        state = TrackerState()
+    champ = _champ(champion)
+    if not champ or (state.champion and _same_champ(champ, state.champion)):
+        champ = state.champion
     n = spendable(reading, champ)
     new_game = (not state.seen or reading.level < state.level
                 or (state.champion and champ and champ != state.champion))
@@ -327,7 +378,7 @@ def skill_point_callout(state: TrackerState, now_s,
     suppression (dashboard/_state_builder.py suppress_live_envelope), so this
     row only renders where B4 allows it; wiring it is not a B4 bypass.
     """
-    if not state.since:
+    if not _state_ok(state) or not state.since:
         return None
     t = _game_time(now_s)
     start = _game_time(state.since[0])

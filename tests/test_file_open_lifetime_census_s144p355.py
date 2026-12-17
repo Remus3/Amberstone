@@ -30,6 +30,8 @@ binary-or-text reads, each a ``with`` item closed on every path (ops/loop/lane_b
 ops/loop/usage_cause.py ``_events``).
 The s181 re-land of the true-audit tail (RM-2131) added tools/console_flash_detector.py
 ``_ends_mid_line`` (S144-T-1733), a ``with`` item.
+The s197 true-audit landing turned unbounded ``read_text`` calls into bounded reads, each a ``with`` item, and
+gave tools/champion_loadout_validate_meta.py ``_write_backup`` an exclusive-create open closed by a ``with fh``.
 The kinds seen:
 builtin ``open``, ``io.open``, ``codecs`` / ``gzip`` / ``bz2`` / ``lzma`` / ``tarfile`` ``.open``,
 ``os.fdopen`` and ``zipfile.ZipFile``, plus a ``<receiver>.open(`` method call (``Path.open``)
@@ -56,8 +58,8 @@ _OPEN_MODULES = {"io", "codecs", "gzip", "bz2", "lzma", "tarfile"}
 _MODE = re.compile(r"^[rwaxbt+U]{1,4}$")
 
 # s185 C55 merge: +1 WITH (core/dashboard_origin.py status_file_origin, C56).
-_MEASURED_TOTAL = 225
-_MEASURED_NOT_WITH = 17
+_MEASURED_TOTAL = 235
+_MEASURED_NOT_WITH = 18
 
 _SINK = ("a process-lifetime --log-file sink for a one-shot CLI: it replaces sys.stdout and "
          "sys.stderr for the whole run and is released at interpreter exit, so no function "

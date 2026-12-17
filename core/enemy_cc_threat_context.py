@@ -55,12 +55,30 @@ FAIL-SOFT
     (a bare string is NOT iterated per character), a non-str entry, and a
     non-finite (NaN / inf) total or spell duration all degrade to "" or
     skip that one entry.
+
+RE-AUDIT (s144 true-audit, S144-T-2265..2268;
+tests/test_enemy_cc_threat_context_true_audit_s144t2265.py)
+    * A failure of the engine seam or the id resolver is a WARNING the
+      first time each (seam, exception class) is seen, DEBUG after. It was
+      DEBUG only, so a broken seam blanked the CC line in every coach with
+      nothing in the INFO-level log. The WARNING names the class only; the
+      exception text and traceback stay at DEBUG.
+    * A spell key must be a short alphanumeric token (the registry uses
+      Q / W / E / R). A blank or junk key is skipped like a non-finite
+      duration: it neither wins the best-spell pick (a blank winner used to
+      drop the whole champion) nor reaches the prompt verbatim.
+    * ``mode`` is stripped before the engine sees it, so " ARAM " keeps the
+      ARAM tenacity lift instead of silently reading as a non-ARAM mode.
+    * The ARAM-family mode set lives in the engine (``_is_aram_mode``); this
+      module carried a dead, drifting copy of it, now removed.
 """
 
 from __future__ import annotations
 
 import logging
 import math
+import re
+import threading
 from typing import Dict, Tuple
 
 try:
@@ -78,9 +96,34 @@ except ImportError:  # pragma: no cover - exercised only pre-merge
 
 _log = logging.getLogger(__name__)
 
-_ARAM_MODES = frozenset(
-    ("ARAM", "KIWI", "ARAM_5V5", "ARAM_MAYHEM", "aram", "kiwi")
-)
+# A renderable spell key: the registry's Q / W / E / R, with room for a
+# short future slot name. Anything else (blank, whitespace, a newline, a
+# phrase) is skipped rather than rendered into the coach prompt.
+_SPELL_KEY_RE = re.compile(r"[A-Za-z0-9]{1,4}")
+
+# (seam, exception class name) pairs already reported at WARNING. Coaches
+# call this from worker threads, so the check-and-add is locked.
+_WARNED: set[tuple[str, str]] = set()
+_WARNED_LOCK = threading.Lock()
+
+
+def _seam_failed(seam: str, exc: BaseException, subject: str) -> None:
+    """Log a fail-soft seam failure: WARNING once per (seam, class), then DEBUG."""
+    # The WARNING carries the exception CLASS only - its text can echo
+    # upstream data - and no traceback; both go to the DEBUG record, which
+    # is written on every failure, the first included.
+    key = (seam, type(exc).__name__)
+    with _WARNED_LOCK:
+        first = key not in _WARNED
+        _WARNED.add(key)
+    if first:
+        _log.warning(
+            "enemy_cc_threat: %s failed with %s; the CC threat line skips "
+            "the affected champion (repeats of this failure log at DEBUG)",
+            seam, key[1],
+        )
+    _log.debug("enemy_cc_threat: %s failed for %r", seam, subject,
+               exc_info=(type(exc), exc, exc.__traceback__))
 
 # (champion, spell_key) -> one-word CC kind hint.
 #
@@ -244,9 +287,8 @@ def _canonical_id(display: str) -> str:
         from core.archetype_picks import canonical_champion_id
 
         cid = canonical_champion_id(display)
-    except Exception:  # noqa: BLE001 - fail-soft resolver, never break a prompt
-        _log.debug("enemy_cc_threat: id resolve failed for %r", display,
-                   exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - fail-soft resolver, never break a prompt
+        _seam_failed("id resolve", exc, display)
         return display
     return cid if isinstance(cid, str) and cid else display
 
@@ -290,6 +332,9 @@ def enemy_cc_threat_line(
     """
     if not isinstance(mode, str) or not mode.strip():
         return ""
+    # The engine matches the mode exactly (after upper-casing), so a padded
+    # " ARAM " would lose the ARAM tenacity lift (S144-T-2267).
+    mode = mode.strip()
     if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
         return ""
     if not isinstance(enemies, (list, tuple)) or not enemies:
@@ -308,9 +353,8 @@ def enemy_cc_threat_line(
             continue
         try:
             result = compute_cc_pressure(cid, mode)
-        except Exception:  # noqa: BLE001 - engine seam is fail-soft by contract
-            _log.debug("enemy_cc_threat: compute_cc_pressure failed for %r",
-                       cid, exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - engine seam is fail-soft by contract
+            _seam_failed("compute_cc_pressure", exc, cid)
             continue
         if result is None:
             continue
@@ -324,13 +368,17 @@ def enemy_cc_threat_line(
         # post-tenacity value when ARAM/KIWI mode pumps it; SR mode
         # returns the same value (identity at tenacity=1.0). A
         # non-finite duration is skipped, so it neither wins nor hides
-        # a finite sibling.
+        # a finite sibling; so is a key that is not a short alphanumeric
+        # token (S144-T-2266: a blank key used to win and then drop the
+        # whole champion, and any other string rendered verbatim).
         best_spell_key = ""
         best_spell_dur = 0.0
         for sp in spells:
-            sp_key = getattr(sp, "spell_key", "") or ""
-            if not isinstance(sp_key, str):
+            sp_key = getattr(sp, "spell_key", "")
+            if (not isinstance(sp_key, str)
+                    or not _SPELL_KEY_RE.fullmatch(sp_key.strip())):
                 continue
+            sp_key = sp_key.strip()
             sp_dur = _finite_float(getattr(sp, "duration_post_tenacity_s", 0.0))
             if sp_dur is not None and sp_dur > best_spell_dur:
                 best_spell_dur = sp_dur

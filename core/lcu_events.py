@@ -27,7 +27,9 @@ kept non-repo per the name-scrub rule):
      for a transport that subscribes per endpoint (``endpoint_topic``).
   3. Every callback is isolated. One raising observer must not starve its
      siblings on the same URI - otherwise a single bad consumer silently
-     kills the whole event stream.
+     kills the whole event stream. An observer unsubscribed while a
+     dispatch is running (by itself or a sibling) is not called again, not
+     even later in that same dispatch.
   4. Entries are stamped with a GENERATION. After a socket reconnect the
      generation bumps, so payloads still in flight from the dead socket are
      dropped rather than replayed as if current. ``rearm()`` re-stamps the
@@ -50,6 +52,8 @@ import ssl
 import time
 from typing import Any, Callable
 
+from core.game_host import canonical_host
+
 _log = logging.getLogger(__name__)
 
 # LCU pushes every JSON API change on this one WAMP topic. Subscribing once
@@ -60,6 +64,8 @@ _WAMP_SUBSCRIBE = 5
 _WAMP_EVENT = 8
 
 DEFAULT_BACKOFF_SECONDS = (1.0, 2.0, 5.0, 10.0, 30.0)
+
+_MAX_PORT = 65535
 
 # A connection has to SURVIVE this long before the backoff ladder counts as
 # recovered. Resetting the moment the handshake completes means a socket that
@@ -93,6 +99,47 @@ def bus_enabled() -> bool:
         "no",
         "off",
     )
+
+
+def _is_event_topic(topic: object) -> bool:
+    # The firehose topic, or the per-endpoint form endpoint_topic() builds.
+    # Exact case: WAMP topic names are case-sensitive.
+    return isinstance(topic, str) and (
+        topic == WAMP_TOPIC or topic.startswith(WAMP_TOPIC + "_")
+    )
+
+
+def _checked_endpoint(
+    host: object, port: object, password: object,
+) -> tuple[str, int, str]:
+    # The bus puts host and port into the wss:// URL and sends the password
+    # in a Basic header on that request, so all three are checked HERE, where
+    # a bad value is still the caller's error. Unchecked, "evil.example/@x"
+    # built wss://evil.example/@x:<port>/ and sent the LCU password to
+    # evil.example; a bool port became 1, a float port was truncated, 0 and
+    # 65536 were kept; and a None host or password failed only inside run(),
+    # where the socket-fault catch logged it as a disconnect and retried
+    # forever. The host rule is core/game_host.py's canonical_host (the one
+    # RC_GAME_HOST passes), which also brackets an IPv6 literal - wss://::1:
+    # 2999/ is an InvalidURI. No message carries a value: the password is a
+    # secret, and the others need no echo to be fixed.
+    canonical = canonical_host(host)
+    if canonical is None:
+        msg = "LCU host is not a hostname or IP address"
+        raise ValueError(msg)
+    if isinstance(port, bool) or not isinstance(port, int):
+        msg = "LCU port must be an int"
+        raise TypeError(msg)
+    if not 0 < port <= _MAX_PORT:
+        msg = "LCU port must be in 1..65535"
+        raise ValueError(msg)
+    if not isinstance(password, str):
+        msg = "LCU password must be a str"
+        raise TypeError(msg)
+    if not password.strip():
+        msg = "LCU password must be non-blank"
+        raise ValueError(msg)
+    return canonical, port, password
 
 
 class _Entry:
@@ -137,10 +184,12 @@ class SubscriptionRegistry:
         ``/lol-champ-select/v1/session`` will see
         ``/lol-champ-select/v1/session/actions/3``.
 
-        ``uri`` must be a non-empty str and ``callback`` callable. Both are
-        checked HERE because dispatch matches URIs outside the per-callback
-        isolation: one non-str prefix registration made every dispatch raise,
-        so a single bad caller killed the stream for every observer.
+        ``uri`` must be a non-empty str, ``callback`` callable and ``prefix``
+        a bool. All three are checked HERE because dispatch matches URIs
+        outside the per-callback isolation: one non-str prefix registration
+        made every dispatch raise, so a single bad caller killed the stream
+        for every observer. A truthy non-bool such as "no" registered a
+        prefix listener that saw every child URI.
         """
         if not isinstance(uri, str):
             raise TypeError(f"uri must be a str, not {type(uri).__name__}")
@@ -148,6 +197,9 @@ class SubscriptionRegistry:
             raise ValueError("uri must not be empty")
         if not callable(callback):
             raise TypeError("callback must be callable")
+        if not isinstance(prefix, bool):
+            msg = "prefix must be a bool"
+            raise TypeError(msg)
         entry = _Entry(callback, prefix, self._generation)
         first = uri not in self._entries
         self._entries.setdefault(uri, []).append(entry)
@@ -162,9 +214,9 @@ class SubscriptionRegistry:
             if released:
                 return
             released = True
-            entries = self._entries.get(uri)
-            if entries is None:
-                return
+            # A URI whose list is gone reads as an empty list, so remove()
+            # takes the ValueError return below.
+            entries = self._entries.get(uri, [])
             try:
                 entries.remove(entry)
             except ValueError:
@@ -182,11 +234,19 @@ class SubscriptionRegistry:
 
         Exceptions raised by a callback are logged and swallowed so one bad
         observer cannot starve the others or kill the socket read loop.
+
+        The loops walk snapshots (a callback may subscribe or unsubscribe),
+        so each entry is checked against its URI's LIVE list before it is
+        called: an entry unsubscribed by an earlier callback of this dispatch
+        is never called after its unsubscribe returned. A listener subscribed
+        during the dispatch first sees the next event.
         """
         delivered = 0
         for registered_uri, entries in list(self._entries.items()):
             for entry in list(entries):
-                if entry.generation != self._generation:
+                # ``entries`` is the live list (unsubscribe removes from it);
+                # _Entry compares by identity.
+                if entry not in entries or entry.generation != self._generation:
                     continue
                 if not self._matches(registered_uri, uri, entry.prefix):
                     continue
@@ -238,9 +298,10 @@ class LcuEventBus:
     """
 
     def __init__(self, host: str, port: int, password: str) -> None:
-        self._host = host
-        self._port = int(port)
-        self._password = password
+        # Raises TypeError / ValueError on a host that is not a hostname or
+        # IP address, a port that is not an int in 1..65535, or a password
+        # that is not a non-blank str (_checked_endpoint).
+        self._host, self._port, self._password = _checked_endpoint(host, port, password)
         self.registry = SubscriptionRegistry()
         self._stop = asyncio.Event()
 
@@ -260,13 +321,9 @@ class LcuEventBus:
         return "Basic " + base64.b64encode(raw).decode()
 
     def _url(self) -> str:
-        # An IPv6 literal needs brackets: wss://::1:2999/ is an InvalidURI
-        # ("hostname isn't provided"), so an unbracketed one failed every
-        # connect and backed off forever.
-        host = self._host
-        if ":" in host and not host.startswith("["):
-            host = f"[{host}]"
-        return f"wss://{host}:{self._port}/"
+        # self._host is canonical (_checked_endpoint): an IPv6 literal is
+        # already bracketed, a hostname lower-cased.
+        return f"wss://{self._host}:{self._port}/"
 
     @staticmethod
     def _ssl_context() -> ssl.SSLContext:
@@ -382,7 +439,11 @@ class LcuEventBus:
     @staticmethod
     def _parse_event(raw: Any) -> tuple[str | None, Any]:
         """WAMP event frame -> (uri, data). Returns (None, None) on anything
-        that is not a well-formed OnJsonApiEvent payload."""
+        that is not a well-formed OnJsonApiEvent payload.
+
+        Well-formed: a list whose opcode is the int 8 (not 8.0 or True), whose
+        topic is ``OnJsonApiEvent`` or a per-endpoint ``OnJsonApiEvent_...``,
+        and whose body is a dict with a str ``uri``."""
         if isinstance(raw, (bytes, bytearray)):
             try:
                 raw = raw.decode()
@@ -398,7 +459,11 @@ class LcuEventBus:
             return None, None
         if not isinstance(frame, list) or len(frame) < 3:
             return None, None
-        if frame[0] != _WAMP_EVENT:
+        if (
+            type(frame[0]) is not int
+            or frame[0] != _WAMP_EVENT
+            or not _is_event_topic(frame[1])
+        ):
             return None, None
         body = frame[2]
         if not isinstance(body, dict):

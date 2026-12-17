@@ -8,7 +8,7 @@ high-KP carry game shows a >= grade vs OFF".
 WHY THE ROW AS FILED IS INERT. The fold reads ``gold_share_pct`` and ``kp_pct``
 from ``stats`` (fail-soft 0.0), and ``_component_score`` returns 0.0 for a raw
 0, so the fold adds 0.0. None of the 3 callers puts either key in its stats
-dict (``dashboard/routes_post_game_rubric.py`` ``_serve_post_game_rubric``,
+dict (``dashboard/routes_post_game_rubric.py`` ``_build``,
 ``scripts/postmortem_analyze.py``, ``core/precomputed_replay_narrative.py``),
 so passing True alone changes no total_score and no letter. The filed ">="
 predicate then PASSES on equality - a vacuous pass. This tool measures it.
@@ -20,20 +20,28 @@ THREE GRADES PER GAME, from the stats dict the route itself builds
   fed       stats + gold_share_pct + kp_pct, assume_carry_share_grade=True
 gold_share_pct = 100 * operator gold_earned / team gold_earned; kp_pct =
 100 * (kills + assists) / team kills (``scripts/build_carry_benchmarks.py``
-definition), team = participants sharing the operator's team_id. Either is
-None (and left out of ``fed``) when its team total is 0.
+definition), team = participants sharing the operator's team_id. Every
+gold / kills / assists cell is read through the route's own ``_count`` and
+floored at 0, so a TEXT, negative or infinite cell counts 0 (never a
+traceback, a share past 100 percent or a NaN). Either share is None (and left
+out of ``fed``) when its team total is 0 or the operator has no team_id.
 
 PREDICATE (stated in the G7-18 row before any game):
   INERT       every graded game has as_filed == off (the row as filed moves
               nothing; expected until a caller feeds the two keys).
   LOWERED     some fed grade is BELOW off (monotonic contract broken) -> exit 3.
 Exit 0 = report produced and no fed grade lowered; 1 = no gradable game (or
---match-id not found / no operator row); 2 = db or operator state absent;
-3 = LOWERED.
+--match-id not found / no operator row); 2 = db or operator state absent, the
+db unreadable (``DB_ERROR``: corrupt, wrong schema, or a lone WAL sidecar), or
+a usage error (an empty ``--match-id``); 3 = LOWERED. Output is strict JSON.
 
-READ-ONLY: sqlite ``mode=ro``; corpus mode prints aggregates only, never a
-match id or player id. ``--match-id`` prints that one game's three grades for
-the in-game drain to hold against the rendered post-game dial.
+READ-ONLY: sqlite ``mode=ro`` on a percent-encoded URI (a '#' or '%' in the
+checkout path opens the right file), ``immutable=1`` when no sidecar is
+present, because a plain read-only open of a WAL database (rewind_history.db
+runs WAL) CREATES ``-wal`` / ``-shm`` beside it and leaves them. Corpus mode
+prints aggregates only, never a match id or player id. ``--match-id`` (stripped
+like the route strips it) prints that one game's three grades for the in-game
+drain to hold against the rendered post-game dial.
 
 USAGE (from a worktree it reads the MAIN checkout's data/)
     python tools/gated_g718_carry_fold.py
@@ -55,7 +63,8 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core.post_game_rubric import compute_role_grade  # noqa: E402
-from dashboard.routes_post_game_rubric import _fetch_match_and_row  # noqa: E402
+from dashboard._context import _ro_uri as _encoded_ro_uri  # noqa: E402
+from dashboard.routes_post_game_rubric import _count, _fetch_match_and_row  # noqa: E402
 from tools.gated_frame_readback import main_checkout  # noqa: E402
 
 DB_REL = Path("data") / "rewind_history.db"
@@ -68,11 +77,41 @@ def data_root(root: Path = _ROOT) -> Path:
     return main_checkout(root) or root
 
 
+def ro_uri(db: Path) -> str | None:
+    """Return a read-only sqlite URI for ``db`` that creates no file, or None.
+
+    Percent-encoded by ``dashboard._context._ro_uri`` (an f-string
+    ``file:{path}`` let a '#' end the path and a '%41' decode). With no
+    ``-wal`` / ``-shm`` / ``-journal`` beside the db it is read
+    ``immutable=1``: a plain ``mode=ro`` open of a WAL database CREATES both
+    WAL sidecars and leaves them (measured). With both WAL sidecars (a live
+    writer, or a crash) or a rollback journal present the plain read-only
+    open is used, so it sees the WAL content and refuses a hot journal. A
+    lone ``-wal`` or ``-shm`` would make the plain open create its partner,
+    so it is refused (None) rather than written.
+    """
+    path = Path(db).resolve()
+    wal, shm, journal = (Path(f"{path}{s}").exists() for s in ("-wal", "-shm", "-journal"))
+    if wal != shm:
+        return None
+    uri = _encoded_ro_uri(path)
+    return uri if (wal or journal) else uri + "&immutable=1"
+
+
+def _dump(obj: object, indent: int | None = None) -> str:
+    """Strict JSON: a NaN or inf raises instead of printing a non-JSON token."""
+    return json.dumps(obj, indent=indent, allow_nan=False)
+
+
 def load_puuids(state_path: Path) -> tuple[str, ...]:
-    """(current, stale) operator ids from the rewind state file; () when absent."""
+    """Return (current, stale) operator ids from the rewind state file; () when absent.
+
+    ValueError covers a JSONDecodeError and an int past the digit limit;
+    RecursionError a too-deep document. Each reads as an absent state.
+    """
     try:
         data = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         return ()
     if not isinstance(data, dict):
         return ()
@@ -82,7 +121,7 @@ def load_puuids(state_path: Path) -> tuple[str, ...]:
 
 
 def route_stats(row: dict) -> dict:
-    """The exact stats dict ``_serve_post_game_rubric`` builds from its row."""
+    """Return the exact stats dict the route's ``_build`` makes from its row."""
     return {
         "kills": row["kills"],
         "deaths": row["deaths"],
@@ -97,19 +136,31 @@ def route_stats(row: dict) -> dict:
 
 def team_shares(conn: sqlite3.Connection, match_id: str,
                 puuid: str) -> tuple[float | None, float | None]:
-    """(gold_share_pct, kp_pct) for ``puuid`` in ``match_id``; None per axis on a 0 total."""
+    """(gold_share_pct, kp_pct) for ``puuid`` in ``match_id``; None per axis on a 0 total.
+
+    The team totals are summed HERE over the same per-cell reading as the
+    operator's own cells (``_amount``), not by SQL ``SUM``, which would read a
+    TEXT cell differently from the operator's own value. A NULL team_id joins
+    no team, so both axes are None.
+    """
     me = conn.execute(
         "SELECT team_id, gold_earned, kills, assists FROM participants "
         "WHERE match_id=? AND puuid=? LIMIT 1", (match_id, puuid)).fetchone()
     if me is None:
         return None, None
-    team_gold, team_kills = conn.execute(
-        "SELECT COALESCE(SUM(gold_earned), 0), COALESCE(SUM(kills), 0) "
-        "FROM participants WHERE match_id=? AND team_id=?",
-        (match_id, me[0])).fetchone()
-    gold = 100.0 * float(me[1] or 0) / team_gold if team_gold else None
-    kp = 100.0 * float((me[2] or 0) + (me[3] or 0)) / team_kills if team_kills else None
+    team = conn.execute(
+        "SELECT gold_earned, kills FROM participants WHERE match_id=? AND team_id=?",
+        (match_id, me[0])).fetchall()
+    team_gold = sum(_amount(r[0]) for r in team)
+    team_kills = sum(_amount(r[1]) for r in team)
+    gold = 100.0 * _amount(me[1]) / team_gold if team_gold else None
+    kp = 100.0 * (_amount(me[2]) + _amount(me[3])) / team_kills if team_kills else None
     return gold, kp
+
+
+def _amount(value: object) -> int:
+    """One gold / kills / assists cell as the route counts it, floored at 0."""
+    return max(0, _count(value))
 
 
 def grade_three(stats: dict, role: str, gold_share: float | None,
@@ -196,35 +247,53 @@ def main(argv: list[str] | None = None) -> int:
                     help="include non-SR games (default: map 11 CLASSIC only)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    match_id = None
+    if args.match_id is not None:
+        # The route strips its match_id; an empty one is a usage error here,
+        # never a silent fall-through into a corpus run.
+        match_id = args.match_id.strip()
+        if not match_id:
+            ap.error("--match-id must name a game")
 
     root = args.root or data_root()
     db, state = root / DB_REL, root / STATE_REL
     puuids = load_puuids(state)
     if not db.is_file() or not puuids:
-        print(json.dumps({"verdict": "ABSENT", "db": db.is_file(), "state": bool(puuids)}))
+        print(_dump({"verdict": "ABSENT", "db": db.is_file(), "state": bool(puuids)}))
         return 2
-    conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=2.0)
+    uri = ro_uri(db)
+    if uri is None:
+        print(_dump({"verdict": "DB_ERROR", "error": "lone WAL sidecar"}))
+        return 2
     try:
-        if args.match_id:
-            one = grade_match(conn, args.match_id, puuids)
-            if one is None:
-                print(json.dumps({"verdict": "NOT_FOUND"}))
-                return 1
-            lowered = one["fed"]["total_score"] < one["off"]["total_score"]
-            one["verdict"] = "LOWERED" if lowered else (
-                "INERT" if one["as_filed"] == one["off"] else "MOVES_AS_FILED")
-            print(json.dumps(one, indent=None if args.json else 2))
-            return 3 if lowered else 0
-        results = [r for r in (grade_match(conn, m, puuids)
-                               for m in corpus_match_ids(conn, args.all_modes))
-                   if r is not None]
-    finally:
-        conn.close()
+        conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+        try:
+            if match_id is not None:
+                one = grade_match(conn, match_id, puuids)
+            else:
+                results = [r for r in (grade_match(conn, m, puuids)
+                                       for m in corpus_match_ids(conn, args.all_modes))
+                           if r is not None]
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        # The type only: a sqlite message can carry a path or a column name.
+        print(_dump({"verdict": "DB_ERROR", "error": type(exc).__name__}))
+        return 2
+    if match_id is not None:
+        if one is None:
+            print(_dump({"verdict": "NOT_FOUND"}))
+            return 1
+        lowered = one["fed"]["total_score"] < one["off"]["total_score"]
+        one["verdict"] = "LOWERED" if lowered else (
+            "INERT" if one["as_filed"] == one["off"] else "MOVES_AS_FILED")
+        print(_dump(one, indent=None if args.json else 2))
+        return 3 if lowered else 0
     summary = summarize(results)
     summary["verdict"] = _verdict(summary)
     summary["scope"] = "all modes" if args.all_modes else "map 11 CLASSIC"
     if args.json:
-        print(json.dumps(summary))
+        print(_dump(summary))
     else:
         for k, v in summary.items():
             print(f"{k}: {v}")

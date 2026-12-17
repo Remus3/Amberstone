@@ -366,11 +366,15 @@ def _names_owned_variant(build_key, owned_key) -> bool:
 
 
 def _push_to_front(build: list[str], predicate, max_pos: int = 2) -> None:
-    """If a matching item exists at position >= max_pos, move it to
-    position 0. Mutates in place; first match wins."""
+    """If no item in the first `max_pos` positions matches, move the first
+    match to position 0. Mutates in place. A match already inside that
+    window leaves the curated order alone - the old loop skipped it and
+    pulled the NEXT match forward, a second counter ahead of the curated
+    first item (S144-T-2643: 15 live arena entries, e.g. Kai'Sa)."""
     for i, item in enumerate(build):
-        if predicate(item) and i >= max_pos:
-            build.insert(0, build.pop(i))
+        if predicate(item):
+            if i >= max_pos:
+                build.insert(0, build.pop(i))
             return
 
 
@@ -379,15 +383,25 @@ def _has_match(build: list[str], predicate) -> bool:
 
 
 def _substitute_in_build(build: list[str], sub_map: dict[str, str]) -> bool:
-    """Replace the first item present in `sub_map` with its mapped value.
-    Returns True on substitution. No-op if no item matches or the
-    mapped value equals the original.
+    """Replace the first item naming a `sub_map` key with its mapped value.
+    A key is matched by `_same_item` (any case, a spelling variant, a
+    parenthetical note), not by exact string (S144-T-2644). Returns True
+    on substitution. No-op if no item matches or the mapped value names
+    the same item as the original.
     """
+    subs = [
+        (_item_key(src), dst) for src, dst in sub_map.items()
+        if isinstance(src, str) and isinstance(dst, str) and dst.strip()
+    ]
     for i, item in enumerate(build):
-        replacement = sub_map.get(item)
-        if replacement and replacement != item:
-            build[i] = replacement
-            return True
+        key = _item_key(item)
+        if not key[0]:
+            continue
+        for src_key, replacement in subs:
+            if (src_key[0] and _same_item(key, src_key)
+                    and not _same_item(key, _item_key(replacement))):
+                build[i] = replacement.strip()
+                return True
     return False
 
 

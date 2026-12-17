@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
 import logging
 import ssl
@@ -43,6 +44,23 @@ from core.riot_retry import fetch_unthrottled  # noqa: E402
 
 _LOCKFILE = Path(r"C:\Riot Games\League of Legends\lockfile")
 _DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "rewind_history.db"
+_MAX_TCP_PORT = 65535
+
+
+def _lockfile_port_and_password(lockfile: Path) -> tuple[int, str]:
+    """(port, password) from an LCU lockfile; errors quote no field (S144-T-2359).
+
+    Raises:
+        ValueError: the port field is not a TCP port.
+
+    """
+    _name, _pid, port, pw, _proto = Path(lockfile).read_text(encoding="utf-8").split(":")
+    # The port is spliced into the request URL: "1@host" would move the request,
+    # and its Basic auth, off loopback. Digits only, and a real TCP port.
+    if not (port.isascii() and port.isdigit() and 0 < int(port) <= _MAX_TCP_PORT):
+        msg = "the LCU lockfile port field is not a TCP port"
+        raise ValueError(msg)
+    return int(port), pw
 
 
 class LcuReplayClient:
@@ -53,7 +71,7 @@ class LcuReplayClient:
     """
 
     def __init__(self, lockfile=_LOCKFILE):
-        _name, _pid, self.port, pw, _proto = Path(lockfile).read_text(encoding="utf-8").split(":")
+        self.port, pw = _lockfile_port_and_password(lockfile)
         self._ctx = ssl.create_default_context()
         self._ctx.check_hostname = False
         self._ctx.verify_mode = ssl.CERT_NONE
@@ -72,13 +90,16 @@ class LcuReplayClient:
                 return resp.status, (json.loads(body) if body else None)
         except urllib.error.HTTPError as exc:
             return exc.code, None
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            # HTTPException (IncompleteRead, BadStatusLine) is not an OSError: a
+            # client shutting down mid-response is still a skip (S144-T-2362).
             logging.getLogger("rc.rofl_archive").warning("LCU call %s failed: %s", path, exc)
             return None, None
 
     def game_version(self):
         _s, body = self._call("/lol-replays/v1/configuration")
-        return (body or {}).get("gameVersion")
+        # Any JSON value can come back; only an object carries the field (S144-T-2360).
+        return body.get("gameVersion") if isinstance(body, dict) else None
 
     def request_download(self, game_id):
         # The /graceful variant runs a real compatibility check first; the plain
@@ -88,30 +109,70 @@ class LcuReplayClient:
 
     def metadata(self, game_id):
         _s, body = self._call(f"/lol-replays/v1/metadata/{game_id}")
-        return body or {}
+        return body if isinstance(body, dict) else {}
 
 
 def _db_rows(db_path, limit=None):
-    """(match_id, patch) newest-first from rewind_history.db, read-only."""
+    """(match_id, patch) newest-first from rewind_history.db, read-only, or None."""
     import sqlite3
     q = "select match_id, patch from matches order by game_creation_ts desc"
     if limit:
         q += f" limit {int(limit)}"
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    # as_uri() percent-encodes the path: a raw f"file:{path}?mode=ro" cut the URI
+    # at a '#' (mode=ro lost, a different file opened read-write and created) and
+    # decoded a '%xx' (S144-T-2356).
+    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
     try:
-        return list(con.execute(q))
-    finally:
-        con.close()
+        con = sqlite3.connect(uri, uri=True)
+        try:
+            return list(con.execute(q))
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        # A missing, locked, corrupt or schema-less DB is a pull SKIP; it must not
+        # stop the archive step, which needs no DB (S144-T-2357).
+        logging.getLogger("rc.rofl_archive").warning(
+            "match DB %s unreadable (%s) - LCU pull skipped", db_path, exc,
+        )
+        return None
+
+
+def _limit_arg(text: str) -> int:
+    """--limit: a whole number of at least 1 (S144-T-2358).
+
+    Raises:
+        argparse.ArgumentTypeError: the text is not one.
+
+    """
+    # 0 skipped the LIMIT clause and SQLite reads LIMIT -n as no limit, so both
+    # read the WHOLE table.
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        msg = "must be a whole number of at least 1"
+        raise argparse.ArgumentTypeError(msg)
+    return value
+
+
+def _nothing_to_pull(rows: list | None) -> str:
+    """Why an LCU pull found nothing; None rows = the DB was unreadable."""
+    if rows is None:
+        return "pull SKIPPED - the match DB could not be read (warning above)"
+    return ("nothing to pull: no match in the DB is on the current patch "
+            "(replays are patch-locked, so older matches can never be fetched)")
 
 
 def _lcu_replays_path():
     """Ask the running client for its Replays directory.
 
-    Returns None if the client is not up or the call fails - the caller falls
-    back to the default path rather than treating this as fatal.
+    Returns None if the client is not up, the call fails or the answer is not
+    an absolute path - the caller falls back to the default path rather than
+    treating this as fatal.
     """
     try:
-        _name, _pid, port, pw, _proto = _LOCKFILE.read_text(encoding="utf-8").split(":")
+        port, pw = _lockfile_port_and_password(_LOCKFILE)
     except (OSError, ValueError) as exc:
         logging.getLogger("rc.rofl_archive").info(
             "LCU lockfile unavailable (%s) - using the default replays path", exc
@@ -127,12 +188,21 @@ def _lcu_replays_path():
     )
     try:
         with urllib.request.urlopen(req, context=ctx, timeout=8) as resp:
-            return Path(json.loads(resp.read()))
-    except (OSError, ValueError) as exc:
+            answer = json.loads(resp.read())
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         logging.getLogger("rc.rofl_archive").info(
             "LCU replays-path query failed (%s) - using the default", exc
         )
         return None
+    # "" is Path(".") and a relative answer resolves against the CURRENT
+    # directory: either would archive whatever sits there (S144-T-2361).
+    if (not isinstance(answer, str) or not answer.strip()
+            or not Path(answer).is_absolute()):
+        logging.getLogger("rc.rofl_archive").info(
+            "LCU replays-path answer is not an absolute path - using the default",
+        )
+        return None
+    return Path(answer)
 
 
 def _api_pull(accounts, archive, index) -> int:
@@ -234,7 +304,7 @@ def main(argv=None) -> int:
                     help="Riot ID to pull for; repeatable. Defaults to both "
                          "live accounts.")
     ap.add_argument("--db", default=None, help="rewind_history.db path (--pull)")
-    ap.add_argument("--limit", type=int, default=50,
+    ap.add_argument("--limit", type=_limit_arg, default=50,
                     help="max matches to consider when pulling (default 50)")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
@@ -311,14 +381,13 @@ def main(argv=None) -> int:
     if pull_client is not None and current:
         known = set(rofl_archive.load_index(index).get("replays", {}))
         rows = _db_rows(db, args.limit)
-        pullable = rofl_archive.select_pullable(rows, current, already=known)
+        pullable = rofl_archive.select_pullable(rows or [], current, already=known)
         print(f"client patch {current} (gameVersion {gv})")
-        print(f"considered {len(rows)} match(es) -> {len(pullable)} on the current patch")
+        print(f"considered {len(rows or [])} match(es) -> {len(pullable)} on the current patch")
         if not pullable:
             # Expected whenever the DB has not caught up to the live patch.
             # Say so plainly rather than printing a silent zero.
-            print("nothing to pull: no match in the DB is on the current patch "
-                  "(replays are patch-locked, so older matches can never be fetched)")
+            print(_nothing_to_pull(rows))
         else:
             pr = rofl_archive.pull_replays(pullable, client)
             print(f"pull: downloaded={len(pr.downloaded)} "

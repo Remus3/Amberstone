@@ -121,6 +121,18 @@ counts and the token are read from the text before ``newest:`` only, and an
 entries row with no token is ``OK``, which is the only status the writer
 renders that way.
 
+READS ARE BOUNDED (second s144 true-audit pass). The writer re-renders until
+status.md fits ``STATUS_MAX_BYTES`` (4096 bytes), so this route reads at most
+``_READ_CAP`` (16 times that) and grades the complete lines inside it; a line
+the cap cuts is dropped, never half-parsed, and ``status_truncated`` says so.
+Only a file the writer never emits can reach the cap, so on every writer file
+the two entry points still read the same bytes. ``per_code`` is capped at
+``_ROW_CAP`` rows and ``per_code_dropped`` counts the rest. The scrub covers
+every path shape, not only the drive-letter and backslash-UNC ones: a
+forward-slash UNC or ``file://`` URL, an MSYS ``/c/...`` or POSIX absolute path,
+and a ``~/`` home path. Pinned by
+``tests/test_routes_moon_sync_true_audit_s144_pass2.py`` (S144-T-2636..2638).
+
 READS DO NOT WRITE. This route creates no directory (not even the state dir),
 writes no file and touches no mtime. Pinned by
 ``test_route_reads_only_and_creates_nothing``, whose absent-directory arm is
@@ -160,8 +172,24 @@ _NOT_CODES = frozenset({"NEW", "WITHDRAWN"})
 _KV = re.compile(r"^-\s*([^:]+):\s*(.*)$")
 # A participant code, or the poller's code_for() name for an unmapped root.
 _CODE = re.compile(r"^(?:[A-Z][A-Z0-9_-]{0,7}|UNMAPPED-\d{1,6})$")
-# A drive-letter or UNC path run, up to the next separator of a list.
-_PATHISH = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\)[^,;]*")
+# A path run, up to the next separator of a list: a drive letter, a
+# backslash UNC or device path, a forward-slash UNC or file:// URL, a ~ home
+# path, or an MSYS / POSIX absolute path of two or more segments (the
+# lookbehind keeps "3/4" and "w/o" in plain prose).
+_PATHISH = re.compile(
+    r"(?:file:)?"
+    r"(?:[A-Za-z]:[\\/]|\\\\|//|~[\\/]|(?<![\w./~-])/[^\s/,;]+/)"
+    r"[^,;]*",
+)
+
+# The writer caps status.md at STATUS_MAX_BYTES (4096) in
+# tools/moon_sync_poller.py; this route reads at most 16 times that, so only a
+# file the writer never emits is cut (S144-T-2636).
+_READ_CAP = 64 * 1024
+
+# One Fleet row per participant is the writer's shape; past this many rows the
+# file is junk, and the rest are counted, never served (S144-T-2637).
+_ROW_CAP = 64
 
 # Where the status rule's date arithmetic saturates. The poller grades epoch
 # floats, which never overflow; a datetime past either end raises instead.
@@ -200,6 +228,20 @@ def _state_dir_path() -> Path:
 def _scrub(value: str) -> str:
     """Strip path-shaped runs out of a free-text header fact."""
     return _PATHISH.sub("<path>", value).strip()[:200]
+
+
+def _read_status(path: Path) -> tuple[str | None, bool]:
+    """Read at most ``_READ_CAP`` bytes of complete lines as (text, cut)."""
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(_READ_CAP + 1)
+    except OSError:
+        return None, False
+    cut = len(raw) > _READ_CAP
+    if cut:
+        raw = raw[:_READ_CAP]
+        raw = raw[: raw.rfind(b"\n") + 1]
+    return raw.decode("utf-8", errors="replace"), cut
 
 
 def _parse_dt(value: str) -> datetime | None:
@@ -308,6 +350,7 @@ def parse_status_header(text: str) -> dict:
         "prompt_half": None,
         "prompt_half_dead": False,
         "per_code": [],
+        "per_code_dropped": 0,
     }
     for raw in (text or "").splitlines():
         line = raw.strip()
@@ -353,8 +396,10 @@ def parse_status_header(text: str) -> dict:
         code, value = m.group(1).strip(), m.group(2).strip()
         if _CODE.match(code) and code not in _NOT_CODES:
             row = _parse_code_row(code, value)
-            if row is not None:
+            if row is not None and len(facts["per_code"]) < _ROW_CAP:
                 facts["per_code"].append(row)
+            elif row is not None:
+                facts["per_code_dropped"] += 1
     return facts
 
 
@@ -451,11 +496,9 @@ def build_moon_sync_status() -> dict:
     path = _state_dir_path() / STATUS_FILENAME
     # Bytes, decoded with replacement: a stray non-UTF-8 byte in a note line
     # must not turn a gradeable header into a 500 (UnicodeDecodeError is a
-    # ValueError, not the OSError an absent file raises).
-    try:
-        text = path.read_bytes().decode("utf-8", errors="replace")
-    except OSError:
-        text = None
+    # ValueError, not the OSError an absent file raises). Bounded: at most
+    # _READ_CAP bytes of complete lines (S144-T-2636).
+    text, truncated = _read_status(path)
 
     facts = parse_status_header(text) if text is not None else parse_status_header("")
 
@@ -513,6 +556,8 @@ def build_moon_sync_status() -> dict:
         "prompt_half": facts["prompt_half"],
         "prompt_half_dead": facts["prompt_half_dead"],
         "per_code": facts["per_code"],
+        "per_code_dropped": facts["per_code_dropped"],
+        "status_truncated": truncated,
         "updated_at": now.isoformat(timespec="seconds"),
     }
 

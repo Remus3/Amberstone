@@ -287,3 +287,67 @@ def test_the_handlers_rbufsize_is_kept():
     assert outcome["error"] is None, repr(outcome["error"])
     assert reply.startswith(b"HTTP/1.1 200"), reply
     assert H.seen["peek_len"] is not None and H.seen["peek_len"] <= 16
+
+
+# -- second pass (s144 cycle 647): a positive cap too small to honour ---------
+#
+# The first pass made zero and negative caps fall back, but a POSITIVE cap
+# below what a real head can arrive in was honoured as given. 1e-300 is
+# absorbed by the clock (``monotonic() + 1e-300 == monotonic()``), so the
+# deadline is already spent at the first socket read: EVERY request on the
+# server timed out unanswered - the "deadline that refuses every request"
+# the module doc says can never happen. 1e-6 is not absorbed but leaves no
+# time for a head that is not already in the socket buffer.
+
+@pytest.mark.parametrize("cap", [1e-300, 5e-324], ids=["1e-300", "denormal"])
+def test_a_tiny_positive_cap_does_not_refuse_every_request(cap):
+    class H(_Handler):
+        head_read_timeout_s = cap
+
+    with _serve(H) as (cli, outcome):
+        reply = _get(cli)
+    assert outcome["error"] is None, repr(outcome["error"])
+    assert reply.startswith(b"HTTP/1.1 200"), reply
+
+
+def test_a_tiny_positive_cap_is_raised_to_the_floor_not_dropped(monkeypatch):
+    monkeypatch.setattr(hhd, "HEAD_READ_TIMEOUT_S", 30.0)
+    eff = hhd.effective_head_cap
+    floor = hhd.MIN_HEAD_READ_TIMEOUT_S
+    # The floor is a real bound: finite, positive, far above the clock's
+    # resolution and far below the shipped default.
+    assert 0.1 <= floor <= 1.0, floor
+    assert floor < hhd.HEAD_READ_TIMEOUT_S
+    for tiny in (1e-300, 5e-324, 1e-9, 1e-6, floor / 2):
+        # Raised to the floor - still a SHORT deadline, as asked - never the
+        # 30 s fallback and never left unbounded.
+        assert eff(tiny) == floor, tiny
+    # At and above the floor the cap is honoured exactly as before.
+    assert eff(floor) == floor
+    assert eff(0.75) == 0.75
+
+
+def test_a_tiny_positive_cap_still_bounds_an_idle_client():
+    class H(_Handler):
+        head_read_timeout_s = 1e-300
+
+    with _serve(H) as (cli, outcome):
+        elapsed = _time_to_close(cli, wait_s=4.0)
+    assert outcome["error"] is None, repr(outcome["error"])
+    assert elapsed is not None and elapsed < fleet_test_guard.budget(3.0), elapsed
+
+
+def test_a_tiny_positive_cap_is_warned_once(monkeypatch, caplog):
+    monkeypatch.setattr(hhd, "_WARNED", set())
+
+    class H(_Handler):
+        head_read_timeout_s = 1e-300
+
+    with caplog.at_level(logging.WARNING, logger=hhd.__name__):
+        for _ in range(2):
+            with _serve(H) as (cli, _outcome):
+                _get(cli)
+    hits = [r for r in caplog.records
+            if r.name == hhd.__name__ and "head_read_timeout_s" in r.getMessage()]
+    assert len(hits) == 1, [r.getMessage() for r in hits]
+    assert "H" in hits[0].getMessage()

@@ -30,6 +30,9 @@ bracket without a trailing comma: add the comma, or add a row here on purpose.
   split, so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so the ruff.toml select list cannot hide a finding.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1456 findings in 368 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -172,7 +175,7 @@ _CENSUS = {
     "core/arena_deterministic_coach.py": 1,
     "core/arena_target_rule.py": 1,
     "core/augment_external_source.py": 2,
-    "core/augment_recommender.py": 5,
+    "core/augment_recommender.py": 4,
     "core/build_order.py": 10,
     "core/build_order_precompute.py": 3,
     "core/build_order_variants.py": 2,
@@ -191,7 +194,6 @@ _CENSUS = {
     "core/ds_support_route_overrides.py": 1,
     "core/edge_watcher.py": 3,
     "core/enemy_aware_stats.py": 1,
-    "core/enemy_cc_threat_context.py": 1,
     "core/failed_load_gate.py": 2,
     "core/focus_board_live.py": 2,
     "core/hot_reload.py": 1,
@@ -242,7 +244,7 @@ _CENSUS = {
     "core/vision_token.py": 1,
     "dashboard/_liveclient.py": 1,
     "dashboard/_state_builder.py": 2,
-    "dashboard/builders.py": 2,
+    "dashboard/builders.py": 1,
     "dashboard/builders_home.py": 4,
     "dashboard/builders_last_match.py": 2,
     "dashboard/routes_ban_suggest.py": 1,
@@ -335,7 +337,6 @@ _CENSUS = {
     "tools/calibrate_vision.py": 1,
     "tools/champion_loadout_cleanup_pollution_item213.py": 14,
     "tools/champion_loadout_collapse_to_paths.py": 2,
-    "tools/champion_loadout_invariants.py": 5,
     "tools/champion_loadout_sweep_item_s8.py": 10,
     "tools/champion_loadout_validate_meta.py": 2,
     "tools/citation_audit.py": 7,
@@ -383,7 +384,7 @@ _CENSUS = {
     "tools/gated_tft_qa_summary.py": 1,
     "tools/hotfix_ranged_only_melee_loadouts.py": 3,
     "tools/hotfix_thin_aram_pollution_item276.py": 1,
-    "tools/hotkey_listener.py": 6,
+    "tools/hotkey_listener.py": 5,
     "tools/hz_mismatch_diagnose.py": 12,
     "tools/hz_shadow_report.py": 2,
     "tools/ignored_prune_manifest.py": 1,
@@ -448,18 +449,18 @@ _FROZEN = {
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
 _DIRECTORY_FINDINGS = {
-    "agents": 598, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
+    "agents": 598, "tools": 409, "core": 195, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 24, "scripts": 21,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }
 
 # container kinds a finding position matches (sorted tuple of AST node names) -> count.
 _KIND_SPLIT = {
-    ("Call",): 1271,
+    ("Call",): 1264,
     ("FunctionDef",): 138,
     ("List",): 36,
-    ("Dict",): 10,
-    ("Tuple",): 8,
+    ("Dict",): 9,
+    ("Tuple",): 7,
     ("Subscript", "Tuple"): 2,
 }
 _PARENTHESISED_SITES = 1
@@ -567,8 +568,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1465
-    assert len(_CENSUS) == 370
+    assert sum(_CENSUS.values()) == 1456
+    assert len(_CENSUS) == 368
     assert sum(1 for n in _CENSUS.values() if n == 1) == 141
     assert max(_CENSUS.values()) == 76
     assert _CENSUS["agents/daemon_slayer/ehp.py"] == 76

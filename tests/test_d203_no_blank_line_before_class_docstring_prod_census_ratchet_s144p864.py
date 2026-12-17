@@ -35,6 +35,9 @@ the repo style, so a new row here is expected and made on purpose.
   site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 634 findings in 370 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -168,7 +171,7 @@ _CENSUS = {
     'core/archetype_picks.py': 2,
     'core/augment_external_source.py': 3,
     'core/augment_recommender.py': 1,
-    'core/auto_accept_pref.py': 1,
+    'core/auto_accept_pref.py': 2,
     'core/base_worker.py': 1,
     'core/benchmarks.py': 1,
     'core/build_order.py': 1,
@@ -217,6 +220,7 @@ _CENSUS = {
     'core/meta_crawl.py': 1,
     'core/metric_streamer.py': 1,
     'core/metrics_cache.py': 2,
+    "core/minimap_blob_detect.py": 1,
     'core/minimap_districts.py': 2,
     'core/minimap_geometry.py': 1,
     'core/minimap_presence.py': 1,
@@ -353,6 +357,7 @@ _CENSUS = {
     'tools/build_portable.py': 1,
     'tools/build_shell.py': 2,
     'tools/build_python_embed.py': 3,
+    "tools/champion_loadout_invariants.py": 2,
     'tools/champion_loadout_sweep_item_s8.py': 1,
     'tools/citation_audit.py': 1,
     'tools/console_flash_attribute.py': 1,
@@ -360,6 +365,7 @@ _CENSUS = {
     'tools/credential_patterns.py': 1,
     'tools/daemon_slayer_cdragon_ratio_extract.py': 1,
     'tools/daemon_slayer_extract.py': 3,
+    "tools/daemon_slayer_pickban_targets_generate.py": 1,
     'tools/daemon_slayer_wiki_stats_extract.py': 3,
     'tools/ddragon_mirror_refresh.py': 1,
     'tools/desktop_e2e/backend.py': 1,
@@ -376,10 +382,13 @@ _CENSUS = {
     'tools/gated_g103_cc_pressure.py': 1,
     'tools/gated_g232_layout_diff.py': 1,
     'tools/gated_g240_ratio_spot.py': 1,
+    "tools/gated_g242_zoi_check.py": 1,
     'tools/gated_g311_cc_blended_chip.py': 1,
+    "tools/gated_g314_tower_input.py": 1,
     'tools/gated_live_probe.py': 1,
     'tools/gated_lx06_events_check.py': 1,
     'tools/gated_lx11_minimap_check.py': 1,
+    "tools/gated_tft_live_keys.py": 2,
     'tools/hotkey_listener.py': 2,
     'tools/ignored_prune_manifest.py': 1,
     'tools/inbox_responder.py': 2,
@@ -417,6 +426,7 @@ _CENSUS = {
     'tools/screen_agent.py': 2,
     'tools/shadow_archive_split.py': 1,
     'tools/sibling_name_sweep.py': 3,
+    "tools/slice_orchestrator.py": 2,
     'tools/spec_watch.py': 1,
     'tools/stop_claim_gate.py': 8,
     'tools/unresolved_token_scan.py': 1,
@@ -426,14 +436,14 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 623  # s185 C47: C45b +2 tools/build_shell.py, C46 +1 tools/perf/release_qa.py (re-derived on the merged tree)
-_FILES = 363  # s185 C47: both C45b and C46 took 361 -> 362; merged tree measures 363
+_TOTAL = 634  # s185 C47: C45b +2 tools/build_shell.py, C46 +1 tools/perf/release_qa.py (re-derived on the merged tree)
+_FILES = 370  # s185 C47: both C45b and C46 took 361 -> 362; merged tree measures 363
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
     'coach_integration': 3,
     'coaches': 7,
-    'core': 159,
+    'core': 161,
     'dashboard': 30,
     'docs': 3,
     'game_reader': 4,
@@ -444,11 +454,11 @@ _TOP_DIRS = {
     'ops': 56,
     'scripts': 10,
     'tft': 23,
-    'tools': 133,
+    'tools': 142,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 623, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 233,
+    "class_docstring": 634, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 233,
     "nested": 2,
 }
 

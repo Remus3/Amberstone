@@ -78,6 +78,19 @@ def spells_for_role(role: Optional[str]) -> tuple[int, int]:
     return SPELLS_BY_ROLE.get(r, SPELLS_BY_ROLE["BOTTOM"])
 
 
+# Upper bound on every id read or sent here (S144-T-2572). Champion,
+# skin, spell, action and cell ids are all small int32 values on the
+# wire; an int past it is not an id, and one past Python's 4300-digit
+# int -> str limit made the request-path f-string RAISE ValueError out of
+# writers whose contract is "False, no request".
+_ID_MAX = 2 ** 31 - 1
+
+# JSON whitespace (RFC 8259 section 2): SP, HTAB, LF, CR and nothing else.
+# str.strip() also trims VT, FF, U+001C..U+001F, NEL and NBSP, which made
+# a padded or malformed body read as a clean value (S144-T-2571/2572).
+_JSON_WS = " \t\r\n"
+
+
 def _as_int(value) -> int:
     """Coerce an LCU id field to a non-negative int, defaulting to 0.
 
@@ -92,16 +105,27 @@ def _as_int(value) -> int:
     here is an id, so a JSON `true` (bool is an int subclass), a
     non-integral float (3.9 used to truncate to champion 3) and a
     negative number are not ids either: all of them read as 0.
+
+    s144 true-audit cycle 627 (S144-T-2572): an id past _ID_MAX reads as
+    0, and a string is an id only when it is ASCII digits once JSON
+    whitespace is trimmed - `int()` also took "1_0" (10), "+5", non-ASCII
+    digits and NBSP padding. Bytes and other non-number types read as 0.
     """
     if isinstance(value, bool):
         return 0
     if isinstance(value, float) and not value.is_integer():
         return 0  # also NaN and +-inf: is_integer() is False for both
+    if isinstance(value, str):
+        value = value.strip(_JSON_WS)
+        # "" and every non-ASCII-digit text become None, which int() refuses.
+        value = value if value.isascii() and value.isdigit() else None
+    elif not isinstance(value, (int, float)):
+        value = None
     try:
         n = int(value)
     except (TypeError, ValueError, OverflowError):
         return 0
-    return max(0, n)
+    return n if 0 <= n <= _ID_MAX else 0
 
 
 def _valid_id(value) -> Optional[int]:
@@ -110,11 +134,34 @@ def _valid_id(value) -> Optional[int]:
     The guard for every caller-supplied id that is interpolated into an
     LCU request path or sent as a write body (RM-1034). No coercion on
     purpose: a string id is how `"7/../../lol-login/v1/session"` reaches
-    the client as a different route, so only a real int passes.
+    the client as a different route, so only a real int passes. An int
+    past _ID_MAX is refused too (S144-T-2572).
     """
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+    if (isinstance(value, int) and not isinstance(value, bool)
+            and 0 < value <= _ID_MAX):
         return value
     return None
+
+
+# A refused caller value goes into a warning line. %r of it was
+# unbounded - a 5000-character string wrote a 5000-character line, and
+# repr() of an int past the 4300-digit str limit RAISES inside logging
+# (S144-T-2573). This keeps the %r text for short values, cuts a long
+# str / bytes BEFORE repr() and names a huge int by its bit length.
+_LOG_VALUE_MAX = 64
+_LOG_INT_BITS = 64
+
+
+def _log_value(value: object) -> str:
+    if isinstance(value, int) and value.bit_length() > _LOG_INT_BITS:
+        return f"<int of {value.bit_length()} bits>"
+    if isinstance(value, (str, bytes, bytearray)) and len(value) > _LOG_VALUE_MAX:
+        cut = len(value) - _LOG_VALUE_MAX
+        return f"{value[:_LOG_VALUE_MAX]!r}[... {cut} chars cut]"
+    text = repr(value)
+    if len(text) > _LOG_VALUE_MAX:
+        return f"{text[:_LOG_VALUE_MAX]}[... {len(text) - _LOG_VALUE_MAX} chars cut]"
+    return text
 
 
 def _my_cell(session) -> Optional[int]:
@@ -174,10 +221,17 @@ def _phase_or_none(raw: str) -> Optional[str]:
     Nor is a body that is not one identifier word, or the JSON `null`
     (RM-1034). The string 'None' IS a real phase (idle) and passes.
     Also the live predicate of lcu/snapshot_shape.py (RM-367).
+
+    Only JSON whitespace is trimmed, and only ONE balanced pair of
+    quotes is unwrapped (S144-T-2571): `strip()` / `strip('"')` read a
+    truncated `"ChampSel`, an unbalanced or doubled quote and a body
+    padded with NEL / NBSP / U+001C..U+001F as a live phase.
     """
     if not isinstance(raw, str):
         return None
-    phase = raw.strip().strip('"').strip()
+    phase = raw.strip(_JSON_WS)
+    if phase[:1] == '"' and phase[-1:] == '"':
+        phase = phase[1:-1]
     if not phase or phase == "null" or not _PHASE_RE.fullmatch(phase):
         return None
     return phase
@@ -207,7 +261,8 @@ class LcuPregame:
             return None
         cid = _valid_id(champion_id)
         if cid is None:
-            _log.debug("get_champion_icon_bytes: refused id %r", champion_id)
+            _log.debug("get_champion_icon_bytes: refused id %s",
+                       _log_value(champion_id))
             return None
         from core.game_host import GAME_HOST
         url = f"https://{GAME_HOST}:{self._port}/lol-game-data/assets/v1/champion-icons/{cid}.png"
@@ -351,8 +406,8 @@ class LcuPregame:
         """
         aid, cid = _valid_id(action_id), _valid_id(champion_id)
         if aid is None or cid is None:
-            _log.warning("pick_champion: refused action=%r champ=%r",
-                         action_id, champion_id)
+            _log.warning("pick_champion: refused action=%s champ=%s",
+                         _log_value(action_id), _log_value(champion_id))
             return False
         result = self._request(
             "PATCH",
@@ -380,7 +435,8 @@ class LcuPregame:
         """
         cid = _valid_id(champion_id)
         if cid is None:
-            _log.warning("bench_swap_fast: refused champ=%r", champion_id)
+            _log.warning("bench_swap_fast: refused champ=%s",
+                         _log_value(champion_id))
             return False
         result = self._request(
             "POST",
@@ -428,8 +484,8 @@ class LcuPregame:
         """
         s1, s2 = _valid_id(spell1_id), _valid_id(spell2_id)
         if s1 is None or s2 is None:
-            _log.warning("set_summoner_spells: refused %r + %r",
-                         spell1_id, spell2_id)
+            _log.warning("set_summoner_spells: refused %s + %s",
+                         _log_value(spell1_id), _log_value(spell2_id))
             return False
         if (isinstance(current_pair, (tuple, list)) and len(current_pair) == 2
                 and (_valid_id(current_pair[0]), _valid_id(current_pair[1]))

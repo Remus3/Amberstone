@@ -24,6 +24,9 @@ Ruff version (S144-P-874): this census is a fact about ruff 0.17.3, the CI pin. 
 is the wrong ruff, not drift, so the pin is NOT moved to it. Run it under the 0.17.3 environment.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 128 findings in 28 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -57,7 +60,7 @@ _CENSUS = {
     "coaches/brawl_coach.py": 8,
     "coaches/experimental_builder.py": 3,
     "coaches/loadout_resolver.py": 2,
-    "coaches/sr_user_builds.py": 4,
+    "coaches/sr_user_builds.py": 2,
     "core/aftergame_summary.py": 1,
     "core/defensive_picks.py": 1,
     "core/metrics_cache.py": 7,
@@ -83,7 +86,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"app/__init__.py": 6, "app/_game_lifecycle.py": 1, "ops/rc_supervisor.py": 3}
 
 _KEYWORDS = {
-    "lambda": 51, "or": 22, "return": 17, "if": 11, "import": 10, "else": 7,
+    "lambda": 51, "or": 21, "return": 17, "if": 10, "import": 10, "else": 7,
     "in": 5, "is": 2, "not": 2, "for": 2, "and": 1,
 }
 _KEYWORD_AFTER = re.compile(r"[A-Za-z_]+")
@@ -155,9 +158,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 130
+    assert sum(_CENSUS.values()) == 128
     assert len(_CENSUS) == 28
-    assert sum(_KEYWORDS.values()) == 130
+    assert sum(_KEYWORDS.values()) == 128
     assert max(_CENSUS.values()) == _CENSUS["coaches/aram_coach.py"] == 17
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 6
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 3

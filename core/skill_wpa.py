@@ -40,14 +40,20 @@ Connection-injected so a test can pass an in-memory sqlite fixture.
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from core.archetype_picks import champion_name_by_key
-from core.item_wpa import _expected_win_for_team, _load_frames
+from core.item_wpa import _expected_win_for_team, _load_frames, _opt_ms
+from core.item_wpa import _opt_int as _integral_or_none
 from core.post_game_score import WpaModel, _interpolate_frame_for_event, load_model
 from core.smoothed_rates import shrink
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 log = logging.getLogger("rc.skill_wpa")
 
@@ -73,14 +79,16 @@ _REWIND_DB = Path(__file__).resolve().parent.parent / "data" / "rewind_history.d
 
 
 def _opt_int(value: object) -> int | None:
-    """``int(value)``, or ``None`` when it is missing, a bool or not a
+    """``value`` as an int, or ``None`` when it is not an integral
     number."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
+    # S144-T-2287 (skill half): int(value) truncated a fractional value
+    # onto a real one and read a BLOB cell (bytes) as a number - a 0.5
+    # outcome read as a loss, participant 1.5 as participant 1, champion
+    # 103.5 as Ahri, slot 1.5 as Q, b"103" as 103. Missing, a bool, a
+    # non-integral float, a BLOB and non-numeric text are not integral
+    # numbers; integral floats and numeric text still read. One rule with
+    # core.item_wpa, so the two lenses never disagree on what an id is.
+    return _integral_or_none(value)
 
 
 def _participant_meta(
@@ -89,10 +97,11 @@ def _participant_meta(
     """Return ``{participant_id: (team_id, win, champion_id)}`` for a match.
 
     ``win`` is always 0 or 1. A participant whose outcome is unknown (a
-    NULL, out-of-range or non-numeric ``win``) is ABSENT: reading an
-    unknown outcome as a loss would bias observed_winrate down. A
-    participant whose id is not a number is absent too; a NULL or
-    non-numeric team / champion reads as 0, which the caller skips.
+    NULL, out-of-range, fractional, BLOB or non-numeric ``win``) is
+    ABSENT: reading an unknown outcome as a loss would bias
+    observed_winrate down. A participant whose id is not an integral
+    number is absent too; a NULL, fractional, BLOB or non-numeric team /
+    champion reads as 0, which the caller skips.
     """
     cur = conn.execute(
         "SELECT participant_id, team_id, win, champion_id "
@@ -137,9 +146,11 @@ def _first_maxed_basics(
     wrong slot or invented them. A NULL ``level_up_type`` reads as NORMAL.
     ``skip_evolve`` defaults to whether the column exists.
 
-    A participant with a basic-slot skill-up whose timestamp is NULL or not
-    a number is ABSENT: the order of their points is unknowable. Other
-    participants of the match are unaffected.
+    A participant with a basic-slot skill-up whose timestamp is NULL, a
+    BLOB, non-numeric or not finite is ABSENT: the order of their points
+    is unknowable. Other participants of the match are unaffected. A
+    participant id or slot that is not an integral number names nobody
+    and no slot, so that skill-up is ignored.
     """
     if skip_evolve is None:
         skip_evolve = _has_level_up_type(conn)
@@ -161,7 +172,9 @@ def _first_maxed_basics(
             continue
         if lut is not None and str(lut) != "NORMAL":
             continue
-        ts_i = _opt_int(ts_ms)
+        # A finite fractional time is still a time (it truncates to the
+        # ms); a BLOB, non-numeric text or a non-finite float is not.
+        ts_i = _opt_ms(ts_ms)
         if ts_i is None:
             unordered.add(pid_i)
             continue
@@ -174,6 +187,28 @@ def _first_maxed_basics(
     for pid_i in unordered:
         maxed.pop(pid_i, None)
     return maxed
+
+
+def _team_expectation(
+    frame_rows: Sequence[tuple], game_time_s: float, team_id: int,
+    model: WpaModel | None,
+) -> float | None:
+    # The maxing team's expected win-prob, or None when it is unknown.
+    #
+    # S144-T-2279 (skill half): a NaN or infinite value - a trained model
+    # file carrying a non-finite weight, or an infinite weight meeting a
+    # zero feature - would turn the (champion, slot) row it reached into
+    # NaN, leave the sort order undefined and make the strict-JSON
+    # /api/skill-wpa body refuse the whole answer. So it is a data error of
+    # the match being read (a ValueError, one of _MATCH_DATA_ERRORS): the
+    # sweep skips that match whole and logs it, exactly as it does a
+    # malformed frame. Calls the module-level _expected_win_for_team, so a
+    # test that patches it here still reaches the sweep.
+    exp = _expected_win_for_team(frame_rows, game_time_s, team_id, model)
+    if exp is not None and not math.isfinite(exp):
+        msg = f"non-finite expected win-prob for team {team_id}"
+        raise ValueError(msg)
+    return exp
 
 
 def compute_skill_wpa(
@@ -213,7 +248,12 @@ def compute_skill_wpa(
       * a match with no frames or no participants, a max before any frame,
         a participant with an unknown outcome and a participant whose
         skill-up order is unreadable are each skipped (see
-        ``_participant_meta`` / ``_first_maxed_basics``);
+        ``_participant_meta`` / ``_first_maxed_basics``); an id, slot or
+        outcome that is not an integral number is never truncated onto a
+        real one (see ``_opt_int``);
+      * a NaN or infinite expected win-prob is a data error of its match
+        (see ``_team_expectation``), so no row ever carries a value a
+        strict-JSON body refuses;
       * a match whose frames are malformed (``TypeError`` / ``ValueError``
         / ``ArithmeticError``) is skipped WHOLE: its contribution is rolled
         back, so a skipped match is never half-counted;
@@ -268,7 +308,7 @@ def compute_skill_wpa(
                 if rows is None:  # max before any frame
                     continue
                 t_s = float(ts_ms) / 1000.0
-                exp = _expected_win_for_team(rows, t_s, team_id, model)
+                exp = _team_expectation(rows, t_s, team_id, model)
                 if exp is None:
                     continue
                 obs.append(((champ_id, slot), float(win), float(exp), t_s))

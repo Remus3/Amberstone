@@ -18,6 +18,9 @@ whose body has no docstring (ruff's D106 owns nested classes, so none is nested)
   position, so a site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 234 findings in 125 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -151,7 +154,6 @@ _CENSUS = {
     "tools/build_third_party_notices.py": 2,
     "tools/bytecode_hygiene.py": 2,
     "tools/champion_loadout_cleanup_pollution_item213.py": 1,
-    "tools/champion_loadout_invariants.py": 2,
     "tools/champion_loadout_sweep_item_s8.py": 1,
     "tools/ci_impact_selector.py": 1,
     "tools/citation_audit.py": 1,
@@ -245,8 +247,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 236
-    assert len(_CENSUS) == 126
+    assert sum(_CENSUS.values()) == 234
+    assert len(_CENSUS) == 125
 
 
 def test_every_finding_is_an_undocumented_top_level_class_and_shape_split_holds():
@@ -263,8 +265,8 @@ def test_every_finding_is_an_undocumented_top_level_class_and_shape_split_holds(
         assert col == node.col_offset + len("class "), f"{rel}:{row}:{col} is not on the class name"
         kinds[_kind(node)] += 1
         positions.add((rel, row))
-    assert kinds == {"dataclass": 152, "other": 56, "exception": 14, "typed": 14}
-    assert len(positions) == 236
+    assert kinds == {"dataclass": 152, "other": 56, "exception": 14, "typed": 12}
+    assert len(positions) == 234
     reserved = ("app/", "lcu/lcu_client.py", "ops/rc_supervisor.py", "ops/launcher/")
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(reserved)) == 28
 

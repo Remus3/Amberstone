@@ -25,6 +25,14 @@ Limits the caller should know (s144 true-audit cycle 387):
   path, so an unchecked bad value used to surface only after a real request
   had been spent and Riot had already answered 429 - mid-ingest, at the first
   throttle (S144-T-1290..1292).
+- The cooldown between attempts is at least `wait_s` AND at least the time
+  left on riot_api's own 429 cooldown (`bucket_snapshot()`, read fresh before
+  every nap, capped at MAX_COOLDOWN_WAIT_S). A 429 makes the module bucket
+  refuse every acquire until the upstream Retry-After passes (60 s when the
+  header is absent); an attempt that wakes inside that window cannot reach
+  the wire, so it only burned an attempt on a local refusal, and a
+  Retry-After past ~90 s exhausted the default four attempts locally
+  (S144-T-2658). `attempts` is at most MAX_ATTEMPTS (S144-T-2659).
 """
 from __future__ import annotations
 
@@ -47,6 +55,16 @@ from core import riot_api
 DEFAULT_ATTEMPTS = 4
 DEFAULT_WAIT_S = 30.0
 
+# The most attempts accepted. Every in-tree caller uses the default or 1; a
+# config-sourced 10**9 against a persistent throttle used to retry for decades.
+MAX_ATTEMPTS = 100
+
+# The longest cooldown read from riot_api honoured in one nap. Mirrors
+# riot_api._MAX_COOLDOWN_S, the clamp `DualBucket.note_429` applies to an
+# upstream Retry-After, so a real cooldown is never cut short and a garbage
+# snapshot can never park an ingest tool for longer.
+MAX_COOLDOWN_WAIT_S = 600.0
+
 # The largest wait accepted: the platform's own timed-wait ceiling (about 49.7
 # days on Windows). `time.sleep` raises OverflowError somewhere above it, and
 # only after a request has already been spent.
@@ -67,8 +85,12 @@ def _check_attempts(attempts: Any) -> int:
         raise TypeError(
             f"attempts must be an int, not {type(attempts).__name__}"
         ) from None
-    if count < 1:
-        raise ValueError(f"attempts must be at least 1, got {count}")
+    if not 1 <= count <= MAX_ATTEMPTS:
+        # A huge int is not echoed: printing 10**5000 itself raises.
+        shown = count if abs(count) < 10 ** 9 else "a huge int"
+        raise ValueError(
+            f"attempts must be in [1, {MAX_ATTEMPTS}], got {shown}",
+        )
     return count
 
 
@@ -93,6 +115,28 @@ def _check_wait(wait_s: Any) -> float:
     return seconds
 
 
+# Fail-soft: a snapshot that is not a mapping or lacks the key, a snapshot
+# call raising an attribute / lookup / type / value / arithmetic error, and a
+# non-real, bool, NaN, infinite or non-positive value all read as 0.0 (no known
+# cooldown), so the caller's own `wait_s` governs.
+def _cooldown_remaining() -> float:
+    """Seconds left on riot_api's 429 cooldown, in [0, MAX_COOLDOWN_WAIT_S]."""
+    try:
+        value = riot_api.bucket_snapshot()["cooldown_remaining_s"]
+    except (AttributeError, LookupError, TypeError, ValueError,
+            ArithmeticError):
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return 0.0
+    try:
+        seconds = float(value)
+    except OverflowError:
+        return MAX_COOLDOWN_WAIT_S if value > 0 else 0.0
+    if math.isnan(seconds) or seconds <= 0.0 or seconds == math.inf:
+        return 0.0
+    return min(seconds, MAX_COOLDOWN_WAIT_S)
+
+
 def fetch_unthrottled(
     fn: Callable[[], Any],
     *,
@@ -106,8 +150,10 @@ def fetch_unthrottled(
     must then treat the None as "unknown - ask again later", never as absence.
     `throttled` False with a None result is the ordinary "no such data".
 
-    `attempts` is an int >= 1 (bool refused); `wait_s` is a finite real in
-    [0, MAX_WAIT_S] (bool refused), slept between attempts as a float;
+    `attempts` is an int in [1, MAX_ATTEMPTS] (bool refused); `wait_s` is a
+    finite real in [0, MAX_WAIT_S] (bool refused). Between attempts the nap
+    is the larger of `wait_s` and riot_api's remaining 429 cooldown, as a
+    float;
     `sleep`, when given, is a callable that replaces the module's `_sleep`
     seam. A bad knob raises TypeError / ValueError before *fn* is called.
     An exception from *fn* propagates unchanged.
@@ -126,8 +172,15 @@ def fetch_unthrottled(
         if not scope.rate_limited:
             return result, False
         if attempt < count - 1:
-            nap(seconds)
+            nap(max(seconds, _cooldown_remaining()))
     return result, True
 
 
-__all__ = ["DEFAULT_ATTEMPTS", "DEFAULT_WAIT_S", "MAX_WAIT_S", "fetch_unthrottled"]
+__all__ = [
+    "DEFAULT_ATTEMPTS",
+    "DEFAULT_WAIT_S",
+    "MAX_ATTEMPTS",
+    "MAX_COOLDOWN_WAIT_S",
+    "MAX_WAIT_S",
+    "fetch_unthrottled",
+]

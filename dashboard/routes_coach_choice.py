@@ -13,8 +13,9 @@ Body contract (s144 true-audit cycle 82 - the route used to ``str()`` any
 JSON value it was handed and store ``game_context`` whole):
   choice_key    string; its first character, upper-cased, must be A / B / C
                 (the only keys core.coach_choices ever puts on a chip). 400
-                otherwise.
-  choice_label  string, control characters dropped, whitespace collapsed,
+                otherwise ("must be a string" when present and not one).
+  choice_label  string, control and format characters dropped (_scrub),
+                whitespace collapsed,
                 capped at _MAX_LABEL characters INCLUDING the "..." marker.
                 400 when absent, not a string, or empty after the scrub.
   confidence    "low" / "mid" / "high"; anything else is logged as "mid".
@@ -48,6 +49,8 @@ _MAX_SOURCE = 32
 _MAX_CTX_STR = 40
 _MAX_CTX_NUM = 1_000_000
 _ELLIPSIS = "..."
+# ZWNJ, ZWJ: the only format (Cf) characters _scrub keeps.
+_JOINERS = "\u200c\u200d"
 
 # The exact keys _gameContextSnapshot() sends, split by the type it sends.
 _CTX_STR_KEYS = ("mode_key", "champion", "kda")
@@ -69,18 +72,28 @@ def _store() -> DecisionStore:
 
 
 def _scrub(s: str) -> str:
-    """Collapse whitespace runs to one space; drop other controls + surrogates.
+    """Collapse whitespace runs to one space; drop controls, surrogates, Cf.
 
-    Same rule core.coach_choices applies to the chip text this echoes."""
+    The same rule as core.coach_choices._scrub, which builds the chip text
+    this echoes (aligned in cycle 620, S144-T-2549): drop FORMAT characters
+    (Cf: bidi overrides and isolates, zero-width
+    space, BOM, word joiner, soft hyphen, the invisible U+E0000 TAG block),
+    which carry no visible text but can reorder or hide it (s144 true-audit
+    cycle 618, S144-T-2547). The two zero-width JOINERS are kept inside text
+    (emoji ZWJ sequences, Persian / Indic ZWNJ), but a value made only of
+    joiners and spaces scrubs to "", so it is empty for every 400 test."""
     kept = []
     for ch in s:
         if ch.isspace():
             kept.append(" ")
-        elif unicodedata.category(ch) in ("Cc", "Cs"):
+        elif ch in _JOINERS:
+            kept.append(ch)
+        elif unicodedata.category(ch) in ("Cc", "Cf", "Cs"):
             continue
         else:
             kept.append(ch)
-    return " ".join("".join(kept).split())
+    out = " ".join("".join(kept).split())
+    return out if out.strip(_JOINERS + " ") else ""
 
 
 def _cap(s: str, limit: int) -> str:
@@ -134,8 +147,12 @@ def _serve_coach_choice(h, body) -> None:
         _bad(h, "body must be a JSON object")
         return
     raw_key = body.get("choice_key")
-    key = _text(raw_key, 4) if raw_key is not None else None
-    choice_key = (key or "")[:1].upper()
+    key = _text(raw_key, 4)
+    if key is None:
+        # S144-T-2548: a present non-string key was refused as "required".
+        _bad(h, "choice_key must be a string")
+        return
+    choice_key = key[:1].upper()
     if not choice_key:
         _bad(h, "choice_key required")
         return

@@ -42,13 +42,25 @@ Patch flips (S144-Q-236): the memoized DS snapshot is rebuilt when
 cache is keyed by the patch the pointer named when the request began, so a DS
 extract is served without an RC restart.
 
+Input shape (S144-T-2200, S144-T-2202, S144-T-2203): ``champion`` must be
+1-32 ASCII letters / digits (every DS champion key is; anything else is the
+same "unknown champion" reply without an engine call), ``items`` at most
+``_MAX_ITEMS`` ids of 1-8 ASCII digits (the routes_ds_sweep shape), and the
+target overrides are clamped to [0, ``_RESIST_MAX``] (armor / MR, the
+routes_ds_knobs bound) and [0, ``_HP_MAX``] (max / bonus HP).
+
 Fail-soft contract mirrors the sibling routes:
   * 400 when ``champion`` missing/blank
   * 400 fixed ``"unsupported mode"`` plus the supported list when ``mode``
         is not one of ``_SUPPORTED_MODES`` (blank or absent = SR; the
         caller's value is never echoed, S144-R-32 (b2), the RM-1330 shape)
-  * 200 ok=false when the champ name does not resolve (compute_dps raises
-        KeyError "Unknown champion id" inside the engine)
+  * 400 fixed ``"unsupported items"`` plus ``max_items`` when ``items``
+        holds a token that is not an item id or more than ``_MAX_ITEMS``
+  * 200 ok=false "unknown champion" when the champ name does not resolve
+        (compute_dps raises KeyError "Unknown champion id" inside the engine)
+  * 200 ok=false "unknown item" when a well-formed item id is not in the
+        snapshot (S144-T-2199: the engine raises the same KeyError, which
+        used to read "unknown champion")
   * 503 when the engine import/compute throws an unexpected error
   * 500 fixed ``{"ok": false, "error": "internal error"}`` when the payload
         holds a non-finite number or a non-JSON value (every reply is dumped
@@ -60,6 +72,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import threading
 import time
 from pathlib import Path
@@ -111,6 +124,34 @@ _SUPPORTED_MODES: tuple[str, ...] = ("SR", "ARAM", "ARENA", "BRAWL")
 _DEFAULT_LEVEL = 11
 _MIN_LEVEL = 1
 _MAX_LEVEL = 18
+
+# S144-T-2202: every DS champion key is 1-12 ASCII letters / digits (173 of
+# 173, measured 2026-12-04), the routes_ds_sweep shape. Anything else (an
+# apostrophe, a 64 KB token, Arabic-Indic digits) can never resolve, so it
+# gets the engine-miss reply without reaching the engine, the cache key or a
+# log line.
+_CHAMPION_RE = re.compile(r"[A-Za-z0-9]{1,32}", re.ASCII)
+# S144-T-2200: an item id is 1-8 ASCII digits (699 of 699 snapshot keys) and
+# a build holds at most six. Eight copies of one item came back ok:true, and
+# any token list was echoed in ``inputs.items`` and kept in the cache key.
+_ITEM_ID_RE = re.compile(r"[0-9]{1,8}", re.ASCII)
+_MAX_ITEMS = 6
+# S144-T-2203: target overrides are clamped. Measured before: Vayne with
+# Blade of the Ruined King at target_hp=1e308 answered the fixed 500 (the
+# DPS came back inf), and target_armor=-1e300 was computed and echoed.
+_RESIST_MAX = 1000.0
+_HP_MAX = 100000.0
+
+_UNKNOWN_CHAMPION = {"ok": False, "error": "unknown champion",
+                     "detail": "engine lookup failed - see logs"}
+_UNKNOWN_ITEM = {"ok": False, "error": "unknown item",
+                 "detail": "engine lookup failed - see logs"}
+_BAD_ITEMS = {"ok": False, "error": "unsupported items",
+              "max_items": _MAX_ITEMS}
+# S144-T-2204: what a failed enemy-stat curve can raise. Anything else is a
+# bug and reaches the route's outer guard (logged, fixed 500).
+_CURVE_ERRORS = (ImportError, LookupError, ValueError, TypeError,
+                 AttributeError, ArithmeticError)
 
 
 def _reset_caches() -> None:
@@ -248,16 +289,48 @@ def _clamp_level(raw: str) -> int:
     return max(_MIN_LEVEL, min(_MAX_LEVEL, n))
 
 
-def _parse_items(raw: str) -> tuple[str, ...]:
-    """Parse a comma-separated id list into a tuple of clean string ids."""
-    if not raw:
-        return ()
+def _parse_items(raw: str) -> tuple[str, ...] | None:
+    """Parse a comma-separated item-id list; None when any token is bad or there are too many."""
+    # S144-T-2200: blank tokens are skipped; the walk stops at the seventh id,
+    # so a 3000-token list is refused without reading the rest.
     out: list[str] = []
-    for chunk in raw.split(","):
+    for chunk in (raw or "").split(","):
         s = chunk.strip()
-        if s:
-            out.append(s)
+        if not s:
+            continue
+        if len(out) >= _MAX_ITEMS or not _ITEM_ID_RE.fullmatch(s):
+            return None
+        out.append(s)
     return tuple(out)
+
+
+def _clamp(v: float | None, hi: float) -> float | None:
+    """Clamp an optional override into [0, hi]; None stays None."""
+    return None if v is None else min(hi, max(0.0, v))
+
+
+def _has_unknown_item(snap: object, items: tuple[str, ...]) -> bool:
+    """Return True when the snapshot does not carry one of ``items``."""
+    # S144-T-2199: the engine raises the same KeyError for an unknown item as
+    # for an unknown champion, so the miss is found here, before the compute.
+    lookup = getattr(snap, "item", None)
+    if not callable(lookup):
+        return False
+    for item_id in items:
+        try:
+            lookup(item_id)
+        except KeyError:
+            return True
+    return False
+
+
+def _curve_value(es: object, name: str) -> float | None:
+    """Read one finite enemy-curve stat; None when absent or not a finite number."""
+    try:
+        v = float(getattr(es, name))
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
+    return v if math.isfinite(v) else None
 
 
 def _resolve_targets(
@@ -267,22 +340,29 @@ def _resolve_targets(
     mr: float | None,
 ) -> dict:
     """Resolve blank armor/MR to the auto enemy-stat curve.  Echo the source."""
+    # S144-T-2204: a failed curve was swallowed unlogged and its 0.0 fallback
+    # read "auto" (the panel showed "0 (auto)"). It is logged now and the
+    # fallback reads "default"; a non-finite curve value is a fallback too.
     armor_source = "override" if armor is not None else "auto"
     mr_source = "override" if mr is not None else "auto"
     if armor is None or mr is None:
+        es: object = None
         try:
             from coach_integration.enemy_stats import compute_enemy_stats
 
             es = compute_enemy_stats(mode.lower(), level=float(level))
+        except _CURVE_ERRORS as exc:
+            log.warning("api/ds-statcheck: enemy-stat curve unavailable"
+                        " (%s: %s) - blank targets default to 0",
+                        type(exc).__name__, scrub_log(str(exc)))
+        if armor is None:
+            armor = _curve_value(es, "armor")
             if armor is None:
-                armor = float(getattr(es, "armor", 0.0) or 0.0)
+                armor, armor_source = 0.0, "default"
+        if mr is None:
+            mr = _curve_value(es, "mr")
             if mr is None:
-                mr = float(getattr(es, "mr", 0.0) or 0.0)
-        except Exception:  # noqa: BLE001
-            if armor is None:
-                armor = 0.0
-            if mr is None:
-                mr = 0.0
+                mr, mr_source = 0.0, "default"
     return {
         "armor": armor,
         "mr": mr,
@@ -352,18 +432,27 @@ def _serve_ds_statcheck(handler: Any) -> None:
                 "supported": list(_SUPPORTED_MODES),
             })
             return
-        level = _clamp_level(_first(qs, "level"))
+        if not _CHAMPION_RE.fullmatch(champion):
+            _send(handler, 200, _UNKNOWN_CHAMPION)
+            return
         items = _parse_items(_first(qs, "items"))
-        armor = _as_float(_first(qs, "target_armor"))
-        mr = _as_float(_first(qs, "target_mr"))
-        hp = _as_float(_first(qs, "target_hp"))
-        bonus_hp = _as_float(_first(qs, "target_bonus_hp"))
+        if items is None:
+            _send(handler, 400, _BAD_ITEMS)
+            return
+        level = _clamp_level(_first(qs, "level"))
+        armor = _clamp(_as_float(_first(qs, "target_armor")), _RESIST_MAX)
+        mr = _clamp(_as_float(_first(qs, "target_mr")), _RESIST_MAX)
+        hp = _clamp(_as_float(_first(qs, "target_hp")), _HP_MAX)
+        bonus_hp = _clamp(_as_float(_first(qs, "target_bonus_hp")), _HP_MAX)
 
         # The patch is read BEFORE the compute: an answer whose computation
         # straddles a flip is keyed by the older patch and misses afterwards.
+        # S144-T-2201: the champion is keyed as given - the engine lookup is
+        # case-sensitive, so a cached "Ahri" answer was served to "ahri",
+        # which cold is an engine miss.
         ckey = (
             _cache_patch(),
-            champion.lower(),
+            champion,
             mode,
             tuple(sorted(items)),
             armor,
@@ -390,6 +479,9 @@ def _serve_ds_statcheck(handler: Any) -> None:
             _send(handler, 503, {"ok": False, "error": "DS engine unavailable"})
             return
 
+        if _has_unknown_item(snap, items):
+            _send(handler, 200, _UNKNOWN_ITEM)
+            return
         targets = _resolve_targets(mode, level, armor, mr)
         try:
             res = dps_fn(
@@ -413,12 +505,7 @@ def _serve_ds_statcheck(handler: Any) -> None:
             # (the panel reads only `ok` here).
             log.info("api/ds-statcheck lookup miss: %s: %s",
                      type(exc).__name__, scrub_log(str(exc)))
-            _send(
-                handler,
-                200,
-                {"ok": False, "error": "unknown champion",
-                 "detail": "engine lookup failed - see logs"},
-            )
+            _send(handler, 200, _UNKNOWN_CHAMPION)
             return
         except Exception as exc:  # noqa: BLE001
             log.warning("api/ds-statcheck compute: %s: %s",

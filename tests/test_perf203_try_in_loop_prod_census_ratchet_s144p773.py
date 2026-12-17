@@ -2,9 +2,10 @@
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select PERF203`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 113 sites
-in 94 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Ruff anchors a finding on the FIRST ``except`` handler of the try. Every site
-is a ``try`` that is a direct statement of a loop body (106 ``for``, 7 ``while``; never in an ``else`` clause of the
-loop) with no ``finally`` clause: 105 have one handler, 7 have two and 1 has three, and one has an ``else`` clause.
+in 94 files (re-pinned at the s180 repo landing; 112 in 93 once S144-T-2287 dropped core/item_wpa.py's per-row
+participant try), and the rule had no ratchet. Ruff anchors a finding on the FIRST ``except`` handler of the try. Every site
+is a ``try`` that is a direct statement of a loop body (105 ``for``, 7 ``while``; never in an ``else`` clause of the
+loop) with no ``finally`` clause: 104 have one handler, 7 have two and 1 has three, and one has an ``else`` clause.
 The usual shape is a per-item guard (skip the one bad file, row or process and keep going), where the handler is the
 point: hoisting the try out of the loop would abort the batch on the first failure. Several sit in frozen modules, so
 the sites are counted, not rewritten.
@@ -17,6 +18,9 @@ the sites are counted, not rewritten.
   handler-count splits, so a site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 110 findings in 91 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -63,9 +67,7 @@ _CENSUS = {
     "core/death_recap.py": 1,
     "core/decision_detector.py": 1,
     "core/ds_capability_gap.py": 4,
-    "core/hot_reload.py": 1,
     "core/hotkeys.py": 1,
-    "core/item_wpa.py": 1,
     "core/laning_scenario_precompute.py": 1,
     "core/live_game_gate.py": 1,
     "core/liveclient_cache.py": 1,
@@ -83,11 +85,11 @@ _CENSUS = {
     "dashboard/_context.py": 1,
     "dashboard/_deterministic_coaching.py": 1,
     "dashboard/routes_draft_elo.py": 2,
+    "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_pickban.py": 1,
     "dashboard/routes_state.py": 1,
     "dashboard/routes_tft.py": 1,
-    "dashboard/routes_vision_calibrator.py": 1,
     "game_reader/poller.py": 1,
     "lcu/lcu_rune_writer.py": 1,
     "lib/game_data/fetch.py": 1,
@@ -126,7 +128,6 @@ _CENSUS = {
     "tools/gated_rm881_duo_lobby.py": 1,
     "tools/ignored_prune_manifest.py": 1,
     "tools/keybind_listener.py": 1,
-    "tools/liveclient_relay.py": 1,
     "tools/moon_sync_poller.py": 1,
     "tools/phase_watcher.py": 2,
     "tools/run_packaged_smoke.py": 1,
@@ -202,8 +203,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 113
-    assert len(_CENSUS) == 94
+    assert sum(_CENSUS.values()) == 110
+    assert len(_CENSUS) == 91
 
 
 def test_every_site_is_a_per_iteration_try():
@@ -225,9 +226,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 113
-    assert dict(loops) == {"For": 106, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 105, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 110
+    assert dict(loops) == {"For": 103, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 102, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 

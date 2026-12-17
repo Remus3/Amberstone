@@ -18,6 +18,9 @@ other :8888 POST):
                               "seeded"}. A legacy_seed profile (base 1920x1080)
                              has its boxes SCALED to the reference base and
                              "seeded": true.
+                             On both GETs a stored box a POST would refuse is
+                             not served; "invalid_regions": <n> counts them
+                             (absent when zero). A junk stored base is null.
   POST /api/vision-regions   body {"regions": {...}} -> validate + atomic-write
                              -> {"ok": true, "saved": <n>} ; 400 on a bad shape
                              (an invalid payload never touches the file).
@@ -154,28 +157,69 @@ def validate_regions(obj):
     # RM-1376: a box refusal names the region by its 1-based position in
     # the submitted object, never by the caller's name string.
     for pos, (name, box) in enumerate(obj.items(), start=1):
-        if not isinstance(name, str) or not name.strip():
-            return (False, "region name must be a non-empty string", {})
-        if len(name) > _NAME_MAX or not name.isprintable():
-            return (False, f"region names must be at most {_NAME_MAX} "
-                           "printable characters", {})
-        where = f"region {pos}"
-        if not isinstance(box, (list, tuple)) or len(box) != 4:
-            return (False, f"{where}: expected [x1,y1,x2,y2]", {})
-        coords = []
-        for c in box:
-            if isinstance(c, bool) or not isinstance(c, (int, float)):
-                return (False, f"{where}: coordinates must be numbers", {})
-            if isinstance(c, float) and not math.isfinite(c):
-                return (False, f"{where}: coordinates must be finite", {})
-            if c < 0 or c > _COORD_MAX:
-                return (False, f"{where}: coordinates out of range", {})
-            coords.append(int(c))
-        x1, y1, x2, y2 = coords
-        if x2 <= x1 or y2 <= y1:
-            return (False, f"{where}: x2>x1 and y2>y1 required (non-empty box)", {})
-        clean[name] = [x1, y1, x2, y2]
+        err, good = _check_entry(pos, name, box)
+        if err is not None:
+            return (False, err, {})
+        clean[name] = good
     return (True, None, clean)
+
+
+def _check_entry(pos: int, name: object, box: object) -> tuple:
+    """Return ``(None, [x1, y1, x2, y2])`` for a valid region, else ``(err, None)``."""
+    # s144 true-audit pass 2 (S144-T-2641): a padded name is refused. The OCR
+    # readers look a region up by its exact name and a save replaces the
+    # whole set, so " hp" silently replaced "hp" with a region nothing reads.
+    if not isinstance(name, str) or not name.strip():
+        return ("region name must be a non-empty string", None)
+    if len(name) > _NAME_MAX or not name.isprintable():
+        return (f"region names must be at most {_NAME_MAX} "
+                "printable characters", None)
+    if name != name.strip():
+        return ("region names must not start or end with a space", None)
+    where = f"region {pos}"
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        return (f"{where}: expected [x1,y1,x2,y2]", None)
+    coords = []
+    for c in box:
+        if isinstance(c, bool) or not isinstance(c, (int, float)):
+            return (f"{where}: coordinates must be numbers", None)
+        if isinstance(c, float) and not math.isfinite(c):
+            return (f"{where}: coordinates must be finite", None)
+        if c < 0 or c > _COORD_MAX:
+            return (f"{where}: coordinates out of range", None)
+        coords.append(int(c))
+    x1, y1, x2, y2 = coords
+    if x2 <= x1 or y2 <= y1:
+        return (f"{where}: x2>x1 and y2>y1 required (non-empty box)", None)
+    return (None, [x1, y1, x2, y2])
+
+
+def _stored_regions(raw: object) -> tuple:
+    """Return ``(clean, dropped)``: the stored entries a save would accept, and how many were not."""
+    # s144 true-audit pass 2 (S144-T-2639): the page posts back exactly what
+    # a GET served, so a served box must pass the save-side check. One junk
+    # row used to 500 the GET (a NaN) or reach the page and make every save
+    # of the set a 400. A non-object set counts as one refusal; past
+    # _REGIONS_MAX the rest are dropped, as a save would refuse them all.
+    if not isinstance(raw, dict):
+        return ({}, 0 if raw is None else 1)
+    clean = {}
+    for pos, (name, box) in enumerate(raw.items(), start=1):
+        if len(clean) >= _REGIONS_MAX:
+            break
+        err, good = _check_entry(pos, name, box)
+        if err is None:
+            clean[name] = good
+    return (clean, len(raw) - len(clean))
+
+
+def _with_invalid(payload: dict, dropped: int) -> dict:
+    """Add ``invalid_regions`` to a regions GET answer when any stored entry was dropped."""
+    if dropped:
+        log.warning("vision-regions GET: %d stored region(s) failed "
+                    "validation and were not served", dropped)
+        payload["invalid_regions"] = dropped
+    return payload
 
 
 def load_regions(path=None) -> dict:
@@ -295,34 +339,34 @@ def _send_json(h, code: int, payload: dict) -> None:
 
 
 def _scale_regions(regions: dict, sx: float, sy: float) -> dict:
-    out = {}
-    for name, box in (regions or {}).items():
-        try:
-            x1, y1, x2, y2 = box
-            out[name] = [round(x1 * sx), round(y1 * sy),
-                         round(x2 * sx), round(y2 * sy)]
-        except Exception:  # noqa: BLE001
-            out[name] = box
-    return out
+    # Only ever handed _stored_regions output: four in-range ints per box.
+    return {name: [round(x1 * sx), round(y1 * sy), round(x2 * sx), round(y2 * sy)]
+            for name, (x1, y1, x2, y2) in regions.items()}
 
 
 def _profile_regions_payload() -> dict:
     """Return the active profile's regions + base. A legacy_seed profile
     (base 1920x1080) is scaled up to the reference base so seeded boxes land on
-    the native-res reference still. ``seeded`` flags a scaled fallback set."""
+    the native-res reference still. ``seeded`` flags a scaled fallback set.
+    A stored box a save would refuse is dropped and counted in
+    ``invalid_regions``; a stored base ``vp.validate_base`` refuses is served
+    as null (s144 true-audit pass 2, S144-T-2639 / S144-T-2640)."""
     prof = vp.load_profile()
-    regions = prof.get("regions", {})
-    base = prof.get("base", list(_REFERENCE_FALLBACK_BASE))
+    regions, dropped = _stored_regions(prof.get("regions"))
+    ok_base, _err, base = vp.validate_base(
+        prof.get("base", list(_REFERENCE_FALLBACK_BASE)))
     if prof.get("source") == "legacy_seed":
         ref = vp.load_reference()
         ref_w, ref_h = _dim(ref.get("width")), _dim(ref.get("height"))
         if not (ref.get("ok") and ref_w and ref_h):
             ref_w, ref_h = _REFERENCE_FALLBACK_BASE
-        seed_w = base[0] if base and base[0] else 1920
-        seed_h = base[1] if base and len(base) > 1 and base[1] else 1080
-        regions = _scale_regions(regions, ref_w / seed_w, ref_h / seed_h)
-        return {"ok": True, "regions": regions, "base": [ref_w, ref_h],
-                "source": "legacy_seed", "seeded": True}
+        seed_w, seed_h = base if ok_base else (1920, 1080)
+        # A scaled box is re-checked: rounding can collapse or overflow one.
+        regions, more = _stored_regions(
+            _scale_regions(regions, ref_w / seed_w, ref_h / seed_h))
+        return _with_invalid({"ok": True, "regions": regions,
+                              "base": [ref_w, ref_h], "source": "legacy_seed",
+                              "seeded": True}, dropped + more)
     # RM-26: a tier-2 "resolution_seed" is already at its native base, so it is
     # NOT rescaled like a legacy seed. It must still carry seeded=True: this is
     # a REGRESSION GUARD, not a UX fix. Before tier 2b an unseeded ultrawide
@@ -332,8 +376,9 @@ def _profile_regions_payload() -> dict:
     # presenting as a finished calibration. The operator-visible warning is
     # unchanged in both states.
     src = prof.get("source", "profile")
-    return {"ok": True, "regions": regions, "base": base,
-            "source": src, "seeded": src == "resolution_seed"}
+    return _with_invalid({"ok": True, "regions": regions,
+                          "base": base if ok_base else None, "source": src,
+                          "seeded": src == "resolution_seed"}, dropped)
 
 
 def _serve_regions_get(h) -> None:
@@ -341,7 +386,9 @@ def _serve_regions_get(h) -> None:
         if _query_source(h.path) in ("profile", "reference"):
             _send_json(h, 200, _profile_regions_payload())
             return
-        _send_json(h, 200, {"ok": True, "regions": load_regions()})
+        regions, dropped = _stored_regions(load_regions())
+        _send_json(h, 200, _with_invalid({"ok": True, "regions": regions},
+                                         dropped))
     except Exception as exc:  # noqa: BLE001
         log.warning("vision-regions GET: %s", exc)
         _send_json(h, 500, {"ok": False, "error": "internal error - see logs"})

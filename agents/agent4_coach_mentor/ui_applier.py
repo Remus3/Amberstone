@@ -41,6 +41,18 @@ s144 true-audit cycle 153 (RM-1900..RM-1907). The payload is untrusted
   proposal is applied whole or not at all;
 - content must encode as UTF-8 and carry no NUL; CRLF / CR are written as
   LF (every live target is LF-only, the repo rule).
+
+s144 true-audit cycle 649 (second pass, S144-T-554 / S144-T-2645..2647):
+
+- the ``.js`` smoke test matches ``{}``, ``()`` and ``[]`` as a stack
+  outside comments and string / template / regex literals and requires
+  them to close exactly; the old raw count allowed a difference of two
+  (a truncated module with two open blocks was written) and miscounted
+  braces inside literals in both directions;
+- a ``.css`` target gets the same structural check (it had none);
+- a rejected path is echoed at most 120 characters into the error;
+- content over twice the size cap is refused before it is normalised
+  and encoded.
 """
 from __future__ import annotations
 
@@ -138,19 +150,210 @@ def _atomic_write(target: Path, content: bytes) -> None:
     atomic_write_bytes(target, content)
 
 
+_PAIRS = {"{": "}", "(": ")", "[": "]"}
+_CLOSERS = {v: k for k, v in _PAIRS.items()}
+# A "/" after one of these (or at the start) opens a regex literal, not a
+# division. A heuristic, not a parser: "x++ / 2" reads as a regex - the
+# safe direction (that proposal is refused, nothing is written).
+_REGEX_AFTER_PUNCT = frozenset("(,=:[!&|?{};+-*%<>~^")
+_REGEX_AFTER_WORD = frozenset({
+    "return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
+    "throw", "case", "do", "else", "yield", "await",
+})
+_MAX_REPORTED_PATH = 120
+
+
+def _clip(text: str) -> str:
+    """repr() of an untrusted string, capped so an error message stays small."""
+    if len(text) > _MAX_REPORTED_PATH:
+        text = text[:_MAX_REPORTED_PATH] + "..."
+    return repr(text)
+
+
+def _skip_quoted(s: str, i: int, quote: str) -> int:
+    """Return the index past the string literal at ``i``, or -1 if unterminated."""
+    # Unterminated = end of text, or a raw newline (a JS / CSS string is one line).
+    j, n = i + 1, len(s)
+    while j < n:
+        c = s[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == quote:
+            return j + 1
+        if c == "\n":
+            return -1
+        j += 1
+    return -1
+
+
+def _skip_template(s: str, i: int, stack: list[str]) -> int:
+    """Scan a template-literal body from ``i``; -1 if the text ends inside it."""
+    # On the closing backtick pop its frame and return the index past it; on
+    # ``${`` push a ``${`` frame and return the index past it.
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "`":
+            stack.pop()
+            return i + 1
+        if c == "$" and s.startswith("${", i):
+            stack.append("${")
+            return i + 2
+        i += 1
+    return -1
+
+
+def _skip_regex(s: str, i: int) -> int:
+    """Return the index past the regex literal at ``i``, or -1 if unterminated."""
+    j, n, in_class = i + 1, len(s), False
+    while j < n:
+        c = s[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "\n":
+            return -1
+        if c == "[":
+            in_class = True
+        elif c == "]":
+            in_class = False
+        elif c == "/" and not in_class:
+            return j + 1
+        j += 1
+    return -1
+
+
+def _pop_closer(stack: list[str], c: str, i: int) -> str | None:
+    """Pop the frame closer ``c`` ends; return a problem string or None."""
+    if not stack:
+        return f"unmatched {c!r} at offset {i}"
+    top = stack.pop()
+    if top != _CLOSERS[c]:
+        return f"{top!r} closed by {c!r} at offset {i}"
+    return None
+
+
+def _js_literal_end(
+    s: str, i: int, stack: list[str], *, regex_ok: bool,
+) -> tuple[int, str] | None:
+    """Return (end index or -1, kind) for a comment / literal at ``i``, or None."""
+    c = s[i]
+    if s.startswith("//", i):
+        j = s.find("\n", i)
+        return (len(s) if j < 0 else j), "comment"
+    if s.startswith("/*", i):
+        j = s.find("*/", i + 2)
+        return (j + 2 if j >= 0 else -1), "comment"
+    if c in "'\"":
+        return _skip_quoted(s, i, c), "string"
+    if c == "`":
+        stack.append("`")
+        return _skip_template(s, i + 1, stack), "template literal"
+    if c == "/" and regex_ok:
+        return _skip_regex(s, i), "regex literal"
+    return None
+
+
+def _js_close(s: str, i: int, stack: list[str]) -> tuple[int, str | None]:
+    """Handle the closer at ``i``: return (next index, problem or None)."""
+    if s[i] == "}" and stack and stack[-1] == "${":
+        stack.pop()  # a ``${...}`` ends: the template body resumes
+        j = _skip_template(s, i + 1, stack)
+        if j < 0:
+            return j, f"unterminated template literal at offset {i}"
+        return j, None
+    return i + 1, _pop_closer(stack, s[i], i)
+
+
+def _word_end(s: str, i: int) -> int:
+    """Return the index past the identifier / number run at ``i`` (``i`` if none)."""
+    j = i
+    while j < len(s) and (s[j].isalnum() or s[j] in "_$"):
+        j += 1
+    return j
+
+
+def _js_balance_problem(s: str) -> str | None:
+    """Return the first structural problem in JS source ``s``, or None."""
+    # Brackets are matched as a stack OUTSIDE comments, string, template and
+    # regex literals, so a brace inside ``"{"`` neither hides nor fakes damage,
+    # and any truncation that leaves a block, call, array, string, template or
+    # comment open is caught (S144-T-554: the old raw count let up to two
+    # unclosed blocks through). ``prev`` / ``word`` are the last significant
+    # token, read only to tell a regex ``/`` from a division.
+    stack: list[str] = []
+    i, prev, word = 0, "", ""
+    while i < len(s):
+        c = s[i]
+        if c in " \t\r\n":
+            i += 1
+            continue
+        regex_ok = (not prev or prev in _REGEX_AFTER_PUNCT
+                    or word in _REGEX_AFTER_WORD)
+        hit = _js_literal_end(s, i, stack, regex_ok=regex_ok)
+        if hit is not None:
+            j, kind = hit
+            if j < 0:
+                return f"unterminated {kind} at offset {i}"
+            if kind != "comment":  # a comment leaves the regex context as is
+                prev, word = "a", ""
+            i = j
+            continue
+        if c in _PAIRS:
+            stack.append(c)
+            i, prev, word = i + 1, c, ""
+            continue
+        if c in _CLOSERS:
+            i, problem = _js_close(s, i, stack)
+            if problem:
+                return problem
+            prev, word = ("a" if s[i - 1] == "`" else c), ""
+            continue
+        j = _word_end(s, i)
+        word, prev = s[i:j], ("a" if j > i else c)
+        i = max(j, i + 1)
+    if stack:
+        return f"{len(stack)} unclosed {stack[-1]!r} at end of file"
+    return None
+
+
+def _css_balance_problem(s: str) -> str | None:
+    """Return the first structural problem in CSS source ``s``, or None."""
+    # Brackets matched as a stack outside comments and strings, so a truncated
+    # rule block, an open ``url(`` / ``var(`` or an unterminated comment is caught.
+    stack: list[str] = []
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if s.startswith("/*", i):
+            j = s.find("*/", i + 2)
+            if j < 0:
+                return f"unterminated comment at offset {i}"
+            i = j + 2
+            continue
+        if c in "'\"":
+            j = _skip_quoted(s, i, c)
+            if j < 0:
+                return f"unterminated string at offset {i}"
+            i = j
+            continue
+        if c in _PAIRS:
+            stack.append(c)
+        elif c in _CLOSERS and (problem := _pop_closer(stack, c, i)):
+            return problem
+        i += 1
+    if stack:
+        return f"{len(stack)} unclosed {stack[-1]!r} at end of file"
+    return None
+
+
 def _validate_js_sanity(content: str, rel_path: str) -> None:
-    """Cheap guards against obvious damage on .js files."""
-    # Balanced braces + parens - a smoke test, not full parse.
-    open_c, close_c = content.count("{"), content.count("}")
-    if abs(open_c - close_c) > 2:
-        raise UIApplyError(
-            f"{rel_path}: unbalanced braces (open={open_c} close={close_c})"
-        )
-    open_p, close_p = content.count("("), content.count(")")
-    if abs(open_p - close_p) > 2:
-        raise UIApplyError(
-            f"{rel_path}: unbalanced parens (open={open_p} close={close_p})"
-        )
+    """Refuse a structurally damaged .js file or a truncated main.js."""
+    _validate_structure(content, rel_path)
     # Detect accidental truncation of the main ESM entrypoint - it is
     # always well over 2 KB, so a tiny payload means a truncated write.
     # Small per-panel modules legitimately exist, so this guard is
@@ -161,8 +364,29 @@ def _validate_js_sanity(content: str, rel_path: str) -> None:
         )
 
 
+def _validate_structure(content: str, rel_path: str) -> None:
+    # A structural smoke test, not a parser: brackets / comments / literals
+    # must close. .html is left to the browser's tolerance.
+    if rel_path.endswith(".js"):
+        problem = _js_balance_problem(content)
+    elif rel_path.endswith(".css"):
+        problem = _css_balance_problem(content)
+    else:
+        problem = None
+    if problem:
+        raise UIApplyError(
+            f"{rel_path}: unbalanced source ({problem})"
+        )
+
+
 def _validate_content(rel_path: str, content: str) -> bytes:
     """Validate ``content`` and return the exact bytes to write."""
+    # CRLF -> LF can at most halve the length, so anything over twice the
+    # cap can never fit: refuse it before copying a huge string around.
+    if len(content) > 2 * MAX_FILE_BYTES:
+        raise UIApplyError(
+            f"{rel_path}: exceeds {MAX_FILE_BYTES} bytes"
+        )
     if "\x00" in content:
         raise UIApplyError(f"{rel_path}: content carries a NUL character")
     content = content.replace("\r\n", "\n").replace("\r", "\n")
@@ -177,7 +401,8 @@ def _validate_content(rel_path: str, content: str) -> bytes:
         raise UIApplyError(f"{rel_path}: exceeds {MAX_FILE_BYTES} bytes")
     if rel_path.endswith(".js"):
         _validate_js_sanity(content, rel_path)
-    # .css / .html - trust the parser / browser tolerance.
+    else:
+        _validate_structure(content, rel_path)
     return data
 
 
@@ -268,7 +493,7 @@ def apply_ui_proposal(payload: dict[str, Any]) -> dict[str, Any]:
             raise UIApplyError(f"change[{i}]: 'content' must be a string")
         if not _is_path_allowed(rel):
             raise UIApplyError(
-                f"change[{i}]: path {rel!r} not in UI whitelist"
+                f"change[{i}]: path {_clip(rel)} not in UI whitelist"
             )
         data = _validate_content(rel, content)
         target = _resolve_target(rel)

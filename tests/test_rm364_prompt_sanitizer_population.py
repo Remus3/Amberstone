@@ -380,6 +380,7 @@ _SANITIZED = {
     "coaches/arena_coach.py":          "anvil + augment OCR joins (RM-364)",
     "coaches/champ_select_coach.py":   "whole POST body (RM-364)",
     "tft/tft_live_analysis.py":        "augment descriptions + items_equipped (RM-364)",
+    "coaches/experimental_builder.py": "stored history + champion re-fed to Haiku (S144-T-2624)",
 }
 
 # Known-unsanitized builders. Filed as RM-381, NOT overlooked. Each carries
@@ -389,7 +390,6 @@ _RESIDUAL_RM381 = {
                                            "sanitised augment-choices join was retired (RM-877)",
     "coaches/brawl_coach.py":              "champion name lands in the SYSTEM block",
     "coaches/replay_coach.py":             "Match-V5 rows; existing caps bound LENGTH only",
-    "coaches/experimental_builder.py":     "prior Haiku output re-fed to Haiku",
     "coaches/aram_team_analyzer.py":       "no production caller measured; test-only today",
     "tft/tft_coach_engine.py":             "LiveClient-derived state fields",
     "agents/agent7_context/warm_session.py": "operator-typed text on every measured path",

@@ -85,8 +85,9 @@ def _drive(monkeypatch, champion: str, exc_type: type[Exception]):
                          ids=["KeyError", "ValueError"])
 def test_lookup_miss_reply_is_fixed_text(monkeypatch, exc_type):
     status, raw, payload, seen = _drive(monkeypatch, _EVIL, exc_type)
-    # the route really reached the engine with the caller's value
-    assert seen.get("champion_id") == _EVIL.strip()
+    # S144-T-2202: a value no DS champion key can match (not 1-32 ASCII
+    # letters / digits) gets the same fixed reply WITHOUT reaching the engine.
+    assert seen == {}
     assert status == 200, payload
     assert payload["ok"] is False
     assert payload["error"] == "unknown champion", payload["error"]
@@ -104,6 +105,18 @@ def test_lookup_miss_reply_is_the_same_for_every_name(monkeypatch, champion):
     assert payload == {"ok": False, "error": "unknown champion",
                        "detail": "engine lookup failed - see logs"}
     assert champion.encode() not in raw
+
+
+@pytest.mark.parametrize("exc_type", [KeyError, ValueError],
+                         ids=["KeyError", "ValueError"])
+def test_engine_lookup_miss_branch_is_fixed_text(monkeypatch, exc_type):
+    status, raw, payload, seen = _drive(monkeypatch, "Caitlyn" + _MARK, exc_type)
+    # the route really reached the engine with the caller's value
+    assert seen.get("champion_id") == "Caitlyn" + _MARK
+    assert status == 200, payload
+    assert payload == {"ok": False, "error": "unknown champion",
+                       "detail": "engine lookup failed - see logs"}
+    assert _MARK.encode() not in raw
 
 
 def test_lookup_miss_still_logs_the_cause(monkeypatch, caplog):

@@ -1,4 +1,4 @@
-"""gated_lx07_recap_check.py - grade live death-recap rows for the LX-07 drain.
+r"""gated_lx07_recap_check.py - grade live death-recap rows for the LX-07 drain.
 
 LX-07 (RM-608) asks three things of ONE real game played with
 ``RC_DEATH_RECAP=1`` in the RC process: does an own death write a row to
@@ -56,8 +56,23 @@ USAGE
     python tools/gated_lx07_recap_check.py --since <epoch> --until <epoch>
     python tools/gated_lx07_recap_check.py --since <epoch> --captures ops/runtime/liveclient_captures/ --json
 
-Exit 2 = a ``--captures`` path is missing or holds no loadable payload, or a
-window bound is not a number.
+Exit 2 = a ``--captures`` path is missing or holds no loadable payload, a
+window bound is not a finite number, or ``--since`` is after ``--until``.
+
+s144 true-audit (S144-T-2135..2145): a contributor's champion must be a
+STRING naming a DDragon champion (``["Zed"]`` read as its repr and passed);
+the leak scan reads dict KEYS as well as values (a player name used as a key
+was invisible) and walks iteratively; a free-text ``mode`` / ``basis`` /
+contributor ``champion`` / ``role`` of a junk row, and a wire ``EventID`` that
+is not an int, are never echoed (they print as ``invalid`` / null), so the
+output stays name-free and ``--json`` is strict JSON; an event id joins only a
+non-bool int equal to it (two unknown ids matched); a capture whose
+``allPlayers`` is not a list is read as an empty roster instead of raising;
+a row nested deeper than ``MAX_ROW_DEPTH`` is torn instead of a
+RecursionError; a row behind crash-left NUL padding is recovered and counted
+(``nul_padded``); lines split on ``\n`` only; ``schema`` must be the int
+``ROW_SCHEMA`` (``true`` and ``1.0`` passed); a junk DDragon mirror reads as
+no champions instead of raising.
 """
 from __future__ import annotations
 
@@ -82,6 +97,7 @@ MODES = ("SR", "ARAM", "ARENA")
 BASES = ("ds", "mixed", "local", "none")
 CONTRIB_KEYS = frozenset({"role", "champion", "level", "items", "source", "split", "weight"})
 SOURCES = ("ds_burst", "local_ddragon")
+ROLES = ("killer", "assister")
 SHARE_KEYS = ("physical", "magic", "true")
 SUM_TOL = 1e-3
 # The writer's own fixed strings and item ids are never a player name.
@@ -89,6 +105,16 @@ _FIXED = frozenset({"estimated", "sr", "aram", "arena", "ds", "mixed", "local", 
                     "champion", "other", "killer", "assister", "dsburst", "localddragon"})
 TIME_TOL_S = 0.5
 DIVERGENCE = 0.5
+# The writer's rows nest 4 deep (row -> contributors -> contributor -> split);
+# anything past this is not a writer row, and a deep one could reach Python's
+# recursion limit in a consumer (json itself parses far deeper on 3.14).
+MAX_ROW_DEPTH = 32
+# The writer's own key names are never a player-name leak (S144-T-2136).
+_WRITER_KEYS = frozenset({
+    "schema", "provenance", "event_id", "game_time_s", "mode", "killer_kind",
+    "contributors", "shares", "basis", "our_resists", "recorded_at", "armor", "mr",
+}) | CONTRIB_KEYS | frozenset(SHARE_KEYS)
+INVALID = "invalid"
 
 
 def _f(v: Any) -> Optional[float]:
@@ -101,24 +127,59 @@ def _f(v: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
+def _int_id(v: object) -> int | None:
+    """Return ``v`` when it is a non-bool int, else None."""
+    # the only event id the join keys on: an unknown id never matches another
+    # unknown one, and True / 5.0 never equal an int id (S144-T-2138)
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _is_int(v: object, want: int) -> bool:
+    return _int_id(v) is not None and v == want
+
+
 def champion_keys(path: Path = DDRAGON_CHAMPIONS) -> set:
     """dr._norm keys of every DDragon champion id and display name."""
+    # an unreadable or junk mirror is no champions, never a raise (S144-T-2145)
     try:
-        data = json.loads(path.read_text(encoding="utf-8")).get("data") or {}
-    except (OSError, ValueError, AttributeError):
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return set()
+    data = obj.get("data") if isinstance(obj, dict) else None
+    if not isinstance(data, dict):
         return set()
     out: set = set()
     for cid, row in data.items():
         out.add(dr._norm(cid))
-        if isinstance(row, dict):
-            out.add(dr._norm(row.get("name")))
+        name = row.get("name") if isinstance(row, dict) else None
+        if isinstance(name, str):
+            out.add(dr._norm(name))
     out.discard("")
     return out
 
 
+def _depth_ok(obj: object, limit: int = MAX_ROW_DEPTH) -> bool:
+    """Tell whether ``obj`` nests no deeper than ``limit`` (iterative walk)."""
+    stack = [(obj, 1)]
+    while stack:
+        cur, d = stack.pop()
+        if isinstance(cur, dict):
+            cur = list(cur.values())
+        if not isinstance(cur, list):
+            continue
+        if d > limit:
+            return False
+        stack.extend((v, d + 1) for v in cur)
+    return True
+
+
 def read_log(path: Path) -> dict:
     """Lines, parsed rows and torn lines of the recap log (read only)."""
-    out = {"exists": path.is_file(), "lines": 0, "torn": 0, "rows": []}
+    # Lines split on "\n" only (the writer's terminator, not U+2028 / U+0085);
+    # NUL bytes a crash left before or after an append are stripped and the
+    # line counted in nul_padded (S144-T-2142); a row deeper than
+    # MAX_ROW_DEPTH is torn (S144-T-2141).
+    out = {"exists": path.is_file(), "lines": 0, "torn": 0, "nul_padded": 0, "rows": []}
     if not out["exists"]:
         return out
     try:
@@ -126,8 +187,11 @@ def read_log(path: Path) -> dict:
     except OSError:
         out["exists"] = False
         return out
-    for raw_line in text.splitlines():
+    for raw_line in text.split("\n"):
         line = raw_line.strip()
+        if "\x00" in line:
+            out["nul_padded"] += 1
+            line = line.strip("\x00").strip()
         if not line:
             continue
         out["lines"] += 1
@@ -136,7 +200,7 @@ def read_log(path: Path) -> dict:
         except (ValueError, RecursionError):
             out["torn"] += 1
             continue
-        if isinstance(obj, dict):
+        if isinstance(obj, dict) and _depth_ok(obj):
             out["rows"].append(obj)
         else:
             out["torn"] += 1
@@ -144,19 +208,32 @@ def read_log(path: Path) -> dict:
 
 
 def _strings(obj: Any) -> list:
-    if isinstance(obj, str):
-        return [obj]
-    if isinstance(obj, dict):
-        return [s for v in obj.values() for s in _strings(v)]
-    if isinstance(obj, list):
-        return [s for v in obj for s in _strings(v)]
-    return []
+    # Every string in obj - values AND dict keys, except the writer's own key
+    # names (S144-T-2136) - walked iteratively (S144-T-2141).
+    out: list = []
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            out.append(cur)
+        elif isinstance(cur, dict):
+            out.extend(k for k in cur if isinstance(k, str) and k not in _WRITER_KEYS)
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return out
+
+
+def _champion_ok(v: object, champs: set) -> bool:
+    """Tell whether ``v`` is a STRING naming a DDragon champion."""
+    # S144-T-2135: ["Zed"] normalised through its repr and passed
+    return isinstance(v, str) and dr._norm(v) in champs
 
 
 def grade_row(row: dict, champs: set, players: set) -> dict:
     """The per-row checks; ``problems`` lists every failed one by name."""
     problems: list = []
-    if row.get("schema") != dr.ROW_SCHEMA:
+    if not _is_int(row.get("schema"), dr.ROW_SCHEMA):
         problems.append("schema")
     if row.get("provenance") != dr.PROVENANCE:
         problems.append("provenance")
@@ -187,7 +264,7 @@ def grade_row(row: dict, champs: set, players: set) -> dict:
     for c in contribs:
         if (set(c) - CONTRIB_KEYS or c.get("source") not in SOURCES
                 or c.get("role") not in ("killer", "assister")
-                or dr._norm(c.get("champion")) not in champs):
+                or not _champion_ok(c.get("champion"), champs)):
             names_only = False
     if not names_only:
         problems.append("names_only")
@@ -199,7 +276,10 @@ def grade_row(row: dict, champs: set, players: set) -> dict:
     return {"problems": problems, "player_name_leaks": leaks, "contributors": contribs}
 
 
-def _divergent(row: dict, contribs: list) -> list:
+def _divergent(row: dict, contribs: list, champs: set) -> list:
+    # The champion and role are echoed only when they are a DDragon champion
+    # and a writer role, else null: a junk row never prints its free text
+    # (S144-T-2137).
     out = []
     resists = row.get("our_resists") if isinstance(row.get("our_resists"), dict) else {}
     for c in contribs:
@@ -207,12 +287,29 @@ def _divergent(row: dict, contribs: list) -> list:
         ds_phys = _f(split.get("physical"))
         if c.get("source") != "ds_burst" or ds_phys is None:
             continue
-        local_phys = dr.split_from_local(str(c.get("champion") or ""), resists)[0]
+        champ = c.get("champion")
+        champ = champ if _champion_ok(champ, champs) else None
+        role = c.get("role") if c.get("role") in ROLES else None
+        local_phys = dr.split_from_local(champ or "", resists)[0]
         if abs(ds_phys - local_phys) >= DIVERGENCE:
-            out.append({"champion": c.get("champion"), "role": c.get("role"),
+            out.append({"champion": champ, "role": role,
                         "ds_physical": round(ds_phys, 4),
                         "local_physical": round(local_phys, 4)})
     return out
+
+
+def _bucket(v: object, allowed: tuple) -> str:
+    """Return ``v`` when it is one of ``allowed``, else ``INVALID``."""
+    # a junk row's free-text mode / basis is never printed (S144-T-2137)
+    return v if isinstance(v, str) and v in allowed else INVALID
+
+
+def _players_list(payload: dict) -> dict:
+    """Return ``payload`` with a non-list ``allPlayers`` read as empty."""
+    # S144-T-2140: an int raised TypeError out of the LX-02 roster fold
+    if "allPlayers" in payload and not isinstance(payload.get("allPlayers"), list):
+        return dict(payload, allPlayers=[])
+    return payload
 
 
 def _self_keys(payload: dict) -> tuple[set, str]:
@@ -242,7 +339,10 @@ def own_deaths(loaded: list) -> list:
         for ev in dr._events(payload):
             if ev.get("EventName") != "ChampionKill":
                 continue
-            key = (repr(ev.get("EventID")), repr(ev.get("EventTime")))
+            # type-strict key: 5 and 5.0 or True stay apart, and a non-int id
+            # is never repr'd (a deep one could recurse)
+            eid = ev.get("EventID")
+            key = (_int_id(eid), type(eid).__name__, _f(ev.get("EventTime")))
             if key in seen:
                 continue
             victim = _norm(ev.get("VictimName"))
@@ -252,7 +352,7 @@ def own_deaths(loaded: list) -> list:
             if not (tap or by_player or by_champ):
                 continue
             seen[key] = {
-                "event_id": ev.get("EventID"), "event_time": _f(ev.get("EventTime")),
+                "event_id": _int_id(eid), "event_time": _f(ev.get("EventTime")),
                 "tap_sees": tap,
                 "victim_form": name_form(ev.get("VictimName"), champs, players),
                 "killer_form": name_form(ev.get("KillerName"), champs, players),
@@ -284,7 +384,8 @@ def check(log: dict, loaded: Optional[list] = None, since: Optional[float] = Non
           until: Optional[float] = None, champs: Optional[set] = None) -> dict:
     champs = champion_keys() if champs is None else champs
     given = bool(loaded)
-    loaded, cap_outside = in_window(loaded or [], since, until)
+    loaded = [(_players_list(p), ts, sha) for p, ts, sha in loaded or []]
+    loaded, cap_outside = in_window(loaded, since, until)
     players: set = set()
     for payload, _ts, _sha in loaded:
         players |= _roster(payload)[1]
@@ -302,18 +403,18 @@ def check(log: dict, loaded: Optional[list] = None, since: Optional[float] = Non
         leaks += g["player_name_leaks"]
         if g["problems"]:
             failed.append({"row": i, "problems": g["problems"]})
-        m = per_mode.setdefault(str(r.get("mode")), {
+        m = per_mode.setdefault(_bucket(r.get("mode"), MODES), {
             "rows": 0, "basis": {}, "mean_shares": None, "_acc": [0.0, 0.0, 0.0, 0],
             "ds_contributors": 0, "divergent": []})
         m["rows"] += 1
         m["ds_contributors"] += sum(1 for c in g["contributors"] if c.get("source") == "ds_burst")
-        _bump(m["basis"], str(r.get("basis")))
+        _bump(m["basis"], _bucket(r.get("basis"), BASES))
         sh = r.get("shares") if isinstance(r.get("shares"), dict) else None
         if sh and "shares" not in g["problems"]:
             for j, k in enumerate(SHARE_KEYS):
                 m["_acc"][j] += _f(sh.get(k)) or 0.0
             m["_acc"][3] += 1
-        m["divergent"] += _divergent(r, g["contributors"])
+        m["divergent"] += _divergent(r, g["contributors"], champs)
         graded.append((r, g))
     for m in per_mode.values():
         acc = m.pop("_acc")
@@ -323,6 +424,7 @@ def check(log: dict, loaded: Optional[list] = None, since: Optional[float] = Non
     times = [t for t in times if t is not None]
     out = {
         "log_exists": log["exists"], "log_lines": log["lines"], "torn_lines": log["torn"],
+        "nul_padded_lines": log.get("nul_padded", 0),
         "rows_total": len(log["rows"]), "rows_in_window": len(rows),
         "rows_outside_window": outside,
         "recorded_at_first": min(times) if times else None,
@@ -352,7 +454,9 @@ def join(rows: list, loaded: list) -> dict:
         _bump(killer_forms, d["killer_form"])
         hit = None
         for i, r in enumerate(rows):
-            if i in used or r.get("event_id") != d["event_id"]:
+            # an unknown id joins nothing, and only an int equals an int
+            if (i in used or d["event_id"] is None
+                    or _int_id(r.get("event_id")) != d["event_id"]):
                 continue
             rt, et = _f(r.get("game_time_s")), d["event_time"]
             if rt is not None and et is not None and abs(rt - et) <= TIME_TOL_S:
@@ -399,7 +503,7 @@ def join(rows: list, loaded: list) -> dict:
 def render(s: dict) -> str:
     lines = [
         f"log_exists={s['log_exists']} lines={s['log_lines']} torn={s['torn_lines']} "
-        f"rows={s['rows_total']} in_window={s['rows_in_window']} "
+        f"nul_padded={s['nul_padded_lines']} rows={s['rows_total']} in_window={s['rows_in_window']} "
         f"outside={s['rows_outside_window']}",
         f"recorded_at {s['recorded_at_first']} .. {s['recorded_at_last']}",
         f"rows_verdict={s['rows_verdict']} failed={s['rows_failed']} "
@@ -448,10 +552,17 @@ def main(argv: list[str] | None = None) -> int:
                     help="the LX-02 capture file or directory (enables the join)")
     ap.add_argument("--json", action="store_true", help="print JSON instead of text")
     args = ap.parse_args(argv)
+    err = None
     try:
         since, until = _bound(args.since), _bound(args.until)
     except ValueError:
-        print("--since / --until must be epoch seconds", file=sys.stderr)
+        err = "--since / --until must be epoch seconds"
+    else:
+        if since is not None and until is not None and since > until:
+            # an inverted window grades nothing and would read as NO_RESULT
+            err = "--since must not be after --until"
+    if err:
+        print(err, file=sys.stderr)
         return 2
     loaded = None
     if args.captures:
@@ -464,8 +575,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"no loadable payload at: {p}", file=sys.stderr)
             return 2
     s = check(read_log(Path(args.recaps)), loaded, since, until)
-    print(json.dumps(s, indent=1, sort_keys=True, ensure_ascii=True) if args.json
-          else render(s))
+    # allow_nan=False: every number in ``s`` is finite by construction
+    # (S144-T-2139), so --json is strict JSON
+    print(json.dumps(s, indent=1, sort_keys=True, ensure_ascii=True, allow_nan=False)
+          if args.json else render(s))
     return 0
 
 

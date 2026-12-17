@@ -293,10 +293,91 @@ def test_self_heal_symbols_and_log_lines_exist():
     # The fourth empty-liveclient cause: RC's own fetch fails and publishes data=None.
     assert src.count("Snapshot(data=None, ts=0.0, fetched_at=fetched_at") >= 4
     assert '"liveclient_cache started (poll=%.2fs, async)"' in src
-    assert '"liveclient_cache poll task ended with %r; will respawn on next get()"' in src
+    # %s since S144-T-2521: the exception goes through _exc_brief(), which
+    # prints a one-argument exception as repr() does (RuntimeError('x')).
+    assert '"liveclient_cache poll task ended with %s; will respawn on next get()"' in src
 
 
 def test_tool_source_is_ascii_and_read_only():
     text = (ROOT / "tools" / "gated_g419_cache_freeze.py").read_text(encoding="utf-8")
     assert text.isascii()
     assert not re.search(r"write_text|\.open\(|restart_trigger|urlopen\(.*data=", text)
+
+
+# ---- s144 true-audit c544 hardening ---------------------------------------------
+
+def test_relay_error_merely_containing_404_is_relay_down():
+    # A parse error at column 404 is a broken relay, not "no game".
+    err = "JSONDecodeError: Expecting value: line 1 column 404 (char 403)"
+    assert g419.classify_sample(None, err, None, None, T0)["cls"] == "RELAY_DOWN"
+    assert g419.classify_sample(None, "TimeoutError: timed out after 404 ms", None,
+                                None, T0)["cls"] == "RELAY_DOWN"
+    assert g419.classify_sample(None, "HTTPError: HTTP Error 404: Not Found", None,
+                                None, T0)["cls"] == "NO_GAME"
+
+
+@pytest.mark.parametrize("mode", ["X" * 5000, "CLASSIC\nINJECTED", "", "ARAM MAYHEM",
+                                  "\u00c9VENT"])
+def test_junk_game_mode_is_not_echoed(mode):
+    s = g419.classify_sample(_relay(0.8, mode=mode), None, _state(3), None, T0)
+    assert s["game_mode"] is None and s["cls"] == "OK"
+
+
+@pytest.mark.parametrize("mode", ["CLASSIC", "KIWI", "TFT", "CHERRY", "ARAM"])
+def test_riot_shaped_game_mode_is_kept(mode):
+    s = g419.classify_sample(_relay(0.8, mode=mode), None, _state(3), None, T0)
+    assert s["game_mode"] == mode
+
+
+@pytest.mark.parametrize("interval", [1e308, 3600.0, g419.MAX_INTERVAL_S + 0.5])
+def test_run_sample_refuses_an_interval_past_the_cap(interval):
+    assert g419.MAX_INTERVAL_S == 60.0 and g419.MAX_SAMPLES == 1800  # the message's numbers
+    probed = []
+    args = argparse.Namespace(cmd="sample", samples=2, interval=interval, json=False)
+    with pytest.raises(ValueError, match=r"interval a finite 0\.\.60 s"):
+        g419.run(args, probe=lambda: probed.append(1), sleep=lambda _s: None)
+    assert probed == []
+
+
+def test_run_sample_accepts_the_interval_cap(capsys):
+    seq = iter([_s("OK", T0 + i) for i in range(2)])
+    args = argparse.Namespace(cmd="sample", samples=2, interval=g419.MAX_INTERVAL_S,
+                              json=False)
+    assert g419.run(args, probe=lambda: next(seq), sleep=lambda _s: None) == 4
+
+
+@pytest.mark.parametrize("bad", ["0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-05:00"])
+def test_started_at_out_of_range_is_a_value_error(bad):
+    with pytest.raises(ValueError, match="outside the representable local range"):
+        g419.parse_started_at(bad)
+
+
+def test_main_refuses_out_of_range_started_at(tmp_path, capsys):
+    log = tmp_path / "2026-01-02.log"
+    log.write_text(LOG, encoding="utf-8")
+    rc = g419.main(["respawns", "--log", str(log), "--started-at",
+                    "9999-12-31T23:59:59-05:00", "--root", str(tmp_path)])
+    assert rc == 2 and capsys.readouterr().err.startswith("REFUSED: ")
+
+
+def test_too_deep_health_json_is_refused_not_a_traceback(tmp_path, capsys):
+    (tmp_path / "ops" / "runtime").mkdir(parents=True)
+    (tmp_path / "ops" / "runtime" / "health.json").write_text(
+        "[" * 100_000 + "]" * 100_000, encoding="utf-8")
+    with pytest.raises(ValueError, match="nests too deep"):
+        g419._read_health(tmp_path)
+    assert g419.main(["respawns", "--root", str(tmp_path)]) == 2
+    assert capsys.readouterr().err.startswith("REFUSED: ")
+
+
+def test_refused_line_names_no_path_and_stays_ascii_and_capped(tmp_path, capsys):
+    missing = tmp_path / "secret_dir_marker" / "2026-01-02.log"
+    rc = g419.main(["respawns", "--log", str(missing), "--started-at",
+                    "2026-01-02T09:00:00+00:00", "--root", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert rc == 2 and err.startswith("REFUSED: FileNotFoundError")
+    assert "secret_dir_marker" not in err and str(tmp_path) not in err
+    rc = g419.main(["respawns", "--log", str(missing), "--started-at",
+                    "\u00e9" + "x" * 50_000, "--root", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert rc == 2 and err.isascii() and len(err) <= g419.MAX_REFUSAL_CHARS + 1

@@ -4,8 +4,13 @@
 Companion to tools/probe_101qq_hero_rank_double.py. Where the probe
 script just SUMMARIZES the captured payload shape, this script tries to
 build a complete `tencent_id -> ddragon_name` map and reports any
-mismatches. Output is a canonical id_map.json the live consumer (the
-pick/ban synergy lane of `core/smoothed_rates.py`) can load.
+mismatches. Output is the canonical id_map.json the live duo-synergy
+consumer `core/smoothed_rates_101qq.py` loads.
+
+Trust boundary: the capture, the DDragon cache (index and champion.json)
+and the override file are all untrusted. A wrong-shaped file reads as
+absent and a junk entry or id is skipped, never a raise; `--out` refuses
+to replace the id map when nothing aligned (exit 1, prior map kept).
 
 Override hook: an optional `data/external/101qq_hero_id_map.json` file
 of the same shape (overlaid LAST) lets the operator hand-correct
@@ -28,7 +33,7 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DDRAGON_CACHE_ROOT = _REPO_ROOT / "data" / "meta_build" / "ddragon"
-_SEMVER_DIR_RE = re.compile(r"^\d+\.\d+\.\d+$")
+_SEMVER_DIR_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def _ddragon_champion_json() -> Path:
@@ -37,16 +42,16 @@ def _ddragon_champion_json() -> Path:
     Resolved via _index.json latest_pulled first, then the newest semver
     dir present - the cache keeps only current+previous patches (item 397
     retention), so a pinned patch dir rotates out from under a literal."""
-    idx = _DDRAGON_CACHE_ROOT / "_index.json"
-    try:
-        ver = json.loads(idx.read_text(encoding="utf-8")).get("latest_pulled", "")
+    index = _read_json(_DDRAGON_CACHE_ROOT / "_index.json")
+    ver = index.get("latest_pulled") if isinstance(index, dict) else None
+    # Only a bare ASCII x.y.z names a cache dir: anything else (a number,
+    # "../x", a trailing newline) would build a path outside the cache.
+    if isinstance(ver, str) and _SEMVER_DIR_RE.fullmatch(ver):
         p = _DDRAGON_CACHE_ROOT / ver / "champion.json"
-        if ver and p.exists():
+        if p.exists():
             return p
-    except (OSError, ValueError):
-        pass
     dirs = [d for d in _DDRAGON_CACHE_ROOT.glob("*")
-            if d.is_dir() and _SEMVER_DIR_RE.match(d.name)]
+            if d.is_dir() and _SEMVER_DIR_RE.fullmatch(d.name)]
     dirs.sort(key=lambda d: tuple(int(x) for x in d.name.split(".")), reverse=True)
     for d in dirs:
         p = d / "champion.json"
@@ -56,28 +61,62 @@ def _ddragon_champion_json() -> Path:
 _OPERATOR_OVERRIDE = _REPO_ROOT / "data" / "external" / "101qq_hero_id_map.json"
 
 
+def _read_json(path: Path) -> object:
+    """Parse a JSON file; None when it is absent, unreadable or malformed."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    # UnicodeDecodeError and JSONDecodeError are ValueErrors; a too-deep
+    # body raises RecursionError out of the decoder.
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _norm_id(value: object) -> str | None:
+    """Return a champion id or name as stripped text, or None for junk."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value) if value >= 0 else None
+    if isinstance(value, float):
+        # is_integer() is False for NaN and both infinities.
+        return str(int(value)) if value >= 0 and value.is_integer() else None
+    if isinstance(value, str):
+        return value.strip() or None
+    return None
+
+
 def load_ddragon_keys() -> dict:
     """Return both id-keyed and name-keyed views of DDragon champions."""
     out: dict = {"by_id": {}, "by_name_lower": {}}
-    if not _ddragon_champion_json().exists():
+    raw = _read_json(_ddragon_champion_json())
+    data = raw.get("data") if isinstance(raw, dict) else None
+    if not isinstance(data, dict):
         return out
-    raw = json.loads(_ddragon_champion_json().read_text(encoding="utf-8"))
-    for name, payload in (raw.get("data") or {}).items():
-        key = str(payload.get("key", "")).strip()
-        if key.isdigit():
+    for name, payload in data.items():
+        if not isinstance(payload, dict) or not name.strip():
+            continue
+        key = _norm_id(payload.get("key"))
+        if key is not None and key.isascii() and key.isdigit():
             out["by_id"][key] = name
         out["by_name_lower"][name.lower()] = name
     return out
 
 
+def _clean_override(raw: object) -> dict:
+    """Keep only text-keyed rows naming a non-blank champion."""
+    out: dict = {}
+    if not isinstance(raw, dict):
+        return out
+    for k, v in raw.items():
+        tid = _norm_id(k)
+        if tid is not None and isinstance(v, str) and v.strip():
+            out[tid] = v.strip()
+    return out
+
+
 def load_override() -> dict:
     """Operator's hand-corrections layered last. Schema: {tencent_id: ddragon_name}."""
-    if not _OPERATOR_OVERRIDE.exists():
-        return {}
-    try:
-        return json.loads(_OPERATOR_OVERRIDE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
+    return _clean_override(_read_json(_OPERATOR_OVERRIDE))
 
 
 def unwrap_envelope(payload: object) -> object:
@@ -86,11 +125,11 @@ def unwrap_envelope(payload: object) -> object:
     Item 198 capture (2026-05-26) showed the live shape is
     `{"code":0,"data":[{...pair-records...}],"message":"success"}` with
     pair records living in `data[]`. Returns `payload["data"]` when the
-    envelope is detected; otherwise returns `payload` unchanged."""
-    if isinstance(payload, dict):
-        keys = set(payload.keys())
-        if {"code", "data", "message"}.issubset(keys) and isinstance(payload.get("data"), list):
-            return payload["data"]
+    envelope is detected (an empty list when `data` is neither a list nor
+    a dict, as in an error envelope); otherwise returns `payload`."""
+    if isinstance(payload, dict) and {"code", "data", "message"} <= payload.keys():
+        data = payload["data"]
+        return data if isinstance(data, (list, dict)) else []
     return payload
 
 
@@ -102,21 +141,18 @@ def _collect_ids(payload: object) -> list:
     (b) list-of-pair-records (item 198 actual capture): each record has
         `championid1` + `championid2` numeric-string fields
     """
-    ids: list = []
+    raw: list = []
     if isinstance(payload, dict):
-        ids.extend(str(k) for k in payload)
+        raw.extend(payload)
     elif isinstance(payload, list):
-        seen: set = set()
         for rec in payload:
             if isinstance(rec, dict):
-                for field in ("championid1", "championid2"):
-                    v = rec.get(field)
-                    if v is None:
-                        continue
-                    s = str(v)
-                    if s and s not in seen:
-                        seen.add(s)
-                        ids.append(s)
+                raw.extend(rec.get(f) for f in ("championid1", "championid2"))
+    ids: list = []
+    for v in raw:
+        s = _norm_id(v)
+        if s is not None and s not in ids:
+            ids.append(s)
     return ids
 
 
@@ -126,6 +162,7 @@ def build_alignment(payload: object, ddragon: dict, override: dict) -> dict:
     list-of-pair-records (item 198 actual capture shape)."""
     aligned: dict = {}
     unmatched: list = []
+    override = _clean_override(override)
     ids = _collect_ids(payload)
     if not ids:
         return {"aligned": aligned, "unmatched": unmatched, "note": "no champion IDs found in payload"}
@@ -161,7 +198,7 @@ def main(argv: list | None = None) -> int:
         return 1
     try:
         raw_payload = json.loads(json_path.read_text(encoding="utf-8-sig"))
-    except (json.JSONDecodeError, OSError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"ERROR: could not parse JSON: {exc}", file=sys.stderr)
         return 1
 
@@ -182,6 +219,12 @@ def main(argv: list | None = None) -> int:
 
     if args.out:
         out_path = Path(args.out)
+        if not alignment["aligned"]:
+            # An empty map would replace the map the live consumer loads
+            # (a missing or unreadable DDragon cache aligns nothing).
+            sys.stderr.write("ERROR: nothing aligned - refusing to replace "
+                             f"{out_path}\n")
+            return 1
         # RM-258: atomic_write_text creates the parent directory, uses a
         # per-writer scratch name, fsyncs, retries a WinError 5 refusal and
         # never leaves the scratch behind; it writes UTF-8 bytes verbatim, so

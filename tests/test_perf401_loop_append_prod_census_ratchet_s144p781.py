@@ -1,17 +1,17 @@
 """S144-P-781 - ruff PERF401 (a ``for`` loop that only appends to a list) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PERF401`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 148
-sites in 108 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Every site is a ``for`` loop whose body is one ``<list>.append(...)``
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 147
+sites in 107 files (re-pinned at the s180 repo landing; S144-T-2198 cleared one), and the rule had no ratchet. Every site is a ``for`` loop whose body is one ``<list>.append(...)``
 expression statement, either bare or under one or more ``if`` guards; ruff suggests ``list.extend`` when the list
-may already hold items (122 sites) and a list comprehension when it was just created (26). The four shapes:
+may already hold items (122 sites) and a list comprehension when it was just created (25). The four shapes:
 
 - 97 bare appends that ruff would turn into ``list.extend`` (no ``if`` guard).
 - 25 guarded appends that ruff would turn into ``list.extend``.
 - 10 bare appends that ruff would turn into a list comprehension.
-- 16 guarded appends that ruff would turn into a list comprehension.
+- 15 guarded appends that ruff would turn into a list comprehension.
 
-A comprehension is not always faster or clearer than the loop it replaces, and a 108-file pass would change
+A comprehension is not always faster or clearer than the loop it replaces, and a 107-file pass would change
 no behaviour, so the sites are counted, not rewritten. The census includes packaged-app build scripts
 (``tools/build_portable.py``, ``tools/build_python_embed.py``); they are counted here, never edited by this slice.
 
@@ -20,9 +20,12 @@ no behaviour, so the sites are counted, not rewritten. The census includes packa
   comprehension / ``extend``, or add a row here on purpose.
 - ``test_every_site_is_a_loop_append_and_shape_split_holds`` reads the AST at each finding position and pins the shape
   (an ``ast.Call`` of ``.append`` that is a whole expression statement directly in a ``for`` body, through zero or more
-  ``if`` guards) and the 97 / 25 / 10 / 16 split, so a site cannot change kind under a count that happens to stay level.
+  ``if`` guards) and the 97 / 25 / 10 / 15 split, so a site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 146 findings in 106 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -152,7 +155,6 @@ _CENSUS = {
     "tools/rc_facts.py": 1,
     "tools/rewrite_sha_citations.py": 1,
     "tools/rm_id_registry.py": 1,
-    "tools/sanitize_agent6_reports.py": 1,
     "tools/stop_claim_gate.py": 3,
     "tools/validate_loadouts.py": 1,
     "tools/vision_atlas_validate.py": 3,
@@ -229,8 +231,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 147
-    assert len(_CENSUS) == 107
+    assert sum(_CENSUS.values()) == 146
+    assert len(_CENSUS) == 106
 
 
 def test_every_site_is_a_loop_append_and_shape_split_holds():
@@ -244,8 +246,8 @@ def test_every_site_is_a_loop_append_and_shape_split_holds():
         assert in_loop, f"{rel}:{row}:{col} is not a bare .append statement in a for body"
         assert message in (_EXTEND, _COMPREHENSION), message
         split[(message == _EXTEND, guarded)] += 1
-    assert sum(split.values()) == 147
-    assert split == {(True, False): 97, (True, True): 24, (False, False): 10, (False, True): 16}
+    assert sum(split.values()) == 146
+    assert split == {(True, False): 97, (True, True): 24, (False, False): 10, (False, True): 15}
 
 
 def test_probe_is_live():

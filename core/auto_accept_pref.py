@@ -31,11 +31,19 @@ always wins over the default - in both gates, since RM-1222.
 Read failures, by kind:
   * absent file -> the default (no choice was ever stored; not a warning).
   * a transient OS error (a sharing violation while the writer swaps the file
-    in) -> the last value this process read or wrote, else the default, so a
-    hiccup neither turns auto-accept on nor off behind the operator's back.
-  * corrupt content (non-UTF-8, not JSON, not ``{"enabled": bool}``) -> the
-    default: the stored choice is unknown, and accepting a queue nobody asked
-    for is the worse error.
+    in) -> the value the last DEFINITIVE read returned or the last write
+    stored, else the default, so a hiccup neither turns auto-accept on nor off
+    behind the operator's back. An absent or corrupt file is definitive too:
+    it moves the memo to the default it answered, so a removed or junked
+    file followed by a hiccup cannot bring back an older "on" (s144 true-audit
+    cycle 636, S144-T-2604).
+  * corrupt content -> the default: the stored choice is unknown, and
+    accepting a queue nobody asked for is the worse error. Corrupt means
+    larger than ``_MAX_BYTES`` (the writer emits under 20 bytes; the read is
+    capped so a huge file is never loaded at 1 Hz), non-UTF-8, not JSON, a
+    duplicated key anywhere (``{"enabled": false, "enabled": true}`` is
+    ambiguous; RC never writes one), or not ``{"enabled": bool}``. One leading
+    UTF-8 BOM (a hand save from Notepad or PowerShell 5.1) is skipped first.
   Each problem is logged ONCE per distinct kind (the reader runs at about
   1 Hz while a ready check is pending) and a good read re-arms the warning.
   The log line never carries the file's content.
@@ -77,38 +85,78 @@ class AutoAcceptRefusedError(RuntimeError):
     """set_enabled() in a distribution build (ruling 2026-12-08 R1)."""
 
 
-# Last value this process read from, or wrote to, the file (None = none yet).
-# Returned on a transient read error only. A plain attribute store is atomic
-# under the GIL; no lock is needed for a single bool. Known, accepted window:
-# a read that started before a concurrent set_enabled() can store the older
-# value after it; the next good read corrects it, and the memo is only ever
-# consulted on a transient OSError.
+# The writer emits ``{"enabled": false}`` (18 bytes). The reader asks the
+# handle for at most _MAX_BYTES + 1 bytes, so a huge file is never loaded
+# (at about 1 Hz during a ready check) and a larger file reads as corrupt.
+_MAX_BYTES = 4096
+
+_UTF8_BOM = b"\xef\xbb\xbf"
+
+# Value the last DEFINITIVE read returned (a good read, an absent file or a
+# corrupt one), or the last value written (None = none yet). Returned on a
+# transient read error only. A plain attribute store is atomic under the GIL;
+# no lock is needed for a single bool. Known, accepted window: a read that
+# started before a concurrent set_enabled() can store the older value after
+# it; the next read corrects it, and the memo is only ever consulted on a
+# transient OSError.
 _last_good: Optional[bool] = None
 
 # Last read problem logged (dedupe key); None after a good read.
 _last_problem: Optional[str] = None
 
 
-def _note_problem(kind: str) -> None:
-    """Log a read problem once per distinct kind until a good read re-arms it."""
+class _DuplicateKeyError(ValueError):
+    """A JSON object names one key twice (RC's writer never does)."""
+
+
+def _no_duplicate_keys(pairs: list) -> dict:
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise _DuplicateKeyError
+    return dict(pairs)
+
+
+def _note_problem(kind: str, *, fallback: bool) -> None:
+    """Log a read problem once per distinct kind until a good read re-arms it.
+
+    ``fallback`` names what the caller answers: the last known value (True)
+    or the default (False).
+    """
     global _last_problem
     if kind != _last_problem:
         _last_problem = kind
         _log.warning("auto-accept preference unreadable (%s) - %s", kind,
-                     "using the default (off)" if kind.startswith("corrupt")
-                     else "using the last known value")
+                     "using the last known value" if fallback
+                     else "using the default (off)")
 
 
-def _parse(raw: str) -> Optional[bool]:
-    """The stored bool, or None when the content is not {"enabled": bool}."""
+def _read_raw() -> bytes:
+    """At most _MAX_BYTES + 1 bytes of the pref file (OSError propagates)."""
+    with _PREF_PATH.open("rb") as fh:
+        return fh.read(_MAX_BYTES + 1)
+
+
+def _parse(raw: bytes) -> tuple[Optional[bool], str]:
+    """(the stored bool, "") or (None, the corrupt kind)."""
+    if len(raw) > _MAX_BYTES:
+        return None, "corrupt: too large"
+    raw = raw.removeprefix(_UTF8_BOM)
     try:
-        data = json.loads(raw)
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, "corrupt: not UTF-8"
+    try:
+        data = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except _DuplicateKeyError:
+        return None, "corrupt: duplicate key"
     except (ValueError, RecursionError):
-        # RecursionError: a deeply nested document ("[" * 200000) exhausts
-        # the decoder's stack instead of failing as a ValueError.
-        return None
+        # RecursionError: a deeply nested document exhausts the decoder's
+        # stack instead of failing as a ValueError.
+        return None, 'corrupt: not {"enabled": bool}'
     val = data.get("enabled") if isinstance(data, dict) else None
-    return val if isinstance(val, bool) else None
+    if not isinstance(val, bool):
+        return None, 'corrupt: not {"enabled": bool}'
+    return val, ""
 
 
 def is_enabled() -> bool:
@@ -121,20 +169,19 @@ def is_enabled() -> bool:
     if is_distribution():
         return False
     try:
-        raw = _PREF_PATH.read_text(encoding="utf-8")
+        raw = _read_raw()
     except FileNotFoundError:
+        _last_good = _DEFAULT_ENABLED
         _last_problem = None
         return _DEFAULT_ENABLED
-    except UnicodeDecodeError:
-        # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-        _note_problem("corrupt: not UTF-8")
-        return _DEFAULT_ENABLED
     except OSError as exc:
-        _note_problem(f"read failed: {type(exc).__name__}")
-        return _DEFAULT_ENABLED if _last_good is None else _last_good
-    val = _parse(raw)
+        memo = _last_good
+        _note_problem(f"read failed: {type(exc).__name__}", fallback=memo is not None)
+        return _DEFAULT_ENABLED if memo is None else memo
+    val, kind = _parse(raw)
     if val is None:
-        _note_problem('corrupt: not {"enabled": bool}')
+        _last_good = _DEFAULT_ENABLED
+        _note_problem(kind, fallback=False)
         return _DEFAULT_ENABLED
     _last_good = val
     _last_problem = None

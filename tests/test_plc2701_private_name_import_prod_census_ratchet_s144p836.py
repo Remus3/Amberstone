@@ -36,6 +36,9 @@ here on purpose).
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s180 repo landing to the merged tree: 264 findings in 114 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 265 findings in 114 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -93,7 +96,7 @@ _CENSUS = {
     "dashboard/_screen_read.py": 1,
     "dashboard/builders.py": 1,
     "dashboard/routes_coach.py": 4,
-    "dashboard/routes_diag.py": 2,
+    "dashboard/routes_diag.py": 1,
     "dashboard/routes_ds_shape.py": 1,
     "dashboard/routes_loadout.py": 7,
     "dashboard/routes_pickban.py": 1,
@@ -155,7 +158,7 @@ _CENSUS = {
     "tools/gated_g424_calib_ready.py": 1,
     "tools/gated_g426_pgr_edge.py": 4,
     "tools/gated_g505_mode_mods.py": 1,
-    "tools/gated_g718_carry_fold.py": 1,
+    "tools/gated_g718_carry_fold.py": 3,
     "tools/gated_lx07_recap_check.py": 3,
     "tools/gated_lx08_ranks_check.py": 3,
     "tools/gated_lx09_mark_check.py": 1,
@@ -267,11 +270,11 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 264
+    assert sum(_CENSUS.values()) == 265
     assert len(_CENSUS) == 114
     assert max(_CENSUS.values()) == 33 and _CENSUS["web_dashboard.py"] == 33
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 56
-    assert sum(v for rel, v in _CENSUS.items() if rel.startswith("tools/")) == 131
+    assert sum(v for rel, v in _CENSUS.items() if rel.startswith("tools/")) == 133
     assert {rel: v for rel, v in _CENSUS.items() if rel in _FROZEN_ROWS} == _FROZEN_ROWS
     frozen_set = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                   "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
@@ -294,9 +297,9 @@ def test_every_site_is_a_private_name_or_private_module_import():
         external[is_external] += 1
         statements.add((rel, statement))
         assert is_external != (rel in _BARE_PRIVATE_MODULE_FILES), f"{rel}:{row} external-module wording moved"
-    assert dict(kinds) == {"alias": 187, "module": 77}
-    assert dict(scopes) == {"module": 178, "function": 86}
-    assert dict(external) == {True: 261, False: 3}
+    assert dict(kinds) == {"alias": 187, "module": 78}
+    assert dict(scopes) == {"module": 180, "function": 85}
+    assert dict(external) == {True: 262, False: 3}
     assert len(statements) == 168
 
 

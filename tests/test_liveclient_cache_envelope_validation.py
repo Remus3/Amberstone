@@ -42,8 +42,9 @@ class _FakeResp:
     def __init__(self, body: str) -> None:
         self._b = body.encode()
 
-    def read(self) -> bytes:
-        return self._b
+    def read(self, n: int = -1) -> bytes:
+        # _fetch_once reads with a size bound (S144-T-2520).
+        return self._b if n < 0 else self._b[:n]
 
     def __enter__(self):
         return self

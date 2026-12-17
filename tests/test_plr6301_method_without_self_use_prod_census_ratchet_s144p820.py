@@ -21,6 +21,9 @@ to make static / a function, or a deliberate interface method (add a row here on
   module and pins the sync / async split, so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 92 findings in 51 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -93,6 +96,7 @@ _CENSUS = {
     'tools/desktop_e2e/backend.py': 12,
     'tools/ds_feed_watch.py': 1,
     'tools/gated_frame_readback.py': 1,
+    "tools/gated_g314_tower_input.py": 1,
     'tools/replay_session.py': 1,
     'tools/stop_claim_gate.py': 1,
     'vision_server/_pool.py': 1,
@@ -181,8 +185,8 @@ def test_census_files_are_tracked_production_code():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 91
-    assert len(_CENSUS) == 50
+    assert sum(_CENSUS.values()) == 92
+    assert len(_CENSUS) == 51
     assert sum(n for rel, n in _CENSUS.items() if rel in _FROZEN) == 11
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -192,7 +196,7 @@ def test_every_site_is_an_undecorated_method_that_never_reads_self():
     kinds: Counter = Counter()
     for rel, row, col in _prod_findings():
         kinds[_site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)] += 1
-    assert dict(kinds) == {"FunctionDef": 88, "AsyncFunctionDef": 3}
+    assert dict(kinds) == {"FunctionDef": 89, "AsyncFunctionDef": 3}
 
 
 def test_probe_flags_only_a_method_that_never_reads_self():

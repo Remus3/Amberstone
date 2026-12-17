@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -79,18 +80,26 @@ def _default_items_json() -> Path:
     """Patch-current items catalog path, pinned-snapshot fallback.
 
     Reads ``current.txt`` and prefers ``<patch>/items.json`` when that file
-    exists; otherwise returns the pinned ``_ITEMS_JSON`` (the pre-fix
-    behavior). Fail-soft: any IO error degrades to the pin (deep-audit P2
-    W1-C - the fixed 16.11.1 pin went stale when the live patch bumped).
+    exists AND resolves inside the DS directory; otherwise returns the
+    pinned ``_ITEMS_JSON`` (the pre-fix behavior). A ``current.txt`` of
+    ``..`` or an absolute path would otherwise load the legendary catalog
+    from anywhere on disk, so the candidate is resolved and contained the
+    ``dashboard/routes_static.py`` way (``relative_to``, never a prefix or
+    ``..`` filter). The unresolved candidate is what is returned.
+    Fail-soft: any IO error degrades to the pin (deep-audit P2 W1-C - the
+    fixed 16.11.1 pin went stale when the live patch bumped).
     """
     try:
         patch = (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
         if patch:
             cand = _DS_DIR / patch / "items.json"
+            cand.resolve().relative_to(_DS_DIR.resolve())
             if cand.is_file():
                 return cand
     # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-    except (OSError, UnicodeDecodeError):
+    # ValueError also covers a candidate escaping the DS directory and a
+    # NUL byte; RuntimeError is a symlink loop while resolving.
+    except (OSError, ValueError, RuntimeError):
         pass
     return _ITEMS_JSON
 
@@ -117,13 +126,34 @@ _MATCH_DATA_ERRORS = (TypeError, ValueError, ArithmeticError)
 
 
 def _opt_int(value: object) -> int | None:
-    """``int(value)``, or ``None`` when it is missing or not a number."""
-    if value is None:
+    """``value`` as an int, or ``None`` when it is not an integral number."""
+    # Not an integral number: missing, a bool, a non-integral float, a BLOB
+    # or non-numeric text. A fractional id is not truncated onto a real one
+    # (3031.5 is not Infinity Edge, participant 1.5 is not participant 1), a
+    # fractional outcome is not a loss, and a BLOB cell (bytes) is not a
+    # number. Integral floats and numeric text still read.
+    if value is None or isinstance(value, bool):
         return None
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _opt_ms(value: object) -> int | None:
+    # A purchase timestamp in ms, or None when it cannot be placed. Unlike
+    # an id, a finite fractional time is still a time: it truncates to the
+    # whole millisecond. A non-finite float, a bool, a BLOB and non-numeric
+    # text are unplaceable.
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) else None
+    return _opt_int(value)
 
 
 def load_legendary_ids(items_json: Path | None = None,
@@ -141,14 +171,17 @@ def load_legendary_ids(items_json: Path | None = None,
     12 for the ARAM-legal set.
 
     Fail-soft: a missing, unparseable or wrong-shape catalog (a top level or
-    ``data`` that is not an object) returns ``{}``; a single malformed item
-    entry is skipped and the rest of the catalog is kept.
+    ``data`` that is not an object) returns ``{}``; unparseable includes
+    nesting past the interpreter stack, which the decoder reports as
+    RecursionError rather than a ValueError. A single malformed item entry
+    is skipped and the rest of the catalog is kept. A name that is not a
+    non-empty string reads as the item id, never as its ``str()``.
     """
     path = Path(items_json) if items_json is not None else _default_items_json()
     try:
         with path.open("r", encoding="utf-8") as f:
             raw = json.load(f)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         log.warning("load_legendary_ids: %s -> %s", path, exc)
         return {}
     data = raw.get("data", raw) if isinstance(raw, dict) else None
@@ -159,8 +192,11 @@ def load_legendary_ids(items_json: Path | None = None,
     for iid_str, item in data.items():
         if not _is_completed_legendary(item, map_id):
             continue
+        name = item.get("name")
+        if not isinstance(name, str) or not name:
+            name = str(iid_str)
         try:
-            out[int(iid_str)] = str(item.get("name") or iid_str)
+            out[int(iid_str)] = name
         except (TypeError, ValueError):
             continue
     return out
@@ -251,17 +287,25 @@ def _participant_team_win(
 
     ``team_id`` is Riot's 100/200; ``win`` is 1 if that participant's team
     won else 0. Authoritative from the ``participants`` table.
+
+    ``win`` is always 0 or 1. A participant whose outcome is unknown (a
+    NULL, out-of-range, fractional, BLOB or non-numeric ``win``) is ABSENT:
+    reading an unknown outcome as a loss would bias observed_winrate down,
+    and counting a 2 would push it past 1. So is a participant whose id is
+    not an integral number. A NULL or non-numeric team reads as 0, which
+    ``_expected_win_for_team`` treats as unknown.
     """
     cur = conn.execute(
         "SELECT participant_id, team_id, win FROM participants WHERE match_id=?",
         (match_id,),
     )
     out: dict[int, tuple[int, int]] = {}
-    for pid, team_id, win in cur:
-        try:
-            out[int(pid)] = (int(team_id or 0), int(win or 0))
-        except (TypeError, ValueError):
+    for pid_raw, team_raw, win_raw in cur:
+        pid = _opt_int(pid_raw)
+        win = _opt_int(win_raw)
+        if pid is None or win not in {0, 1}:
             continue
+        out[pid] = (_opt_int(team_raw) or 0, win)
     return out
 
 
@@ -280,6 +324,27 @@ def _expected_win_for_team(
     feats = state.to_feature_vector(float(game_time_s))
     p100 = predict_prob(feats, model)
     return p100 if team_id == 100 else (1.0 - p100)
+
+
+def _team_expectation(
+    frame_rows: Sequence[tuple], game_time_s: float, team_id: int,
+    model: WpaModel | None,
+) -> float | None:
+    # The purchasing team's expected win-prob, or None when it is unknown.
+    #
+    # A NaN or infinite value - a trained model file carrying a non-finite
+    # weight, or an infinite weight meeting a zero feature - would turn the
+    # item row it reached into NaN, leave the sort order undefined and make
+    # the strict-JSON /api/item-wpa body refuse the whole answer. So it is
+    # a data error of the match being read (a ValueError, one of
+    # _MATCH_DATA_ERRORS): the sweep skips that match whole and logs it,
+    # exactly as it does a malformed frame. _expected_win_for_team itself
+    # is unchanged - skill_wpa, rune_wpa and summoner_spell_wpa share it.
+    exp = _expected_win_for_team(frame_rows, game_time_s, team_id, model)
+    if exp is not None and not math.isfinite(exp):
+        msg = f"non-finite expected win-prob for team {team_id}"
+        raise ValueError(msg)
+    return exp
 
 
 def compute_item_wpa(
@@ -322,8 +387,14 @@ def compute_item_wpa(
 
     Fail-soft on DATA, fail-loud on everything else:
       * a match with no frames, a purchase before any frame, and a purchase
-        row with a missing / non-numeric timestamp, participant or item id
-        are skipped - that row only, never the rest of its match;
+        row with a missing / non-numeric timestamp, or a participant or item
+        id that is not an integral number, are skipped - that row only,
+        never the rest of its match;
+      * a participant with an unknown outcome is absent (see
+        ``_participant_team_win``), so their purchases are skipped;
+      * a NaN or infinite expected win-prob is a data error of its match
+        (see ``_team_expectation``), so no row ever carries a value a
+        strict-JSON body refuses;
       * a match whose frames are malformed (``TypeError`` / ``ValueError``
         / ``ArithmeticError``) is skipped WHOLE: its contribution is rolled
         back, so a skipped match is never half-counted;
@@ -380,7 +451,7 @@ def compute_item_wpa(
                 meta = pt.get(pid) if pid is not None else None
                 if meta is None:
                     continue
-                ts_ms = _opt_int(ts_raw)
+                ts_ms = _opt_ms(ts_raw)
                 if ts_ms is None:  # unknown time: cannot place the purchase
                     continue
                 team_id, win = meta
@@ -388,7 +459,7 @@ def compute_item_wpa(
                 if rows is None:  # purchase before any frame
                     continue
                 t_s = ts_ms / 1000.0
-                exp = _expected_win_for_team(rows, t_s, team_id, model)
+                exp = _team_expectation(rows, t_s, team_id, model)
                 if exp is None:
                     continue
                 obs.append((iid, float(win), float(exp), t_s))

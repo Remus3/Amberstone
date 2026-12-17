@@ -51,10 +51,11 @@ Calibrated against the live data 2026-06-10:
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import NamedTuple
 
-from core.ds_patch_resolver import fallback_patch
+from core.ds_patch_resolver import fallback_patch, is_patch_name
 
 _ROOT = Path(__file__).resolve().parent.parent
 _DS_DATA_DIR = _ROOT / "data" / "daemon_slayer"
@@ -68,6 +69,8 @@ _AXES = ("carry", "tank", "bruiser", "mage", "assassin", "enchanter")
 
 
 class ItemFacts(NamedTuple):
+    """Class facts for one normalized item name (OR-merged across ids)."""
+
     ad: bool
     ap: bool
     crit: bool
@@ -83,92 +86,172 @@ class ItemFacts(NamedTuple):
 
 
 class Violation(NamedTuple):
+    """One axis-rule hit; ``action`` is "strip" or "report"."""
+
     item: str
     axis: str
     action: str  # "strip" | "report"
     reason: str
 
 
-def _norm(s: str) -> str:
-    return (s or "").strip().lower()
+def _norm(s: object) -> str:
+    """Fold case and surrounding space; any non-text value folds to ""."""
+    return s.strip().lower() if isinstance(s, str) else ""
 
 
 def _current_patch() -> str:
-    """Active DS patch from current.txt.
+    """Return the active DS patch named by current.txt.
 
-    A missing or empty file falls back to the newest patch directory
-    (core.ds_patch_resolver).
+    The file must hold one patch name (core.ds_patch_resolver.is_patch_name;
+    a UTF-8 BOM and surrounding whitespace are allowed). A missing, empty,
+    unreadable or non-UTF-8 file, or any other content (a path, ``..``, two
+    lines), falls back to the newest patch directory, so the snapshot read
+    never leaves the DS root (true-audit s144t593, S144-T-2400).
     """
     try:
-        return (_DS_DATA_DIR / "current.txt").read_text(
-            encoding="utf-8"
-        ).strip() or fallback_patch(_DS_DATA_DIR)
-    except OSError:
-        return fallback_patch(_DS_DATA_DIR)
+        txt = (_DS_DATA_DIR / "current.txt").read_text(
+            encoding="utf-8-sig",
+        ).strip()
+    except (OSError, UnicodeDecodeError):
+        txt = ""
+    return txt if is_patch_name(txt) else fallback_patch(_DS_DATA_DIR)
 
 
-_facts_cache: dict | None = None
-_marksman_cache: set | None = None
+# Each cache is (source file, value): a read for a different DS root or
+# patch re-reads instead of serving the first file for the process life
+# (S144-T-2401). A failed read is never cached.
+_facts_cache: tuple[Path, dict[str, ItemFacts]] | None = None
+_marksman_cache: tuple[Path, set[str]] | None = None
+
+
+# Raises ValueError (JSONDecodeError and UnicodeDecodeError are both
+# ValueError) when the file is not JSON, not a mapping, or has no non-empty
+# ``data`` mapping: an empty snapshot must never read as "no facts", or every
+# fact axis passes on nothing (S144-T-2402). A missing or unreadable file
+# raises OSError.
+def _snapshot_records(path: Path) -> dict:
+    """Return the ``data`` mapping of one DDragon-shaped snapshot file.
+
+    Raises:
+        ValueError: the file has no ``data`` mapping.
+
+    """
+    doc = json.loads(path.read_bytes().decode("utf-8-sig"))
+    data = doc.get("data") if isinstance(doc, dict) else None
+    if not isinstance(data, dict):
+        msg = f"{path.name}: no non-empty 'data' mapping in {path.parent.name}"
+        raise ValueError(msg)
+    return data
+
+
+# Bool, text, None and NaN count as absent (S144-T-2403).
+def _pos(stats: dict, key: str) -> bool:
+    """Return whether ``stats[key]`` is a real number above zero."""
+    v = stats.get(key)
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and v > 0)
+
+
+def _tag_set(rec: dict) -> set[str]:
+    """Return the text tags of one record (a non-list tags field is none)."""
+    tags = rec.get("tags")
+    if not isinstance(tags, (list, tuple)):
+        return set()
+    return {t for t in tags if isinstance(t, str)}
 
 
 def load_item_facts() -> dict[str, ItemFacts]:
-    """Normalized item name -> class facts, OR-merged across every id
-    sharing the name (the 22/44-prefixed arena aliases carry the same
-    identity with arena-tuned stats)."""
+    """Return normalized item name -> class facts for the active patch.
+
+    Facts are OR-merged across every id sharing the name (the 22/44-prefixed
+    arena aliases carry the same identity with arena-tuned stats). A
+    malformed record or field is skipped.
+
+    Raises:
+        ValueError: the snapshot has no named item (``_snapshot_records``).
+
+    """
     global _facts_cache
-    if _facts_cache is not None:
-        return _facts_cache
-    raw = json.loads(
-        (_DS_DATA_DIR / _current_patch() / "items.json").read_text(
-            encoding="utf-8"
-        )
-    ).get("data") or {}
-    acc: dict[str, dict] = {}
-    for it in raw.values():
-        n = _norm(it.get("name", ""))
+    path = _DS_DATA_DIR / _current_patch() / "items.json"
+    if _facts_cache is not None and _facts_cache[0] == path:
+        return _facts_cache[1]
+    acc: dict[str, dict[str, bool]] = {}
+    for it in _snapshot_records(path).values():
+        if not isinstance(it, dict):
+            continue
+        n = _norm(it.get("name"))
         if not n:
             continue
-        st = it.get("stats") or {}
-        tg = set(it.get("tags") or [])
+        st = it.get("stats")
+        if not isinstance(st, dict):
+            st = {}
+        tg = _tag_set(it)
+        desc = it.get("description")
         f = acc.setdefault(n, dict.fromkeys(ItemFacts._fields, False))
-        f["ad"] |= st.get("FlatPhysicalDamageMod", 0) > 0
-        f["ap"] |= st.get("FlatMagicDamageMod", 0) > 0
-        f["crit"] |= st.get("FlatCritChanceMod", 0) > 0
+        f["ad"] |= _pos(st, "FlatPhysicalDamageMod")
+        f["ap"] |= _pos(st, "FlatMagicDamageMod")
+        f["crit"] |= _pos(st, "FlatCritChanceMod")
         f["onhit"] |= "OnHit" in tg
         f["heal_shield"] |= (
-            "Heal and Shield Power" in (it.get("description") or "")
+            isinstance(desc, str) and "Heal and Shield Power" in desc
         )
-        f["hp"] |= st.get("FlatHPPoolMod", 0) > 0
-        f["armor"] |= st.get("FlatArmorMod", 0) > 0
-        f["mr"] |= st.get("FlatSpellBlockMod", 0) > 0
+        f["hp"] |= _pos(st, "FlatHPPoolMod")
+        f["armor"] |= _pos(st, "FlatArmorMod")
+        f["mr"] |= _pos(st, "FlatSpellBlockMod")
         f["aura"] |= "Aura" in tg
         f["active"] |= "Active" in tg
         f["boots"] |= "Boots" in tg
-        f["mana"] |= st.get("FlatMPPoolMod", 0) > 0
-    _facts_cache = {n: ItemFacts(**f) for n, f in acc.items()}
-    return _facts_cache
+        f["mana"] |= _pos(st, "FlatMPPoolMod")
+    if not acc:
+        msg = f"items.json: no named item record in {path.parent.name}"
+        raise ValueError(msg)
+    facts = {n: ItemFacts(**f) for n, f in acc.items()}
+    _facts_cache = (path, facts)
+    return facts
 
 
 def marksman_champions() -> set[str]:
-    """Normalized champion keys (DDragon id + display name) carrying the
-    DDragon Marksman tag - the fact behind the enchanter-row exemption."""
+    """Return normalized champion keys carrying the DDragon Marksman tag.
+
+    Keys are the DDragon id and the display name - the fact behind the
+    enchanter-row exemption. A malformed record is skipped; a snapshot
+    with no champion record raises ValueError, because an empty set
+    silently drops the exemption and the sweep strips the rows it exists
+    to keep (S144-T-2402). Zero Marksman champions among real records is
+    legal.
+
+    Raises:
+        ValueError: the snapshot has no champion record.
+
+    """
     global _marksman_cache
-    if _marksman_cache is not None:
-        return _marksman_cache
-    raw = json.loads(
-        (_DS_DATA_DIR / _current_patch() / "champions.json").read_text(
-            encoding="utf-8"
-        )
-    ).get("data") or {}
+    path = _DS_DATA_DIR / _current_patch() / "champions.json"
+    if _marksman_cache is not None and _marksman_cache[0] == path:
+        return _marksman_cache[1]
     out: set[str] = set()
-    for cid, rec in raw.items():
-        if "Marksman" in (rec.get("tags") or []):
+    seen = 0
+    for cid, rec in _snapshot_records(path).items():
+        if not isinstance(rec, dict):
+            continue
+        seen += 1
+        if "Marksman" in _tag_set(rec):
             out.add(_norm(cid))
-            nm = rec.get("name")
-            if nm:
-                out.add(_norm(str(nm)))
-    _marksman_cache = out
-    return _marksman_cache
+            out.add(_norm(rec.get("name")))
+    out.discard("")
+    if not seen:
+        msg = f"champions.json: no champion record in {path.parent.name}"
+        raise ValueError(msg)
+    _marksman_cache = (path, out)
+    return out
+
+
+# The fail-soft of core.daemon_slayer_client.champion_attackrange: a value
+# the gate cannot trust never fires the ranged carry strip (S144-T-2406).
+def _real_range(attackrange: object) -> float:
+    """Return a finite real attackrange, else 0.0 (melee)."""
+    if not isinstance(attackrange, (int, float)):
+        return 0.0
+    return float(attackrange) if math.isfinite(attackrange) else 0.0
 
 
 def _is_pure_marksman_offense(f: ItemFacts) -> bool:
@@ -195,6 +278,22 @@ def _is_tank_stat_stick(f: ItemFacts) -> bool:
     )
 
 
+# A bare string is refused with TypeError: iterating it would classify its
+# characters and report a row nobody looked at as clean (S144-T-2405). A
+# non-text entry folds to "" under _norm and matches no axis (S144-T-2404).
+def _row_names(items: object) -> list:
+    """Return one row's item list, refusing anything but a list or tuple.
+
+    Raises:
+        TypeError: ``items`` is not a list or tuple.
+
+    """
+    if not isinstance(items, (list, tuple)):
+        msg = f"classify_row: items must be a list of names, got {type(items).__name__}"
+        raise TypeError(msg)
+    return list(items)
+
+
 def classify_row(
     champion: str,
     mode: str,
@@ -204,19 +303,28 @@ def classify_row(
     attackrange: float,
     pinned: bool = False,
 ) -> list[Violation]:
-    """Return the axis-rule violations for one row. ``action`` says what
-    the sweep does: "strip" only where the call is unambiguous, "report"
-    where a human should look (mislabeled-key rows stay untouched).
-    Operator-pinned rows always downgrade to report."""
+    """Return the axis-rule violations for one row.
+
+    ``action`` says what the sweep does: "strip" only where the call is
+    unambiguous, "report" where a human should look (mislabeled-key rows
+    stay untouched). Operator-pinned rows always downgrade to report.
+    ``items`` must be a list or tuple of display names (a bare string is
+    refused with TypeError, S144-T-2405); a non-text entry is skipped.
+    Item names match case- and space-folded on every axis (S144-T-2404).
+    ``mode`` is accepted for the callers' row identity and not read.
+    """
     from core.daemon_slayer_client import (
         CARRY_RANGED_ATTACKRANGE_FLOOR,
         CARRY_RANGED_OFFCLASS_ITEM_NAMES,
     )
+    items = _row_names(items)
     facts = load_item_facts()
     out: list[Violation] = []
-    arch = (archetype or "").strip().lower()
+    arch = _norm(archetype)
     if arch not in _AXES:
         return out
+    carry_names = {_norm(n) for n in CARRY_RANGED_OFFCLASS_ITEM_NAMES}
+    ranged = _real_range(attackrange) >= CARRY_RANGED_ATTACKRANGE_FLOOR
 
     # Row identity for the mage/enchanter axis: pure-AP core vs pure-AD
     # core. Hybrids (AD+AP) and heal-shield items count for neither side
@@ -235,10 +343,7 @@ def classify_row(
     for it in items:
         f = facts.get(_norm(it))
         if arch == "carry":
-            if (
-                it in CARRY_RANGED_OFFCLASS_ITEM_NAMES
-                and attackrange >= CARRY_RANGED_ATTACKRANGE_FLOOR
-            ):
+            if ranged and _norm(it) in carry_names:
                 out.append(Violation(
                     it, "carry",
                     "report" if pinned else "strip",

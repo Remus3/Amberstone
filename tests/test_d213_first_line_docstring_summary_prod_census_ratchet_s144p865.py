@@ -25,6 +25,9 @@ purpose.
   that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so no ruff.toml ignore can hide a finding.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 7486 findings in 1031 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -62,7 +65,7 @@ _CENSUS = {
     'agents/agent2_backend/file_ingest.py': 4,
     'agents/agent2_backend/game_ingest.py': 11,
     'agents/agent2_backend/migration_rewind.py': 1,
-    'agents/agent2_backend/pipeline/orchestrator.py': 9,
+    'agents/agent2_backend/pipeline/orchestrator.py': 11,
     'agents/agent2_backend/win_reconcile.py': 5,
     'agents/agent2_backend/ws_server.py': 10,
     'agents/agent4_coach_mentor/advisory_sweeper.py': 4,
@@ -200,7 +203,7 @@ _CENSUS = {
     'app/__init__.py': 1,
     'app/_game_lifecycle.py': 5,
     'app/_loop.py': 2,
-    'coach_integration/_coach.py': 1,
+    'coach_integration/_coach.py': 5,
     'coach_integration/_profiles.py': 1,
     'coach_integration/_sr_prompt.py': 3,
     'coach_integration/archetype_dispatch.py': 11,
@@ -220,8 +223,8 @@ _CENSUS = {
     'coaches/arena_coach.py': 10,
     'coaches/brawl_coach.py': 3,
     'coaches/champ_pool_recommender.py': 11,
-    'coaches/champ_select_coach.py': 10,
-    'coaches/experimental_builder.py': 12,
+    'coaches/champ_select_coach.py': 12,
+    'coaches/experimental_builder.py': 14,
     'coaches/feedback.py': 2,
     'coaches/loadout_resolver.py': 11,
     'coaches/replay_coach.py': 7,
@@ -253,9 +256,9 @@ _CENSUS = {
     'core/arena_deterministic_coach.py': 10,
     'core/arena_target_rule.py': 2,
     'core/augment_external_source.py': 18,
-    'core/augment_recommender.py': 5,
+    'core/augment_recommender.py': 10,
     'core/augment_shadow.py': 9,
-    'core/auto_accept_pref.py': 3,
+    'core/auto_accept_pref.py': 4,
     'core/base_worker.py': 8,
     'core/benchmarks.py': 8,
     'core/branch_review.py': 10,
@@ -310,7 +313,7 @@ _CENSUS = {
     'core/district_fusion.py': 12,
     'core/draft_elo.py': 10,
     'core/draft_elo_db.py': 8,
-    'core/draft_meta_freshness.py': 3,
+    'core/draft_meta_freshness.py': 4,
     'core/draft_score.py': 11,
     'core/ds_antitank_hint.py': 2,
     'core/ds_archetype_hp_pct.py': 2,
@@ -321,7 +324,7 @@ _CENSUS = {
     'core/ds_champion_fight_length.py': 3,
     'core/ds_coach_shadow.py': 4,
     'core/ds_onhit_ap_roster.py': 5,
-    'core/ds_patch_resolver.py': 3,
+    'core/ds_patch_resolver.py': 5,
     'core/ds_scaling_hint.py': 3,
     'core/ds_snapshot_cache.py': 2,
     'core/ds_support_route_overrides.py': 4,
@@ -337,7 +340,7 @@ _CENSUS = {
     'core/focus_board_live.py': 15,
     'core/game_host.py': 2,
     'core/game_snapshot.py': 1,
-    'core/game_window.py': 9,
+    'core/game_window.py': 10,
     'core/heal_threat.py': 9,
     'core/highlight_reel.py': 6,
     'core/hot_reload.py': 10,
@@ -376,7 +379,7 @@ _CENSUS = {
     'core/macro_response.py': 7,
     'core/macro_response_shadow.py': 7,
     'core/match_db.py': 11,
-    'core/match_metrics.py': 10,
+    'core/match_metrics.py': 11,
     'core/math_core.py': 10,
     'core/mayhem_augment_source.py': 9,
     'core/mayhem_detect.py': 3,
@@ -467,7 +470,7 @@ _CENSUS = {
     'core/theme.py': 1,
     'core/tls_policy.py': 3,
     'core/version.py': 2,
-    'core/vision_atlas_precompute.py': 12,
+    'core/vision_atlas_precompute.py': 17,
     'core/vision_fusion.py': 6,
     'core/vision_profiles.py': 23,
     'core/vision_region_atlas.py': 4,
@@ -505,14 +508,14 @@ _CENSUS = {
     'dashboard/_matchers.py': 1,
     'dashboard/_party_mains.py': 10,
     'dashboard/_phase3_local.py': 1,
-    'dashboard/_screen_read.py': 6,
+    'dashboard/_screen_read.py': 7,
     'dashboard/_state_builder.py': 18,
     'dashboard/_static.py': 5,
     'dashboard/_vision_watchdog.py': 8,
     'dashboard/_wave_timing.py': 4,
     'dashboard/_writers.py': 5,
     'dashboard/api_schema.py': 3,
-    'dashboard/builders.py': 6,
+    'dashboard/builders.py': 8,
     'dashboard/builders_home.py': 13,
     'dashboard/builders_last_match.py': 10,
     'dashboard/builders_lcu_enrich.py': 9,
@@ -533,7 +536,7 @@ _CENSUS = {
     'dashboard/routes_coach.py': 6,
     'dashboard/routes_coach_choice.py': 3,
     'dashboard/routes_damage_mix.py': 4,
-    'dashboard/routes_diag.py': 6,
+    'dashboard/routes_diag.py': 8,
     'dashboard/routes_dictionary.py': 8,
     'dashboard/routes_draft_elo.py': 3,
     'dashboard/routes_draft_score.py': 9,
@@ -543,9 +546,9 @@ _CENSUS = {
     'dashboard/routes_ds_profile.py': 11,
     'dashboard/routes_ds_relscore.py': 11,
     'dashboard/routes_ds_shape.py': 3,
-    'dashboard/routes_ds_skill_order.py': 9,
+    'dashboard/routes_ds_skill_order.py': 14,
     'dashboard/routes_ds_statcheck.py': 10,
-    'dashboard/routes_ds_sweep.py': 8,
+    'dashboard/routes_ds_sweep.py': 12,
     'dashboard/routes_duo_synergy.py': 12,
     'dashboard/routes_duration_winrate.py': 3,
     'dashboard/routes_events.py': 4,
@@ -573,7 +576,7 @@ _CENSUS = {
     'dashboard/routes_playstyle_labels.py': 2,
     'dashboard/routes_post_game_rubric.py': 8,
     'dashboard/routes_post_game_wpa.py': 7,
-    'dashboard/routes_recordings.py': 5,
+    'dashboard/routes_recordings.py': 7,
     'dashboard/routes_replay_events.py': 15,
     'dashboard/routes_rune_wpa.py': 6,
     'dashboard/routes_scouting.py': 10,
@@ -718,7 +721,7 @@ _CENSUS = {
     'ops/phase3_file_audit.py': 6,
     'ops/phase3_setup.py': 3,
     'ops/rc_dev_runtime.py': 2,
-    'ops/rc_incident_log.py': 3,
+    'ops/rc_incident_log.py': 10,
     'ops/rc_self_monitor.py': 6,
     'ops/rc_state_validator.py': 8,
     'ops/rc_supervisor.py': 7,
@@ -832,7 +835,7 @@ _CENSUS = {
     'tools/champion_loadout_autogen.py': 12,
     'tools/champion_loadout_cleanup_pollution_item213.py': 6,
     'tools/champion_loadout_collapse_to_paths.py': 9,
-    'tools/champion_loadout_invariants.py': 5,
+    'tools/champion_loadout_invariants.py': 7,
     'tools/champion_loadout_sweep_item_s8.py': 3,
     'tools/champion_loadout_validate_meta.py': 4,
     'tools/ci_impact_selector.py': 4,
@@ -847,11 +850,11 @@ _CENSUS = {
     'tools/credential_history_scan.py': 5,
     'tools/credential_patterns.py': 6,
     'tools/daemon_slayer_abilities_extract.py': 15,
-    'tools/daemon_slayer_build_orders_generate.py': 6,
+    'tools/daemon_slayer_build_orders_generate.py': 7,
     'tools/daemon_slayer_cdragon_ratio_extract.py': 19,
     'tools/daemon_slayer_cdragon_spell_extract.py': 16,
     'tools/daemon_slayer_extract.py': 29,
-    'tools/daemon_slayer_pickban_targets_generate.py': 8,
+    'tools/daemon_slayer_pickban_targets_generate.py': 13,
     'tools/daemon_slayer_wiki_ability_extract.py': 16,
     'tools/daemon_slayer_wiki_stats_extract.py': 22,
     'tools/ddragon_mirror_refresh.py': 11,
@@ -920,7 +923,7 @@ _CENSUS = {
     'tools/gated_g311_cc_blended_chip.py': 2,
     'tools/gated_g312_aram_debounce_lag.py': 2,
     'tools/gated_g313_mayhem_aug.py': 1,
-    'tools/gated_g314_tower_input.py': 1,
+    'tools/gated_g314_tower_input.py': 2,
     'tools/gated_g316_shadow_game_id.py': 1,
     'tools/gated_g412_capgap_chip.py': 4,
     'tools/gated_g413_pulse_ration.py': 2,
@@ -939,11 +942,11 @@ _CENSUS = {
     'tools/gated_g714_hp_curve.py': 1,
     'tools/gated_g715_crit_share.py': 1,
     'tools/gated_g717_arena_readback.py': 1,
-    'tools/gated_g718_carry_fold.py': 1,
+    'tools/gated_g718_carry_fold.py': 4,
     'tools/gated_live_probe.py': 7,
     'tools/gated_lx01_draft_check.py': 11,
     'tools/gated_lx02_payload_check.py': 4,
-    'tools/gated_lx03_session_check.py': 1,
+    'tools/gated_lx03_session_check.py': 3,
     'tools/gated_lx04_cast_check.py': 5,
     'tools/gated_lx05_tape_check.py': 8,
     'tools/gated_lx06_events_check.py': 3,
@@ -954,7 +957,7 @@ _CENSUS = {
     'tools/gated_rm869_vision_fields.py': 1,
     'tools/gated_rm881_duo_lobby.py': 1,
     'tools/gated_tft15_planner.py': 5,
-    'tools/gated_tft_live_keys.py': 2,
+    'tools/gated_tft_live_keys.py': 7,
     'tools/gated_tft_lt02r.py': 1,
     'tools/gated_tft_qa_summary.py': 1,
     'tools/gated_tls_2999_probe.py': 6,
@@ -991,7 +994,7 @@ _CENSUS = {
     'tools/live_benchmark_band_report.py': 3,
     'tools/live_flip_watcher.py': 6,
     'tools/live_write_tracer.py': 7,
-    'tools/liveclient_relay.py': 6,
+    'tools/liveclient_relay.py': 7,
     'tools/liveclient_shape_audit.py': 4,
     'tools/logger_leak_census.py': 1,
     'tools/macro_response_shadow_report.py': 13,
@@ -1001,7 +1004,7 @@ _CENSUS = {
     'tools/mine_event_patterns.py': 7,
     'tools/moon_sync_poller.py': 28,
     'tools/objective_playbook_shadow_report.py': 13,
-    'tools/ocr_shadow_report.py': 7,
+    'tools/ocr_shadow_report.py': 12,
     'tools/outbound_reciprocity_check.py': 11,
     'tools/overlay_legibility_preview.py': 7,
     'tools/overlay_live_frame_probe.py': 1,
@@ -1024,7 +1027,7 @@ _CENSUS = {
     'tools/pytest_guard.py': 2,
     'tools/ratchet_rules_union.py': 26,
     'tools/rc_facts.py': 54,
-    'tools/recover_match_via_match_v5.py': 3,
+    'tools/recover_match_via_match_v5.py': 5,
     'tools/regen_arena_laning_table.py': 5,
     'tools/regen_ranged_marksman_builds_item213.py': 4,
     'tools/repair_mojibake.py': 1,
@@ -1040,7 +1043,7 @@ _CENSUS = {
     'tools/repo_insights.py': 2,
     'tools/rewrite_sha_citations.py': 3,
     'tools/rm_id_registry.py': 8,
-    'tools/rofl_archiver.py': 4,
+    'tools/rofl_archiver.py': 6,
     'tools/rofl_dedupe.py': 2,
     'tools/rofl_tracked_backfill.py': 3,
     'tools/run_packaged_smoke.py': 7,
@@ -1093,9 +1096,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 931, 'FunctionDef': 6119, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7326, 'r"""': 82}
-_COLUMNS = {0: 931, 4: 6045, 8: 432}
+_OWNERS = {'Module': 931, 'FunctionDef': 6197, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7402, 'r"""': 84}
+_COLUMNS = {0: 931, 4: 6116, 8: 439}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1171,15 +1174,15 @@ def test_census_totals():
     # C45a +10 (WA9); C47 2c +1 tools/build_portable.py backend_pin; re-derived on the merged tree.
     # s185 C55 merge: C56 +3 (two new module docstrings, one hotkey_listener function).
     # s194 merge: W50-RC-1 +1 scripts/data_commit_prefix.py (new module docstring, re-derived).
-    assert sum(_CENSUS.values()) == 7408
+    assert sum(_CENSUS.values()) == 7486
     assert len(_CENSUS) == 1031
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 148
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 272
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1808
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1837
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 253
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2093
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2109
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1235,7 +1238,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7408
+    assert total == 7486
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

@@ -34,6 +34,9 @@ A NEW wide try clause is a new finding: narrow it (or extract a helper), or add 
 
 Test code is not pinned. The run uses NO config (``--isolated``). Run it under the CI ruff (0.17.3); a different ruff
 may count differently (S144-P-874 measured the same trap for E272).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 692 findings in 332 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -71,6 +74,8 @@ _CENSUS = {
     'agents/agent2_backend/migration_rewind.py': 1,
     'agents/agent2_backend/win_reconcile.py': 1,
     'agents/agent2_backend/ws_server.py': 2,
+    "agents/agent4_coach_mentor/advisory_sweeper.py": 1,
+    "agents/agent5_ui/champion_fallback.py": 1,
     'agents/daemon_slayer/_rune_hsp_amp.py': 1,
     'agents/daemon_slayer/_rune_self_heal.py': 1,
     'agents/daemon_slayer/_scaling_hsp.py': 1,
@@ -161,7 +166,7 @@ _CENSUS = {
     'core/match_metrics.py': 1,
     'core/metrics_cache.py': 2,
     'core/mia_reachability.py': 1,
-    'core/minimap_blob_detect.py': 5,
+    'core/minimap_blob_detect.py': 4,
     'core/minimap_districts.py': 4,
     'core/minimap_identity.py': 5,
     'core/minimap_presence.py': 2,
@@ -200,7 +205,7 @@ _CENSUS = {
     'core/summoner_spell_wpa.py': 1,
     'core/synergy_external_source.py': 1,
     'core/tft_worker.py': 3,
-    'core/vision_atlas_precompute.py': 6,
+    'core/vision_atlas_precompute.py': 5,
     'core/vision_fusion.py': 3,
     'core/vision_profiles.py': 5,
     'core/vision_region_atlas.py': 1,
@@ -239,9 +244,9 @@ _CENSUS = {
     'dashboard/routes_ds_profile.py': 2,
     'dashboard/routes_ds_relscore.py': 1,
     'dashboard/routes_ds_shape.py': 1,
-    'dashboard/routes_ds_skill_order.py': 3,
-    'dashboard/routes_ds_statcheck.py': 2,
-    'dashboard/routes_ds_sweep.py': 2,
+    'dashboard/routes_ds_skill_order.py': 1,
+    'dashboard/routes_ds_statcheck.py': 1,
+    'dashboard/routes_ds_sweep.py': 1,
     'dashboard/routes_duo_synergy.py': 2,
     'dashboard/routes_history.py': 1,
     'dashboard/routes_item_wpa.py': 2,
@@ -306,7 +311,7 @@ _CENSUS = {
     'ops/loop/repo_review.py': 1,
     'ops/loop/usage_cause.py': 1,
     'ops/rc_dev_runtime.py': 2,
-    'ops/rc_incident_log.py': 2,
+    'ops/rc_incident_log.py': 1,
     'ops/rc_self_monitor.py': 1,
     'ops/rc_supervisor.py': 10,
     'ops/rc_transactional_deploy.py': 5,
@@ -357,6 +362,7 @@ _CENSUS = {
     'tools/gated_g242_zoi_check.py': 1,
     'tools/gated_g312_aram_debounce_lag.py': 1,
     'tools/gated_g506_debounce_lag.py': 1,
+    "tools/gated_g718_carry_fold.py": 1,
     'tools/gated_lx01_draft_check.py': 1,
     'tools/gated_lx04_cast_check.py': 1,
     'tools/gated_lx05_tape_check.py': 1,
@@ -370,7 +376,6 @@ _CENSUS = {
     'tools/lcu_agent.py': 5,
     'tools/lcu_push_watcher.py': 1,
     'tools/live_write_tracer.py': 1,
-    'tools/liveclient_relay.py': 1,
     'tools/mine_event_patterns.py': 1,
     'tools/moon_sync_poller.py': 7,
     'tools/overlay_legibility_preview.py': 1,
@@ -396,7 +401,7 @@ _CENSUS = {
     'vision_server/_reap.py': 2,
 }
 
-_SEVERAL_HANDLERS = 45
+_SEVERAL_HANDLERS = 44
 _WITH_FINALLY = 28
 _WITH_ELSE = 2
 
@@ -474,8 +479,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 697
-    assert len(_CENSUS) == 330
+    assert sum(_CENSUS.values()) == 692
+    assert len(_CENSUS) == 332
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 45
@@ -555,7 +560,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 697
+    assert len(seen) == 692
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

@@ -237,7 +237,7 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 | 60 | SSE tick + build TTL ->0.5s (L4) | P6.3 | SHIPPED | 4f19d305 _STATE_CADENCE_S |
 | 61 | Pooled keep-alive LCU conn (L6) | GATED | GATED-LIVE | lcu_pool.py OFF; E7 |
 | 62 | Single CS reader on 1-PC (L3) | NEW | OPEN | research-only docs/_archive/2026-07-28-research-consolidation/RC2_RESEARCH_io_timing_map.md:174 |
-| 63 | Min-interval guard + 1.5s :2999 floor | NEW | SHIPPED | lcu_pool.py:409 `MinIntervalGuard` |
+| 63 | Min-interval guard + 1.5s :2999 floor | NEW | SHIPPED | lcu_pool.py:449 `MinIntervalGuard` |
 | 64 | Port/CPU regression verify | P6.4/6.6 | SHIPPED | df4a2b0c footprint guard |
 | 65 | 11 flag-ready re-rank seams flip | FLIP | GATED-LIVE | =E2; live_flip_eyeball.py |
 | 66 | Wire DSP4-7 + antitank producers | GATED | GATED | live call-site wiring |

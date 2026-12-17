@@ -13,6 +13,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from core.post_game_rubric import compute_role_grade
 from dashboard import routes_post_game_rubric as route
 from tools import gated_g718_carry_fold as g
@@ -179,3 +181,174 @@ def test_tool_opens_the_store_read_only():
     src = (ROOT / "tools" / "gated_g718_carry_fold.py").read_text(encoding="utf-8")
     assert "mode=ro" in src
     assert "INSERT" not in src and "UPDATE " not in src and "DELETE" not in src
+
+
+# --- s144 true-audit cycle 543 hardening (S144-T findings) -------------------
+
+def _wal_root(tmp_path: Path) -> Path:
+    """_make_root, then the store switched to WAL with no sidecar left behind."""
+    root = _make_root(tmp_path)
+    conn = sqlite3.connect(root / g.DB_REL)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.commit()
+    conn.close()
+    return root
+
+
+def _sidecars(root: Path) -> list[str]:
+    return sorted(p.name for p in (root / "data").iterdir()
+                  if p.name.startswith("rewind_history.db-"))
+
+
+def test_wal_store_read_leaves_no_sidecar(tmp_path, capsys):
+    # A plain mode=ro open of a WAL db with no -wal / -shm CREATES both and
+    # leaves them in the live data dir (measured); the read must write nothing.
+    root = _wal_root(tmp_path)
+    assert _sidecars(root) == []
+    assert g.main(["--root", str(root), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["games"] == 1
+    assert g.main(["--root", str(root), "--json", "--match-id", "TEST_SR_1"]) == 0
+    capsys.readouterr()
+    assert _sidecars(root) == []
+
+
+def test_lone_wal_sidecar_is_refused_not_completed(tmp_path, capsys):
+    root = _wal_root(tmp_path)
+    (root / "data" / "rewind_history.db-wal").write_bytes(b"")
+    assert g.main(["--root", str(root), "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["verdict"] == "DB_ERROR"
+    assert _sidecars(root) == ["rewind_history.db-wal"]
+
+
+def test_hash_and_percent_in_root_path_open_the_right_file(tmp_path, capsys):
+    # An f-string "file:{path}" lets '#' end the path and '%41' decode to 'A'.
+    for name in ("a#b", "x%41y"):
+        sub = tmp_path / name
+        sub.mkdir()
+        root = _make_root(sub)
+        assert g.main(["--root", str(root), "--json"]) == 0, name
+        assert json.loads(capsys.readouterr().out)["games"] == 1
+
+
+def test_corrupt_store_is_db_error_exit_2_not_a_traceback(tmp_path, capsys):
+    root = _make_root(tmp_path)
+    (root / g.DB_REL).write_bytes(b"not a sqlite file at all" * 64)
+    assert g.main(["--root", str(root), "--json"]) == 2
+    out = capsys.readouterr().out
+    assert json.loads(out) == {"verdict": "DB_ERROR", "error": "DatabaseError"}
+    assert str(tmp_path) not in out
+
+
+def test_store_without_participants_is_db_error(tmp_path, capsys):
+    root = _make_root(tmp_path)
+    conn = sqlite3.connect(root / g.DB_REL)
+    conn.execute("DROP TABLE participants")
+    conn.commit()
+    conn.close()
+    assert g.main(["--root", str(root), "--json", "--match-id", "TEST_SR_1"]) == 2
+    assert json.loads(capsys.readouterr().out)["verdict"] == "DB_ERROR"
+
+
+def _set_me(root: Path, **cols) -> None:
+    conn = sqlite3.connect(root / g.DB_REL)
+    for col, val in cols.items():
+        conn.execute(f"UPDATE participants SET {col}=? WHERE puuid=?", (val, ME))
+    conn.commit()
+    conn.close()
+
+
+def test_team_shares_text_value_does_not_raise(tmp_path):
+    root = _make_root(tmp_path)
+    _set_me(root, gold_earned="lots", kills="many")
+    conn = sqlite3.connect(root / g.DB_REL)
+    try:
+        gold, kp = g.team_shares(conn, "TEST_SR_1", ME)
+    finally:
+        conn.close()
+    assert gold == 0.0                   # 0 of an 8000-gold team
+    assert abs(kp - 100.0 * 3 / 6) < 1e-9  # assists 3 over the ally's 6 kills
+
+
+def test_team_shares_bounded_on_negative_and_infinite_rows(tmp_path):
+    root = _make_root(tmp_path)
+    _set_me(root, gold_earned=-12000)
+    conn = sqlite3.connect(root / g.DB_REL)
+    try:
+        gold, _kp = g.team_shares(conn, "TEST_SR_1", ME)
+        assert gold == 0.0               # clamped to 0, never 300 percent
+        conn.execute("UPDATE participants SET gold_earned=? WHERE puuid=?", (12000, ME))
+        conn.execute("UPDATE participants SET gold_earned=? WHERE puuid=?", (1e999, ALLY))
+        gold, _kp = g.team_shares(conn, "TEST_SR_1", ME)
+        assert gold == 100.0             # the inf row counts 0, never NaN
+    finally:
+        conn.close()
+
+
+def test_cli_output_is_strict_json_on_an_infinite_row(tmp_path, capsys):
+    root = _make_root(tmp_path)
+    _set_me(root, gold_earned=1e999)
+    for argv in (["--json"], ["--json", "--match-id", "TEST_SR_1"], ["--match-id", "TEST_SR_1"]):
+        g.main(["--root", str(root), *argv])
+        out = capsys.readouterr().out
+        json.loads(out, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+
+
+def test_empty_match_id_is_a_usage_error_not_a_corpus_run(tmp_path, capsys):
+    root = _make_root(tmp_path)
+    for bad in ("", "   "):
+        with pytest.raises(SystemExit) as exc:
+            g.main(["--root", str(root), "--json", "--match-id", bad])
+        assert exc.value.code == 2
+        assert capsys.readouterr().out == ""
+
+
+def test_padded_match_id_is_stripped_like_the_route(tmp_path, capsys):
+    root = _make_root(tmp_path)
+    assert g.main(["--root", str(root), "--json", "--match-id", " TEST_SR_1 "]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "INERT"
+
+
+def test_load_puuids_survives_deep_and_oversized_state(tmp_path):
+    p = tmp_path / "state.json"
+    p.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    assert g.load_puuids(p) == ()
+    p.write_text('{"puuid": "x", "n": ' + "9" * 5000 + "}", encoding="utf-8")
+    assert g.load_puuids(p) == ()
+
+
+def test_docstring_names_the_live_stats_builder():
+    assert "_serve_post_game_rubric" not in (g.__doc__ or "")
+    assert "_serve_post_game_rubric" not in (g.route_stats.__doc__ or "")
+    assert "_build" in (g.route_stats.__doc__ or "")
+
+
+def test_dump_refuses_a_non_finite_number():
+    # Defense in depth: no NaN path reaches the printer today (cells read
+    # through _amount), so the strict dump is pinned on its own.
+    for bad in (float("nan"), float("inf")):
+        try:
+            g._dump({"x": bad})
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad} printed")
+    assert g._dump({"x": 1.5}) == '{"x": 1.5}'
+
+
+def test_live_wal_writer_content_is_seen_not_read_immutable(tmp_path, capsys):
+    # With both WAL sidecars present (a live writer) the plain read-only open
+    # is used, so a row still only in the -wal is graded; immutable=1 would
+    # read the main file alone and miss it.
+    root = _wal_root(tmp_path)
+    writer = sqlite3.connect(root / g.DB_REL)
+    try:
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("INSERT INTO matches VALUES ('TEST_SR_2', 11, 'CLASSIC', 1500)")
+        writer.execute("INSERT INTO participants VALUES ('TEST_SR_2', ?, 100, 'BOTTOM', "
+                       "5, 1, 4, 180, 0, 15, 20000, 11000)", (ME,))
+        writer.commit()
+        assert _sidecars(root) == ["rewind_history.db-shm", "rewind_history.db-wal"]
+        assert g.ro_uri(root / g.DB_REL).endswith("?mode=ro")
+        assert g.main(["--root", str(root), "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["games"] == 2
+    finally:
+        writer.close()

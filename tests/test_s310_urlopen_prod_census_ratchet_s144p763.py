@@ -18,6 +18,9 @@ the rule at all, and the shared client ``lib/http/client.py`` refuses a non-http
 
 Test code is not pinned. Each census row is exact: a count that moves, a file that stops being tracked, or a file that
 goes clean fails the test, so the table never carries a dead or stale row. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 126 findings in 74 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -50,7 +53,6 @@ _CENSUS = {
     "core/daemon_slayer_client.py": 1,
     "core/live_session_recorder.py": 1,
     "core/liveclient_cache.py": 1,
-    "core/minimap_blob_detect.py": 1,
     "core/moon_proxy.py": 8,
     "core/rank_tier_source.py": 1,
     "core/replay_camera.py": 2,
@@ -108,7 +110,7 @@ _CENSUS = {
     "tools/hotkey_listener.py": 5,
     "tools/keybind_listener.py": 1,
     "tools/lcu_agent.py": 9,
-    "tools/liveclient_relay.py": 3,
+    "tools/liveclient_relay.py": 2,
     "tools/match_monitor.py": 2,
     "tools/phase_watcher.py": 2,
     "tools/rc_facts.py": 2,
@@ -120,7 +122,7 @@ _CENSUS = {
     "vision_server/_relay.py": 1,
 }
 
-_CALLEES = {"urlopen": 65, "Request": 63}
+_CALLEES = {"urlopen": 63, "Request": 63}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -209,9 +211,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 128
-    assert len(_CENSUS) == 75
-    assert sum(_CALLEES.values()) == 128
+    assert sum(_CENSUS.values()) == 126
+    assert len(_CENSUS) == 74
+    assert sum(_CALLEES.values()) == 126
 
 
 def test_callee_vocabulary_is_closed():
@@ -234,7 +236,7 @@ def test_no_site_names_a_non_http_scheme_literal():
                 f"{rel}:{row} the literal URL prefix {prefix[:12]!r} is not http / https"
             )
         checked += 1
-    assert checked == 128
+    assert checked == 126
 
 
 def test_probe_is_live():

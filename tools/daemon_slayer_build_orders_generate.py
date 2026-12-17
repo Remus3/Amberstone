@@ -59,15 +59,32 @@ Usage
         [--champion <name>] [--dry-run] [--out <dir>]
 
 * ``--mode all`` (default) generates for SR + ARAM + Arena.
-* ``--champion`` runs only one champion (dev iteration shortcut).
+* ``--champion`` runs only one champion (dev iteration shortcut). It needs
+  ``--out`` or ``--dry-run``: a one-champion table never replaces the live
+  full-roster table.
 * ``--dry-run`` prints per-mode counts but writes nothing.
 * ``--out`` overrides the output directory (default resolves from
   ``data/daemon_slayer/current.txt``).
 
+The patch comes from current.txt when it holds one patch name (``16.23.1``; a
+UTF-8 BOM is allowed), else from the newest patch directory
+(core.ds_patch_resolver), so the default output path never leaves the DS root.
+
 Like ``champion_loadout_autogen.py`` the non-dry path refuses to run when the
 DS engine on :8860 is not responding (an offline engine would silently
 produce empty / wrong tables). Run it with the engine up; the coach reads
-the committed JSON with no engine dependency.
+the committed JSON with no engine dependency. An engine that dies DURING the
+run is caught too: a mode with any empty cell re-probes the engine before it
+writes, and a dead engine means nothing is written for that mode.
+
+Exit codes: 0 written (or a dry run that would write); 2 bad arguments, a dead
+engine at start, or no readable champion roster (EXIT_NO_ROSTER);
+EXIT_EMPTY_TABLE when a mode produced no cell at all (a dry run reports it
+too) or the engine died mid-run. A refused mode leaves its table as it was;
+modes before it in ``--mode all`` stay written.
+
+Hardened by true-audit s144t591
+(``tests/test_build_orders_generate_true_audit_s144t591.py``).
 """
 from __future__ import annotations
 
@@ -96,7 +113,7 @@ from core.build_order_precompute import (
     EXIT_NO_ROSTER,
     RosterUnavailableError,
 )
-from core.ds_patch_resolver import fallback_patch
+from core.ds_patch_resolver import fallback_patch, is_patch_name
 
 _DATA_DIR = _ROOT / "data"
 _DS_DIR = _DATA_DIR / "daemon_slayer"
@@ -134,21 +151,33 @@ _SLOTS = 6
 _TIMEOUT = 15.0
 
 
+def _err(msg: str) -> None:
+    """Write one diagnostic line to stderr."""
+    sys.stderr.write(f"{msg}\n")
+
+
 def resolve_patch() -> str:
     """Read the active patch from current.txt.
 
-    A missing or empty file falls back to the newest patch directory
-    (core.ds_patch_resolver).
+    The file must hold one patch name (core.ds_patch_resolver.is_patch_name;
+    a UTF-8 BOM and surrounding whitespace are allowed). A missing, empty,
+    unreadable or non-UTF-8 file, or any other content (a path, ``..``, two
+    lines), falls back to the newest patch directory, so the default output
+    path never leaves the DS root.
     """
+    txt = ""
     try:
-        txt = _CURRENT_TXT.read_text(encoding="utf-8").strip()
-        if txt:
-            return txt
+        txt = _CURRENT_TXT.read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:
         pass
-    except Exception as exc:  # noqa: BLE001 - fail-soft to fallback
-        print(f"WARN: current.txt read failed ({exc}); using {fallback_patch(_DS_DIR)}",
-              file=sys.stderr)
+    except (OSError, UnicodeDecodeError) as exc:
+        _err(f"WARN: current.txt read failed ({type(exc).__name__}); "
+             f"using {fallback_patch(_DS_DIR)}")
+    if txt and is_patch_name(txt):
+        return txt
+    if txt:
+        _err(f"WARN: current.txt holds no patch name ({txt!a:.60}); "
+             f"using {fallback_patch(_DS_DIR)}")
     return fallback_patch(_DS_DIR)
 
 
@@ -179,9 +208,16 @@ def load_champions() -> list[str]:
     champions. It previously returned ``[]`` for a wrong-shaped or empty
     registry, and main() then wrote a ZERO-champion table over a complete one
     and exited 0 - invisible downstream, because every consumer of a missing
-    cell degrades silently.
+    cell degrades silently. A missing, unreadable, non-UTF-8 or non-JSON
+    registry raises it too (it used to escape main() as a traceback).
     """
-    raw = json.loads(_CHAMPS_PATH.read_text(encoding="utf-8"))
+    try:
+        raw = json.loads(_CHAMPS_PATH.read_bytes().decode("utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        # UnicodeDecodeError and JSONDecodeError are both ValueErrors.
+        msg = (f"DDragon champion registry {_CHAMPS_PATH} is unreadable "
+               f"({type(exc).__name__}); refusing to generate a table")
+        raise RosterUnavailableError(msg) from exc
     data = raw.get("data", raw) if isinstance(raw, dict) else {}
     seen: dict[str, None] = {}
     for entry in (data.values() if isinstance(data, dict) else ()):
@@ -324,12 +360,14 @@ def _count_cells(payload: dict) -> tuple[int, int]:
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    # __doc__ is None under python -OO; the parser must still build.
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     ap.add_argument("--mode", default="all",
                     choices=("all", "sr", "aram", "arena"),
                     help="Restrict generation to one mode (default: all).")
     ap.add_argument("--champion", default="",
-                    help="Single-champion mode (DDragon display name, e.g. 'Aatrox').")
+                    help="Single-champion mode (DDragon display name, e.g. 'Aatrox'); "
+                         "needs --out or --dry-run.")
     ap.add_argument("--dry-run", action="store_true",
                     help="Print per-mode counts without writing the file(s).")
     ap.add_argument("--out", default="",
@@ -342,9 +380,37 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _empty_mode_error(mode: str, champs: int, cells: int, *, dry_run: bool) -> str:
+    """Return why ``mode``'s table must not be written, or "" when it may be.
+
+    A table with no cell at all is refused (a dry run reports the same
+    refusal). A table with SOME empty cells is legitimate only while the
+    engine is still up: is_engine_up() before the run cannot see an engine
+    that dies mid-run, whose failures are swallowed per cell, so the empties
+    are re-checked against a fresh probe before the write.
+    """
+    name = f"build_orders_{mode}.json"
+    if cells == 0:
+        return (f"ERROR: {mode}: run produced 0 non-empty cells across "
+                f"{champs} champions - refusing to write {name} "
+                f"(engine failure mid-run?)")
+    if dry_run or cells == champs * len(ENEMY_COMP_CLASSES):
+        return ""
+    if not dsc.is_engine_up(timeout=1.0):
+        return (f"ERROR: {mode}: the DS engine stopped responding during the "
+                f"run ({cells} of {champs * len(ENEMY_COMP_CLASSES)} cells "
+                f"filled) - refusing to write {name}")
+    return ""
+
+
 def main() -> int:
     ap = _build_arg_parser()
     args = ap.parse_args()
+
+    if args.champion and not (args.out or args.dry_run):
+        _err("--champion needs --out or --dry-run: a one-champion table never "
+             "replaces the live full-roster table")
+        return 2
 
     if not args.dry_run and not dsc.is_engine_up(timeout=1.0):
         print("DS engine at 127.0.0.1:8860 is not responding. Start it via "
@@ -375,18 +441,16 @@ def main() -> int:
     for mode in target_modes:
         payload = generate_mode(mode, champions, patch, score_by=args.score_by)
         champs, cells = _count_cells(payload)
+        refusal = _empty_mode_error(mode, champs, cells, dry_run=args.dry_run)
+        if refusal:
+            # is_engine_up() only catches an engine that was dead BEFORE the
+            # run; one that dies mid-run is swallowed per-cell, so without
+            # this a dead-tail table would overwrite a good one and exit 0.
+            _err(refusal)
+            return EXIT_EMPTY_TABLE
         if args.dry_run:
             print(f"  [dry-run] {mode:5s}: {champs} champions, "
                   f"{cells} non-empty cells (file not written)")
-        elif cells == 0:
-            # is_engine_up() only catches an engine that was dead BEFORE the
-            # run; one that dies mid-run is swallowed per-cell, so without
-            # this an all-empty table would overwrite a good one and exit 0.
-            print(f"ERROR: {mode}: run produced 0 non-empty cells across "
-                  f"{champs} champions - refusing to write "
-                  f"build_orders_{mode}.json (engine failure mid-run?)",
-                  file=sys.stderr)
-            return EXIT_EMPTY_TABLE
         else:
             out_path = out_dir / f"build_orders_{mode}.json"
             atomic_write(payload, out_path)

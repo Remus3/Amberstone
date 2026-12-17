@@ -9,6 +9,9 @@ Supports: Jinx, Vayne, Tristana, Caitlyn, Nilah, Miss Fortune
 Item costs updated for Season 16. Easy to update - just edit ITEMS dict.
 """
 
+import math as _math
+from collections import Counter as _Counter
+
 COMPONENTS = {
     "Long Sword":         {"cost": 350,  "from": []},
     "Dagger":             {"cost": 300,  "from": []},
@@ -270,6 +273,40 @@ from pathlib import Path as _Path
 
 _log = _logging.getLogger(__name__)
 
+# S144-T-2195: the containers a caller may hand in as a list of names. A bare
+# str is NOT one - iterating it yields characters, so "Dagger" read as six
+# one-letter items - and neither is a dict, bytes or a number.
+_NAME_SEQ_TYPES = (list, tuple, set, frozenset)
+
+
+# Every name this module takes (owned items, enemy champions) comes off the
+# Live Client body, where a displayName or championName can be null or a wrong
+# type. A non-str entry is dropped rather than raising AttributeError /
+# TypeError out of the coach tick; a non-sequence reads as no names.
+def _names(seq: object) -> list:
+    """Return the str entries of a list / tuple / set of names, in order."""
+    if not isinstance(seq, _NAME_SEQ_TYPES):
+        return []
+    return [x for x in seq if isinstance(x, str)]
+
+
+# bool is not a number here, a str is not parsed, and None / NaN / Infinity /
+# a negative / an int past float range read as 0.0, so a junk gold, level or
+# timer can neither raise a TypeError on comparison nor render as "nan" /
+# "inf" on the panel.
+def _amount(value: object) -> float:
+    """Return a finite, non-negative real number, else 0.0."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        out = float(value)
+    except OverflowError:
+        return 0.0
+    if not _math.isfinite(out) or out < 0:
+        return 0.0
+    return out
+
+
 _MATCHUP_WEIGHTS_PATH = _Path(__file__).parent / "data" / "meta_build" / "matchup_weights.json"
 _MATCHUP_WEIGHTS = None
 
@@ -296,32 +333,50 @@ def _load_matchup_weights():
     A failure is NOT cached: the next call retries, so a transient read error
     (AV scan / editor lock on Windows, or a deploy that lands the file late)
     self-heals. It is logged once per process rather than silently swallowed.
+
+    S144-T-2195: a parse that is not a JSON object is a failure too (never
+    cached), so a list or a bare number cannot sit in the cache and raise
+    AttributeError on every get_matchup_context call.
     """
     global _MATCHUP_WEIGHTS
     if _MATCHUP_WEIGHTS is not None:
         return _MATCHUP_WEIGHTS
     try:
-        _MATCHUP_WEIGHTS = _json.loads(_MATCHUP_WEIGHTS_PATH.read_text(encoding="utf-8"))
+        raw = _json.loads(_MATCHUP_WEIGHTS_PATH.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001
         _warn_load_once(_MATCHUP_WEIGHTS_PATH, exc)
+        return None
+    if not isinstance(raw, dict):
+        msg = f"expected a JSON object, got {type(raw).__name__}"
+        _warn_load_once(_MATCHUP_WEIGHTS_PATH, TypeError(msg))
+        return None
+    _MATCHUP_WEIGHTS = raw
     return _MATCHUP_WEIGHTS
 
 
 def get_matchup_context(enemy_champs):
     """Return a concise string of priority item overrides for the enemy comp."""
+    # S144-T-2195: each override row is validated on its own - a non-dict row,
+    # a missing / non-str / blank priority_item and a non-str reason no longer
+    # raise KeyError / AttributeError / TypeError (nor render "vs X: None");
+    # the bad row is skipped and the rest of the comp still reads.
     weights = _load_matchup_weights()
-    if not weights:
+    overrides = weights.get("enemy_item_overrides") if isinstance(weights, dict) else None
+    if not isinstance(overrides, dict):
         return ""
-    overrides = weights.get("enemy_item_overrides", {})
     notes = []
     seen_items = set()
-    for champ in (enemy_champs or []):
+    for champ in _names(enemy_champs):
         ov = overrides.get(champ)
-        if ov and ov.get("priority_item") not in seen_items:
-            item = ov["priority_item"]
-            reason = ov.get("reason", "")[:60]
-            notes.append(f"vs {champ}: {item} - {reason}")
-            seen_items.add(item)
+        if not isinstance(ov, dict):
+            continue
+        item = ov.get("priority_item")
+        if not isinstance(item, str) or not item.strip() or item in seen_items:
+            continue
+        reason = ov.get("reason")
+        reason = reason[:60] if isinstance(reason, str) else ""
+        notes.append(f"vs {champ}: {item} - {reason}")
+        seen_items.add(item)
     return "; ".join(notes[:3])
 
 
@@ -331,7 +386,7 @@ def analyze_enemy_comp(enemy_champs):
             "dive": 0, "healer": 0, "cc": 0, "suppress": 0,
             "engage": 0, "anti_dash": 0}
 
-    for champ in enemy_champs:
+    for champ in _names(enemy_champs):
         champ_tags = CHAMPION_TAGS.get(champ, [])
         for t in champ_tags:
             if t in tags:
@@ -357,7 +412,7 @@ def resolve_build(champion, enemy_champs, current_items=None):
     Determine the optimal build path for the given champion and enemy comp.
     Returns ordered list of item names (including boots).
     """
-    if champion not in CHAMPION_BUILDS:
+    if not isinstance(champion, str) or champion not in CHAMPION_BUILDS:
         return []
 
     cfg = CHAMPION_BUILDS[champion]
@@ -394,9 +449,9 @@ def resolve_build(champion, enemy_champs, current_items=None):
 
     # Filter exclusion-redundant items out of the suggested path
     # (e.g., never suggest Lord Dominik's after Mortal Reminder is in build).
-    if current_items:
+    owned_so_far = _names(current_items)
+    if owned_so_far:
         cleaned = []
-        owned_so_far = list(current_items)
         for it in build:
             redundant, _why = is_redundant(it, owned_so_far + cleaned)
             if not redundant:
@@ -432,23 +487,48 @@ def _load_exclusions():
         _warn_load_once(_EXCLUSIONS_PATH, exc)
         return {}
     out = {}
+    malformed = []
     for k, v in raw.items():
         if k.startswith("_"):
             continue
-        if not isinstance(v, dict):
-            continue
-        out[k] = {
-            "kind": v.get("kind", "functional"),
-            "rule": v.get("rule", ""),
-            "items": [s.lower().strip() for s in v.get("items", [])],
-            "upgrade_chain": v.get("upgrade_chain", False),
-        }
+        group = _exclusion_group(v)
+        if group is None or len(group["items"]) != len(v["items"]):
+            malformed.append(k)
+        if group is not None:
+            out[k] = group
+    if malformed:
+        # S144-T-2195: a malformed row used to raise out of EVERY
+        # is_redundant call (uncached, so every tick). It is skipped or
+        # trimmed instead, and said once per successful (cached) load.
+        _log.warning(
+            "item_advisor: %s holds %d malformed exclusion group(s), "
+            "skipped or trimmed: %s", _EXCLUSIONS_PATH.name, len(malformed),
+            ", ".join(sorted(malformed)),
+        )
     _EXCLUSIONS_CACHE = out
     return _EXCLUSIONS_CACHE
 
 
+# A row is usable only as a dict whose "items" is a JSON list; a str "items"
+# would otherwise be read one character per item. Non-str and blank entries
+# are dropped. upgrade_chain is on only for a JSON true (a "false" string is
+# truthy), and a non-str kind / rule reads as its default.
+def _exclusion_group(row: object) -> "dict | None":
+    """Return one normalised exclusion group, or None for an unusable row."""
+    if not isinstance(row, dict) or not isinstance(row.get("items"), list):
+        return None
+    kind = row.get("kind")
+    rule = row.get("rule")
+    return {
+        "kind": kind if isinstance(kind, str) else "functional",
+        "rule": rule if isinstance(rule, str) else "",
+        "items": [n for n in (_norm(s) for s in row["items"]) if n],
+        "upgrade_chain": row.get("upgrade_chain") is True,
+    }
+
+
 def _norm(name):
-    return (name or "").lower().strip()
+    return name.lower().strip() if isinstance(name, str) else ""
 
 
 def is_redundant(item_name, owned_items):
@@ -460,7 +540,7 @@ def is_redundant(item_name, owned_items):
     upgrade path).
     """
     cand = _norm(item_name)
-    owned_set = {_norm(x) for x in (owned_items or [])}
+    owned_set = {_norm(x) for x in _names(owned_items)}
     if not cand or cand in owned_set:
         return True, "already owned"
     # Componentry: if the candidate's recipe lists a component the player
@@ -574,8 +654,13 @@ def boots_phase(level, gold, owned_count, owned_items=None,
     Note: TRINKET is never suggested for sale. Trinkets occupy a separate
     slot the game refuses to make purchasable; the inventory slot count
     excludes the trinket.
+
+    S144-T-2195: a junk level / gold / owned_count (None, NaN, Infinity, a
+    str, a bool) reads as 0 and a non-str owned entry is dropped, so neither
+    raises TypeError / AttributeError out of the live-client build block.
     """
-    owned_items = owned_items or []
+    level, gold, owned_count = _amount(level), _amount(gold), _amount(owned_count)
+    owned_items = _names(owned_items)
     base_boots, upgradable, upgrade_set = _boot_sets()
     boot_set = base_boots | upgrade_set
     has_boots = any(_norm(x) in boot_set for x in owned_items)
@@ -607,8 +692,9 @@ def endgame_boots_swap_target(champion, enemy_champs, owned_items):
     boots, pick a 6th-item swap target based on enemy threats and champion.
     Returns (item_name, reason) or (None, '') if no clear winner.
     """
-    threats = analyze_enemy_comp(enemy_champs or [])
-    owned_set = {_norm(x) for x in (owned_items or [])}
+    enemy_champs = _names(enemy_champs)
+    threats = analyze_enemy_comp(enemy_champs)
+    owned_set = {_norm(x) for x in _names(owned_items)}
 
     # Priority order: highest functional gain first
     # 1. Anti-CC if heavy CC and no QSS-class item
@@ -631,7 +717,7 @@ def endgame_boots_swap_target(champion, enemy_champs, owned_items):
         return ("Lord Dominik's Regards", "enemy stacking armor, no AD pen owned")
     # 5. Default: replace boots with a defensive (Banshee's Veil for AP threats,
     #    Guardian Angel for general survivability).
-    enemy_str = " ".join(enemy_champs or []).lower()
+    enemy_str = " ".join(enemy_champs).lower()
     if (
         any(c in enemy_str for c in ("syndra", "ahri", "veigar", "ekko", "zoe"))
         and "banshee's veil" not in owned_set
@@ -659,22 +745,90 @@ def _get_all_components(item_name):
     return result
 
 
-def _component_cost_remaining(item_name, owned_items):
+_UNKNOWN_ITEM_COST = 9999
+
+
+def _take(pool: _Counter, name: str) -> bool:
+    """Spend one owned copy of name from pool; return whether one was there."""
+    if pool[name] > 0:
+        pool[name] -= 1
+        return True
+    return False
+
+
+# Each owned copy fills ONE recipe slot and is consumed when it does, so a
+# single Dagger cannot also fill a Zeal's second Dagger slot or a Dagger slot
+# of the item above it.
+def _cost_from_pool(item_name: str, pool: _Counter) -> int:
+    """Return the gold still needed for item_name, spending owned parts from pool."""
     item = ITEMS.get(item_name) or COMPONENTS.get(item_name)
     if not item:
-        return 9999
-    if item_name in owned_items:
+        return _UNKNOWN_ITEM_COST
+    if _take(pool, item_name):
         return 0
     parts = item.get("from", [])
-    combine = item.get("combine", 0)
     if not parts:
         return item["cost"]
-    cost = combine
-    for part in parts:
-        if part in owned_items:
+    return item.get("combine", 0) + sum(_cost_from_pool(p, pool) for p in parts)
+
+
+# S144-T-2195: owned_items is read as a MULTISET of names. It used to be a set
+# membership test per recipe slot, so one owned Dagger filled both Dagger slots
+# of a Zeal (450g read, 750g true) and every Dagger slot of the item above it
+# (Runaan's Hurricane with one Dagger read 1450g, true 2350g), and the panel
+# said BUY NOW with 900g missing.
+def _component_cost_remaining(item_name, owned_items):
+    """Return the gold still needed to finish item_name given owned_items."""
+    return _cost_from_pool(item_name, _Counter(_names(owned_items)))
+
+
+# Each missing direct part is listed at its remaining cost, followed by each
+# basic component under it that the owned multiset does not cover.
+def _buyable_parts(item_name: str, owned: list) -> list:
+    """Return (name, cost) for each recipe part of item_name still to buy."""
+    item = ITEMS.get(item_name) or COMPONENTS.get(item_name)
+    if not item:
+        return []
+    pool = _Counter(owned)
+    result = []
+    for part in item.get("from", []):
+        if _take(pool, part):
             continue
-        cost += _component_cost_remaining(part, owned_items)
-    return cost
+        p = ITEMS.get(part) or COMPONENTS.get(part)
+        if not p:
+            continue
+        sub_pool = _Counter(pool)
+        result.append((part, _cost_from_pool(part, pool)))
+        for sp in p.get("from", []):
+            if _take(sub_pool, sp):
+                continue
+            sp_data = COMPONENTS.get(sp)
+            if sp_data:
+                result.append((sp, sp_data["cost"]))
+    return result
+
+
+def _affordable_parts(item_name: str, owned: list, gold: int) -> list:
+    """Return (name, cost, False) parts of item_name to buy now, priciest first."""
+    seen = {}
+    for name, cost in _buyable_parts(item_name, owned):
+        if name not in seen or cost > seen[name]:
+            seen[name] = cost
+    buy_now = []
+    spent = 0
+    for name, cost in sorted(seen.items(), key=lambda x: x[1], reverse=True):
+        if spent + cost <= gold:
+            buy_now.append((name, cost, False))
+            spent += cost
+    return buy_now
+
+
+def _respawn_gold(gold: int, death_timer: object, gold_per_sec: object) -> int:
+    """Return gold projected at respawn; junk or overflowing inputs add nothing."""
+    bonus = _amount(death_timer) * _amount(gold_per_sec)
+    if not _math.isfinite(bonus):
+        return gold
+    return gold + int(bonus)
 
 
 def get_purchase_advice(champion, current_items, gold, enemy_champs,
@@ -686,11 +840,18 @@ def get_purchase_advice(champion, current_items, gold, enemy_champs,
     # or exclusion-redundant, and that case is BUILD COMPLETE (below), not
     # an unknown champion. The frozen caller app/_game_lifecycle.py renders
     # this display string verbatim.
-    if champion not in CHAMPION_BUILDS:
+    #
+    # S144-T-2195: a non-str champion (a dict raised TypeError on the table
+    # lookup) reads as unknown; non-str item / enemy entries are dropped; a
+    # junk gold (None, NaN, Infinity, bool, str, negative) reads 0 and a
+    # float gold renders whole, never "have nang" or "784.53g"; a junk or
+    # overflowing respawn timer adds nothing instead of raising.
+    if not isinstance(champion, str) or champion not in CHAMPION_BUILDS:
         return {"display": "Unknown champion", "build_path": [], "buy_now": []}
-    build = resolve_build(champion, enemy_champs, current_items)
+    owned = _names(current_items)
+    gold = int(_amount(gold))
+    build = resolve_build(champion, enemy_champs, owned)
 
-    owned = set(current_items or [])
     owned_normalized = {n.lower().replace("'", "").replace(" ", "") for n in owned}
 
     remaining_build = []
@@ -705,49 +866,12 @@ def get_purchase_advice(champion, current_items, gold, enemy_champs,
     next_item = remaining_build[0]
     next_cost = _component_cost_remaining(next_item, owned)
 
-    buy_now = []
-
-    def _get_buyable_parts(item_name, owned):
-        item = ITEMS.get(item_name) or COMPONENTS.get(item_name)
-        if not item:
-            return []
-        parts = item.get("from", [])
-        result = []
-        for part in parts:
-            if part in owned:
-                continue
-            p = ITEMS.get(part) or COMPONENTS.get(part)
-            if not p:
-                continue
-            cost = _component_cost_remaining(part, owned)
-            result.append((part, cost))
-            sub_parts = p.get("from", [])
-            for sp in sub_parts:
-                if sp not in owned:
-                    sp_data = COMPONENTS.get(sp)
-                    if sp_data:
-                        result.append((sp, sp_data["cost"]))
-        return result
-
     if gold >= next_cost:
-        buy_now.append((next_item, next_cost, True))
+        buy_now = [(next_item, next_cost, True)]
     else:
-        buyable = _get_buyable_parts(next_item, owned)
-        seen = {}
-        for name, cost in buyable:
-            if name not in seen or cost > seen[name]:
-                seen[name] = cost
-        buyable = list(seen.items())
-        buyable.sort(key=lambda x: x[1], reverse=True)
-        spent = 0
-        for name, cost in buyable:
-            if spent + cost <= gold:
-                buy_now.append((name, cost, False))
-                spent += cost
+        buy_now = _affordable_parts(next_item, owned, gold)
 
-    projected_gold = gold
-    if is_dead and death_timer > 0:
-        projected_gold = gold + int(death_timer * gold_per_sec)
+    projected_gold = _respawn_gold(gold, death_timer, gold_per_sec) if is_dead else gold
 
     path_names = [_short_name(i) for i in remaining_build[:5]]
     lines = [
@@ -763,7 +887,7 @@ def get_purchase_advice(champion, current_items, gold, enemy_champs,
         for name, cost, is_complete in buy_now:
             if not is_complete:
                 lines.append(f"  -> {name} ({cost}g)")
-    if is_dead and death_timer > 0 and projected_gold > gold:
+    if projected_gold > gold:
         lines.append(f"  Respawn gold: ~{projected_gold}g")
 
     return {

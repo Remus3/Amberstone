@@ -41,7 +41,6 @@ _BASELINE = {
     "tools/build_python_embed.py": 1,
     "tools/credential_history_scan.py": 1,
     "tools/dev_cli.py": 1,
-    "tools/gated_tft_live_keys.py": 1,
     "tools/package_portable.py": 1,
     "tools/perseus_sync.py": 1,
     "tools/rewrite_sha_citations.py": 1,

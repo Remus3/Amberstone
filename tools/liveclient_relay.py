@@ -19,14 +19,19 @@ boot. To run it by hand (the host's copy stopped), from the repo root:
 When in champ select / not in game, /liveclientdata returns 404 - relay
 backs off and retries.
 """
+from __future__ import annotations
+
 import importlib.util
+import json
 import logging
 import os
+import re
 import ssl
 import sys
 import time
 import urllib.request
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -41,7 +46,7 @@ LIVE_URLS = [
 _ROOT = Path(__file__).resolve().parent.parent
 
 
-def _load_sibling(name: str, rel: str) -> "ModuleType | None":
+def _load_sibling(name: str, rel: str) -> ModuleType | None:
     """Return a core helper loaded by file path, or None.
 
     The relay also runs as a standalone copy with no repo (so no ``core/``)
@@ -141,9 +146,48 @@ def _upload_url() -> str:
     cleartext for nothing, and a DHCP change would have killed the relay
     silently (see the logging note above). Overridable for the same reason
     `core/game_host.py` is - the host is config, not code.
+
+    s144 true-audit (S144-T-2352): an empty or blank RC_VISION_UPLOAD_URL was
+    returned as-is, so every upload raised ValueError ("unknown url type");
+    it now means the default, like an unset one.
     """
-    return os.environ.get(
-        "RC_VISION_UPLOAD_URL", "http://127.0.0.1:8889/upload-liveclient")
+    return ((os.environ.get("RC_VISION_UPLOAD_URL") or "").strip()
+            or "http://127.0.0.1:8889/upload-liveclient")
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+# S144-T-2352: the override was never checked, so a file:// or ftp:// value
+# failed on every tick instead of once at start. Only http(s) with a host is
+# a target; plain http to a non-loopback host is allowed (the host is
+# config) but warned about at start, because the token then crosses a
+# network in cleartext.
+def _upload_url_problem(url: str) -> str | None:
+    """Why ``url`` cannot be the upload target, or None when it can."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return "not a parseable URL"
+    if parts.scheme not in {"http", "https"}:
+        return "scheme must be http or https"
+    if not host:
+        return "no host"
+    return None
+
+
+# S144-T-2350: urlopen's default opener honours HTTP_PROXY / HTTPS_PROXY and
+# the Windows Internet Settings proxy with no loopback exception (measured: a
+# set HTTP_PROXY received "POST http://127.0.0.1:.../upload-liveclient" with
+# the X-RC-Token header). The upload carries the token, so it never goes
+# through a proxy.
+def _build_direct_opener() -> urllib.request.OpenerDirector:
+    """Return an opener that never sends a request through a proxy."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+_DIRECT = _build_direct_opener()
 
 
 def _token_candidates() -> list[Path]:
@@ -164,24 +208,88 @@ def _resolve_auth_token() -> str:
     /agent/liveclient_relay.py with no auth check, on a `::` bind - so the
     literal was published to the LAN and tailnet. Returning "" instead lets
     the caller fail loudly.
+
+    s144 true-audit (S144-T-2347): a value that cannot be sent as an
+    X-RC-Token header is no token. An EMPTY config file raised IndexError at
+    import (``"".splitlines()[0]``) and a non-UTF-8 one UnicodeDecodeError -
+    both crashed the module before ``__main__`` ran, under pythonw with stdout
+    on DEVNULL, so the service host restarted a silent crash forever. A
+    BOM-prefixed file (Notepad's UTF-8) kept U+FEFF on the token, and
+    http.client then raised UnicodeEncodeError on every upload. A
+    whitespace-only RC_VISION_TOKEN returned "" WITHOUT reading the config
+    file. Now each source is decoded as utf-8-sig, stripped, and must be 1..512
+    printable non-space ASCII characters; anything else is skipped with a
+    warning that never carries the value.
     """
-    env = os.environ.get("RC_VISION_TOKEN")
-    if env:
-        return env.strip()
+    env = _clean_token(os.environ.get("RC_VISION_TOKEN") or "")
+    if env is None:
+        log.warning("RC_VISION_TOKEN is not a printable-ASCII token; ignored")
+    elif env:
+        return env
     for cand in _token_candidates():
         try:
-            if cand.exists():
-                line = cand.read_text(encoding="utf-8").splitlines()[0].strip()
-                if line:
-                    return line
-        except OSError:
-            pass
+            raw = cand.read_bytes() if cand.is_file() else b""
+            first = raw.decode("utf-8-sig").splitlines()[:1]
+        except (OSError, UnicodeDecodeError) as exc:
+            log.warning("vision token file %s unreadable: %s", cand.name,
+                        type(exc).__name__)
+            continue
+        tok = _clean_token(first[0] if first else "")
+        if tok is None:
+            log.warning("vision token file %s does not hold a printable-ASCII "
+                        "token on its first line; ignored", cand.name)
+        elif tok:
+            return tok
     return ""
 
 
+_TOKEN_RE = re.compile(r"[!-~]{1,512}")
+
+
+def _clean_token(raw: str) -> str | None:
+    """Return the stripped token, "" when blank, None when not sendable."""
+    tok = raw.strip()
+    if not tok:
+        return ""
+    return tok if _TOKEN_RE.fullmatch(tok) else None
+
+
+# The current X-RC-Token, re-read from its sources after a 401.
+#
+# s144 true-audit (S144-T-2349): the token was resolved ONCE at import, so a
+# rewritten config/vision_token.txt left the relay 401ing every tick until
+# something restarted it - the module docstring's own "coach dead" case. A
+# 401 now re-resolves it, at most once per ``REREAD_S`` so a server that
+# refuses every token is not hammered with file reads.
+class _Token:
+    REREAD_S = 30.0
+
+    def __init__(self, value: str) -> None:
+        self.value = value
+        self._next_reread = 0.0
+
+    def after_401(self, now: float) -> bool:
+        """Re-resolve the token; True when a DIFFERENT usable one was found."""
+        if now < self._next_reread:
+            return False
+        self._next_reread = now + self.REREAD_S
+        fresh = _resolve_auth_token()
+        if fresh and fresh != self.value:
+            self.value = fresh
+            log.info("vision token re-read after a 401: it changed")
+            return True
+        return False
+
+
 TOKEN = _resolve_auth_token()
+_token = _Token(TOKEN)
 INTERVAL = 1.0   # seconds between polls when in-game
 BACKOFF = 2.0    # seconds when not in-game (short so verbose log shows quickly)
+# vision_server/_http.py MAX_BODY_BYTES (not importable: this file also runs as
+# a standalone copy). A bigger :2999 body would only be refused there, every
+# tick, after being read into memory here without a bound.
+MAX_PAYLOAD_BYTES = 10 * 1024 * 1024
+_MAX_REPLY_BYTES = 64 * 1024
 
 # Riot's :2999 uses a self-signed cert with older crypto. Python 3.10+
 # defaults reject it ("UNEXPECTED_EOF_WHILE_READING"). Loosen the context:
@@ -208,7 +316,7 @@ def _try_one(url: str) -> tuple[bytes | None, str]:
         if url.startswith("https"):
             kwargs["context"] = _ssl_ctx
         with urllib.request.urlopen(url, **kwargs) as r:
-            return r.read(), "ok"
+            body = r.read(MAX_PAYLOAD_BYTES + 1)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None, "404"
@@ -217,9 +325,31 @@ def _try_one(url: str) -> tuple[bytes | None, str]:
         return None, f"url {e.reason}"
     except Exception as e:  # noqa: BLE001
         return None, f"{type(e).__name__}: {e}"
+    problem = _payload_problem(body)
+    return (None, problem) if problem else (body, "ok")
+
+
+# s144 true-audit (S144-T-2348): the body was read without a bound and
+# forwarded unparsed. The vision server answers a non-object or non-JSON
+# body with HTTP 200 and ``{"error": ...}`` (vision_server/_relay.py
+# handle_upload_liveclient), which ``upload`` never read, so junk was
+# dropped there on every tick while this side logged success. The body must
+# now be at most MAX_PAYLOAD_BYTES and a JSON object.
+def _payload_problem(body: bytes) -> str | None:
+    """Why a :2999 body is not worth uploading, or None when it is."""
+    if len(body) > MAX_PAYLOAD_BYTES:
+        return f"payload over {MAX_PAYLOAD_BYTES} bytes"
+    try:
+        parsed = json.loads(body)
+    except (ValueError, RecursionError):
+        return "payload is not JSON"
+    if not isinstance(parsed, dict):
+        return "payload is not a JSON object"
+    return None
 
 
 def fetch_live() -> bytes | None:
+    """Return the :2999 snapshot as checked bytes, or None (no game, or a failure)."""
     last_err = ""
     for url in LIVE_URLS:
         payload, status = _try_one(url)
@@ -263,49 +393,138 @@ def _note_fetch_recovered() -> None:
         _last_fetch_failure = None
 
 
+# The vision server answered the upload without ``{"ok": true}``.
+class _UploadRejectedError(Exception):
+    pass
+
+
+_REPLY_TOKEN_RE = re.compile(r"[a-z_ ]{1,40}")
+
+
+# S144-T-2348: the reply was read and discarded, so an upload the server
+# REFUSED in a 200 body (``{"error": "bad_body"}``) counted as delivered.
+# S144-T-2350: sent through ``_DIRECT``, never a configured proxy.
 def upload(data: bytes) -> None:
+    """POST one snapshot; raise unless the vision server acknowledged it.
+
+    Raises:
+        _UploadRejectedError: the reply is not an ``ok`` acknowledgement.
+
+    """
     req = urllib.request.Request(
         _upload_url(), data=data, method="POST",
-        headers={"X-RC-Token": TOKEN, "Content-Type": "application/json"},
+        headers={"X-RC-Token": _token.value,
+                 "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=3) as resp:
-        resp.read()
+    with _DIRECT.open(req, timeout=3) as resp:
+        raw = resp.read(_MAX_REPLY_BYTES + 1)
+    try:
+        reply = json.loads(raw) if len(raw) <= _MAX_REPLY_BYTES else None
+    except (ValueError, RecursionError):
+        reply = None
+    if isinstance(reply, dict) and reply.get("ok") is True:
+        return
+    err = reply.get("error") if isinstance(reply, dict) else None
+    # The server's error is a fixed token; anything else is not echoed.
+    if not (isinstance(err, str) and _REPLY_TOKEN_RE.fullmatch(err)):
+        err = "unreadable reply"
+    raise _UploadRejectedError(err)
 
 
-def loop() -> None:
+# Log a CHANGE of failure at ERROR, a repeat at DEBUG, then recovery.
+#
+# S144-T-2351: every failed upload logged an ERROR, so a vision server that
+# was down or refusing the token during a game wrote one identical line per
+# second - the flood ``_log_fetch_failure`` already prevents on the fetch
+# side, burying the one 401 line this module exists to make visible.
+class _FailureLog:
+    def __init__(self, what: str) -> None:
+        self.what = what
+        self.last: str | None = None
+
+    def fail(self, detail: str) -> None:
+        if detail != self.last:
+            log.error("%s failed: %s", self.what, detail)
+            self.last = detail
+        else:
+            log.debug("%s still failing: %s", self.what, detail)
+
+    def ok(self) -> None:
+        if self.last is not None:
+            log.info("%s recovered", self.what)
+            self.last = None
+
+
+_upload_log = _FailureLog("upload")
+_HTTP_UNAUTHORIZED = 401
+
+
+# Never raises: the service host would restart a dead relay, but a tick
+# error is a reason to log, not to drop the process.
+#
+# S144-T-2353: paced on time.monotonic. The wall clock let a backward clock
+# step stall the relay for the size of the step (``INTERVAL - (now - t0)``
+# with ``now < t0``); the sleep is now also capped at INTERVAL.
+def _tick() -> float:
+    """One poll + upload; return the seconds to sleep before the next one."""
+    t0 = time.monotonic()
+    payload = fetch_live()
+    if payload is None:
+        return BACKOFF
+    try:
+        upload(payload)
+    except urllib.error.HTTPError as exc:
+        # 401 here is the documented killer: a stale or missing token means
+        # the relay cache stays empty and the coach never sees the live game.
+        # It must be loud in the LOG, the only channel that survives pythonw.
+        if exc.code == _HTTP_UNAUTHORIZED:
+            _token.after_401(time.monotonic())
+        _upload_log.fail(f"HTTP {exc.code} {exc.reason}")
+    except _UploadRejectedError as exc:
+        _upload_log.fail(f"rejected by the vision server: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        _upload_log.fail(f"{type(exc).__name__}: {exc}")
+    else:
+        _upload_log.ok()
+        log.debug("ok %dB in %dms", len(payload),
+                  int((time.monotonic() - t0) * 1000))
+    return min(INTERVAL, max(0.1, INTERVAL - (time.monotonic() - t0)))
+
+
+def loop(ticks: int | None = None) -> None:
+    """Relay forever, or for ``ticks`` ticks (tests)."""
     target = _upload_url()
     log.info("liveclient relay -> %s every %ss", target, INTERVAL)
-    while True:
-        t0 = time.time()
-        try:
-            payload = fetch_live()
-            if payload is None:
-                time.sleep(BACKOFF)
-                continue
-            upload(payload)
-            log.debug("ok %dB in %dms", len(payload),
-                      int((time.time() - t0) * 1000))
-        except urllib.error.HTTPError as exc:
-            # 401 here is the documented killer: a stale or missing token
-            # means the relay cache stays empty and the coach never sees the
-            # live game. It must be loud in the LOG, which is the only channel
-            # that survives pythonw.
-            log.error("upload failed: HTTP %s %s", exc.code, exc.reason)
-        except Exception as exc:  # noqa: BLE001
-            log.error("relay tick failed: %s", exc)
-        sleep_for = max(0.1, INTERVAL - (time.time() - t0))
-        time.sleep(sleep_for)
+    done = 0
+    while ticks is None or done < ticks:
+        time.sleep(_tick())
+        done += 1
 
 
-if __name__ == "__main__":
-    if not TOKEN:
-        # Exit non-zero so the service host records a failed exit (its
-        # launcher_status.json last_error) instead of a reassuring 0 while the
-        # relay does nothing.
+# A blank token or a refused target exits 2 (SystemExit) so the service host
+# records a failed exit (its launcher_status.json last_error) instead of a
+# reassuring 0 while the relay does nothing.
+def main() -> int:
+    """Check the token and target, then relay; the exit code for the host."""
+    if not _token.value:
         log.error("no vision token: set RC_VISION_TOKEN or create %s",
                   _token_candidates()[0])
         sys.exit(2)
+    target = _upload_url()
+    problem = _upload_url_problem(target)
+    if problem:
+        log.error("RC_VISION_UPLOAD_URL refused: %s", problem)
+        sys.exit(2)
+    parts = urllib.parse.urlsplit(target)
+    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
+        log.warning("upload target is plain http to a non-loopback host: "
+                    "the vision token crosses the network in cleartext")
     try:
         loop()
     except KeyboardInterrupt:
-        sys.exit(0)
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

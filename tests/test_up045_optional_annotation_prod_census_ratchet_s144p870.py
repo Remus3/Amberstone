@@ -25,6 +25,9 @@ import), or add a row here on purpose.
 - ``test_rule_is_ignored_in_ruff_toml`` pins that the rule stays unselected, so this is the only place it is watched.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 2813 findings in 300 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -143,7 +146,7 @@ _CENSUS = {
     "core/decision_detector.py": 22,
     "core/disk_guard.py": 12,
     "core/draft_elo_db.py": 7,
-    "core/draft_meta_freshness.py": 9,
+    "core/draft_meta_freshness.py": 8,
     "core/draft_score.py": 15,
     "core/ds_calibration.py": 5,
     "core/ds_calibration_agreement.py": 4,
@@ -201,7 +204,7 @@ _CENSUS = {
     "core/personal_build_wr.py": 8,
     "core/pickban_targets.py": 6,
     "core/player_gpi.py": 11,
-    "core/playstyle_labels.py": 9,
+    "core/playstyle_labels.py": 7,
     "core/polled_json.py": 2,
     "core/port_handoff.py": 3,
     "core/precomputed_build_coach.py": 12,
@@ -357,7 +360,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"core/game_snapshot.py", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "core": 1136, "tools": 676, "agents": 332, "ops": 292, "tft": 176, "dashboard": 98, "coaches": 43,
+    "core": 1133, "tools": 676, "agents": 332, "ops": 292, "tft": 176, "dashboard": 98, "coaches": 43,
     "lcu": 36, "coach_integration": 19, "lib": 7, "oss": 1,
 }
 
@@ -416,7 +419,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 2816
+    assert sum(_CENSUS.values()) == 2813
     assert len(_CENSUS) == 300
     totals: Counter = Counter()
     for rel, n in _CENSUS.items():

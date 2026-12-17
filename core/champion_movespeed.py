@@ -90,7 +90,10 @@ def _num(v):
         return None
     if not isinstance(v, (int, float)):
         return None
-    f = float(v)
+    try:
+        f = float(v)
+    except OverflowError:  # an int past float range is no usable number
+        return None
     if not math.isfinite(f):  # NaN / inf
         return None
     return f
@@ -110,22 +113,39 @@ def _name_keys(raw: str):
         yield stripped
 
 
+def _champ_row_ms(entry: object) -> float | None:
+    """Return one champion row's usable base movespeed, or None for a malformed row."""
+    if not isinstance(entry, dict):
+        return None
+    stats = entry.get("stats")
+    if not isinstance(stats, dict):
+        return None
+    ms = _num(stats.get("movespeed"))
+    if ms is None or ms <= 0.0:
+        return None
+    return ms
+
+
 def _champ_index() -> dict[str, float]:
     """Map normalized champion key -> base movespeed. Empty dict on any failure."""
+    # S144-T-2188: a malformed row (non-dict entry or ``stats``, a movespeed
+    # that is not a positive finite number) is SKIPPED and counted, never let
+    # raise out of the loop - one junk row used to empty the whole index and
+    # send every champion to the fallback. The count is logged once per load.
     global _CHAMP_MS
     if _CHAMP_MS is not None:
         return _CHAMP_MS
     if not _CHAMP_GATE.should_attempt():
         return {}
     out: dict[str, float] = {}
+    skipped = 0
     try:
         raw = json.loads(_CHAMPS_PATH.read_text(encoding="utf-8"))
         data = raw.get("data", raw)
         for key, entry in data.items():
-            if not isinstance(entry, dict):
-                continue
-            ms = _num((entry.get("stats") or {}).get("movespeed"))
-            if ms is None or ms <= 0.0:
+            ms = _champ_row_ms(entry)
+            if ms is None:
+                skipped += 1
                 continue
             for form in (key, entry.get("id"), entry.get("name")):
                 if not isinstance(form, str):
@@ -138,18 +158,48 @@ def _champ_index() -> dict[str, float]:
         return {}
     _CHAMP_GATE.record_success()
     _CHAMP_MS = out
+    if skipped:
+        _log.warning(
+            "champion_movespeed: skipped %d malformed champion row(s) in %s",
+            skipped, _CHAMPS_PATH.name,
+        )
     return out
+
+
+def _item_row_pair(entry: dict) -> tuple[tuple[float, float], bool]:
+    """Return one item row's (flat, pct) movespeed pair and whether it was malformed."""
+    stats = entry.get("stats")
+    if stats is None:
+        return (0.0, 0.0), False
+    if not isinstance(stats, dict):
+        return (0.0, 0.0), True
+    vals = []
+    bad = False
+    for stat_key in (_MS_FLAT_KEY, _MS_PCT_KEY):
+        raw = stats.get(stat_key)
+        val = _num(raw)
+        if val is None:
+            bad = bad or raw is not None
+            val = 0.0
+        vals.append(val)
+    return (vals[0], vals[1]), bad
 
 
 def _item_index() -> dict[str, tuple[float, float]]:
     """Map item id-str AND casefolded item name -> (flat_ms, pct_ms).
     Empty dict on any failure."""
+    # S144-T-2188: a malformed row (non-dict entry, non-dict ``stats``, an MS
+    # stat that is not a finite number) grants no movespeed and is counted,
+    # never let raise out of the loop - one junk row used to zero every item.
+    # A dict row with junk stats still claims its display name (zero MS), so a
+    # same-name mirror never answers for it. The count is logged once per load.
     global _ITEM_MS
     if _ITEM_MS is not None:
         return _ITEM_MS
     if not _ITEM_GATE.should_attempt():
         return {}
     out: dict[str, tuple[float, float]] = {}
+    skipped = 0
     try:
         raw = json.loads(_ITEMS_PATH.read_text(encoding="utf-8"))
         data = raw.get("data", raw)
@@ -160,11 +210,11 @@ def _item_index() -> dict[str, tuple[float, float]]:
         for iid in sorted(data, key=lambda k: (len(str(k)), str(k))):
             entry = data[iid]
             if not isinstance(entry, dict):
+                skipped += 1
                 continue
-            stats = entry.get("stats") or {}
-            flat = _num(stats.get(_MS_FLAT_KEY)) or 0.0
-            pct = _num(stats.get(_MS_PCT_KEY)) or 0.0
-            pair = (flat, pct)
+            pair, bad = _item_row_pair(entry)
+            skipped += bad
+            flat, pct = pair
             # The name key is claimed BEFORE the zero-MS early-out: a canonical
             # entry that grants no MS must still own its display name, or the
             # next mirror sharing that name answers bare-name lookups for it
@@ -183,6 +233,11 @@ def _item_index() -> dict[str, tuple[float, float]]:
         return {}
     _ITEM_GATE.record_success()
     _ITEM_MS = out
+    if skipped:
+        _log.warning(
+            "champion_movespeed: skipped %d malformed item row(s) in %s",
+            skipped, _ITEMS_PATH.name,
+        )
     return out
 
 
@@ -238,7 +293,9 @@ def item_ms(item_ids_or_names) -> dict:
     pct = 0.0
     try:
         items = item_ids_or_names
-        if items is None:
+        if items is None or isinstance(items, (bytes, bytearray, memoryview)):
+            # S144-T-2188: bytes are not an item list (iterating one walked it
+            # byte by byte and looked each byte value up as an item id).
             items = []
         elif isinstance(items, (str, int, dict)):
             items = [items]

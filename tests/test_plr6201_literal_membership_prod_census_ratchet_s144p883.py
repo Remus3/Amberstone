@@ -30,6 +30,9 @@ a row here on purpose.
 
 Test code is not pinned. The run uses NO config (``--isolated``). Run it under the CI ruff (0.17.3); a different ruff
 may count differently (S144-P-874 measured the same trap for E272).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 516 findings in 255 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -131,6 +134,7 @@ _CENSUS = {
     'core/live_item_tape.py': 3,
     'core/match_metrics.py': 1,
     'core/meta_crawl.py': 1,
+    "core/metrics_cache.py": 1,
     'core/minimap_blob_detect.py': 2,
     'core/minimap_geometry.py': 1,
     'core/next_buy_fallback.py': 1,
@@ -142,6 +146,7 @@ _CENSUS = {
     'core/perf_curve.py': 1,
     'core/personal_build_wr.py': 1,
     'core/player_gpi.py': 2,
+    "core/playstyle_labels.py": 1,
     'core/ports.py': 1,
     'core/post_game_score.py': 3,
     'core/prompt_sanitize.py': 1,
@@ -313,8 +318,8 @@ _CENSUS = {
     'vision_server/_http.py': 3,
 }
 
-_OPERATORS = {"In": 376, "NotIn": 138}
-_TUPLE_SIZES = {2: 374, 3: 79, 4: 41, 5: 15, 6: 3, 7: 1, 22: 1}
+_OPERATORS = {"In": 377, "NotIn": 139}
+_TUPLE_SIZES = {2: 372, 3: 82, 4: 41, 5: 16, 6: 3, 7: 1, 22: 1}
 _MULTILINE_SITES = 15
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -385,10 +390,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 514
-    assert len(_CENSUS) == 253
-    assert sum(_OPERATORS.values()) == 514
-    assert sum(_TUPLE_SIZES.values()) == 514
+    assert sum(_CENSUS.values()) == 516
+    assert len(_CENSUS) == 255
+    assert sum(_OPERATORS.values()) == 516
+    assert sum(_TUPLE_SIZES.values()) == 516
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

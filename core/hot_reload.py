@@ -73,9 +73,19 @@ Caveats:
   - The watcher writes restart_trigger.txt; the supervisor handles the actual
     process restart. The ~5s latency of process restart is inherent to
     pythonw.exe + supervisor cycle.
-  - py_compile errors are logged but do NOT block the restart trigger - the
-    model sees py_compile failures via pytest_guard.py already. If py_compile
-    fails, restart_trigger is NOT written (avoid silent crash).
+  - Every pending file is compile-checked before the trigger is written
+    (the CLAUDE.md "py_compile before restart" rule). If any one fails,
+    restart_trigger is NOT written (a syntax error crashes pythonw.exe
+    silently), the failure is logged and the pending set is dropped, so the
+    fixing edit triggers on its own. The check compiles the source IN MEMORY
+    (_compile_error) and writes no .pyc: py_compile.compile also writes one,
+    and an unwritable __pycache__ was reported as a compile failure that
+    dropped the restart of a valid file (S144-T-2271).
+  - A change is ANY mtime move, either direction, against the last mtime
+    ever seen for that path (S144-T-2269, S144-T-2270). A ">0.5 s newer"
+    rule missed a fixing re-save landing just after a half-written one, and
+    comparing only against the previous listing made every file of a
+    directory one scan could not list look new on the next scan.
 """
 
 from __future__ import annotations
@@ -83,7 +93,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import py_compile
 import sys
 import threading
 import time
@@ -344,6 +353,34 @@ def _scan_py_files(root: Path) -> dict[str, float]:
     return files
 
 
+# What compile() raises for a source it refuses: SyntaxError (incl. a bad
+# encoding cookie, undecodable bytes and a NUL byte), MemoryError ("too
+# complex to parse"), RecursionError from the compiler, ValueError and
+# OverflowError kept from the py_compile era, which caught every Exception.
+_COMPILE_ERRORS = (
+    SyntaxError, ValueError, MemoryError, RecursionError, OverflowError,
+)
+_COMPILE_MSG_CAP = 160
+
+
+def _compile_error(root: Path, rel: str) -> str | None:
+    """Return None if ``root/rel`` compiles, else a capped one-line reason."""
+    # In memory, so no .pyc is written (S144-T-2271); the filename is the
+    # repo-relative path, so no checkout path reaches the log or status file.
+    try:
+        source = (root / rel).read_bytes()
+    except OSError as exc:
+        return f"{type(exc).__name__}: source unreadable"
+    try:
+        compile(source, rel, "exec", dont_inherit=True)
+    except _COMPILE_ERRORS as exc:
+        lines = str(exc).splitlines()
+        first = lines[0].strip() if lines else ""
+        msg = f"{type(exc).__name__}: {first}" if first else type(exc).__name__
+        return msg[:_COMPILE_MSG_CAP]
+    return None
+
+
 def _write_json(path: Path, data: dict) -> None:
     """Atomic write a JSON status file."""
     try:
@@ -536,6 +573,10 @@ class HotReloadWatcher:
             self.known: dict[str, float] = self._scan(self.root)
         except OSError:
             self.known = {}
+        # Last mtime ever seen per path. Never forgets a path, so a file that
+        # one scan could not list is not "new" when it is listed again
+        # (S144-T-2270); bounded by the number of watched .py paths.
+        self._seen: dict[str, float] = dict(self.known)
         # Insertion-ordered set of loaded files whose restart is still owed.
         self.pending: dict[str, None] = {}
         self.deferred_since: Optional[str] = None
@@ -588,11 +629,13 @@ class HotReloadWatcher:
             current = self._scan(self.root)
         except OSError:
             return "idle"
+        # Any move against the last mtime ever seen is a change (S144-T-2269,
+        # S144-T-2270); a path never seen before is a change too.
         raw = [
             rel for rel, mtime in current.items()
-            # 0.5 s buffer for write latency.
-            if mtime > self.known.get(rel, 0) + 0.5
+            if self._seen.get(rel) != mtime
         ]
+        self._seen.update(current)
         self.known = current
 
         changed: list[str] = []
@@ -628,11 +671,8 @@ class HotReloadWatcher:
     def _fire(self) -> str:
         files = list(self.pending)
         for rel in files:
-            try:
-                py_compile.compile(str(self.root / rel), doraise=True)
-            except (py_compile.PyCompileError, OSError) as exc:
-                lines = str(exc).splitlines()
-                msg = (lines[0] if lines else type(exc).__name__)[:160]
+            msg = _compile_error(self.root, rel)
+            if msg is not None:
                 # py_compile failed - do NOT write restart_trigger
                 # (silent crash risk under pythonw.exe, CLAUDE.md hard rule).
                 _log.warning(

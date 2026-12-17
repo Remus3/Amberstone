@@ -12,13 +12,18 @@ this tool prints it in ONE command.
 It is READ-ONLY: it reads the session through the recorder's own reader
 (``core.live_session_recorder.read_session``), runs the module's own detector
 and validator, and, with ``--truth-db``, opens ``data/rewind_history.db`` in
-sqlite ``mode=ro``. It never writes, moves, locks or deletes anything, and it
+sqlite ``mode=ro`` (``immutable=1`` when no sidecar is present, because a plain
+read-only open of a WAL database creates ``-wal`` / ``-shm`` beside it; see
+``_ro_uri``). It never writes, moves, locks or deletes anything, and it
 never ticks a row - its output is the INPUT to the four-part evidence contract
 in ``docs/LIVE_GAME_GATED_SYNC.md``, never the evidence itself. A hand-built
 session and a hand-built truth row pass these checks just as well; that is the
 substitution the LX-04 row names.
 
 WHAT IT REPORTS:
+  - the file stem kind: ``nogameid`` (the recorder's ``nogameid-<unix_s>``
+    fallback), ``gameid`` (a stem the recorder's ``_SAFE_ID`` would write from
+    a game id) or ``other`` (a renamed or hand-made file).
   - frames, readings the detector could parse, the resource types seen, the
     active champion(s) and the DS cost table used (resource + per-rank costs
     per slot, and whether each slot is observable from the resource bar).
@@ -30,8 +35,9 @@ WHAT IT REPORTS:
     FALL_THRESHOLD, and, for every non-gap attributed event, its shortfall
     under the matched cost against ``partial_tolerance``.
   - truth: with ``--truth-db`` the match whose id ends in ``_<stem>`` (the
-    stem is the LCU game id LX-03 writes) and its ONE participant on the
-    session's champion; with ``--truth-json`` a saved Match-V5 participant
+    stem is the LCU game id LX-03 writes; only a ``gameid`` stem of ASCII
+    digits is joined) and its ONE participant on the session's champion (an
+    unknown champion joins none); with ``--truth-json`` a saved Match-V5 participant
     object. Then ``validate_against_match_v5`` per slot and a verdict.
 
 NO ID IS EVER PRINTED (RM-906): not the stem, not the match id, not a player
@@ -43,13 +49,16 @@ USAGE
     python tools/gated_lx04_cast_check.py <file> --truth-json <participant.json>
 
 Exit 2 = not a file or not a readable session (bad header, newer schema), or a
-``--truth-json`` that is not a readable JSON object.
+``--truth-json`` that is not a readable JSON object (nested past the parser's
+recursion limit included). ``--json`` prints strict JSON: a non-finite number
+reads null.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import re
 import sqlite3
 import sys
 from collections import Counter
@@ -64,6 +73,12 @@ from core import self_cast_log as scl  # noqa: E402
 from core.live_session_recorder import SessionFormatError, read_session  # noqa: E402
 
 NOGAMEID_PREFIX = "nogameid-"
+# Mirrors core.live_session_recorder._SAFE_ID (pinned by a test): the stems the
+# recorder writes from a provider game id. Its fallback is nogameid-<int(ts)>.
+# A renamed copy ("copy of <id>") or an over-long stem is neither (S144-T-2100).
+GAME_ID_STEM = re.compile(r"[A-Za-z0-9_-]{1,64}")
+NOGAMEID_STEM = re.compile(NOGAMEID_PREFIX + r"-?[0-9]+")
+STEM_KINDS = ("gameid", "nogameid", "other")
 VERDICTS = ("PASS", "FAIL", "NO_TRUTH", "NO_COSTS", "NOT_OBSERVABLE",
             "NO_READINGS", "CHAMPION_UNKNOWN")
 TRUTH_STATUSES = ("none", "ok", "nogameid_stem", "no_match_row",
@@ -72,13 +87,45 @@ TRUTH_STATUSES = ("none", "ok", "nogameid_stem", "no_match_row",
 
 def canonical(name: Any) -> str:
     """DDragon id for a Live Client display name or a Match-V5 championName."""
+    # Only an unimportable resolver degrades to the stripped name; any other
+    # error is a bug and raises instead of silently mis-joining (S144-T-2107).
     if not isinstance(name, str) or not name.strip():
         return ""
     try:
         from core.archetype_picks import canonical_champion_id
-        return canonical_champion_id(name.strip()) or name.strip()
-    except Exception:  # noqa: BLE001
+    except ImportError:
         return name.strip()
+    return canonical_champion_id(name.strip()) or name.strip()
+
+
+def stem_kind(stem: str) -> str:
+    """One of STEM_KINDS for a session file stem."""
+    # nogameid = the recorder's fallback stem; gameid = a stem the recorder's
+    # _SAFE_ID would write from a game id; other = renamed or hand-made.
+    if NOGAMEID_STEM.fullmatch(stem):
+        return "nogameid"
+    if stem.startswith(NOGAMEID_PREFIX) or not GAME_ID_STEM.fullmatch(stem):
+        return "other"
+    return "gameid"
+
+
+def _finite(v: object) -> object:
+    """``v`` with every non-finite float (dicts and lists walked) as None."""
+    # So --json prints strict JSON (S144-T-2104).
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, dict):
+        return {k: _finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_finite(x) for x in v]
+    return v
+
+
+def _clean(v: object) -> str:
+    """str(v) as one printable ASCII line, control and non-ASCII escaped."""
+    # A session's own header text cannot add a line (S144-T-2104).
+    return "".join(c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii")
+                   for c in str(v))
 
 
 def _pct(sorted_vals: List[float], q: float) -> Optional[float]:
@@ -171,14 +218,38 @@ def cost_view(costs: scl.CostTable) -> Dict[str, Any]:
     return out
 
 
+def _ro_uri(db: Path) -> str | None:
+    """Return a read-only SQLite URI for ``db`` that creates no file, or None."""
+    # A plain ``mode=ro`` open of a WAL-mode database with no ``-wal`` / ``-shm``
+    # beside it CREATES both and leaves them (measured; rewind_history.db runs
+    # WAL), so with no sidecar present the main file is read ``immutable=1``.
+    # With both WAL sidecars (a live writer, or a crash) or a rollback
+    # ``-journal`` present, the plain read-only open is used: it sees the WAL
+    # content and refuses a hot journal instead of reading a torn file. A lone
+    # ``-wal`` or ``-shm`` would make the plain open create its partner, so it
+    # is refused (None) rather than written (S144-T-2101).
+    p = Path(db).resolve()
+    wal, shm, journal = (Path(f"{p}{s}").exists() for s in ("-wal", "-shm", "-journal"))
+    if wal != shm:
+        return None
+    uri = p.as_uri() + "?mode=ro"
+    return uri if (wal or journal) else uri + "&immutable=1"
+
+
 def truth_from_db(db: Path, stem: str, cid: str) -> tuple[str, Optional[dict], Optional[dict]]:
     """(status, participant row, match facts) from rewind_history.db, read-only.
-    The match is the one whose id ends in '_<stem>'; the participant is the ONE
-    row on the session's champion."""
-    if stem.startswith(NOGAMEID_PREFIX) or not stem.isdigit():
+    The match is the one whose id ends in '_<stem>' (a recorder-shaped stem of
+    ASCII digits only); the participant is the ONE row on the session's
+    champion, and an unknown champion ("") joins no row (S144-T-2102). A
+    schema without the expected columns is ``db_error`` (S144-T-2103)."""
+    # gameid is ASCII by GAME_ID_STEM, so isdigit() here is ASCII digits only.
+    if stem_kind(stem) != "gameid" or not stem.isdigit():
         return "nogameid_stem", None, None
+    uri = _ro_uri(Path(db))
+    if uri is None:
+        return "db_error", None, None
     try:
-        conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
+        conn = sqlite3.connect(uri, uri=True)
     except sqlite3.Error:
         return "db_error", None, None
     try:
@@ -201,7 +272,11 @@ def truth_from_db(db: Path, stem: str, cid: str) -> tuple[str, Optional[dict], O
         return "db_error", None, None
     finally:
         conn.close()
-    mine = [p for p in parts if canonical(p["champion_name"]) == cid]
+    # sqlite3.Row: ``in`` on the row itself would test the values.
+    columns = parts[0].keys() if parts else ["champion_name"]
+    if "champion_name" not in columns:
+        return "db_error", None, facts
+    mine = [p for p in parts if cid and canonical(p["champion_name"]) == cid]
     if len(mine) != 1:
         return "champion_not_unique", None, facts
     return "ok", dict(mine[0]), facts
@@ -221,7 +296,10 @@ def check(path: Path, truth_db: Optional[Path] = None,
         c = scl.active_champion_name(snap)
         if c and c not in champs:
             champs.append(c)
-    cid = champion_id or (canonical(champs[0]) if len(champs) == 1 else "")
+    # The override is canonicalised like a session name, so a display name or
+    # a padded id still keys the cost table and the truth join; a blank one is
+    # no override (S144-T-2105).
+    cid = canonical(champion_id) or (canonical(champs[0]) if len(champs) == 1 else "")
     if costs is None:
         costs = scl.load_cost_table(cid, data_root) if cid else {}
     events = scl.detect_from_frames(snaps, costs)
@@ -230,7 +308,7 @@ def check(path: Path, truth_db: Optional[Path] = None,
     unattr = [e for e in events if e.get("slot_guess") not in scl.SLOTS]
 
     out: dict = {
-        "stem_kind": "nogameid" if path.stem.startswith(NOGAMEID_PREFIX) else "gameid",
+        "stem_kind": stem_kind(path.stem),
         "mode_key": header.get("mode_key"),
         "patch": header.get("patch"),
         "frames": len(frames),
@@ -298,14 +376,15 @@ def check(path: Path, truth_db: Optional[Path] = None,
 
 def render(s: dict) -> str:
     """Human-readable text summary (no id of any kind)."""
+    # Free text from the session header is escaped: one line per field.
     lines = [
-        f"verdict={s['verdict']} stem_kind={s['stem_kind']} mode_key={s['mode_key']} "
-        f"patch={s['patch']} frames={s['frames']} readings={s['readings']} "
+        f"verdict={s['verdict']} stem_kind={s['stem_kind']} mode_key={_clean(s['mode_key'])} "
+        f"patch={_clean(s['patch'])} frames={s['frames']} readings={s['readings']} "
         f"game_time_last={s['game_time_last']}",
         f"champions={s['champions']} champion_id={s['champion_id']} "
         f"resource_types={s['resource_types']}",
         "costs " + " ".join(
-            f"{k}={v['resource']}:{v['costs']}:{'obs' if v['observable'] else 'no'}"
+            f"{k}={_clean(v['resource'])}:{v['costs']}:{'obs' if v['observable'] else 'no'}"
             for k, v in s["costs"].items()),
         f"events={s['events']} totals={s['totals']} gap_events={s['gap_events']} "
         f"by_confidence={s['by_confidence']}",
@@ -346,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.truth_json:
         try:
             participant = json.loads(Path(args.truth_json).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:
             print(f"truth json not readable: {type(exc).__name__}", file=sys.stderr)
             return 2
         if not isinstance(participant, dict):
@@ -359,7 +438,8 @@ def main(argv: list[str] | None = None) -> int:
         detail = "" if isinstance(exc, OSError) else f": {exc}"
         print(f"not a readable session: {type(exc).__name__}{detail}", file=sys.stderr)
         return 2
-    print(json.dumps(s, indent=1, ensure_ascii=True) if args.json else render(s))
+    print(json.dumps(_finite(s), indent=1, ensure_ascii=True, allow_nan=False)
+          if args.json else render(s))
     return 0
 
 

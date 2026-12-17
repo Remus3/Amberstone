@@ -8,27 +8,27 @@ this route reads it directly, collapses it to a three-basic MAX ORDER
 (e.g. "Q > E > W") plus the ult level-ups, and hands it to the champ-select
 panel. NO engine math, NO new dependency, NO schema lift, NO DS scorer import.
 
-Mirrors the discipline of routes_ds_profile.py exactly: the same
-StubHandler-compatible ``_send`` contract, the 5-min response cache
+Mirrors the discipline of routes_ds_profile.py / routes_ds_matchup.py: the
+same StubHandler-compatible ``_send`` contract, the 5-min response cache
 (``_CACHE`` / ``_CACHE_TTL_S`` / ``_CACHE_LOCK``), the numeric-DDragon-key ->
-slug resolver (``_load_id_to_slug`` / ``_resolve_champion``), the ImportError
--> 503 / compute-Exception -> 503 fail-soft, and the ``_reset_caches()`` test
-hook. It differs by NOT importing any DS scorer - it reads the champions.json
-snapshot straight off disk (resolved via data/daemon_slayer/current.txt),
-cached lazily module-global with its own lock.
+slug resolver (``_load_id_to_slug`` / ``_resolve_champion``), the compute
+Exception -> 503 fail-soft, and the ``_reset_caches()`` test hook. It differs
+by NOT importing any DS scorer - it reads the champions.json snapshot straight
+off disk (resolved via data/daemon_slayer/current.txt).
 
 Request shape:
   GET /api/ds-skill-order?champion=<slug-or-numeric>[&mode=SR]
 
-  champion : canonical DDragon id ("Aatrox") OR numeric LCU key (266).
-             Numeric keys are resolved to the slug via the DDragon map.
+  champion : canonical DDragon id ("Aatrox") OR numeric LCU key (266), at
+             most ``_TOKEN_MAX`` characters of ``_TOKEN_RE``. Numeric keys
+             (ASCII digits only) are resolved to the slug via the DDragon map.
   mode     : SR | ARAM | ARENA | BRAWL. Defaults SR, uppercased. Carried on
              the result for parity only - skill order is mode-independent.
 
 Collapse algorithm (deterministic):
   Given the 18-element array of "Q"/"W"/"E"/"R":
     max_order    = the three basics Q, W, E ordered by the LEVEL (1-based
-                   index+1) at which each reaches its 5th (max) point, ascending;
+                   index+1) at which each reaches its 5th point, ascending;
                    tie-break by first-appearance index ascending. A basic that
                    never reaches 5 points sorts LAST (large sentinel).
     max_order_str= the three joined with " > " (ASCII), e.g. "Q > E > W".
@@ -48,29 +48,46 @@ Response shape (ok):
     "cached": <bool>
   }
 
-Failure modes (mirror routes_ds_profile):
+Failure modes:
   - 400  champion param missing / blank.
+  - 400  champion token outside ``_TOKEN_RE`` (S144-T-2245 / S144-T-2246):
+         a fixed text, never the caller's token; nothing is computed or cached.
   - 400  mode outside the four above, with a fixed text and the supported list
          (RM-1330); nothing is computed or cached.
   - 200  ok=false reason=no_skill_order skill_order=[] when the resolved
          champion is unknown or has no 18-element array. Unknown champion lands
          here.
-  - 503  ImportError or any compute Exception (raw text logged; body carries
-         a generic degraded-mode message, never the raw trace).
+  - 503  no usable champions.json snapshot (S144-T-2248) - never cached, so
+         the panel's own backoff retries; or any compute Exception (raw text
+         logged; body carries a generic degraded-mode message, never the raw
+         trace).
+  - 500  anything else, through dashboard._errors.send_error (RM-835).
+
+Every reply is strict JSON (S144-T-2252, S144-R-37).
+
+The snapshot and the DDragon id map are re-read when their file changes
+(S144-T-2247): a DS data pull or a patch bump is seen without a restart, and a
+read that fails keeps the last good copy and is retried on the next miss. A
+response cached from the previous snapshot can be served for up to its TTL.
 
 5-min TTL in-process cache keyed (champion, mode), bounded at ``_CACHE_MAX``
-entries (expired entries dropped on write). cached flag + elapsed_ms on every
-200. _reset_caches() clears the response cache + the loaded snapshot cache.
+entries (expired entries dropped on write; an entry stamped in the future -
+the wall clock stepped back - counts as expired, S144-T-2251). cached flag +
+elapsed_ms on every 200. A cache hit replies outside ``_CACHE_LOCK``
+(S144-T-2250). _reset_caches() clears the response cache, the loaded
+snapshot and the id map.
 """
 from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from core.ds_patch_resolver import fallback_patch, is_patch_name
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
 
@@ -90,126 +107,187 @@ _CACHE_MAX = 256
 # set as routes_ds_sweep (RM-1327).
 _SUPPORTED_MODES: tuple[str, ...] = ("SR", "ARAM", "ARENA", "BRAWL")
 
+# S144-T-2246: a champion token is a DDragon id ("MonkeyKing"), a numeric LCU
+# key ("62") or a display name ("Kai'Sa", "Nunu & Willump", "Dr. Mundo") -
+# routes_ds_matchup's S144-T-2131 set. Anything else (a control character,
+# non-ASCII, markup, an over-long string) was echoed in the reply and kept as
+# a cache key; it is now refused with a fixed 400.
+_TOKEN_MAX = 40
+_TOKEN_RE = re.compile(rf"[A-Za-z0-9][A-Za-z0-9 '.&_-]{{0,{_TOKEN_MAX - 1}}}")
+
 # The three basic abilities, in the canonical Q/W/E order. A basic reaches
 # "max" at its 5th point; an ult (R) is excluded from max_order.
 _BASICS = ("Q", "W", "E")
 _MAX_POINTS = 5
+_LEVELS = 18
 
 # Sentinel level for a basic that never reaches 5 points - sorts it LAST.
 _NEVER_MAX = 10 ** 6
 
-# Lazy DDragon id->slug map + loaded champions.json snapshot. Both re-resolved
-# on first call after a process restart so a fresh data pull picks up. Same
-# single-process pattern as routes_ds_profile.
-_ID_TO_SLUG: dict[int, str] | None = None
+_REPO = Path(__file__).resolve().parent.parent
+_DDRAGON_CHAMPIONS = _REPO / "data" / "meta" / "ddragon_champions.json"
+_DS_ROOT = _REPO / "data" / "daemon_slayer"
+_SNAPSHOT_FILE = "champions.json"
+
+# S144-T-2247: the id map and the snapshot were memoised for the process
+# lifetime, so a failed or absent first read stayed empty until a restart and
+# a patch bump was never seen. Each now remembers the signature (path,
+# st_mtime_ns, st_size) of the read it came from and is re-read when that
+# changes. A failed or empty read keeps the last good copy and records no
+# signature, so the next miss retries it.
+_ID_MAP: dict = {"map": {}, "sig": None}
 _ID_MAP_LOCK = threading.Lock()
 
-_CHAMPIONS: dict | None = None
+_SNAPSHOT: dict = {"data": {}, "sig": None}
 _CHAMPIONS_LOCK = threading.Lock()
 
 
+def _signature(path: Path) -> tuple | None:
+    """Return (path, st_mtime_ns, st_size) of ``path``.
+
+    None when it cannot be stat'ed (missing, unreadable, a NUL in the path).
+    """
+    try:
+        st = path.stat()
+    except (OSError, ValueError):
+        return None
+    return (str(path), st.st_mtime_ns, st.st_size)
+
+
+def _read_json(path: Path, what: str) -> object | None:
+    """Parse ``path`` as UTF-8 JSON.
+
+    None (with one warning naming the exception type only) when it cannot be
+    read or parsed.
+    """
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        # UnicodeDecodeError and JSONDecodeError are ValueErrors.
+        log.warning("ds-skill-order: %s load failed: %s", what,
+                    type(exc).__name__)
+        return None
+
+
 def _load_id_to_slug() -> dict[int, str]:
-    """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Aatrox'). Mirrors
-    routes_ds_profile._load_id_to_slug; fail-soft to {} on any error."""
-    global _ID_TO_SLUG
-    if _ID_TO_SLUG is not None:
-        return _ID_TO_SLUG
+    """Return the DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Aatrox') map.
+
+    {} when no mirror has ever been read. Re-read when the mirror changes
+    (S144-T-2247).
+    """
     with _ID_MAP_LOCK:
-        if _ID_TO_SLUG is not None:
-            return _ID_TO_SLUG
+        sig = _signature(_DDRAGON_CHAMPIONS)
+        if sig is not None and sig == _ID_MAP["sig"]:
+            return _ID_MAP["map"]
         mapping: dict[int, str] = {}
-        try:
-            path = (
-                Path(__file__).resolve().parent.parent
-                / "data" / "meta" / "ddragon_champions.json"
-            )
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            data = raw.get("data", raw)
+        raw = _read_json(_DDRAGON_CHAMPIONS, "id_to_slug") if sig else None
+        data = raw.get("data", raw) if isinstance(raw, dict) else None
+        if isinstance(data, dict):
             for entry in data.values():
                 if not isinstance(entry, dict):
                     continue
                 key = entry.get("key")
                 slug = entry.get("id")
-                if not (key and slug):
+                if not (isinstance(key, str) and key.isascii()
+                        and key.isdigit() and len(key) <= _TOKEN_MAX
+                        and isinstance(slug, str) and slug):
                     continue
-                try:
-                    mapping[int(key)] = str(slug)
-                except (TypeError, ValueError):
-                    continue
-        except Exception as exc:  # noqa: BLE001
-            log.warning("ds-skill-order: id_to_slug load failed: %s", exc)
-        _ID_TO_SLUG = mapping
-        return mapping
+                mapping[int(key)] = slug
+        if mapping:
+            _ID_MAP["map"] = mapping
+            _ID_MAP["sig"] = sig
+        else:
+            _ID_MAP["sig"] = None
+        return _ID_MAP["map"]
+
+
+def _snapshot_path() -> Path:
+    """Return the champions.json path of the active DS patch.
+
+    The patch is the first line of current.txt (a BOM and surrounding
+    whitespace dropped). When that line is not a patch name, or names a
+    patch without champions.json, or current.txt cannot be read, the shared
+    DS fallback picks the newest patch holding champions.json (S144-T-2249).
+    """
+    patch = None
+    try:
+        text = (_DS_ROOT / "current.txt").read_text(encoding="utf-8-sig")
+        lines = text.splitlines()
+        patch = lines[0].strip() if lines else ""
+    except (OSError, ValueError):
+        patch = None
+    if not (is_patch_name(patch)
+            and (_DS_ROOT / patch / _SNAPSHOT_FILE).is_file()):
+        patch = fallback_patch(_DS_ROOT, require=_SNAPSHOT_FILE)
+    return _DS_ROOT / patch / _SNAPSHOT_FILE
 
 
 def _load_champions() -> dict:
-    """Load the DS champions.json snapshot for the current patch, lazily.
+    """Return the active DS champions.json ``["data"]`` map (slug -> doc).
 
-    Resolves the patch from data/daemon_slayer/current.txt, reads
-    data/daemon_slayer/<patch>/champions.json and returns its ``["data"]``
-    map (slug -> champion doc). Cached module-global; fail-soft to {} on any
-    error (a missing / malformed snapshot yields no_skill_order downstream)."""
-    global _CHAMPIONS
-    if _CHAMPIONS is not None:
-        return _CHAMPIONS
+    {} when no usable snapshot has ever been read. Re-read when the resolved
+    file or its signature changes (S144-T-2247). A snapshot that cannot be
+    read, is not an object or carries no non-empty ``data`` object keeps the
+    last good one and is retried on the next miss.
+    """
     with _CHAMPIONS_LOCK:
-        if _CHAMPIONS is not None:
-            return _CHAMPIONS
-        data: dict = {}
-        try:
-            root = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
-            patch = (root / "current.txt").read_text(encoding="utf-8").strip()
-            path = root / patch / "champions.json"
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            data = raw.get("data", {}) or {}
-            if not isinstance(data, dict):
-                data = {}
-        except Exception as exc:  # noqa: BLE001
-            log.warning("ds-skill-order: champions.json load failed: %s", exc)
-            data = {}
-        _CHAMPIONS = data
-        return data
+        path = _snapshot_path()
+        sig = _signature(path)
+        if sig is not None and sig == _SNAPSHOT["sig"]:
+            return _SNAPSHOT["data"]
+        raw = _read_json(path, _SNAPSHOT_FILE) if sig else None
+        data = raw.get("data") if isinstance(raw, dict) else None
+        if isinstance(data, dict) and data:
+            _SNAPSHOT["data"] = data
+            _SNAPSHOT["sig"] = sig
+        else:
+            if sig is not None and raw is not None:
+                log.warning("ds-skill-order: %s has no champion data",
+                            _SNAPSHOT_FILE)
+            _SNAPSHOT["sig"] = None
+        return _SNAPSHOT["data"]
 
 
-def _resolve_champion(raw: str) -> str:
-    """Accept either a slug or a numeric LCU key; return the slug.
+def _resolve_champion(token: str) -> str:
+    """Resolve a slug or a numeric LCU key to the slug.
 
-    A purely-numeric token is resolved via the DDragon id->slug map (so the
-    frontend may pass cs.my_champion directly). A non-numeric token is taken as
-    a slug verbatim. An unresolvable numeric falls through as the original
-    string (which then misses the snapshot -> no_skill_order)."""
-    s = (raw or "").strip()
-    if not s:
-        return ""
-    if s.isdigit():
-        slug = _load_id_to_slug().get(int(s))
-        return slug or s
-    return s
+    ``token`` has already matched ``_TOKEN_RE``. A token of ASCII digits is
+    resolved via the DDragon id->slug map (so the frontend may pass
+    cs.my_champion directly); any other token is taken as a slug verbatim.
+    An unresolvable numeric falls through as the original string (which then
+    misses the snapshot -> no_skill_order).
+    """
+    if token.isascii() and token.isdigit():
+        return _load_id_to_slug().get(int(token)) or token
+    return token
 
 
-def _skill_order_for(champion: str) -> list[str]:
-    """The 18-element level-up array for one slug, or [] when absent/malformed.
+def _skill_order_for(champions: dict, champion: str) -> list[str]:
+    """Return the 18-element level-up array for one slug ([] if unusable).
 
     Reads data[<slug>]["lolmath"]["skill_order"]; validates it is a length-18
-    list of basic/ult letters. Anything else fail-softs to []."""
-    doc = _load_champions().get(champion)
+    list of the strings Q / W / E / R. Anything else fail-softs to [].
+    """
+    doc = champions.get(champion)
     if not isinstance(doc, dict):
         return []
     lm = doc.get("lolmath")
     if not isinstance(lm, dict):
         return []
     so = lm.get("skill_order")
-    if not isinstance(so, list) or len(so) != 18:
+    if not isinstance(so, list) or len(so) != _LEVELS:
         return []
-    out = [str(x) for x in so]
-    if any(x not in ("Q", "W", "E", "R") for x in out):
+    if any(not isinstance(x, str) or x not in ("Q", "W", "E", "R")
+           for x in so):
         return []
-    return out
+    return list(so)
 
 
 def _fifth_point_level(skill_order: list[str], letter: str) -> int:
-    """1-based level at which ``letter`` reaches its 5th (max) point, or the
-    _NEVER_MAX sentinel when it never does."""
+    """Return the 1-based level at which ``letter`` reaches its 5th point.
+
+    The _NEVER_MAX sentinel when it never does.
+    """
     count = 0
     for i, x in enumerate(skill_order):
         if x == letter:
@@ -220,8 +298,10 @@ def _fifth_point_level(skill_order: list[str], letter: str) -> int:
 
 
 def _first_index(skill_order: list[str], letter: str) -> int:
-    """0-based first-appearance index of ``letter``, or a large sentinel when
-    it never appears (used only as a tie-break)."""
+    """Return the 0-based first-appearance index of ``letter``.
+
+    A large sentinel when it never appears (used only as a tie-break).
+    """
     for i, x in enumerate(skill_order):
         if x == letter:
             return i
@@ -233,21 +313,27 @@ def _collapse(skill_order: list[str]) -> tuple[list[str], str, list[int]]:
 
     max_order = Q/W/E ordered by 5th-point level ascending, tie-broken by
     first-appearance index ascending. max_order_str joins them with " > ".
-    ult_levels are the 1-based levels where the element == "R"."""
+    ult_levels are the 1-based levels where the element == "R".
+    """
     max_order = sorted(
         _BASICS,
         key=lambda letter: (_fifth_point_level(skill_order, letter),
                             _first_index(skill_order, letter)),
     )
-    max_order = list(max_order)
     max_order_str = " > ".join(max_order)
     ult_levels = [i + 1 for i, x in enumerate(skill_order) if x == "R"]
     return max_order, max_order_str, ult_levels
 
 
-def _compute(champion: str, mode: str) -> dict:
-    """Build the response payload from scratch (no cache)."""
-    skill_order = _skill_order_for(champion)
+def _compute(champion: str, mode: str) -> dict | None:
+    """Build the response payload from scratch (no cache).
+
+    None when no usable champions.json snapshot exists (-> 503, S144-T-2248).
+    """
+    champions = _load_champions()
+    if not champions:
+        return None
+    skill_order = _skill_order_for(champions, champion)
     if not skill_order:
         return {
             "ok": False,
@@ -268,88 +354,113 @@ def _compute(champion: str, mode: str) -> dict:
     }
 
 
+def _fresh(ts: float, now: float) -> bool:
+    """Return True while an entry stamped ``ts`` is inside its TTL at ``now``.
+
+    An entry stamped in the future (the wall clock stepped back) is stale
+    (S144-T-2251) - it was served, and kept by the sweep, until the clock
+    caught up.
+    """
+    return 0.0 <= (now - ts) < _CACHE_TTL_S
+
+
 def _cache_put(key: tuple, now: float, payload: dict) -> None:
-    """Store ``payload`` under ``key``, then bound the cache (RM-1329,
-    the routes_ds_sweep RM-1327 discipline): drop every expired entry,
-    and past ``_CACHE_MAX`` drop the oldest."""
+    """Store ``payload`` under ``key``, then bound the cache.
+
+    RM-1329, the routes_ds_sweep RM-1327 discipline: drop every stale entry,
+    and past ``_CACHE_MAX`` drop the oldest.
+    """
     with _CACHE_LOCK:
         _CACHE[key] = (now, dict(payload))
-        for k in [k for k, (ts, _) in _CACHE.items()
-                  if (now - ts) >= _CACHE_TTL_S]:
+        for k in [k for k, (ts, _) in _CACHE.items() if not _fresh(ts, now)]:
             _CACHE.pop(k, None)
         while len(_CACHE) > _CACHE_MAX:
             oldest = min(_CACHE, key=lambda k: _CACHE[k][0])
             _CACHE.pop(oldest, None)
 
 
+# S144-T-2252 (S144-R-37): every reply is dumped strictly (allow_nan=False),
+# so a non-finite number raises ValueError instead of emitting a bare NaN /
+# Infinity token the browser's JSON.parse rejects. Every caller dumps before
+# h._send writes a status line, so the raise lands in the route's outer guard
+# and becomes its fixed 500.
+def _dumps(body: dict) -> bytes:
+    return json.dumps(body, allow_nan=False).encode("utf-8")
+
+
+def _elapsed_ms(t0: float) -> int:
+    return max(0, int((time.perf_counter() - t0) * 1000))
+
+
 def _serve_ds_skill_order(h) -> None:
-    """GET /api/ds-skill-order handler."""
-    t0 = time.time()
+    """Serve GET /api/ds-skill-order."""
+    t0 = time.perf_counter()
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
-        if "champion" not in qs:
-            h._send(400, json.dumps({
-                "ok": False,
-                "error": "champion param required",
-            }).encode("utf-8"), "application/json")
+        token = (qs.get("champion") or [""])[0].strip()
+        error = ""
+        if not token:
+            error = "champion param required"
+        elif not _TOKEN_RE.fullmatch(token):
+            # S144-T-2245 / S144-T-2246: a fixed line, never the token. Only
+            # ASCII digits reach int() below (str.isdigit also holds for a
+            # superscript digit int() refuses and for Arabic-Indic digits).
+            error = "invalid champion"
+        if error:
+            h._send(400, _dumps({"ok": False, "error": error}),
+                    "application/json")
             return
-
-        champ_raw = (qs.get("champion") or [""])[0].strip()
-        champion = _resolve_champion(champ_raw)
-        if not champion:
-            h._send(400, json.dumps({
-                "ok": False,
-                "error": "champion param required",
-            }).encode("utf-8"), "application/json")
-            return
+        champion = _resolve_champion(token)
 
         mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
         if mode not in _SUPPORTED_MODES:
-            h._send(400, json.dumps({
+            h._send(400, _dumps({
                 "ok": False,
                 # RM-1330: a fixed line, never the caller's value.
                 "error": "unsupported mode",
                 "supported": list(_SUPPORTED_MODES),
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         key = (champion, mode)
         now = time.time()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
+        # S144-T-2250: reply OUTSIDE the lock - a slow client socket held it
+        # and stalled every other ds-skill-order request. The stored dict is
+        # a private copy no writer mutates, so reading it unlocked is safe.
+        if cached and _fresh(cached[0], now):
+            raw = _dumps({**cached[1], "cached": True,
+                          "elapsed_ms": _elapsed_ms(t0)})
+            h._send(200, raw, "application/json")
+            return
 
         try:
             payload = _compute(champion, mode)
-        except ImportError as exc:
-            log.warning("api/ds-skill-order import: %s", exc)
-            h._send(503, json.dumps({
-                "ok": False,
-                "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
-            return
         except Exception as exc:  # noqa: BLE001
             # Raw exception text stays in the log; the UI gets the same
             # generic degraded-mode message as the sibling routes.
-            log.warning("api/ds-skill-order compute: %s", exc)
-            h._send(503, json.dumps({
+            log.warning("api/ds-skill-order compute: %s", type(exc).__name__)
+            h._send(503, _dumps({
                 "ok": False,
                 "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
-        _cache_put(key, now, payload)
+        if payload is None:
+            # S144-T-2248: never cached, so the panel's backoff retries.
+            h._send(503, _dumps({
+                "ok": False,
+                "error": "DS skill-order data unavailable",
+            }), "application/json")
+            return
 
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
+        # S144-T-2252: serialise BEFORE caching. A non-finite number raises
+        # here, into the outer guard's fixed 500, and is never cached.
+        raw = _dumps({**payload, "cached": False,
+                      "elapsed_ms": _elapsed_ms(t0)})
+        _cache_put(key, now, payload)
+        h._send(200, raw, "application/json")
 
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
@@ -361,13 +472,21 @@ def _serve_ds_skill_order(h) -> None:
             pass
 
 
-def _reset_caches() -> None:
-    """Test-only: clear the response cache + the loaded snapshot cache."""
-    global _CHAMPIONS
+def _reset_response_cache() -> None:
+    """Clear the response cache (test hook)."""
     with _CACHE_LOCK:
         _CACHE.clear()
+
+
+def _reset_caches() -> None:
+    """Clear the response cache, the loaded snapshot and the id map (test hook)."""
+    _reset_response_cache()
     with _CHAMPIONS_LOCK:
-        _CHAMPIONS = None
+        _SNAPSHOT["data"] = {}
+        _SNAPSHOT["sig"] = None
+    with _ID_MAP_LOCK:
+        _ID_MAP["map"] = {}
+        _ID_MAP["sig"] = None
 
 
 GET_ROUTES = [

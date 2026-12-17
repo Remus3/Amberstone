@@ -37,6 +37,12 @@ _HISTORY_SCOPES = frozenset({"14d", "season", "prior_season", "all"})
 _DEFAULT_SCOPE = "14d"
 _BAD_SCOPE_BODY = json.dumps({"error": "bad_scope"}).encode("utf-8")
 
+# Padding a query value may carry: ASCII whitespace only. str.strip() with
+# no argument also eats U+3000 / U+2003 / U+00A0 / U+0085, and str.upper()
+# maps the long s (U+017F) onto "S", so ?mode= refuses a non-ASCII value
+# before either runs (s144 true-audit S144-T-2550 / S144-T-2551).
+_ASCII_PAD = " \t\r\n\x0b\x0c"
+
 
 def _encode(obj) -> bytes:
     """STRICT JSON. allow_nan=False turns a NaN / Infinity in a builder
@@ -80,7 +86,10 @@ def _serve_session_summary(h) -> None:
 def _serve_history(h) -> None:
     route = "api/history"
     try:
-        scope = _query_first(h.path, "scope").strip().lower() or _DEFAULT_SCOPE
+        # Unicode padding is not trimmed, and no non-ASCII character
+        # lower-cases onto a scope, so a non-ASCII value fails the whitelist.
+        scope = _query_first(h.path, "scope").strip(_ASCII_PAD).lower() \
+            or _DEFAULT_SCOPE
     except Exception as exc:  # noqa: BLE001 - route boundary: log, never render
         log.warning("%s: %s: %s", route, type(exc).__name__, exc)
         _reply(h, 500, _ERR_BODY, route)
@@ -108,13 +117,15 @@ _HOME_MODES = frozenset({"SR", "ARAM", "ARENA"})
 def _parse_home_mode(path: str) -> str | None:
     """Whitelist-parse the ?mode= query for /api/home/summary.
 
-    Case-insensitive ("aram" -> "ARAM"). Anything outside the whitelist
-    (tft, garbage, empty, absent) returns None so the summary silently
-    falls back to unfiltered ALL - never a 4xx. Pure helper so tests can
-    exercise the parsing without a live handler.
+    Case-insensitive ("aram" -> "ARAM"), ASCII whitespace trimmed. Anything
+    outside the whitelist (tft, garbage, empty, absent, any non-ASCII
+    value) returns None so the summary silently falls back to unfiltered
+    ALL - never a 4xx. Pure helper so tests can exercise the parsing
+    without a live handler.
     """
     qs = parse_qs(urlparse(path).query or "")
-    mode = (qs.get("mode") or [""])[0].strip().upper()
+    raw = (qs.get("mode") or [""])[0]
+    mode = raw.strip(_ASCII_PAD).upper() if raw.isascii() else ""
     return mode if mode in _HOME_MODES else None
 
 

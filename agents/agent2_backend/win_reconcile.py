@@ -14,12 +14,17 @@ window elapses, postgame_stats has been populated.
 
 Safety:
   * Idempotent - only UPDATEs rows where win IS NULL.
-  * Per-row confidence check: if multiple postgame rows are in-window,
-    skip rather than guess.
+  * Per-row confidence check: the in-window candidate closest to
+    ``ended_at`` wins, unless any other candidate within 5 s of the
+    closest carries a different result - then skip rather than guess.
   * Read-only to postgame_stats.db; write-only to the live-phase3 rows.
   * A live row whose ``ended_at`` is missing or unparseable is SKIPPED: it
     has no time to window against, and guessing "now" would hand it the
-    result of whatever game is being played at reconcile time.
+    result of whatever game is being played at reconcile time. A year
+    outside ``_MIN_YEAR`` .. ``_MAX_YEAR`` (``game_ingest``'s band) is
+    unparseable too: year 1 or 9999 made the window arithmetic raise
+    OverflowError, which escaped ``reconcile_all`` and with it the
+    supervisor's whole post-game auto-analyze, on every idle.
   * One batch per mode: the UPDATEs commit together, an sqlite error rolls
     them all back and the summary says so (``patched`` 0, ``rolled_back``).
   * Both connections are CLOSED on every path (sqlite3's own context
@@ -74,17 +79,51 @@ _MODE_TO_POSTGAME_TABLE = {
 # re-checked in Python on parsed datetimes.
 _COLLECTOR_TS_FMT = "%Y-%m-%dT%H:%M:%SZ"
 
+# Plausible-year band, the same as ``game_ingest._MIN_YEAR`` /
+# ``_MAX_YEAR``. Outside it a timestamp is junk, and it is the only way the
+# UTC conversion or the +/- window arithmetic overflows.
+_MIN_YEAR = 2000
+_MAX_YEAR = 9000
+
+# Two candidates closer together than this (seconds) are a tie.
+_TIE_SEC = 5.0
+
+
+# The collector writes exactly these two team_result values.
+_RESULT_TO_WIN = {"WIN": 1, "LOSS": 0}
+
+
+def _in_band(dt: datetime) -> bool:
+    """Return True when ``dt`` (naive or aware) sits in the plausible-year band."""
+    return _MIN_YEAR <= dt.year <= _MAX_YEAR
+
+
+def _utc_in_band(dt: datetime) -> datetime | None:
+    """Return ``dt`` in UTC (naive = UTC); None when it or its UTC form is out of band."""
+    # Out of band, the +/- window arithmetic would raise OverflowError.
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    if not _in_band(dt):
+        return None
+    utc = dt.astimezone(timezone.utc)
+    return utc if _in_band(utc) else None
+
+
 
 def _parse_iso(ts: object) -> datetime | None:
     """Parse an ISO-8601 timestamp to an AWARE datetime (naive = UTC).
 
-    Returns None for a missing, non-text or unparseable value.
+    Returns None for a missing, non-text or unparseable value, and for a
+    year outside ``_MIN_YEAR`` .. ``_MAX_YEAR`` (in band, the UTC
+    conversion and the window arithmetic cannot overflow).
     """
     if not ts or not isinstance(ts, str):
         return None
     try:
         dt = datetime.fromisoformat(ts.strip().replace("Z", "+00:00"))
     except ValueError:
+        return None
+    if not _in_band(dt):
         return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
@@ -110,15 +149,17 @@ def _lookup_postgame_result(
       3. If exactly one candidate remains, use its ``team_result``.
       4. If 0 - return (None, "no candidate").
       5. If >1 - pick the row with captured_at closest to ended_at.
-         If the two closest rows are within 5s of each other and have
-         different team_result, bail out ("ambiguous").
+         If ANY other row is within 5s of the closest and has a different
+         team_result, bail out ("ambiguous").
 
     A query failure returns (None, "postgame query error: ...").
+    An ``ended_at`` outside the plausible-year band returns
+    (None, "ended_at out of range") instead of overflowing the window.
     """
     matches_table = pg_table.replace("_player_stats", "_matches")
-    if ended_at.tzinfo is None:
-        ended_at = ended_at.replace(tzinfo=timezone.utc)
-    ended_utc = ended_at.astimezone(timezone.utc)
+    ended_utc = _utc_in_band(ended_at)
+    if ended_utc is None:
+        return None, "ended_at out of range"
     cutoff_before = (ended_utc - timedelta(seconds=window_sec)).strftime(_COLLECTOR_TS_FMT)
     # +1s: the cutoff is truncated to whole seconds; the Python re-check is exact.
     cutoff_after = (ended_utc + timedelta(seconds=window_sec + 1)).strftime(_COLLECTOR_TS_FMT)
@@ -148,26 +189,27 @@ def _lookup_postgame_result(
         delta = abs((cap_dt - ended_utc).total_seconds())
         if delta > window_sec:
             continue
-        scored.append((delta, team_result if isinstance(team_result, str) else ""))
+        result = team_result.strip().upper() if isinstance(team_result, str) else ""
+        scored.append((delta, result))
 
     if not scored:
         return None, "no parseable captured_at in window"
 
     scored.sort(key=lambda x: x[0])
     closest_delta, closest_result = scored[0]
+    # Ambiguity: ANY candidate within _TIE_SEC of the closest with a
+    # different result - not only the second closest, since a third one
+    # can disagree while the second agrees.
+    for other_delta, other_result in scored[1:]:
+        if other_delta - closest_delta >= _TIE_SEC:
+            break
+        if other_result != closest_result:
+            return None, f"ambiguous: {closest_result} vs {other_result}"
 
-    if len(scored) > 1:
-        second_delta, second_result = scored[1]
-        # Ambiguity: two candidates within 5s of each other, different results.
-        if abs(second_delta - closest_delta) < 5.0 and second_result != closest_result:
-            return None, f"ambiguous: {closest_result} vs {second_result}"
-
-    result_upper = closest_result.strip().upper()
-    if result_upper == "WIN":
-        return 1, "matched"
-    if result_upper == "LOSS":
-        return 0, "matched"
-    return None, f"unexpected team_result {closest_result!r}"
+    win = _RESULT_TO_WIN.get(closest_result)
+    if win is None:
+        return None, f"unexpected team_result {closest_result!r}"
+    return win, "matched"
 
 
 def _postgame_ro_uri() -> str:

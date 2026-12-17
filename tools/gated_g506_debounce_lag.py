@@ -83,6 +83,7 @@ Exit 0 = PASS, 1 = INCONCLUSIVE / NO_RESULT, 2 = FAIL.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import re
@@ -101,10 +102,17 @@ AHEAD_TOL_S = 30.0
 MAX_GAP_S = 35.0
 MAX_DEAD_RUN_S = 120.0
 START_GT_MAX_S = 60.0
+MAX_INTERVAL_S = 3600.0
 PROOF_MARK = "Arena state-debounce: signature unchanged"
 EXCUSE_MARKS = ("Arena coach error", "Arena: no fields parsed")
-_LOG_LINE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?\s")
-_LOG_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+# s144 true-audit S144-T-2525: ASCII digits only (a bare \d also takes Arabic-Indic
+# and fullwidth digits, which int() reads as numbers).
+_LOG_LINE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?\s", re.ASCII)
+_LOG_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)
+# s144 true-audit S144-T-2528: what one poll may raise without ending the sampler.
+# IncompleteRead / LineTooLong are HTTPException, not OSError; a deeply nested
+# body is a RecursionError out of json.loads, not a ValueError.
+_POLL_ERRORS = (OSError, ValueError, http.client.HTTPException, RecursionError)
 
 
 def _num(v: Any) -> float | None:
@@ -154,9 +162,45 @@ def get_slack(s: dict, lag: float, bound: float) -> str | None:
 
 
 def _wall(s: Any) -> datetime | None:
+    # s144 true-audit S144-T-2526: an aware wall is read as LOCAL naive time, the
+    # sampler's own clock; compared raw with the naive window it raised TypeError.
+    # One no local calendar date holds is unknown (None), never a traceback.
     try:
-        return datetime.fromisoformat(s["wall"])
-    except (KeyError, TypeError, ValueError):
+        t = datetime.fromisoformat(s["wall"])
+        return t if t.tzinfo is None else t.astimezone().replace(tzinfo=None)
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _back(end: datetime, seconds: float) -> datetime:
+    # s144 true-audit S144-T-2523 / S144-T-2524: ``end`` minus ``seconds``, held at
+    # the calendar's first instant (in end's own tz-ness) when that leaves the
+    # calendar (a junk lag or dur_ms raised OverflowError). The span then reaches
+    # every earlier record: it can only add an excuse, never hide one.
+    try:
+        return end - timedelta(seconds=seconds)
+    except OverflowError:
+        return end.replace(year=1, month=1, day=1, hour=0, minute=0, second=0,
+                           microsecond=0)
+
+
+def _from_ts(ts: float) -> datetime | None:
+    # s144 true-audit S144-T-2524: local time of a trace ts, or None when no
+    # calendar date holds it (OverflowError, or OSError / ValueError on Windows).
+    try:
+        return datetime.fromtimestamp(ts)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _log_time(day: date, m: re.Match[str]) -> datetime | None:
+    # s144 true-audit S144-T-2525: None for an out-of-range stamp ("99:99:99"), so
+    # one such line is dropped like a continuation line instead of raising.
+    frac = (m[4] or "0").ljust(6, "0")
+    try:
+        return datetime(day.year, day.month, day.day, int(m[1]), int(m[2]),
+                        int(m[3]), int(frac))
+    except ValueError:
         return None
 
 
@@ -190,23 +234,31 @@ def parse_log(lines: Iterable[str], day: date) -> list[tuple[datetime, str]]:
     out = []
     for line in lines:
         m = _LOG_LINE.match(line)
-        if m:
-            frac = (m[4] or "0").ljust(6, "0")
-            out.append((datetime(day.year, day.month, day.day, int(m[1]), int(m[2]),
-                                 int(m[3]), int(frac)), line.rstrip("\n")))
+        t = _log_time(day, m) if m else None
+        if t is not None:
+            out.append((t, line.rstrip("\n")))
     return out
 
 
-def slow_calls(trace_rows: Iterable[dict]) -> list[tuple[datetime, datetime]]:
-    """(start, end) local times of slow Arena coach calls; the trace ``ts`` is the call's END."""
-    out = []
+def _slow_rows(trace_rows: Iterable[dict]) -> Iterable[tuple[float, float]]:
+    # (ts, dur_ms) of every slow Arena coach call record, placeable or not.
     for r in trace_rows:
         if not (isinstance(r, dict) and r.get("mode") == "arena" and r.get("phase") == "coach"):
             continue
         ts, dur = _num(r.get("ts")), _num(r.get("dur_ms"))
         if ts is not None and dur is not None and dur > SLOW_CALL_MS:
-            end = datetime.fromtimestamp(ts)
-            out.append((end - timedelta(milliseconds=dur), end))
+            yield ts, dur
+
+
+def slow_calls(trace_rows: Iterable[dict]) -> list[tuple[datetime, datetime]]:
+    """(start, end) local times of slow Arena coach calls; the trace ``ts`` is the call's END."""
+    # s144 true-audit S144-T-2524: a ts no calendar date holds is skipped here
+    # instead of raising; _load_trace then reads the whole trace as unusable.
+    out = []
+    for ts, dur in _slow_rows(trace_rows):
+        end = _from_ts(ts)
+        if end is not None:
+            out.append((_back(end, dur / 1000.0), end))
     return out
 
 
@@ -256,7 +308,7 @@ def grade(samples: list[dict], log: list[tuple[datetime, str]], slow: list[tuple
         if lag <= LAG_BOUND_S:
             continue
         end = _wall(s)
-        start = end - timedelta(seconds=lag)
+        start = _back(end, lag)
         excuses = [line for t, line in log if start <= t <= end and any(k in line for k in EXCUSE_MARKS)]
         excuses += [f"coach_tick_trace slow arena coach call {a.isoformat(timespec='seconds')} -> "
                     f"{b.isoformat(timespec='seconds')}" for a, b in slow if a <= end and b >= start]
@@ -265,7 +317,9 @@ def grade(samples: list[dict], log: list[tuple[datetime, str]], slow: list[tuple
         elif not budget_ok:
             v, note = "INCONCLUSIVE", "budget / kill-switch not asserted (--budget-ok)"
         elif not trace_ok:
-            v, note = "INCONCLUSIVE", "no --trace file: a slow coach call cannot be ruled out"
+            v, note = "INCONCLUSIVE", (
+                "no usable --trace file (missing, unreadable or a slow call it"
+                " cannot place): a slow coach call cannot be ruled out")
         elif slack := get_slack(s, lag, LAG_BOUND_S):
             v, note = "INCONCLUSIVE", slack
         else:
@@ -318,7 +372,7 @@ def _get_state(base: str, timeout: float = 8.0) -> Any:
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # S144-T-2528: deep nesting
         return None
 
 
@@ -338,9 +392,43 @@ def _read_jsonl(path: Path | None) -> list[dict]:
     return rows
 
 
+def _load_trace(path: Path) -> tuple[list[dict], bool]:
+    # s144 true-audit S144-T-2527 / S144-T-2524: the trace rows and whether they
+    # can rule a slow call out. A directory or a locked file raised a traceback,
+    # and a slow call whose ts no calendar holds cannot be placed; either reads
+    # as no trace, which keeps an unexcused lag INCONCLUSIVE, never a FAIL.
+    try:
+        rows = _read_jsonl(path)
+    except OSError:
+        return [], False
+    placed = all(_from_ts(ts) is not None for ts, _ in _slow_rows(rows))
+    return rows, path.is_file() and placed
+
+
 def _clock(day: date, hms: str) -> datetime:
     t = datetime.strptime(hms, "%H:%M:%S")
     return datetime(day.year, day.month, day.day, t.hour, t.minute, t.second)
+
+
+def _window(day: date, since: str, until: str) -> tuple[datetime, datetime]:
+    # s144 true-audit S144-T-2530: an empty window (a game across midnight) said a
+    # bare NO_RESULT; it now says why. One log file holds one local day.
+    a, b = _clock(day, since), _clock(day, until)
+    if b <= a:
+        msg = ("--until must be after --since on the log's day; "
+               "a game across midnight is not supported")
+        raise ValueError(msg)
+    return a, b
+
+
+def _interval(text: str) -> float:
+    # s144 true-audit S144-T-2529: 0, a negative or NaN polled in a busy loop, and
+    # inf raised OverflowError in time.sleep. NaN fails both comparisons.
+    v = float(text)
+    if not 0 < v <= MAX_INTERVAL_S:
+        msg = f"must be over 0 and at most {MAX_INTERVAL_S:.0f} s"
+        raise argparse.ArgumentTypeError(msg)
+    return v
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -348,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("sample", help="live: print one JSON sample line per poll")
     sp.add_argument("--count", type=int, default=144, help="polls (default 60 min at 25 s); Ctrl-C stops")
-    sp.add_argument("--interval", type=float, default=25.0)
+    sp.add_argument("--interval", type=_interval, default=25.0)
     sp.add_argument("--base", default="https://127.0.0.1:8888")
     sp.add_argument("--coach-file", type=Path, default=_ROOT / "data" / "arena_coaching_data.json")
     gp = sub.add_parser("grade", help="post-game: grade a samples file")
@@ -371,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
                 coach = _read_json(a.coach_file)  # coach file FIRST: GET delay can only enlarge the lag
                 try:
                     state = _get_state(a.base)
-                except (OSError, ValueError) as e:
+                except _POLL_ERRORS as e:
                     state = {"error": type(e).__name__}
                 span = time.monotonic() - r0  # recorded so grade can discount it (RM-1345)
                 print(json.dumps(make_sample(state, coach, datetime.now(), span)), flush=True)
@@ -381,15 +469,21 @@ def main(argv: list[str] | None = None) -> int:
             pass  # Ctrl-C at game end is the normal stop
         return 0
 
+    return _grade_main(a)
+
+
+def _grade_main(a: argparse.Namespace) -> int:
     try:
         day = log_date(a.log, a.date)
         log = parse_log(a.log.read_text(encoding="utf-8", errors="replace").splitlines(), day)
-        since, until = _clock(day, a.since), _clock(day, a.until)
+        since, until = _window(day, a.since, a.until)
+        samples = _read_jsonl(a.samples)  # S144-T-2527: a directory is unreadable
     except (OSError, ValueError) as e:
-        print(f"G5-06 verdict: NO_RESULT (log or window unreadable: {e})")
+        print(f"G5-06 verdict: NO_RESULT (log, samples or window unreadable: {e})")
         return 1
-    rep = grade(_read_jsonl(a.samples), log, slow_calls(_read_jsonl(a.trace)),
-                since, until, a.budget_ok, trace_ok=a.trace.is_file())
+    trace, trace_ok = _load_trace(a.trace)
+    rep = grade(samples, log, slow_calls(trace),
+                since, until, a.budget_ok, trace_ok=trace_ok)
     print(json.dumps(rep, indent=2) if a.json else render(rep))
     return {"PASS": 0, "FAIL": 2}.get(rep["verdict"], 1)
 

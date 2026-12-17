@@ -28,6 +28,20 @@ dicts the digest emits. ``modes`` may be one mode string; None
 means every supported mode; a non-iterable or a non-str element is
 skipped. A non-finite or non-numeric ``severity_floor`` or
 ``cooldown_hours`` (or a negative one) uses the module default.
+
+Second pass (s144 true-audit cycle 650, S144-T-2648): a cooldown-key
+scope value is one bounded token (an integral float keys like its int,
+so ``hour=5.0`` and ``hour=5`` share a cooldown; a string is one line of
+at most 64 chars; a bool, None, container, non-finite or out-of-range
+number is ``?``), so no scope value can raise (an int past the str()
+digit limit did) or grow the key; the cooldown file is read only up to
+``_MAX_FILE_BYTES`` (larger reads as empty), and each save keeps only the
+stamps still inside the retention window (the longer of the cooldown in
+use and ``_RETAIN``), at most ``_MAX_ENTRIES`` of them, newest first, so
+the file no longer carries every key ever filed; ``data`` is scrubbed at
+every depth (a non-finite float or an int outside the signed 64-bit range
+becomes None, nesting past ``_MAX_DATA_DEPTH`` becomes None, a key
+becomes str), so the payload is strict JSON whatever its shape.
 """
 from __future__ import annotations
 
@@ -68,6 +82,17 @@ _MAX_MESSAGE = 300
 # timedelta(hours=x) overflows past ~2.4e10 hours; a year-scale cap is
 # far beyond any real cooldown and keeps the cutoff arithmetic finite.
 _MAX_COOLDOWN_HOURS = 24.0 * 366 * 100
+# Cooldown store bounds: the file is read at most this many bytes (a
+# larger one reads as empty, like a corrupt one); a save keeps stamps no
+# older than the longer of the cooldown in use and _RETAIN, at most
+# _MAX_ENTRIES of them, newest first.
+_MAX_FILE_BYTES = 1 << 20
+_MAX_ENTRIES = 2048
+_RETAIN = timedelta(days=7)
+# Payload scrub: containers nested deeper than this become None, and an
+# int outside the signed 64-bit range (no real digest field) becomes None.
+_MAX_DATA_DEPTH = 8
+_INT_LIMIT = 2 ** 63
 _CTRL_OR_SPACE = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029]+")
 
 # What coaching_digest can raise on a drifted mode DB (it isolates its
@@ -100,10 +125,21 @@ def _load_cooldowns() -> dict[str, str]:
     error so a corrupt file doesn't block fresh advisories; an entry whose
     stamp is not a parseable string, or lies in the future, is dropped."""
     try:
-        data = json.loads(COOLDOWN_FILE.read_text(encoding="utf-8"))
+        with COOLDOWN_FILE.open("rb") as fh:
+            raw = fh.read(_MAX_FILE_BYTES + 1)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, RecursionError) as e:
+    except OSError as e:
+        logger.warning("cooldown file unreadable (%s); treating as empty",
+                       type(e).__name__)
+        return {}
+    if len(raw) > _MAX_FILE_BYTES:
+        logger.warning("cooldown file over %d bytes; treating as empty",
+                       _MAX_FILE_BYTES)
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as e:
         # ValueError covers JSONDecodeError and UnicodeDecodeError.
         logger.warning("cooldown file unreadable (%s); treating as empty",
                        type(e).__name__)
@@ -117,6 +153,21 @@ def _load_cooldowns() -> dict[str, str]:
         if dt is not None and dt <= horizon:
             out[str(k)] = v
     return out
+
+
+def _pruned(cooldowns: dict[str, str], now: datetime,
+            retain: timedelta) -> dict[str, str]:
+    """Keep the stamps inside ``retain`` of ``now``, newest first."""
+    # At most _MAX_ENTRIES survive; the kept ones stay in file order.
+    cutoff = now - retain
+    live = []
+    for k, v in cooldowns.items():
+        dt = _parse_stamp(v)
+        if dt is not None and dt >= cutoff:
+            live.append((dt, k))
+    live.sort(reverse=True)
+    keep = {k for _, k in live[:max(0, _MAX_ENTRIES)]}
+    return {k: v for k, v in cooldowns.items() if k in keep}
 
 
 def _save_cooldowns(cooldowns: dict[str, str]) -> None:
@@ -152,13 +203,37 @@ def _line(v: Any, cap: int) -> Optional[str]:
     return s or None
 
 
+def _scrub(v: object, depth: int) -> object:
+    if isinstance(v, bool) or not isinstance(
+            v, (int, float, dict, list, tuple)):
+        return v
+    if isinstance(v, (int, float)):
+        ok = (math.isfinite(v) if isinstance(v, float)
+              else -_INT_LIMIT <= v < _INT_LIMIT)
+        return v if ok else None
+    if depth >= _MAX_DATA_DEPTH:
+        return None
+    if isinstance(v, dict):
+        return {str(k): _scrub(x, depth + 1) for k, x in v.items()}
+    return [_scrub(x, depth + 1) for x in v]
+
+
 def _scrubbed(d: dict) -> dict:
-    """Shallow copy with every non-finite float replaced by None."""
-    return {
-        str(k): (None if isinstance(v, float) and not math.isfinite(v)
-                 else v)
-        for k, v in d.items()
-    }
+    """Deep-copy ``d`` so it serialises as strict JSON."""
+    # Every non-finite float, out-of-range int and over-deep container
+    # becomes None; every key becomes a str.
+    return {str(k): _scrub(v, 1) for k, v in d.items()}
+
+
+def _scope_value(v: object) -> str:
+    """Return one bounded cooldown-key token for ``v`` (``?`` for junk)."""
+    if isinstance(v, str):
+        return _line(v, _MAX_NAME) or "?"
+    if (isinstance(v, bool) or not isinstance(v, (int, float))
+            or (isinstance(v, float) and not math.isfinite(v))
+            or not -_INT_LIMIT <= v < _INT_LIMIT):
+        return "?"
+    return str(int(v)) if v == int(v) else repr(v)
 
 
 def _clean_insight(raw: Any, queried_mode: str) -> Optional[dict]:
@@ -198,7 +273,7 @@ def _cooldown_key(insight: dict) -> str:
     # Time-of-day / day-of-week / duration scope.
     for field in ("hour", "weekday", "tier"):
         if field in data:
-            parts.append(f"{field}={data[field]}")
+            parts.append(f"{field}={_scope_value(data[field])}")
     return _CTRL_OR_SPACE.sub(" ", ":".join(parts))
 
 
@@ -304,7 +379,9 @@ def detect_insights_and_file(
         # keep their stamps - otherwise each is re-filed every pass.
         if filed:
             try:
-                _save_cooldowns(cooldowns)
+                _save_cooldowns(_pruned(
+                    cooldowns, now,
+                    max(timedelta(hours=cooldown_hours), _RETAIN)))
             except OSError as e:
                 logger.warning("cooldown save failed (%s); %d advisory "
                                "stamp(s) not persisted",

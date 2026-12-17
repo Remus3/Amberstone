@@ -69,19 +69,37 @@ Usage
     $env:LOCALAPPDATA/Programs/Python/Python314/python.exe tools/daemon_slayer_pickban_targets_generate.py [--limit N] [--check]
         [--top-k 8] [--out <dir>]
 
-* ``--limit N`` caps the roster to the first N champs (fast dev iteration).
+* ``--limit N`` caps the roster to the first N champs (fast dev iteration). It
+  needs ``--out`` and refuses ``--check``: a capped roster never overwrites the
+  live table and always differs from the committed one.
 * ``--check`` regenerates in memory + diffs against the committed file = the CI
   drift guard (mirrors the build_orders generator convention). Exits 1 on drift.
+  The diff is on BYTES, so a CRLF or re-encoded copy is drift (RM-481).
 * ``--top-k`` overrides the per-list slice length (default 8).
 * ``--out`` overrides the output directory (default resolves from current.txt).
 
+Exit codes: 0 written / in sync; 1 drift, or every engine pair failed (nothing
+is written then, so a broken run never replaces a good table with an empty
+one); 2 bad arguments, or no readable champion roster for the patch.
+
+The patch comes from current.txt when it holds one patch name (``16.23.1``; a
+UTF-8 BOM is allowed), else from the newest patch directory
+(core.ds_patch_resolver), and the engine snapshot is loaded for that SAME patch
+under that same data root, so the roster and the engine data always agree.
+A pair whose engine result is missing, non-numeric or non-finite is skipped,
+and the JSON writer refuses NaN / Infinity outright.
+
 The matchup engine reads only local data files (NOT the :8860 server), so this
 runs offline. The ~172x171 ~= 29k calls take a few minutes at most.
+
+Hardened by true-audit s144t590
+(``tests/test_pickban_targets_generate_true_audit_s144t590.py``).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Optional
@@ -93,7 +111,7 @@ sys.path.insert(0, str(_ROOT))
 from agents.daemon_slayer.matchup import DataSnapshot, compute_matchup
 from agents.daemon_slayer.mode_variants import canonical_champions
 from core import polled_json
-from core.ds_patch_resolver import fallback_patch
+from core.ds_patch_resolver import fallback_patch, is_patch_name
 
 _DATA_DIR = _ROOT / "data"
 _DS_DIR = _DATA_DIR / "daemon_slayer"
@@ -113,22 +131,41 @@ _ROUND = 4
 # Progress print cadence (every N champion rows).
 _PROGRESS_EVERY = 10
 
+# A roster this small has no pair to score, so an empty matrix is not a failure.
+_MIN_PAIRED_ROSTER = 2
+
+
+class EmptyMatrixError(RuntimeError):
+    """Every ordered pair of a roster of two or more champions failed."""
+
+
+def _err(msg: str) -> None:
+    """Write one diagnostic line to stderr."""
+    sys.stderr.write(f"{msg}\n")
+
 
 def resolve_patch() -> str:
     """Read the active patch from current.txt.
 
-    A missing or empty file falls back to the newest patch directory
-    (core.ds_patch_resolver).
+    The file must hold one patch name (core.ds_patch_resolver.is_patch_name;
+    a UTF-8 BOM and surrounding whitespace are allowed). A missing, empty,
+    unreadable or non-UTF-8 file, or any other line (a path, ``..``, a
+    leading-zero part), falls back to the newest patch directory
+    (core.ds_patch_resolver), so the output path never leaves the DS root.
     """
+    txt = ""
     try:
-        txt = _CURRENT_TXT.read_text(encoding="utf-8").strip()
-        if txt:
-            return txt
+        txt = _CURRENT_TXT.read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:
         pass
-    except Exception as exc:  # noqa: BLE001 - fail-soft to fallback
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"WARN: current.txt read failed ({exc}); using {fallback_patch(_DS_DIR)}",
               file=sys.stderr)
+    if txt and is_patch_name(txt):
+        return txt
+    if txt:
+        _err(f"WARN: current.txt holds no patch name ({txt!a:.60}); "
+             f"using {fallback_patch(_DS_DIR)}")
     return fallback_patch(_DS_DIR)
 
 
@@ -151,27 +188,62 @@ def load_roster(patch: str) -> list[str]:
     the file raw put them in the roster and every one of their 233 x 233 pairs
     then failed with "Unknown champion id" - a matrix the engine cannot score.
     Partition here with the same predicate the engine uses.
+
+    A missing or unreadable file raises OSError from the read.
+
+    Raises:
+        TypeError: the top level, or its ``data`` value, is not an object.
+        ValueError: the file is not UTF-8 JSON, or it holds no canonical
+            champion row (an empty roster would write an empty table over
+            the live one).
+
     """
     champs_path = _DS_DIR / patch / "champions.json"
     raw = json.loads(champs_path.read_text(encoding="utf-8"))
-    data = raw.get("data", raw) or {}
-    return sorted(str(k) for k in canonical_champions(data))
+    if not isinstance(raw, dict):
+        msg = f"{champs_path.name}: top level is not an object"
+        raise TypeError(msg)
+    data = raw.get("data", raw)
+    if not isinstance(data, dict):
+        msg = f"{champs_path.name}: 'data' is not an object"
+        raise TypeError(msg)
+    roster = sorted(str(k) for k in canonical_champions(data))
+    if not roster:
+        msg = f"{champs_path.name}: no champion rows"
+        raise ValueError(msg)
+    return roster
 
 
 def _swing(snapshot: DataSnapshot, champ_a: str, champ_b: str) -> Optional[float]:
-    """A-vs-B net_swing (positive = A favored), or None on engine failure."""
+    """A-vs-B net_swing (positive = A favored), or None on engine failure.
+
+    A missing result, or a net_swing that is not a finite real number (a bool,
+    a str, None, NaN, an infinity, an int too large for a float), is a failed
+    pair: kept, a NaN would poison the colmean of every row it touched.
+    """
     try:
         result = compute_matchup(
             snapshot, champ_a, champ_b, level_a=_LEVEL, level_b=_LEVEL,
             mode=_MODE,
         )
+        if result is None:
+            return None
+        raw = result.net_swing
     except Exception as exc:  # noqa: BLE001 - one bad pair never sinks the run
         print(f"WARN: compute_matchup raised for {champ_a} vs {champ_b}: {exc}",
               file=sys.stderr)
         return None
-    if result is None:
+    value = None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        try:
+            value = float(raw)
+        except OverflowError:
+            value = None
+    if value is None or not math.isfinite(value):
+        _err(f"WARN: compute_matchup gave {champ_a} vs {champ_b} a "
+             f"non-finite or non-numeric net_swing ({raw!a:.40}); pair skipped")
         return None
-    return float(result.net_swing)
+    return value
 
 
 def build_matrix(
@@ -197,6 +269,9 @@ def build_matrix(
                 m[champ_a][champ_b] = sw
         if verbose and (i + 1) % _PROGRESS_EVERY == 0:
             print(f"  ... {i + 1}/{total} rows computed", file=sys.stderr)
+    failed = total * (total - 1) - sum(len(row) for row in m.values())
+    if verbose and failed:
+        _err(f"WARN: {failed} of {total * (total - 1)} pairs failed and were skipped")
     return m
 
 
@@ -299,8 +374,18 @@ def generate_payload(
     *,
     verbose: bool = True,
 ) -> dict:
-    """Build the full de-biased pick/ban targets payload for the roster."""
+    """Build the full de-biased pick/ban targets payload for the roster.
+
+    Raises:
+        EmptyMatrixError: the roster has two or more champions and every pair
+            failed in the engine, so the table would carry no target at all.
+
+    """
     m = build_matrix(snapshot, roster, verbose=verbose)
+    if len(roster) >= _MIN_PAIRED_ROSTER and not any(m.values()):
+        n = len(roster)
+        msg = f"every one of the {n * (n - 1)} engine pairs failed"
+        raise EmptyMatrixError(msg)
     colmeans = {x: _colmean(m, x) for x in roster}
     targets: dict[str, dict] = {
         champ_a: targets_from_matrix(m, champ_a, roster, top_k, colmeans)
@@ -317,8 +402,14 @@ def generate_payload(
 
 
 def _serialize(payload: dict) -> str:
-    """Deterministic ASCII-only JSON text for ``payload`` (also used by --check)."""
-    return json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
+    """Deterministic ASCII-only JSON text for ``payload`` (also used by --check).
+
+    ``allow_nan=False``: a NaN or an infinity raises ValueError instead of
+    being written as a bare ``NaN`` / ``Infinity`` token, which is not JSON.
+    """
+    text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True,
+                      allow_nan=False)
+    return text + "\n"
 
 
 def atomic_write(payload: dict, out_path: Path) -> None:
@@ -331,6 +422,49 @@ def atomic_write(payload: dict, out_path: Path) -> None:
     (the --check path's text) encoded as UTF-8, so no CRLF on Windows (RM-481).
     """
     polled_json.atomic_write_bytes(out_path, _serialize(payload).encode("utf-8"))
+
+
+def _limit_error(limit: int, *, check: bool, out: str) -> str | None:
+    """Return why ``--limit`` cannot run with these flags, or None when it can.
+
+    0 means the whole roster. A capped roster always differs from the committed
+    full table (so ``--check`` would only ever report drift) and must never be
+    written over the live table the coach reads, so it needs ``--out``.
+    """
+    if limit < 0:
+        return "--limit must be 0 (the whole roster) or positive"
+    if limit and check:
+        return "--limit cannot be combined with --check (a capped roster always drifts)"
+    if limit and not out:
+        return "--limit needs --out: a capped roster never replaces the live table"
+    return None
+
+
+def _check(payload: dict, out_path: Path) -> int:
+    """Compare the committed table's BYTES to a fresh generation; 0 in sync, 1 drift.
+
+    Bytes, not decoded text: a text read folds CRLF into LF, so a CRLF copy
+    (the RM-481 class) read as in sync. A missing, unreadable or non-UTF-8
+    table is drift, never a traceback.
+    """
+    new_bytes = _serialize(payload).encode("utf-8")
+    try:
+        cur_bytes = out_path.read_bytes()
+    except FileNotFoundError:
+        print(f"DRIFT: {out_path} does not exist (run the generator).",
+              file=sys.stderr)
+        return 1
+    except OSError as exc:
+        _err(f"DRIFT: {out_path} is unreadable ({type(exc).__name__}).")
+        return 1
+    if new_bytes != cur_bytes:
+        print(f"DRIFT: {out_path} differs from a fresh generation. "
+              f"Re-run `$env:LOCALAPPDATA/Programs/Python/Python314/python.exe tools/daemon_slayer_pickban_targets_generate.py`.",
+              file=sys.stderr)
+        return 1
+    print(f"OK: {out_path.name} in sync ({len(payload['targets'])} champs).",
+          file=sys.stderr)
+    return 0
 
 
 def main() -> int:
@@ -349,38 +483,36 @@ def main() -> int:
     if args.top_k <= 0:
         print("--top-k must be positive", file=sys.stderr)
         return 2
+    arg_error = _limit_error(args.limit, check=args.check, out=args.out)
+    if arg_error:
+        _err(arg_error)
+        return 2
 
     patch = resolve_patch()
     out_dir = out_dir_for(patch, args.out or None)
     out_path = out_dir / "pickban_targets.json"
 
-    roster = load_roster(patch)
-    if args.limit and args.limit > 0:
-        roster = roster[:args.limit]
-
-    print(f"pickban-targets gen patch={patch} roster={len(roster)} "
-          f"top_k={args.top_k} level={_LEVEL} mode={_MODE_KEY} "
-          f"check={args.check} out={out_path}", file=sys.stderr)
-
-    snapshot = DataSnapshot.load()
-    payload = generate_payload(snapshot, roster, patch, args.top_k)
+    try:
+        roster = load_roster(patch)[:args.limit or None]
+        print(f"pickban-targets gen patch={patch} roster={len(roster)} "
+              f"top_k={args.top_k} level={_LEVEL} mode={_MODE_KEY} "
+              f"check={args.check} out={out_path}", file=sys.stderr)
+        # The SAME patch and root the roster came from: a bare load() re-reads
+        # current.txt itself, raising on the missing / empty file
+        # resolve_patch() falls back from, and scoring another patch's data on
+        # any disagreement.
+        snapshot = DataSnapshot.load(patch=patch, data_root=_DS_DIR)
+    except (OSError, TypeError, ValueError) as exc:
+        _err(f"ERROR: cannot read patch {patch} data ({exc}); nothing written")
+        return 2
+    try:
+        payload = generate_payload(snapshot, roster, patch, args.top_k)
+    except EmptyMatrixError as exc:
+        _err(f"ERROR: {exc}; nothing written, {out_path.name} left as it was")
+        return 1
 
     if args.check:
-        new_text = _serialize(payload)
-        try:
-            cur_text = out_path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            print(f"DRIFT: {out_path} does not exist (run the generator).",
-                  file=sys.stderr)
-            return 1
-        if new_text != cur_text:
-            print(f"DRIFT: {out_path} differs from a fresh generation. "
-                  f"Re-run `$env:LOCALAPPDATA/Programs/Python/Python314/python.exe tools/daemon_slayer_pickban_targets_generate.py`.",
-                  file=sys.stderr)
-            return 1
-        print(f"OK: {out_path.name} in sync ({len(payload['targets'])} champs).",
-              file=sys.stderr)
-        return 0
+        return _check(payload, out_path)
 
     atomic_write(payload, out_path)
     n = len(payload["targets"])

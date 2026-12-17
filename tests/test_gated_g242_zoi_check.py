@@ -254,8 +254,236 @@ def test_main_exit_codes(tmp_path, capsys):
     log.write_text(json.dumps(_rec("2026-01-02T18:05:00+00:00")) + "\nnot json\n",
                    encoding="utf-8")
     assert g242.main(["shadow", str(log), "--since", "2026-01-02T13:00:00-05:00"]) == 3
-    assert g242.main(["shadow", str(log), "--since", "2026-01-02T13:00:00"]) == 2
+    # A naive --since is a usage error (REFUSED, 4), not an unreadable file (2).
+    assert g242.main(["shadow", str(log), "--since", "2026-01-02T13:00:00"]) == 4
     capsys.readouterr()
+
+
+# --- s144 true-audit cycle 607 (S144-T-2488..2496) ---------------------------
+
+_SINCE = datetime(2026, 1, 2, 18, 0, tzinfo=timezone.utc)
+_IN = "2026-01-02T18:05:00+00:00"
+_CJK = chr(0x4E2D) + chr(0x6587)
+
+
+def _hit(**over):
+    rec = _rec(_IN, callouts=[{"kind": "macro", "tag": g242.OBJECTIVE_TAG,
+                               "line": "2 missing - group"}])
+    rec.update(over)
+    return rec
+
+
+def _alive(champ="Ahri", missing=9.0, **over):
+    row = _enemy(champ, missing)
+    row.update(over)
+    return row
+
+
+@pytest.mark.parametrize("junk", [["sr"], {"sr": 1}, {"sr"}])
+def test_unhashable_mode_is_skipped_never_raised(junk):
+    # S144-T-2488: `x not in frozenset` raised TypeError on a list / dict mode.
+    st = _state(_head_zoi())
+    st["mode_key"] = junk
+    res = g242.grade_states([st, _state(_head_zoi())])
+    assert res["in_game_sr"] == 1 and res["districts"] == "B_OK"
+    res = g242.grade_shadow([_hit(mode=junk), _hit()], _SINCE)
+    assert res["sr_records"] == 1 and res["verdict"] == "MACRO_SEEN"
+
+
+def test_int_past_float_range_is_no_reading_never_raised():
+    # S144-T-2489: float(10**400) raised OverflowError out of grade_fog / grade_shadow.
+    res = g242.grade_fog([_vs({"Ahri": _alive(missing=10 ** 400)})])
+    assert res["verdict"] == "FEED_DEAD" and res["numeric_missing"] == 0
+    res = g242.grade_shadow([_hit(game_time_s=10 ** 400)], _SINCE)
+    assert res["verdict"] == "MACRO_SEEN" and res["first_macro"]["game_time_s"] is None
+
+
+@pytest.mark.parametrize("junk", [-5.0, -0.1, 1e308, 10 ** 6 + 1])
+def test_an_out_of_range_fog_clock_never_makes_the_feed_live(junk):
+    # S144-T-2490: the tracker writes max(0.0, ...) rounded; a negative or
+    # absurd clock is junk, not proof the SR fog feed is live.
+    res = g242.grade_fog([_vs({"Ahri": _alive(missing=junk)})])
+    assert res["verdict"] == "FEED_DEAD" and res["numeric_missing"] == 0
+    res = g242.grade_shadow([_hit(game_time_s=junk)], _SINCE)
+    assert res["first_macro"]["game_time_s"] is None
+
+
+@pytest.mark.parametrize("ok", [0.0, 0, 7.5, float(10 ** 6)])
+def test_an_in_range_fog_clock_still_counts(ok):
+    assert g242.MAX_CLOCK_S == 10 ** 6
+    res = g242.grade_fog([_vs({"Ahri": _alive(missing=ok)})])
+    assert res["verdict"] == "FEED_LIVE" and res["numeric_missing"] == 1
+    assert g242.grade_shadow([_hit(game_time_s=ok)], _SINCE)["first_macro"]["game_time_s"] == ok
+
+
+@pytest.mark.parametrize("liveness", ["absent", "false", 0, None, []])
+def test_only_an_explicitly_alive_row_proves_the_fog_clock(liveness):
+    # S144-T-2491: a row with no is_dead (or a non-bool one) read as ALIVE and
+    # graded FEED_LIVE; the tracker always writes a bool (core/vision_tracker.py).
+    row = _alive()
+    if liveness == "absent":
+        del row["is_dead"]
+    else:
+        row["is_dead"] = liveness
+    res = g242.grade_fog([_vs({"Ahri": row})])
+    assert res["verdict"] == "FEED_DEAD" and res["numeric_missing"] == 0
+
+
+@pytest.mark.parametrize("champ", ["Kai'Sa", "Nunu & Willump", "Dr. Mundo", "Ahri"])
+def test_real_champion_names_are_printed(champ):
+    res = g242.grade_fog([_vs({"x": _alive(champ, 9.0), "y": _alive("Garen", 9.0)})])
+    assert res["champions_mia"] == [champ, "Garen"]
+
+
+@pytest.mark.parametrize(("junk", "shown"), [
+    ("Someone#EUW1", "<str>"), (_CJK, "<str>"), ("x" * 65, "<str>"),
+    ("<script>", "<str>"), ({"summoner_name": "Someone#EUW1"}, "<dict>"),
+    (["Ahri"], "<list>"), (12345, "<int>"), (None, "?"), ("", "?"),
+])
+def test_a_junk_champion_is_shown_by_type_never_echoed(junk, shown):
+    # S144-T-2492: str() echoed any value - a Riot-ID-shaped string (RM-906),
+    # a dict repr, any size and any script.
+    res = g242.grade_fog([_vs({"x": _alive(junk, 9.0)})])
+    assert res["champions_mia"] == [shown]
+    assert "Someone" not in json.dumps(res)
+
+
+@pytest.mark.parametrize(("junk", "shown"), [
+    ("Someone#EUW1", "<str>"), (["CLASSIC"], "<list>"), (5, "<int>"),
+    (_CJK, "<str>"), ("x" * 65, "<str>"), (None, ""), ("aram", "ARAM"),
+])
+def test_a_skipped_mode_is_shown_by_type_never_echoed(junk, shown):
+    res = g242.grade_fog([{"game_mode": junk, "enemies": {"Ahri": _alive()}}])
+    assert res["verdict"] == "NOT_SR" and res["skipped_modes"] == [shown]
+
+
+def test_a_lowercase_sr_mode_still_counts_like_production():
+    # core/sr_aram_worker.py upper-cases the wire value before its SR test.
+    assert g242.grade_fog([_vs({"Ahri": _alive()}, mode="classic")])["verdict"] == "FEED_LIVE"
+
+
+@pytest.mark.parametrize(("line", "shown"), [
+    ("2 missing - group", "2 missing - group"),
+    ("Dragon in 0:45 - 2 missing, group/ward", "Dragon in 0:45 - 2 missing, group/ward"),
+    ("a" * 200, "a" * 120),
+    ("ping Someone#EUW1", "<str>"), (_CJK, "<str>"),
+    ({"x": "Someone#EUW1"}, "<dict>"), (["a"], "<list>"), (None, ""),
+])
+def test_the_first_macro_line_is_printable_ascii_or_a_type_tag(line, shown):
+    rec = _hit()
+    rec["callouts"][0]["line"] = line
+    res = g242.grade_shadow([rec], _SINCE)
+    assert res["first_macro"]["line"] == shown
+
+
+def test_a_junk_dmz_path_or_ring_list_is_not_a_render():
+    # S144-T-2493: any 2-item list read as a DMZ path and any non-empty list as
+    # MIA rings; field_dmz emits [[x, y], ...] and mia_reachability dict rings.
+    for path in (["a", "b"], [[0.1], [0.2]], [[0.1, "y"], [0.2, 0.3]],
+                 [[0.1, float("nan")], [0.2, 0.3]], [[True, 0.1], [0.2, 0.3]],
+                 [[0.1, 0.2, 0.3], [0.2, 0.3]]):
+        res = g242.grade_states([_state(_head_zoi(dmz={"path": path}))])
+        assert res["dmz"] == "DMZ_DEGENERATE", path
+    good = g242.grade_states([_state(_head_zoi(dmz={"path": [[0.1, 0.9], (0.9, 0.1)]}))])
+    assert good["dmz"] == "DMZ_PRESENT"
+    res = g242.grade_states([_state(_head_zoi(mia={"rings": [None, "x", 3], "count": 3}))])
+    assert res["mia"] == "MIA_EMPTY" and res["mia_rings_max"] == 0
+    res = g242.grade_states([_state(_head_zoi(mia={"rings": [{"cx": 0.1}, None], "count": 2}))])
+    assert res["mia"] == "MIA_RINGS" and res["mia_rings_max"] == 1
+
+
+def _deep(n=100000):
+    return "[" * n + "]" * n
+
+
+def test_a_deeply_nested_file_is_unreadable_exit_2(tmp_path, capsys):
+    # S144-T-2494: RecursionError escaped main as a traceback (exit 1).
+    deep = tmp_path / "deep.json"
+    deep.write_text(_deep(), encoding="utf-8")
+    assert g242.main(["fog", str(deep)]) == 2
+    assert g242.main(["state", str(deep)]) == 2
+    capsys.readouterr()
+
+
+def test_a_deeply_nested_shadow_line_is_one_unparseable_line(tmp_path, capsys):
+    log = tmp_path / "shadow.jsonl"
+    log.write_text(_deep() + "\n" + json.dumps(_hit()) + "\n", encoding="utf-8")
+    assert g242.main(["shadow", str(log), "--since", "2026-01-02T18:00:00+00:00"]) == 0
+    capsys.readouterr()
+
+
+def test_a_utf8_bom_copy_is_read(tmp_path, capsys):
+    # S144-T-2495: a PowerShell 5.1 save carries a BOM; the JSON copy was
+    # "unreadable" and the shadow log silently lost its first record.
+    vs = tmp_path / "vs.json"
+    vs.write_bytes(b"\xef\xbb\xbf" + json.dumps(_vs({"Ahri": _alive()})).encode("ascii"))
+    assert g242.main(["fog", str(vs)]) == 0
+    log = tmp_path / "shadow.jsonl"
+    log.write_bytes(b"\xef\xbb\xbf" + json.dumps(_hit()).encode("ascii") + b"\n")
+    assert g242.main(["shadow", str(log), "--since", "2026-01-02T18:00:00+00:00"]) == 0
+    capsys.readouterr()
+
+
+def test_a_record_ends_only_at_a_line_feed(tmp_path):
+    # A raw CR is JSON whitespace; the universal-newline reader split the record there.
+    log = tmp_path / "shadow.jsonl"
+    body = json.dumps(_hit()).replace(', "mode"', ',\r"mode"', 1)
+    log.write_bytes(body.encode("ascii") + b"\r\n")
+    rows = g242._read_jsonl(log)
+    assert len(rows) == 1 and rows[0]["mode"] == "sr"
+
+
+@pytest.mark.parametrize("argv", [
+    [], ["nope"], ["fog"], ["shadow", "x.jsonl"],
+    ["shadow", "x.jsonl", "--since", "not a time"],
+    ["shadow", "x.jsonl", "--since", "2026-01-02T18:00:00+00:00", "--until", "2026-01-02T18:00:00"],
+    ["shadow", "x.jsonl", "--since", "2026-01-02T18:00:00+00:00", "--until", "2026-01-02T17:59:59+00:00"],
+])
+def test_a_usage_error_is_refused_exit_4_never_the_unreadable_code(argv, capsys):
+    # S144-T-2496: argparse exits 2, which is this tool's "input unreadable" code.
+    assert g242.main(argv) == 4
+    capsys.readouterr()
+
+
+def test_help_still_exits_0(capsys):
+    assert g242.main(["--help"]) == 0
+    capsys.readouterr()
+
+
+def test_grade_shadow_refuses_a_naive_or_inverted_window():
+    with pytest.raises(ValueError, match="UTC offset"):
+        g242.grade_shadow([_hit()], datetime(2026, 1, 2, 18, 0))
+    with pytest.raises(ValueError, match="UTC offset"):
+        g242.grade_shadow([_hit()], _SINCE, datetime(2026, 1, 2, 19, 0))
+    with pytest.raises(ValueError, match="--until is before --since"):
+        g242.grade_shadow([_hit()], _SINCE, datetime(2026, 1, 2, 17, 0, tzinfo=timezone.utc))
+    with pytest.raises(ValueError, match="UTC offset"):
+        g242.grade_shadow([_hit()], "2026-01-02T18:00:00+00:00")
+    assert g242.grade_shadow([_hit()], _SINCE, _SINCE.replace(minute=5))["verdict"] == "MACRO_SEEN"
+
+
+def _run_cli(*args):
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ, PYTHONIOENCODING="cp1252:strict")
+    return subprocess.run(
+        [sys.executable, *args], cwd=ROOT, env=env, capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False, timeout=120,
+    )
+
+
+def test_text_report_survives_a_cp1252_console_and_python_oo(tmp_path):
+    # The text report printed raw values (UnicodeEncodeError, exit 1, on a
+    # cp1252 console); __doc__.split raised AttributeError under python -OO.
+    vs = tmp_path / "vs.json"
+    vs.write_text(json.dumps(_vs({"x": _alive(_CJK), "y": _alive("Ahri")}), ensure_ascii=False),
+                  encoding="utf-8")
+    for pre in ([], ["-OO"]):
+        out = _run_cli(*pre, "tools/gated_g242_zoi_check.py", "fog", str(vs))
+        assert out.returncode == 0, out.stderr
+        out.stdout.decode("ascii")
+        assert b"champions_mia: ['<str>', 'Ahri']" in out.stdout
 
 
 @pytest.mark.parametrize("rel", ["tools/gated_g242_zoi_check.py",

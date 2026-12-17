@@ -23,15 +23,21 @@ Rules here, shared by ``dashboard/_liveclient.py`` and
     same index (``"1"`` and ``"01"``, ``"0"`` and ``"-0"``) are refused, not
     merged: a real list never repeats an index and either order would be a
     guess. A key past the interpreter's int-string limit is not integer-like.
-    None, an empty dict and an empty string are "absent" and stay silent;
-    any other refused value (a scalar, a dict with a non-integer or repeated
-    key) logs one WARNING per ``field`` naming only its type, never the
+    A dict that changes size while it is read (another thread writing it)
+    is refused, not raised. None, an empty dict and an empty string are
+    "absent" and stay silent; any other refused value (a scalar, a dict with
+    a non-integer or repeated key) logs one WARNING per ``field`` and SHAPE
+    (its type plus the refusal reason), naming only its type, never the
     value, so a renamed or re-nested upstream field does not go dark
-    silently.
+    silently - not even after an earlier refusal of that field in another
+    shape (a str while the client loads). At most ``_WARNED_CAP`` distinct
+    warnings are remembered; past that the rest stay silent.
 
 ``as_bool(v, default=False)``
-    a real bool -> itself; "True" / "False" in any case, surrounding
-    whitespace ignored -> the matching bool; anything else -> ``default``,
+    a real bool -> itself; "True" / "False" in any case, surrounding ASCII
+    whitespace ignored -> the matching bool; anything else (incl.
+    NBSP / ideographic-space / NEL / U+001C..U+001F padding, which
+    ``str.strip()`` would eat) -> ``default``,
     returned as given (``core/live_event_deriver.py`` passes ``None`` so a
     missing flag stays unknown). Ints are NOT accepted (1/0 are not a
     documented wire shape and a count must never read as a flag).
@@ -40,6 +46,7 @@ from __future__ import annotations
 
 import logging
 import re
+import string
 import threading
 from typing import TypeVar
 
@@ -47,10 +54,15 @@ _log = logging.getLogger("core.liveclient_coerce")
 
 _INT_KEY = re.compile(r"-?[0-9]+")
 
+# Bound on remembered (field, kind) warning keys; a kind carries the refused
+# value's type name, so a caller passing many types cannot grow the set.
+_WARNED_CAP = 256
+
 _D = TypeVar("_D")
 
-# (field, kind) pairs already warned; kind is "coerced" or "refused". Field
-# labels are caller literals, so the set is bounded by the call sites.
+# (field, kind) pairs already warned; kind is "coerced" or
+# "refused:<type>:<reason>". Field labels are caller literals and JSON yields
+# a handful of types, so the set stays small; _WARNED_CAP is the hard bound.
 _warned: set[tuple[str, str]] = set()
 _warned_lock = threading.Lock()
 
@@ -76,7 +88,7 @@ def _label(field: object) -> str:
 
 def _first(field: str, kind: str) -> bool:
     with _warned_lock:
-        if (field, kind) in _warned:
+        if (field, kind) in _warned or len(_warned) >= _WARNED_CAP:
             return False
         _warned.add((field, kind))
         return True
@@ -92,13 +104,26 @@ def _warn_coerced(field: str, n: int) -> None:
 
 
 def _refuse(field: str, v: object, why: str) -> list:
-    if _first(field, "refused"):
+    if _first(field, f"refused:{type(v).__name__}:{why}"):
         _log.warning(
             "live-client list field %r arrived in an unusable shape (%s, %s); "
-            "read as an empty list (logged once per field)",
+            "read as an empty list (logged once per field and shape)",
             field, type(v).__name__, why,
         )
     return []
+
+
+def _pairs(v: object) -> tuple[list, str]:
+    # (items, "") for a dict, else ([], why). The items are snapshotted
+    # first: a dict another thread grows mid-read raises RuntimeError, which
+    # must not escape a "never raises" reader.
+    if not isinstance(v, dict):
+        return [], "not a list or dict"
+    try:
+        pairs = list(v.items())
+    except RuntimeError:
+        return [], "changed while read"
+    return pairs, ""
 
 
 def as_list(v: object, field: str | None = None) -> list:
@@ -108,11 +133,12 @@ def as_list(v: object, field: str | None = None) -> list:
     if v is None or (isinstance(v, (dict, str)) and not v):
         return []
     label = _label(field)
-    if not isinstance(v, dict):
-        return _refuse(label, v, "not a list or dict")
+    pairs, why = _pairs(v)
+    if why:
+        return _refuse(label, v, why)
     keyed = []
     seen: set[int] = set()
-    for k, val in v.items():
+    for k, val in pairs:
         ik = _int_key(k)
         if ik is None:
             return _refuse(label, v, "non-integer key")
@@ -130,7 +156,9 @@ def as_bool(v: object, default: _D = False) -> bool | _D:
     if isinstance(v, bool):
         return v
     if isinstance(v, str):
-        s = v.strip().lower()
+        # string.whitespace is the six ASCII spaces only; a bare strip() also
+        # eats NBSP, U+3000, NEL and the U+001C..U+001F separators.
+        s = v.strip(string.whitespace).lower()
         if s == "true":
             return True
         if s == "false":

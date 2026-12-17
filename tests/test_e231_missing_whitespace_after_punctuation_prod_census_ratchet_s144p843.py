@@ -21,6 +21,9 @@ or add a row here on purpose.
   character split and the following-character split, so a site cannot change shape under a count that stays level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1248 findings in 33 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -52,13 +55,11 @@ _CENSUS = {
     "coaches/aram_coach.py": 3,
     "coaches/arena_coach.py": 4,
     "coaches/brawl_coach.py": 10,
-    "coaches/experimental_builder.py": 2,
     "coaches/sr_draft_profile.py": 1,
     "coaches/tft_coach.py": 49,
     "core/aftergame_summary.py": 8,
     "core/match_metrics.py": 6,
     "core/metric_streamer.py": 1,
-    "dashboard/builders.py": 2,
     "dashboard/builders_last_match.py": 2,
     "dashboard/routes_static.py": 1,
     "game_reader/mode_router.py": 1,
@@ -82,9 +83,9 @@ _CENSUS = {
     "tools/validate_loadouts.py": 1,
 }
 
-_CHARACTERS = {",": 945, ":": 240, ";": 67}
+_CHARACTERS = {",": 941, ":": 240, ";": 67}
 # The character right after the unspaced punctuation, bucketed: letters and digits collapse to a class name.
-_FOLLOWERS = {'"': 730, "alpha": 347, "digit": 104, "'": 22, "(": 17, "_": 13, "[": 11, "{": 8}
+_FOLLOWERS = {'"': 730, "alpha": 347, "digit": 104, "'": 18, "(": 17, "_": 13, "[": 11, "{": 8}
 _FROZEN = {
     "main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
     "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/__init__.py", "app/_loop.py", "app/_health_monitor.py",
@@ -161,14 +162,15 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1252
-    assert len(_CENSUS) == 35
-    assert sum(_CHARACTERS.values()) == 1252
-    assert sum(_FOLLOWERS.values()) == 1252
+    # S144-T-2624 (cycle 642): coaches/experimental_builder.py went clean (-2, two ",'" sites).
+    assert sum(_CENSUS.values()) == 1248
+    assert len(_CENSUS) == 33
+    assert sum(_CHARACTERS.values()) == 1248
+    assert sum(_FOLLOWERS.values()) == 1248
     assert max(_CENSUS.values()) == _CENSUS["tft/tft_live_analysis.py"] == 490
-    # Three compact modules carry 979 of the 1252; the other 32 files carry 273.
+    # Three compact modules carry 979 of the 1248; the other 30 files carry 269.
     assert sum(n for rel, n in _CENSUS.items() if rel in _COMPACT) == 979
-    assert sum(n for rel, n in _CENSUS.items() if rel not in _COMPACT) == 273
+    assert sum(n for rel, n in _CENSUS.items() if rel not in _COMPACT) == 269
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -191,7 +193,7 @@ def test_every_site_is_an_unspaced_punctuation_character():
         lines.add((rel, row))
     assert dict(chars) == _CHARACTERS
     assert dict(followers) == _FOLLOWERS
-    assert len(lines) == 356, "the sites no longer sit on 356 source lines"
+    assert len(lines) == 354, "the sites no longer sit on 354 source lines"
 
 
 def test_rule_is_preview_only():

@@ -27,7 +27,7 @@ merely descriptive.
 **Block reservations (operator-assigned 2026-08-01, and CONFIRMED IN WRITING by
 both siblings the same day).** The blocks are wider than current use on purpose:
 the point is that a new service can be added to any project without first
-re-auditing the other two.
+re-auditing the others.
 
     8770-8789   Sibling-C        (ARCHIVED 2026-09-06; block held, not reallocated)
     8790-8809   Sibling-B    (named: 8790 PityEngine, 8791 dashboard; 8792-8809 unassigned)
@@ -56,7 +56,7 @@ does above. `ALL` is unchanged - it lists ports THIS repo binds, and RC binds
 nothing in a sibling block.
 
 RC keeps 8888-8895 because moving a live control plane is churn with no payoff;
-the block is stated so the other two projects can route around it.
+the block is stated so the other projects can route around it.
 
 Provenance, so a later session does not re-open a closed negotiation. Sibling-C
 accepted 8770-8789 unchanged and Sibling-A accepted 8900-8919 unchanged;
@@ -134,6 +134,9 @@ control plane down with it.
 """
 from __future__ import annotations
 
+import operator
+from types import MappingProxyType
+
 # --- Amberstone core (block 8888-8895) ---------------------------------
 
 DASHBOARD = 8888
@@ -164,7 +167,7 @@ served by the dashboard, so an overlay or dashboard restart cannot take the
 control plane with it.
 """
 
-# --- Daemon Slayer (currently inside the RC block; block 8860-8879 reserved)
+# --- Daemon Slayer (block 8860-8879) ---------------------------------------
 
 DS_ENGINE = 8860
 """Daemon Slayer combat-math engine, HTTP (not HTTPS).
@@ -174,7 +177,12 @@ Defined as `DEFAULT_PORT` in `agents/daemon_slayer/server.py` and in
 """
 
 DS_MATCH_DB_MCP = 8861
-"""Local DS + match-DB MCP, scheduled task `RC-DS-MatchDB-MCP`."""
+"""Local DS + match-DB MCP. Defined as `PORT` in `tools/ds_matchdb_mcp_server.py`.
+
+Scheduled task `RC-DS-MatchDB-MCP`. `tests/test_ports_true_audit_s144.py`
+reads that assignment by AST: importing the server resolves the vision token
+at import time and raises where none is configured.
+"""
 
 # --- Third-party, not ours to assign ---------------------------------------
 
@@ -195,7 +203,7 @@ LL_BLOCK = range(8810, 8820)  # RETIRED 2026-10-04 - held, never reallocated
 CS_BLOCK = range(8920, 8940)
 EW_BLOCK = range(8940, 8960)
 
-BLOCKS = {
+BLOCKS = MappingProxyType({
     "rc": RC_BLOCK,
     "ds": DS_BLOCK,
     "lw": LW_BLOCK,
@@ -204,8 +212,11 @@ BLOCKS = {
     "ll": LL_BLOCK,
     "cs": CS_BLOCK,
     "ew": EW_BLOCK,
-}
-"""Every project's reserved range, keyed by short name.
+})
+"""Every project's reserved range, keyed by short name - READ-ONLY.
+
+A `MappingProxyType`, so one importer cannot rebind or drop a block and change
+every other importer's `block_for` / `next_free` answer process-wide.
 
 LW, RM, RSC, LL, CS and EW are listed so RC can prove disjointness without reading
 their trees. Listing a sibling is NOT a licence to bind in its range, and it is
@@ -228,13 +239,46 @@ ALL = frozenset({
 """Every port THIS repo binds. Excludes LIVE_CLIENT, which Riot binds."""
 
 
+# The registry's one unforgivable answer is a confident wrong one. A bool is
+# refused (True is not port 1), and so is anything without `__index__` (a str
+# "8870", a float 8870.0, None): "unassigned" for a str and "ds" for a float
+# are both confident. These two helpers carry no docstring on purpose: the
+# public functions document the TypeError they raise through them.
+def _as_port(value: object, what: str) -> int:
+    if not isinstance(value, bool):
+        try:
+            return operator.index(value)
+        except TypeError:
+            pass
+    msg = f"{what} must be an int port, not {type(value).__name__}"
+    raise TypeError(msg)
+
+
+def _taken_ports(taken: object) -> set[int]:
+    members = None
+    if not isinstance(taken, (str, bytes, bytearray)):
+        try:
+            members = iter(taken)
+        except TypeError:
+            members = None
+    if members is None:
+        msg = f"taken must be an iterable of int ports, not {type(taken).__name__}"
+        raise TypeError(msg)
+    return {_as_port(p, "every taken member") for p in members}
+
+
 def block_for(port: int) -> str | None:
     """Return the short name of the block owning `port`, or None if unassigned.
 
     Order matters only in that the blocks are disjoint by construction; the
     disjointness itself is asserted in `tests/test_ports.py` rather than
     assumed here.
+
+    A non-int `port` raises TypeError (see `_as_port`): None means "no block
+    owns this number", so answering None for the str "8870" would clear Daemon
+    Slayer's port as free - the silent-collision class this module exists for.
     """
+    port = _as_port(port, "port")
     for name, block in BLOCKS.items():
         if port in block:
             return name
@@ -254,16 +298,28 @@ def next_free(block: str = "rc", taken=None) -> int:
     allocated and must not guess, so asking for one of those without passing
     their allocations raises rather than returning a number that would be a
     fabrication.
+
+    For "rc" and "ds" a `taken` is ADDED to `ALL`, never substituted for it:
+    `next_free("rc", taken={8892})` once answered 8888, the live dashboard.
+    `taken` must be an iterable of int ports; a str, bytes or a bare int, or a
+    member that is not an int (a str "8770", a float, a bool, None), raises
+    TypeError instead of being skipped, because a skipped allocation comes back
+    as "free".
     """
     if block not in BLOCKS:
         raise KeyError(f"unknown block {block!r} - known: {', '.join(sorted(BLOCKS))}")
+    own = block in ("rc", "ds")
     if taken is None:
-        if block not in ("rc", "ds"):
+        if not own:
             raise ValueError(
                 f"cannot compute a free port in the {block!r} block from this repo - "
                 f"pass taken=<that project's allocations>, or ask its owner")
-        taken = ALL
-    free = sorted(set(BLOCKS[block]) - set(taken))
+        used = set(ALL)
+    else:
+        used = _taken_ports(taken)
+        if own:
+            used |= ALL
+    free = sorted(set(BLOCKS[block]) - used)
     if not free:
         raise ValueError(f"the {block!r} block is fully allocated")
     return free[0]

@@ -24,6 +24,9 @@ handler can see an exception raised by the returned expression, so the sites are
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s180 repo landing to the merged tree: 198 findings in 136 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 195 findings in 135 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -103,6 +106,7 @@ _CENSUS = {
     "core/obs_publisher.py": 3,
     "core/opening_tendency.py": 1,
     "core/patch_impact.py": 1,
+    "core/playstyle_labels.py": 1,
     "core/polled_json.py": 1,
     "core/port_handoff.py": 1,
     "core/precomputed_build_coach.py": 1,
@@ -114,7 +118,7 @@ _CENSUS = {
     "core/smoothed_rates_101qq.py": 1,
     "core/sr_aram_worker.py": 1,
     "core/tft_worker.py": 2,
-    "core/vision_atlas_precompute.py": 5,
+    "core/vision_atlas_precompute.py": 2,
     "core/vision_fusion.py": 1,
     "core/vision_profiles.py": 2,
     "core/vision_region_atlas.py": 1,
@@ -126,7 +130,6 @@ _CENSUS = {
     "dashboard/_handler.py": 1,
     "dashboard/_lcu_inprocess.py": 1,
     "dashboard/_vision_watchdog.py": 3,
-    "dashboard/builders.py": 1,
     "dashboard/builders_home.py": 1,
     "dashboard/builders_last_match.py": 1,
     "dashboard/routes_build_plan.py": 1,
@@ -253,7 +256,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 198
+    assert sum(_CENSUS.values()) == 195
     assert len(_CENSUS) == 135
 
 
@@ -274,9 +277,9 @@ def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
         valued[has_value] += 1
         finally_[has_finally] += 1
         handlers[n_handlers] += 1
-    assert valued == {True: 185, False: 13}
-    assert finally_ == {False: 192, True: 6}
-    assert handlers == {1: 181, 2: 16, 3: 1}
+    assert valued == {True: 182, False: 13}
+    assert finally_ == {False: 189, True: 6}
+    assert handlers == {1: 178, 2: 16, 3: 1}
 
 
 def test_probe_is_live():

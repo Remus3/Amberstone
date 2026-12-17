@@ -45,6 +45,12 @@ LcuRequest = Callable[[str, str], Any]
 # arbitrary blob into a URL. Padding is stripped first; \Z (not $) makes the
 # match cover the whole remaining string.
 _PUUID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+
+# "local-player" is inside that alphabet but is the LCU's own segment for the
+# LOCAL player: in the PUUID slot it would answer the operator's mastery as
+# another player's (S144-T-2600). Compared case-folded, so no casing of it
+# reaches the client either.
+_RESERVED_SEGMENTS = frozenset({"local-player"})
 _COUNT_RE = re.compile(r"[0-9]{1,6}\Z")
 
 # Upper bound for a top-N request: above the champion roster, so a larger
@@ -53,7 +59,7 @@ MAX_COUNT = 500
 
 
 def lcu_mastery_enabled() -> bool:
-    """False only when the operator sets RC_LCU_MASTERY=0."""
+    """False when RC_LCU_MASTERY is 0, false, no or off (any case, padded)."""
     return os.environ.get("RC_LCU_MASTERY", "1").strip().lower() not in (
         "0",
         "false",
@@ -63,31 +69,43 @@ def lcu_mastery_enabled() -> bool:
 
 
 def _clean_puuid(puuid: Any) -> str | None:
-    """A stripped PUUID in the PUUID alphabet, or None."""
+    """A stripped PUUID in the PUUID alphabet as a plain str, or None."""
     if not isinstance(puuid, str):
         return None
-    puuid = puuid.strip()
-    return puuid if _PUUID_RE.match(puuid) else None
+    # str.strip called unbound, so a str subclass's own strip / __format__
+    # never runs and the result is always a plain str (S144-T-2601). A
+    # reserved LCU segment such as "local-player" is refused (S144-T-2600).
+    text = str.strip(puuid)
+    if not _PUUID_RE.match(text) or text.lower() in _RESERVED_SEGMENTS:
+        return None
+    return text
 
 
 def _clean_count(count: Any) -> int | None:
-    """A count in [1, MAX_COUNT], or None for junk / < 1.
+    """A count in [1, MAX_COUNT] as a plain int, or None for junk / < 1.
 
     Accepts an int (never a bool; a larger int clamps to MAX_COUNT) or a
     string of one to six ASCII digits, padding allowed (a longer digit string
     is refused). A float, a sign, a non-ASCII digit or None is refused.
+
+    An int subclass is read through ``int.__index__`` called unbound, so its
+    own ``__int__``, ``__lt__`` or ``__format__`` never runs: the value
+    compared, clamped and put into the URL is a plain int (S144-T-2601).
     """
     if isinstance(count, bool):
         return None
     if isinstance(count, str):
-        text = count.strip()
+        text = str.strip(count)
         if not _COUNT_RE.match(text):
             return None
-        count = int(text)
-    if not isinstance(count, int) or count < 1:
+        value = int(text)
+    elif isinstance(count, int):
+        value = int.__index__(count)
+    else:
         return None
-    # int() so an int subclass (its own __format__) never reaches the URL.
-    return min(int(count), MAX_COUNT)
+    if value < 1:
+        return None
+    return min(value, MAX_COUNT)
 
 
 def mastery_route(puuid: str) -> str:
@@ -121,6 +139,11 @@ def normalize(payload: Any) -> list[dict]:
     A row needs a positive int championId (a bool is not an id); a level or
     points value that is not a non-negative int (bool included) reads as 0. A
     champion listed twice keeps its highest-points row, once.
+
+    The order never depends on the payload's order (S144-T-2602): points
+    descending, then level descending, then champion id ascending, and a
+    duplicate tied on points keeps its higher level. So the top route and the
+    full-list fallback name the same champion for the same rows.
     """
     if not isinstance(payload, list):
         return []
@@ -137,9 +160,15 @@ def normalize(payload: Any) -> list[dict]:
             "points": _as_int(item.get("championPoints")),
         }
         kept = best.get(champion_id)
-        if kept is None or row["points"] > kept["points"]:
+        if kept is None or (row["points"], row["level"]) > (
+            kept["points"],
+            kept["level"],
+        ):
             best[champion_id] = row
-    rows = list(best.values())
+    # Two stable passes: the tie order (level descending, champion id
+    # ascending) first, then points descending - a stable sort keeps
+    # equal-points rows in the tie order, reverse=True included.
+    rows = sorted(best.values(), key=lambda row: (-row["level"], row["champion_id"]))
     rows.sort(key=lambda row: row["points"], reverse=True)
     return rows
 

@@ -171,3 +171,174 @@ def test_cli_clocks_exit_codes(capsys):
     assert g245.main(["clocks", "--anchor", "1:05", "--observed", "1:40"]) == 3
     assert g245.main(["clocks", "--anchor", "1:5"]) == 2
     capsys.readouterr()
+
+
+# --- s144 true-audit (S144-T-2472..2478): junk input never raises and never
+# reads as data, a partial build or a mixed series never grades as a pass, and
+# a junk clock argument is REFUSED (exit 2) instead of read as a clock.
+
+def _strict(text):
+    def _no_constant(name):
+        raise AssertionError(f"non-strict JSON constant {name}")
+    return json.loads(text, parse_constant=_no_constant)
+
+
+def test_int_past_float_range_is_no_reading_not_overflow(tmp_path, capsys):
+    # S144-T-2472: float(10**400) raised OverflowError out of read_snapshot.
+    big = 10 ** 400
+    snap = g245.read_snapshot({"liveclient": {
+        "game_time_s": big,
+        "minion_spawn_events": [{"spawn_at_s": big}, {"spawn_at_s": 65}],
+        "minion_events": [{"at_s": big}, {"at_s": 65}]}})
+    assert snap["game_time_s"] is None
+    assert snap["spawn_times"] == [65.0] and snap["anchor_times"] == [65.0]
+    f = tmp_path / "big.json"
+    body = ('{"liveclient": {"game_time_s": 200, "minion_spawn_events": '
+            '[{"spawn_at_s": 65}, {"spawn_at_s": 1' + "0" * 400 + '}], '
+            '"minion_events": [{"at_s": 65}]}}')
+    f.write_text(body, encoding="utf-8")
+    assert g245.main(["stream", str(f), "--json"]) == 0
+    assert _strict(capsys.readouterr().out)["verdict"] == "ONCE"
+
+
+def test_out_of_range_times_are_not_readings_and_json_stays_strict(tmp_path, capsys):
+    # S144-T-2473: a negative or past-bound time was a spawn reading, and two
+    # finite extremes made the median gap inf (a bare Infinity in --json).
+    assert g245.MAX_CLOCK_S == 10 ** 6
+    for junk in (-5.0, -1, g245.MAX_CLOCK_S + 1, float(g245.MAX_CLOCK_S) + 0.5,
+                 -1e308, 1e308, float("nan"), float("inf"), True, "65", None):
+        snap = g245.read_snapshot({"liveclient": {
+            "game_time_s": junk,
+            "minion_spawn_events": [{"spawn_at_s": junk}],
+            "minion_events": [{"at_s": junk}]}})
+        assert snap["game_time_s"] is None, junk
+        assert snap["spawn_times"] == [] and snap["anchor_times"] == [], junk
+    edge = g245.read_snapshot({"liveclient": {
+        "game_time_s": g245.MAX_CLOCK_S,
+        "minion_spawn_events": [{"spawn_at_s": 0}],
+        "minion_events": [{"at_s": 0.0}]}})
+    assert edge["game_time_s"] == float(g245.MAX_CLOCK_S)
+    assert edge["spawn_times"] == [0.0]
+    f = tmp_path / "extreme.json"
+    f.write_text(json.dumps(_state(200.0, [-1e308, 1e308])), encoding="utf-8")
+    assert g245.main(["stream", str(f), "--json"]) == 3
+    r = _strict(capsys.readouterr().out)
+    assert r["median_gap_s"] is None and r["verdict"] == "NO_EVENT"
+
+
+def test_max_clock_mirrors_the_production_event_time_bound():
+    import ast
+    tree = ast.parse((ROOT / "dashboard" / "_liveclient.py").read_text(encoding="utf-8"))
+    # The production literal is ``10 ** 6`` (a BinOp literal_eval refuses), so
+    # the constant expression is evaluated with no builtins.
+    vals = [eval(compile(ast.Expression(n.value), "_MAX_GAME_S", "eval"),
+                 {"__builtins__": {}}) for n in tree.body
+            if isinstance(n, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "_MAX_GAME_S" for t in n.targets)]
+    assert vals == [g245.MAX_CLOCK_S]
+
+
+def test_deeply_nested_snapshot_is_unreadable_not_a_traceback(tmp_path, capsys):
+    # S144-T-2474: RecursionError escaped main's (OSError, ValueError) catch.
+    f = tmp_path / "deep.json"
+    f.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    assert g245.main(["stream", str(f)]) == 2
+    assert "unreadable" in capsys.readouterr().err
+
+
+def test_bom_prefixed_snapshot_reads(tmp_path, capsys):
+    # S144-T-2474: a UTF-8 BOM (PowerShell 5.1 Set-Content -Encoding UTF8)
+    # made a valid snapshot "unreadable".
+    f = tmp_path / "bom.json"
+    f.write_bytes(b"\xef\xbb\xbf" + json.dumps(_state(200.0, [65.0])).encode("ascii"))
+    assert g245.main(["stream", str(f), "--json"]) == 0
+    assert _strict(capsys.readouterr().out)["verdict"] == "ONCE"
+
+
+def test_one_extract_missing_is_fields_missing_not_disagree():
+    # S144-T-2475: a build carrying only one extract graded EXTRACTS_DISAGREE
+    # ("the times differ") when nothing was compared.
+    only_anchor = {"liveclient": {"game_time_s": 200.0, "minion_events": [{"at_s": 65.0}]}}
+    only_spawn = {"liveclient": {"game_time_s": 200.0,
+                                 "minion_spawn_events": [{"spawn_at_s": 65.0}]}}
+    for st in (only_anchor, only_spawn):
+        r = _grade(st)
+        assert r["verdict"] == "FIELDS_MISSING", st
+    assert _grade(only_spawn)["fields_missing"] == ["minion_events"]
+    assert _grade(only_anchor)["fields_missing"] == ["minion_spawn_events"]
+    # An older snapshot from such a build also voids the series.
+    assert _grade(only_anchor, _state(300.0, [65.0]))["verdict"] == "FIELDS_MISSING"
+    # A real disagreement is still graded as one.
+    assert _grade(_state(200.0, [65.0, 95.0], anchors=[65.0]))["verdict"] == "EXTRACTS_DISAGREE"
+
+
+def test_non_cumulative_series_is_not_one_game(tmp_path):
+    # S144-T-2476: an earlier snapshot's event missing from a later one means
+    # the files are not one game's stream; it graded ONCE / REPEATS, exit 0.
+    early = _state(70.0, [65.0])
+    other = _state(400.0, [300.0])
+    r = _grade(early, other)
+    assert r["cumulative"] is False and r["verdict"] == "NOT_ONE_GAME"
+    rep = _grade(_state(130.0, [65.0, 95.0, 125.0]), _state(400.0, [300.0, 330.0]))
+    assert rep["verdict"] == "NOT_ONE_GAME"
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    a.write_text(json.dumps(early), encoding="utf-8")
+    b.write_text(json.dumps(other), encoding="utf-8")
+    assert g245.main(["stream", str(a), str(b)]) == 3
+    # A cumulative series still grades.
+    assert _grade(early, _state(160.0, [65.0, 95.0, 125.0, 155.0]))["verdict"] == "REPEATS"
+
+
+def test_tolerance_must_be_finite_non_negative_and_below_half_a_wave():
+    # S144-T-2477: tolerance inf matched every observation (BOTH_MATCH, exit 0)
+    # and nan / negative matched none.
+    import pytest
+    for bad in (float("inf"), float("nan"), -1.0, g245.MAX_TOLERANCE_S, 1e9):
+        with pytest.raises(ValueError, match="tolerance must be finite"):
+            g245.grade_clocks(65.0, observed=[100.0], tolerance_s=bad)
+    assert g245.grade_clocks(65.0, observed=[125.0], tolerance_s=0.0)["verdict"] == "BOTH_MATCH"
+    for bad in ("inf", "nan", "-1", "10", "1e400"):
+        assert g245.main(["clocks", "--anchor", "1:05", "--observed", "2:05",
+                          "--tolerance-s", bad]) == 2, bad
+
+
+def test_clock_arguments_are_ascii_bounded_and_ordered(capsys):
+    # S144-T-2478: parse_clock read Arabic-Indic digits and "1_0" as clocks,
+    # took any finite size, and an --until before the anchor printed an empty
+    # schedule with exit 0.
+    import pytest
+    for bad in ("\u0661:\u0660\u0665", "1_0", "1e3", "1:5", "-1", "nan", "1:05,,1:35",
+                "\u0661\u0660", "2000000", "99999999:00", "9" * 5000):
+        assert g245.main(["clocks", "--anchor", bad]) == 2, ascii(bad)
+        assert g245.main(["clocks", "--anchor", "1:05", "--observed", bad]) == 2, ascii(bad)
+        assert g245.main(["clocks", "--anchor", "1:05", "--spawns", bad]) == 2, ascii(bad)
+        assert g245.main(["clocks", "--anchor", "1:05", "--until", bad]) == 2, ascii(bad)
+    assert g245.main(["clocks", "--anchor", " "]) == 2
+    assert g245.main(["clocks", "--anchor", "1:05", "--until", " "]) == 2
+    assert g245.main(["clocks", "--anchor", "1:05", "--until", "1:00"]) == 2
+    assert g245.main(["clocks", "--anchor", "1:05", "--until", "1:05"]) == 2
+    assert g245.main(["clocks", "--anchor", "65", "--until", "1800.5"]) == 0
+    assert g245.main(["clocks", "--anchor", " 1:05 ", "--spawns", "1:05, 1:35"]) == 0
+    capsys.readouterr()
+    for kw in ({"anchor_s": float("nan")}, {"anchor_s": -1.0},
+               {"anchor_s": 65.0, "until_s": 60.0},
+               {"anchor_s": 65.0, "spawns": [65.0, float("inf")]},
+               {"anchor_s": 65.0, "observed": [-3.0]},
+               {"anchor_s": 65.0, "observed": [True]}):
+        with pytest.raises(ValueError, match=r"must be (a number in|after the anchor)"):
+            g245.grade_clocks(**kw)
+
+
+def test_cli_builds_its_parser_under_optimize_oo():
+    # S144-T-2479: ``__doc__`` is None under -OO, so main() raised
+    # AttributeError before parsing any argument.
+    import subprocess
+    import sys
+    tool = ROOT / "tools" / "gated_g245_spawn_stream.py"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    for argv, rc in ((["--help"], 0), (["clocks", "--anchor", "1:05"], 0),
+                     (["clocks", "--anchor", "1_0"], 2)):
+        r = subprocess.run([sys.executable, "-OO", str(tool), *argv], cwd=str(ROOT),
+                           capture_output=True, text=True, timeout=120,
+                           creationflags=flags, check=False)
+        assert r.returncode == rc, (argv, r.stderr[-400:])

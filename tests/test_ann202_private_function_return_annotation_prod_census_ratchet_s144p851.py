@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select ANN202`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-1544 findings in 348 files, re-pinned at the s180 repo landing (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+1543 findings in 348 files, re-pinned at the s180 repo landing (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-annotations family never runs for this rule; its siblings ANN201 (S144-P-849), ANN204 (S144-P-774), ANN205 /
 ANN206 (S144-P-760) and ANN002 / ANN003 (S144-P-801) each have a census, ANN202 had none. It is a stable rule (no
 preview flag is needed).
@@ -10,13 +10,13 @@ preview flag is needed).
 What the sites are, so a reader does not have to re-derive them:
 
 - Ruff anchors one finding on the NAME token of a ``def`` (or ``async def``) that has no ``->`` annotation, on the
-  ``def`` line. 1541 are plain ``def`` and 3 are ``async def``; 180 are methods and 175 are nested functions
+  ``def`` line. 1540 are plain ``def`` and 3 are ``async def``; 180 are methods and 174 are nested functions
   (a closure or callback anywhere inside another function, 3 of them methods of a class defined in a function: ruff
   treats those as private whatever the name).
-- 1367 carry a leading-underscore name and 177 carry a public name (159 are a method or a nested
+- 1366 carry a leading-underscore name and 177 carry a public name (159 are a method or a nested
   function, 18 are module-level functions that ruff still sees as private: every function of a private module such as
   ``_ability_base_overrides.py``, or a name a literal ``__all__`` leaves out); 25 are decorated.
-- 1318 contain a ``return <value>`` of their own and 226 never return a value; 37 hold a ``yield`` in their own body.
+- 1317 contain a ``return <value>`` of their own and 226 never return a value; 37 hold a ``yield`` in their own body.
 - Frozen files carry rows (``app/__init__.py`` 19, ``main.py`` 4, ``lcu/lcu_client.py`` 4, ``core/log_setup.py`` 2,
   ``app/_overlay_manager.py`` 1, ``app/_remediation.py`` 1, ``core/moon_proxy.py`` 1, ``ops/rc_supervisor.py`` 1):
   counted, never edited, pinned by name. The two cross-repo byte-pinned files carry no row. The packaging-owned
@@ -25,7 +25,7 @@ What the sites are, so a reader does not have to re-derive them:
   ``tft/tft_live_analysis.py`` (24) and ``core/minimap_districts.py`` (21) carry the most.
 
 The sites are counted, not annotated, on purpose: a return annotation is a signature claim that has to be exactly
-right at each of 1544 helpers (many return a dict shaped by a data file), the repo does not run a type checker over
+right at each of 1543 helpers (many return a dict shaped by a data file), the repo does not run a type checker over
 production code, and a wrong annotation is worse than none. A NEW finding is a new unannotated private function:
 annotate it, or add a row here on purpose.
 
@@ -37,6 +37,9 @@ annotate it, or add a row here on purpose.
   that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1539 findings in 348 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -239,7 +242,7 @@ _CENSUS = {
     "docs/_rsc_score/calibrate_rep.py": 1,
     "game_reader/poller.py": 11,
     "game_reader/snapshot_normalizer.py": 7,
-    "item_advisor.py": 8,
+    "item_advisor.py": 7,
     "lcu/draft_log.py": 1,
     "lcu/lcu_client.py": 4,
     "lcu/lcu_postgame_collector.py": 3,
@@ -413,14 +416,14 @@ _CENSUS = {
     "vision_server/_relay.py": 2,
 }
 
-# Exact shape splits over the 1544 sites.
+# Exact shape splits over the 1543 sites.
 _ASYNC = 3
 _METHODS = 179
-_NESTED = 175
-_PRIVATE_NAME = 1365
+_NESTED = 174
+_PRIVATE_NAME = 1364
 _PUBLIC_NAME = 175
 _PUBLIC_MODULE_LEVEL_PRIVATE = 18
-_RETURNS_VALUE = 1313
+_RETURNS_VALUE = 1312
 _GENERATORS = 37
 _DECORATED = 25
 
@@ -525,7 +528,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1540
+    assert sum(_CENSUS.values()) == 1539
     assert len(_CENSUS) == 348
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -582,7 +585,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 1540
+    assert total == 1539
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_nested == _NESTED
@@ -606,7 +609,7 @@ def test_the_ann202_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 1540
+    assert len(found) == 1539
 
 
 def test_probe_flags_the_unannotated_private_def_but_not_the_near_misses():

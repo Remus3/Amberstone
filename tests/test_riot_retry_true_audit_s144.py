@@ -51,7 +51,9 @@ class _Throttled:
 
 
 @pytest.fixture
-def naps(monkeypatch):
+def naps(monkeypatch, fresh_bucket):
+    # fresh_bucket: the nap reads riot_api's 429 cooldown (S144-T-2658),
+    # so a cooldown another test left on the module bucket must not leak in.
     seen: list = []
     monkeypatch.setattr(riot_retry, "_sleep", seen.append)
     return seen
@@ -159,3 +161,160 @@ def test_a_non_callable_sleep_is_refused_before_any_request(naps, sleep):
     with pytest.raises(TypeError, match="sleep"):
         riot_retry.fetch_unthrottled(fn, sleep=sleep)
     assert fn.calls == 0
+
+
+# =========================================================================
+# Second true-audit pass (s144 cycle 657).
+#
+#   S144-T-2658  the cooldown between attempts ignored riot_api's own 429
+#                cooldown. A 429 sets `_BUCKET` to refuse every acquire for
+#                the upstream Retry-After (60 s when the header is absent,
+#                clamped at 600 s); with the default 30 s wait the next
+#                attempt woke INSIDE that window, so it could never reach
+#                the wire - it burned an attempt on a local refusal (after
+#                blocking for the caller's rate_limit_timeout_s), and a
+#                Retry-After past ~90 s exhausted all four attempts locally
+#                and reported a throttle the very next call would have
+#                cleared. The nap is now at least the remaining cooldown.
+#   S144-T-2659  `attempts` had no upper bound: a config-sourced 10**9
+#                retried a persistent throttle for decades of wall clock.
+#                Bounded at MAX_ATTEMPTS, refused before any request.
+# =========================================================================
+
+
+@pytest.fixture
+def fresh_bucket(monkeypatch):
+    """A clean module bucket, restored after the test."""
+    bucket = RA.DualBucket(short_n=20, short_window_s=1.0,
+                           long_n=100, long_window_s=120.0)
+    monkeypatch.setattr(RA, "_BUCKET", bucket)
+    return bucket
+
+
+def _cooldown(monkeypatch, value):
+    monkeypatch.setattr(
+        RA, "bucket_snapshot", lambda: {"cooldown_remaining_s": value},
+    )
+
+
+@pytest.mark.usefixtures("fresh_bucket")
+def test_no_cooldown_pending_naps_exactly_wait_s(naps):
+    fn = _Throttled("x", throttles=1)
+    assert riot_retry.fetch_unthrottled(fn, wait_s=30) == ("x", False)
+    assert naps == [30.0]
+
+
+def test_a_real_429_cooldown_longer_than_wait_s_is_waited_out(
+    naps, fresh_bucket,
+):
+    fresh_bucket.note_429(120)
+    fn = _Throttled("x", throttles=1)
+    assert riot_retry.fetch_unthrottled(fn, wait_s=30) == ("x", False)
+    assert len(naps) == 1
+    assert 110.0 < naps[0] <= 120.0
+
+
+def test_a_cooldown_shorter_than_wait_s_keeps_wait_s(naps, monkeypatch):
+    _cooldown(monkeypatch, 5.0)
+    fn = _Throttled("x", throttles=1)
+    riot_retry.fetch_unthrottled(fn, wait_s=30)
+    assert naps == [30.0]
+
+
+def test_every_nap_rereads_the_cooldown(naps, monkeypatch):
+    values = iter([90.0, 0.0, 200.0])
+    monkeypatch.setattr(
+        RA, "bucket_snapshot",
+        lambda: {"cooldown_remaining_s": next(values)},
+    )
+    fn = _Throttled()
+    assert riot_retry.fetch_unthrottled(fn, wait_s=30) == (None, True)
+    assert naps == [90.0, 30.0, 200.0]
+
+
+def test_the_cooldown_wait_is_capped_at_riot_apis_own_clamp(
+    naps, monkeypatch,
+):
+    assert riot_retry.MAX_COOLDOWN_WAIT_S == RA._MAX_COOLDOWN_S
+    _cooldown(monkeypatch, 1e300)
+    fn = _Throttled("x", throttles=1)
+    riot_retry.fetch_unthrottled(fn, wait_s=1)
+    assert naps == [RA._MAX_COOLDOWN_S]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [math.nan, math.inf, -math.inf, -5.0, True, "120", None, [1]],
+)
+def test_a_garbage_cooldown_reading_falls_back_to_wait_s(
+    naps, monkeypatch, value,
+):
+    _cooldown(monkeypatch, value)
+    fn = _Throttled("x", throttles=1)
+    assert riot_retry.fetch_unthrottled(fn, wait_s=7) == ("x", False)
+    assert naps == [7.0]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(0, 0.0), (0.0, 0.0), (-5.0, 0.0), (-(10 ** 400), 0.0),
+     (True, 0.0), (False, 0.0), (math.nan, 0.0), (math.inf, 0.0),
+     (-math.inf, 0.0), ("120", 0.0), (None, 0.0), (12, 12.0),
+     (Fraction(3, 2), 1.5), (599.5, 599.5), (600.5, 600.0),
+     (10 ** 400, 600.0)],
+)
+def test_cooldown_remaining_is_a_float_in_zero_to_the_cap(
+    monkeypatch, value, expected,
+):
+    _cooldown(monkeypatch, value)
+    got = riot_retry._cooldown_remaining()
+    assert got == expected and type(got) is float
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [lambda: None, list, dict, lambda: 1 / 0,
+     lambda: RA.no_such_attribute],
+)
+def test_an_unreadable_snapshot_falls_back_to_wait_s(
+    naps, monkeypatch, snapshot,
+):
+    monkeypatch.setattr(RA, "bucket_snapshot", snapshot)
+    fn = _Throttled("x", throttles=1)
+    assert riot_retry.fetch_unthrottled(fn, wait_s=7) == ("x", False)
+    assert naps == [7.0]
+
+
+def test_the_cooldown_is_never_read_when_nothing_is_throttled(
+    naps, monkeypatch,
+):
+    def boom():
+        raise AssertionError("snapshot read on the fast path")
+
+    monkeypatch.setattr(RA, "bucket_snapshot", boom)
+    assert riot_retry.fetch_unthrottled(lambda: 3) == (3, False)
+    fn = _Throttled()
+    assert riot_retry.fetch_unthrottled(fn, attempts=1) == (None, True)
+    assert naps == []
+
+
+# ----------------------------------------------- S144-T-2659  attempts cap
+
+def test_max_attempts_itself_is_accepted(naps, monkeypatch):
+    _cooldown(monkeypatch, 0.0)
+    fn = _Throttled(throttles=10 ** 6)
+    got = riot_retry.fetch_unthrottled(
+        fn, attempts=riot_retry.MAX_ATTEMPTS, wait_s=0,
+    )
+    assert got == (None, True)
+    assert fn.calls == riot_retry.MAX_ATTEMPTS == 100
+
+
+@pytest.mark.parametrize("extra", [1, 10 ** 9, 10 ** 400])
+def test_more_than_max_attempts_is_refused_before_any_request(naps, extra):
+    fn = _Throttled()
+    with pytest.raises(ValueError, match="attempts"):
+        riot_retry.fetch_unthrottled(
+            fn, attempts=riot_retry.MAX_ATTEMPTS + extra,
+        )
+    assert fn.calls == 0 and naps == []

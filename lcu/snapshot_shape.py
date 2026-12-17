@@ -30,6 +30,7 @@ tests that patch / call them by their agent names keep working.
 """
 from __future__ import annotations
 
+import math
 import time
 from typing import Callable
 
@@ -135,6 +136,65 @@ def _coerce_int(value, default: int = 0) -> int:
         return default
 
 
+# S144-T-2574 / S144-T-2575 / S144-T-2577 (lane 8 cycle 628): the typed
+# readers below are STRICTER than _coerce_int, for the fields whose value is
+# an identity or is published as-is. int() reads True as 1, truncates 1.5 to
+# 1, and its str parse accepts "1_0", "+5", non-ASCII digits and NBSP
+# padding; none of those names a queue, a map, a game or a summoner. A
+# summoner / game id is 64-bit on the wire, so _ID_MAX bounds it: a larger
+# value names nothing, and one past the 4300-digit int-to-str limit RAISED
+# out of the request-path f-string in _lookup_summoner_by_id. Queue / map
+# ids and sizes are int32. JSON whitespace (SP / HTAB / LF / CR) is the only
+# padding a str may carry.
+_ID_MAX = 2**63 - 1
+_ID_DIGITS_MAX = 19
+_INT32_MIN = -(2**31)
+_INT32_MAX = 2**31 - 1
+_JSON_WS = " \t\n\r"
+
+
+# An int in [lo, hi] from an LCU field, else 0; never raises. A bool is not a
+# number; a float counts only when integral and finite (inf / nan fail
+# is_integer); a str only when it is ASCII digits, one leading "-" allowed,
+# after a JSON-whitespace trim.
+def _as_int_field(value: object, lo: int, hi: int) -> int:
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, float):
+        value = int(value) if value.is_integer() else 0
+    elif isinstance(value, str):
+        text = value.strip(_JSON_WS)
+        digits = text.removeprefix("-")
+        ok = digits.isascii() and digits.isdigit()
+        value = int(text) if ok and len(digits) <= _ID_DIGITS_MAX else 0
+    elif not isinstance(value, int):
+        return 0
+    return value if lo <= value <= hi else 0
+
+
+# A positive 64-bit id (summoner, game), else 0.
+def _as_id(value: object) -> int:
+    return _as_int_field(value, 1, _ID_MAX)
+
+
+# The LCU str field, else "" (a dict / number / bool is not a name).
+def _str_or_empty(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+# A finite number to publish as-is, else None: a non-finite float makes the
+# snapshot non-strict JSON (json.dumps writes the non-JSON token Infinity),
+# and an int is bounded so it can always become a float downstream.
+def _finite_or_none(value: object) -> float | int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if _INT32_MIN <= value <= _INT32_MAX else None
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return None
+
+
 def _prune_summoner_lookup_cache(now: float) -> None:
     """Keep ``_summoner_lookup_cache`` under ``_SUMMONER_LOOKUP_CACHE_MAX``."""
     if len(_summoner_lookup_cache) < _SUMMONER_LOOKUP_CACHE_MAX:
@@ -168,7 +228,8 @@ def _lookup_summoner_by_id(request: Callable[..., tuple], sid: int):
     # transport concatenates it raw. ``tools/lcu_agent.py`` used to re-export
     # this helper with an unenforced ``sid: int`` annotation; that zero-caller
     # re-export was deleted (RM-293(c)), and this coercion is the guard.
-    sid = _coerce_int(sid, default=0)
+    # S144-T-2577: a bool, a negative or an unbounded id is refused here too.
+    sid = _as_id(sid)
     if not sid:
         return None
     cached = _summoner_lookup_cache.get(sid)
@@ -218,7 +279,7 @@ def _slim_lobby_member(request: Callable[..., tuple], m, *,
     game_name = str(m.get("gameName") or "")
     tag_line  = str(m.get("tagLine") or "")
     summ_name = str(m.get("summonerName") or "")
-    sid = _coerce_int(m.get("summonerId") or 0)
+    sid = _as_id(m.get("summonerId"))
     lvl = _coerce_int(m.get("summonerLevel") or 0)
 
     # s170.1: enrich missing names via per-summoner lookup. Current LCU
@@ -242,7 +303,7 @@ def _slim_lobby_member(request: Callable[..., tuple], m, *,
     # local id that cannot be parsed falls back to the isLocalMember flag
     # rather than silently marking every member "not me".
     _local_sid = (None if local_summoner_id is None
-                  else _coerce_int(local_summoner_id, default=0))
+                  else _as_id(local_summoner_id))
     is_self = (sid == _local_sid) if (_local_sid and sid) else bool(m.get("isLocalMember"))
 
     return {
@@ -308,9 +369,19 @@ _MASTERY_PHASES = frozenset({
 # (S136 T5). Idle / unknown phases stamp nothing.
 _SUMMONER_ID_PHASES = _MASTERY_PHASES | {"PreEndOfGame", "EndOfGame"}
 
+# S144-T-2576: the local summoner id is re-resolved once it is this old. It
+# used to be cached for the life of the process, but the process outlives the
+# League client: after an account switch (log out, log in as another account,
+# the client restarts, tools/lcu_agent keeps running) every snapshot kept the
+# OLD id, so tft/local_player picked the wrong entry and every lobby member
+# read is_self false. One local GET a minute while in a session phase.
+_SUMMONER_ID_TTL_S = 60.0
+
 _mastery_cache: dict = {
     "summoner_id": None,
+    "summoner_id_at": 0.0,
     "data": None,
+    "data_summoner_id": None,
     "fetched_at": 0.0,
 }
 
@@ -318,28 +389,26 @@ _mastery_cache: dict = {
 def _resolve_local_summoner_id(request: Callable[..., tuple]) -> int | None:
     """Get the local player's summonerId from /lol-summoner/v1/current-summoner.
 
-    Cached in ``_mastery_cache["summoner_id"]`` after the first successful
-    resolve - League's current-summoner doesn't change between client
-    sessions, so a single hit per process boot is enough.
+    Cached in ``_mastery_cache["summoner_id"]`` for ``_SUMMONER_ID_TTL_S``
+    after a successful resolve, then re-resolved, so an account switch is
+    picked up. A failed or unusable re-resolve keeps the last good id.
     """
     cached = _mastery_cache.get("summoner_id")
-    if cached:
+    now = time.time()
+    if cached and now - _mastery_cache.get("summoner_id_at", 0.0) < _SUMMONER_ID_TTL_S:
         return cached
     me, _err = request("GET", "/lol-summoner/v1/current-summoner")
-    if not isinstance(me, dict):
-        return None
-    sid = me.get("summonerId")
-    if not sid:
-        return None
     # Guarded because the docstring promises "or None", and because an
     # unguarded int() here raised straight out of shape_snapshot: the agent
     # then skipped the whole /upload-lcu post for the tick and the
     # in-process path returned None and fell back to the relay silently.
-    # _slim_lobby_member already guards this SAME field.
-    sid_int = _coerce_int(sid, default=0)
+    # _slim_lobby_member already guards this SAME field. S144-T-2577: a bool,
+    # negative or unbounded id is no id.
+    sid_int = _as_id(me.get("summonerId")) if isinstance(me, dict) else 0
     if not sid_int:
-        return None
+        return cached or None
     _mastery_cache["summoner_id"] = sid_int
+    _mastery_cache["summoner_id_at"] = now
     return sid_int
 
 
@@ -351,12 +420,15 @@ def _maybe_refresh_mastery(request: Callable[..., tuple]) -> dict | None:
     is fine - callers degrade to Riot Web fan-out for teammates anyway.
     """
     now = time.time()
+    # S144-T-2576: the cached rows answer only for the summoner they were
+    # fetched for; the id read is itself cached, so this costs no request.
+    sid = _resolve_local_summoner_id(request)
     if (
         _mastery_cache.get("data") is not None
         and now - _mastery_cache.get("fetched_at", 0.0) < MASTERY_TTL_S
+        and sid in {None, _mastery_cache.get("data_summoner_id")}
     ):
         return _mastery_cache["data"]
-    sid = _resolve_local_summoner_id(request)
     if not sid:
         return None
     # 2026-05-11: the legacy /lol-collections/v1/inventories/<sid>/champion-mastery
@@ -380,7 +452,9 @@ def _maybe_refresh_mastery(request: Callable[..., tuple]) -> dict | None:
             continue
         try:
             cid = int(cid)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError: a championId of Infinity (S144-T-2574) raised
+            # out of the loop and cost the whole snapshot.
             continue
         # Every one of these was a BARE int() while championId above was
         # guarded, so a single mistyped field raised and cost the caller the
@@ -401,13 +475,16 @@ def _maybe_refresh_mastery(request: Callable[..., tuple]) -> dict | None:
             "tokens_earned": _coerce_int(entry.get("tokensEarned", 0) or 0),
         }
     _mastery_cache["data"] = out
+    _mastery_cache["data_summoner_id"] = sid
     _mastery_cache["fetched_at"] = now
     return out
 
 
 def _reset_mastery_cache_for_tests() -> None:
     _mastery_cache["summoner_id"] = None
+    _mastery_cache["summoner_id_at"] = 0.0
     _mastery_cache["data"] = None
+    _mastery_cache["data_summoner_id"] = None
     _mastery_cache["fetched_at"] = 0.0
 
 
@@ -476,10 +553,12 @@ def shape_snapshot(request: Callable[..., tuple], config,
     if state["phase"] in ("ReadyCheck", "Matchmaking", "Lobby"):
         rc, _ = request("GET", "/lol-matchmaking/v1/ready-check")
         if isinstance(rc, dict):
+            # S144-T-2575: published typed - a str or None, a finite number
+            # or None - so a junk body cannot make the snapshot non-JSON.
             state["ready_check"] = {
-                "state":          rc.get("state"),
-                "playerResponse": rc.get("playerResponse"),
-                "timer":          rc.get("timer"),
+                "state":          _str_or_empty(rc.get("state")) or None,
+                "playerResponse": _str_or_empty(rc.get("playerResponse")) or None,
+                "timer":          _finite_or_none(rc.get("timer")),
             }
         # 2026-05-09 (FU02 follow-up): capture the lobby queueId so the
         # dashboard can pre-flip mode_key (Arena / ARAM / SR / TFT) before
@@ -491,13 +570,16 @@ def shape_snapshot(request: Callable[..., tuple], config,
         # of running on placeholders.
         lob, _ = request("GET", "/lol-lobby/v2/lobby")
         if isinstance(lob, dict):
-            gconf = lob.get("gameConfig") or {}
-            qid = gconf.get("queueId")
-            try:
-                qid_int = int(qid) if qid is not None else 0
-            except (TypeError, ValueError):
-                qid_int = 0
-            raw_members = lob.get("members") or []
+            # S144-T-2574: a present-but-wrong-typed gameConfig / members (a
+            # list, a str, a number) raised AttributeError / TypeError and
+            # cost the whole snapshot, and int() over a queueId of Infinity
+            # raised OverflowError. Junk reads as absent; a custom game's -1
+            # queue stays -1.
+            gconf = lob.get("gameConfig")
+            gconf = gconf if isinstance(gconf, dict) else {}
+            qid_int = _as_int_field(gconf.get("queueId"), _INT32_MIN, _INT32_MAX)
+            raw_members = lob.get("members")
+            raw_members = raw_members if isinstance(raw_members, list) else []
             # s170.1: resolve local summoner-id so is_self can be computed
             # by id-match (current LCU's ``isLocalMember`` is unreliable).
             # The resolver is cached after first call.
@@ -515,16 +597,13 @@ def shape_snapshot(request: Callable[..., tuple], config,
             # E11 R3: the view reads lobby.party_size + lobby.max_party_size
             # (web/js/main.js). party_size = live member count; max_party_size
             # = gameConfig.maxLobbySize (0 when absent -> dashboard "Party -").
-            try:
-                _max_party = int(gconf.get("maxLobbySize") or 0)
-            except (TypeError, ValueError):
-                _max_party = 0
+            _max_party = _as_int_field(gconf.get("maxLobbySize"), 0, _INT32_MAX)
             state["lobby"] = {
                 "queue_id":       qid_int,
                 "queue_name":     _LOBBY_QUEUE_NAMES.get(qid_int, ""),
                 "is_custom":      bool(gconf.get("isCustom")),
-                "game_mode":      gconf.get("gameMode") or "",
-                "map_id":         gconf.get("mapId") or 0,
+                "game_mode":      _str_or_empty(gconf.get("gameMode")),
+                "map_id":         _as_int_field(gconf.get("mapId"), 0, _INT32_MAX),
                 "party_id":       str(lob.get("partyId") or ""),
                 "party_type":     str(lob.get("partyType") or "open").lower(),
                 "can_search":     bool(lob.get("canStartActivity")),
@@ -562,8 +641,12 @@ def shape_snapshot(request: Callable[..., tuple], config,
             gdata = gflow.get("gameData")
             if not isinstance(gdata, dict):
                 gdata = {}
-            gid = str(gdata.get("gameId") or "")
-            if gid and gid != "0":
+            # S144-T-2575: only a positive 64-bit id is a game id. str() over
+            # the raw field published true / 1.5 / -5 / "abc" / a dict as
+            # "True" / "1.5" / ... and handed it to the draft log.
+            gid_int = _as_id(gdata.get("gameId"))
+            if gid_int:
+                gid = str(gid_int)
                 state["game_id"] = gid
                 # RM-609: a draft finalized while the champ-select session
                 # still carried no gameId is persisted under this one.
@@ -576,13 +659,17 @@ def shape_snapshot(request: Callable[..., tuple], config,
             # queue id from the gameflow session already in hand (the champ-
             # select queue_id local is not in scope during InProgress).
             _gq = gdata.get("queue", {})
-            _gq_id = _gq.get("id", 0) if isinstance(_gq, dict) else 0
+            # S144-T-2575: the queue id is an int32 like the lobby's (it was
+            # copied raw - a str, a dict, a bool, Infinity - so a str "1750"
+            # also missed the Arena probe below).
+            _gq_id = (_as_int_field(_gq.get("id"), _INT32_MIN, _INT32_MAX)
+                      if isinstance(_gq, dict) else 0)
             # S134 P0: the in-game queue, so a consumer can tell a TFT match
             # on the standalone client (no :2999) from an SR / ARAM game
             # without another LCU call (tft/tft_standalone.lcu_tft_verdict).
             if isinstance(_gq, dict):
                 state["game_queue_id"] = _gq_id
-                state["game_queue_mode"] = str(_gq.get("gameMode") or "")
+                state["game_queue_mode"] = _str_or_empty(_gq.get("gameMode"))
             if _gq_id in (1700, 1710, 1750):
                 aug, _aug_err = request(
                     "GET", "/lol-cherry-game-intra-event/v1/augments")

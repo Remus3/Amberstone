@@ -23,6 +23,9 @@ line reflow would also touch about 70 files for no behaviour change.
 
 A NEW finding is either a whitespace slip to fix or another deliberate layout (add a row here on purpose). Test code is
 not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 203 findings in 2 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -49,91 +52,8 @@ _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 # rule -> repo-relative file -> exact production finding count.
 _CENSUS = {
-    "E302": {
-        "agents/agent7_context/ui_feedback.py": 1,
-        "agents/daemon_slayer/_per_spell_cc.py": 1,
-        "coach_integration/_coach.py": 1,
-        "core/build_planner/scoring.py": 1,
-        "core/decision_detector.py": 1,
-        "dashboard/routes_loop_monitor.py": 1,
-        "lcu/lcu_client.py": 1,
-        "lcu/lcu_postgame_collector.py": 8,
-        "main.py": 3,
-        "modules/cache_engine.py": 4,
-        "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 7,
-        "ops/audit/lolmath_ds_sweep/gen_md.py": 8,
-        "ops/loop/claude_stub.py": 2,
-        "ops/loop/done_sentinel.py": 2,
-        "ops/loop/executor.py": 1,
-        "ops/loop/lanes.py": 1,
-        "ops/loop/loop_controller.py": 34,
-        "performance_tracker.py": 16,
-        "scripts/rewind_scraper.py": 1,
-        "tft/tft_live_analysis.py": 7,
-        "tft/tft_state_reader.py": 2,
-        "tools/bootstrap_env_check.py": 1,
-        "tools/dev_cli.py": 2,
-        "tools/lcu_agent.py": 1,
-        "tools/run_phase2_perf.py": 13,
-        "tools/run_phase2_smoke.py": 1,
-        "tools/screen_agent.py": 1,
-    },
-    "E305": {
-        "agents/daemon_slayer/antitank.py": 1,
-        "agents/daemon_slayer/burst.py": 1,
-        "coaches/aram_coach.py": 1,
-        "core/decision_detector.py": 1,
-        "core/ds_calibration.py": 1,
-        "core/enemy_aware_stats.py": 1,
-        "core/feature_policy.py": 1,
-        "core/hz_choice_shadow.py": 1,
-        "core/item_wpa.py": 1,
-        "core/match_db.py": 1,
-        "core/moon_proxy.py": 1,
-        "core/opening_tendency.py": 1,
-        "core/operator_notify.py": 1,
-        "core/prompt_sanitize.py": 2,
-        "core/replay_roster.py": 1,
-        "core/rune_wpa.py": 1,
-        "core/summoner_spell_wpa.py": 1,
-        "dashboard/_champ_select_deterministic.py": 1,
-        "dashboard/_deterministic_coaching.py": 2,
-        "dashboard/_handler.py": 1,
-        "dashboard/routes_dictionary.py": 1,
-        "dashboard/routes_duo_synergy.py": 1,
-        "dashboard/routes_pickban.py": 2,
-        "dashboard/routes_vision_calibrator.py": 1,
-        "dashboard/view_router_state.py": 1,
-        "lcu/lcu_postgame_collector.py": 2,
-        "main.py": 2,
-        "modules/cache_engine.py": 1,
-        "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 4,
-        "ops/audit/lolmath_ds_sweep/g7_comp_harness.py": 1,
-        "ops/audit/lolmath_ds_sweep/gen_md.py": 4,
-        "ops/loop/adjudicator.py": 1,
-        "ops/loop/claude_stub.py": 1,
-        "ops/loop/done_sentinel.py": 1,
-        "ops/loop/interrupt.py": 1,
-        "ops/loop/loop_controller.py": 8,
-        "performance_tracker.py": 4,
-        "tft/sources/eog_file.py": 1,
-        "tft/tft_live_analysis.py": 2,
-        "tft/tft_state_reader.py": 1,
-        "tools/champion_loadout_autogen.py": 1,
-        "tools/ci_watchdog.py": 1,
-        "tools/compare_101qq_vs_ddragon.py": 1,
-        "tools/ddragon_mirror_refresh.py": 1,
-        "tools/ds_feed_watch.py": 1,
-        "tools/gated_live_probe.py": 1,
-        "tools/lcu_agent.py": 3,
-        "tools/moon_sync_poller.py": 1,
-        "tools/probe_101qq_hero_rank_double.py": 1,
-        "tools/rc_facts.py": 2,
-        "tools/run_phase2_perf.py": 1,
-        "tools/run_phase2_smoke.py": 1,
-        "tools/screen_agent.py": 1,
-        "tools/stop_claim_gate.py": 3,
-    },
+    "E302": {"agents/agent7_context/ui_feedback.py": 1, "agents/daemon_slayer/_per_spell_cc.py": 1, "core/build_planner/scoring.py": 1, "core/decision_detector.py": 1, "dashboard/routes_loop_monitor.py": 1, "lcu/lcu_client.py": 1, "lcu/lcu_postgame_collector.py": 8, "main.py": 3, "modules/cache_engine.py": 4, "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 7, "ops/audit/lolmath_ds_sweep/gen_md.py": 8, "ops/loop/claude_stub.py": 2, "ops/loop/done_sentinel.py": 2, "ops/loop/executor.py": 1, "ops/loop/lanes.py": 1, "ops/loop/loop_controller.py": 34, "performance_tracker.py": 16, "scripts/rewind_scraper.py": 1, "tft/tft_live_analysis.py": 7, "tft/tft_state_reader.py": 2, "tools/bootstrap_env_check.py": 1, "tools/dev_cli.py": 2, "tools/lcu_agent.py": 1, "tools/run_phase2_perf.py": 13, "tools/run_phase2_smoke.py": 1, "tools/screen_agent.py": 1},
+    "E305": {"agents/daemon_slayer/antitank.py": 1, "agents/daemon_slayer/burst.py": 1, "coaches/aram_coach.py": 1, "core/decision_detector.py": 1, "core/ds_calibration.py": 1, "core/enemy_aware_stats.py": 1, "core/enemy_cc_threat_context.py": 1, "core/feature_policy.py": 1, "core/hz_choice_shadow.py": 1, "core/item_wpa.py": 1, "core/match_db.py": 1, "core/moon_proxy.py": 1, "core/opening_tendency.py": 1, "core/operator_notify.py": 1, "core/prompt_sanitize.py": 2, "core/replay_roster.py": 1, "core/rune_wpa.py": 1, "core/summoner_spell_wpa.py": 1, "dashboard/_champ_select_deterministic.py": 1, "dashboard/_deterministic_coaching.py": 2, "dashboard/_handler.py": 1, "dashboard/routes_dictionary.py": 1, "dashboard/routes_duo_synergy.py": 1, "dashboard/routes_pickban.py": 2, "dashboard/routes_vision_calibrator.py": 1, "dashboard/view_router_state.py": 1, "lcu/lcu_postgame_collector.py": 2, "main.py": 2, "modules/cache_engine.py": 1, "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 4, "ops/audit/lolmath_ds_sweep/g7_comp_harness.py": 1, "ops/audit/lolmath_ds_sweep/gen_md.py": 4, "ops/loop/adjudicator.py": 1, "ops/loop/claude_stub.py": 1, "ops/loop/done_sentinel.py": 1, "ops/loop/interrupt.py": 1, "ops/loop/loop_controller.py": 8, "performance_tracker.py": 4, "tft/sources/eog_file.py": 1, "tft/tft_live_analysis.py": 2, "tft/tft_state_reader.py": 1, "tools/champion_loadout_autogen.py": 1, "tools/ci_watchdog.py": 1, "tools/compare_101qq_vs_ddragon.py": 1, "tools/ddragon_mirror_refresh.py": 1, "tools/ds_feed_watch.py": 1, "tools/gated_live_probe.py": 1, "tools/lcu_agent.py": 3, "tools/moon_sync_poller.py": 1, "tools/probe_101qq_hero_rank_double.py": 1, "tools/rc_facts.py": 2, "tools/run_phase2_perf.py": 1, "tools/run_phase2_smoke.py": 1, "tools/screen_agent.py": 1, "tools/stop_claim_gate.py": 3},
 }
 
 # Census rows that sit in a frozen file (CLAUDE.md frozen list): counted, never edited from a lane.
@@ -204,8 +124,8 @@ def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E302", "E305"]
     # s185 C45a: tools/hotkey_listener.py went clean (E302 fixed beside the WA9 edit).
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [122, 81]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [27, 54]
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [121, 82]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [26, 55]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():
@@ -276,7 +196,7 @@ def test_every_site_has_its_rules_own_shape():
             else:
                 kinds[(rule, kind)] += 1
     assert not bad, f"sites that do not have their rule's shape: {bad}"
-    assert kinds == Counter({('E302', 'def'): 111, ('E302', 'class'): 11, ('E305', '1'): 65, ('E305', '0'): 16})
+    assert kinds == Counter({('E302', 'def'): 111, ('E302', 'class'): 10, ('E305', '1'): 66, ('E305', '0'): 16})
 
 
 def test_rules_are_preview_only():

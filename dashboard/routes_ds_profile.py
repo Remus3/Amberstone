@@ -65,8 +65,15 @@ Response shape (ok):
 
 Failure modes (mirror routes_ds_sweep):
   - 400  champion param missing / blank.
-  - 400  mode outside the four above, with a fixed text and the supported list
-         (RM-1330); the scorers are not called and nothing is cached.
+  - 400  ``{"ok": false, "error": "invalid champion param"}`` when the
+         champion is not 1..64 printable ASCII characters (a control
+         character, a non-ASCII name or digit, an over-long value;
+         S144-T-2497 / S144-T-2498). The value is never echoed, resolved,
+         computed or cached. Only an ASCII digit string of at most 9 digits
+         is read as an LCU key.
+  - 400  mode outside the four above (or not ASCII, S144-T-2499), with a
+         fixed text and the supported list (RM-1330); the scorers are not
+         called and nothing is cached.
   - 200  ok=false reason=no_profile axes=[] when the resolved champion has ZERO
          entries across ALL eight scorers (every headline == 0 AND every result
          carries empty spells/sources). Unknown champion lands here.
@@ -91,6 +98,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
 import threading
 import time
 from pathlib import Path
@@ -113,6 +122,25 @@ _CACHE_MAX = 256
 # RM-1330: the scorers only carry the mode on the result, so the route echoed
 # any label with ok=true. Same set as routes_ds_sweep (RM-1327).
 _SUPPORTED_MODES: tuple[str, ...] = ("SR", "ARAM", "ARENA", "BRAWL")
+
+# S144-T-2497 / S144-T-2498: the champion query value is a trust boundary.
+# A token is at most _CHAMPION_MAX_LEN printable ASCII characters (0x20-0x7E);
+# anything else (a control character, a non-ASCII name, a 60000-char value)
+# is a fixed 400, never echoed and never a cache key. Only an ASCII digit
+# string is an LCU key: str.isdigit() is True for superscripts, fullwidth
+# and Arabic-Indic digits, which raised out of int() (a 500) or resolved to a
+# real champion. DDragon ids are ASCII letters and digits (173 of 173 in the
+# mirror), so 64 is generous.
+_CHAMPION_MAX_LEN = 64
+_CHAMPION_TOKEN_RE = re.compile(rf"[\x20-\x7e]{{1,{_CHAMPION_MAX_LEN}}}")
+_ASCII_DIGITS_RE = re.compile(r"[0-9]+")
+# The longest digit string read as an LCU key (DDragon keys are 1-3 digits).
+_MAX_KEY_DIGITS = 9
+# S144-T-2500: the shape a DDragon mirror entry must have to enter the id
+# map: a "key" of 1..9 ASCII digits (or a non-bool int in that range) and an
+# "id" slug of ASCII letters and digits starting with a letter.
+_SLUG_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
+_MAX_LCU_KEY = 999_999_999
 
 # Floor for a per-axis maximum so the pct normalisation never divides by zero
 # on a degenerate / all-empty axis.
@@ -164,6 +192,22 @@ def _id_map_signature() -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size)
 
 
+def _mirror_key(raw: object) -> int | None:
+    # A DDragon ``key`` as a positive int, else None (S144-T-2500). DDragon
+    # writes the key as a string of ASCII digits ("67"); a non-bool int is
+    # accepted too. A bool (True read as 1), a float (67.9 read as 67), a
+    # signed or non-ASCII digit string and anything past 9 digits is None.
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if 0 < raw <= _MAX_LCU_KEY else None
+    if (isinstance(raw, str) and len(raw) <= _MAX_KEY_DIGITS
+            and _ASCII_DIGITS_RE.fullmatch(raw)):
+        key = int(raw)
+        return key if key > 0 else None
+    return None
+
+
 def _load_id_to_slug() -> dict[int, str]:
     """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Vayne'). Mirrors
     routes_ds_sweep._load_id_to_slug; fail-soft to {} on any error.
@@ -186,14 +230,14 @@ def _load_id_to_slug() -> dict[int, str]:
                 for entry in data.values():
                     if not isinstance(entry, dict):
                         continue
-                    key = entry.get("key")
+                    key = _mirror_key(entry.get("key"))
                     slug = entry.get("id")
-                    if not (key and slug):
+                    # S144-T-2500: a bool / float key or a non-slug id is
+                    # junk, never a champion (a dict's repr was a slug).
+                    if key is None or not (isinstance(slug, str)
+                                           and _SLUG_RE.fullmatch(slug)):
                         continue
-                    try:
-                        mapping[int(key)] = str(slug)
-                    except (TypeError, ValueError):
-                        continue
+                    mapping[key] = slug
             except Exception as exc:  # noqa: BLE001
                 log.warning("ds-profile: id_to_slug load failed: %s", exc)
         _ID_TO_SLUG_SIG = sig
@@ -216,14 +260,24 @@ def _resolve_champion(raw: str) -> str:
     frontend may pass cs.my_champion directly). A non-numeric token is taken as
     a slug verbatim. An unresolvable numeric falls through as the original
     string (the four scorers then fail-soft to an empty profile -> no_profile).
+
+    Numeric means ASCII digits only (S144-T-2497): ``str.isdigit`` also
+    accepts superscript, fullwidth and Arabic-Indic digits, which raised out
+    of ``int()`` or resolved to a real champion. A digit run longer than any
+    LCU key is never converted (``int`` refuses past 4300 digits).
     """
     s = (raw or "").strip()
     if not s:
         return ""
-    if s.isdigit():
+    if len(s) <= _MAX_KEY_DIGITS and _ASCII_DIGITS_RE.fullmatch(s):
         slug = _load_id_to_slug().get(int(s))
         return slug or s
     return s
+
+
+def _valid_champion_token(s: str) -> bool:
+    # True for 1.._CHAMPION_MAX_LEN printable ASCII characters (S144-T-2498).
+    return bool(_CHAMPION_TOKEN_RE.fullmatch(s))
 
 
 def _compute_results(champion: str, mode: str):
@@ -293,7 +347,12 @@ def _axis_maxima() -> dict[str, float]:
         for slug in slugs:
             heads = _headlines(_compute_results(slug, "SR"))
             for key, cur in maxima.items():
-                maxima[key] = max(cur, heads[key])
+                head = heads[key]
+                # S144-T-2501: one infinite headline for ANY champion was
+                # the axis max, so every champion's pct on that axis read 0
+                # until a restart. A non-finite headline is no maximum.
+                if math.isfinite(head):
+                    maxima[key] = max(cur, head)
         _AXIS_MAX = maxima
         _AXIS_MAX_SLUGS = slugs
         return maxima
@@ -301,7 +360,16 @@ def _axis_maxima() -> dict[str, float]:
 
 def _pct(score: float, axis_max: float) -> int:
     """0-100 percentile of ``score`` against the leaguewide axis max."""
-    if axis_max <= 0:
+    # An int in 0..100 for any finite score (S144-T-2501): a negative score
+    # used to give a negative pct, and a NaN max raised ValueError out of
+    # round(). A non-finite or non-positive max is 0. A NaN or -inf SCORE
+    # still raises ValueError / OverflowError, deliberately: that is an
+    # engine fault, and ``_compute`` raising it is the route's fixed 503
+    # (tests/test_routes_ds_profile_strict_json_s144q223.py pins it); a +inf
+    # score reads 100 and its payload is the strict dump's fixed 500.
+    if not (math.isfinite(axis_max) and axis_max > 0):
+        return 0
+    if math.isfinite(score) and score < 0:
         return 0
     return round(min(score / axis_max, 1.0) * 100)
 
@@ -459,15 +527,24 @@ def _serve_ds_profile(h) -> None:
             return
 
         champ_raw = (qs.get("champion") or [""])[0].strip()
-        champion = _resolve_champion(champ_raw)
-        if not champion:
+        # S144-T-2497 / S144-T-2498: a junk token is a fixed line, never the
+        # caller's value; nothing is resolved, computed or cached.
+        champ_error = ("champion param required" if not champ_raw
+                       else None if _valid_champion_token(champ_raw)
+                       else "invalid champion param")
+        if champ_error:
             h._send(400, _dumps({
                 "ok": False,
-                "error": "champion param required",
+                "error": champ_error,
             }), "application/json")
             return
+        champion = _resolve_champion(champ_raw)
 
-        mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
+        mode_raw = (qs.get("mode") or ["SR"])[0].strip()
+        # S144-T-2499: ASCII before folding - str.upper() maps the long s
+        # U+017F (the long s) to "S", so a non-ASCII "<long s>r" used to
+        # pass as SR.
+        mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
         if mode not in _SUPPORTED_MODES:
             h._send(400, _dumps({
                 "ok": False,

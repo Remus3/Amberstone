@@ -2,18 +2,18 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select T201`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-2164 findings in 328 files (re-pinned at the s180 repo landing; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+2167 findings in 328 files (re-pinned at the s180 repo landing and S144-T-2198; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-print family never runs, and no test named T201 (the logger-leak census and the print-conversion guard for
 three DS precompute CLIs look at other things). It is a stable rule (no preview flag is needed).
 
 What the sites are, so a reader does not have to re-derive them:
 
-- Ruff anchors one finding on the ``print`` name token of a call that is a whole expression statement (all 2164).
-- 2125 sit in a function body and 39 at module level; 2 are in a method and 2 in a function nested in another
+- Ruff anchors one finding on the ``print`` name token of a call that is a whole expression statement (all 2167).
+- 2128 sit in a function body and 39 at module level; 2 are in a method and 2 in a function nested in another
   function; none is in an ``async def``; 8 sit under an ``if __name__ == ...`` guard.
 - 300 pass ``file=`` (stderr or a handle), 45 pass ``flush=``, 62 are a bare ``print()`` blank line, none passes
-  ``end=``, ``sep=`` or a starred argument; 422 calls span more than one line.
-- By top-level directory: tools 1478, scripts 326, ops 225, docs 55, core 29, agents 26, coaches 18, tft 5 and
+  ``end=``, ``sep=`` or a starred argument; 424 calls span more than one line.
+- By top-level directory: tools 1481, scripts 326, ops 225, docs 55, core 29, agents 26, coaches 18, tft 5 and
   two in one repo-root file. They are mostly the output of command-line tools, so the prints are the product, not a
   stray debug call. The library-side rows (core, coaches, agents, tft, repo root: 80 sites in 20 files) are pinned
   separately so a new print in an importable module cannot hide inside the big tools / scripts counts.
@@ -35,6 +35,9 @@ use a logger if the module is imported, or add a row here on purpose if it is a 
   happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 2173 findings in 329 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -201,7 +204,7 @@ _CENSUS = {
     "tools/compare_101qq_vs_ddragon.py": 4,
     "tools/cost_health_watchdog.py": 1,
     "tools/credential_history_scan.py": 18,
-    "tools/daemon_slayer_build_orders_generate.py": 10,
+    "tools/daemon_slayer_build_orders_generate.py": 8,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 9,
     "tools/daemon_slayer_cdragon_spell_extract.py": 7,
     "tools/daemon_slayer_pickban_targets_generate.py": 9,
@@ -285,11 +288,11 @@ _CENSUS = {
     "tools/gated_g714_hp_curve.py": 3,
     "tools/gated_g715_crit_share.py": 3,
     "tools/gated_g717_arena_readback.py": 1,
-    "tools/gated_g718_carry_fold.py": 5,
+    "tools/gated_g718_carry_fold.py": 7,
     "tools/gated_live_probe.py": 1,
     "tools/gated_lx01_draft_check.py": 5,
     "tools/gated_lx02_payload_check.py": 3,
-    "tools/gated_lx03_session_check.py": 4,
+    "tools/gated_lx03_session_check.py": 5,
     "tools/gated_lx04_cast_check.py": 5,
     "tools/gated_lx05_tape_check.py": 3,
     "tools/gated_lx06_events_check.py": 7,
@@ -371,7 +374,7 @@ _CENSUS = {
     "tools/rofl_dedupe.py": 13,
     "tools/run_packaged_smoke.py": 29,
     "tools/run_phase2_perf.py": 22,
-    "tools/sanitize_agent6_reports.py": 7,
+    "tools/sanitize_agent6_reports.py": 10,
     "tools/session_intent.py": 6,
     "tools/session_steer.py": 5,
     "tools/shadow_archive_split.py": 3,
@@ -392,18 +395,18 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 7,
 }
 
-_TOTAL = 2169
+_TOTAL = 2173
 _FILES = 329
 _TOP_DIRS = {
-    "tools": 1481, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
+    "tools": 1485, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
     "<root>": 2,
 }
 _LIBRARY_DIRS = ("core", "coaches", "agents", "tft", "<root>")
 _LIBRARY_SITES = 80
 _LIBRARY_FILES = 20
 _SPLITS = {
-    "module_level": 39, "in_function": 2130, "method": 2, "nested": 2, "async": 0, "main_guard": 8,
-    "file_kw": 304, "flush_kw": 45, "end_kw": 0, "sep_kw": 0, "no_args": 62, "starred": 0, "multiline": 423,
+    "module_level": 39, "in_function": 2134, "method": 2, "nested": 2, "main_guard": 8,
+    "file_kw": 303, "flush_kw": 45, "no_args": 62, "multiline": 424,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

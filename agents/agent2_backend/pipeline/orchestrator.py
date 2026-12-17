@@ -124,14 +124,42 @@ def _select_roster(champs: Iterable[str], limit: int | None) -> list[str]:
     for champ in champs:
         if not isinstance(champ, str):
             raise TypeError("every champion name must be a str")
-        if champ not in seen:
-            seen.add(champ)
+        key = _dedupe_key(champ)
+        if key not in seen:
+            seen.add(key)
             roster.append(champ)
     if limit is not None:
         roster = roster[:limit]
     if not roster:
         raise ValueError("empty champion selection - coach cache left intact")
     return roster
+
+
+def _dedupe_key(champ: str) -> str:
+    """One key per scraped page (S144-T-2683).
+
+    The scrapers fetch and cache by ``champion_slug``, so "Ahri", "ahri",
+    " Ahri " and "Lee Sin" / "LeeSin" are one page; the first spelling wins.
+    A name the slug refuses has no page and keys on its raw value (a NUL
+    keeps it apart from every slug, which is only ASCII letters / digits).
+    """
+    try:
+        return champion_slug(champ)
+    except InvalidTarget:
+        return "\0" + champ
+
+
+def _has_usable_source(entries: dict[str, dict]) -> bool:
+    """Report whether at least one site source returned a page (S144-T-2684).
+
+    Only a site record carries ``status``; the curated record is local
+    presence, never evidence that a scrape worked.
+    """
+    return any(
+        src.get("status") == "ok"
+        for entry in entries.values()
+        for src in entry["sources"].values()
+    )
 
 
 class PipelineOrchestrator:
@@ -157,10 +185,21 @@ class PipelineOrchestrator:
 
     def champion_roster(self) -> list[str]:
         """Return the current champion list (as Riot champion IDs - e.g. ``Ahri``,
-        ``XinZhao``). Uses the most recent cached DDragon bundle."""
+        ``XinZhao``). Uses the most recent cached DDragon bundle.
+
+        Raises:
+            ValueError: the bundle has no champion map.
+
+        """
         champions = self.ddragon().champions()
-        # DDragon's champion.json has shape {"data": {"Ahri": {...}, ...}}
-        return sorted(champions.get("data", {}).keys())
+        # DDragon's champion.json has shape {"data": {"Ahri": {...}, ...}}.
+        # A malformed bundle is a ValueError naming it, not an AttributeError
+        # (S144-T-2686); an empty map still reaches _select_roster's refusal.
+        data = champions.get("data", {}) if isinstance(champions, dict) else None
+        if isinstance(data, dict):
+            return sorted(data.keys())
+        msg = "DDragon champion bundle has no champion map"
+        raise ValueError(msg)
 
     # ---- per-champion scrape ----------------------------------------
     def _scrape_one(self, champ: str, mode: str) -> dict:
@@ -228,6 +267,10 @@ class PipelineOrchestrator:
     ) -> dict:
         """Scrape all (or selected) champions for a mode and write the
         aggregated coach-cache JSON to ``data/coach_cache/<mode>.json``.
+
+        Raises:
+            ValueError: ``mode`` is unsupported or has no scraper mapping.
+
         """
         if mode not in SUPPORTED_MODES:
             raise ValueError(f"unsupported mode: {mode}")
@@ -251,6 +294,13 @@ class PipelineOrchestrator:
             if i == 1 or i % 10 == 0 or i == len(roster):
                 logger.info("  [%d/%d] %s", i, len(roster), champ)
             entries[champ] = self._scrape_one(champ, mode)
+
+        # S144-T-2684: a run in which no site returned a single page (network
+        # down, circuit open, robots block, only refused names) carries no
+        # information, so it never replaces the mode's previous cache.
+        if not _has_usable_source(entries):
+            msg = f"every site source failed for mode {mode} - coach cache left intact"
+            raise RuntimeError(msg)
 
         bundle = {
             "mode": mode,
@@ -335,15 +385,23 @@ def refresh_all(limit: int | None = None) -> dict[str, dict]:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Agent 2 data pipeline")
-    p.add_argument("--ddragon-only", action="store_true",
-                   help="Refresh DDragon cache only (skip scrapers)")
-    p.add_argument("--all", action="store_true",
-                   help="Refresh DDragon + every mode")
-    p.add_argument("--mode", choices=SUPPORTED_MODES, help="Refresh one mode")
-    p.add_argument("--champs", nargs="+", help="Limit scrape to specific champions")
-    p.add_argument("--limit", type=_positive_int, help="Cap champions per mode to N (>= 1)")
+    # S144-T-2685: exactly one action; a second one used to be ignored.
+    action = p.add_mutually_exclusive_group(required=True)
+    action.add_argument("--ddragon-only", action="store_true",
+                        help="Refresh DDragon cache only (skip scrapers)")
+    action.add_argument("--all", action="store_true",
+                        help="Refresh DDragon + every mode")
+    action.add_argument("--mode", choices=SUPPORTED_MODES, help="Refresh one mode")
+    p.add_argument("--champs", nargs="+",
+                   help="Limit scrape to specific champions (--mode only)")
+    p.add_argument("--limit", type=_positive_int,
+                   help="Cap champions per mode to N (>= 1; --mode or --all)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
+    if args.champs is not None and not args.mode:
+        p.error("--champs needs --mode")
+    if args.limit is not None and args.ddragon_only:
+        p.error("--limit does not apply to --ddragon-only")
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -355,14 +413,17 @@ def main(argv: list[str] | None = None) -> int:
         orch.refresh_ddragon()
         return 0
     if args.all:
-        orch.refresh_all(limit=args.limit)
+        results = orch.refresh_all(limit=args.limit)
+        # S144-T-2686: refresh_all records a failed mode and carries on, so
+        # the exit code is the only place a scheduler can see the failure.
+        failed = sorted(m for m, r in results.items() if "error" in r)
+        if failed:
+            logger.error("pipeline: %d mode(s) failed: %s", len(failed), ", ".join(failed))
+            return 1
         return 0
-    if args.mode:
-        orch.refresh_ddragon()
-        orch.refresh_mode(args.mode, champs=args.champs, limit=args.limit)
-        return 0
-    p.error("must pass --ddragon-only, --all, or --mode")
-    return 1   # unreachable
+    orch.refresh_ddragon()
+    orch.refresh_mode(args.mode, champs=args.champs, limit=args.limit)
+    return 0
 
 
 if __name__ == "__main__":

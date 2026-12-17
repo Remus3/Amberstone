@@ -34,9 +34,27 @@ read here is checked rather than assumed:
 - each task is re-read from the scheduler just before it is completed, so
   one that left READY or vanished since the snapshot is not overwritten,
   and a ``complete`` that returns None is not reported as dismissed.
+
+Second pass (s144 true-audit cycle 652, S144-T-2650):
+
+- an int ``max_age_hours`` past float range (10**400) raised OverflowError
+  out of ``math.isfinite``; a huge positive int is now the cap (sweeps
+  nothing) and a huge negative one the default, like their float twins;
+- ``ops`` is read at most ``_MAX_OPS`` elements (an endless iterable hung
+  the analyze thread) and an iterable that raises while read falls back to
+  ``ADVISORY_OPS`` with a warning instead of escaping the sweep;
+- junk arguments and task ids reach the log through ``_echo``: at most
+  ``_ECHO_MAX`` chars, and a repr that raises (an int past the str digit
+  limit) can no longer break the log record;
+- the re-read and the ``complete`` run under the scheduler's own ``_lock``
+  (an RLock in ``agents/agent1_lead/scheduler.py``) when it has one, so a
+  dispatcher cannot take the task between the two calls and have it
+  overwritten to COMPLETED.
 """
 from __future__ import annotations
 
+import contextlib
+import itertools
 import logging
 import math
 from collections.abc import Iterable
@@ -57,6 +75,41 @@ _MAX_AGE_HOURS_CAP = 24.0 * 365.0 * 1000.0
 # reads as fresh; beyond it the stamp is not trusted as an age basis.
 _FUTURE_SKEW = timedelta(minutes=5)
 _READY = "ready"
+# At most this many ``ops`` elements are read (the real sets hold two).
+_MAX_OPS = 256
+# A junk value echoed into a log line is cut to this many chars.
+_ECHO_MAX = 120
+# What a junk value's repr() or a junk ops iterable can raise: a broken
+# __repr__ / __iter__ (ValueError, TypeError, AttributeError, RuntimeError,
+# LookupError), an int past the str digit limit (ValueError), a self-nested
+# container (RecursionError), and arithmetic inside either (ArithmeticError).
+_JUNK_ERRORS = (
+    ValueError, TypeError, AttributeError, RuntimeError, LookupError,
+    ArithmeticError,
+)
+
+
+def _echo(value: object) -> str:
+    """Bounded, never-raising repr of a junk value for a log line."""
+    try:
+        text = repr(value)
+    except _JUNK_ERRORS:
+        text = "<" + type(value).__name__ + ">"
+    if len(text) > _ECHO_MAX:
+        text = text[: _ECHO_MAX - 3] + "..."
+    return text
+
+
+def _scheduler_lock(scheduler: object) -> contextlib.AbstractContextManager:
+    """Return the scheduler's own lock when it has a usable one, else a no-op."""
+    # ``Scheduler._lock`` is an RLock, so ``get`` and ``complete`` re-enter
+    # it from inside the block that holds it.
+    lock = getattr(scheduler, "_lock", None)
+    if callable(getattr(lock, "__enter__", None)) and callable(
+        getattr(lock, "__exit__", None),
+    ):
+        return lock
+    return contextlib.nullcontext()
 
 
 def _now_iso() -> str:
@@ -92,14 +145,21 @@ def _age_basis(task: Any, now: datetime) -> tuple[datetime, str] | None:
 
 def _valid_max_age(max_age_hours: Any) -> float:
     if (
+        not isinstance(max_age_hours, bool)
+        and isinstance(max_age_hours, int)
+        and max_age_hours > _MAX_AGE_HOURS_CAP
+    ):
+        # Compared as an int: float() of an int past float range raises.
+        return _MAX_AGE_HOURS_CAP
+    if (
         isinstance(max_age_hours, bool)
         or not isinstance(max_age_hours, (int, float))
-        or not math.isfinite(max_age_hours)
         or max_age_hours <= 0
+        or not math.isfinite(max_age_hours)
     ):
         logger.warning(
-            "advisory sweeper: invalid max_age_hours %r - using %s",
-            max_age_hours, DEFAULT_MAX_AGE_HOURS,
+            "advisory sweeper: invalid max_age_hours %s - using %s",
+            _echo(max_age_hours), DEFAULT_MAX_AGE_HOURS,
         )
         return float(DEFAULT_MAX_AGE_HOURS)
     return min(float(max_age_hours), _MAX_AGE_HOURS_CAP)
@@ -110,9 +170,20 @@ def _valid_ops(ops: Any) -> frozenset[str]:
         return frozenset({ops})
     if not isinstance(ops, Iterable):
         if ops is not None:
-            logger.warning("advisory sweeper: invalid ops %r - using default", ops)
+            logger.warning(
+                "advisory sweeper: invalid ops %s - using default", _echo(ops),
+            )
         return ADVISORY_OPS
-    return frozenset(o for o in ops if isinstance(o, str))
+    try:
+        return frozenset(
+            o for o in itertools.islice(ops, _MAX_OPS) if isinstance(o, str)
+        )
+    except _JUNK_ERRORS as e:
+        logger.warning(
+            "advisory sweeper: invalid ops (%s: %s) - using default",
+            type(e).__name__, _echo(e),
+        )
+        return ADVISORY_OPS
 
 
 def sweep_stale(
@@ -159,20 +230,26 @@ def sweep_stale(
         age_h = round((now - stamp).total_seconds() / 3600.0, 2)
         try:
             # Re-read just before completing: the snapshot may be stale
-            # (a dispatcher picked the task up, or it was removed).
-            current = scheduler.get(tid)
-            if getattr(current, "status", None) != _READY:
-                continue
-            result = {
-                "source": "auto-stale",
-                "age_hours": age_h,
-                "age_basis": basis_name,
-                "dismissed_at": _now_iso(),
-                "prior_status": _READY,
-            }
-            done = scheduler.complete(tid, result=result)
+            # (a dispatcher picked the task up, or it was removed). Both
+            # calls run under the scheduler's lock so nothing can move the
+            # task out of READY between them.
+            with _scheduler_lock(scheduler):
+                current = scheduler.get(tid)
+                if getattr(current, "status", None) != _READY:
+                    continue
+                result = {
+                    "source": "auto-stale",
+                    "age_hours": age_h,
+                    "age_basis": basis_name,
+                    "dismissed_at": _now_iso(),
+                    "prior_status": _READY,
+                }
+                done = scheduler.complete(tid, result=result)
         except Exception as e:                  # noqa: BLE001
-            logger.warning("auto-dismiss %r failed: %s", tid, e)
+            logger.warning(
+                "auto-dismiss %s failed: %s: %s",
+                _echo(tid), type(e).__name__, _echo(e),
+            )
             continue
         if done is None:
             continue

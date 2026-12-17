@@ -37,7 +37,12 @@ Sub-commands (all READ-ONLY: no network, no write, no tick):
       it, so at least two later waves have spawned under any interval of
       30 s or less), TOO_EARLY, NO_EVENT, EXTRACTS_DISAGREE (the two extracts
       read the same stream, so differing times void the read), FIELDS_MISSING
-      (neither key present: an RC build without the extracts), NOT_IN_GAME.
+      (an in-game snapshot lacks either extract key: an RC build without
+      it), NOT_ONE_GAME (an earlier snapshot holds a spawn time a later one
+      lacks - the Live Client event list is cumulative under either answer,
+      so the files are not one game's stream), NOT_IN_GAME. A time is a
+      reading only when it is a real int / float (never a bool) in
+      0..MAX_CLOCK_S, the bound production's ``_event_time`` applies.
   clocks --anchor S [--spawns S,...] [--until S] [--observed M:SS,...]
       The cannon SPAWN times each clock predicts: ``event_callouts`` from the
       anchor (via the G2-39 tool, which walks ``wave_callout`` itself) and
@@ -45,6 +50,10 @@ Sub-commands (all READ-ONLY: no network, no write, no tick):
       ONCE case; pass ``--spawns`` with the captured times for REPEATS). With
       ``--observed`` (the game clock each cannon wave LEFT the nexus) it grades
       both: BOTH_MATCH, CALLOUTS_ONLY, TIMING_ONLY, NEITHER; else SCHEDULE.
+
+Clock arguments are ``M:SS`` or plain seconds in ASCII digits only, at most
+MAX_CLOCK_S; ``--until`` must be after ``--anchor``; ``--tolerance-s`` must be
+finite, non-negative and below MAX_TOLERANCE_S.
 
 Exit 0 = ONCE / REPEATS / BOTH_MATCH / a schedule printed; 3 = any other
 verdict; 2 = an input file is missing or unreadable, or a bad argument.
@@ -54,6 +63,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -79,15 +89,33 @@ ONCE_MIN_WAIT_S = 75.0
 # The first wave spawns near 1:05; a clock below this has nothing to show yet.
 FIRST_WAVE_BY_S = 95.0
 
+# The plausibility bound production applies to a Live Client EventTime
+# (``dashboard/_liveclient.py`` ``_MAX_GAME_S``, pinned equal by a test). A time
+# outside 0..MAX_CLOCK_S is junk, not a reading: an int past float range raised
+# OverflowError out of the whole run, and two finite extremes (-1e308, 1e308)
+# made the median gap inf, a bare Infinity in --json.
+MAX_CLOCK_S = 10 ** 6
+# Below half the shortest wave interval in the wiki table (20 s after 25:00):
+# a tolerance this wide or wider can call any observed clock a hit.
+MAX_TOLERANCE_S = 10.0
+
 _SCAN_MAX = 400
 _STEP_EPS_S = 0.01
+_CLOCK_ARG = re.compile(r"[0-9]+:[0-9]{2}|[0-9]+(?:\.[0-9]+)?")
+_EXTRACT_KEYS = ("minion_spawn_events", "minion_events")
+_DESCRIPTION = "gated_g245_spawn_stream.py - read-only grader for G2-45."
 
 
+# A real int / float (never a bool) in 0..MAX_CLOCK_S as a float, else None.
+# An int is range-checked BEFORE ``float()``, which raises OverflowError past
+# float range; NaN fails both comparisons, so it is never a reading.
 def _finite(v: Any) -> Optional[float]:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
+    if isinstance(v, int):
+        return float(v) if 0 <= v <= MAX_CLOCK_S else None
     f = float(v)
-    return f if math.isfinite(f) else None
+    return f if 0.0 <= f <= MAX_CLOCK_S else None
 
 
 def _times(rows: Any, key: str) -> Optional[list[float]]:
@@ -108,10 +136,15 @@ def read_snapshot(state: Any) -> Optional[dict]:
         return None
     spawn = _times(lc.get("minion_spawn_events"), "spawn_at_s")
     anchor = _times(lc.get("minion_events"), "at_s")
+    missing = [k for k, v in zip(_EXTRACT_KEYS, (spawn, anchor)) if v is None]
     return {
         "game_time_s": _finite(lc.get("game_time_s")),
         "spawn_times": spawn,
         "anchor_times": anchor,
+        "fields_missing": missing,
+        # Read only when ``fields_missing`` is empty: grade_stream returns
+        # FIELDS_MISSING first, so one absent key is a build without it, never
+        # two times that differ.
         "extracts_agree": spawn == anchor,
     }
 
@@ -121,29 +154,37 @@ def grade_stream(snapshots: list[Optional[dict]]) -> dict:
     live = [s for s in snapshots if s is not None]
     out: dict = {"verdict": "NOT_IN_GAME", "snapshots": len(snapshots),
                  "in_game": len(live), "game_time_s": None, "spawn_times": [],
-                 "median_gap_s": None, "cumulative": None}
+                 "median_gap_s": None, "cumulative": None, "fields_missing": []}
     if not live:
-        return out
-    if not all(s["extracts_agree"] for s in live):
-        out["verdict"] = "EXTRACTS_DISAGREE"
         return out
     timed = [s for s in live if s["game_time_s"] is not None]
     newest = max(timed, key=lambda s: s["game_time_s"]) if timed else live[-1]
     gt = newest["game_time_s"]
     out["game_time_s"] = gt
-    if newest["spawn_times"] is None:
-        # Neither extract key is a list: an RC build without them, not a
-        # stream that carried no event.
+    missing = sorted({k for s in live for k in s["fields_missing"]})
+    if missing:
+        # An extract key is not a list in some in-game snapshot: an RC build
+        # without it, not a stream that carried no event, and nothing to
+        # compare the other extract against.
+        out["fields_missing"] = missing
         out["verdict"] = "FIELDS_MISSING"
         return out
-    distinct = sorted(set(newest["spawn_times"] or []))
+    if not all(s["extracts_agree"] for s in live):
+        out["verdict"] = "EXTRACTS_DISAGREE"
+        return out
+    distinct = sorted(set(newest["spawn_times"]))
     out["spawn_times"] = distinct
-    # A per-wave stream is cumulative-past: every time an earlier snapshot
-    # held must still be in a later one. Reported, not graded.
+    # The Live Client event list is cumulative under EITHER answer to (1): an
+    # event, once emitted, stays in every later read. A time an earlier
+    # snapshot held that a later one lacks means the files are not one game's
+    # stream (a second game, or a hand-edited file), so nothing is graded.
     ordered = sorted(timed, key=lambda s: s["game_time_s"])
     out["cumulative"] = all(
-        set(a["spawn_times"] or []) <= set(b["spawn_times"] or [])
+        set(a["spawn_times"]) <= set(b["spawn_times"])
         for a, b in zip(ordered, ordered[1:]))
+    if not out["cumulative"]:
+        out["verdict"] = "NOT_ONE_GAME"
+        return out
     if len(distinct) >= 2:
         gaps = [b - a for a, b in zip(distinct, distinct[1:])]
         gaps.sort()
@@ -203,10 +244,31 @@ def _hits(predicted: list[float], observed: list[float], tol: float) -> list[dic
     return pairs
 
 
+# ``v`` as a game-clock float, or ValueError naming ``name``.
+def _check_clock(name: str, v: object) -> float:
+    f = _finite(v)
+    if f is None:
+        msg = f"{name} must be a number in 0..{MAX_CLOCK_S} s"
+        raise ValueError(msg)
+    return f
+
+
 def grade_clocks(anchor_s: float, spawns: Optional[list[float]] = None,
                  until_s: float = DEFAULT_UNTIL_S,
                  observed: Optional[list[float]] = None,
                  tolerance_s: float = DEFAULT_TOLERANCE_S) -> dict:
+    anchor_s = _check_clock("anchor", anchor_s)
+    until_s = _check_clock("until", until_s)
+    if until_s <= anchor_s:
+        msg = "until must be after the anchor"
+        raise ValueError(msg)
+    spawns = [_check_clock("spawn", s) for s in spawns] if spawns else None
+    observed = [_check_clock("observed", s) for s in observed] if observed else None
+    tol = tolerance_s
+    if isinstance(tol, bool) or not isinstance(tol, (int, float)) \
+            or not 0.0 <= tol < MAX_TOLERANCE_S:
+        msg = f"tolerance must be finite, 0 <= t < {MAX_TOLERANCE_S}"
+        raise ValueError(msg)
     callouts = predicted_cannons(anchor_s, until_s)
     timing = timing_cannons(spawns or [anchor_s], until_s)
     div = first_divergence(callouts, timing)
@@ -237,24 +299,43 @@ def grade_clocks(anchor_s: float, spawns: Optional[list[float]] = None,
     return out
 
 
+# One CLI clock: ASCII ``M:SS`` or plain seconds, at most MAX_CLOCK_S.
+# ``parse_clock`` alone reads str.isdigit / float() digits, so Arabic-Indic
+# digits, "1_0" and "1e3" were clocks; the ASCII grammar is checked first.
+def _arg_clock(text: str) -> float:
+    t = text.strip()
+    if not (t.isascii() and _CLOCK_ARG.fullmatch(t)):
+        msg = f"bad clock {ascii(t)[:40]}"
+        raise ValueError(msg)
+    return _check_clock("clock", parse_clock(t))
+
+
+# Comma list of clocks; blank text is no list, a blank item is refused.
 def _clock_list(text: str) -> list[float]:
-    return [parse_clock(p) for p in text.split(",") if p.strip()]
+    if not text.strip():
+        return []
+    return [_arg_clock(p) for p in text.split(",")]
 
 
 def _load(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+    # utf-8-sig: a BOM-prefixed save (PowerShell 5.1 Set-Content -Encoding
+    # UTF8) is the same JSON, not an unreadable file.
+    return json.loads(path.read_bytes().decode("utf-8-sig"))
 
 
 def _emit(result: dict, as_json: bool) -> None:
     if as_json:
-        print(json.dumps(result, indent=2, sort_keys=True))
+        # Every number here passed _finite or _check_clock, so a non-finite
+        # value is a bug to surface, never a bare NaN / Infinity token.
+        print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
         return
     for k in sorted(result):
         print(f"{k}: {result[k]}")
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    # ``__doc__`` is None under ``python -OO``; the first line is the fallback.
+    p = argparse.ArgumentParser(description=(__doc__ or _DESCRIPTION).splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("stream")
     s.add_argument("files", nargs="+", type=Path)
@@ -273,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
         for f in args.files:
             try:
                 snaps.append(read_snapshot(_load(f)))
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, RecursionError) as exc:
                 print(f"unreadable: {f.name}: {type(exc).__name__}", file=sys.stderr)
                 return 2
         result = grade_stream(snaps)
@@ -281,9 +362,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result["verdict"] in ("ONCE", "REPEATS") else 3
 
     try:
-        anchor = parse_clock(args.anchor)
+        anchor = _arg_clock(args.anchor)
         spawns = _clock_list(args.spawns) or None
-        until = parse_clock(args.until)
+        until = _arg_clock(args.until)
         observed = _clock_list(args.observed)
         result = grade_clocks(anchor, spawns, until, observed, args.tolerance_s)
     except ValueError as exc:

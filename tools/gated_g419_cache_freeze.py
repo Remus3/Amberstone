@@ -80,6 +80,10 @@ FROZEN_SPAN_S = 10.0
 MIN_OK = 10
 GRACE_S = 90.0
 MAX_SAMPLES = 1800
+# A longer gap is not a sampler any more; 1e308 made time.sleep raise OverflowError
+# and 86400 waited a day per sample in silence.
+MAX_INTERVAL_S = 60.0
+MAX_REFUSAL_CHARS = 300
 TFT_STANDALONE = "tft_standalone"
 FROZEN_CAUSES = ("the cache poll task froze and did not self-heal (G4-19)",
                  "liveclient_summary raised and its outer except returned {}",
@@ -92,6 +96,13 @@ RELOAD_MODULE = "core.liveclient_cache"
 RESULTS_REL = Path("ops") / "runtime" / "control" / "results"
 _ENDED_RE = re.compile(r"^(\d\d):(\d\d):(\d\d)(?:\.\d+)?\s.*liveclient_cache poll task ended")
 _LOG_NAME_RE = re.compile(r"(\d{4})-(\d\d)-(\d\d)\.log$")
+# _get_json notes an HTTP failure as "HTTPError: HTTP Error <code>: <reason>". Only
+# that exact head is a 404; a bare "404" substring also matched a parse error at
+# column 404 and called a broken relay NO_GAME.
+_HTTP_404_RE = re.compile(r"HTTPError: HTTP Error 404\b", re.ASCII)
+# Riot gameMode values are short upper-case tokens (CLASSIC, ARAM, KIWI, CHERRY,
+# TFT); anything else from the relay is not echoed into the report.
+_GAME_MODE_RE = re.compile(r"[A-Za-z0-9_]{1,32}", re.ASCII)
 
 
 def _finite(value: Any) -> bool:
@@ -104,7 +115,7 @@ def _finite(value: Any) -> bool:
 
 
 def _is_404(err: Optional[str]) -> bool:
-    return bool(err) and "404" in str(err)
+    return isinstance(err, str) and _HTTP_404_RE.match(err) is not None
 
 
 def classify_sample(relay: Any, relay_err: Optional[str], state: Any,
@@ -122,8 +133,9 @@ def classify_sample(relay: Any, relay_err: Optional[str], state: Any,
     game = data.get("gameData") if isinstance(data.get("gameData"), dict) else {}
     if _finite(game.get("gameTime")):
         out["game_time_s"] = round(float(game["gameTime"]), 1)
-    if isinstance(game.get("gameMode"), str):
-        out["game_mode"] = game["gameMode"]
+    mode = game.get("gameMode")
+    if isinstance(mode, str) and _GAME_MODE_RE.fullmatch(mode):
+        out["game_mode"] = mode
     ts = relay.get("ts")
     age = now - ts if _finite(ts) else None
     out["relay_age_s"] = None if age is None else round(age, 2)
@@ -201,7 +213,13 @@ def parse_started_at(text: Any) -> datetime:
     dt = datetime.fromisoformat(text)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone().replace(tzinfo=None)
+    try:
+        local = dt.astimezone().replace(tzinfo=None)
+        local.timestamp()  # count_reloads needs it; year 1 raises OSError on Windows
+    except (OverflowError, OSError) as exc:
+        msg = "started_at is outside the representable local range"
+        raise ValueError(msg) from exc
+    return local
 
 
 def find_respawns(events: list, started_local: datetime, grace_s: float = GRACE_S,
@@ -256,7 +274,12 @@ def _base(arg: Optional[str]) -> Path:
 
 
 def _read_health(base: Path) -> dict:
-    doc = json.loads((base / "ops" / "runtime" / "health.json").read_text(encoding="utf-8"))
+    text = (base / "ops" / "runtime" / "health.json").read_text(encoding="utf-8")
+    try:
+        doc = json.loads(text)
+    except RecursionError as exc:
+        msg = "health.json nests too deep to parse"
+        raise ValueError(msg) from exc
     if not isinstance(doc, dict):
         raise ValueError("health.json is not an object")
     return doc
@@ -288,8 +311,8 @@ def build_parser() -> argparse.ArgumentParser:
 def run(args: argparse.Namespace, probe=_probe_once, sleep=time.sleep) -> int:
     if args.cmd == "sample":
         if not 1 <= args.samples <= MAX_SAMPLES or not _finite(args.interval) \
-                or args.interval < 0:
-            raise ValueError("samples must be 1..1800 and interval a finite >= 0")
+                or not 0 <= args.interval <= MAX_INTERVAL_S:
+            raise ValueError("samples must be 1..1800 and interval a finite 0..60 s")
         samples = []
         for i in range(args.samples):
             if i:
@@ -315,12 +338,27 @@ def run(args: argparse.Namespace, probe=_probe_once, sleep=time.sleep) -> int:
     return 0 if result["self_heal_exercised"] else 4
 
 
+def refusal_line(exc: BaseException) -> str:
+    """One ASCII, capped REFUSED line that names no path."""
+    # An OSError's str() carries the file name (a machine path); only its
+    # strerror is kept. Any other message is ASCII-escaped (an echoed non-ASCII
+    # argument could not be printed to a cp1252 console) and capped.
+    if isinstance(exc, OSError):
+        detail = exc.strerror if isinstance(exc.strerror, str) else ""
+    else:
+        detail = str(exc)
+    line = f"REFUSED: {type(exc).__name__}" + (f": {detail}" if detail else "")
+    line = line.encode("ascii", "backslashreplace").decode("ascii")
+    line = " ".join(line.split())
+    return line[:MAX_REFUSAL_CHARS]
+
+
 def main(argv: Optional[list] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return run(args)
     except (ValueError, KeyError, TypeError, OSError) as exc:
-        print(f"REFUSED: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(refusal_line(exc), file=sys.stderr)
         return 2
 
 

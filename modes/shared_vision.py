@@ -10,6 +10,7 @@ Each mode subclasses GameVisionReader and provides its own extraction prompt.
 
 import json
 import logging
+import math
 import re
 import time
 from pathlib import Path
@@ -72,18 +73,23 @@ def _capture_screen() -> Optional[str]:
         )
         with urllib.request.urlopen(req, timeout=_FRAME_TIMEOUT) as r:
             data = _j.loads(r.read())
-        b64 = data.get("b64")
-        if not b64:
+        # S144-T-2185: only a non-empty str is a frame. A non-dict payload or
+        # a non-str b64 (int, list) used to be served as a frame (or counted
+        # as a fetch failure); both now read as an empty payload.
+        b64 = data.get("b64") if isinstance(data, dict) else None
+        if not b64 or not isinstance(b64, str):
             logger.debug("latest-frame: empty payload")
             return None
         raw_age = time.time() - float(data.get("ts", 0))
-        if raw_age < -_FRAME_MAX_SKEW_S:
+        if not raw_age >= -_FRAME_MAX_SKEW_S:
             # Frame stamped in the FUTURE by more than clock jitter allows.
             # The previous max(0.0, ...) clamped this to zero age, so an
             # untrustworthy frame read as perfectly fresh and sailed through
             # the hard cap below - fail-open, the exact case the cap exists to
             # stop. Report it as unusably stale instead. Same root cause as the
             # core/liveclient_cache.Snapshot.age_s fix in this slice.
+            # S144-T-2184: written as `not >=` so a NaN ts lands here too;
+            # max(0.0, nan) is 0.0, which served a NaN-stamped frame as fresh.
             raw_age = _FRAME_UNKNOWN_AGE_S
         age = max(0.0, raw_age)
         if age > _FRAME_HARD_AGE_S:
@@ -154,33 +160,55 @@ def _liveclient_flat_fields(data: dict) -> dict:
     structurally lacks (tower HP, fight_state, augments, ally HP bars) are
     simply not emitted - fuse_reads then records the CV read as fallback.
     """
-    ap = data.get("activePlayer") or {}
-    all_p = [p for p in (data.get("allPlayers") or []) if isinstance(p, dict)]
-    my_name = (ap.get("summonerName") or ap.get("riotIdGameName") or "").split("#")[0]
+    # S144-T-2180: a wrong-typed envelope piece reads as absent instead of
+    # raising (an AttributeError lost the whole shadow record).
+    ap = _dict_or_empty(data.get("activePlayer"))
+    players = data.get("allPlayers")
+    all_p = [p for p in players if isinstance(p, dict)] if isinstance(players, list) else []
+    my_name = _name_head(ap.get("summonerName")) or _name_head(ap.get("riotIdGameName"))
+    my_champ = ap.get("championName") if isinstance(ap.get("championName"), str) else ""
     me = None
     for p in all_p:
-        pn = (p.get("summonerName") or "").split("#")[0]
-        if pn == my_name or p.get("championName") == ap.get("championName"):
+        # S144-T-2182: an empty name or champion never matches an empty one,
+        # so a nameless active player no longer adopts a stranger's row.
+        pn = _name_head(p.get("summonerName"))
+        if (my_name and pn == my_name) or (my_champ and p.get("championName") == my_champ):
             me = p
             break
     out: dict = {}
-    try:
-        if ap.get("currentGold") is not None:
-            out["gold"] = int(float(ap["currentGold"]))
-        if ap.get("level") is not None:
-            out["level"] = int(ap["level"])
-    except (TypeError, ValueError):
-        # Malformed numerics: drop the field, keep the rest of the read.
-        pass
-    sc = (me or {}).get("scores") or {}
+    # S144-T-2179 / S144-T-2181: each numeric stands alone (a junk gold no
+    # longer drops a good level), Infinity / NaN / bool / negative read as
+    # absent instead of raising OverflowError or counting True as 1.
+    for key, raw in (("gold", ap.get("currentGold")), ("level", ap.get("level"))):
+        if (n := _finite_count(raw)) >= 0:
+            out[key] = n
+    sc = _dict_or_empty((me or {}).get("scores"))
     if sc:
-        cs = sc.get("creepScore")
-        if isinstance(cs, (int, float)):
-            out["cs"] = int(cs)
-        out["kda"] = (
-            f"{sc.get('kills', 0)}/{sc.get('deaths', 0)}/{sc.get('assists', 0)}"
-        )
+        if (n := _finite_count(sc.get("creepScore"))) >= 0:
+            out["cs"] = n
+        kda = [_finite_count(sc.get(k, 0)) for k in ("kills", "deaths", "assists")]
+        if min(kda) >= 0:
+            out["kda"] = "/".join(str(n) for n in kda)
     return out
+
+
+def _dict_or_empty(value: object) -> dict:
+    """Return value when it is a dict, else a new empty dict."""
+    return value if isinstance(value, dict) else {}
+
+
+def _name_head(value: object) -> str:
+    """Return the part of a str name before any '#' tag; '' for a non-str."""
+    return value.split("#")[0] if isinstance(value, str) else ""
+
+
+def _finite_count(value: object) -> int:
+    """Return a finite, non-negative real number as an int (truncated), else -1."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return -1
+    if isinstance(value, int):
+        return value if value >= 0 else -1
+    return int(value) if math.isfinite(value) and value >= 0 else -1
 
 
 def _log_fusion_shadow(cv_reads) -> None:
@@ -204,7 +232,8 @@ def _log_fusion_shadow(cv_reads) -> None:
         if not isinstance(data, dict):
             return
         lc = _liveclient_flat_fields(data)
-        live_stale = float(getattr(snap, "age_s", 0.0)) > _LIVECLIENT_STALE_S
+        # S144-T-2183: `not <=` so a NaN age reads as stale, not as fresh.
+        live_stale = not float(getattr(snap, "age_s", 0.0)) <= _LIVECLIENT_STALE_S
         from core.vision_fusion import fuse_reads
         fused = fuse_reads(lc, cv_reads, live_stale=live_stale)
         disagree = sorted(
@@ -214,7 +243,7 @@ def _log_fusion_shadow(cv_reads) -> None:
             "ts": time.time(),
             "live_stale": live_stale,
             "live_client": lc,
-            "cv_reads": dict(cv_reads),
+            "cv_reads": cv_reads,
             "fused": fused,
             "disagree_fields": disagree,
             "disagreement": bool(disagree),
@@ -222,12 +251,33 @@ def _log_fusion_shadow(cv_reads) -> None:
         path = _fusion_shadow_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         # Single write of one full line: readers of the JSONL lane never
-        # see a torn record (R101 writer precedent).
-        line = json.dumps(rec, ensure_ascii=True, default=str) + "\n"
+        # see a torn record (R101 writer precedent). S144-T-2183: the record
+        # is copied through _json_safe first, so a NaN / Infinity read lands
+        # as null (a bare NaN token is not JSON) and a cycle cannot raise.
+        rec = _json_safe(rec)
+        line = json.dumps(rec, ensure_ascii=True, allow_nan=False, default=str) + "\n"
         with path.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(line)
     except Exception as exc:  # noqa: BLE001 - shadow lane must never raise
         logger.debug("fusion shadow log failed: %s", exc)
+
+
+# Nesting cap for a shadow record copy: the record itself is 3 deep, a CV
+# read adds its own value shapes; anything deeper (or a cycle) becomes null.
+_SHADOW_MAX_DEPTH = 8
+
+
+def _json_safe(value: object, depth: int = 0) -> object:
+    """Copy value for a strict JSON dump: non-finite floats and over-deep containers become None."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, (dict, list, tuple)) and depth >= _SHADOW_MAX_DEPTH:
+        return None
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v, depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v, depth + 1) for v in value]
+    return value
 
 
 class GameVisionReader:
@@ -303,6 +353,11 @@ class GameVisionReader:
         if not img:
             return None
         raw = self._extract(img)
+        if not isinstance(raw, dict):
+            # S144-T-2186: a list / number / string / NaN reply from the
+            # direct path is not a reading; it used to reach _postprocess
+            # and the coach as a non-dict.
+            return None
         if raw:
             raw = self._postprocess(raw)
             self._last = raw
@@ -441,6 +496,9 @@ class GameVisionReader:
             except Exception:  # noqa: BLE001
                 pass
             raw = re.sub(r"^```(?:json)?", "", raw).strip().strip("`")
+            # Any JSON value comes back as-is: dashboard/_screen_read.py's
+            # override maps a non-object to {} (its empty_note), so the
+            # dict-only gate lives in read(), not here (S144-T-2186).
             return json.loads(raw)
         except json.JSONDecodeError as exc:
             logger.warning("Vision JSON parse failed: %s", exc)

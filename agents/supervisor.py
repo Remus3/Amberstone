@@ -597,7 +597,8 @@ class Supervisor:
                 # RM-853: last_error is persisted to task_queue.jsonl and
                 # served by /api/task/<id> (through the :8888 proxy), so it
                 # is a fixed line. The cause and its traceback are logged
-                # once, scrubbed (this logger has no scrub filter).
+                # once, scrubbed here (the logger's ScrubFilter, S144-T-2568,
+                # is only the backstop).
                 log.error("task %s failed: %s: %s | %s",
                           _scrub_log_text(str(task.id)), type(e).__name__,
                           _scrub_log_text(str(e)),
@@ -1014,8 +1015,8 @@ class Supervisor:
         except Exception as e:  # noqa: BLE001
             # RM-838: /api/env serves this summary (through the :8888 proxy)
             # as auto_analyze.last_summary, so it carries a fixed line. The
-            # cause and its traceback are logged once, scrubbed (this logger
-            # has no scrub filter).
+            # cause and its traceback are logged once, scrubbed here (the
+            # logger's ScrubFilter, S144-T-2568, is only the backstop).
             log.error("auto-analyze failed: %s: %s | %s", type(e).__name__,
                       _scrub_log_text(str(e)),
                       _scrub_log_text(traceback.format_exc()))

@@ -5,16 +5,16 @@ over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` p
 ``ops/fleet_kit`` and the agent3 suite. The rule had no ratchet (the size family PLR0904 / PLR0911 / PLR0912 / PLR0913 /
 PLR0914 / PLR0915 / PLR0916 / PLR0917 / PLR1702 was pinned in S144-P-787 to S144-P-796).
 
-1429 findings in 417 files (re-pinned at the s180 repo landing). Each finding is one numeric literal that is an operand of a comparison and is not one of
+1425 findings in 416 files (re-pinned at the s180 repo landing, at S144-T-2198 and at S144-T-2243). Each finding is one numeric literal that is an operand of a comparison and is not one of
 the values ruff allows (0, 1, -1, 0.0, 1.0; a str or bytes literal is never flagged, a literal inside a tuple on the
-right of ``in`` is not a comparison operand). By the AST: 1235 are a plain int, 180 a plain float and 14 a signed
-number (a unary minus over a literal); 1373 are the comparator and 56 the left operand (``2 < x``); 211 sit in a
-chained comparison (``a <= x <= b``) and 286 in an equality-only comparison. 324 are in 130 ``tools/`` files, 28 in
+right of ``in`` is not a comparison operand). By the AST: 1232 are a plain int, 179 a plain float and 14 a signed
+number (a unary minus over a literal); 1369 are the comparator and 56 the left operand (``2 < x``); 211 sit in a
+chained comparison (``a <= x <= b``) and 286 in an equality-only comparison. 321 are in 130 ``tools/`` files, 28 in
 10 frozen or packaged-app files (``ops/launcher/``, ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py``, ``app/``,
 ``lcu/lcu_client.py``, ``main.py`` and the frozen ``core/`` modules); the largest single file is
 ``game_reader/snapshot_normalizer.py`` at 58. The idiom is a threshold, a status code or a clamp bound written where
 it is read (``len(x) >= 2``, ``status == 200``, ``score > 0.5``); naming each one is a per-site readability choice
-and a rewrite of 1429 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
+and a rewrite of 1425 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
 rewritten.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -27,6 +27,9 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s182 Comp Book merge: +3 findings (``dashboard/routes_tft.py`` 2: the select route's comp-id and
 set bounds; ``tft/compbook_files.py`` 1: the set-id bound), 1436 in 421 files.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 1426 findings in 418 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -60,9 +63,8 @@ _CENSUS = {
     "agents/agent0_gatekeeper/evaluator.py": 4,
     "agents/agent1_lead/scheduler.py": 3,
     "agents/agent2_backend/game_ingest.py": 4,
-    "agents/agent2_backend/win_reconcile.py": 1,
     "agents/agent4_coach_mentor/analyzer.py": 6,
-    "agents/agent4_coach_mentor/ui_applier.py": 4,
+    "agents/agent4_coach_mentor/ui_applier.py": 2,
     "agents/agent7_context/ui_feedback.py": 3,
     "agents/daemon_slayer/_ability_base_overrides.py": 1,
     "agents/daemon_slayer/_ability_wiki_damage_registry.py": 1,
@@ -225,7 +227,6 @@ _CENSUS = {
     "dashboard/routes_diag.py": 2,
     "dashboard/routes_draft_score.py": 2,
     "dashboard/routes_ds_shape.py": 1,
-    "dashboard/routes_ds_skill_order.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_loadout.py": 3,
     "dashboard/routes_lobby_aux.py": 5,
@@ -458,7 +459,7 @@ _CENSUS = {
     "tools/rofl_dedupe.py": 2,
     "tools/rofl_tracked_backfill.py": 4,
     "tools/run_packaged_smoke.py": 2,
-    "tools/sanitize_agent6_reports.py": 4,
+    "tools/sanitize_agent6_reports.py": 1,
     "tools/screen_agent.py": 3,
     "tools/session_checklist.py": 1,
     "tools/shadow_archive_split.py": 1,
@@ -547,11 +548,11 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1433
-    assert len(_CENSUS) == 420
+    assert sum(_CENSUS.values()) == 1426
+    assert len(_CENSUS) == 418
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 324
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 321
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 130
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 28
     assert sum(1 for rel in _CENSUS if rel.startswith(_RESERVED)) == 10
@@ -581,9 +582,9 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1239, "float": 180, "signed": 14}
-    assert dict(side) == {"comparator": 1376, "left": 57}
-    assert dict(shape) == {"chained": 215, "equality": 285}
+    assert dict(kinds) == {"int": 1233, "float": 179, "signed": 14}
+    assert dict(side) == {"comparator": 1369, "left": 57}
+    assert dict(shape) == {"chained": 215, "equality": 284}
 
 
 def test_probe_is_live():

@@ -34,6 +34,9 @@ threading state through arguments (new PLR0913 findings), so the sites are count
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s180 repo landing to the merged tree: 373 findings in 281 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 373 findings in 284 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -68,6 +71,7 @@ _CENSUS = {
     'agents/agent2_backend/migration_rewind.py': 1,
     'agents/agent4_coach_mentor/advisory_sweeper.py': 1,
     'agents/agent4_coach_mentor/analyzer.py': 1,
+    "agents/agent4_coach_mentor/cold_streak_detector.py": 1,
     'agents/agent4_coach_mentor/insight_detector.py': 1,
     'agents/daemon_slayer/_passive_resist_overrides.py': 1,
     'agents/daemon_slayer/_rank_mage.py': 1,
@@ -113,7 +117,7 @@ _CENSUS = {
     'core/aram_comp_verdict.py': 2,
     'core/aram_item_interaction.py': 1,
     'core/archetype_mismatch.py': 1,
-    'core/augment_recommender.py': 2,
+    'core/augment_recommender.py': 1,
     'core/build_order.py': 1,
     'core/build_planner/champ_kit_data.py': 1,
     'core/build_planner/planner.py': 1,
@@ -350,9 +354,9 @@ _CENSUS = {
 # ruff's reported local count -> number of findings.
 # s185 C49: tools/build_portable.py build 33 -> 32 (the copy loops moved to _write_bundle_files).
 _SIZES = {
-    26: 12, 17: 35, 20: 28, 16: 61, 27: 17, 19: 33, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 14, 114: 1,
-    110: 1, 57: 1, 34: 7, 18: 27, 37: 3, 29: 5, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 2, 58: 2, 21: 18, 30: 4,
-    35: 3, 49: 2, 24: 12, 53: 1, 54: 2, 23: 19, 38: 2, 32: 6, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2, 64: 1,
+    26: 12, 17: 34, 20: 29, 16: 63, 27: 17, 19: 30, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 15, 114: 1,
+    110: 1, 57: 1, 34: 7, 18: 27, 37: 3, 29: 6, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 2, 58: 2, 21: 18, 30: 4,
+    35: 3, 49: 2, 24: 12, 53: 1, 54: 2, 23: 18, 38: 2, 32: 6, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2, 64: 1,
     73: 1,
 }
 
@@ -451,7 +455,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     assert sum(_CENSUS.values()) == 373
-    assert len(_CENSUS) == 283
+    assert len(_CENSUS) == 284
     assert sum(_SIZES.values()) == 373
 
 
@@ -480,7 +484,7 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128
-    assert sum(n for s, n in sizes.items() if s <= 17) == 96
+    assert sum(n for s, n in sizes.items() if s <= 17) == 97
     assert sum(n for s, n in sizes.items() if s >= 50) == 18
     assert mains == 42
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 8

@@ -189,21 +189,26 @@ def _resolve_latest_puuid() -> str | None:
     this file via ``scripts/rewind_catchup.py::save_state``; without at
     least one prior cron run we have no PUUID to query Match-V5 with.
     """
+    # S144-T-2425: non-UTF-8 bytes (UnicodeDecodeError is a ValueError, not a
+    # JSONDecodeError) and a deeply nested document (RecursionError) raised
+    # out of this "returns None" reader; a BOM (a hand edit through
+    # PowerShell 5.1) read as malformed; a whitespace-only puuid was returned
+    # as a real one and sent to Match-V5.
     try:
         if not STATE_PATH.exists():
             return None
-        raw = STATE_PATH.read_text(encoding="utf-8")
+        raw = STATE_PATH.read_bytes().decode("utf-8-sig")
         if not raw.strip():
             return None
         data = json.loads(raw)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
     puuid = data.get("puuid")
-    if not isinstance(puuid, str) or not puuid:
+    if not isinstance(puuid, str) or not puuid.strip():
         return None
-    return puuid
+    return puuid.strip()
 
 
 def _match_already_present(conn: sqlite3.Connection, match_id: str) -> bool:
@@ -272,20 +277,27 @@ def _do_live_fetch_and_insert(
         fetch_kw["backoff_s"] = backoff_s
     if sleep is not None:
         fetch_kw["sleep"] = sleep
-    if scheduled_at is None:
-        return _legacy_fetch_and_insert(
-            is_retry=is_retry, retry_after_s=retry_after_s,
-            rate_limit_attempt=rate_limit_attempt, fetch_kw=fetch_kw)
-
     chain_id = chain or f"chain-{scheduled_at!r}"
     try:
+        if scheduled_at is None:
+            return _legacy_fetch_and_insert(
+                is_retry=is_retry, retry_after_s=retry_after_s,
+                rate_limit_attempt=rate_limit_attempt, fetch_kw=fetch_kw)
         result = _staged_attempt(
             scheduled_at=float(scheduled_at), chain=chain_id,
             attempt=int(attempt), pin=pin, retry_after_s=retry_after_s,
             fetch_kw=fetch_kw)
     except Exception as exc:  # noqa: BLE001 - never raise from a Timer
-        _log.debug("rewind_live_writer staged attempt error: %s", exc)
+        # S144-T-2422: the legacy path is a Timer target too (its own
+        # rate-limit / empty-ids retries) and ran with no guard, so an
+        # unexpected exception escaped into the Timer thread. An unexpected
+        # exception is a bug, not a transient: logged with its traceback,
+        # not at DEBUG where nothing records it.
+        _log.warning("rewind_live_writer attempt error: %s", exc,
+                     exc_info=True)
         result = {"status": "error", "cause": "unexpected"}
+        if scheduled_at is None:
+            return result
         if isinstance(pin, dict) and pin.get("target_id"):
             result["match_id"] = pin["target_id"]
     status = str(result.get("status") or "")
@@ -364,7 +376,7 @@ def _read_game_end_pin(scheduled_at: float) -> dict[str, Any] | None:
     """The pin for THIS chain's game, or None (absent / stale / malformed)."""
     try:
         data = json.loads(PIN_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -379,7 +391,14 @@ def _read_game_end_pin(scheduled_at: float) -> dict[str, Any] | None:
     # below; +inf would read as newer than every chain. Neither is a time.
     if not math.isfinite(written_at):
         return None
-    if written_at < scheduled_at - PIN_SLACK_S:
+    # Older than the chain = an EARLIER game. S144-T-2426: newer than now
+    # (a backward clock step after it was written, or finite junk such as
+    # 1e300) is no time either - such a pin matched EVERY later chain until a
+    # new pin replaced it, so a later game whose pin write failed resolved to
+    # the old target and ended already_present (the Y-01 false-success
+    # class). The slack on both sides is the same clock-jitter allowance.
+    if not (scheduled_at - PIN_SLACK_S <= written_at
+            <= time.time() + PIN_SLACK_S):
         return None
     qid = data.get("queue_id")
     qid = qid if isinstance(qid, int) and not isinstance(qid, bool) else None
@@ -616,8 +635,8 @@ def _staged_attempt(
 
     detail_outcomes: list[str] = []
     res = _hydrate_and_write(target, riot_api, rc, fetch_kw, detail_outcomes)
-    if res.get("status") == "no_detail" and (
-            not detail_outcomes or "not_found" in detail_outcomes):
+    if res.get("status") == "no_detail" and res.get("cause") != "malformed" \
+            and (not detail_outcomes or "not_found" in detail_outcomes):
         # Listed but 404 (or a cached 404 that recorded nothing): Match-V5
         # has the id before the detail. Not indexed yet - retry.
         return _not_indexed("detail_404")
@@ -678,7 +697,8 @@ def _legacy_fetch_and_insert(
             count=1,
             region=REGION_REGIONAL,
         )
-    if not ids and id_scope.rate_limited:
+    first_id = _first_match_id(ids)
+    if first_id is None and id_scope.rate_limited:
         # Throttled, not "not indexed yet": its own bounded budget, and it
         # does not consume the event-mode retry below.
         if rate_limit_attempt >= MAX_ID_RATE_LIMIT_RETRIES:
@@ -692,7 +712,7 @@ def _legacy_fetch_and_insert(
                 "rate_limit_attempt": rate_limit_attempt + 1}):
             return {"status": "staged_cap_reached"}
         return {"status": "rate_limited_retry_scheduled"}
-    if not ids:
+    if first_id is None:
         # Likely Match-V5 hasn't seen the just-ended game yet; schedule
         # a single retry. Event modes (ARAM Mayhem queue 2400) also
         # return None / empty here - those will silently abandon after
@@ -706,7 +726,7 @@ def _legacy_fetch_and_insert(
             return {"status": "retry_scheduled"}
         return {"status": "no_id"}
 
-    match_id = ids[0]
+    match_id = first_id
 
     # PK probe before any further HTTP. OSError covers the mkdir inside
     # _open_db (audit cycle 10 - never-raises contract).
@@ -728,6 +748,40 @@ def _legacy_fetch_and_insert(
             pass
 
     return _hydrate_and_write(match_id, riot_api, rc, fetch_kw, None)
+
+
+def _first_match_id(ids: object) -> str | None:
+    # The newest match id of a Match-V5 id list, or None when unusable.
+    # S144-T-2424: the id becomes a Match-V5 path segment and a PK, so it must
+    # be a non-empty string; [None] / [""] / a bare string (whose [0] is one
+    # character) sent a detail request for a junk id. An unusable list reads
+    # like an empty one.
+    if not isinstance(ids, list) or not ids or not isinstance(ids[0], str):
+        return None
+    return ids[0].strip() or None
+
+
+def _detail_duration_s(detail: object) -> int | None:
+    # info.gameDuration in seconds; None for a missing or malformed body.
+    # S144-T-2423: a body that is not a dict, or whose info is not a dict,
+    # raised AttributeError (out of the legacy Timer; a generic "unexpected"
+    # error on the staged path). Audit cycle 10 (P2-W1-app-B): a NaN / inf /
+    # garbage gameDuration keeps the never-raises contract and reads as 0
+    # (int(NaN) raised ValueError into the Timer thread pre-fix); so does a
+    # bool, which is not a duration (int(True) read as 1 s).
+    if not isinstance(detail, dict):
+        return None
+    info = detail.get("info")
+    info = {} if info is None else info
+    if not isinstance(info, dict):
+        return None
+    raw = info.get("gameDuration")
+    if isinstance(raw, bool):
+        return 0
+    try:
+        return int(raw or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def _hydrate_and_write(
@@ -753,18 +807,16 @@ def _hydrate_and_write(
         parked = _park_target(rc, match_id, "live detail 429")
         return {"status": "detail_rate_limited", "match_id": match_id,
                 "parked": parked}
-    if detail is None:
-        # 404 / 403 / network / event-mode-key-policy. Silent.
-        return {"status": "no_detail", "match_id": match_id}
-
-    info = detail.get("info") or {}
-    # Audit cycle 10 (P2-W1-app-B): Match-V5 JSON boundary - a NaN/inf/
-    # garbage gameDuration must keep the never-raises contract (int(NaN)
-    # raised ValueError into the Timer thread pre-fix).
-    try:
-        duration_s = int(info.get("gameDuration") or 0)
-    except (TypeError, ValueError, OverflowError):
-        duration_s = 0
+    duration_s = _detail_duration_s(detail)
+    if duration_s is None:
+        # 404 / 403 / network / event-mode-key-policy: silent. A body that
+        # is there but malformed is terminal too, and says so (S144-T-2423).
+        out = {"status": "no_detail", "match_id": match_id}
+        if detail is not None:
+            _log.warning("rewind_live_writer: malformed Match-V5 detail for "
+                         "%s (%s)", match_id, type(detail).__name__)
+            out["cause"] = "malformed"
+        return out
     if duration_s < MIN_DURATION_S:
         return {
             "status": "short_game",
@@ -808,8 +860,9 @@ def _hydrate_and_write(
         except Exception as exc:  # noqa: BLE001 - never raise from live path
             # write_match calls into parse_participant / parse_team etc;
             # those are resilient but any unforeseen shape break must
-            # not bubble up.
-            _log.debug("rewind_live_writer unexpected error: %s", exc)
+            # not bubble up. S144-T-2422: logged loudly, with the traceback.
+            _log.warning("rewind_live_writer unexpected write error: %s", exc,
+                         exc_info=True)
             return {
                 "status": "error",
                 "cause": "unexpected",

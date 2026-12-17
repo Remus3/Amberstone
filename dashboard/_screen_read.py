@@ -67,6 +67,17 @@ _inflight_lock = threading.Lock()
 _inflight = False
 
 
+# The reader holds no Anthropic key; run_screen_read maps it to no_api_key.
+class _NoApiKeyError(RuntimeError):
+    pass
+
+
+# The Sonnet call produced no result; run_screen_read maps it to
+# vision_failed.
+class _VisionCallError(RuntimeError):
+    pass
+
+
 class ScreenReadVision(GameVisionReader):
     """Reuses the entire audited capture + Sonnet + cost-gate path; the
     only delta is the on-demand tactical prompt (vs the structured OCR
@@ -80,6 +91,37 @@ class ScreenReadVision(GameVisionReader):
     # returned a valid dict with no "note" and the pill reported empty_note
     # on every click. Go direct so PROMPT actually reaches the model.
     USE_RELAY = False
+
+    # s144 true-audit cycle 548: the base read() returns None both for "no
+    # frame" and for "the Sonnet call failed" (_extract swallows the API
+    # error, the budget block and a parse failure), so the pill told the
+    # operator "is a game running?" for a credit error or a missing key
+    # (read_api_key never raises; it returns ""). The overrides below keep
+    # None for "no frame" only and raise a typed error for the rest.
+
+    def __init__(self, api_key: str) -> None:
+        """Build the base reader and note whether a usable key was given."""
+        super().__init__(api_key)
+        self._has_key = isinstance(api_key, str) and bool(api_key.strip())
+
+    def read(self, state_summary: str | None = None) -> dict | None:
+        """Refuse before any frame fetch or Sonnet call when there is no key.
+
+        Raises:
+            _NoApiKeyError: no usable Anthropic key was given.
+
+        """
+        if not self._has_key:
+            raise _NoApiKeyError
+        return super().read(state_summary)
+
+    def _extract(self, img_b64: str) -> dict:
+        raw = super()._extract(img_b64)
+        if raw is None:
+            raise _VisionCallError
+        # Valid JSON that is not an object (a list, a bare string) is an
+        # answer without a usable note: {} maps it to empty_note.
+        return raw if isinstance(raw, dict) else {}
 
 
 def _build_reader() -> GameVisionReader:
@@ -102,16 +144,33 @@ def _result(status: str, *, text: str = "", error=None,
     }
 
 
+def _clean_note(value: object) -> str:
+    """Return the note as one capped line, or "" when it is not a string."""
+    if not isinstance(value, str):
+        # A dict / list / number / bool note used to be str()-ed onto the
+        # pill as a Python repr ("{'a': 1}", "True"); it is no note at all.
+        return ""
+    line = " ".join(value.split())
+    # After the split / join the only whitespace left is " ", which is
+    # printable; isprintable() drops control (NUL, ESC), format (the U+202E
+    # bidi override, which can visually reorder the line; zero-width space),
+    # surrogate, private-use and unassigned code points.
+    line = "".join(ch for ch in line if ch.isprintable())
+    line = " ".join(line.split())
+    return line[:_TEXT_CAP].rstrip()
+
+
 def run_screen_read(requested_ts: float = 0.0) -> dict:
     """Capture from the relay, ask Sonnet, return a normalized result dict.
 
     Never raises - every failure mode maps to a terse error code the pill
     renders. Reader outcomes:
-      None              -> no_fresh_frame (relay empty/stale: no game?)
-      {} / no "note"    -> empty_note
-      {"note": "..."}   -> ok
-      exception in read -> vision_failed
-      no api key file   -> no_api_key
+      None                       -> no_fresh_frame (no frame / stale relay)
+      {} / no str "note"         -> empty_note
+      {"note": "..."}            -> ok (one line, capped)
+      no key (_NoApiKeyError)    -> no_api_key (also: the build raised)
+      any other exception        -> vision_failed (API error, budget
+                                    block, unparseable reply)
     """
     try:
         reader = _build_reader()
@@ -120,23 +179,24 @@ def run_screen_read(requested_ts: float = 0.0) -> dict:
         return _result("error", error="no_api_key", requested_ts=requested_ts)
     try:
         raw = reader.read()
+    except _NoApiKeyError:
+        log.warning("screen_read: no Anthropic key configured")
+        return _result("error", error="no_api_key", requested_ts=requested_ts)
     except Exception as exc:  # noqa: BLE001
         log.warning("screen_read: vision read failed: %s", exc)
         return _result("error", error="vision_failed", requested_ts=requested_ts)
     if raw is None:
-        # _capture_screen returned None (no frame / >30s stale / relay
-        # down) OR _extract returned None (budget block / parse fail).
-        # NB: must be `is None`, not falsy - an empty-dict vision result
-        # is a DIFFERENT failure (got a response, no usable note) that
-        # maps to empty_note below, not no_fresh_frame.
+        # ScreenReadVision returns None ONLY when _capture_screen found no
+        # usable frame (empty relay, >30s stale, relay down); a failed
+        # Sonnet call raises _VisionCallError above. NB: must be `is None`,
+        # not falsy - an empty dict is a DIFFERENT failure (got a response,
+        # no usable note) that maps to empty_note below.
         return _result("error", error="no_fresh_frame",
                        requested_ts=requested_ts)
-    note = ""
-    if isinstance(raw, dict):
-        note = str(raw.get("note") or "").strip()
+    note = _clean_note(raw.get("note")) if isinstance(raw, dict) else ""
     if not note:
         return _result("error", error="empty_note", requested_ts=requested_ts)
-    return _result("ok", text=note[:_TEXT_CAP], requested_ts=requested_ts)
+    return _result("ok", text=note, requested_ts=requested_ts)
 
 
 def _write(doc: dict) -> None:

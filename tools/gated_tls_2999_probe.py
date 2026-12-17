@@ -105,7 +105,15 @@ _TLS_ATTRS = frozenset({"urlopen", "build_opener", "install_opener", "HTTPSHandl
 # Re-pinned s156: the repo lane (90fd2d5ba) made upload()'s urlopen response a
 # with-item; that POST goes to the local :8889 relay over plain http, and
 # _ssl_ctx, _try_one and fetch_live are unchanged, so relay_context() holds.
-_RELAY_TLS_SHA256 = "95bcd1e1d6bcd5ca69ebd9a303a3f6a3e7658f67701a9f08056735a498b9d19c"
+# Re-pinned s144 true-audit (S144-T-2347..2353): _try_one reads at most
+# MAX_PAYLOAD_BYTES + 1 and checks the body after the same urlopen(url,
+# context=_ssl_ctx) call; upload() posts through a no-proxy opener
+# (_build_direct_opener) to the plain-http :8889 relay; the loop moved into
+# _tick(). The _ssl_ctx statements and the https-then-http LIVE_URLS order
+# are unchanged, so relay_context() holds.
+# Re-pinned at the s197 true-audit landing: only docstrings and one scheme
+# membership literal (tuple to set) changed, so relay_context() holds.
+_RELAY_TLS_SHA256 = "0a941d4806846325bd9902e5baf6d9aaf185304474c2ff7564c0765439efced9"
 # :2999 exists only for a League game; TFT's standalone client serves none.
 _LEAGUE_MODES = {"sr", "aram", "arena", "brawl", "jade"}
 _LEAGUE_EXE = "League of Legends.exe"

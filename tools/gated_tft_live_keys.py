@@ -21,7 +21,9 @@ tool reads both in ONE command:
     hit is classed ``read`` (``.get("k")``, ``x["k"]`` load), ``write``
     (``x["k"] = ...``), ``dict_key`` (a dict display key - a seed or a payload
     literal), ``sequence`` (a tuple / list / set element - ambiguous, listed,
-    never counted) or ``other``. JS / TS / HTML lines naming a key are ``read``
+    never counted), ``embedded`` (the key as a word inside a longer string
+    literal that is not a docstring - inline JS, a JSON path, a prompt; counted
+    like a JS line) or ``other``. JS / TS / HTML lines naming a key are ``read``
     candidates (``web/js/main.js`` takes the whole file off the WS /push relay,
     ``agents/agent2_backend/file_ingest.py``). The writer module and the
     upstream vision-reply producers are reported but not counted as readers:
@@ -35,7 +37,9 @@ PREDICATE (stated in docs/LIVE_GAME_GATED_SYNC.md RM-292 (c) before any game):
   row is refuted: do not delete) or a live write lacks one of the three keys
   (the running writer is not HEAD's; a degraded republish may lack them on HEAD
   and is never failed). Anything else (no file, only seeds, too few rounds) is
-  INCOMPLETE.
+  INCOMPLETE. So is a run where the HEAD ``_write`` key set cannot be read
+  (writer missing, unparsable or ``_write`` renamed): half the predicate is
+  then unmeasured.
 
 READ-ONLY: it reads files and runs ``git ls-files``; it never writes, moves,
 locks or deletes anything, and it never ticks a row - its output is the INPUT
@@ -45,13 +49,17 @@ USAGE (from a worktree it reads the MAIN checkout's data/ file; the census
 reads the tree the tool lives in)
     python tools/gated_tft_live_keys.py
     python tools/gated_tft_live_keys.py --since 2026-10-27T18:00 --samples 40 --interval 15 --json
-Exit 0 = PASS, 1 = INCOMPLETE, 2 = FAIL.
+Exit 0 = PASS, 1 = INCOMPLETE, 2 = FAIL, 3 = REFUSED (a bad argument, or the
+census could not list the tree; one stderr line, nothing sampled). argparse's
+own usage errors exit 3 too, so a typo never reads as the FAIL refutation.
 """
 from __future__ import annotations
 
 import argparse
 import ast
 import json
+import math
+import os
 import re
 import subprocess
 import sys
@@ -75,10 +83,17 @@ WRITER_REL = "tft/tft_live_analysis.py"
 UPSTREAM_REL = frozenset({"tft/tft_vision_reader.py", "vision_server/_inference.py",
                           "core/vision_routing.py"})
 NEED_WRITES = 3
+MAX_INTERVAL_S = 600.0
+GIT_TIMEOUT_S = 120
+EXIT_REFUSED = 3
 _PY = (".py",)
 _JS = (".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".vue", ".html")
 _KEY_RE = re.compile(r"\b(" + "|".join(KEYS) + r")\b")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class Refused(Exception):
+    """A run that cannot produce a verdict: bad argument or no census."""
 
 
 # -- writer key set (HEAD) ---------------------------------------------------
@@ -107,6 +122,14 @@ def writer_keys(source: str) -> set[str]:
     return keys
 
 
+def head_writer_keys(root: Path) -> set[str]:
+    """``writer_keys`` of ``root``'s writer; empty when it cannot be read or parsed."""
+    try:
+        return writer_keys((root / WRITER_REL).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError, RecursionError):
+        return set()
+
+
 # -- live half ---------------------------------------------------------------
 
 def classify(data: Any) -> str:
@@ -127,14 +150,23 @@ def _filled(value: Any, key: str) -> int | None:
 
 
 def snapshot(path: Path, head_keys: set[str]) -> dict[str, Any]:
-    """One read of the live file: kind, mtime, key presence and fill counts."""
+    """One read of the live file: kind, mtime, key presence and fill counts.
+
+    The mtime comes from the handle the bytes were read through (``fstat``),
+    never a separate ``stat``: the writer replaces the file atomically, so a
+    stat-then-read could pair one write's mtime with the next write's bytes.
+    """
     try:
-        st = path.stat()
-    except OSError:
+        with path.open("rb") as fh:
+            st = os.fstat(fh.fileno())
+            raw = fh.read()
+    except (FileNotFoundError, NotADirectoryError):
         return {"kind": "absent", "path": str(path)}
+    except OSError:
+        return {"kind": "unreadable", "path": str(path)}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return {"kind": "unreadable", "path": str(path), "mtime": st.st_mtime,
                 "mtime_ns": st.st_mtime_ns}
     kind = classify(data)
@@ -168,10 +200,16 @@ def collect(path: Path, head_keys: set[str], samples: int, interval: float,
 
 # -- census half -------------------------------------------------------------
 
+def _embedded_hits(node: ast.Constant) -> list[tuple[int, str, str]]:
+    """Each key named as a word inside a longer string literal, at its own line."""
+    return [(node.lineno + node.value.count("\n", 0, m.start()), m.group(1), "embedded")
+            for m in _KEY_RE.finditer(node.value)]
+
+
 def _py_hits(text: str) -> list[tuple[int, str, str]]:
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return [(n, k, "other") for n, line in enumerate(text.splitlines(), 1)
                 for k in _KEY_RE.findall(line)]
     parent: dict[int, ast.AST] = {}
@@ -180,9 +218,15 @@ def _py_hits(text: str) -> list[tuple[int, str, str]]:
             parent[id(child)] = node
     hits: list[tuple[int, str, str]] = []
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.Constant) and node.value in KEYS):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
             continue
         up = parent.get(id(node))
+        if node.value not in KEYS:
+            # inline JS, a JSON path, a prompt: a reader the role classes below
+            # cannot see. A bare string statement (docstring) never counts.
+            if not isinstance(up, ast.Expr):
+                hits.extend(_embedded_hits(node))
+            continue
         role = "other"
         if isinstance(up, ast.Dict) and any(k is node for k in up.keys):
             role = "dict_key"
@@ -218,9 +262,20 @@ def is_scanned(rel: str) -> bool:
 
 
 def tracked_sources(root: Path) -> list[str]:
-    """Tracked files under ``root`` (``git ls-files``) that ``is_scanned``."""
-    proc = subprocess.run(["git", "ls-files", "-z"], cwd=str(root), capture_output=True,
-                          check=True, creationflags=_NO_WINDOW)
+    """Tracked files under ``root`` (``git ls-files``) that ``is_scanned``.
+
+    Without the file list there is no census, so no verdict.
+
+    Raises:
+        Refused: git is missing, fails or overruns ``GIT_TIMEOUT_S``.
+
+    """
+    try:
+        proc = subprocess.run(["git", "ls-files", "-z"], cwd=str(root), capture_output=True,
+                              check=True, creationflags=_NO_WINDOW, timeout=GIT_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        msg = f"census: git ls-files failed in {root} ({type(exc).__name__})"
+        raise Refused(msg) from exc
     names = [n for n in proc.stdout.decode("utf-8", "replace").split("\0") if n]
     return sorted(n for n in names if is_scanned(n))
 
@@ -241,7 +296,8 @@ def census(root: Path, files: list[str] | None = None) -> dict[str, Any]:
             scope = ("writer" if rel == WRITER_REL else "upstream" if rel in UPSTREAM_REL
                      else "elsewhere")
             hits.append({"file": rel, "line": line, "key": key, "role": role, "scope": scope})
-    readers = [h for h in hits if h["scope"] == "elsewhere" and h["role"] in ("read", "other")]
+    readers = [h for h in hits if h["scope"] == "elsewhere"
+               and h["role"] in ("read", "other", "embedded")]
     return {"files_scanned": len(rels), "hits": hits, "readers": readers,
             "sequence": [h for h in hits if h["role"] == "sequence"],
             "writer_hits": sum(1 for h in hits if h["scope"] == "writer")}
@@ -250,7 +306,20 @@ def census(root: Path, files: list[str] | None = None) -> dict[str, Any]:
 # -- verdict -----------------------------------------------------------------
 
 def verdict(snaps: list[dict[str, Any]], cen: dict[str, Any], need: int,
-            since: float | None) -> tuple[str, str]:
+            since: float | None, head_keys: set[str] | None = None) -> tuple[str, str]:
+    """PASS / INCOMPLETE / FAIL and the reason, per the module PREDICATE.
+
+    ``head_keys`` empty (not None) means the HEAD ``_write`` key set could not
+    be read, so a PASS is withheld.
+
+    Raises:
+        ValueError: ``need`` is below 1 (0 rounds would meet it: a PASS on no
+            evidence).
+
+    """
+    if need < 1:
+        msg = f"need must be at least 1, got {need}"
+        raise ValueError(msg)
     if cen["readers"]:
         r = cen["readers"][0]
         return "FAIL", (f"{len(cen['readers'])} reader(s) of the keys, first "
@@ -272,6 +341,9 @@ def verdict(snaps: list[dict[str, Any]], cen: dict[str, Any], need: int,
             and not s.get("missing_head_keys")]
     rounds = {s["stage_round"] for s in full
               if isinstance(s.get("stage_round"), str) and s["stage_round"].strip()}
+    if head_keys is not None and not head_keys:
+        return "INCOMPLETE", (f"HEAD writer {WRITER_REL} _write key set unreadable "
+                              "(missing, unparsable or renamed): predicate not measurable")
     if len(rounds) >= need:
         return "PASS", (f"0 readers; {len(full)} live writes over {len(rounds)} stage rounds, "
                         f"every one carrying {', '.join(KEYS)}")
@@ -281,10 +353,10 @@ def verdict(snaps: list[dict[str, Any]], cen: dict[str, Any], need: int,
 
 def report(root: Path, data_root: Path, samples: int, interval: float, need: int,
            since: float | None, sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
-    head = writer_keys((root / WRITER_REL).read_text(encoding="utf-8"))
+    head = head_writer_keys(root)
+    cen = census(root)  # first: a Refused census costs no sampling time
     snaps = collect(data_root / LIVE_REL, head, samples, interval, sleep)
-    cen = census(root)
-    v, why = verdict(snaps, cen, need, since)
+    v, why = verdict(snaps, cen, need, since, head)
     # live_write only: a degraded republish carries the previous state's lists.
     live = [s for s in snaps if s["kind"] == "live_write"]
     populated = {k: sum(1 for s in live if (s.get("filled") or {}).get(k)) for k in KEYS}
@@ -301,9 +373,45 @@ def _iso(ts: float | None) -> str | None:
 
 
 def _parse_since(text: str | None) -> float | None:
+    """Return an ISO local time as an epoch, None when empty.
+
+    Raises:
+        Refused: the text is unparsable or unrepresentable.
+
+    """
     if not text:
         return None
-    return datetime.fromisoformat(text).timestamp()
+    try:
+        ts = datetime.fromisoformat(text).timestamp()
+        _iso(ts)  # the report prints it back; Windows refuses years outside 1970-3000
+    except (ValueError, OverflowError, OSError) as exc:
+        msg = f"--since {text!r} is not a usable ISO local time"
+        raise Refused(msg) from exc
+    return ts
+
+
+def _check_args(a: argparse.Namespace) -> None:
+    """Refuse a value that would PASS on nothing or fail only after sampling.
+
+    Raises:
+        Refused: ``--need`` or ``--interval`` is out of range.
+
+    """
+    if a.need < 1:
+        msg = f"--need {a.need} must be at least 1"
+        raise Refused(msg)
+    if not (math.isfinite(a.interval) and 0 <= a.interval <= MAX_INTERVAL_S):
+        msg = f"--interval {a.interval} must be between 0 and {MAX_INTERVAL_S:g} s"
+        raise Refused(msg)
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse with its usage-error exit moved off 2 (FAIL) to EXIT_REFUSED."""
+
+    def error(self, message: str) -> None:
+        """Print usage and exit EXIT_REFUSED."""
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_REFUSED, f"{self.prog}: error: {message}\n")
 
 
 def render(rep: dict[str, Any]) -> str:
@@ -324,7 +432,7 @@ def render(rep: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = _Parser(description=__doc__.splitlines()[0])
     ap.add_argument("--since", help="ISO local time; live writes before it do not count")
     ap.add_argument("--samples", type=int, default=1, help="reads of the live file (default 1)")
     ap.add_argument("--interval", type=float, default=15.0, help="seconds between reads")
@@ -333,7 +441,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     data_root = Path(a.data_root) if a.data_root else (main_checkout(_ROOT) or _ROOT)
-    rep = report(_ROOT, data_root, a.samples, a.interval, a.need, _parse_since(a.since))
+    try:
+        _check_args(a)
+        rep = report(_ROOT, data_root, a.samples, a.interval, a.need, _parse_since(a.since))
+    except Refused as exc:
+        sys.stderr.write(f"REFUSED: {exc}\n")
+        return EXIT_REFUSED
     print(json.dumps(rep, indent=2) if a.json else render(rep))
     return {"PASS": 0, "INCOMPLETE": 1}.get(rep["verdict"], 2)
 

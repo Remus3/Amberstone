@@ -87,6 +87,14 @@ resurrect the intent), it is RELEASED outright when the confirm does not settle
 body (so a retry must be the same request). `settle()` is how the route reports
 the outcome and MUST be called on every path.
 
+A FOURTH WAY, FOUND BY THE LANE 8 AUDIT (S144-T-2280). A re-send that arrived
+while the first confirm was still RUNNING was handed the key and dispatched,
+trusting `_apply_idempotent` to make it wait. It did wait - and when the first
+confirm then failed, the claim was abandoned and the waiter took it and acted.
+So the same rule is applied to time as well: a re-send waits on THIS module's
+record (`_await_outcome_locked`) and is never dispatched. Exactly one request
+per arm is ever told to act.
+
 Deliberately in-process and non-durable, for the same reason the
 "Deliberately in-process and non-durable" paragraph of the
 `dashboard/_idempotency.py` module docstring gives: an arm is a single
@@ -182,10 +190,23 @@ MAX_CONSUMED = 64
 # route refuses it with a fixed 400 instead of storing and echoing it.
 MAX_TARGET = 64
 
+# How long a re-send of a confirm that is still IN FLIGHT waits for that
+# confirm's outcome before it is told to wait (S144-T-2280). Matched to
+# `dashboard/routes_loop_control.INFLIGHT_WAIT_S`. The re-send waits HERE, on
+# this module's own record, and is never dispatched: handing it the key and
+# letting `_apply_idempotent` do the waiting meant that when the first confirm
+# FAILED (its claim abandoned) the waiter took the claim and ran the side
+# effect a second time under the one arm.
+INFLIGHT_WAIT_S = 2.0
+
 _LOCK = threading.RLock()
-# token -> {action, target, key, expires_at}
+# Woken whenever a consumed record settles or is released, so an in-flight
+# re-send waiting in resolve() sees the outcome at once.
+_SETTLED = threading.Condition(_LOCK)
+# token -> {action, target, key, expires_at (wall, advertised),
+#           deadline (monotonic, authoritative)}
 _ARMED: "OrderedDict[str, dict]" = OrderedDict()
-# token -> {action, target, key, consumed_at}
+# token -> {action, target, key, pin, consumed_at (monotonic), settled, answer}
 _CONSUMED: "OrderedDict[str, dict]" = OrderedDict()
 
 
@@ -213,6 +234,12 @@ BAD_TOKEN = "bad_token"
 OTHER_ARMED = "other_armed"
 EXPIRED = "expired"
 CONSUMED = "consumed"
+# S144-T-2280: the confirm that spent this arm did not succeed while this
+# re-send waited on it, so the arm was released.
+RELEASED = "released"
+# S144-T-2280: the confirm that spent this arm is still running past the wait
+# bound. The route answers this in the idempotency layer's in-flight shape.
+IN_FLIGHT = "in_flight"
 
 _REASON_DETAIL = {
     ARM_REQUIRED: ("this action is irreversible and needs a two-step: POST "
@@ -223,12 +250,49 @@ _REASON_DETAIL = {
     EXPIRED: "the arm window closed - arm again",
     CONSUMED: ("that arm was already spent by a different request - one arm is "
                "one intent, so arm again"),
+    RELEASED: ("the confirm that spent that arm did not succeed, so the arm "
+               "was released - preview again and arm again"),
+    IN_FLIGHT: ("the confirm on that arm is still in flight - wait for it to "
+                "finish, do not re-send"),
 }
 
 
+# A client reads `expires_at` as an epoch time, so the ADVERTISED expiry stays
+# wall-clock. It decides nothing: expiry and the retain window run on _mono().
 def _now() -> float:
-    """Wall clock, isolated so tests can drive expiry without sleeping."""
+    """Return the wall clock, used ONLY for the advertised `expires_at`."""
     return time.time()
+
+
+# S144-T-2284. Monotonic, never the wall clock - the same fix
+# `dashboard/_idempotency.py` `_now` took (S144-T-611). On the wall clock a
+# backward NTP step kept an arm live past the window that exists to bound it,
+# and a forward step dropped a retained answer so a transport re-send read as a
+# forged token.
+def _mono() -> float:
+    """Read the monotonic clock every expiry decision runs on."""
+    return time.monotonic()
+
+
+# S144-T-2283. Return `window` as a finite positive float capped at
+# MAX_WINDOW_S. arm() used to `float()` whatever it was handed: a NaN window
+# armed a token no expiry or sweep comparison could ever retire (every
+# comparison with NaN is False), inf did the same, and a non-positive one armed
+# a token that was dead on arrival. The route only ever passes window_s(),
+# which is already clean, so these are programming errors and are refused
+# loudly (TypeError / ValueError), as `_idempotency._checked_ttl` refuses a bad
+# TTL. A bool is refused too - True is an int, and a one-second window is never
+# what a caller passing a flag meant. An over-long finite window CLAMPS, the
+# same rule window_s() applies to the environment knob.
+def _checked_window(window: object) -> float:
+    if isinstance(window, bool) or not isinstance(window, (int, float)):
+        msg = "arm window must be a real number of seconds"
+        raise TypeError(msg)
+    val = float(window)
+    if not math.isfinite(val) or val <= 0:
+        msg = "arm window must be finite and > 0"
+        raise ValueError(msg)
+    return min(val, MAX_WINDOW_S)
 
 
 def _mint() -> str:
@@ -260,8 +324,9 @@ def target_of(action: str, body: dict) -> str:
 
 
 def _sweep_locked(now: float) -> None:
+    """Drop expired arms and aged-out consumed records. `now` is _mono()."""
     for token, rec in list(_ARMED.items()):
-        if now >= rec["expires_at"]:
+        if now >= rec["deadline"]:
             del _ARMED[token]
     for token, rec in list(_CONSUMED.items()):
         if (now - rec["consumed_at"]) > CONSUMED_RETAIN_S:
@@ -304,29 +369,65 @@ def arm(action: str, target: str, window: Optional[float] = None) -> dict:
     attacker AIM a replay-table eviction rather than wait for one. A caller
     that wants to choose its own key can still do so on the CONFIRM, which is
     the only place it ever mattered.
+
+    THE ROUTE'S CHECKS ARE REPEATED HERE (S144-T-2283). `_handle_arm` refuses
+    an ungated action and an over-long target before calling this, but this
+    function is the gate's own entry point and must not depend on every caller
+    remembering to: an arm for an ungated action or an over-long target could
+    never be confirmed, so it is refused with ValueError rather than stored.
+
+    Raises:
+        ValueError: the action is not gated, the target is past MAX_TARGET, or
+            the window is not finite and above zero.
+        TypeError: the window is a bool or not a real number.
+
     """
-    now = _now()
+    if action not in GATED_ACTIONS:
+        msg = "only a gated action can be armed"
+        raise ValueError(msg)
+    target_s = str(target or "")
+    if len(target_s) > MAX_TARGET:
+        msg = "arm target is too long"
+        raise ValueError(msg)
+    win = _checked_window(window if window is not None else window_s())
+    mono = _mono()
     token = _mint()
     rec = {
         "action": action,
-        "target": str(target or ""),
+        "target": target_s,
         "key": _mint(),
-        "expires_at": now + float(window if window is not None else window_s()),
+        "expires_at": _now() + win,
+        "deadline": mono + win,
     }
     with _LOCK:
-        _sweep_locked(now)
+        _sweep_locked(mono)
         _ARMED[token] = rec
         while len(_ARMED) > MAX_ARMED:
             _ARMED.popitem(last=False)
-    out = dict(rec)
-    out["arm_token"] = token
-    out["idempotency_key"] = out.pop("key")
-    return out
+    return {
+        "action": rec["action"],
+        "target": rec["target"],
+        "expires_at": rec["expires_at"],
+        "arm_token": token,
+        "idempotency_key": rec["key"],
+    }
+
+
+# One normaliser for every entry point (S144-T-2281): disarm() used to compare
+# the RAW token while resolve() stripped it, so a token pasted with a trailing
+# newline could not be disarmed - "nothing was armed" - and yet still confirmed.
+def _clean_token(token: object) -> str | None:
+    """Normalise a token the one way every entry point sees it; None if junk."""
+    if not isinstance(token, str):
+        return None
+    token = token.strip()
+    return token or None
 
 
 def disarm(token: Any) -> bool:
     """Drop an armed token and its key. True when something was armed."""
-    if not isinstance(token, str):
+    token = _clean_token(token)
+    if token is None:
         return False
     with _LOCK:
         return _ARMED.pop(token, None) is not None
@@ -343,11 +444,17 @@ def resolve(action: str, target: str, token: Any, supplied_key: Any = None,
     THE CALLER MUST CALL settle() for every Verdict with ok=True and answer
     None. Not calling it leaves the arm pending, which refuses every later
     confirm on that token - fail-closed, but it strands the operator.
+
+    A re-send of a confirm that is still IN FLIGHT never gets ok=True without
+    an answer (S144-T-2280). It waits up to INFLIGHT_WAIT_S on this module's
+    own record, then replays the settled answer, refuses RELEASED when the
+    first confirm failed, or refuses IN_FLIGHT when it is still running. So
+    exactly one request per arm is ever told to dispatch.
     """
-    if not isinstance(token, str) or not token.strip():
+    token = _clean_token(token)
+    if token is None:
         return Verdict(False, ARM_REQUIRED, None)
-    token = token.strip()
-    now = _now()
+    now = _mono()
     want_target = str(target or "")
 
     with _LOCK:
@@ -364,25 +471,19 @@ def resolve(action: str, target: str, token: Any, supplied_key: Any = None,
         if spent is not None:
             if spent["action"] != action or spent["target"] != want_target:
                 return Verdict(False, OTHER_ARMED, None)
-            if pin is not None and spent["pin"] != pin:
+            if spent["pin"] != pin:
                 # A DIFFERENT request wearing a spent arm. For `interrupt` this
                 # is the one that matters: the arm binds only the action, so
                 # without this the re-send could carry another fingerprint and
-                # kill a set no preview named.
+                # kill a set no preview named. Compared UNCONDITIONALLY
+                # (S144-T-2282): skipping the check when the re-send carried
+                # no pin replayed an answer pinned to a different body.
                 return Verdict(False, CONSUMED, None)
             if supplied_key is not None and supplied_key != spent["key"]:
                 # A different key on a spent arm is a SECOND intent, not a
                 # re-send of the first one.
                 return Verdict(False, CONSUMED, None)
-            if spent["settled"]:
-                # Authoritative: answer from OUR record. Never dispatch, and
-                # never depend on the idempotency table still holding it.
-                return Verdict(True, "replay", spent["key"],
-                               copy.deepcopy(spent["answer"]))
-            # Still in flight on another thread. Hand back the key and let
-            # _apply_idempotent's claim protocol do the waiting - it owns
-            # concurrency, this module owns intent.
-            return Verdict(True, "in_flight", spent["key"])
+            return _await_outcome_locked(token, spent)
 
         rec = _ARMED.get(token)
         if rec is None:
@@ -391,7 +492,7 @@ def resolve(action: str, target: str, token: Any, supplied_key: Any = None,
             # Checked BEFORE expiry so a mis-aimed token reports why it is
             # wrong rather than blaming the clock.
             return Verdict(False, OTHER_ARMED, None)
-        if now >= rec["expires_at"]:
+        if now >= rec["deadline"]:
             del _ARMED[token]
             return Verdict(False, EXPIRED, None)
 
@@ -406,7 +507,31 @@ def resolve(action: str, target: str, token: Any, supplied_key: Any = None,
                             "settled": False, "answer": None}
         while len(_CONSUMED) > MAX_CONSUMED:
             _CONSUMED.popitem(last=False)
+            _SETTLED.notify_all()
         return Verdict(True, None, key)
+
+
+# Never returns ok=True without an answer, so the route never dispatches a
+# re-send (S144-T-2280). The wait bound is measured on the REAL monotonic
+# clock, not _mono(), so a test that freezes _mono() cannot turn it into an
+# endless loop.
+def _await_outcome_locked(token: str, spent: dict) -> Verdict:
+    """Answer a re-send on a spent arm from this module's record; holds _LOCK."""
+    give_up = time.monotonic() + INFLIGHT_WAIT_S
+    while True:
+        if _CONSUMED.get(token) is not spent:
+            # settle() released it (the confirm did not succeed) or the
+            # capacity cap evicted it. Either way the arm is gone: refuse.
+            return Verdict(ok=False, reason=RELEASED, key=None)
+        if spent["settled"]:
+            # Authoritative: answer from OUR record. Never dispatch, and
+            # never depend on the idempotency table still holding it.
+            return Verdict(True, "replay", spent["key"],
+                           copy.deepcopy(spent["answer"]))
+        remaining = give_up - time.monotonic()
+        if remaining <= 0:
+            return Verdict(ok=False, reason=IN_FLIGHT, key=None)
+        _SETTLED.wait(remaining)
 
 
 def settle(token: Any, status: int, payload: Optional[dict]) -> None:
@@ -425,18 +550,27 @@ def settle(token: Any, status: int, payload: Optional[dict]) -> None:
     operator got the body wrong. Both need a fresh preview and a fresh arm.
     Costing an arm is the cheap half of that trade.
     """
-    if not isinstance(token, str) or not token.strip():
+    token = _clean_token(token)
+    if token is None:
         return
-    token = token.strip()
     with _LOCK:
         rec = _CONSUMED.get(token)
         if rec is None:
             return
-        if status == 200 and isinstance(payload, dict):
-            rec["settled"] = True
-            rec["answer"] = copy.deepcopy(payload)
-        else:
-            del _CONSUMED[token]
+        try:
+            if status == 200 and isinstance(payload, dict):
+                rec["answer"] = copy.deepcopy(payload)
+                rec["settled"] = True
+            else:
+                del _CONSUMED[token]
+        except Exception:
+            # An answer that cannot be copied must not leave the arm pending
+            # forever: release it (fail closed) and let the error surface.
+            _CONSUMED.pop(token, None)
+            raise
+        finally:
+            # Wake every re-send waiting on this arm's outcome.
+            _SETTLED.notify_all()
 
 
 def detail_for(reason: str) -> str:
@@ -458,3 +592,4 @@ def clear() -> None:
     with _LOCK:
         _ARMED.clear()
         _CONSUMED.clear()
+        _SETTLED.notify_all()

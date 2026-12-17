@@ -56,6 +56,7 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import math
 import os
 import queue
 import ssl
@@ -67,6 +68,7 @@ import urllib.request
 from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
+from urllib.parse import quote
 
 # Launched as ``pythonw tools/hotkey_listener.py`` (by the service host), so
 # sys.path[0] is tools/ and the repo's own packages are invisible.
@@ -112,9 +114,19 @@ def _dash_headers() -> dict[str, str]:
     and ``POST /api/decisions/<id>`` is a control endpoint
     (dashboard/_handler.py ``_CONTROL_PREFIXES``). The dev profile sets no token
     and runs no gate, so the listener sends none there and starts either way.
+    The value is stripped the way the gate strips it, and the origin is
+    loopback, so the token never leaves the box. A token holding a control or
+    non-ASCII character is withheld (S144-T-2538): http.client refuses such a
+    header with an error that QUOTES the value, and the gate could never match it.
     """
     tok = os.environ.get("RC_DASH_TOKEN", "").strip()
-    return {"X-RC-Token": tok} if tok else {}
+    if not tok:
+        return {}
+    if not (tok.isascii() and tok.isprintable()):
+        log.warning("RC_DASH_TOKEN holds a control or non-ASCII character; "
+                    "not sent")
+        return {}
+    return {"X-RC-Token": tok}
 
 
 # Overlay ACTIVE-toggle signal file. Ctrl+Shift+A (id 3) stamps this with the
@@ -187,6 +199,30 @@ _SSL_CTX.verify_mode = ssl.CERT_NONE
 
 
 # -- Decision cache ------------------------------------------------------------
+# S144-T-2540: /api/decisions is read over HTTP, so its rows are input, not
+# RC's own objects. Only a dict with a non-empty str id can be answered (the
+# id goes into the POST path); anything else is skipped, never raised on, so
+# one junk row cannot take both coach hotkeys down for the whole list.
+def _is_usable_decision(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    decision_id = item.get("id")
+    return isinstance(decision_id, str) and len(decision_id) > 0
+
+
+# created_at_unix as a finite float for ordering; anything else (absent, None,
+# a str, a bool, NaN, an infinity, an int past double range) orders as 0.0.
+def _created_at(item: dict) -> float:
+    value = item.get("created_at_unix")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        num = float(value)
+    except OverflowError:
+        return 0.0
+    return num if math.isfinite(num) else 0.0
+
+
 class DecisionCache:
     """Thread-safe latest-pending cache. Worker refreshes; hotkey reads."""
 
@@ -197,13 +233,13 @@ class DecisionCache:
 
     def topmost(self) -> dict | None:
         """Return the most recently CREATED pending decision (or None).
-        Most recent = max created_at_unix; ties broken by id string."""
+        Most recent = max created_at_unix; ties broken by id string.
+        Never raises: an unusable row is skipped (S144-T-2540)."""
         with self._lock:
-            if not self._pending:
-                return None
-            return max(self._pending, key=lambda d: (
-                d.get("created_at_unix", 0), d.get("id", "")
-            ))
+            usable = [d for d in self._pending if _is_usable_decision(d)]
+        if not usable:
+            return None
+        return max(usable, key=lambda d: (_created_at(d), d["id"]))
 
     def refresh(self) -> None:
         try:
@@ -218,8 +254,9 @@ class DecisionCache:
         items = payload.get("pending") if isinstance(payload, dict) else None
         if not isinstance(items, list):
             return
+        usable = [d for d in items if _is_usable_decision(d)]
         with self._lock:
-            self._pending = items
+            self._pending = usable
             self._last_fetch_ok = time.time()
 
 
@@ -233,12 +270,18 @@ def _refresh_loop(cache: DecisionCache, stop: threading.Event) -> None:
 
 
 # -- POST a choice -------------------------------------------------------------
+_HTTP_UNAUTHORIZED = 401
+
+
 def post_choice(decision_id: str, choice: str) -> bool:
-    url = f"{dashboard_base()}{DECISIONS_PATH}/{decision_id}"
+    # S144-T-2539: percent-encoded, so a '#', '?', space or '%' in the id
+    # reaches the route intact (it unquotes the segment, S144-T-2208).
+    url = f"{dashboard_base()}{DECISIONS_PATH}/{quote(decision_id, safe='')}"
     body = json.dumps({"choice": choice, "note": "via hotkey"}).encode()
+    dash = _dash_headers()
     req = urllib.request.Request(
         url, data=body, method="POST",
-        headers={"Content-Type": "application/json", **_dash_headers()},
+        headers={"Content-Type": "application/json", **dash},
     )
     try:
         with urllib.request.urlopen(
@@ -248,7 +291,26 @@ def post_choice(decision_id: str, choice: str) -> bool:
             log.info("POST %s choice=%s -> %d", decision_id, choice, r.status)
             return ok
     except urllib.error.HTTPError as exc:
-        log.warning("POST %s choice=%s -> HTTP %s", decision_id, choice, exc.code)
+        # S144-T-2541: closed, so its response socket is released now.
+        try:
+            if exc.code != _HTTP_UNAUTHORIZED:
+                cause = ""
+            elif dash:
+                cause = (": the dashboard rejected the X-RC-Token from "
+                         "RC_DASH_TOKEN")
+            else:
+                cause = (": the dashboard requires a control token - "
+                         "set RC_DASH_TOKEN")
+            log.warning("POST %s choice=%s -> HTTP %s%s",
+                        decision_id, choice, exc.code, cause)
+        finally:
+            exc.close()
+        return False
+    except ValueError as exc:
+        # S144-T-2541: a bad URL or header; its text can quote a header value
+        # (the token), so only the type is logged.
+        log.warning("POST %s choice=%s -> %s",
+                    decision_id, choice, type(exc).__name__)
         return False
     except Exception as exc:  # noqa: BLE001
         log.warning("POST %s choice=%s -> %s", decision_id, choice, exc)
@@ -291,7 +353,6 @@ def signal_overlay_visible_toggle() -> None:
 # Short on purpose: a hung :2999 must not stall the dispatch worker behind it.
 MARK_HTTP_TIMEOUT = 1.0
 _GAMESTATS_PATH = "/liveclientdata/gamestats"
-_REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _ensure_repo_on_path() -> None:
@@ -362,13 +423,19 @@ def handle_hotkey(cache: DecisionCache, slot: int) -> None:
     if d is None:
         log.info("hotkey slot=%d but no pending decision", slot)
         return
-    options = d.get("options") or []
+    # S144-T-2540: options is input too - a non-list never reaches len(), and
+    # only a non-empty str option is posted (the route accepts nothing else).
+    options = d.get("options")
     if not isinstance(options, list) or len(options) < slot:
-        log.info("hotkey slot=%d but decision %s has %d options",
-                 slot, d.get("id"), len(options))
+        log.info("hotkey slot=%d but decision %s has no option %d",
+                 slot, d["id"], slot)
         return
     choice = options[slot - 1]
-    post_choice(d["id"], str(choice))
+    if not isinstance(choice, str) or not choice.strip():
+        log.info("hotkey slot=%d but decision %s option %d is unusable",
+                 slot, d["id"], slot)
+        return
+    post_choice(d["id"], choice)
 
 
 # -- Hotkey table + pure decoder -----------------------------------------------

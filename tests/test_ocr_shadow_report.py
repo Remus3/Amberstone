@@ -145,7 +145,7 @@ def test_build_report_shape(tmp_path):
     p = tmp_path / "c.jsonl"
     _write(p, [_row("gold", 100, 100)])
     r = rep.build_report(p, gate=0.90, min_samples=1)
-    assert r["schema"] == "ocr_shadow_report/v1"
+    assert r["schema"] == "ocr_shadow_report/v2"
     for key in ("total", "gate", "min_samples", "fields", "eligible_fields",
                 "flip_ready_hint"):
         assert key in r
@@ -198,7 +198,7 @@ def test_main_json(tmp_path, capsys):
     rc = rep.main(["--path", str(p), "--json"])
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["schema"] == "ocr_shadow_report/v1"
+    assert out["schema"] == "ocr_shadow_report/v2"
 
 
 def test_main_gate_and_min_samples_flags(tmp_path, capsys):

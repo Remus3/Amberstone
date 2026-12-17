@@ -7,12 +7,12 @@ select it and the stable rule set reports nothing for it). Every finding is one 
 accessed" message anchored on the BINDING of a leading-underscore name inside a function (not on the read). The shapes,
 read from the AST:
 
-- 598 findings sit on an assignment-target ``ast.Name`` (a plain assignment, a loop or ``with`` target, a tuple
+- 597 findings sit on an assignment-target ``ast.Name`` (a plain assignment, a loop or ``with`` target, a tuple
   unpack); 80 sit on the name of an ``except ... as _x`` handler, and those 80 are 40 handlers reported twice each.
-  The 678 findings are therefore 638 distinct positions (598 reported once, 40 reported twice).
+  The 677 findings are therefore 637 distinct positions (597 reported once, 40 reported twice).
 - every anchor's span is exactly the name; the name is never ``_`` or a dunder; the name is read (a Load) somewhere
   in the function that binds it, which is the rule's own condition.
-- 559 distinct (file, name) pairs: the same few names recur (``_e`` and ``_exc`` for exceptions, ``_key``, ``_sched``).
+- 558 distinct (file, name) pairs: the same few names recur (``_e`` and ``_exc`` for exceptions, ``_key``, ``_sched``).
 - 41 findings are in frozen or packaged-app modules (``app/``, ``main.py``, ``core/log_setup.py``,
   ``core/moon_proxy.py``, ``lcu/lcu_client.py``, ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py``), so a tree-wide
   rename would reach them; the sites are counted, not rewritten.
@@ -30,6 +30,9 @@ modules and hundreds of unrelated lines for no behaviour gain, so the sites are 
 
 Test code is not pinned. The run uses NO config (``--isolated``). Run it under the CI ruff (0.17.3); a different ruff
 may count differently (S144-P-874 measured the same trap for E272).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 673 findings in 85 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -75,7 +78,7 @@ _CENSUS = {
     "agents/supervisor.py": 5,
     "app/__init__.py": 1,
     "app/_game_lifecycle.py": 18,
-    "coach_integration/_coach.py": 51,
+    "coach_integration/_coach.py": 49,
     "coach_integration/_sr_prompt.py": 3,
     "coach_integration/archetype_dispatch.py": 5,
     "coaches/_adaptation_common.py": 1,
@@ -112,7 +115,7 @@ _CENSUS = {
     "dashboard/builders_last_match.py": 1,
     "dashboard/builders_lcu_enrich.py": 1,
     "dashboard/routes_build_plan.py": 1,
-    "dashboard/routes_diag.py": 2,
+    "dashboard/routes_diag.py": 1,
     "dashboard/routes_state.py": 8,
     "dashboard/routes_static.py": 1,
     "game_reader/snapshot_normalizer.py": 11,
@@ -142,15 +145,14 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 2,
     "tools/screen_agent.py": 1,
     "tools/strip_smart_quotes.py": 3,
-    "vision_server/_frame.py": 2,
     "vision_server/_inference.py": 11,
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 598, "except": 80}
-_POSITIONS = 638
-_MULTIPLICITY = {1: 598, 2: 40}
-_DISTINCT_NAMES = 559
+_KINDS = {"assign": 597, "except": 76}
+_POSITIONS = 635
+_MULTIPLICITY = {1: 597, 2: 38}
+_DISTINCT_NAMES = 557
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -238,8 +240,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 678
-    assert len(_CENSUS) == 86
+    assert sum(_CENSUS.values()) == 673
+    assert len(_CENSUS) == 85
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
 

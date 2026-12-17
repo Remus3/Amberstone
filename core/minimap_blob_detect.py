@@ -18,17 +18,32 @@ Design notes:
     template matching or frame-difference motion, which is a future refinement;
     for a ZOI map-control signal, total team presence is the right input anyway.
 
+Hardening (s144 true-audit, S144-T-2294..2298): the :8889 fetch goes through a
+private no-proxy, no-redirect opener with a bounded read (the default opener
+handed the 127.0.0.1 request and its X-RC-Token to an HTTP_PROXY); a failed
+Thread.start() no longer wedges the background refresh; compute / identity /
+worker failures are WARNED once per streak (type and site only, never the
+exception text) instead of swallowed; crop_minimap and detect_team_dots refuse
+junk input instead of raising; callers get copies, never the cached list.
+
 ASCII only (repo hard rule). No em-dashes.
 """
 from __future__ import annotations
 
+import logging
+import math
+import os
 import threading
+import traceback
+import urllib.request
 from typing import Optional
 
 try:
     import numpy as np
 except Exception:  # noqa: BLE001 - numpy missing -> module degrades to no-op
     np = None  # type: ignore[assignment]
+
+_log = logging.getLogger(__name__)
 
 # Tuned thresholds (live 2026-06-21). A blob must be vivid (saturated) + bright,
 # with its hue clearly in the red or blue band, to count as a team icon.
@@ -60,6 +75,57 @@ _MAX_PER_TEAM = 5
 # NOT the 568px an earlier note assumed) was hitting the old fixed cap on normal
 # blue terrain, bailing the whole detection. A fraction is resolution-independent.
 _MASK_CAP_FRAC = 0.14  # if either mask exceeds 14% of pixels, frame is garbage
+# A rect fraction past this is not a minimap (S144-T-2297); the bound also keeps
+# fraction * frame size far from float overflow in crop_minimap's round().
+_MAX_RECT_FRAC = 1e6
+
+
+# S144-T-2297: a detect_team_dots size / cap knob. A bool is not a count (True
+# used to cap at 1), a float or str is a caller bug, and a negative floor or cap
+# means nothing: refuse them loudly rather than detect with a silently wrong
+# threshold. None passes only for the optional knobs. Raises TypeError for a
+# non-int (bool included) and ValueError for a negative.
+def _count_knob(name: str, value: object, *, optional: bool) -> None:
+    if value is None and optional:
+        return
+    is_np_int = np is not None and isinstance(value, np.integer)
+    if isinstance(value, bool) or not (isinstance(value, int) or is_np_int):
+        msg = f"{name} must be an int, got {type(value).__name__}"
+        raise TypeError(msg)
+    if value < 0:
+        msg = f"{name} must be >= 0, got {int(value)}"
+        raise ValueError(msg)
+
+
+def _check_knobs(min_px: object, max_px: object, champ_min_px: object,
+                 max_per_team: object) -> None:
+    """Raise TypeError / ValueError when a detect_team_dots knob is junk."""
+    _count_knob("min_px", min_px, optional=False)
+    _count_knob("max_px", max_px, optional=False)
+    _count_knob("champ_min_px", champ_min_px, optional=True)
+    _count_knob("max_per_team", max_per_team, optional=True)
+
+
+# `rgb` as an (H, W, 3) int16 array, or None when it is unusable: not an array,
+# too small, not 3-channel, a non-numeric dtype (str / bytes / object used to
+# raise out of astype, S144-T-2297) or a float frame holding a NaN / infinity.
+# Non-uint8 numeric frames are clipped to 0..255 first so a wide integer can no
+# longer wrap into a bogus colour; a uint8 frame converts exactly as before.
+def _as_int16_rgb(rgb: object) -> np.ndarray | None:
+    try:
+        im = np.asarray(rgb)
+    except Exception:  # noqa: BLE001
+        return None
+    if im.ndim != 3 or im.shape[2] < 3 or im.shape[0] < 3 or im.shape[1] < 3:
+        return None
+    if im.dtype.kind not in "biuf":
+        return None
+    im = im[:, :, :3]
+    if im.dtype.kind == "f" and not bool(np.isfinite(im).all()):
+        return None
+    if im.dtype != np.uint8 and im.dtype.kind != "b":
+        im = np.clip(im, 0, 255)
+    return im.astype(np.int16)
 
 
 def _components(mask, min_px: int, max_px: int):
@@ -116,16 +182,20 @@ def detect_team_dots(
     conf-sorted, and champions are the largest team-colored blobs). DEFAULT None =
     no cap = byte-identical. The live caller passes max_per_team=_MAX_PER_TEAM, so
     SR frames that raw-counted 62-74 team blobs emit at most 2*N dots (<=N/team).
+
+    The four knobs must be non-negative ints (numpy ints accepted); a bool, a
+    float, a str or a negative raises TypeError / ValueError (S144-T-2297). A
+    non-numeric array (str / bytes / object dtype) or a float frame holding a
+    NaN or infinity is unusable input and returns []; integer and float
+    frames are clipped to 0..255 before the int16 cast so a wide integer
+    value can no longer wrap into a bogus colour. A uint8 frame is unchanged.
     """
+    _check_knobs(min_px, max_px, champ_min_px, max_per_team)
     if np is None:
         return []
-    try:
-        im = np.asarray(rgb)
-    except Exception:  # noqa: BLE001
+    im = _as_int16_rgb(rgb)
+    if im is None:
         return []
-    if im.ndim != 3 or im.shape[2] < 3 or im.shape[0] < 3 or im.shape[1] < 3:
-        return []
-    im = im[:, :, :3].astype(np.int16)
     H, W, _ = im.shape
     R, G, B = im[:, :, 0], im[:, :, 1], im[:, :, 2]
     mx = np.maximum(np.maximum(R, G), B)
@@ -142,7 +212,7 @@ def detect_team_dots(
     # minimum (reject minion / ward / structure specks) WITHOUT altering the
     # confidence baseline: conf stays keyed to min_px so champ_min_px=None is
     # byte-identical to the pre-Z2 behavior.
-    floor = min_px if champ_min_px is None else max(int(min_px), int(champ_min_px))
+    floor = min_px if champ_min_px is None else max(min_px, champ_min_px)
 
     dots: list[dict] = []
     for team, mask in (("red", red_mask), ("blue", blue_mask)):
@@ -184,18 +254,23 @@ def crop_minimap(frame_rgb, minimap_rect: dict, design_w: int = 1920, design_h: 
     is whatever resolution the vision server captured (e.g. 1280x720), so the rect
     is applied as a FRACTION of the frame dimensions, not in absolute px. Returns
     an (h, w, 3) numpy sub-array, or None on bad input.
+
+    Bad input (S144-T-2297) includes a rect value or design size that is not a
+    finite real number (a NaN / infinity used to RAISE out of this function;
+    a bool or a numeric str was taken as a pixel count) and a design size
+    that is not positive.
     """
     if np is None or not isinstance(minimap_rect, dict):
+        return None
+    fracs = _rect_fractions(minimap_rect, design_w, design_h)
+    if fracs is None:
         return None
     try:
         im = np.asarray(frame_rgb)
         FH, FW = im.shape[0], im.shape[1]
-        x = float(minimap_rect["x"]) / design_w
-        y = float(minimap_rect["y"]) / design_h
-        w = float(minimap_rect["w"]) / design_w
-        h = float(minimap_rect["h"]) / design_h
     except Exception:  # noqa: BLE001
         return None
+    x, y, w, h = fracs
     L = max(0, round(x * FW))
     T = max(0, round(y * FH))
     Rr = min(FW, round((x + w) * FW))
@@ -203,6 +278,39 @@ def crop_minimap(frame_rgb, minimap_rect: dict, design_w: int = 1920, design_h: 
     if Rr - L < 3 or Bb - T < 3:
         return None
     return im[T:Bb, L:Rr]
+
+
+# (x, y, w, h) of `minimap_rect` as fractions of the design size, or None when
+# a value or a design size is not a finite real number, a design size is not
+# positive, or a fraction is absurd (|f| > 1e6, so scaling it to a frame can
+# never overflow round()).
+def _rect_fractions(minimap_rect: dict, design_w: object,
+                    design_h: object) -> tuple | None:
+    vals = [_finite_real(minimap_rect.get(k)) for k in ("x", "y", "w", "h")]
+    dw, dh = _finite_real(design_w), _finite_real(design_h)
+    if None in vals or dw is None or dh is None or dw <= 0 or dh <= 0:
+        return None
+    fracs = (vals[0] / dw, vals[1] / dh, vals[2] / dw, vals[3] / dh)
+    if not all(abs(f) <= _MAX_RECT_FRAC for f in fracs):
+        return None
+    return fracs
+
+
+# `value` as a finite float when it is a real number, else None. A bool is not
+# a pixel coordinate and a str is not a number here; numpy scalars count
+# (np.float64 is a float, np.int64 is accepted explicitly).
+def _finite_real(value: object) -> float | None:
+    if isinstance(value, bool) or (np is not None and isinstance(value, np.bool_)):
+        return None
+    is_num = isinstance(value, (int, float)) or (
+        np is not None and isinstance(value, (np.integer, np.floating)))
+    if not is_num:
+        return None
+    try:
+        out = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
 
 
 # --- live integration (I/O; the pure detection above stays unit-testable) -----
@@ -213,6 +321,73 @@ def crop_minimap(frame_rgb, minimap_rect: dict, design_w: int = 1920, design_h: 
 # re-grabs mid-window; fail-soft everywhere -> [] on any error.
 _VISION_URL = "http://127.0.0.1:8889/latest-frame"
 _dots_cache: dict = {"wall": 0.0, "rect": None, "dots": [], "good_wall": 0.0}
+
+# S144-T-2294: the :8889 relay is loopback and token-gated. The process-default
+# urllib opener honours HTTP_PROXY / the registry proxy even for 127.0.0.1
+# (urllib.request.proxy_bypass("127.0.0.1:8889") is False with HTTP_PROXY set,
+# measured), which handed the request AND its X-RC-Token to the proxy, and it
+# followed a redirect off :8889 with the token still attached. Same private
+# opener shape as dashboard/routes_vision_calibrator.py _OPENER.
+# A 1280x720 JPEG frame is a few hundred KB of base64; anything past this cap
+# is not a frame, so it is refused instead of buffered whole.
+_FRAME_MAX_BYTES = 32 * 1024 * 1024
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect: the token never follows one off the relay."""
+
+    @staticmethod
+    def redirect_request(*_args: object, **_kwargs: object) -> None:
+        """Answer None, which makes urllib raise instead of following."""
+        return
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+
+# S144-T-2296: one WARNING per failure streak per kind ("compute", "identity",
+# "worker", "spawn"); a success of that kind ends its streak. Every site used
+# to swallow silently, so a deterministic bug read as "grab failed" forever.
+_fail_streaks: dict = {}
+_streak_lock = threading.Lock()
+
+
+# function:line of the innermost frame of `exc` - a place, never the text, and
+# never a filesystem path.
+def _failure_site(exc: BaseException) -> str:
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return "?"
+    return f"{frames[-1].name}:{frames[-1].lineno}"
+
+
+# Warn once for the first failure of a streak: the exception TYPE and the
+# raising site only. The message text is never logged (a payload or path can
+# ride in it); later failures of the same streak go to DEBUG.
+def _note_failure(kind: str, exc: BaseException) -> None:
+    """Record a failure of `kind`; WARN only when it starts a streak."""
+    with _streak_lock:
+        first = not _fail_streaks.get(kind)
+        _fail_streaks[kind] = True
+    name = type(exc).__name__
+    if first:
+        _log.warning("minimap dots: %s failed (%s at %s); repeats are logged at "
+                     "DEBUG until it succeeds", kind, name, _failure_site(exc))
+    else:
+        _log.debug("minimap dots: %s failed again (%s)", kind, name)
+
+
+def _note_ok(kind: str) -> None:
+    """End the failure streak of `kind`, so its next failure warns again."""
+    with _streak_lock:
+        _fail_streaks.pop(kind, None)
+
+
+# S144-T-2298: the cache used to hand out its own list, so a caller that
+# appended to it or edited a dot changed what the next poll was served. Dots
+# hold only scalars, so a shallow dict copy is a full copy.
+def _copy_dots(dots: list) -> list:
+    return [dict(d) if isinstance(d, dict) else d for d in dots]
+
 
 # Background stale-while-revalidate (2026-07-11): the expensive native grab +
 # blob detect (~2s) must not run on the /api/state hot path. current_minimap_dots
@@ -240,7 +415,6 @@ def _native_grab_enabled() -> bool:
     2026-07-01). The 1280 self-grab downscale + JPEG left champion icons too
     small/blurry for reliable detection; the native grab gives a ~416px crop.
     Set RC_ZOI_NATIVE_GRAB=0 to force the legacy coaching-frame crop."""
-    import os
     return os.environ.get("RC_ZOI_NATIVE_GRAB", "1").strip().lower() \
         not in ("0", "false", "no", "off", "")
 
@@ -251,7 +425,6 @@ def _identity_enabled() -> bool:
     Flag off is byte-identical to the pre-identity behavior. Mirrors the
     RC_ZOI_NATIVE_GRAB env pattern above, with the same default (ON).
     Set RC_ZOI_IDENTITY=0 to disable."""
-    import os
     return os.environ.get("RC_ZOI_IDENTITY", "1").strip().lower() \
         not in ("0", "false", "no", "off", "")
 
@@ -284,9 +457,8 @@ def _scaled_size_bounds(crop_w) -> tuple[int, int]:
     crop (2x linear) has the same ~27px icon; a 568px crop also has ~27px.
     Linear scaling keeps the thresholds anchored to the pixel density, not the
     area, so the same physical objects pass through."""
-    try:
-        sc = max(1.0, float(crop_w) / _TUNED_CROP_W)
-    except (TypeError, ValueError):
+    sc = _width_scale(crop_w)
+    if sc is None:
         return _MIN_PX, _MAX_PX
     minpx = max(_MIN_PX, round(_MIN_PX * sc))
     maxpx = max(minpx + 1, round(_MAX_PX * sc))
@@ -302,11 +474,23 @@ def _champ_floor_px(crop_w) -> int:
     _MIN_PX (its own regression tests assert that); the live caller passes this
     to detect_team_dots(champ_min_px=...). Never drops below _CHAMP_MIN_PX for
     small crops; garbage input degrades to the baseline."""
-    try:
-        sc = max(1.0, float(crop_w) / _TUNED_CROP_W)
-    except (TypeError, ValueError):
+    sc = _width_scale(crop_w)
+    if sc is None:
         return _CHAMP_MIN_PX
     return max(_CHAMP_MIN_PX, round(_CHAMP_MIN_PX * sc))
+
+
+# An infinite width used to raise OverflowError out of round() (S144-T-2297);
+# a NaN already read as the baseline and still does. max(1, crop_w / 208) for a
+# finite width, else None (the caller's baseline).
+def _width_scale(crop_w: object) -> float | None:
+    try:
+        w = float(crop_w)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(w):
+        return None
+    return max(1.0, w / _TUNED_CROP_W)
 
 
 def _grab_obs_minimap(minimap_rect):
@@ -369,21 +553,28 @@ def _grab_native_minimap(minimap_rect):
 def _grab_frame_minimap(minimap_rect):
     """Fallback: crop the minimap from the :8889 coaching frame (1280-downscaled
     JPEG, ~208px). Lower fidelity than _grab_native_minimap. Returns (H, W, 3)
-    or None on any failure."""
+    or None on any failure.
+
+    S144-T-2294: fetched through the private _OPENER (no proxy, no redirect)
+    with the body capped at _FRAME_MAX_BYTES; a non-str "b64" is no frame."""
     try:
         import base64 as _b64
         import io as _io
         import json as _json
-        import urllib.request as _ur
 
         from PIL import Image as _Image
 
         from core.vision_token import get_vision_token as _tok
-        req = _ur.Request(_VISION_URL, headers={"X-RC-Token": _tok()})
-        with _ur.urlopen(req, timeout=1.5) as r:
-            data = _json.loads(r.read())
+        req = urllib.request.Request(_VISION_URL, headers={"X-RC-Token": _tok()})
+        cap = _FRAME_MAX_BYTES
+        with _OPENER.open(req, timeout=1.5) as r:
+            body = r.read(cap + 1)
+        if len(body) > cap:
+            _log.debug("minimap frame fetch: body over the %d-byte cap", cap)
+            return None
+        data = _json.loads(body)
         b64 = data.get("b64") if isinstance(data, dict) else None
-        if not b64:
+        if not b64 or not isinstance(b64, str):
             return None
         img = _Image.open(_io.BytesIO(_b64.b64decode(b64))).convert("RGB")
         return crop_minimap(np.asarray(img), minimap_rect)
@@ -426,15 +617,20 @@ def _compute_and_cache_dots(minimap_rect: dict,
                     if names:
                         from core.minimap_identity import identify_dots as _identify
                         dots = _identify(crop, dots, names)
-                except Exception:  # noqa: BLE001 - identity is additive, never blocks presence
-                    pass
-    except Exception:  # noqa: BLE001 - a grab/detect exception is a failure, not empty
+                        _note_ok("identity")
+                except Exception as exc:  # noqa: BLE001 - identity is additive, never blocks presence
+                    _note_failure("identity", exc)
+        _note_ok("compute")
+    except Exception as exc:  # noqa: BLE001 - a grab/detect exception is a failure, not empty
+        _note_failure("compute", exc)
         grab_failed = True
         dots = []
 
     if dots:
-        # Fresh detection: stamp everything incl. the good-frame anchor.
-        _dots_cache.update(wall=now, rect=rect_sig, dots=dots, good_wall=now)
+        # Fresh detection: stamp everything incl. the good-frame anchor. The
+        # cache keeps its own copy (S144-T-2298) so the caller owns `dots`.
+        _dots_cache.update(wall=now, rect=rect_sig, dots=_copy_dots(dots),
+                           good_wall=now)
         return dots
     if (grab_failed and _dots_cache["dots"]
             and _dots_cache["rect"] == rect_sig
@@ -444,7 +640,7 @@ def _compute_and_cache_dots(minimap_rect: dict,
         # wall only - keep good_wall + dots so the window still expires at a
         # real game-end (persistent failure) instead of holding forever.
         _dots_cache["wall"] = now
-        return _dots_cache["dots"]
+        return _copy_dots(_dots_cache["dots"])
     # Legit-empty frame (grab succeeded, no champions), OR the hold window has
     # elapsed, OR the rect changed: clear.
     _dots_cache.update(wall=now, rect=rect_sig, dots=[])
@@ -455,7 +651,13 @@ def _spawn_dots_refresh(minimap_rect: dict, roster: Optional[list]) -> None:
     """Kick a single daemon thread to recompute the dots off the caller's hot
     path (stale-while-revalidate). At most one refresh is in flight; a stale
     call while one runs is a no-op (the running refresh repopulates the cache).
-    daemon=True so a hung grab never blocks interpreter shutdown."""
+    daemon=True so a hung grab never blocks interpreter shutdown.
+
+    S144-T-2295: a Thread() / start() that raises (no thread can be started,
+    interpreter shutdown) used to leave _refreshing True for the life of the
+    process, so no refresh ever ran again and the last dots were served
+    forever, and the RuntimeError escaped to the caller. The flag is now
+    released and the failure warned; the next stale poll retries."""
     global _refreshing
     with _refresh_lock:
         if _refreshing:
@@ -463,17 +665,29 @@ def _spawn_dots_refresh(minimap_rect: dict, roster: Optional[list]) -> None:
         _refreshing = True
 
     def _run():
-        global _refreshing
         try:
             _compute_and_cache_dots(minimap_rect, roster)
-        except Exception:  # noqa: BLE001 - the worker must never escape
-            pass
+            _note_ok("worker")
+        except Exception as exc:  # noqa: BLE001 - the worker must never escape
+            _note_failure("worker", exc)
         finally:
-            with _refresh_lock:
-                _refreshing = False
+            _release_refresh()
 
-    threading.Thread(target=_run, name="minimap-dots-refresh",
-                     daemon=True).start()
+    try:
+        threading.Thread(target=_run, name="minimap-dots-refresh",
+                         daemon=True).start()
+    except RuntimeError as exc:  # "can't start new thread" / interpreter shutdown
+        _release_refresh()
+        _note_failure("spawn", exc)
+        return
+    _note_ok("spawn")
+
+
+def _release_refresh() -> None:
+    """Mark no refresh in flight, so the next stale poll may start one."""
+    global _refreshing
+    with _refresh_lock:
+        _refreshing = False
 
 
 def current_minimap_dots(minimap_rect: Optional[dict], ttl_s: float = 1.5,
@@ -484,7 +698,8 @@ def current_minimap_dots(minimap_rect: Optional[dict], ttl_s: float = 1.5,
     coaching-frame crop. TTL + rect cached. Returns [] on any failure (no vision
     server, numpy missing, headless, bad rect) so callers can stamp it blindly.
 
-    Spec E-1 (2026-07-05): when RC_ZOI_IDENTITY is on (DEFAULT OFF), an
+    Spec E-1 (2026-07-05): when RC_ZOI_IDENTITY is on (DEFAULT ON since
+    2026-07-08, see _identity_enabled; an older note here said off), an
     additive champion-identity pass (core/minimap_identity.identify_dots)
     annotates dots with {"champion", "identity_confidence"} scoped to
     `roster` (or, when None, the Live Client allPlayers roster). Flag off is
@@ -497,7 +712,10 @@ def current_minimap_dots(minimap_rect: Optional[dict], ttl_s: float = 1.5,
     blocks the caller. dashboard/_state_builder passes background=True: the CV
     was landing on the /api/state hot path and stalling every poller (the
     in-game overlay poll timed out -> the HUD never flipped). Default False keeps
-    the synchronous behavior (tests + any inline caller)."""
+    the synchronous behavior (tests + any inline caller).
+
+    Every return is a caller-owned copy (S144-T-2298): mutating it never
+    changes what the next poll is served."""
     if np is None or not isinstance(minimap_rect, dict):
         return []
     import time as _time
@@ -505,13 +723,13 @@ def current_minimap_dots(minimap_rect: Optional[dict], ttl_s: float = 1.5,
     rect_sig = (minimap_rect.get("x"), minimap_rect.get("y"),
                 minimap_rect.get("w"), minimap_rect.get("h"))
     if (now - _dots_cache["wall"]) < ttl_s and _dots_cache["rect"] == rect_sig:
-        return _dots_cache["dots"]
+        return _copy_dots(_dots_cache["dots"])
     if background:
         # Stale: refresh off the hot path, serve the last value now. Only serve
         # last-good when the rect still matches (a rect change invalidates the
         # cached geometry); otherwise [] until the background pass repopulates.
         _spawn_dots_refresh(minimap_rect, roster)
         if _dots_cache["rect"] == rect_sig:
-            return _dots_cache["dots"]
+            return _copy_dots(_dots_cache["dots"])
         return []
     return _compute_and_cache_dots(minimap_rect, roster)

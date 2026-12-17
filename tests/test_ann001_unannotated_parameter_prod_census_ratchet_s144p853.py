@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select ANN001`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-6061 findings in 532 files (re-pinned at the s180 repo landing) (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+6059 findings in 532 files (re-pinned at the s180 repo landing) (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-annotations family never runs for this rule; its siblings ANN201 (S144-P-849), ANN202 (S144-P-851), ANN204
 (S144-P-774), ANN205 / ANN206 (S144-P-760), ANN002 / ANN003 (S144-P-801) and ANN401 (S144-P-852) each have a census,
 ANN001 had none. It is a stable rule (no preview flag is needed).
@@ -11,9 +11,9 @@ What the sites are, so a reader does not have to re-derive them:
 
 - Ruff anchors one finding on the NAME token of an unannotated parameter (the receiver of an instance method or a
   classmethod is never reported; a staticmethod's first parameter and a plain function's ``cls`` are;
-  ``*args`` / ``**kwargs`` belong to ANN002 / ANN003), on one line: 5509 positional-or-keyword parameters and 552
+  ``*args`` / ``**kwargs`` belong to ANN002 / ANN003), on one line: 5507 positional-or-keyword parameters and 552
   keyword-only ones. No site is positional-only.
-- 13 sit in an ``async def``, 619 in a method, 260 in a nested function and 53 in a decorated function; 3777 sit in a
+- 13 sit in an ``async def``, 619 in a method, 258 in a nested function and 53 in a decorated function; 3775 sit in a
   function with a leading-underscore name.
 - Frozen files carry rows (``app/__init__.py`` 11, ``app/_game_lifecycle.py`` 10, ``app/_loop.py`` 2,
   ``app/_state_authority.py`` 1, ``core/log_setup.py`` 5, ``lcu/lcu_client.py`` 14, ``main.py`` 2,
@@ -26,7 +26,7 @@ What the sites are, so a reader does not have to re-derive them:
   carry the most; ``tools/`` holds 1848 of the sites, ``core/`` 1275 and ``tft/`` 764.
 
 The sites are counted, not annotated, on purpose: a parameter annotation is a signature claim that has to be exactly
-right at each of 6061 places, the repo does not run a type checker over production code, and a wrong annotation is
+right at each of 6059 places, the repo does not run a type checker over production code, and a wrong annotation is
 worse than none (it misleads a reader and a future checker alike). A NEW finding is a new unannotated parameter:
 annotate it, or add a row here on purpose.
 
@@ -38,6 +38,9 @@ annotate it, or add a row here on purpose.
   count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 6049 findings in 530 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -361,7 +364,7 @@ _CENSUS = {
     "game_reader/mode_router.py": 2,
     "game_reader/poller.py": 5,
     "game_reader/snapshot_normalizer.py": 30,
-    "item_advisor.py": 34,
+    "item_advisor.py": 32,
     "lcu/champ_select_shape.py": 11,
     "lcu/draft_log.py": 23,
     "lcu/lcu_client.py": 14,
@@ -597,11 +600,11 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5500, "kwonly": 551}
+_KINDS = {"plain": 5498, "kwonly": 551}
 _ASYNC = 13
 _METHODS = 610
-_NESTED = 263
-_PRIVATE_NAME = 3777
+_NESTED = 261
+_PRIVATE_NAME = 3775
 _DECORATED = 59
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -699,7 +702,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6051
+    assert sum(_CENSUS.values()) == 6049
     assert len(_CENSUS) == 530
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -738,7 +741,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6051
+    assert total == 6049
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -759,7 +762,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6051
+    assert len(found) == 6049
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():

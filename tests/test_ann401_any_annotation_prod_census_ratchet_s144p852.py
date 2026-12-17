@@ -34,6 +34,9 @@ annotation is worse than ``Any``). A NEW finding is a new ``Any`` annotation: na
   site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 919 findings in 183 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -149,6 +152,7 @@ _CENSUS = {
     "dashboard/_idempotency.py": 2,
     "dashboard/routes_ds_statcheck.py": 4,
     "dashboard/routes_scouting.py": 4,
+    "dashboard/routes_sr_user_builds.py": 2,
     "dashboard/routes_team_context.py": 3,
     "dashboard/routes_tft.py": 15,
     "dashboard/view_router_state.py": 2,
@@ -245,12 +249,12 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 917 sites.
-_KINDS = {"plain": 798, "kwonly": 32, "kwarg": 18, "vararg": 5, "return": 64}
-_SPANS = {"Any": 911, "Optional[Any]": 4, "Any | None": 2}
+_KINDS = {"plain": 800, "kwonly": 32, "kwarg": 18, "vararg": 5, "return": 64}
+_SPANS = {"Any": 913, "Optional[Any]": 4, "Any | None": 2}
 _ASYNC = 2
 _METHODS = 76
 _NESTED = 21
-_PRIVATE_NAME = 610
+_PRIVATE_NAME = 612
 _DECORATED = 13
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -351,8 +355,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 917
-    assert len(_CENSUS) == 182
+    assert sum(_CENSUS.values()) == 919
+    assert len(_CENSUS) == 183
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -392,7 +396,7 @@ def test_every_site_is_the_pinned_annotation_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 917
+    assert total == 919
     assert dict(kinds) == _KINDS
     assert dict(spans) == _SPANS
     assert n_async == _ASYNC
@@ -414,7 +418,7 @@ def test_the_ann401_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 917
+    assert len(found) == 919
 
 
 def test_probe_flags_any_annotations_but_not_the_near_misses():

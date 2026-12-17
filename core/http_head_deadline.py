@@ -42,6 +42,13 @@ request died with no reply - and a zero or negative cap timed out every
 request before a byte was read. A handler with ``rbufsize = 0`` (whose
 ``rfile`` is the raw socket reader) is bounded too, and a buffered handler
 keeps its own ``rbufsize``.
+
+Second pass (s144 cycle 647): a POSITIVE cap below
+``MIN_HEAD_READ_TIMEOUT_S`` is raised to that floor, with one warning per
+handler class and value. Before, it was honoured as given, and one small
+enough for the clock to absorb (1e-300: ``monotonic() + cap ==
+monotonic()``) left the deadline spent before the first socket read, so
+every request on the server timed out unanswered.
 """
 from __future__ import annotations
 
@@ -63,19 +70,41 @@ HEAD_READ_TIMEOUT_S = 30.0
 # request head yet far inside every platform's socket timeout limit.
 MAX_HEAD_READ_TIMEOUT_S = 86400.0
 
+# The smallest cap honoured as given (s144 cycle 647). A head reaches the
+# handler one network trip after the connection is accepted, and the TLS
+# handshake before it already cost a full round trip, so half a second is
+# several slow mobile one-way trips. A positive cap below it is a typo or a
+# test value, and the tiniest ones refused every request: 1e-300 is absorbed
+# by the clock (``monotonic() + 1e-300 == monotonic()``), so the deadline was
+# spent before the first read. Such a cap is raised to this floor - still a
+# short deadline, as asked - and warned once.
+MIN_HEAD_READ_TIMEOUT_S = 0.5
+
 # (handler class name, repr of the bad value) already warned about.
 _WARNED: set[tuple[str, str]] = set()
 _WARNED_LOCK = threading.Lock()
+
+
+def _warn_once(owner: str, cap: object, why: str, used: float) -> None:
+    """Log one warning per (handler class, cap value) - never per request."""
+    key = (owner, repr(cap)[:80])
+    with _WARNED_LOCK:
+        first = key not in _WARNED
+        _WARNED.add(key)
+    if first:
+        log.warning("%s head_read_timeout_s=%s %s; using %.1f s",
+                    owner or "handler", key[1], why, used)
 
 
 def effective_head_cap(cap, owner: str = "") -> float | None:
     """The head budget in seconds a handler's ``head_read_timeout_s`` means.
 
     ``None`` or ``+inf`` -> ``None`` (no deadline). A positive finite real ->
-    itself as a float, clamped to ``MAX_HEAD_READ_TIMEOUT_S``. Anything else
-    -> ``HEAD_READ_TIMEOUT_S``: fail toward the bound, never unbounded and
-    never a deadline that refuses every request. ``owner`` names the handler
-    class in the one-time warning.
+    itself as a float, clamped into ``[MIN_HEAD_READ_TIMEOUT_S,
+    MAX_HEAD_READ_TIMEOUT_S]`` (a raise to the floor is warned once).
+    Anything else -> ``HEAD_READ_TIMEOUT_S``: fail toward the bound, never
+    unbounded and never a deadline that refuses every request. ``owner``
+    names the handler class in the one-time warning.
     """
     if cap is None:
         return None
@@ -87,16 +116,13 @@ def effective_head_cap(cap, owner: str = "") -> float | None:
         if value == math.inf:
             return None
         if value > 0:  # False for NaN
+            if value < MIN_HEAD_READ_TIMEOUT_S:
+                _warn_once(owner, cap, "is below the floor",
+                           MIN_HEAD_READ_TIMEOUT_S)
+                return MIN_HEAD_READ_TIMEOUT_S
             return min(value, MAX_HEAD_READ_TIMEOUT_S)
     fallback = HEAD_READ_TIMEOUT_S
-    key = (owner, repr(cap)[:80])
-    with _WARNED_LOCK:
-        first = key not in _WARNED
-        _WARNED.add(key)
-    if first:
-        log.warning("%s head_read_timeout_s=%s is not a positive number of "
-                    "seconds; using %.1f s", owner or "handler", key[1],
-                    fallback)
+    _warn_once(owner, cap, "is not a positive number of seconds", fallback)
     return fallback
 
 

@@ -24,6 +24,9 @@ reorder collides with every other lane. A NEW finding is a new unsorted block: e
   level.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so the ruff.toml ignore cannot hide a finding.
+
+Re-pinned at the s197 true-audit landing to the merged tree: 276 findings in 185 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -134,7 +137,7 @@ _CENSUS = {
     "dashboard/builders_last_match.py": 1,
     "dashboard/routes_archetype.py": 1,
     "dashboard/routes_build_plan.py": 1,
-    "dashboard/routes_diag.py": 3,
+    "dashboard/routes_diag.py": 2,
     "dashboard/routes_draft_score.py": 1,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_history.py": 1,
@@ -266,10 +269,10 @@ _FROZEN_ROWS = {
 # (core.dashboard_origin); re-derived by this file's own measure, no row moved.
 # s190 C1b: tft/tft_live_analysis.py (2 sites) sorted in code (ruff --select I001 --fix, that file only),
 # its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
-_STATEMENTS = {"ImportFrom": 959, "Import": 447, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2534
+_STATEMENTS = {"ImportFrom": 963, "Import": 459, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2551
 _MODULE_LEVEL = 177
-_NESTED = 100
+_NESTED = 99
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -333,9 +336,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 277
+    assert sum(_CENSUS.values()) == 276
     assert len(_CENSUS) == 185
-    assert _MODULE_LEVEL + _NESTED == 277
+    assert _MODULE_LEVEL + _NESTED == 276
     assert max(_CENSUS.values()) == _CENSUS["agents/_supervisor_http.py"] == 24
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 46
     assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 23

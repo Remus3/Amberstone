@@ -764,6 +764,16 @@ def route_action(action: str, body: dict) -> tuple[int, dict]:
             replayed = dict(verdict.answer)
             replayed["replayed"] = True
             return 200, replayed
+        if verdict.reason == armgate.IN_FLIGHT:
+            # A re-send of a confirm still running (S144-T-2280). The gate
+            # never dispatches it; it answers in _apply_idempotent's own
+            # in-flight shape - 200 + ok false + `refused`, and NO
+            # `arm_required`, because re-arming and firing again is exactly
+            # the double side effect this refusal exists to prevent.
+            return 200, {"ok": False, "action": action, "in_flight": True,
+                         "refused": "in_flight",
+                         "detail": armgate.detail_for(verdict.reason),
+                         "error": "an identical request is still running"}
         if not verdict.ok:
             # 409, not 400 and not 503: this is a STATE conflict, not a
             # malformed body and not an outage. 503 in particular would be

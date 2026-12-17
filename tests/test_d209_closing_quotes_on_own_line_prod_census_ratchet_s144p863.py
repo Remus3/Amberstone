@@ -36,6 +36,9 @@ here on purpose.
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s180 repo landing to the merged tree: 2965 findings in 516 files (the counts quoted above are the original measurement; the pinned constants below are authoritative).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 2957 findings in 515 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -69,7 +72,7 @@ _CENSUS = {
     'agents/agent2_backend/backfill_kda.py': 4,
     'agents/agent2_backend/db_migrate_kda.py': 1,
     'agents/agent2_backend/game_ingest.py': 2,
-    'agents/agent2_backend/pipeline/orchestrator.py': 6,
+    'agents/agent2_backend/pipeline/orchestrator.py': 5,
     'agents/agent2_backend/ws_server.py': 5,
     'agents/agent4_coach_mentor/advisory_sweeper.py': 1,
     'agents/agent4_coach_mentor/analyzer.py': 1,
@@ -115,7 +118,7 @@ _CENSUS = {
     'coaches/rune_pages.py': 2,
     'coaches/sr_coach.py': 1,
     'coaches/sr_draft_profile.py': 9,
-    'coaches/sr_user_builds.py': 5,
+    'coaches/sr_user_builds.py': 4,
     'core/aftergame_summary.py': 4,
     'core/anvil_shadow.py': 9,
     'core/aram_balance_context.py': 6,
@@ -319,7 +322,6 @@ _CENSUS = {
     'dashboard/routes_ds_matchup.py': 2,
     'dashboard/routes_ds_profile.py': 6,
     'dashboard/routes_ds_relscore.py': 6,
-    'dashboard/routes_ds_skill_order.py': 8,
     'dashboard/routes_ds_statcheck.py': 4,
     'dashboard/routes_ds_sweep.py': 5,
     'dashboard/routes_duo_synergy.py': 10,
@@ -474,7 +476,6 @@ _CENSUS = {
     'tools/champion_loadout_align.py': 5,
     'tools/champion_loadout_autogen.py': 4,
     'tools/champion_loadout_cleanup_pollution_item213.py': 2,
-    'tools/champion_loadout_invariants.py': 3,
     'tools/champion_loadout_sweep_item_s8.py': 1,
     'tools/champion_loadout_validate_meta.py': 2,
     'tools/ci_impact_selector.py': 3,
@@ -581,16 +582,16 @@ _CENSUS = {
     'vision_server/_relay.py': 3,
 }
 
-_TOTAL = 2970
-_FILES = 517
+_TOTAL = 2957
+_FILES = 515
 _TOP_DIRS = {
     '<root>': 21,
-    'agents': 82,
+    'agents': 81,
     'app': 5,
     'coach_integration': 1,
-    'coaches': 98,
+    'coaches': 97,
     'core': 863,
-    'dashboard': 419,
+    'dashboard': 411,
     'docs': 1,
     'game_reader': 6,
     'lcu': 28,
@@ -602,12 +603,12 @@ _TOP_DIRS = {
     'oss': 1,
     'scripts': 83,
     'tft': 205,
-    'tools': 827,
+    'tools': 824,
     'vision_server': 28,
 }
 _SPLITS = {
-    "docstring_node": 2970, "module": 4, "class": 101, "function": 2849, "async_function": 16,
-    "opens_on_own_line": 0, "raw_prefix": 12,
+    "docstring_node": 2957, "module": 4, "class": 101, "function": 2836, "async_function": 16,
+    "raw_prefix": 12,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

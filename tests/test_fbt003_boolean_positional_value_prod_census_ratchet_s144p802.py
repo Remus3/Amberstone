@@ -1,10 +1,10 @@
 """S144-P-802 - ruff FBT003 (a boolean literal passed positionally in a call) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select FBT003`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 472
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 471
 findings in 57 files (re-pinned at the s180 repo landing) (the whole tree reports 1781, the rest is test code), and the rule had no ratchet. Ruff anchors a
-finding on the boolean ``Constant`` itself, and every one is a positional argument of a ``Call``: 294 ``False`` and 178
-``True``; 437 callees are a bare name and 35 an attribute. Two files carry most of it by one idiom each:
+finding on the boolean ``Constant`` itself, and every one is a positional argument of a ``Call``: 294 ``False`` and 177
+``True``; 436 callees are a bare name and 35 an attribute. Two files carry most of it by one idiom each:
 ``agents/daemon_slayer/server.py`` (203, every one a call of the ``_opt_bool`` request-flag reader with a positional
 default) and ``agents/daemon_slayer/cc_output.py`` (71, calls of ``add`` with a trailing boolean); 75 sit in 12 files
 under ``tools/``. The sites are counted, not rewritten: moving a default to a keyword across hundreds of call sites in
@@ -18,6 +18,9 @@ the DS engine is churn against a hot module with no behaviour change.
   level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s197 true-audit landing to the merged tree: 472 findings in 58 files (counts quoted above are
+earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -63,7 +66,7 @@ _CENSUS = {
     "core/screen_grab.py": 1,
     "core/tft_stage_gate.py": 4,
     "core/vision_profiles.py": 1,
-    "dashboard/_arm_confirm.py": 10,
+    "dashboard/_arm_confirm.py": 9,
     "dashboard/_json_flags.py": 1,
     "dashboard/_liveclient.py": 1,
     "dashboard/routes_archetype.py": 1,
@@ -170,7 +173,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 473
+    assert sum(_CENSUS.values()) == 472
     assert len(_CENSUS) == 58
     assert _CENSUS["agents/daemon_slayer/server.py"] == 203
     assert _CENSUS["agents/daemon_slayer/cc_output.py"] == 71
@@ -191,9 +194,9 @@ def test_every_site_is_a_boolean_positional_argument():
         fn = call.func
         callees[fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "?")] += 1
         checked += 1
-    assert checked == 473
-    assert dict(values) == {False: 295, True: 178}, f"the False / True split moved: {dict(values)}"
-    assert dict(shapes) == {"Name": 437, "Attribute": 36}, f"the callee shape split moved: {dict(shapes)}"
+    assert checked == 472
+    assert dict(values) == {False: 295, True: 177}, f"the False / True split moved: {dict(values)}"
+    assert dict(shapes) == {"Name": 436, "Attribute": 36}, f"the callee shape split moved: {dict(shapes)}"
     assert callees["_opt_bool"] == 203
     assert callees["add"] == 71
 

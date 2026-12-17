@@ -26,6 +26,8 @@ import logging
 import math
 import threading
 import time
+import traceback
+import types
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError
@@ -38,6 +40,33 @@ _log = logging.getLogger("rc.liveclient_cache")
 _RELAY_URL = "http://127.0.0.1:8889/latest-liveclient"
 _RELAY_TIMEOUT = 2.0
 _DEFAULT_POLL_S = 0.5
+
+# start() accepts a poll interval in (0, _MAX_POLL_S]. A NaN, zero or negative
+# interval made Event.wait() return at once - a busy loop hammering the relay -
+# and an infinite one raised inside the poller thread (s144 true-audit,
+# S144-T-2518). Every in-tree caller uses the default.
+_MAX_POLL_S = 60.0
+
+# Untrusted values (a relay `ts`, an exception message) reach a log line only
+# through _brief(): a string is cut to _BRIEF_CHARS and ASCII-escaped, an int
+# past _BRIEF_INT_LIMIT and any container are named by type (S144-T-2517).
+_BRIEF_CHARS = 40
+_BRIEF_INT_LIMIT = 10 ** 18
+
+# An exception reaches a log line only through _exc_brief() and a listener only
+# through _callable_name() (S144-T-2521): they echoed by %r with no bound, so a
+# 100 KB message was a 100 KB log line and a raising repr() lost the WARNING.
+# _EXC_CHARS keeps the gist of a real resolver message (120-250 characters).
+_EXC_CHARS = 160
+_NAME_CHARS = 80
+
+# The relay body is read with a bound (S144-T-2520). An unbounded r.read() held
+# whatever answered on :8889 wholly in memory, twice a second - a port squatter
+# or a wedged relay while vision is down could hand it any size. A real
+# /allgamedata envelope is a few hundred KB; a body past the cap is refused as
+# failure "parse" (unreadable, so it never counts toward the recorder's
+# consecutive transport-failure stop) and warned once per streak.
+_MAX_BODY_BYTES = 16 * 1024 * 1024
 
 # Reported age for a snapshot carrying data whose timestamp could not be
 # established (absent, null, non-numeric, or implausibly far in the future).
@@ -152,14 +181,84 @@ _failing_listeners: set = set()  # id(fn) of listeners in a failure streak
 _ts_warned = False
 _token_warned = False
 
+# Set while the poll loop is in a streak of unexpected raises (S144-T-2519). An
+# Event, not a bool, because the thread poller and the async poller (on the
+# AppLoop thread) both read and write it.
+_poll_failing = threading.Event()
+
+# Set while the relay keeps sending bodies past _MAX_BODY_BYTES (S144-T-2520);
+# a body read within the cap clears it. An Event for the same reason as above.
+_body_oversized = threading.Event()
+
 
 def _reset_log_streaks_for_tests() -> None:
     """Re-arm every once-per-streak warning. Test helper."""
     global _ts_warned, _token_warned
     _ts_warned = False
     _token_warned = False
+    _poll_failing.clear()
+    _body_oversized.clear()
     with _listeners_lock:
         _failing_listeners.clear()
+
+
+# A relay field or an exception message can be any size and any script, and a
+# log line is no place to echo it whole (S144-T-2517). _brief() never raises
+# and returns ASCII of at most limit + 5 characters: None, a bool and a
+# float print as themselves; an int prints only below _BRIEF_INT_LIMIT; a
+# string is quoted with its non-ASCII and control characters escaped and its
+# content cut to limit (default _BRIEF_CHARS); anything else is named by its
+# type.
+def _brief(value: object, limit: int = _BRIEF_CHARS) -> str:
+    """Return a short ASCII description of an untrusted value for a log line."""
+    if value is None or isinstance(value, (bool, float)):
+        return repr(value)
+    if isinstance(value, int):
+        if -_BRIEF_INT_LIMIT < value < _BRIEF_INT_LIMIT:
+            return repr(value)
+        return "<int out of range>"
+    if isinstance(value, str):
+        head = value[:limit].encode("ascii", "backslashreplace")
+        inner = repr(head.decode("ascii"))[1:-1]  # control chars escaped too
+        text = "'" + inner[:limit] + "'"
+        cut = len(value) > limit or len(inner) > limit
+        return text + "..." if cut else text
+    return f"<{type(value).__name__}>"
+
+
+# A name fit for a log line: printable ASCII, 1.._NAME_CHARS long, else None.
+def _plain_name(name: object) -> str | None:
+    if (isinstance(name, str) and 0 < len(name) <= _NAME_CHARS
+            and name.isascii() and name.isprintable()):
+        return name
+    return None
+
+
+# Describe an exception as repr() shows a one-argument one, TypeName('msg'),
+# with the message through _brief(limit=_EXC_CHARS) (S144-T-2521). Never
+# raises: the message is read through traceback's own guard (the one
+# logging.exception relies on), which gives "<exception str() failed>" for a
+# __str__ that raises (S144-T-2522) instead of a new blind except here. A type
+# name that is not plain ASCII reads as <exception>.
+def _exc_brief(exc: BaseException) -> str:
+    name = _plain_name(type(exc).__name__) or "<exception>"
+    text = str(traceback.TracebackException.from_exception(
+        exc, limit=0, lookup_lines=False, compact=True))
+    return f"{name}({_brief(text, _EXC_CHARS)})" if text else f"{name}()"
+
+
+# Name a listener by its __qualname__, never by repr(), which for a bound
+# method or a callable object runs arbitrary code of any size (S144-T-2521).
+# Only a plain function (a bound method by its function) is asked for a name:
+# a callable object's attribute lookup can run its own __getattr__. Anything
+# else, or a name that is not plain ASCII, reads as <TypeName>.
+def _callable_name(fn: object) -> str:
+    target = fn.__func__ if isinstance(fn, types.MethodType) else fn
+    if isinstance(target, (types.FunctionType, types.BuiltinFunctionType)):
+        plain = _plain_name(target.__qualname__)
+        if plain is not None:
+            return plain
+    return f"<{_plain_name(type(fn).__name__) or 'callable'}>"
 
 
 def add_listener(fn: Callable[..., object]) -> None:
@@ -204,12 +303,13 @@ def _fire_listeners(snap: Snapshot) -> None:
                 _failing_listeners.add(id(fn))
             if first:
                 _log.warning(
-                    "liveclient_cache listener %r failed: %r "
+                    "liveclient_cache listener %s failed: %s "
                     "(further failures logged at debug until it succeeds)",
-                    fn, exc,
+                    _callable_name(fn), _exc_brief(exc),
                 )
             else:
-                _log.debug("liveclient_cache listener %r: %r", fn, exc)
+                _log.debug("liveclient_cache listener %s: %s",
+                           _callable_name(fn), _exc_brief(exc))
         else:
             if _failing_listeners:
                 with _listeners_lock:
@@ -240,11 +340,12 @@ def _auth_headers() -> dict:
         if not _token_warned:
             _token_warned = True
             _log.warning(
-                "liveclient_cache: vision token unresolved (%r); relay requests "
-                "will 401 until it resolves", exc,
+                "liveclient_cache: vision token unresolved (%s); relay requests "
+                "will 401 until it resolves", _exc_brief(exc),
             )
         else:
-            _log.debug("liveclient_cache: vision token unresolved: %r", exc)
+            _log.debug("liveclient_cache: vision token unresolved: %s",
+                       _exc_brief(exc))
         return {"X-RC-Token": ""}
     _token_warned = False
     return headers
@@ -261,12 +362,38 @@ def _coerce_ts(raw: Any) -> Optional[float]:
         return None
     if not isinstance(raw, (int, float)):
         return None
-    value = float(raw)
+    try:
+        value = float(raw)
+    except OverflowError:
+        # An int past double range (json.loads builds one from a long integer
+        # literal). Raising here froze the cache: _fetch_once raised, the poll
+        # loop swallowed it and nothing was republished (S144-T-2516).
+        return None
     if not math.isfinite(value):  # NaN / inf
         return None
     if value <= 0.0:
         return None
     return value
+
+
+# True when a relay body read with the _MAX_BODY_BYTES + 1 bound is past the
+# cap (S144-T-2520): warned once per streak, DEBUG for the repeats, and never
+# echoing the body - only the cap reaches the log line. A body within the cap
+# ends the streak.
+def _body_over_cap(raw: bytes) -> bool:
+    if len(raw) <= _MAX_BODY_BYTES:
+        _body_oversized.clear()
+        return False
+    if _body_oversized.is_set():
+        _log.debug("liveclient_cache: relay body over %d bytes", _MAX_BODY_BYTES)
+    else:
+        _body_oversized.set()
+        _log.warning(
+            "liveclient_cache: relay body exceeded %d bytes; snapshot "
+            "dropped as unreadable (repeats logged at debug)",
+            _MAX_BODY_BYTES,
+        )
+    return True
 
 
 def _fetch_once() -> Snapshot:
@@ -276,7 +403,8 @@ def _fetch_once() -> Snapshot:
     try:
         req = Request(_RELAY_URL, headers=_auth_headers())
         with urlopen(req, timeout=_RELAY_TIMEOUT) as r:
-            raw = r.read()
+            # One byte past the cap tells an over-cap body from one exactly at it.
+            raw = r.read(_MAX_BODY_BYTES + 1)
     except HTTPError as e:
         if e.code == 404:
             return Snapshot(data=None, ts=0.0, fetched_at=fetched_at, no_game=True,
@@ -287,7 +415,9 @@ def _fetch_once() -> Snapshot:
         return Snapshot(data=None, ts=0.0, fetched_at=fetched_at, no_game=False,
                         failure="transport")
     try:
-        wrap = json.loads(raw)
+        # An over-cap body reads as None, which the shape check below refuses
+        # as failure "parse" (S144-T-2520).
+        wrap = None if _body_over_cap(raw) else json.loads(raw)
     except Exception:  # noqa: BLE001
         return Snapshot(data=None, ts=0.0, fetched_at=fetched_at, no_game=False,
                         failure="parse")
@@ -311,12 +441,13 @@ def _fetch_once() -> Snapshot:
         if not _ts_warned:
             _ts_warned = True
             _log.warning(
-                "liveclient_cache: relay envelope carried an unusable ts (%r); "
+                "liveclient_cache: relay envelope carried an unusable ts (%s); "
                 "snapshot will be reported stale (repeats logged at debug)",
-                wrap.get("ts"),
+                _brief(wrap.get("ts")),
             )
         else:
-            _log.debug("liveclient_cache: unusable relay ts (%r)", wrap.get("ts"))
+            _log.debug("liveclient_cache: unusable relay ts (%s)",
+                       _brief(wrap.get("ts")))
         ts = 0.0
     else:
         _ts_warned = False
@@ -342,12 +473,34 @@ def _publish(snap: Snapshot, gen: int) -> None:
     _fire_listeners(snap)
 
 
+# WARNING for the first unexpected raise of a streak, DEBUG for the repeats
+# (S144-T-2519): DEBUG-only on every 0.5s tick is how a fetch that always
+# raised froze the cache with nothing in logs/ (S144-T-2516). The exception is
+# described by _exc_brief(), which never raises: an unguarded str(exc) here
+# raised out of the loops' except clause and ended the poller (S144-T-2522).
+# A successful poll clears _poll_failing.
+def _note_poll_failure(exc: Exception) -> None:
+    """Log an unexpected raise out of one poll, once per failure streak."""
+    text = _exc_brief(exc)
+    if _poll_failing.is_set():
+        _log.debug("liveclient_cache poll: %s", text)
+        return
+    _poll_failing.set()
+    _log.warning(
+        "liveclient_cache poll raised %s; snapshot not republished "
+        "(repeats logged at debug until a poll succeeds)",
+        text,
+    )
+
+
 def _loop(poll_s: float, gen: int) -> None:
     while _current(gen):
         try:
             _publish(_fetch_once(), gen)
         except Exception as exc:  # noqa: BLE001
-            _log.debug("liveclient_cache loop: %s", exc)
+            _note_poll_failure(exc)
+        else:
+            _poll_failing.clear()
         _stop.wait(poll_s)
 
 
@@ -358,7 +511,9 @@ async def _loop_async(poll_s: float, gen: int) -> None:
         try:
             _publish(await asyncio.to_thread(_fetch_once), gen)
         except Exception as exc:  # noqa: BLE001
-            _log.debug("liveclient_cache loop: %s", exc)
+            _note_poll_failure(exc)
+        else:
+            _poll_failing.clear()
         try:
             await asyncio.sleep(poll_s)
         except asyncio.CancelledError:
@@ -405,8 +560,8 @@ def _on_task_done(fut: Any) -> None:
         return
     if exc is not None:
         _log.warning(
-            "liveclient_cache poll task ended with %r; will respawn on next get()",
-            exc,
+            "liveclient_cache poll task ended with %s; will respawn on next get()",
+            _exc_brief(exc),
         )
 
 
@@ -456,13 +611,34 @@ def _install_optional_taps() -> None:
 
 
 def _warn_tap_failed(name: str, exc: BaseException) -> None:
-    _log.warning("liveclient_cache optional tap %s failed to install: %r", name, exc)
+    _log.warning("liveclient_cache optional tap %s failed to install: %s",
+                 name, _exc_brief(exc))
+
+
+# Refuse a poll interval start() cannot honour (S144-T-2518): TypeError for a
+# bool or a non-number, ValueError for a NaN, an infinity or anything outside
+# (0, _MAX_POLL_S]. No docstring on purpose: the ruff DOC501 production census
+# (S144-P-889) carries no row for this module, and a Raises section would
+# move the D213 one.
+def _check_poll_s(poll_s: object) -> None:
+    if isinstance(poll_s, bool) or not isinstance(poll_s, (int, float)):
+        msg = f"poll_s must be a number, not {type(poll_s).__name__}"
+        raise TypeError(msg)
+    if not (0 < poll_s <= _MAX_POLL_S):  # also False for NaN
+        msg = f"poll_s must be in (0, {_MAX_POLL_S}], got {_brief(poll_s)}"
+        raise ValueError(msg)
 
 
 def start(poll_s: float = _DEFAULT_POLL_S) -> None:
     """Launch the background fetcher (idempotent). Prefers spawning on the
-    main AppLoop if one exists; falls back to a daemon thread otherwise."""
+    main AppLoop if one exists; falls back to a daemon thread otherwise.
+
+    ``poll_s`` must be a real number (not a bool) in (0, _MAX_POLL_S]: a bool
+    or a non-number raises TypeError, a NaN, an infinity, zero, a negative or
+    an over-long interval raises ValueError, before anything is spawned
+    (S144-T-2518)."""
     global _thread, _task, _gen
+    _check_poll_s(poll_s)
     with _start_lock:
         if (_thread is not None and _thread.is_alive()) or _task_alive():
             return
