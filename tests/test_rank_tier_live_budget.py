@@ -1989,6 +1989,9 @@ def _bind_in_order(nodes, tainted, late=frozenset(), *, drop=True,
     re-pass would read a name a later walrus re-bound) and only with the
     enclosing state itself, as a walrus's alias marks are (residual: a
     store in a comprehension, generator or lambda makes none).
+    S144-Q-498 (1): a comprehension generator whose target holds an
+    attribute or element store (`_GenStore`) binds it into the enclosing
+    state (`_bind_gen_stores`), add-only, on every pass.
     Returns whether any walrus ran with `drop` on, so may have ended marks
     (`_Flow._expr_step` then always re-passes)."""
     ended = False
@@ -2004,6 +2007,9 @@ def _bind_in_order(nodes, tainted, late=frozenset(), *, drop=True,
                 if drop and seen is tainted:
                     recv[(id(sub.call), id(sub.part))] = {
                         e for e in tainted if e.startswith(_ALIAS)}
+                continue
+            if isinstance(sub, _GenStore):
+                _bind_gen_stores(sub.gen, seen, tainted, late)    # S144-Q-498 (1)
                 continue
             if isinstance(sub, ast.NamedExpr):
                 ends = drop and id(sub) not in skipped
@@ -3197,8 +3203,9 @@ def _comp_bind(gen, view, late):
     muts = _iter_wrapper_bindings(gen.target, gen.iter, view, late,
                                   _value_mut_specs)    # S144-Q-96
     # S144-Q-496: an attribute target (`[self.p(m) for self.p in xs]`).
-    # Residual: its mark stays in the view; the store outlives the
-    # comprehension, but a read after it is not reached.
+    # S144-Q-498 (1): the store outlives the comprehension, so
+    # `_bind_in_order` adds the same marks to the enclosing state
+    # (`_bind_gen_stores`).
     attr_marks = _iter_attr_bindings(gen.target, gen.iter, view, late)
     inner = set(view) | attr_marks
     # RM-1794: the target is the comprehension's own name.
@@ -3248,6 +3255,8 @@ def _call_views(node, view, late, out, kinds=ast.Call, post=False) -> None:
         inner = _late_view(view, late) if isinstance(node, _DEFERRED) else view
         for gen in node.generators:
             _call_views(gen.iter, inner, late, out, kinds, post)
+            if post and _target_stores(gen.target, held=True):
+                out.append((_GenStore(gen), inner))    # S144-Q-498 (1)
             inner = _comp_bind(gen, inner, late)
             _call_views(gen.target, inner, late, out, kinds, post)
             for cond in gen.ifs:
@@ -3290,6 +3299,37 @@ class _PreCall:
     def __init__(self, call, part):
         self.call = call
         self.part = part
+
+
+class _GenStore:
+    """S144-Q-498 (1): the point in `_call_views`'s `post=True` order where
+    comprehension generator `gen`, whose target holds an attribute or
+    element store, binds its target: after its iterable is read, with the
+    view that iterable was read with (`_bind_gen_stores`)."""
+
+    __slots__ = ("gen",)
+
+    def __init__(self, gen):
+        self.gen = gen
+
+
+def _bind_gen_stores(gen, seen, tainted, late=frozenset()) -> None:
+    """S144-Q-498 (1): a comprehension's plain-name target is its own,
+    but an attribute or element target (`[0 for self.p in xs]`,
+    `[0 for d['a'] in xs]`) is a store into an object that outlives the
+    comprehension, so what it binds - the value (`_bind_names`) and the
+    marks a store of each item makes (`_iter_attr_bindings`) - is added
+    to the enclosing state, as the `for` arm of `_Flow` adds them. Judged
+    with `seen`, the view the generator's iterable is read with (a later
+    generator's view holds the earlier targets, so `[0 for x in xs for
+    self.p in (x,)]` reads `x` as bound). Add-only: a generator may never
+    run, and an index naming the comprehension's own target
+    (`[0 for x in xs for d[x] in ys]`) taints the enclosing name of that
+    spelling too: both the safe side."""
+    found = _is_tainted(gen.iter, seen, late)
+    for store in _target_stores(gen.target, held=True):
+        _bind_names(store, found, tainted, clear=False)
+    tainted |= _iter_attr_bindings(gen.target, gen.iter, seen, late)
 
 
 def _operand_view(call, expr, recv, seen):
@@ -7173,6 +7213,110 @@ _CHECKER_SAMPLES = (
     ("append onto an attribute container of a clean callable",
      "class C:\n    def f(self, url):\n        self.fs.append(fetch)\n"
      "        self.fs[0](url)\n", False),
+    # S144-Q-498 (1): a comprehension's attribute or element target is a
+    # store that outlives the comprehension (only a plain name is its own),
+    # so what it binds reaches a read after it (`_bind_gen_stores`).
+    ("comprehension attribute target read after it",
+     "class C:\n    def f(self, url):\n        [0 for self.p in (log.info,)]\n"
+     "        self.p(url)\n", True),
+    ("set comprehension attribute target read after it",
+     "class C:\n    def f(self, url):\n        {0 for self.p in (log.info,)}\n"
+     "        self.p(url)\n", True),
+    ("dict comprehension attribute target read after it",
+     "class C:\n    def f(self, url):\n        {0: 1 for self.p in (log.info,)}\n"
+     "        self.p(url)\n", True),
+    ("generator attribute target read after it",
+     "class C:\n    def f(self, url):\n        list(0 for self.p in (log.info,))\n"
+     "        self.p(url)\n", True),
+    ("comprehension attribute target of a logger object read after it",
+     "class C:\n    def f(self, url):\n        [0 for self.lg in (logging.getLogger(),)]\n"
+     "        self.lg.info(url)\n", True),
+    ("comprehension attribute target of a container read after it",
+     "class C:\n    def f(self, url):\n        [0 for self.fs in ([log.info],)]\n"
+     "        self.fs[0](url)\n", True),
+    ("comprehension attribute target over a name read after it",
+     "class C:\n    def f(self, url):\n        xs = [log.info]\n"
+     "        [0 for self.p in xs]\n        self.p(url)\n", True),
+    ("comprehension element target read after it",
+     "def f(url):\n    d = {}\n    [0 for d['a'] in (log.info,)]\n    d['a'](url)\n", True),
+    ("second-generator attribute target read after it",
+     "class C:\n    def f(self, url):\n        [0 for x in (1,) for self.p in (log.info,)]\n"
+     "        self.p(url)\n", True),
+    ("comprehension tuple target holding an attribute read after it",
+     "class C:\n    def f(self, url):\n        [0 for self.p, n in ((log.info, 1),)]\n"
+     "        self.p(url)\n", True),
+    ("comprehension starred attribute target read after it",
+     "class C:\n    def f(self, url):\n        [0 for n, *self.fs in ((1, log.info),)]\n"
+     "        self.fs[0](url)\n", True),
+    ("comprehension attribute target off another receiver",
+     "def f(o, url):\n    [0 for o.p in (log.info,)]\n    o.p(url)\n", True),
+    ("class-level comprehension attribute target read in a def",
+     "class C:\n    [0 for C.p in (log.info,)]\ndef f(url):\n    C.p(url)\n", True),
+    ("comprehension attribute target of a wrapper read after it",
+     "class C:\n    def f(self, url):\n        [0 for self.h in (lambda m: log.info(m),)]\n"
+     "        self.h(url)\n", True),
+    ("comprehension attribute target carries the value out",
+     "class C:\n    def f(self, url):\n        [0 for self.m in (url,)]\n"
+     "        raise E(self.m)\n", True),
+    ("comprehension element target carries the value out",
+     "def f(url):\n    d = {}\n    [0 for d['k'] in (url,)]\n    raise E(d)\n", True),
+    ("comprehension starred attribute target carries the value out",
+     "class C:\n    def f(self, url):\n        [0 for n, *self.ms in ((1, url),)]\n"
+     "        raise E(self.ms)\n", True),
+    ("comprehension attribute target off another receiver carries the value out",
+     "def f(o, url):\n    [0 for o.m in (url,)]\n    raise E(o.m)\n", True),
+    ("comprehension attribute target inside a lambda body",
+     "class C:\n    def f(self, url):\n        g = lambda: [0 for self.p in (log.info,)]\n"
+     "        self.p(url)\n", True),
+    ("comprehension attribute target in a helper, read by its caller",
+     "def g(o):\n    [0 for o.p in (log.info,)]\ndef f(o, url):\n    g(o)\n    o.p(url)\n",
+     True),
+    ("comprehension attribute target in one method, read in another",
+     "class C:\n    def a(self):\n        [0 for self.p in (log.info,)]\n"
+     "    def b(self, url):\n        self.p(url)\n", True),
+    ("comprehension attribute target nested in a comprehension's element",
+     "class C:\n    def f(self, url):\n        [[0 for self.p in (log.info,)] for x in (1,)]\n"
+     "        self.p(url)\n", True),
+    ("comprehension attribute target in an if test",
+     "class C:\n    def f(self, url):\n        if [0 for self.p in (log.info,)]:\n"
+     "            pass\n        self.p(url)\n", True),
+    ("module-level comprehension attribute target read in a def",
+     "import m\n[0 for m.p in (log.info,)]\ndef f(url):\n    m.p(url)\n", True),
+    ("comprehension attribute target late in a loop body",
+     "class C:\n    def f(self, url, xs):\n        for x in xs:\n            self.p(url)\n"
+     "            [0 for self.p in (log.info,)]\n", True),
+    ("comprehension attribute target bound from an earlier target",
+     "class C:\n    def f(self, url):\n        [0 for x in (log.info,) for self.p in (x,)]\n"
+     "        self.p(url)\n", True),
+    ("comprehension attribute target carries an earlier target's value out",
+     "class C:\n    def f(self, url):\n        [0 for x in (url,) for self.m in (x,)]\n"
+     "        raise E(self.m)\n", True),
+    # S144-Q-498 (1) keep-greens.
+    ("comprehension attribute target of a clean callable",
+     "class C:\n    def f(self, url):\n        [0 for self.p in (fetch,)]\n"
+     "        self.p(url)\n", False),
+    ("comprehension plain-name target stays in the comprehension",
+     "def f(url):\n    p = fetch\n    [0 for p in (log.info,)]\n    p(url)\n", False),
+    ("comprehension plain-name target carries no value out",
+     "def f(url):\n    m = 'x'\n    [0 for m in (url,)]\n    raise E(m)\n", False),
+    ("comprehension attribute target over an unmarked parameter",
+     "class C:\n    def f(self, url, xs):\n        [0 for self.p in xs]\n"
+     "        self.p(url)\n", False),
+    ("comprehension attribute target of a sanitized value",
+     "class C:\n    def f(self, url):\n        [0 for self.m in (_safe_url(url),)]\n"
+     "        raise E(self.m)\n", False),
+    ("comprehension tuple target paired with its clean half",
+     "class C:\n    def f(self, url):\n        [0 for self.p, n in ((fetch, log.info),)]\n"
+     "        self.p(url)\n", False),
+    ("comprehension attribute target read off another attribute",
+     "class C:\n    def f(self, url):\n        [0 for self.p in (log.info,)]\n"
+     "        self.q(url)\n", False),
+    ("comprehension starred attribute target holds a container, not a function",
+     "class C:\n    def f(self, url):\n        [0 for n, *self.fs in ((1, log.info),)]\n"
+     "        self.fs(url)\n", False),
+    ("comprehension attribute target bound from an earlier clean target",
+     "class C:\n    def f(self, url):\n        [0 for x in (fetch,) for self.p in (x,)]\n"
+     "        self.p(url)\n", False),
 )
 
 
