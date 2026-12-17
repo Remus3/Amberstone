@@ -911,6 +911,8 @@ _LOGOBJATTR = "logobjattr:"
 # the container itself is no logging function (`rest(m)` is clean). A
 # container holding a logger OBJECT needs no mark of its own: `_LOGOBJ`
 # reads `xs[0].info` through the chain, and no container has a level method.
+# S144-Q-497: a container FILLED in place with one makes the same marks
+# (`_fill_marks`: `xs.append(log.info)`, `xs += [lg]`, `d['a'] = log.info`).
 _LOGELT = "logelt:"
 _LOGELTATTR = "logeltattr:"
 _ELT = "elt"
@@ -1034,6 +1036,11 @@ def _retaint(stmt, tainted, late=frozenset()) -> None:
     attr_marks = set()
     for target in targets if plain else []:
         attr_marks |= _attr_bindings(target, value, tainted, late)
+    if not plain:
+        # S144-Q-497: an augmented assignment puts what its value holds
+        # into the target's object, or re-binds it to one holding that
+        # too (`xs += [log.info]`, `t += (lg,)`, `self.fs += fns`).
+        attr_marks |= _fill_marks(stmt.target, value, tainted)
     tainted |= attr_marks
     # RM-1794: the object marks the binding makes, judged before it ends
     # the targets' own marks (`a = a.q` still reaches what `a` did).
@@ -1076,6 +1083,11 @@ def _retaint(stmt, tainted, late=frozenset()) -> None:
         # `m += "!"` keeps whatever `m` already carried (RM-1443): only a
         # plain re-binding to a clean value clears a name.
         _bind_names(target, found, tainted, clear=plain)
+    # S144-Q-497: an element store marks its container's NAME, which a
+    # re-binding in the same target list may have ended just now
+    # (`d, d['a'] = {}, log.info`), so the marks go back on; one the
+    # store came before (`d['a'], d = log.info, {}`) stays: the safe side.
+    tainted |= attr_marks
     if found:
         # RM-1794: a store INTO an object reaches every alias of it.
         for target in targets:
@@ -1826,6 +1838,68 @@ def _bind_setattr_marks(call, seen, tainted, late=frozenset()) -> None:
                                      seen, late)
 
 
+def _fill_root_marks(recv, holds, obj):
+    """S144-Q-497: the marks putting a value INTO the object `recv`
+    evaluates to makes, when the value holds a logging function (`holds`)
+    or a logger object (`obj`). The marks have no index, so an element of
+    a container is the container (`xs[0].append(...)` fills `xs`), and a
+    walrus is its target. A name takes `_LOGELT` / `_LOGOBJ`, an attribute
+    (never off a literal display) `_LOGELTATTR` / `_LOGOBJATTR`, the marks
+    a display bound to it makes (`xs = [log.info]`, `self.fs = [lg]`).
+    Anything else (a call's result, a literal) is not tracked."""
+    while isinstance(recv, ast.Subscript):
+        recv = recv.value
+    if isinstance(recv, ast.NamedExpr):
+        recv = recv.target
+    if isinstance(recv, ast.Name):
+        elt, objm, key = _LOGELT, _LOGOBJ, recv.id
+    elif isinstance(recv, ast.Attribute) and not _builtin_receiver(recv.value):
+        elt, objm, key = _LOGELTATTR, _LOGOBJATTR, recv.attr
+    else:
+        return set()
+    return {m + key for m, on in ((elt, holds), (objm, obj)) if on}
+
+
+def _fill_marks(recv, held, tainted):
+    """S144-Q-497: `_fill_root_marks` for putting what the container
+    `held` holds into `recv`, judged with `tainted` as it stands."""
+    return _fill_root_marks(recv, _holds_log_callable(held, tainted),
+                            _is_logger_expr(held, tainted))
+
+
+def _filled_values(call):
+    """S144-Q-497: (object, held) for a `_MUTATORS` call `call`: the
+    object it fills (`_mutated_exprs`) and a list display of what it puts
+    in. Every argument is read as an item, keys and indexes included (a
+    dict display holds its keys too, the safe side), and so is a
+    keyword's value (`d.update(a=log.info)`). An iterating mutator's
+    argument (`xs.extend([log.info])`, `d.update(m)`) is a container of
+    items, but the marks have no depth, so one holding a logging function
+    is read as one too. None for any other call, and for `__setattr__`,
+    an attribute store (residual: its marks are not made)."""
+    f = call.func
+    if (not isinstance(f, ast.Attribute) or f.attr not in _MUTATORS
+            or f.attr == "__setattr__"):
+        return None
+    recv, args = f.value, list(call.args)
+    if f.attr in _FIRST_ARG_MUTATORS and len(args) == 3:
+        recv, args = args[0], args[1:]
+    held = ast.List(elts=args + [kw.value for kw in call.keywords], ctx=ast.Load())
+    return recv, held
+
+
+def _bind_fill_marks(call, seen, tainted) -> None:
+    """S144-Q-497: a mutator call that puts a logging function or a logger
+    object into a container (`xs.append(log.info)`, `d.update(a=lg)`,
+    `self.fs.extend(fns)`) makes the marks a display of it bound there
+    makes (`_fill_marks`), so `xs[0](m)` is a sink. Add-only, as every
+    fill is; judged with the view `_call_views` gives it, in
+    `_bind_in_order`'s order."""
+    filled = _filled_values(call)
+    if filled is not None:
+        tainted |= _fill_marks(*filled, seen)
+
+
 # RM-1557: the binding forms this walk added - `for` targets, `with ... as`
 # targets and walrus - only ever ADD taint, never clear a name. A clearing
 # model was tried in cycle 128 and four independent verifier rounds each found
@@ -1939,6 +2013,7 @@ def _bind_in_order(nodes, tainted, late=frozenset(), *, drop=True,
             _bind_mutators(sub, seen, tainted, late, recv)
             _bind_mut_calls(sub, seen, tainted, late, recv)
             _bind_setattr_marks(sub, seen, tainted, late)    # S144-Q-96
+            _bind_fill_marks(sub, seen, tainted)    # S144-Q-497
             if drop and seen is tainted:
                 tainted |= _call_held_marks(sub, seen)    # S144-Q-113 (c)
     return ended
@@ -2155,8 +2230,8 @@ def _bind_log_alias(target, is_alias, tainted, is_obj=False) -> None:
     clears the name (`p = p` keeps it). Add-only here; a plain `=` to
     anything else clears them through `_bind_names`. A tuple target is
     split into its names by `_alias_bindings`; an attribute target makes a
-    class-attribute mark instead (`_retaint`, RM-1563), and an element
-    target is not tracked (residual)."""
+    class-attribute mark instead (`_retaint`, RM-1563), and S144-Q-497: an
+    element target marks its container (`_store_marks`)."""
     if not isinstance(target, ast.Name):
         return
     if is_alias == _ELT:    # S144-Q-495: a container holding one
@@ -2262,21 +2337,36 @@ def _unpacked_leaves(target, value):
     return leaves or []
 
 
-def _target_attrs(target, held=False):
+def _target_stores(target, held=False):
     """S144-Q-496: the attribute targets inside a binding target, as
     `_target_names` gives its plain names: a bare attribute, or one inside
     a tuple / list target (a starred tuple / list unpacks into its parts).
-    A starred attribute (`*self.p`) binds a LIST, kept only with `held`."""
-    if isinstance(target, ast.Attribute):
+    A starred attribute (`*self.p`) binds a LIST, kept only with `held`.
+    S144-Q-497: and the element targets (`d['a']`), read the same way:
+    each fills the container it hangs off (`_store_marks`)."""
+    if isinstance(target, (ast.Attribute, ast.Subscript)):
         return [target]
     if isinstance(target, ast.Starred):
         inner = target.value
         if isinstance(inner, (ast.Tuple, ast.List)):
-            return _target_attrs(inner, held)
-        return [inner] if held and isinstance(inner, ast.Attribute) else []
+            return _target_stores(inner, held)
+        return ([inner] if held and isinstance(inner, (ast.Attribute, ast.Subscript))
+                else [])
     if isinstance(target, (ast.Tuple, ast.List)):
-        return [a for elt in target.elts for a in _target_attrs(elt, held)]
+        return [a for elt in target.elts for a in _target_stores(elt, held)]
     return []
+
+
+def _store_marks(target, value, tainted, late=frozenset()):
+    """S144-Q-497: the marks storing `value` on the attribute or element
+    target `target` makes: an attribute's own (`_attr_store_marks`), and
+    for an element (`d['a'] = log.info`) the marks of putting it into the
+    container (`_fill_marks`), its key included, as a dict display holds
+    its keys (`d[log.info] = 1`); a slice is no item."""
+    if isinstance(target, ast.Attribute):
+        return _attr_store_marks(target.attr, target.value, value, tainted, late)
+    items = [value] + ([] if isinstance(target.slice, ast.Slice) else [target.slice])
+    return _fill_marks(target.value, ast.List(elts=items, ctx=ast.Load()), tainted)
 
 
 def _attr_bindings(target, value, tainted, late=frozenset()):
@@ -2289,9 +2379,10 @@ def _attr_bindings(target, value, tainted, late=frozenset()):
     the marks of what `_unpacked_leaves` gives (a non-literal value's
     element included: `self.p, n = xs`), the safe side. A starred
     attribute (`n, *self.fs = 1, log.info`) holds a LIST of them, so it is
-    marked as a container holding one (`_LOGELTATTR`)."""
-    if isinstance(target, ast.Attribute):
-        return _attr_store_marks(target.attr, target.value, value, tainted, late)
+    marked as a container holding one (`_LOGELTATTR`). S144-Q-497: an
+    element target is split the same way (`_store_marks`)."""
+    if isinstance(target, (ast.Attribute, ast.Subscript)):
+        return _store_marks(target, value, tainted, late)
     if (isinstance(target, (ast.Tuple, ast.List))
             and isinstance(value, (ast.Tuple, ast.List))
             and len(target.elts) == len(value.elts)
@@ -2300,12 +2391,12 @@ def _attr_bindings(target, value, tainted, late=frozenset()):
         return set().union(*(_attr_bindings(t, v, tainted, late)
                              for t, v in zip(target.elts, value.elts)))
     leaves = _unpacked_leaves(target, value)
-    plain = {id(a) for a in _target_attrs(target)}
+    plain = {id(a) for a in _target_stores(target)}
     marks = set()
-    for attr in _target_attrs(target, held=True):
+    for attr in _target_stores(target, held=True):
         for leaf in leaves:
             held = leaf if id(attr) in plain else ast.List(elts=[leaf], ctx=ast.Load())
-            marks |= _attr_store_marks(attr.attr, attr.value, held, tainted, late)
+            marks |= _store_marks(attr, held, tainted, late)
     return marks
 
 
@@ -3891,9 +3982,11 @@ class _Flow:
                         _bind_log_alias(name, False, state, is_obj)
                     # S144-Q-496: so may every attribute it stores
                     # (`with get_logger() as self.lg`), add-only.
+                    # S144-Q-497: and every element (`as d['a']`), whose
+                    # container then holds one (`_fill_root_marks`).
                     if is_obj:
-                        state |= {_LOGOBJATTR + a.attr for a in
-                                  _target_attrs(item.optional_vars, held=True)}
+                        for a in _target_stores(item.optional_vars, held=True):
+                            state |= _fill_root_marks(a, False, True)
             # Any context manager may SUPPRESS an exception from its body
             # (`contextlib.suppress`), so every state seen inside the body can
             # resume after the `with` - even when the body ends in a return,
@@ -6950,6 +7043,136 @@ _CHECKER_SAMPLES = (
     ("class-level for over a comprehension of a wrapper logging a literal",
      "class C:\n    for h in [g for g in (staticmethod(lambda m: log.info('k')),)]:\n"
      "        pass\ndef f(o, url):\n    o.h(url)\n", False),
+    # S144-Q-497: a container FILLED in place with a logging function or a
+    # logger object holds one, as a display of one does (`_fill_marks`):
+    # a mutator call (`_bind_fill_marks`), an augmented assignment and an
+    # element store target (`=`, `for`, a comprehension, a with-as).
+    ("append of a logging function fills its container",
+     "def f(url):\n    xs = []\n    xs.append(log.info)\n    xs[0](url)\n", True),
+    ("appendleft of a logging function fills its container",
+     "def f(url):\n    xs = deque()\n    xs.appendleft(log.info)\n    xs[0](url)\n", True),
+    ("extend with a display of a logging function fills its container",
+     "def f(url):\n    xs = []\n    xs.extend([log.info])\n    xs[0](url)\n", True),
+    ("extend with a name holding a logging function fills its container",
+     "def f(url):\n    fns = [log.info]\n    xs = []\n    xs.extend(fns)\n    xs[0](url)\n",
+     True),
+    ("insert of a logging function fills its container",
+     "def f(url):\n    xs = []\n    xs.insert(0, log.info)\n    xs[0](url)\n", True),
+    ("set add of a logging function, then a for over the set",
+     "def f(url):\n    xs = set()\n    xs.add(log.info)\n    for p in xs:\n"
+     "        p(url)\n", True),
+    ("setdefault of a logging function fills its dict",
+     "def f(url):\n    d = {}\n    d.setdefault('a', log.info)\n    d['a'](url)\n", True),
+    ("update with a dict display of a logging function fills its dict",
+     "def f(url):\n    d = {}\n    d.update({'a': log.info})\n    d['a'](url)\n", True),
+    ("update with a keyword logging function fills its dict",
+     "def f(url):\n    d = {}\n    d.update(a=log.info)\n    d['a'](url)\n", True),
+    ("a bound __setitem__ of a logging function fills its dict",
+     "def f(url):\n    d = {}\n    d.__setitem__('a', log.info)\n    d['a'](url)\n", True),
+    ("an unbound __setitem__ fills its first argument",
+     "def f(url):\n    d = {}\n    dict.__setitem__(d, 'a', log.info)\n    d['a'](url)\n",
+     True),
+    ("append of a logger object fills its container",
+     "def f(url):\n    xs = []\n    xs.append(logging.getLogger())\n    xs[0].info(url)\n",
+     True),
+    ("append onto an attribute container",
+     "class C:\n    def f(self, url):\n        self.fs.append(log.info)\n"
+     "        self.fs[0](url)\n", True),
+    ("append of a logger object onto an attribute container",
+     "class C:\n    def f(self, url):\n        self.lgs.append(logging.getLogger())\n"
+     "        self.lgs[0].info(url)\n", True),
+    ("append onto an element of a container",
+     "def f(url):\n    xs = [[]]\n    xs[0].append(log.info)\n    xs[0][0](url)\n", True),
+    ("append onto a walrus target",
+     "def f(url):\n    (xs := []).append(log.info)\n    xs[0](url)\n", True),
+    ("append inside a comprehension fills the enclosing container",
+     "def f(url):\n    xs = []\n    [xs.append(g) for g in (log.info,)]\n    xs[0](url)\n",
+     True),
+    ("append in a loop body fills the container after the loop",
+     "def f(url, ys):\n    xs = []\n    for y in ys:\n        xs.append(log.info)\n"
+     "    xs[0](url)\n", True),
+    ("augmented list display of a logging function",
+     "def f(url):\n    xs = []\n    xs += [log.info]\n    xs[0](url)\n", True),
+    ("augmented list display of a logger object",
+     "def f(url):\n    xs = []\n    xs += [logging.getLogger()]\n    xs[0].info(url)\n", True),
+    ("augmented set display of a logging function",
+     "def f(url):\n    xs = set()\n    xs |= {log.info}\n    for p in xs:\n        p(url)\n",
+     True),
+    ("augmented tuple re-binding holds a logging function",
+     "def f(url):\n    t = ()\n    t += (log.info,)\n    t[0](url)\n", True),
+    ("augmented attribute container",
+     "class C:\n    def f(self, url):\n        self.fs += [log.info]\n"
+     "        self.fs[0](url)\n", True),
+    ("augmented element container",
+     "def f(url):\n    d = {'a': []}\n    d['a'] += [log.info]\n    d['a'][0](url)\n", True),
+    ("element store of a logging function",
+     "def f(url):\n    d = {}\n    d['a'] = log.info\n    d['a'](url)\n", True),
+    ("element store of a logger object",
+     "def f(url):\n    d = {}\n    d['a'] = logging.getLogger()\n    d['a'].info(url)\n", True),
+    ("element store on an attribute container",
+     "class C:\n    def f(self, url):\n        self.d['a'] = log.info\n"
+     "        self.d['a'](url)\n", True),
+    ("element store inside a tuple target",
+     "def f(url):\n    d = {}\n    d['a'], n = log.info, 1\n    d['a'](url)\n", True),
+    ("element store after its container is re-bound in the same targets",
+     "def f(url):\n    d, d['a'] = {}, log.info\n    d['a'](url)\n", True),
+    ("for element target over a literal of a logging function",
+     "def f(url):\n    d = {}\n    for d['a'] in (log.info,):\n        pass\n    d['a'](url)\n",
+     True),
+    ("with-as element target off a logger manager",
+     "def f(url):\n    d = {}\n    with get_logger() as d['a']:\n        pass\n"
+     "    d['a'].info(url)\n", True),
+    ("comprehension element target over a literal of a logging function",
+     "def f(url):\n    d = {}\n    [d['a'](url) for d['a'] in (log.info,)]\n", True),
+    ("element store keyed by a logging function",
+     "def f(url):\n    d = {}\n    d[log.info] = 1\n    for k in d:\n        k(url)\n", True),
+    ("slice store of a display of a logging function",
+     "def f(url):\n    xs = [fetch]\n    xs[0:1] = [log.info]\n    xs[0](url)\n", True),
+    ("starred element target holds a list of logging functions",
+     "def f(url):\n    d = {}\n    n, *d['a'] = 1, log.info\n    d['a'][0](url)\n", True),
+    ("append with a starred argument",
+     "def f(url):\n    fns = [log.info]\n    xs = []\n    xs.append(*fns)\n    xs[0](url)\n",
+     True),
+    ("put of a logging function fills its queue",
+     "def f(url, q):\n    q.put(log.info)\n    q[0](url)\n", True),
+    ("class body fill read off self",
+     "class C:\n    fs = []\n    fs.append(log.info)\n    def f(self, url):\n"
+     "        self.fs[0](url)\n", True),
+    ("module-level fill read in a def",
+     "fs = []\nfs.append(log.info)\ndef f(url):\n    fs[0](url)\n", True),
+    ("comprehension over a filled container",
+     "def f(url):\n    xs = []\n    xs.append(log.info)\n    [p(url) for p in xs]\n", True),
+    # S144-Q-497 keep-greens.
+    ("a fill off a literal display's attribute makes no attribute mark",
+     "def f(o, url):\n    ', '.fs.append(log.info)\n    o.fs[0](url)\n", False),
+    ("a __setattr__ call fills no container",
+     "def f(o, url):\n    o.__setattr__('p', log.info)\n    o[0](url)\n", False),
+    ("element store keyed by a clean callable",
+     "def f(url):\n    d = {}\n    d[fetch] = 1\n    for k in d:\n        k(url)\n", False),
+    ("append of a clean callable",
+     "def f(url):\n    xs = []\n    xs.append(fetch)\n    xs[0](url)\n", False),
+    ("append of a logging function, called with a literal",
+     "def f(url):\n    xs = []\n    xs.append(log.info)\n    xs[0]('k')\n", False),
+    ("append of a logging function, then a re-binding",
+     "def f(url):\n    xs = []\n    xs.append(log.info)\n    xs = []\n    xs.append(fetch)\n"
+     "    xs[0](url)\n", False),
+    ("a filled container's own method is no sink",
+     "def f(url):\n    xs = []\n    xs.append(log.info)\n    xs.count(url)\n", False),
+    ("a container filled with a logger object is no logging function",
+     "def f(url):\n    xs = []\n    xs.append(logging.getLogger())\n    xs.count(url)\n", False),
+    ("append to one container, call through another",
+     "def f(url, ys):\n    xs = []\n    xs.append(log.info)\n    ys[0](url)\n", False),
+    ("update with a clean keyword",
+     "def f(url):\n    d = {}\n    d.update(a=fetch)\n    d['a'](url)\n", False),
+    ("augmented list display of a clean callable",
+     "def f(url):\n    xs = []\n    xs += [fetch]\n    xs[0](url)\n", False),
+    ("element store of a clean callable",
+     "def f(url):\n    d = {}\n    d['a'] = fetch\n    d['a'](url)\n", False),
+    ("element store of a logging function, then a re-binding",
+     "def f(url):\n    d = {}\n    d['a'] = log.info\n    d = {}\n    d['a'](url)\n", False),
+    ("append onto an attribute container of a clean callable",
+     "class C:\n    def f(self, url):\n        self.fs.append(fetch)\n"
+     "        self.fs[0](url)\n", False),
 )
 
 
