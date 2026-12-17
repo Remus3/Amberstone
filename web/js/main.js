@@ -1456,6 +1456,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (e) e.classList.toggle("hidden", true);
       }
       if (gameTime) _putText(gameTime, "");
+      // S144-U-999: this return skipped the title line at the end, so off
+      // Active Match the tab kept its last in-game words ("RC . Jinx . SR .
+      // 5:30") while the clock moved on and the header beside it showed no
+      // clock. The tab now reads setMode's mode baseline here, written only
+      // when its words change. Guard: tests/snapshot_panels/
+      // test_tab_title_off_active_match_s144u999.py.
+      const _offTitle = "RC \u00b7 " + (state.mode || "client").toUpperCase();
+      if (document.title !== _offTitle) document.title = _offTitle;
       return;
     }
     // S144-U-726: the live feed's clock first (the overlay's source), the
