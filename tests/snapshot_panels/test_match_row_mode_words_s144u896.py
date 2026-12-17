@@ -96,7 +96,7 @@ BLOBS = [
 
 
 def _built_rows(tmp_path, fn):
-    import dashboard.builders as builders
+    from dashboard import builders
     from dashboard import _context
 
     (tmp_path / "data").mkdir()

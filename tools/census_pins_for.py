@@ -130,16 +130,17 @@ def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> str:
         subprocess.TimeoutExpired: it ran past _RUN_TIMEOUT_S.
 
     """
+    # Bytes both ways: text-mode input= would hand the child CRLF on Windows.
     proc = subprocess.run(
-        argv, cwd=cwd, input=stdin, capture_output=True, text=True,
-        encoding="utf-8", check=False, creationflags=_NO_WINDOW,
+        argv, cwd=cwd, input=None if stdin is None else stdin.encode("utf-8"),
+        capture_output=True, check=False, creationflags=_NO_WINDOW,
         timeout=_RUN_TIMEOUT_S,
     )
     if proc.returncode != 0:
-        detail = proc.stderr.strip()[:300]
+        detail = proc.stderr.decode("utf-8", errors="replace").strip()[:300]
         msg = f"{Path(argv[0]).name} failed: rc {proc.returncode}: {detail}"
         raise RuntimeError(msg)
-    return proc.stdout
+    return proc.stdout.decode("utf-8").replace("\r\n", "\n")
 
 
 def _git(root: Path, *args: str) -> str:

@@ -197,8 +197,8 @@ def _first(measured, mock_server, pw_browser, kind):
             for ms in (5_000, 30_000):
                 tab.step(ms)
                 reads.append(tab.read())
-            assert not tab.errors, tab.errors[:3]
-            measured[kind] = reads
+            # Raised below; an assert here reads as swallowed by the except.
+            measured[kind] = AssertionError(tab.errors[:3]) if tab.errors else reads
         except Exception as exc:  # noqa: BLE001 - re-raised per test below
             measured[kind] = exc
         finally:

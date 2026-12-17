@@ -18,6 +18,8 @@ Importers (every production module that imports core.queue_modes):
     team-context fan-out is skipped for a TFT queue)
   - dashboard/builders_lcu_enrich.py  (is_tft_context: no Match-V5
     timeline fetch for a TFT game)
+  - dashboard/builders_last_match.py  (mode_key_from_queue_id and
+    queue_id_of: the benchmark group of a reviewed match)
   - lib/rewind_live_writer.py  (is_tft_context: a TFT pin skips the
     League-only Match-V5 chain)
   - app/_game_lifecycle.py  (is_tft_game_mode: the TFT game-ended check)

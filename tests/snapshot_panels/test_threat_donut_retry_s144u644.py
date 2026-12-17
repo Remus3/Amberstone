@@ -174,8 +174,8 @@ def _run(measured, mock_server, pw_browser, name, verdicts, script):
                 else:
                     pg.step(act)
                 reads.append(pg.read())
-            assert not pg.errors, pg.errors[:3]
-            measured[name] = reads
+            # Raised below; an assert here reads as swallowed by the except.
+            measured[name] = AssertionError(pg.errors[:3]) if pg.errors else reads
         except Exception as exc:  # noqa: BLE001 - re-raised per test below
             measured[name] = exc
         finally:

@@ -227,8 +227,8 @@ def _first(measured, mock_server, pw_browser, kind):
             for ms in (8_000, 27_000):     # t = 13 s, then t = 40 s
                 pg.step(ms)
                 reads.append(pg.read())
-            assert not pg.errors, pg.errors[:3]
-            measured[kind] = reads
+            # Raised below; an assert here reads as swallowed by the except.
+            measured[kind] = AssertionError(pg.errors[:3]) if pg.errors else reads
         except Exception as exc:  # noqa: BLE001 - re-raised per test below
             measured[kind] = exc
         finally:

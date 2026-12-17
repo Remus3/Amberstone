@@ -146,8 +146,7 @@ def test_no_benchmark_file_keeps_the_all_null_block(tmp_path, monkeypatch):
 @pytest.mark.parametrize(("game_mode", "prefix"), [
     ("ARAM", "ARAM|"), ("CHERRY", "CHERRY|"), ("URF", "URF|")])
 def test_modes_with_their_own_group_are_unchanged(game_mode, prefix):
-    if not any(k.startswith(prefix) for k in _groups()):
-        pytest.skip(f"no {prefix} group in the tracked file")
+    assert any(k.startswith(prefix) for k in _groups()), f"no {prefix} group in the tracked file"
     assert _cn(_row(1033), game_mode)["bench_key"].startswith(prefix)
 
 
