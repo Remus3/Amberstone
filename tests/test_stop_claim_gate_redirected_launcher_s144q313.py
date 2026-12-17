@@ -148,9 +148,13 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the _LAUNCHER_REDIRECT reading off: the walk before
     this row (the red run on the base source is recorded in the cycle
-    report)."""
+    report). S144-Q-478: S144-Q-362 (a later row) is off too: its
+    eval-text reading, with S144-Q-388's full lead chain (folded into the
+    same layer), also reads `>x eval '<git>'` by itself (bash drops the
+    redirection and runs eval in the current shell)."""
     def run():
         gate._LAUNCHER_REDIRECT.set(False)
+        gate._EVAL_TEXT.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 
