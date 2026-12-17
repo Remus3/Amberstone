@@ -160,7 +160,7 @@ def _route(res_from_log, stdout: str = "", rc: int = 0):
 
 
 def _good(**over) -> dict:
-    res = {"structured_output": {k: "x" for k in executor.DONE_SCHEMA["required"]},
+    res = {"structured_output": dict.fromkeys(executor.DONE_SCHEMA["required"], "x"),
            "session_id": "sess-1", "total_cost_usd": 0.25}
     res.update(over)
     return res
