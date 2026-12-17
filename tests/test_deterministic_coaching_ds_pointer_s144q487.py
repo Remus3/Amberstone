@@ -5,7 +5,7 @@ returned any non-blank token, which ``_read_items_data`` and
 ``_load_build_orders`` join onto the DS data root:
 
   * A pointer saved with a UTF-8 BOM (PS 5.1 ``-Encoding UTF8``) kept U+FEFF in
-    the token, so every load looked under ``<ds>/\\ufeff<patch>/`` and failed:
+    the token, so every load looked under a U+FEFF-prefixed patch dir and failed:
     item spikes, RM-604 item_completed and the recall callout went dark, even
     though the patch data was on disk.
   * A token that is not one patch name (``../evil``) read items.json and

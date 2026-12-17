@@ -10,7 +10,7 @@ a UTF-8 BOM. Read as plain utf-8 the BOM stays inside the token, so:
   table, every cast unpriced);
 - core/augment_external_source.py ``_current_patch`` returned it with the
   BOM, so the priors / meta caches were looked up in, and WRITTEN into, a
-  new ``\\ufeff<patch>`` directory beside the real one.
+  new U+FEFF-prefixed patch directory beside the real one.
 
 augment_external_source also joined ANY token onto the DS data dir, so a
 ``../x`` pointer read and wrote its caches outside that dir; it now refuses
