@@ -65,10 +65,12 @@ def _default_item_json() -> Path:
 
     The patch string must be a dotted version: an empty current.txt resolved
     to `ddragon/item.json` and a `..` segment walked out of the catalog tree,
-    so anything else raises CatalogError (s144 true-audit).
+    so anything else raises CatalogError (s144 true-audit). The read is
+    utf-8-sig: a BOM'd pointer kept U+FEFF through strip() and a good patch
+    exited 2 (S144-Q-489).
     """
     try:
-        patch = _CURRENT_TXT.read_text(encoding="utf-8").strip()
+        patch = _CURRENT_TXT.read_text(encoding="utf-8-sig").strip()
     except (OSError, UnicodeDecodeError) as exc:
         raise CatalogError(f"cannot read {_CURRENT_TXT.name}: {exc}") from exc
     if not _PATCH_RE.fullmatch(patch):
