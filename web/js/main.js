@@ -5170,6 +5170,39 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       '<path d="M216 32H88a8 8 0 0 0-8 8v40H40a8 8 0 0 0-8 8v128a8 8 0 0 0 8 8h128a8 8 0 0 0 8-8v-40h40a8 8 0 0 0 8-8V40a8 8 0 0 0-8-8ZM160 208H48V96h112Zm48-48h-32V88a8 8 0 0 0-8-8H96V48h112Z"/>' +
     '</svg>'
   );
+  // S144-U-955: a Lobby copy button reads "copied" only once the clipboard
+  // took the text. writeText returns a promise; the three copy handlers
+  // (YOUR MAINS, PARTY MAINS, the PARTY row username) marked is-copied on
+  // the next line, so a refused write (page not focused, permission denied,
+  // no clipboard API) still read as copied and its rejection went
+  // unhandled. A refused write now marks is-copy-failed for the same time.
+  // Guard: tests/snapshot_panels/test_lobby_copy_buttons_tell_the_truth_s144u955.py.
+  const _LV_COPY_MARK_MS = 1200;
+  const _lvCopyText = (btn, text) => {
+    const mark = (cls) => {
+      clearTimeout(btn._lvCopyTimer);
+      btn.classList.remove("is-copied", "is-copy-failed");
+      btn.classList.add(cls);
+      btn._lvCopyTimer = setTimeout(() => btn.classList.remove(cls), _LV_COPY_MARK_MS);
+    };
+    let write;
+    try {
+      write = Promise.resolve(navigator.clipboard.writeText(String(text)));
+    } catch (err) {
+      write = Promise.reject(err);
+    }
+    write.then(() => mark("is-copied"), () => mark("is-copy-failed"));
+  };
+  // S144-U-955: a MAINS copy button's accessible name says whose line it
+  // copies ("Copy summary of Vayne" on YOUR MAINS, "Copy summary of Brawler
+  // on Lee Sin" on PARTY MAINS); every row used to be a bare "Copy". The
+  // same rule S144-U-352 gave the PARTY row actions.
+  const _lvCopyName = (player, champ) => {
+    const who = String(player || "").trim();
+    const what = String(champ || "").trim();
+    const subject = [who && who !== "-" ? who : "", what].filter(Boolean).join(" on ");
+    return subject ? `Copy summary of ${subject}` : "Copy summary";
+  };
   // S144-U-194: a MAINS RECENT KDA ("24/14/20") may break after a slash.
   // UAX 14 keeps a number/slash/number run unbreakable, so at a 320 px
   // window an 8-character monospace KDA (72.5 px) ran 11 px past its
@@ -5771,7 +5804,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               'onerror="this.style.display=\'none\'" />' +
           '</span>' +
           '<button type="button" class="lv-mc-copy" data-copy-rank="' + rank + '" ' +
-                  'title="Copy summary for League chat" aria-label="Copy">' + _LV_ICON_COPY + '</button>' +
+                  'title="Copy summary for League chat" ' +
+                  'aria-label="' + escapeHtml(_lvCopyName("", c.name)) + '">' + _LV_ICON_COPY + '</button>' +
         '</span>' +
         '<span class="lv-mc-recent">' +
           _lvResultHtml(result) +
@@ -5796,11 +5830,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         // E11: self copy string drops the (absent) mastery term.
         // "Summoner - Champion - ## Games All-Time - ##% WR"
         const txt = `${selfName || "-"} - ${c.name} - ${games} Games All-Time${wr != null ? " - " + wr + "% WR" : ""}`;
-        try {
-          navigator.clipboard.writeText(txt);
-          btn.classList.add("is-copied");
-          setTimeout(() => btn.classList.remove("is-copied"), 1200);
-        } catch (_) { /* ignore - older browsers without clipboard API */ }
+        _lvCopyText(btn, txt);
       });
     });
   }
@@ -6319,11 +6349,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const action = btn.dataset.action;
         const ign = btn.dataset.ign;
         if (action === "copy") {
-          try {
-            navigator.clipboard.writeText(ign);
-            btn.classList.add("is-copied");
-            setTimeout(() => btn.classList.remove("is-copied"), 1200);
-          } catch (_) { /* ignore */ }
+          _lvCopyText(btn, ign);
           return;
         }
         if (action === "promote") {
@@ -6406,7 +6432,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               `<img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(c.name || "")}" onerror="this.style.display='none'" />` +
             '</span>' +
             `<button type="button" class="lv-mc-copy" data-copy-rank="${rank}" ` +
-                    'title="Copy summary for League chat" aria-label="Copy">' + _LV_ICON_COPY + '</button>' +
+                    'title="Copy summary for League chat" ' +
+                    `aria-label="${escapeHtml(_lvCopyName(playerName, c.name))}">` + _LV_ICON_COPY + '</button>' +
           '</span>' +
           '<span class="lv-mc-party-id">' +
             `<span class="lv-mc-summoner-name">${escapeHtml(playerName)}</span>` +
@@ -6428,11 +6455,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           e.stopPropagation();
           const points = _fmtMasteryPoints(c.mastery_points);
           const txt = `${playerName || "-"} - ${c.name} - Mastery ${c.mastery_level || "?"} : ${points}`;
-          try {
-            navigator.clipboard.writeText(txt);
-            copyBtn.classList.add("is-copied");
-            setTimeout(() => copyBtn.classList.remove("is-copied"), 1200);
-          } catch (_) { /* ignore */ }
+          _lvCopyText(copyBtn, txt);
         });
       } else {
         // No data -> dashed placeholder (E11: 4-cell PARTY structure).
@@ -6442,7 +6465,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           '<span class="lv-mc-champ">' +
             '<span class="lv-mc-icon"></span>' +
             `<button type="button" class="lv-mc-copy" data-copy-rank="${rank}" ` +
-                    'title="Copy summary for League chat" aria-label="Copy" disabled>' + _LV_ICON_COPY + '</button>' +
+                    'title="Copy summary for League chat" aria-label="Copy summary" disabled>' + _LV_ICON_COPY + '</button>' +
           '</span>' +
           '<span class="lv-mc-party-id">' +
             '<span class="lv-mc-summoner-name">-</span>' +

@@ -106,6 +106,9 @@ raised its row.
 S144-U-933 raised overlay.css 833 bytes (72943): under
 prefers-reduced-motion the overlay change-pulse holds the keyframe's peak
 cyan ring instead of running in 0.01 ms (the RC2 D2 replace-not-kill rule).
+S144-U-955 raised header.css 249 bytes (192959): the Lobby copy buttons'
+is-copy-failed rule (--bad), painted when the clipboard refuses a write
+instead of the --good "copied" mark they used to show regardless.
 """
 import re
 import subprocess
@@ -121,7 +124,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 72943,
     "web/css/panels/champ_select_view.css": 118150,
-    "web/css/panels/header.css": 192710,
+    "web/css/panels/header.css": 192959,
     "web/css/panels/last_match.css": 70724,
 }
 

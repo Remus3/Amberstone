@@ -2216,6 +2216,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   color: var(--good); border-color: var(--good);
   background: var(--good-soft);
 }
+/* S144-U-955: a refused clipboard write (main.js _lvCopyText). No
+ * --bad-soft tint: on it the glyph read under 3:1 in five themes. */
+.lv-mc-copy.is-copy-failed, .lv-member-action.is-copy-failed {
+  color: var(--bad); border-color: var(--bad);
+}
 
 .lv-mc-mastery, .lv-mc-recent, .lv-mc-party-id {
   display: flex; flex-direction: column; gap: 2px;
