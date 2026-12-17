@@ -1734,6 +1734,7 @@ function _amRenderLiveFallback(fb, p, ctx) {
   if (call) {
     const sig = JSON.stringify([fb.status, fb.rows, fb.hpBand]);
     if (call.dataset.amFallbackSig !== sig) {
+      _AM_CALL_PAINTED.delete(call);  // S144-U-975
       call.innerHTML = "";
       const head = _line(fb.status[0], fb.status[1]);
       head.dataset.amFallback = fb.kind;
@@ -2123,6 +2124,7 @@ export function renderActiveMatch(payload, ctx) {
     if (_pane && _pane.dataset.amFallbackSig !== undefined) {
       _pane.innerHTML = "";
       delete _pane.dataset.amFallbackSig;
+      _AM_CALL_PAINTED.delete(_pane);  // S144-U-975
     }
   }
   _amTftStopMore();
@@ -2182,12 +2184,10 @@ export function renderActiveMatch(payload, ctx) {
     if (!isLive) {
       // Stale-data guard: don't show previous-game prompts during
       // champ-select / loading / aftergame.
-      call.innerHTML = "";
-      call.appendChild(_line("RIGHT NOW",
+      _amPaintCall(call, [["RIGHT NOW",
         phase === "ChampSelect" ? "champ select - no in-game prompts yet"
         : phase === "GameStart" ? "loading screen - game starts soon"
-        : "no in-game session - waiting for next game"));
-      _amCallSpeak(call);
+        : "no in-game session - waiting for next game", null]]);
       return;
     }
     // safe() strips the coach inline bracket-markup tags ([t]1:50s[/t],
@@ -2214,18 +2214,19 @@ export function renderActiveMatch(payload, ctx) {
     // ACTION/OBJECTIVE/NEXT so the operator sees the imminent call
     // first when they glance at the dashboard.
     if (action || immediate || next || objective) {
-      call.innerHTML = "";
-      if (immediate) call.appendChild(_line("RIGHT NOW", immediate));
+      const lines = [];
+      if (immediate) lines.push(["RIGHT NOW", immediate, null]);
       if (action) {
         // Overlay only (RC Overlay Doctrine section 5/6): stamp the classifyAction
         // band so overlay.css can paint the band glyph + color bar on the PRIMARY
         // action. The dashboard render is left byte-identical (band omitted ->
         // _line's unchanged text branch).
         const inOverlay = !!(document.body && document.body.dataset.shell === "overlay");
-        call.appendChild(_line("ACTION", action, inOverlay ? classifyAction(action) : null));
+        lines.push(["ACTION", action, inOverlay ? classifyAction(action) : null]);
       }
-      if (objective) call.appendChild(_line("OBJECTIVE", objective));
-      if (next)      call.appendChild(_line("NEXT",      next));
+      if (objective) lines.push(["OBJECTIVE", objective, null]);
+      if (next)      lines.push(["NEXT",      next, null]);
+      _amPaintCall(call, lines);
     } else {
       // Empty coach payload -> surface that we're waiting rather than
       // leave the panel blank. Operator's complaint "no coach prompts
@@ -2236,11 +2237,9 @@ export function renderActiveMatch(payload, ctx) {
       // S144-U-670: the ui_mock dispatch passes ctx.gate (the fixture's own
       // mode / liveclient / phase), so the idle wording describes the game
       // the page depicts; gp above keeps reading state.latest.
-      call.innerHTML = "";
       const idle = _amCallIdleLine(p, directivesAllowed(_amIdleGateState(ctx, state.latest)));
-      call.appendChild(_line(idle[0], idle[1]));
+      _amPaintCall(call, [[idle[0], idle[1], null]]);
     }
-    _amCallSpeak(call);
   }
 
   // Operator fix 2026-06-10: owned items resolved ONCE per render and
@@ -2577,6 +2576,9 @@ const _AM_CAPGAP_TIMEOUT_MS = 15 * 1000;
 const _AM_CAPGAP_FAIL_TTL_MS = 15 * 1000;
 const _AM_CAPGAP_RETRY_MAX = 3;
 let _amCapgapWant = "";
+// S144-U-975: the markup last painted into each chip block, so a tick with
+// the same answer leaves the chip's nodes alone (renderCapabilityGapChip).
+const _AM_CAPGAP_PAINTED = new WeakMap();
 
 // Axis -> operator-facing label. The backend axis keys are itemization-direct;
 // the labels name the COUNTER the operator should buy/play toward. Mirrors
@@ -2724,12 +2726,19 @@ export function renderCapabilityGapChip(block, payload) {
   block.setAttribute("role", "group");
   block.setAttribute("aria-label", capabilityGapName(axis ? axisLabel : ""));
   block.hidden = false;
-  block.innerHTML = `
+  const html = `
     <div class="capability-gap-head" aria-hidden="true">
       <span class="capability-gap-badge">GAP</span>
       <span class="capability-gap-axis">${escHtml(axisLabel)}</span>
     </div>
     <div class="capability-gap-verdict">${escHtml(verdict)}</div>`;
+  // S144-U-975: the host calls this on every 2 s state tick with the same
+  // cached answer; rebuilding the same markup dropped the chip's nodes each
+  // tick (a selection, a screen reader's place, an accessibility read of
+  // the old node). Same markup as the last paint into this block: keep it.
+  if (_AM_CAPGAP_PAINTED.get(block) === html) return;
+  block.innerHTML = html;
+  _AM_CAPGAP_PAINTED.set(block, html);
 }
 
 // S144-U-219: the capability gap's enemy NAME roster - the THREATS strip's
@@ -3951,6 +3960,28 @@ const _AM_CALL_BAND_SPOKEN = { urgent: "urgent", fight: "caution", good: "opport
 // `> span:first-child` / `> span:last-child` tier rules keep their spans. A
 // row the overlay hides (NEXT) hides it too. The call body's group name,
 // "Coach call", is static in web/index.html on both surfaces (S144-U-769).
+// S144-U-975: the call lines last painted into the call body, keyed by the
+// node. The live League path and the between-games path ran on every 2 s
+// state tick and cleared and re-appended the same lines each time (measured
+// in s144 uiux cycle 910: the only late node churn on any ui_mock route),
+// which dropped a text selection, a screen reader's reading position and
+// any accessibility read of the old nodes. The no-feed fallback keeps its
+// own dataset signature (_amRenderLiveFallback) and forgets this one when
+// it paints, so a return to the same live words repaints them.
+const _AM_CALL_PAINTED = new WeakMap();
+
+// S144-U-975: paint [label, value, band] lines into the call body only when
+// they (or the shell, which decides the overlay's spoken prefixes) changed.
+function _amPaintCall(call, lines) {
+  const shell = (document.body && document.body.dataset.shell) || "";
+  const sig = JSON.stringify([shell, lines]);
+  if (_AM_CALL_PAINTED.get(call) === sig) return;
+  call.innerHTML = "";
+  for (const [label, value, band] of lines) call.appendChild(_line(label, value, band));
+  _amCallSpeak(call);
+  _AM_CALL_PAINTED.set(call, sig);
+}
+
 function _amCallSpeak(call) {
   if (!call || !(document.body && document.body.dataset.shell === "overlay")) return;
   call.querySelectorAll(":scope > div[data-call-line]").forEach((row) => {
