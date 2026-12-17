@@ -4901,20 +4901,40 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // data). Previously the KDA chip alone was driven by today's KDA
       // (_homeRenderToday); on an idle day that read "0/0/0" next to a
       // populated CS - a mixed-timeframe row that looked broken.
+      // S144-U-993: the Home tick re-paints from the same payload every 20 s.
+      // The chip value and its sparkline are written only when they differ
+      // from what is drawn, so a reading position on the value survives a
+      // still tick. A series with no value reads "-" (the chip's own
+      // sentinel), never the last number drawn. Sparkline nodes put there
+      // by anything else (first or last child not the ones drawn) are drawn
+      // over on the next call.
+      // Guard: tests/snapshot_panels/test_home_trend_chips_write_once_s144u993.py.
       const latest = [...points].reverse().find(p => p && p.value != null);
-      if (latest != null) {
-        const valId = metric === "cs_per_min" ? "home-hero-cs"
-                    : metric === "kda" ? "home-hero-kda" : null;
-        if (valId) {
-          const valEl = document.getElementById(valId);
-          if (valEl) valEl.textContent = latest.value.toFixed(1);
+      const valId = metric === "cs_per_min" ? "home-hero-cs"
+                  : metric === "kda" ? "home-hero-kda" : null;
+      const valEl = valId ? document.getElementById(valId) : null;
+      const valText = latest != null ? latest.value.toFixed(1) : "-";
+      if (valEl && valEl.textContent !== valText) valEl.textContent = valText;
+      const draw = (nodes) => {
+        const key = nodes.map((n) => n.join("|")).join(";");
+        if (svg.__rcSparkKey === key && svg.__rcSparkFirst === svg.firstChild
+            && svg.__rcSparkLast === svg.lastChild) return;
+        svg.__rcSparkKey = null;
+        svg.innerHTML = "";
+        const NS = "http://www.w3.org/2000/svg";
+        for (const [tag, ...attrs] of nodes) {
+          const el = document.createElementNS(NS, tag);
+          for (let i = 0; i < attrs.length; i += 2) el.setAttribute(attrs[i], attrs[i + 1]);
+          svg.appendChild(el);
         }
-      }
-      // Build SVG path. Skip if all null.
-      svg.innerHTML = "";
+        svg.__rcSparkKey = key;
+        svg.__rcSparkFirst = svg.firstChild;
+        svg.__rcSparkLast = svg.lastChild;
+      };
+      // Build SVG path. Skip if fewer than two values.
       const vals = points.map(p => (p && p.value != null) ? p.value : null);
       const realVals = vals.filter(v => v != null);
-      if (realVals.length < 2) continue;
+      if (realVals.length < 2) { draw([]); continue; }
       const minV = Math.min(...realVals);
       const maxV = Math.max(...realVals);
       const span = (maxV - minV) || 1;
@@ -4942,25 +4962,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         else area += " L" + xs[i].toFixed(1) + " " + ys[i].toFixed(1);
       }
       if (started) area += " L" + xs[points.length - 1].toFixed(1) + " " + H + " Z";
-      // Append SVG nodes (createElementNS so they render)
-      const NS = "http://www.w3.org/2000/svg";
-      const a = document.createElementNS(NS, "path");
-      a.setAttribute("class", "spark-area"); a.setAttribute("d", area);
-      svg.appendChild(a);
-      const l = document.createElementNS(NS, "path");
-      l.setAttribute("class", "spark-line"); l.setAttribute("d", d);
-      svg.appendChild(l);
-      // Highlight last data point
+      // SVG nodes (createElementNS so they render): area, line, then the
+      // last data point highlighted.
+      const nodes = [
+        ["path", "class", "spark-area", "d", area],
+        ["path", "class", "spark-line", "d", d],
+      ];
       const lastIdx = ys.findLastIndex ? ys.findLastIndex(v => v != null)
                                         : (function(){ for (let j = ys.length-1; j>=0; j--) if (ys[j]!=null) return j; return -1; })();
       if (lastIdx >= 0) {
-        const dot = document.createElementNS(NS, "circle");
-        dot.setAttribute("class", "spark-dot");
-        dot.setAttribute("cx", xs[lastIdx].toFixed(1));
-        dot.setAttribute("cy", ys[lastIdx].toFixed(1));
-        dot.setAttribute("r", "2");
-        svg.appendChild(dot);
+        nodes.push(["circle", "class", "spark-dot",
+          "cx", xs[lastIdx].toFixed(1), "cy", ys[lastIdx].toFixed(1), "r", "2"]);
       }
+      draw(nodes);
     }
   }
   // V3 (suggestion #1): Tonight's Pick card. Lives inside #home-combo.
