@@ -927,6 +927,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         || targetView === "active-match"  // s209: in-game (was loading->active)
         || targetView === "last-match";  // game InProgress fallback
   }
+  // S144-U-1000: the state payload onState last drove the header with, so
+  // a view change can repaint the header at once (see applyView).
+  let _hdrLastPayload = null;
   function applyView(viewId) {
     if (!VIEW_IDS.includes(viewId)) viewId = "home";
     if (viewId === _VIEW.current) {
@@ -954,6 +957,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     _viewDropStrandedFocus();
     _viewUpdateTitleLabel(viewId);
     _viewUpdateMenuActive(viewId);
+    // S144-U-1000: renderHeader gates the clock / CS / WIN% pills and the
+    // tab title on the view, but ran only on a state tick, so a view change
+    // kept the old view's header until the next one (out of a game the SSE
+    // stream is quiet and the poll is about 4 s; the s144u931 cycle
+    // measured a blank clock 3 s after a return to Active Match). The
+    // header is repainted here from the last payload it drew; its writes
+    // are change-only (S144-U-983..999), so a repaint of the same words is
+    // no mutation. Guard: tests/snapshot_panels/
+    // test_header_on_view_change_s144u1000.py.
+    try { if (_hdrLastPayload) renderHeader(_hdrLastPayload); } catch (_) {}
     // Lazy-fetch view content (wire-once + fetch on first activate)
     if (viewId === "lobby")       { _lobbyViewWireOnce(); _lobbyViewRefresh(); }
     // Home: re-fetch on activation so a #home nav repaints the panel. The
@@ -1859,6 +1872,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
 
+    _hdrLastPayload = p;  // S144-U-1000
     renderHeader(p);
     renderRightNow(p);
     renderCoachChoices(state.latest || p);
