@@ -23,12 +23,29 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 def is_distribution(root: Path | None = None) -> bool:
     """Return True when the install at `root` (default: this checkout) is a distributed build.
 
-    That means the marker exists, or RC_DISTRIBUTION is truthy.
+    That means an entry exists at the marker name, or RC_DISTRIBUTION is truthy.
     """
     base = Path(root) if root is not None else _PROJECT_ROOT
-    if base.joinpath(MARKER_NAME).is_file():
+    if _marker_present(base.joinpath(MARKER_NAME)):
         return True
     return os.environ.get(ENV_FLAG, "").strip().lower() in _TRUE
+
+
+def _marker_present(marker: Path) -> bool:
+    """Return True unless the marker is cleanly absent - the gate fails CLOSED."""
+    # S144-T-2691: this is a security gate (no local Anthropic key, no Riot API,
+    # no remote LCU control, no auto-accept), so only a clean "not found" reads
+    # as the personal tool. Any entry at the name (a file, a directory, a
+    # dangling link) or a probe that cannot answer (access denied, I/O error)
+    # reads as a distributed build. HEAD's Path.is_file() read all of those as
+    # personal.
+    try:
+        os.lstat(marker)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (OSError, ValueError):
+        return True
+    return True
 
 
 # RM-2168: the RM-2164 gate (web/js/lib/distribution.js) is client-only, so a
