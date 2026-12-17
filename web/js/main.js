@@ -1669,19 +1669,41 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   let championPillState = { name: null, source: null };
 
 
+  // S144-U-986: the pill is written only when what it draws changes.
+  // renderHeader calls this on every /api/state tick and the fallback
+  // poller every 15 s; each call used to rebuild the portrait <img> and
+  // name <span> and re-set class and title, so the portrait was a new
+  // request every tick under Cache-Control no-store (an <img> loads even
+  // while the pill is display:none). _champPillSig is the drawn content
+  // (name, resolved id, DDragon version); class and title are change-only.
+  let _champPillSig = null;
+  function _putChampPillLook(cls, title) {
+    if (champPill.className !== cls) champPill.className = cls;
+    if (champPill.title !== title) champPill.title = title;
+  }
   function setChampionPill(name, source) {
     if (!champPill) return;
     if (!name) {
-      champPill.textContent = "-";
-      champPill.className = "champion-pill stale";
-      champPill.title = "champion - none identified";
+      if (champPill.firstElementChild || champPill.textContent !== "-") {
+        champPill.textContent = "-";
+      }
+      _putChampPillLook("champion-pill stale", "champion - none identified");
       championPillState = { name: null, source: null };
+      _champPillSig = null;
       return;
     }
     // Don't downgrade a live read to a fallback.
     if (championPillState.source === "live" && source !== "live"
         && championPillState.name === name) return;
     const cid = _resolveChampId(name);
+    const sig = JSON.stringify([name, cid || "", cid ? CHAMPS.version : ""]);
+    if (sig === _champPillSig && champPill.querySelector(".champ-name")) {
+      _putChampPillLook("champion-pill" + (source === "live" ? "" : " fallback"),
+                        `champion - via ${source}`);
+      championPillState = { name, source };
+      return;
+    }
+    _champPillSig = sig;
     champPill.innerHTML = "";
     if (cid) {
       const img = document.createElement("img");
@@ -1703,8 +1725,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       .replace(/[''`]/g, "")
       .trim();
     champPill.appendChild(label);
-    champPill.className = "champion-pill" + (source === "live" ? "" : " fallback");
-    champPill.title = `champion - via ${source}`;
+    _putChampPillLook("champion-pill" + (source === "live" ? "" : " fallback"),
+                      `champion - via ${source}`);
     championPillState = { name, source };
   }
   // S144-U-653: the ask below is bounded and latched. It used to be a bare
@@ -1728,10 +1750,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   }
   function markChampionFallbackUnavailable() {
     if (!champPill || _championPillIsLive()) return;
-    champPill.title = championPillState.name
+    const title = championPillState.name
       ? `champion - via ${championPillState.source} - last known, ` +
         "fallback unavailable - retrying"
       : "champion fallback unavailable - retrying";
+    if (champPill.title !== title) champPill.title = title;
   }
   async function refreshChampionFallback() {
     // Only fetch if we don't already have a live-driven champion name,
