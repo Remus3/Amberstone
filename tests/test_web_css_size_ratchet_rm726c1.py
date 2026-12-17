@@ -109,6 +109,9 @@ cyan ring instead of running in 0.01 ms (the RC2 D2 replace-not-kill rule).
 S144-U-955 raised header.css 249 bytes (192959): the Lobby copy buttons'
 is-copy-failed rule (--bad), painted when the clipboard refuses a write
 instead of the --good "copied" mark they used to show regardless.
+S144-U-956 raised header.css 92 bytes (193051): the Lobby copy outcome
+line (#view-lobby .lv-copy-say) joins the visually hidden spoken-line
+rule, so a screen reader hears "Copied ..." or "Not copied ...".
 """
 import re
 import subprocess
@@ -124,7 +127,7 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 72943,
     "web/css/panels/champ_select_view.css": 118150,
-    "web/css/panels/header.css": 192959,
+    "web/css/panels/header.css": 193051,
     "web/css/panels/last_match.css": 70724,
 }
 

@@ -768,6 +768,9 @@
         <h2 id="lv-view-title">Pre-Game Lobby</h2>
         <span class="view-section-sub" id="lv-window">awaiting LCU lobby data...</span>
       </div>
+      <!-- S144-U-956: says what a Lobby copy button did (main.js _lvCopyText);
+           outside the lists the lobby repaint rebuilds. Visually hidden. -->
+      <span class="lv-copy-say" id="lv-copy-say" role="status" aria-live="polite" aria-atomic="true"></span>
       <div class="view-section-body">
         <div class="lobby-view-grid">
           <div class="lobby-view-card lobby-view-card-queue">

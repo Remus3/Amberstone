@@ -5178,12 +5178,36 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // unhandled. A refused write now marks is-copy-failed for the same time.
   // Guard: tests/snapshot_panels/test_lobby_copy_buttons_tell_the_truth_s144u955.py.
   const _LV_COPY_MARK_MS = 1200;
+  // S144-U-956: the outcome was colour only, so a screen reader heard
+  // nothing after the click. The one polite status line in the Lobby view
+  // (#lv-copy-say, outside the lists the repaint rebuilds) says it in the
+  // button's own words: "Copy summary of X" -> "Copied summary of X." or
+  // "Not copied: summary of X. Try again." The line is emptied first and
+  // written on the next task, so the same outcome twice is two changes
+  // (the S144-U-766 coach-chip pattern). Guard:
+  // tests/snapshot_panels/test_lobby_copy_outcome_is_said_s144u956.py.
+  let _lvCopySaySeq = 0;
+  const _lvCopySay = (btn, ok) => {
+    const say = document.getElementById("lv-copy-say");
+    if (!say) return;
+    const name = String(btn.getAttribute("aria-label") || "").trim();
+    const subject = name.replace(/^copy\s*/i, "");
+    const msg = ok
+      ? (subject ? `Copied ${subject}.` : "Copied.")
+      : (subject ? `Not copied: ${subject}. Try again.` : "Not copied. Try again.");
+    const seq = ++_lvCopySaySeq;
+    say.textContent = "";
+    setTimeout(() => {
+      if (seq === _lvCopySaySeq) say.textContent = msg;
+    }, 50);
+  };
   const _lvCopyText = (btn, text) => {
     const mark = (cls) => {
       clearTimeout(btn._lvCopyTimer);
       btn.classList.remove("is-copied", "is-copy-failed");
       btn.classList.add(cls);
       btn._lvCopyTimer = setTimeout(() => btn.classList.remove(cls), _LV_COPY_MARK_MS);
+      _lvCopySay(btn, cls === "is-copied");
     };
     let write;
     try {

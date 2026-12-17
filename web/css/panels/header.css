@@ -328,9 +328,11 @@ footer .prefs-chip:hover { color: var(--text); }
  * hidden: the painted pill stays the heart and the clock.
  * S144-U-759: the same visually hidden line in every other row-1 pill
  * (.pill-sr: "Win chance 58 percent", "Game clock, no data", ...), written
- * by web/js/lib/header_pill_say.js. Absolute, so it takes no flex slot. */
+ * by web/js/lib/header_pill_say.js. Absolute, so it takes no flex slot.
+ * S144-U-956: the Lobby copy outcome line (main.js _lvCopyText). */
 .hb .hb-sr,
-header .pill-sr {
+header .pill-sr,
+#view-lobby .lv-copy-say {
   position: absolute;
   width: 1px;
   height: 1px;
