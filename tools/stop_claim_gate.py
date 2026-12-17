@@ -10349,6 +10349,18 @@ def _git_joined_hint(text: str, seed: tuple = ()) -> bool:
 # _UNREAD is the miss value.
 _LISTED = object()
 _UNREAD = object()
+# s197: the _BYPASS_MEMO key of the walks one _bypass_targets call has made,
+# and how many it makes before its layers stop doubling (_walks_spent).
+_WALKS = object()
+TARGET_WALKS_MAX = 16384
+# The same for the walks of its _has_bypass layers (_checks_spent).
+_CHECKS = object()
+CHECK_WALKS_MAX = 64
+# The characters a subagent_evidence scan has put through _has_bypass walks
+# (a one-item list), or None outside one, and how many it may before each
+# command left gets the one walk with every reading on (_checks_spent).
+_SCAN_CHARS = contextvars.ContextVar("_SCAN_CHARS", default=None)
+SCAN_CHARS_MAX = 8_000_000
 
 
 def _lexical_memo(func):
@@ -15579,6 +15591,9 @@ def _has_bypass_group_words(command: str, *, extra: bool, expand: bool,
     # S144-Q-473: the top-level walk with _GROUP_WORDS False (the answer
     # before S144-Q-473 exactly) OR, for a COMMAND _group_words_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_group_words_walk(command, extra=extra,
+                                            expand=expand, late=late)
     token = _GROUP_WORDS.set(False)
     try:
         found = _has_bypass_group_words_walk(command, extra=extra,
@@ -15610,6 +15625,9 @@ def _has_bypass_func_args_param(command: str, *, extra: bool, expand: bool,
     # S144-Q-427: the top-level walk with _FUNC_ARGS_PARAM False (the
     # answer before S144-Q-427 exactly) OR, for a COMMAND
     # _func_args_param_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_func_args_param_walk(command, extra=extra,
+                                                expand=expand, late=late)
     token = _FUNC_ARGS_PARAM.set(False)
     try:
         found = _has_bypass_func_args_param_walk(command, extra=extra,
@@ -15641,6 +15659,9 @@ def _has_bypass_self_redef(command: str, *, extra: bool, expand: bool,
     # S144-Q-428: the top-level walk with _FUNC_SELF_REDEF False (the
     # answer before S144-Q-428 exactly) OR, for a COMMAND
     # _func_self_redef_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_self_redef_walk(command, extra=extra,
+                                           expand=expand, late=late)
     token = _FUNC_SELF_REDEF.set(False)
     try:
         found = _has_bypass_self_redef_walk(command, extra=extra,
@@ -15672,6 +15693,9 @@ def _has_bypass_default(command: str, *, extra: bool, expand: bool,
     # S144-Q-429: the top-level walk with _DEFAULT_EXPAND False (the
     # answer before S144-Q-429 exactly) OR, for a COMMAND _default_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_default_walk(command, extra=extra,
+                                        expand=expand, late=late)
     token = _DEFAULT_EXPAND.set(False)
     try:
         found = _has_bypass_default_walk(command, extra=extra,
@@ -15703,6 +15727,9 @@ def _has_bypass_func_call_nested(command: str, *, extra: bool, expand: bool,
     # S144-Q-426: the top-level walk with _FUNC_CALL_NESTED False (the
     # answer before S144-Q-426 exactly) OR, for a COMMAND
     # _func_call_nested_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_func_call_nested_walk(command, extra=extra,
+                                                 expand=expand, late=late)
     token = _FUNC_CALL_NESTED.set(False)
     try:
         found = _has_bypass_func_call_nested_walk(command, extra=extra,
@@ -15734,6 +15761,9 @@ def _has_bypass_call_args_split(command: str, *, extra: bool, expand: bool,
     # S144-Q-425: the top-level walk with _CALL_ARGS_SPLIT False (the
     # answer before S144-Q-425 exactly) OR, for a COMMAND
     # _call_args_split_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_call_args_split_walk(command, extra=extra,
+                                                expand=expand, late=late)
     token = _CALL_ARGS_SPLIT.set(False)
     try:
         found = _has_bypass_call_args_split_walk(command, extra=extra,
@@ -15765,6 +15795,9 @@ def _has_bypass_ansi_c_ctrl(command: str, *, extra: bool, expand: bool,
     # S144-Q-424: the top-level walk with _ANSI_C_CTRL False (the answer
     # before S144-Q-424 exactly) OR, for a COMMAND _ansi_c_ctrl_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
+                                            expand=expand, late=late)
     token = _ANSI_C_CTRL.set(False)
     try:
         found = _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
@@ -15796,6 +15829,9 @@ def _has_bypass_indirect(command: str, *, extra: bool, expand: bool,
     # S144-Q-385: the top-level walk with _INDIRECT_EXPAND False (the
     # answer before S144-Q-385 exactly) OR, for a COMMAND _indirect_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_indirect_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _INDIRECT_EXPAND.set(False)
     try:
         found = _has_bypass_indirect_walk(command, extra=extra,
@@ -15827,6 +15863,9 @@ def _has_bypass_call_words(command: str, *, extra: bool, expand: bool,
     # S144-Q-384: the top-level walk with _FUNC_CALL_WORDS False (the
     # answer before S144-Q-384 exactly) OR, for a COMMAND
     # _func_call_words_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_call_words_walk(command, extra=extra,
+                                           expand=expand, late=late)
     token = _FUNC_CALL_WORDS.set(False)
     try:
         found = _has_bypass_call_words_walk(command, extra=extra,
@@ -15858,6 +15897,9 @@ def _has_bypass_call_local(command: str, *, extra: bool, expand: bool,
     # S144-Q-383: the top-level walk with _FUNC_CALL_LOCAL False (the
     # answer before S144-Q-383 exactly) OR, for a COMMAND
     # _func_call_local_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_call_local_walk(command, extra=extra,
+                                           expand=expand, late=late)
     token = _FUNC_CALL_LOCAL.set(False)
     try:
         found = _has_bypass_call_local_walk(command, extra=extra,
@@ -15889,6 +15931,9 @@ def _has_bypass_call_shift(command: str, *, extra: bool, expand: bool,
     # S144-Q-382: the top-level walk with _FUNC_CALL_SHIFT False (the
     # answer before S144-Q-382 exactly) OR, for a COMMAND
     # _func_shift_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_call_shift_walk(command, extra=extra,
+                                           expand=expand, late=late)
     token = _FUNC_CALL_SHIFT.set(False)
     try:
         found = _has_bypass_call_shift_walk(command, extra=extra,
@@ -15920,6 +15965,9 @@ def _has_bypass_split_subshell(command: str, *, extra: bool,
     # S144-Q-381: the top-level walk with _SPLIT_SUBSHELL False (the
     # answer before S144-Q-381 exactly) OR, for a COMMAND
     # _split_subshell_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_split_subshell_walk(command, extra=extra,
+                                                  expand=expand, late=late)
     token = _SPLIT_SUBSHELL.set(False)
     try:
         found = _has_bypass_split_subshell_walk(command, extra=extra,
@@ -15951,6 +15999,9 @@ def _has_bypass_paren_case_arm(command: str, *, extra: bool, expand: bool,
     # S144-Q-377: the top-level walk with _PAREN_CASE_ARM False (the
     # answer before S144-Q-377 exactly) OR, for a COMMAND
     # _paren_case_arm_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_paren_case_arm_walk(command, extra=extra,
+                                               expand=expand, late=late)
     token = _PAREN_CASE_ARM.set(False)
     try:
         found = _has_bypass_paren_case_arm_walk(command, extra=extra,
@@ -16015,6 +16066,9 @@ def _has_bypass_sub_local(command: str, *, extra: bool, expand: bool,
     # S144-Q-373: the top-level walk with _SUB_LOCAL False (the answer
     # before S144-Q-373 exactly) OR, for a COMMAND _sub_local_hint names,
     # the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_sub_local_walk(command, extra=extra,
+                                          expand=expand, late=late)
     token = _SUB_LOCAL.set(False)
     try:
         found = _has_bypass_sub_local_walk(command, extra=extra,
@@ -16046,6 +16100,9 @@ def _has_bypass_keyword_paren(command: str, *, extra: bool, expand: bool,
     # S144-Q-372: the top-level walk with _KEYWORD_PAREN False (the answer
     # before S144-Q-372 exactly) OR, for a COMMAND _keyword_paren_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_keyword_paren_walk(command, extra=extra,
+                                              expand=expand, late=late)
     token = _KEYWORD_PAREN.set(False)
     try:
         found = _has_bypass_keyword_paren_walk(command, extra=extra,
@@ -16077,6 +16134,9 @@ def _has_bypass_ps_array(command: str, *, extra: bool, expand: bool,
     # S144-Q-371: the top-level walk with _PS_ARRAY_VALUE False (the
     # answer before S144-Q-371 exactly) OR, for a COMMAND _ps_array_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_array_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _PS_ARRAY_VALUE.set(False)
     try:
         found = _has_bypass_ps_array_walk(command, extra=extra,
@@ -16109,6 +16169,9 @@ def _has_bypass_ps_body_brace(command: str, *, extra: bool, expand: bool,
     # answer before S144-Q-370 exactly) OR, for a COMMAND
     # _func_ps_body_brace_hint names, the walk with it. Inside a memo
     # scope.
+    if _checks_spent():
+        return _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                              expand=expand, late=late)
     token = _FUNC_PS_BODY_BRACE.set(False)
     try:
         found = _has_bypass_ps_body_brace_walk(command, extra=extra,
@@ -16140,6 +16203,9 @@ def _has_bypass_ps_case(command: str, *, extra: bool, expand: bool,
     # S144-Q-369: the top-level walk with _FUNC_PS_CASE False (the answer
     # before S144-Q-369 exactly) OR, for a COMMAND _func_ps_case_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_case_walk(command, extra=extra,
+                                        expand=expand, late=late)
     token = _FUNC_PS_CASE.set(False)
     try:
         found = _has_bypass_ps_case_walk(command, extra=extra,
@@ -16171,6 +16237,9 @@ def _has_bypass_call_all(command: str, *, extra: bool, expand: bool,
     # S144-Q-368: the top-level walk with _FUNC_CALL_ALL False (the
     # answer before S144-Q-368 exactly) OR, for a COMMAND _func_all_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_call_all_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _FUNC_CALL_ALL.set(False)
     try:
         found = _has_bypass_call_all_walk(command, extra=extra,
@@ -16202,6 +16271,9 @@ def _has_bypass_ps_sub_ref(command: str, *, extra: bool, expand: bool,
     # S144-Q-367: the top-level walk with _PS_SUB_REF False (the answer
     # before S144-Q-367 exactly) OR, for a COMMAND _ps_sub_ref_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_sub_ref_walk(command, extra=extra,
+                                           expand=expand, late=late)
     token = _PS_SUB_REF.set(False)
     try:
         found = _has_bypass_ps_sub_ref_walk(command, extra=extra,
@@ -16233,6 +16305,9 @@ def _has_bypass_ps_empty(command: str, *, extra: bool, expand: bool,
     # S144-Q-363: the top-level walk with _PS_EMPTY_ARG False (the answer
     # before S144-Q-363 exactly) OR, for a COMMAND _ps_empty_arg_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_empty_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _PS_EMPTY_ARG.set(False)
     try:
         found = _has_bypass_ps_empty_walk(command, extra=extra,
@@ -16264,6 +16339,9 @@ def _has_bypass_eval_text(command: str, *, extra: bool, expand: bool,
     # S144-Q-362: the top-level walk with _EVAL_TEXT False (the answer
     # before S144-Q-362 exactly) OR, for a COMMAND _eval_text_hint names,
     # the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_eval_text_walk(command, extra=extra,
+                                          expand=expand, late=late)
     token = _EVAL_TEXT.set(False)
     try:
         found = _has_bypass_eval_text_walk(command, extra=extra,
@@ -16295,6 +16373,9 @@ def _has_bypass_func_args(command: str, *, extra: bool, expand: bool,
     # S144-Q-361: the top-level walk with _FUNC_CALL_ARGS False (the
     # answer before S144-Q-361 exactly) OR, for a COMMAND _func_args_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_func_args_walk(command, extra=extra,
+                                          expand=expand, late=late)
     token = _FUNC_CALL_ARGS.set(False)
     try:
         found = _has_bypass_func_args_walk(command, extra=extra,
@@ -16326,6 +16407,9 @@ def _has_bypass_call_sub(command: str, *, extra: bool, expand: bool,
     # S144-Q-357 (a): the top-level walk with _FUNC_CALL_SUB False (the
     # answer before S144-Q-357 (a) exactly) OR, for a COMMAND
     # _func_call_sub_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_call_sub_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _FUNC_CALL_SUB.set(False)
     try:
         found = _has_bypass_call_sub_walk(command, extra=extra,
@@ -16396,6 +16480,9 @@ def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
     # S144-Q-354: the top-level walk with _FUNC_PAREN False (the answer
     # before S144-Q-354 exactly) OR, for a COMMAND _func_paren_hint names,
     # the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_func_paren_walk(command, extra=extra,
+                                           expand=expand, late=late)
     token = _FUNC_PAREN.set(False)
     try:
         found = _has_bypass_func_paren_walk(command, extra=extra,
@@ -16427,6 +16514,9 @@ def _has_bypass_ps_multi(command: str, *, extra: bool, expand: bool,
     # S144-Q-353: the top-level walk with _PS_MULTI_ASSIGN False (the
     # answer before S144-Q-353 exactly) OR, for a COMMAND _ps_multi_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_multi_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _PS_MULTI_ASSIGN.set(False)
     try:
         found = _has_bypass_ps_multi_walk(command, extra=extra,
@@ -16458,6 +16548,9 @@ def _has_bypass_ps_brace(command: str, *, extra: bool, expand: bool,
     # S144-Q-352: the top-level walk with _FUNC_PS_BRACE False (the answer
     # before S144-Q-352 exactly) OR, for a COMMAND _func_ps_brace_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_brace_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _FUNC_PS_BRACE.set(False)
     try:
         found = _has_bypass_ps_brace_walk(command, extra=extra,
@@ -16489,6 +16582,9 @@ def _has_bypass_ps_close(command: str, *, extra: bool, expand: bool,
     # S144-Q-351: the top-level walk with _FUNC_PS_CLOSE False (the answer
     # before S144-Q-351 exactly) OR, for a COMMAND _func_ps_close_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_close_walk(command, extra=extra,
+                                         expand=expand, late=late)
     token = _FUNC_PS_CLOSE.set(False)
     try:
         found = _has_bypass_ps_close_walk(command, extra=extra,
@@ -16520,6 +16616,9 @@ def _has_bypass_func_sub(command: str, *, extra: bool, expand: bool,
     # S144-Q-340: the top-level walk with _FUNC_SUBSHELL False (the answer
     # before S144-Q-340 exactly) OR, for a COMMAND _func_subshell_hint
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                         late=late)
     token = _FUNC_SUBSHELL.set(False)
     try:
         found = _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
@@ -16551,6 +16650,9 @@ def _has_bypass_ps_func(command: str, *, extra: bool, expand: bool,
     # S144-Q-339: the top-level walk with _FUNC_PS_SCOPED False (the
     # answer before S144-Q-339 exactly) OR, for a COMMAND
     # _func_ps_scoped_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
+                                        late=late)
     token = _FUNC_PS_SCOPED.set(False)
     try:
         found = _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
@@ -16582,6 +16684,9 @@ def _has_bypass_capcase(command: str, *, extra: bool, expand: bool,
     # S144-Q-338: the top-level walk with _DECLARE_CAPCASE False (the
     # answer before S144-Q-338 exactly) OR, for a COMMAND
     # _declare_capcase_hint names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+                                        late=late)
     token = _DECLARE_CAPCASE.set(False)
     try:
         found = _has_bypass_capcase_walk(command, extra=extra, expand=expand,
@@ -16613,6 +16718,9 @@ def _has_bypass_heredoc(command: str, *, extra: bool, expand: bool,
     # S144-Q-334: the top-level walk with _HEREDOC_LINE False (the answer
     # before S144-Q-334 exactly) OR, for a COMMAND _HEREDOC_LINE_HINT
     # names, the walk with it. Inside a memo scope.
+    if _checks_spent():
+        return _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                        late=late)
     token = _HEREDOC_LINE.set(False)
     try:
         found = _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
@@ -16640,6 +16748,8 @@ def _has_bypass_sub_value(command, extra, expand, late):
     """S144-Q-332: the top-level walk with a substituted value held as
     written OR, for a COMMAND _sub_value_hint names, the walk with it held
     unknown. Inside a memo scope."""
+    if _checks_spent():
+        return _has_bypass_sub_value_walk(command, extra, expand, late)
     token = _SUB_VALUE.set(False)
     try:
         found = _has_bypass_sub_value_walk(command, extra, expand, late)
@@ -16663,6 +16773,8 @@ def _has_bypass_func_call(command, extra, expand, late):
     """S144-Q-330: the top-level walk without the function-call replay
     OR, for a COMMAND _func_call_hint names, the walk with it. Inside a
     memo scope."""
+    if _checks_spent():
+        return _has_bypass_func_call_walk(command, extra, expand, late)
     token = _FUNC_CALL.set(False)
     try:
         found = _has_bypass_func_call_walk(command, extra, expand, late)
@@ -16685,6 +16797,8 @@ def _has_bypass_local(command, extra, expand, late):
     """S144-Q-331: the top-level walk without the function-body `local`
     reading OR, for a COMMAND _local_hint names, the walk with it. Inside
     a memo scope."""
+    if _checks_spent():
+        return _has_bypass_local_walk(command, extra, expand, late)
     token = _LOCAL_ASSIGN.set(False)
     try:
         found = _has_bypass_local_walk(command, extra, expand, late)
@@ -16708,6 +16822,8 @@ def _has_bypass_ps_scoped(command, extra, expand, late):
     """S144-Q-329: the top-level walk without the scoped PowerShell
     reading OR, for a COMMAND _PS_SCOPED_HINT names, the walk with it.
     Inside a memo scope."""
+    if _checks_spent():
+        return _has_bypass_ps_scoped_walk(command, extra, expand, late)
     token = _PS_SCOPED_ASSIGN.set(False)
     try:
         found = _has_bypass_ps_scoped_walk(command, extra, expand, late)
@@ -16731,6 +16847,8 @@ def _has_bypass_git_case(command, extra, expand, late):
     """S144-Q-328: the top-level walk with the lower-case git-word
     prechecks OR, for a COMMAND _git_case_hint names, the walk with the
     any-case ones. Inside a memo scope."""
+    if _checks_spent():
+        return _has_bypass_cased(command, extra, expand, late)
     token = _GIT_WORD_ANY_CASE.set(False)
     try:
         found = _has_bypass_cased(command, extra, expand, late)
@@ -16898,6 +17016,8 @@ def _has_bypass_unfunc(command, extra, expand, late):
 def _has_bypass_clobber(command, extra, expand, late):
     """S144-Q-312: the top-level walk without the `>|` reading OR, for a
     COMMAND holding `>|`, the walk with it. Inside a memo scope."""
+    if _checks_spent():
+        return _has_bypass_top(command, extra, expand, late)
     token = _CLOBBER_SPLIT.set(False)
     try:
         found = _has_bypass_top(command, extra, expand, late)
@@ -17145,8 +17265,39 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     return found
 
 
+def _note(key: object, size: int = 0) -> None:
+    """Count one walk, of SIZE characters, against the budgets for KEY."""
+    memo = _BYPASS_MEMO.get()
+    if memo is not None:
+        memo[key] = memo.get(key, 0) + 1
+    scan = _SCAN_CHARS.get()
+    if scan is not None:
+        scan[0] += size
+
+
+# s197: the _has_bypass layers double like the _bypass_targets ones
+# (_walks_spent). 1198 commands from real transcripts took over 600 s, a
+# 538-character one 74 s, against 4.5 s for all of them before the layers.
+# Past CHECK_WALKS_MAX walks a layer makes only the walk with its reading on.
+# Measured over 12675 strings of the gate's tests and those 1198 commands: no
+# answer moves at 64 or 256, one does at 16.
+# The Stop hook checks every sub-agent command of a session inside 30 s, so a
+# scan has a budget as well (SCAN_CHARS_MAX): a session of about 1200 commands
+# took 32 s without it. Files are read newest first, so the newest commands
+# get every reading.
+def _checks_spent() -> bool:
+    """Whether this call or its scan has used its _has_bypass walk budget."""
+    memo = _BYPASS_MEMO.get() or {}
+    if _WALKS in memo:
+        return False
+    scan = _SCAN_CHARS.get() or [0]
+    return (scan[0] >= SCAN_CHARS_MAX
+            or memo.get(_CHECKS, 0) >= CHECK_WALKS_MAX)
+
+
 def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     """_has_bypass's walk, unmemoised at this level (see _has_bypass)."""
+    _note(_CHECKS, len(command))
     if _bypass_in_text(command):
         return True
     # S144-Q-343: COMMAND and the bodies of the functions SEED hands on.
@@ -20007,13 +20158,21 @@ def _bypass_targets(command, cwd):
     _group_words_hint names that the walk reading it as bash does counts,
     each target that walk places that it does not name yet: `(git -C <rc>
     commit -n) 2>&1` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_group_words,
+    return _memo_scope(_bypass_targets_counted,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_counted(command: str, cwd: str) -> list:
+    """Return the layers' answer, its walks counted from here (s197)."""
+    # The layers guard a target with exact _has_bypass walks, so the key
+    # also keeps _checks_spent out of this scope.
+    _BYPASS_MEMO.get().setdefault(_WALKS, 0)
+    return _bypass_targets_group_words(command, cwd)
 
 
 def _bypass_targets_group_words(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-473)."""
-    if _GROUP_WORDS.get() is not True:
+    if _walks_spent() or _GROUP_WORDS.get() is not True:
         return _bypass_targets_func_args_param(command, cwd)
     token = _GROUP_WORDS.set(False)
     try:
@@ -20039,7 +20198,7 @@ def _bypass_targets_group_words(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_args_param(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-427)."""
-    if _FUNC_ARGS_PARAM.get() is not True:
+    if _walks_spent() or _FUNC_ARGS_PARAM.get() is not True:
         return _bypass_targets_self_redef(command, cwd)
     token = _FUNC_ARGS_PARAM.set(False)
     try:
@@ -20065,7 +20224,7 @@ def _bypass_targets_func_args_param(command: str, cwd: str) -> list:
 
 def _bypass_targets_self_redef(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-428)."""
-    if _FUNC_SELF_REDEF.get() is not True:
+    if _walks_spent() or _FUNC_SELF_REDEF.get() is not True:
         return _bypass_targets_default(command, cwd)
     token = _FUNC_SELF_REDEF.set(False)
     try:
@@ -20091,7 +20250,7 @@ def _bypass_targets_self_redef(command: str, cwd: str) -> list:
 
 def _bypass_targets_default(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-429)."""
-    if _DEFAULT_EXPAND.get() is not True:
+    if _walks_spent() or _DEFAULT_EXPAND.get() is not True:
         return _bypass_targets_func_call_nested(command, cwd)
     token = _DEFAULT_EXPAND.set(False)
     try:
@@ -20117,7 +20276,7 @@ def _bypass_targets_default(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_call_nested(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-426)."""
-    if _FUNC_CALL_NESTED.get() is not True:
+    if _walks_spent() or _FUNC_CALL_NESTED.get() is not True:
         return _bypass_targets_call_args_split(command, cwd)
     token = _FUNC_CALL_NESTED.set(False)
     try:
@@ -20143,7 +20302,7 @@ def _bypass_targets_func_call_nested(command: str, cwd: str) -> list:
 
 def _bypass_targets_call_args_split(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-425)."""
-    if _CALL_ARGS_SPLIT.get() is not True:
+    if _walks_spent() or _CALL_ARGS_SPLIT.get() is not True:
         return _bypass_targets_ansi_c_ctrl(command, cwd)
     token = _CALL_ARGS_SPLIT.set(False)
     try:
@@ -20169,7 +20328,7 @@ def _bypass_targets_call_args_split(command: str, cwd: str) -> list:
 
 def _bypass_targets_ansi_c_ctrl(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-424)."""
-    if _ANSI_C_CTRL.get() is not True:
+    if _walks_spent() or _ANSI_C_CTRL.get() is not True:
         return _bypass_targets_func_body_place(command, cwd)
     token = _ANSI_C_CTRL.set(False)
     try:
@@ -20238,7 +20397,7 @@ def _func_body_call_targets(command: str, cwd: str) -> list:
 
 def _bypass_targets_indirect(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-385)."""
-    if _INDIRECT_EXPAND.get() is not True:
+    if _walks_spent() or _INDIRECT_EXPAND.get() is not True:
         return _bypass_targets_call_words(command, cwd)
     token = _INDIRECT_EXPAND.set(False)
     try:
@@ -20264,7 +20423,7 @@ def _bypass_targets_indirect(command: str, cwd: str) -> list:
 
 def _bypass_targets_call_words(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-384)."""
-    if _FUNC_CALL_WORDS.get() is not True:
+    if _walks_spent() or _FUNC_CALL_WORDS.get() is not True:
         return _bypass_targets_call_local(command, cwd)
     token = _FUNC_CALL_WORDS.set(False)
     try:
@@ -20290,7 +20449,7 @@ def _bypass_targets_call_words(command: str, cwd: str) -> list:
 
 def _bypass_targets_call_local(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-383)."""
-    if _FUNC_CALL_LOCAL.get() is not True:
+    if _walks_spent() or _FUNC_CALL_LOCAL.get() is not True:
         return _bypass_targets_call_shift(command, cwd)
     token = _FUNC_CALL_LOCAL.set(False)
     try:
@@ -20317,7 +20476,7 @@ def _bypass_targets_call_local(command: str, cwd: str) -> list:
 
 def _bypass_targets_call_shift(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-382)."""
-    if _FUNC_CALL_SHIFT.get() is not True:
+    if _walks_spent() or _FUNC_CALL_SHIFT.get() is not True:
         return _bypass_targets_split_subshell(command, cwd)
     token = _FUNC_CALL_SHIFT.set(False)
     try:
@@ -20344,7 +20503,7 @@ def _bypass_targets_call_shift(command: str, cwd: str) -> list:
 
 def _bypass_targets_split_subshell(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-381)."""
-    if _SPLIT_SUBSHELL.get() is not True:
+    if _walks_spent() or _SPLIT_SUBSHELL.get() is not True:
         return _bypass_targets_func_paren_cd(command, cwd)
     token = _SPLIT_SUBSHELL.set(False)
     try:
@@ -20374,7 +20533,7 @@ def _bypass_targets_func_paren_cd(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-379)."""
     # With no call cd replay the reading is off in _placed_reading too, so
     # the second walk could add nothing (and the hint is not read).
-    if (_FUNC_PAREN_CD.get() is not True or _FUNC_CALL.get() is not True
+    if (_walks_spent() or _FUNC_PAREN_CD.get() is not True or _FUNC_CALL.get() is not True
             or _FUNC_CALL_CD.get() is not True):
         return _bypass_targets_func_body_cd(command, cwd)
     token = _FUNC_PAREN_CD.set(False)
@@ -20399,7 +20558,7 @@ def _bypass_targets_func_body_cd(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-378)."""
     # With no call cd replay the reading is off in _placed_reading too, so
     # the second walk could add nothing.
-    if (_FUNC_BODY_CD.get() is not True or _FUNC_CALL.get() is not True
+    if (_walks_spent() or _FUNC_BODY_CD.get() is not True or _FUNC_CALL.get() is not True
             or _FUNC_CALL_CD.get() is not True):
         return _bypass_targets_paren_case_arm(command, cwd)
     token = _FUNC_BODY_CD.set(False)
@@ -20422,7 +20581,7 @@ def _bypass_targets_func_body_cd(command: str, cwd: str) -> list:
 
 def _bypass_targets_paren_case_arm(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-377)."""
-    if _PAREN_CASE_ARM.get() is not True:
+    if _walks_spent() or _PAREN_CASE_ARM.get() is not True:
         return _bypass_targets_func_sub_sdefs(command, cwd)
     token = _PAREN_CASE_ARM.set(False)
     try:
@@ -20446,7 +20605,7 @@ def _bypass_targets_paren_case_arm(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_sub_sdefs(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-376)."""
-    if _FUNC_SUB_SDEFS.get() is not True:
+    if _walks_spent() or _FUNC_SUB_SDEFS.get() is not True:
         return _bypass_targets_sub_local(command, cwd)
     token = _FUNC_SUB_SDEFS.set(False)
     try:
@@ -20472,7 +20631,7 @@ def _bypass_targets_func_sub_sdefs(command: str, cwd: str) -> list:
 
 def _bypass_targets_sub_local(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-373)."""
-    if _SUB_LOCAL.get() is not True:
+    if _walks_spent() or _SUB_LOCAL.get() is not True:
         return _bypass_targets_keyword_paren(command, cwd)
     token = _SUB_LOCAL.set(False)
     try:
@@ -20496,7 +20655,7 @@ def _bypass_targets_sub_local(command: str, cwd: str) -> list:
 
 def _bypass_targets_keyword_paren(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-372)."""
-    if _KEYWORD_PAREN.get() is not True:
+    if _walks_spent() or _KEYWORD_PAREN.get() is not True:
         return _bypass_targets_ps_array(command, cwd)
     token = _KEYWORD_PAREN.set(False)
     try:
@@ -20520,7 +20679,7 @@ def _bypass_targets_keyword_paren(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_array(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-371)."""
-    if _PS_ARRAY_VALUE.get() is not True:
+    if _walks_spent() or _PS_ARRAY_VALUE.get() is not True:
         return _bypass_targets_ps_body_brace(command, cwd)
     token = _PS_ARRAY_VALUE.set(False)
     try:
@@ -20544,7 +20703,7 @@ def _bypass_targets_ps_array(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_body_brace(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-370)."""
-    if _FUNC_PS_BODY_BRACE.get() is not True:
+    if _walks_spent() or _FUNC_PS_BODY_BRACE.get() is not True:
         return _bypass_targets_ps_case(command, cwd)
     token = _FUNC_PS_BODY_BRACE.set(False)
     try:
@@ -20568,7 +20727,7 @@ def _bypass_targets_ps_body_brace(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_case(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-369)."""
-    if _FUNC_PS_CASE.get() is not True:
+    if _walks_spent() or _FUNC_PS_CASE.get() is not True:
         return _bypass_targets_call_all(command, cwd)
     token = _FUNC_PS_CASE.set(False)
     try:
@@ -20594,7 +20753,7 @@ def _bypass_targets_ps_case(command: str, cwd: str) -> list:
 
 def _bypass_targets_call_all(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-368)."""
-    if _FUNC_CALL_ALL.get() is not True:
+    if _walks_spent() or _FUNC_CALL_ALL.get() is not True:
         return _bypass_targets_ps_sub_ref(command, cwd)
     token = _FUNC_CALL_ALL.set(False)
     try:
@@ -20620,7 +20779,7 @@ def _bypass_targets_call_all(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_sub_ref(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-367)."""
-    if _PS_SUB_REF.get() is not True:
+    if _walks_spent() or _PS_SUB_REF.get() is not True:
         return _bypass_targets_ps_empty(command, cwd)
     token = _PS_SUB_REF.set(False)
     try:
@@ -20646,7 +20805,7 @@ def _bypass_targets_ps_sub_ref(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_empty(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-363)."""
-    if _PS_EMPTY_ARG.get() is not True:
+    if _walks_spent() or _PS_EMPTY_ARG.get() is not True:
         return _bypass_targets_eval_text(command, cwd)
     token = _PS_EMPTY_ARG.set(False)
     try:
@@ -20672,7 +20831,7 @@ def _bypass_targets_ps_empty(command: str, cwd: str) -> list:
 
 def _bypass_targets_eval_text(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-362)."""
-    if _EVAL_TEXT.get() is not True:
+    if _walks_spent() or _EVAL_TEXT.get() is not True:
         return _bypass_targets_func_args(command, cwd)
     token = _EVAL_TEXT.set(False)
     try:
@@ -20698,7 +20857,7 @@ def _bypass_targets_eval_text(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_args(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-361)."""
-    if _FUNC_CALL_ARGS.get() is not True:
+    if _walks_spent() or _FUNC_CALL_ARGS.get() is not True:
         return _bypass_targets_func_split(command, cwd)
     token = _FUNC_CALL_ARGS.set(False)
     try:
@@ -20734,7 +20893,7 @@ def _func_split_hint(command: str) -> bool:
 
 def _bypass_targets_func_split(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-360)."""
-    if _FUNC_SPLIT_BODY.get() is not True:
+    if _walks_spent() or _FUNC_SPLIT_BODY.get() is not True:
         return _bypass_targets_func_cd(command, cwd)
     token = _FUNC_SPLIT_BODY.set(False)
     try:
@@ -20759,7 +20918,7 @@ def _bypass_targets_func_split(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_cd(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-359)."""
-    if _FUNC_CALL_CD.get() is not True:
+    if _walks_spent() or _FUNC_CALL_CD.get() is not True:
         return _bypass_targets_paren_call(command, cwd)
     token = _FUNC_CALL_CD.set(False)
     try:
@@ -20780,7 +20939,7 @@ def _bypass_targets_func_cd(command: str, cwd: str) -> list:
 
 def _bypass_targets_paren_call(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-357 (c))."""
-    if _FUNC_PAREN_CALL.get() is not True:
+    if _walks_spent() or _FUNC_PAREN_CALL.get() is not True:
         return _bypass_targets_call_sub(command, cwd)
     token = _FUNC_PAREN_CALL.set(False)
     try:
@@ -20805,7 +20964,7 @@ def _bypass_targets_paren_call(command: str, cwd: str) -> list:
 
 def _bypass_targets_call_sub(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-357 (a))."""
-    if _FUNC_CALL_SUB.get() is not True:
+    if _walks_spent() or _FUNC_CALL_SUB.get() is not True:
         return _bypass_targets_call_prefix(command, cwd)
     token = _FUNC_CALL_SUB.set(False)
     try:
@@ -20829,7 +20988,7 @@ def _bypass_targets_call_sub(command: str, cwd: str) -> list:
 
 def _bypass_targets_call_prefix(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-357 there)."""
-    if _FUNC_CALL_PREFIX.get() is not True:
+    if _walks_spent() or _FUNC_CALL_PREFIX.get() is not True:
         return _bypass_targets_func_paren(command, cwd)
     token = _FUNC_CALL_PREFIX.set(False)
     try:
@@ -20854,7 +21013,7 @@ def _bypass_targets_call_prefix(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_paren(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-354 there)."""
-    if _FUNC_PAREN.get() is not True:
+    if _walks_spent() or _FUNC_PAREN.get() is not True:
         return _bypass_targets_ps_multi(command, cwd)
     token = _FUNC_PAREN.set(False)
     try:
@@ -20878,7 +21037,7 @@ def _bypass_targets_func_paren(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_multi(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-353 there)."""
-    if _PS_MULTI_ASSIGN.get() is not True:
+    if _walks_spent() or _PS_MULTI_ASSIGN.get() is not True:
         return _bypass_targets_ps_brace(command, cwd)
     token = _PS_MULTI_ASSIGN.set(False)
     try:
@@ -20902,7 +21061,7 @@ def _bypass_targets_ps_multi(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_brace(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-352 there)."""
-    if _FUNC_PS_BRACE.get() is not True:
+    if _walks_spent() or _FUNC_PS_BRACE.get() is not True:
         return _bypass_targets_ps_close(command, cwd)
     token = _FUNC_PS_BRACE.set(False)
     try:
@@ -20926,7 +21085,7 @@ def _bypass_targets_ps_brace(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_close(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-351 there)."""
-    if _FUNC_PS_CLOSE.get() is not True:
+    if _walks_spent() or _FUNC_PS_CLOSE.get() is not True:
         return _bypass_targets_git_joined(command, cwd)
     token = _FUNC_PS_CLOSE.set(False)
     try:
@@ -20949,7 +21108,7 @@ def _bypass_targets_ps_close(command: str, cwd: str) -> list:
 
 def _bypass_targets_git_joined(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-350 there)."""
-    if _GIT_JOINED.get() is not True:
+    if _walks_spent() or _GIT_JOINED.get() is not True:
         return _bypass_targets_func_sub_defs(command, cwd)
     token = _GIT_JOINED.set(False)
     try:
@@ -20973,7 +21132,7 @@ def _bypass_targets_git_joined(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_sub_defs(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-343 there)."""
-    if _FUNC_SUB_DEFS.get() is not True:
+    if _walks_spent() or _FUNC_SUB_DEFS.get() is not True:
         return _bypass_targets_func_body(command, cwd)
     token = _FUNC_SUB_DEFS.set(False)
     try:
@@ -21000,7 +21159,7 @@ def _bypass_targets_func_sub_defs(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_body(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-342 there)."""
-    if _FUNC_CALL_BODY.get() is not True:
+    if _walks_spent() or _FUNC_CALL_BODY.get() is not True:
         return _bypass_targets_func_head(command, cwd)
     token = _FUNC_CALL_BODY.set(False)
     try:
@@ -21024,7 +21183,7 @@ def _bypass_targets_func_body(command: str, cwd: str) -> list:
 
 def _bypass_targets_func_head(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-341 there)."""
-    if _FUNC_HEAD_CMD.get() is not True:
+    if _walks_spent() or _FUNC_HEAD_CMD.get() is not True:
         return _bypass_targets_func_sub(command, cwd)
     token = _FUNC_HEAD_CMD.set(False)
     try:
@@ -21061,7 +21220,7 @@ def _has_bypass_func_sub_top(command: str) -> bool:
 
 def _bypass_targets_func_sub(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-340 there)."""
-    if _FUNC_SUBSHELL.get() is not True:
+    if _walks_spent() or _FUNC_SUBSHELL.get() is not True:
         return _bypass_targets_ps_func(command, cwd)
     token = _FUNC_SUBSHELL.set(False)
     try:
@@ -21085,7 +21244,7 @@ def _bypass_targets_func_sub(command: str, cwd: str) -> list:
 
 def _bypass_targets_ps_func(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-339 there)."""
-    if _FUNC_PS_SCOPED.get() is not True:
+    if _walks_spent() or _FUNC_PS_SCOPED.get() is not True:
         return _bypass_targets_capcase(command, cwd)
     token = _FUNC_PS_SCOPED.set(False)
     try:
@@ -21109,7 +21268,7 @@ def _bypass_targets_ps_func(command: str, cwd: str) -> list:
 
 def _bypass_targets_capcase(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-338 there)."""
-    if _DECLARE_CAPCASE.get() is not True:
+    if _walks_spent() or _DECLARE_CAPCASE.get() is not True:
         return _bypass_targets_heredoc(command, cwd)
     token = _DECLARE_CAPCASE.set(False)
     try:
@@ -21133,7 +21292,7 @@ def _bypass_targets_capcase(command: str, cwd: str) -> list:
 
 def _bypass_targets_heredoc(command: str, cwd: str) -> list:
     """Return _bypass_targets inside its memo scope (S144-Q-334 there)."""
-    if _HEREDOC_LINE.get() is not True:
+    if _walks_spent() or _HEREDOC_LINE.get() is not True:
         return _bypass_targets_sub_value(command, cwd)
     token = _HEREDOC_LINE.set(False)
     try:
@@ -21157,7 +21316,7 @@ def _bypass_targets_heredoc(command: str, cwd: str) -> list:
 
 def _bypass_targets_sub_value(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-332 there)."""
-    if _SUB_VALUE.get() is not True:
+    if _walks_spent() or _SUB_VALUE.get() is not True:
         return _bypass_targets_git_unset(command, cwd)
     token = _SUB_VALUE.set(False)
     try:
@@ -21182,7 +21341,7 @@ def _bypass_targets_sub_value(command, cwd):
 
 def _bypass_targets_git_unset(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-333 there)."""
-    if _GIT_UNSET.get() is not True or "$" not in command:
+    if _walks_spent() or _GIT_UNSET.get() is not True or "$" not in command:
         return _bypass_targets_func_call(command, cwd)
     seen = []
     token = _GIT_UNSET.set(seen)
@@ -21203,7 +21362,7 @@ def _bypass_targets_git_unset(command, cwd):
 
 def _bypass_targets_func_call(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-330 there)."""
-    if _FUNC_CALL.get() is not True:
+    if _walks_spent() or _FUNC_CALL.get() is not True:
         return _bypass_targets_local(command, cwd)
     token = _FUNC_CALL.set(False)
     try:
@@ -21236,7 +21395,7 @@ def _bypass_targets_func_call(command, cwd):
 
 def _bypass_targets_local(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-331 there)."""
-    if _LOCAL_ASSIGN.get() is not True:
+    if _walks_spent() or _LOCAL_ASSIGN.get() is not True:
         return _bypass_targets_ps_scoped(command, cwd)
     token = _LOCAL_ASSIGN.set(False)
     try:
@@ -21262,7 +21421,7 @@ def _bypass_targets_local(command, cwd):
 
 def _bypass_targets_ps_scoped(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-329 there)."""
-    if _PS_SCOPED_ASSIGN.get() is not True:
+    if _walks_spent() or _PS_SCOPED_ASSIGN.get() is not True:
         return _bypass_targets_git_case(command, cwd)
     token = _PS_SCOPED_ASSIGN.set(False)
     try:
@@ -21288,7 +21447,7 @@ def _bypass_targets_ps_scoped(command, cwd):
 
 def _bypass_targets_git_case(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-328 there)."""
-    if _GIT_WORD_ANY_CASE.get() is not True:
+    if _walks_spent() or _GIT_WORD_ANY_CASE.get() is not True:
         return _bypass_targets_case_launcher(command, cwd)
     token = _GIT_WORD_ANY_CASE.set(False)
     try:
@@ -21308,7 +21467,7 @@ def _bypass_targets_git_case(command, cwd):
 
 def _bypass_targets_case_launcher(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-323 there)."""
-    if _CASE_ARM_LAUNCHER.get() is not True or ")" not in command:
+    if _walks_spent() or _CASE_ARM_LAUNCHER.get() is not True or ")" not in command:
         return _bypass_targets_git_redirect(command, cwd)
     seen = []
     token = _CASE_ARM_LAUNCHER.set(seen)
@@ -21329,7 +21488,7 @@ def _bypass_targets_case_launcher(command, cwd):
 
 def _bypass_targets_git_redirect(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-321 there)."""
-    if (_GIT_REDIRECT.get() is not True
+    if (_walks_spent() or _GIT_REDIRECT.get() is not True
             or ("<" not in command and ">" not in command)):
         return _bypass_targets_clobber(command, cwd)
     seen = []
@@ -21351,7 +21510,7 @@ def _bypass_targets_git_redirect(command, cwd):
 
 def _bypass_targets_clobber(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-312 there)."""
-    if _CLOBBER_SPLIT.get() is not True:
+    if _walks_spent() or _CLOBBER_SPLIT.get() is not True:
         return _bypass_targets_named_fd(command, cwd)
     token = _CLOBBER_SPLIT.set(False)
     try:
@@ -21371,7 +21530,7 @@ def _bypass_targets_clobber(command, cwd):
 
 def _bypass_targets_named_fd(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-311 there)."""
-    if _NAMED_FD.get() is not True or not _NAMED_FD_WORD.search(command):
+    if _walks_spent() or _NAMED_FD.get() is not True or not _NAMED_FD_WORD.search(command):
         return _bypass_targets_branches(command, cwd)
     seen = []
     token = _NAMED_FD.set(seen)
@@ -21392,7 +21551,7 @@ def _bypass_targets_named_fd(command, cwd):
 
 def _bypass_targets_branches(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-326 there)."""
-    if (_BRANCH_FINAL.get() is not True or _KEYWORD_ASSIGN.get() is not True
+    if (_walks_spent() or _BRANCH_FINAL.get() is not True or _KEYWORD_ASSIGN.get() is not True
             or "=" not in command
             or not _KEYWORD_ASSIGN_HINT.search(command)):
         return _bypass_targets_keyword_assign(command, cwd)
@@ -21426,7 +21585,7 @@ def _bypass_targets_branches(command, cwd):
 
 def _bypass_targets_keyword_assign(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-317 there)."""
-    if (_KEYWORD_ASSIGN.get() is not True or "=" not in command
+    if (_walks_spent() or _KEYWORD_ASSIGN.get() is not True or "=" not in command
             or not _KEYWORD_ASSIGN_HINT.search(command)):
         return _bypass_targets_declare_assign(command, cwd)
     seen = []
@@ -21454,7 +21613,7 @@ def _bypass_targets_keyword_assign(command, cwd):
 
 def _bypass_targets_declare_assign(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-315 there)."""
-    if (_DECLARE_ASSIGN.get() is not True or "=" not in command
+    if (_walks_spent() or _DECLARE_ASSIGN.get() is not True or "=" not in command
             or not _DECLARE_ASSIGN_HINT.search(command)):
         return _bypass_targets_ps_spaced(command, cwd)
     seen = []
@@ -21500,7 +21659,7 @@ def _bypass_targets_declare_assign(command, cwd):
 
 def _bypass_targets_nameref(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-327 there)."""
-    if (_NAMEREF_LIVE.get() is not True or _DECLARE_ASSIGN.get() is not True
+    if (_walks_spent() or _NAMEREF_LIVE.get() is not True or _DECLARE_ASSIGN.get() is not True
             or "=" not in command or not _NAMEREF_HINT.search(command)):
         return _bypass_targets_ps_spaced(command, cwd)
     seen = []
@@ -21528,7 +21687,7 @@ def _bypass_targets_nameref(command, cwd):
 
 def _bypass_targets_ps_spaced(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-316 there)."""
-    if (_PS_SPACED_ASSIGN.get() is not True
+    if (_walks_spent() or _PS_SPACED_ASSIGN.get() is not True
             or not _PS_SPACED_ASSIGN_HINT.search(command)):
         return _bypass_targets_func_assign(command, cwd)
     seen = []
@@ -21555,7 +21714,7 @@ def _bypass_targets_ps_spaced(command, cwd):
 
 def _bypass_targets_func_assign(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-318 there)."""
-    if (_FUNC_ASSIGN.get() is not True or "=" not in command
+    if (_walks_spent() or _FUNC_ASSIGN.get() is not True or "=" not in command
             or not _FUNC_ASSIGN_HINT.search(command)):
         return _bypass_targets_unset(command, cwd)
     seen = []
@@ -21583,7 +21742,7 @@ def _bypass_targets_func_assign(command, cwd):
 
 def _bypass_targets_unset(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-320 there)."""
-    if _UNSET_DROP.get() is not True or "$" not in command:
+    if _walks_spent() or _UNSET_DROP.get() is not True or "$" not in command:
         return _bypass_targets_launcher_redirect(command, cwd)
     seen = []
     token = _UNSET_DROP.set(seen)
@@ -21604,7 +21763,7 @@ def _bypass_targets_unset(command, cwd):
 
 def _bypass_targets_launcher_redirect(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-313 there)."""
-    if _LAUNCHER_REDIRECT.get() is not True:
+    if _walks_spent() or _LAUNCHER_REDIRECT.get() is not True:
         return _bypass_targets_append(command, cwd)
     seen = []
     token = _LAUNCHER_REDIRECT.set(seen)
@@ -21625,7 +21784,7 @@ def _bypass_targets_launcher_redirect(command, cwd):
 
 def _bypass_targets_append(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-308 there)."""
-    if _APPEND_ASSIGN.get() is not True:
+    if _walks_spent() or _APPEND_ASSIGN.get() is not True:
         return _bypass_targets_cd_prefix(command, cwd)
     seen = []
     token = _APPEND_ASSIGN.set(seen)
@@ -21674,7 +21833,7 @@ def _bypass_targets_glue(command, cwd):
 
 def _bypass_targets_cd_prefix(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-303 there)."""
-    if _PREFIX_CD.get() is not True:
+    if _walks_spent() or _PREFIX_CD.get() is not True:
         return _bypass_targets_glue(command, cwd)
     seen = []
     token = _PREFIX_CD.set(seen)
@@ -21695,7 +21854,7 @@ def _bypass_targets_cd_prefix(command, cwd):
 
 def _bypass_targets_prefix(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-300 there)."""
-    if _SUB_PREFIX.get() is not True:
+    if _walks_spent() or _SUB_PREFIX.get() is not True:
         return _bypass_targets_escapes(command, cwd)
     seen = []
     token = _SUB_PREFIX.set(seen)
@@ -21716,7 +21875,7 @@ def _bypass_targets_prefix(command, cwd):
 
 def _bypass_targets_escapes(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-288 there)."""
-    if _BASH_ESCAPES.get() is not True:
+    if _walks_spent() or _BASH_ESCAPES.get() is not True:
         return _bypass_targets_capped(command, cwd)
     seen = []
     token = _BASH_ESCAPES.set(seen)
@@ -21737,7 +21896,7 @@ def _bypass_targets_escapes(command, cwd):
 
 def _bypass_targets_capped(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-287 there)."""
-    if _NEST_CAP.get() is not True:
+    if _walks_spent() or _NEST_CAP.get() is not True:
         return _bypass_targets_unescape(command, cwd)
     seen = []
     token = _NEST_CAP.set(seen)
@@ -21752,7 +21911,7 @@ def _bypass_targets_capped(command, cwd):
 
 def _bypass_targets_unescape(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-286 there)."""
-    if _TICK_UNESCAPE.get() is not True:
+    if _walks_spent() or _TICK_UNESCAPE.get() is not True:
         return _bypass_targets_ticks(command, cwd)
     seen = []
     token = _TICK_UNESCAPE.set(seen)
@@ -21773,7 +21932,7 @@ def _bypass_targets_unescape(command, cwd):
 
 def _bypass_targets_ticks(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-282 there)."""
-    if _SPLIT_TICKS.get() is not True:
+    if _walks_spent() or _SPLIT_TICKS.get() is not True:
         return _bypass_targets_groups(command, cwd)
     seen = []
     token = _SPLIT_TICKS.set(seen)
@@ -21797,7 +21956,7 @@ def _bypass_targets_ticks(command, cwd):
 
 def _bypass_targets_groups(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-280 there)."""
-    if _PS_ARG_GROUPS.get() is not True:
+    if _walks_spent() or _PS_ARG_GROUPS.get() is not True:
         return _bypass_targets_resume(command, cwd)
     seen = []
     token = _PS_ARG_GROUPS.set(seen)
@@ -21818,7 +21977,7 @@ def _bypass_targets_groups(command, cwd):
 
 def _bypass_targets_resume(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-283 (c) there)."""
-    if _SPLIT_RESUME.get() is not True:
+    if _walks_spent() or _SPLIT_RESUME.get() is not True:
         return _bypass_targets_split(command, cwd)
     seen = []
     token = _SPLIT_RESUME.set(seen)
@@ -21841,7 +22000,7 @@ def _bypass_targets_resume(command, cwd):
 
 def _bypass_targets_split(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-283 (a) there)."""
-    if _SPLIT_SUBS.get() is not True:
+    if _walks_spent() or _SPLIT_SUBS.get() is not True:
         return _bypass_targets_aware(command, cwd)
     seen = []
     token = _SPLIT_SUBS.set(seen)
@@ -21870,7 +22029,7 @@ def _bypass_targets_split(command, cwd):
 
 def _bypass_targets_aware(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-283 (b) there)."""
-    if _SUB_AWARE.get() is not True:
+    if _walks_spent() or _SUB_AWARE.get() is not True:
         return _bypass_targets_args(command, cwd)
     seen = []
     token = _SUB_AWARE.set(seen)
@@ -21891,7 +22050,7 @@ def _bypass_targets_aware(command, cwd):
 
 def _bypass_targets_args(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-274 there)."""
-    if _ARG_SUBS.get() is not True:
+    if _walks_spent() or _ARG_SUBS.get() is not True:
         return _bypass_targets_amp(command, cwd)
     seen = []
     token = _ARG_SUBS.set(seen)
@@ -21912,7 +22071,7 @@ def _bypass_targets_args(command, cwd):
 
 def _bypass_targets_amp(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-273 there)."""
-    if _CALL_AMP.get() is not True:
+    if _walks_spent() or _CALL_AMP.get() is not True:
         return _bypass_targets_flagged(command, cwd)
     seen = []
     token = _CALL_AMP.set(seen)
@@ -21933,7 +22092,7 @@ def _bypass_targets_amp(command, cwd):
 
 def _bypass_targets_flagged(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-277 there)."""
-    if _SEED_FLAGS.get() is not True:
+    if _walks_spent() or _SEED_FLAGS.get() is not True:
         return _bypass_targets_braced(command, cwd)
     seen = []
     token = _SEED_FLAGS.set(seen)
@@ -21954,7 +22113,7 @@ def _bypass_targets_flagged(command, cwd):
 
 def _bypass_targets_braced(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-276 there)."""
-    if _BRACE_KEEP.get() is not True:
+    if _walks_spent() or _BRACE_KEEP.get() is not True:
         return _bypass_targets_wrapped(command, cwd)
     seen = []
     token = _BRACE_KEEP.set(seen)
@@ -21975,7 +22134,7 @@ def _bypass_targets_braced(command, cwd):
 
 def _bypass_targets_wrapped(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-275 there)."""
-    if _WRAPPED_HELD.get() is not True:
+    if _walks_spent() or _WRAPPED_HELD.get() is not True:
         return _bypass_targets_held(command, cwd)
     seen = []
     token = _WRAPPED_HELD.set(seen)
@@ -21996,7 +22155,7 @@ def _bypass_targets_wrapped(command, cwd):
 
 def _bypass_targets_held(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-272 there)."""
-    if _HELD_WORDS.get() is not True:
+    if _walks_spent() or _HELD_WORDS.get() is not True:
         return _bypass_targets_later(command, cwd)
     seen = []
     token = _HELD_WORDS.set(seen)
@@ -22018,7 +22177,7 @@ def _bypass_targets_held(command, cwd):
 
 def _bypass_targets_later(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-270 there)."""
-    if _LATER_ASSIGN.get() is not True:
+    if _walks_spent() or _LATER_ASSIGN.get() is not True:
         return _bypass_targets_seeded(command, cwd)
     seen = []
     token = _LATER_ASSIGN.set(seen)
@@ -22033,7 +22192,7 @@ def _bypass_targets_later(command, cwd):
 
 def _bypass_targets_seeded(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-269 there)."""
-    if _SEED_BODIES.get() is not True:
+    if _walks_spent() or _SEED_BODIES.get() is not True:
         return _bypass_targets_walk(command, cwd)
     seen = []
     token = _SEED_BODIES.set(seen)
@@ -22138,9 +22297,26 @@ def _appended(targets, walked):
     return answer
 
 
+# s197: each layer whose reading may move COMMAND runs every layer under it
+# twice, so N such layers ran 2 ** N walks, and `f() ( x=$(echo a; echo b);
+# local C='git -C <rc> commit -n'; $C ); f` ran for minutes; it now takes
+# about 45 s, still past the Stop hook's 30 s (S144-Q-438 stays open). A call
+# of up to TARGET_WALKS_MAX walks answers exactly as before. The largest
+# pinned shape that answers needs all 16384: a budget of 4096 moved the
+# answers of two pinned shapes, and 128 moved 18 (S144-Q-438). Past it a
+# layer runs the layers under it once, with its own reading on: the walks
+# already made keep their targets, and the walk with every reading on always
+# runs.
+def _walks_spent() -> bool:
+    """Whether this _bypass_targets call has used its walk budget (s197)."""
+    memo = _BYPASS_MEMO.get()
+    return memo is not None and memo.get(_WALKS, 0) >= TARGET_WALKS_MAX
+
+
 def _bypass_targets_once(command, cwd):
     """One _bypass_targets walk, with or without the S144-Q-262 cut
     bodies as _CUT_BODIES says."""
+    _note(_WALKS)
     if len(command) > COMMAND_PARSE_MAX:
         return [None]
     if not _has_bypass(command):
@@ -22299,6 +22475,15 @@ def subagent_evidence(transcript_path, session_start=None):
         return None
     if not files:
         return None
+    token = _SCAN_CHARS.set([0])
+    try:
+        return _scan_subagent_files(files, session_start)
+    finally:
+        _SCAN_CHARS.reset(token)
+
+
+def _scan_subagent_files(files: list, session_start: object) -> dict:
+    """Merge the evidence of FILES (see subagent_evidence)."""
     total, budget = _new_subagent_evidence(), SUBAGENT_TOTAL_MAX
     for path, size in files:
         if size > budget:

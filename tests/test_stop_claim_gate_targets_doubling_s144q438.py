@@ -39,6 +39,12 @@ enough here, because each hinted mode is read by the walk it gates.
 Reverses if: a fix keeps every pinned answer and these shapes stay under
 the bound (then drop the marks), or the layers are rebuilt so a call no
 longer doubles per layer.
+
+s197: a call now stops doubling at stop_claim_gate.TARGET_WALKS_MAX (16384)
+walks, the most any pinned shape that answered needs, so the filed shape
+answers in about 45 s instead of running for minutes. That is a stop, not this row's fix: both
+shapes still pass WALK_BOUND, so the marks stay
+(tests/test_stop_claim_gate_walk_budget_s197.py).
 """
 from __future__ import annotations
 
