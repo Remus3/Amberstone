@@ -34,6 +34,8 @@ S144-Q-236 (queue cycle 537) added four in core/arena_augment_playline.py: ``_RO
 S144-Q-236 (queue cycle 538) added two in core/archetype_picks.py: ``_AXIS_BUILT`` joins the existing
 ``global`` statements of _load_damage_axes and _invalidate_axis_cache (555 findings, 500 positions,
 320 statements).
+S144-Q-236 (queue cycle 540) added two in core/aram_comp_verdict.py: ``_INDEX_BUILT`` joins the existing
+``global`` statements of _reset_cache and _load_index (557 findings, 502 positions, 320 statements).
 """
 from __future__ import annotations
 
@@ -83,7 +85,7 @@ _CENSUS = {
     "coaches/voice_coach.py": 2,
     "core/anthropic_key.py": 1,
     "core/aram_balance_context.py": 2,
-    "core/aram_comp_verdict.py": 4,
+    "core/aram_comp_verdict.py": 6,
     "core/aram_item_interaction.py": 2,
     "core/aram_item_interaction_context.py": 1,
     "core/aram_tenacity_context.py": 2,
@@ -274,7 +276,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 555
+    assert sum(_CENSUS.values()) == 557
     assert len(_CENSUS) == 147
 
 
@@ -294,8 +296,8 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 552, "method": 3}
-    assert len(positions) == 500
+    assert scope == {"function": 554, "method": 3}
+    assert len(positions) == 502
     assert len(statements) == 320
 
 

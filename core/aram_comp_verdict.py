@@ -39,6 +39,15 @@ TRUST BOUNDARY (lane 8 s144 cycle 117)
     and current.txt are read fail-soft: a junk shape, a BOM, a path-segment
     patch token or a transient read failure never raises, and a failed load is
     NOT cached (core/failed_load_gate.py backoff, warned once per streak).
+
+DS PATCH FLIP (S144-Q-236)
+    tools/daemon_slayer_extract.py rewrites current.txt from another process.
+    The index records the patch it was built from (_INDEX_BUILT, the shared
+    core.ds_snapshot_cache.still_current predicate) and is rebuilt when
+    current.txt names another patch, with no reset call. While that rebuild
+    fails or backs off, and while the pointer is unreadable, blank or
+    refused, the index already loaded is served (names and aliases stay
+    paired); an index assigned from outside the loader is served as set.
 """
 from __future__ import annotations
 
@@ -49,6 +58,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 
 logger = logging.getLogger("rc.core.aram_comp_verdict")
@@ -119,6 +129,8 @@ _champ_index: dict[str, dict] = {}
 # _champ_index so its values stay one entry per champion.
 _alias_index: dict[str, dict] = {}
 _index_loaded = False
+# (patch, _champ_index) the index was built from; set with it under _lock.
+_INDEX_BUILT: Built = None
 
 
 def _norm(name: object) -> str:
@@ -127,12 +139,13 @@ def _norm(name: object) -> str:
 
 
 def _reset_cache() -> None:
-    """Test seam: drop the cached index and the failure backoff."""
-    global _champ_index, _alias_index, _index_loaded
+    """Test seam: drop the cached index, its build record and the backoff."""
+    global _champ_index, _alias_index, _index_loaded, _INDEX_BUILT
     with _lock:
         _champ_index = {}
         _alias_index = {}
         _index_loaded = False
+        _INDEX_BUILT = None
         _GATE.reset()
 
 
@@ -191,15 +204,22 @@ def _load_index() -> dict[str, dict]:
     caller passes display names ("Lee Sin", "Dr. Mundo"), while the JSON key is
     the DDragon id ("LeeSin", "DrMundo"); ids that differ from every name are
     resolved through _alias_index by _lookup.
+
+    An index built from another patch than current.txt names now is rebuilt
+    (S144-Q-236); the pointer is read outside the lock on the fast path.
     """
-    global _champ_index, _alias_index, _index_loaded
-    if _index_loaded:
+    global _champ_index, _alias_index, _index_loaded, _INDEX_BUILT
+    if _index_loaded and still_current(_champ_index, _INDEX_BUILT,
+                                       _resolve_patch):
         return _champ_index
     with _lock:
-        if _index_loaded:
+        if _index_loaded and still_current(_champ_index, _INDEX_BUILT,
+                                           _resolve_patch):
             return _champ_index
+        # A failed or backed-off rebuild serves the index already loaded.
+        fallback = _champ_index if _index_loaded else {}
         if not _GATE.should_attempt():
-            return {}
+            return fallback
         try:
             patch = _resolve_patch()
             if not patch:
@@ -213,9 +233,10 @@ def _load_index() -> dict[str, dict]:
             if _GATE.record_failure():
                 logger.warning("aram_comp_verdict: champion index load failed "
                                "(%s): %s", type(exc).__name__, exc)
-            return {}
+            return fallback
         _GATE.record_success()
         _champ_index, _alias_index = names, aliases
+        _INDEX_BUILT = (patch, names)
         _index_loaded = True
         return names
 
