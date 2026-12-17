@@ -113,7 +113,7 @@ def test_a_non_strict_answer_in_the_all_modes_map_is_the_fixed_500(monkeypatch):
 
 def test_a_helper_exception_text_never_reaches_the_answer(monkeypatch):
     def boom(m, n):
-        raise RuntimeError("secret-ish detail C:/x/API-Key-Claude.txt")
+        raise RuntimeError("secret-ish detail <repo>/API-Key-Claude.txt")
     monkeypatch.setattr(adaptation_hint, "kda_trends", boom)
     status, obj = p3.local_answer("/api/trending?mode=aram")
     assert (status, obj) == (500, {"error": "internal_error"})
