@@ -49,6 +49,7 @@
 import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-opscore-mount';
+const _PANE = 'bi-opscore';           // S144-U-952 mode tab / tabpanel ids
 const _MODES = ['aram', 'sr', 'arena'];
 const _CACHE = Object.create(null);     // key -> response JSON
 const _INFLIGHT = Object.create(null);
@@ -136,16 +137,35 @@ function _fmtMmSs(minute) {
   return `${m}:00`;
 }
 
+// S144-U-952: the S144-U-404 mode tablist contract (the Game Length / Game
+// Flow / Benchmarks strips): each tab names the one tabpanel it controls and
+// only the selected tab is a Tab stop (roving tabindex).
 function _modeBar() {
-  const modeBtns = _MODES.map((m) =>
-    `<button type="button" class="op-mode-btn${m === _mode ? ' is-active' : ''}" ` +
-    `data-op-mode="${m}" role="tab" aria-selected="${m === _mode}">${m.toUpperCase()}</button>`
-  ).join('');
+  const modeBtns = _MODES.map((m) => {
+    const on = m === _mode;
+    return `<button type="button" class="op-mode-btn${on ? ' is-active' : ''}" ` +
+      `id="${_PANE}-tab-${m}" aria-controls="${_PANE}-panel" ` +
+      `tabindex="${on ? 0 : -1}" ` +
+      `data-op-mode="${m}" role="tab" aria-selected="${on}">${m.toUpperCase()}</button>`;
+  }).join('');
   return (
     `<div class="op-controls">` +
     `<div class="op-modes" role="tablist" aria-label="Mode">${modeBtns}</div>` +
     `</div>`
   );
+}
+
+// S144-U-952: everything under the strip - the chart, legend, shape tags and
+// caption, or the empty / unavailable line - is the one tabpanel the mode
+// tabs control, labelled by the selected tab (a mode swaps the panel's
+// content; it does not show another panel).
+function _panel(inner) {
+  return `<div id="${_PANE}-panel" role="tabpanel" ` +
+    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
+}
+
+function _pickMode(v) {
+  return _MODES.includes(v) ? v : null;
 }
 
 // Build a polyline points string for one series over the shared scales,
@@ -235,20 +255,19 @@ function _html(data) {
   const n = _count(d.n_games);
   const minN = _count(d.min_games_n) || _DEFAULT_MIN_GAMES;
   if (!n || minutes.length < 2) {
-    return _modeBar() +
+    return _modeBar() + _panel(
       `<div class="op-empty">Not enough ${_esc(_mode.toUpperCase())} ` +
-      `games with timeline data tracked yet.</div>`;
+      `games with timeline data tracked yet.</div>`);
   }
   const svg = _svg(minutes);
   if (!svg) {
     // S144-U-396: every minute of both series was too thin to plot. The
     // visible "-" is hidden from a screen reader, which hears the words.
-    return _modeBar() +
+    return _modeBar() + _panel(
       `<div class="op-empty"><span aria-hidden="true">-</span>` +
-      `<span class="op-sr">not available</span></div>`;
+      `<span class="op-sr">not available</span></div>`);
   }
-  return (
-    _modeBar() +
+  return _modeBar() + _panel(
     `<div class="op-chart">${svg}</div>` +
     `<div class="op-legend">` +
     `<span class="op-legend-item op-win">Wins</span>` +
@@ -274,10 +293,43 @@ function _wire(mount) {
     if (!t || !t.closest) return;
     const mb = t.closest('.op-mode-btn');
     if (mb) {
-      const m = mb.getAttribute('data-op-mode');
+      const m = _pickMode(mb.getAttribute('data-op-mode'));
       if (m && m !== _mode) { _mode = m; _sig = ''; renderOpScore(); }
     }
   });
+  ctl.addEventListener('keydown', _onModeKeydown);
+}
+
+// S144-U-952: the arrow-key half of the roving tabindex, the S144-U-404
+// pattern (WAI-ARIA APG tabs, horizontal, MANUAL activation): Left / Right
+// move focus with wrap, Home / End jump to the ends, Enter or Space (the
+// native button click) selects. Not automatic, because selecting a mode
+// fetches its route. Modified keys and Up / Down go to the browser.
+function _onModeKeydown(e) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll('.op-mode-btn'));
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (at + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') next = (at - 1 + tabs.length) % tabs.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  tabs[next].focus();
+}
+
+// S144-U-952: the repaint swaps the mount with innerHTML, which destroys the
+// focused tab, so a keyboard (or mouse) user who selected a mode landed on
+// <body> once the new mode's answer painted. Note which mode tab held focus
+// (by its data attribute, checked against _MODES: the selector is built from
+// constants only) and focus its rebuilt twin after the swap. Focus outside
+// the mount is never taken.
+function _focusSel(mount) {
+  const ae = document.activeElement;
+  if (!ae || ae === mount || !mount.contains(ae)) return '';
+  const m = _pickMode(ae.getAttribute('data-op-mode'));
+  return m ? `[data-op-mode="${m}"]` : '';
 }
 
 // The repaint gate is the rendered markup itself (mode bar included), so any
@@ -286,8 +338,11 @@ function _show(html) {
   const mount = document.getElementById(_MOUNT);
   if (!mount || html === _sig) return;
   _sig = html;
+  const sel = _focusSel(mount);
   mount.innerHTML = html;
   _wire(mount);
+  const el = sel ? mount.querySelector(sel) : null;
+  if (el) el.focus({ preventScroll: true });
 }
 
 function _paint(data) {
@@ -298,7 +353,7 @@ function _paint(data) {
 // user has since left never paints over the current one.
 function _degraded(key) {
   if (key !== _key()) return;
-  _show(_modeBar() + `<div class="op-empty">OP-Score stats unavailable.</div>`);
+  _show(_modeBar() + _panel(`<div class="op-empty">OP-Score stats unavailable.</div>`));
 }
 
 /** Render the OP Score tab. Idempotent - safe on every tab activation. */
