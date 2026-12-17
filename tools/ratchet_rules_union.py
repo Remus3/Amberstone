@@ -458,7 +458,82 @@ def _body_bindings(stmt: ast.stmt, local: dict[str, _Member | None], cls: ast.Cl
     return out
 
 
+# S144-Q-255: attribute names whose store changes how every member is looked up (the instance's class, the MRO, the
+# instance namespace, the lookup hooks), and those whose store changes what a def runs or binds.
+_LOOKUP_DUNDERS = frozenset({"__class__", "__bases__", "__dict__", "__getattribute__", "__getattr__"})
+_CODE_DUNDERS = frozenset({"__code__", "__defaults__", "__kwdefaults__"})
+_SETTERS = frozenset({"setattr", "delattr", "__setattr__", "__delattr__"})
+# A string naming an object by a dotted or ``module:attr`` path, as ``pydoc.locate`` / ``pkgutil.resolve_name``
+# read one (``"setattr"``, ``"builtins.setattr"``, ``"builtins:setattr"``); its last part is the name.
+_NAME_PATH = re.compile(r"\w+(?:[.:]\w+)*")
+
+
+def _attribute_rebinds(tree: ast.Module) -> set[str] | None:
+    """Return the names an attribute store, ``del`` or ``setattr`` / ``delattr`` in TREE rebinds (S144-Q-255).
+
+    None when the reader cannot name them. Python reads ``self.go`` / ``T.go`` from the instance or class
+    namespace, and a bare module ``_ruff`` or ``T`` from the module namespace, so ``self.go = f``, ``T.go = f``,
+    ``setattr(self, "go", f)`` or ``sys.modules[__name__]._ruff = f`` replace what the class body, the ``def`` or
+    the class statement bound. Every
+    ``ast.Attribute`` in a store or delete context counts, whatever its receiver (``obj = self; obj.go = f``).
+    ``setattr`` / ``delattr`` count only as a direct call of the bare or ``builtins.`` name with a constant string
+    second argument; any other mention of a setter (an alias by assignment or import, ``obj.__setattr__``, a
+    non-constant name, a string naming one by its name or a ``_NAME_PATH`` such as ``"builtins.setattr"``) answers
+    None, as do the stores in ``_CODE_DUNDERS``.
+
+    Declared out (other rows): the namespace handles ``__dict__[...]`` / ``vars()`` / ``globals()`` / ``exec`` and
+    a setter fetched by a computed name (``getattr(builtins, "set" + "attr")``) (S144-Q-254 slice A), metaclass
+    machinery (S144-Q-254 slice B), and wrappers or decorators returning a non-function (read transparent by
+    doctrine).
+    """
+    names: set[str] = set()
+    direct: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _builtin_name(node.func) in {"setattr", "delattr"}:
+            direct.add(id(node.func))
+            if (len(node.args) <= 1 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args[:2])
+                    or not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str))):
+                return None
+            names.add(node.args[1].value)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.attr)
+        mention = (node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute)
+                   else re.split(r"[.:]", node.value)[-1] if isinstance(node, ast.Constant)
+                   and isinstance(node.value, str) and _NAME_PATH.fullmatch(node.value) else None)
+        if mention in _SETTERS and id(node) not in direct:
+            return None
+        if isinstance(node, ast.alias) and {node.name.rsplit(".", 1)[-1], node.asname} & _SETTERS:
+            return None   # an import of a setter (``from builtins import setattr as s``) is an alias of it
+    return None if names & _CODE_DUNDERS else names
+
+
+def _unbind(index: _Index, rebound: set[str]) -> None:
+    """Block what an attribute rebinds (S144-Q-255), so it answers no lookup.
+
+    - a module function or class named in REBOUND leaves the index (a bare call or ``Class.`` lookup of it reads the
+      module attribute); every member of such a class, and every member reaching such a function, is blocked too;
+    - a member named in REBOUND is blocked on every class;
+    - every member is blocked once a lookup dunder is rebound or bound by any class body (``__getattribute__``
+      intercepts every lookup; ``__getattr__`` serves names the unique-name fallback would give to another class).
+    """
+    every = bool((rebound | set(index.method_names)) & _LOOKUP_DUNDERS)
+    gone = {id(fn) for key, fn in index.funcs.items() if key[0] == 0 and key[1] in rebound}
+    gone |= {id(cls) for key, cls in index.classes.items() if key[0] == 0 and key[1] in rebound}
+    for table in (index.funcs, index.classes):
+        for key in [k for k in table if k[0] == 0 and k[1] in rebound]:
+            del table[key]
+    for key in list(index.methods):
+        if every or key[1] in rebound or key[0] in gone or id(index.methods[key]) in gone:
+            del index.methods[key]
+            del index.member_kinds[key]
+            index.blocked.add(key)
+
+
 def _index(tree: ast.Module, owner: dict[int, ast.AST]) -> _Index:
+    rebound = _attribute_rebinds(tree)
+    if rebound is None:   # an attribute rebinding the reader cannot name: trust nothing in the file
+        return _Index(owner, {}, {}, {}, {}, binders=_binders(tree))
     containers = _class_containers(tree)
     all_classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
     method_class = {id(fn): cls for cls in all_classes for fn in cls.body if isinstance(fn, _FUNCS)}
@@ -487,8 +562,10 @@ def _index(tree: ast.Module, owner: dict[int, ast.AST]) -> _Index:
             # Python wraps a plain function bound to __new__ / __init_subclass__ / __class_getitem__ by that NAME.
             methods[(id(cls), name)] = member[0]
             member_kinds[(id(cls), name)] = member[1] or _IMPLICIT_KINDS.get(name)
-    return _Index(owner, funcs, classes, methods, method_class, method_names, containers, body_classes,
-                  member_kinds, _binders(tree), blocked)
+    index = _Index(owner, funcs, classes, methods, method_class, method_names, containers, body_classes,
+                   member_kinds, _binders(tree), blocked)
+    _unbind(index, rebound)
+    return index
 
 
 def _enclosing_method(node: ast.AST, index: _Index) -> ast.AST | None:
