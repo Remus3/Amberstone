@@ -720,14 +720,21 @@ def _is_log_name(name) -> bool:
 
 def _chain_names(expr):
     """Every name along an attribute / call chain, outermost first, and the
-    chain's root: `a.b().c` gives ([c, b, a], Name a)."""
+    chain's root: `a.b().c` gives ([c, b, a], Name a).
+
+    S144-Q-78: the chain also runs through an element (`a.b['x']` reads as
+    `a.b`), an await (`await g()` as `g()`) and a called lambda, whose
+    value is its body (`(lambda: log)()` as `log`): each may hand back the
+    logger object the inner expression names, so the safe side reads it."""
     names = []
-    while isinstance(expr, (ast.Attribute, ast.Call)):
+    while isinstance(expr, (ast.Attribute, ast.Call, ast.Subscript, ast.Await)):
         if isinstance(expr, ast.Attribute):
             names.append(expr.attr)
             expr = expr.value
+        elif isinstance(expr, ast.Call):
+            expr = expr.func.body if isinstance(expr.func, ast.Lambda) else expr.func
         else:
-            expr = expr.func
+            expr = expr.value
     if isinstance(expr, ast.Name):
         names.append(expr.id)
     return names, expr
@@ -764,10 +771,14 @@ def _is_logger_expr(expr, tainted=frozenset()) -> bool:
     `logging.getLogger(n)`), a chain rooted at a name bound to one
     (`_LOGOBJ`), or a conditional either arm of which is one. RM-1563: so
     is a chain through an attribute a class body bound to a logger object
-    (`self.lg` after `class C: lg = logging.getLogger()`)."""
+    (`self.lg` after `class C: lg = logging.getLogger()`). S144-Q-78: so
+    is a boolean operation any operand of which is one (`log or
+    logging.getLogger()`), since either operand may be its value."""
     if isinstance(expr, ast.IfExp):
         return (_is_logger_expr(expr.body, tainted)
                 or _is_logger_expr(expr.orelse, tainted))
+    if isinstance(expr, ast.BoolOp):
+        return any(_is_logger_expr(v, tainted) for v in expr.values)
     names, root = _chain_names(expr)
     if isinstance(root, ast.Name):
         if _LOGOBJ + root.id in tainted:
@@ -2054,7 +2065,20 @@ def _is_log_callable(expr, tainted=frozenset()) -> bool:
     if (isinstance(expr, ast.Call) and _call_name(expr) in ("partial", "staticmethod")
             and expr.args):
         return _is_log_callable(expr.args[0], tainted)
+    if _is_getattr_level(expr, tainted):    # S144-Q-78
+        return True
     return _is_log_call(ast.Call(func=expr, args=[], keywords=[]), tainted)
+
+
+def _is_getattr_level(expr, tainted) -> bool:
+    """S144-Q-78: `getattr(<logger object>, '<level>')` fetches the level
+    method itself (`getattr(log, 'info')(url)`), read only for a literal
+    level name; a computed name (`getattr(log, n)`) is not read."""
+    return (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
+            and expr.func.id == "getattr" and len(expr.args) >= 2
+            and isinstance(expr.args[1], ast.Constant)
+            and expr.args[1].value in _LOG_FUNCS
+            and _is_logger_expr(expr.args[0], tainted))
 
 
 def _bind_log_alias(target, is_alias, tainted, is_obj=False) -> None:
@@ -3587,12 +3611,16 @@ class _Flow:
             for item in stmt.items:
                 state = self._expr_step([item], stmt, state)
                 if item.optional_vars is not None:
+                    # S144-Q-78: a target entered off a logger object may be
+                    # one (`with get_logger() as lg`), judged before binding.
+                    is_obj = _is_logger_expr(item.context_expr, state)
                     _drop_target_aliases(item.optional_vars, state)    # RM-1794
                     _bind_names(item.optional_vars,
                                 _with_target_found(item, state, self.ever),
                                 state, clear=False)
                     if _is_tainted(item.context_expr, state, self.ever):
                         _bind_objects(item.optional_vars, state)
+                    _bind_log_alias(item.optional_vars, False, state, is_obj)
             # Any context manager may SUPPRESS an exception from its body
             # (`contextlib.suppress`), so every state seen inside the body can
             # resume after the `with` - even when the body ends in a return,
@@ -4318,6 +4346,60 @@ _CHECKER_SAMPLES = (
      "def f(self, url):\n    self.catalog.info(url)\n", False),
     ("a conditional of two non-log functions is not a log alias",
      "def f(url, x):\n    p = fetch if x else send\n    p(url)\n", False),
+    # S144-Q-78: logger receivers the RM-1563 walk did not reach - a
+    # boolean operation either operand of which is a logger object, an
+    # element of a logger-named container, an awaited logger, a with-as
+    # target entered off a logger, a level method fetched by `getattr`
+    # with a literal name, and a called lambda whose body is a logger.
+    ("logger object bound through an or",
+     "import logging\ndef f(url, log):\n    lg = log or logging.getLogger()\n"
+     "    lg.info(url)\n", True),
+    ("logger object bound through an and",
+     "import logging\ndef f(url, a):\n    lg = a and logging.getLogger()\n"
+     "    lg.info(url)\n", True),
+    ("level call off an inline or",
+     "import logging\ndef f(url, a):\n    (a or logging.getLogger()).info(url)\n", True),
+    ("level call off an element of a logger container",
+     "def f(self, url):\n    self.loggers['x'].info(url)\n", True),
+    ("level call off an element of a logger object name",
+     "import logging\ndef f(url):\n    lg = logging.getLogger()\n    lg[0].info(url)\n",
+     True),
+    ("logger object bound by an await",
+     "async def f(url):\n    lg = await get_logger()\n    lg.info(url)\n", True),
+    ("level call off an inline await",
+     "async def f(url):\n    (await get_logger()).info(url)\n", True),
+    ("logger object bound by a with-as",
+     "def f(url):\n    with get_logger() as lg:\n        lg.info(url)\n", True),
+    ("logger object bound by an async with-as",
+     "async def f(url):\n    async with get_logger() as lg:\n        lg.info(url)\n",
+     True),
+    ("level method fetched by getattr",
+     "def f(url):\n    getattr(log, 'info')(url)\n", True),
+    ("level method fetched by getattr off a logger object",
+     "import logging\ndef f(url):\n    lg = logging.getLogger()\n"
+     "    p = getattr(lg, 'warning')\n    p(url)\n", True),
+    ("level call off a called lambda",
+     "def f(url):\n    (lambda: log)().info(url)\n", True),
+    # S144-Q-78 keep-greens.
+    ("an or of two non-loggers is not a logger",
+     "def f(url, a):\n    lg = a or fetch\n    lg.info(url)\n", False),
+    ("an element of a non-logger container is not a logger",
+     "def f(self, url):\n    self.clients['x'].info(url)\n", False),
+    ("an awaited non-logger is not a logger",
+     "async def f(url):\n    lg = await fetch()\n    lg.info(url)\n", False),
+    ("a with-as target off a non-logger is not a logger",
+     "def f(url):\n    with open('x') as fh:\n        fh.info(url)\n", False),
+    ("getattr of a non-level name off a logger is not a sink",
+     "def f(url):\n    getattr(log, 'name')(url)\n", False),
+    ("getattr of a level name off a non-logger is not a sink",
+     "def f(url):\n    getattr(client, 'info')(url)\n", False),
+    ("getattr with a non-literal name is not read",
+     "def f(url, n):\n    getattr(log, n)(url)\n", False),
+    ("a called lambda over a non-logger is not a logger",
+     "def f(url):\n    (lambda: fetch)().info(url)\n", False),
+    ("an or logger called with a clean message",
+     "import logging\ndef f(url, a):\n    lg = a or logging.getLogger()\n"
+     "    lg.info('ok')\n", False),
     # RM-1563 tuple aliases: a tuple / list target paired by position with
     # a tuple / list value, and a `for` over a literal tuple / list / set,
     # bind a logging function or a logger object as a plain name does.
