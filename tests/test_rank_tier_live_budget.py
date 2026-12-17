@@ -776,12 +776,17 @@ def _is_logger_expr(expr, tainted=frozenset()) -> bool:
     logging.getLogger()`), since either operand may be its value.
     S144-Q-495: so is a container display or comprehension any value of
     which is one (`_held_views`): the name it is bound to then carries the
-    mark, and an element of it is read through the chain (`xs[0].info`)."""
+    mark, and an element of it is read through the chain (`xs[0].info`).
+    S144-Q-499: so is a binary operation either operand of which is one
+    (`ys + [lg]`), whatever the operator: the safe side."""
     if isinstance(expr, ast.IfExp):
         return (_is_logger_expr(expr.body, tainted)
                 or _is_logger_expr(expr.orelse, tainted))
     if isinstance(expr, ast.BoolOp):
         return any(_is_logger_expr(v, tainted) for v in expr.values)
+    if isinstance(expr, ast.BinOp):
+        return (_is_logger_expr(expr.left, tainted)
+                or _is_logger_expr(expr.right, tainted))
     held = _held_views(expr, tainted)
     if held is not None:
         return any(starmap(_is_logger_expr, held))
@@ -1774,13 +1779,39 @@ _MUTATORS = frozenset({"append", "appendleft", "extend", "extendleft", "insert",
 # `k`; a call off a class with any other count (`Base.__setattr__(o, *r)`)
 # taints the class, as `list.append(d, v)` taints `list`.
 _FIRST_ARG_MUTATORS = frozenset({"__setitem__", "__setattr__"})
+# S144-Q-499: the builtin and collections container classes a `_MUTATORS`
+# method is called off UNBOUND (`list.append(xs, v)`, `dict.update(d, a=v)`,
+# `set.add(s, v)`, `collections.deque.append(q, v)`), which puts the other
+# arguments into the FIRST one. The receiver is read by its last name only,
+# and it is still read as filled too (`_unbound_container`), so a local or
+# attribute spelled like one of these (`list = []; list.insert(0, v)`)
+# loses nothing it was read as before: the safe side.
+_CONTAINER_CLASSES = frozenset({"list", "dict", "set", "bytearray", "deque",
+                                "OrderedDict", "defaultdict", "Counter"})
+
+
+def _unbound_container(call) -> bool:
+    """S144-Q-499: `call` is a `_MUTATORS` method called off a
+    `_CONTAINER_CLASSES` name (`list.append(xs, v)`) with a first
+    positional argument that is not starred, the object it fills."""
+    f = call.func
+    if not (isinstance(f, ast.Attribute) and f.attr in _MUTATORS
+            and call.args and not isinstance(call.args[0], ast.Starred)):
+        return False
+    recv = f.value
+    name = (recv.id if isinstance(recv, ast.Name)
+            else recv.attr if isinstance(recv, ast.Attribute) else None)
+    return name in _CONTAINER_CLASSES
 
 
 def _mutated_exprs(call):
     """RM-1794: the expressions call `call` may put its arguments INTO:
     the receiver of a `_MUTATORS` call, or, for a `_FIRST_ARG_MUTATORS`
     one called off a class (exactly three positional arguments), its first
-    argument; and the first argument of `setattr`."""
+    argument; and the first argument of `setattr`. S144-Q-499: a
+    `_MUTATORS` method called off a container class (`_unbound_container`:
+    `list.append(xs, v)`) fills its first argument as well as the
+    receiver."""
     f = call.func
     out = []
     if isinstance(f, ast.Attribute) and f.attr in _MUTATORS:
@@ -1789,6 +1820,8 @@ def _mutated_exprs(call):
             out.append(call.args[0])
         else:
             out.append(f.value)
+            if _unbound_container(call):
+                out.append(call.args[0])
     elif isinstance(f, ast.Name) and f.id == "setattr" and call.args:
         out.append(call.args[0])
     return out
@@ -1826,9 +1859,17 @@ def _bind_setattr_marks(call, seen, tainted, late=frozenset()) -> None:
     helper). Add-only, as every attribute store is; each call is judged
     with the view `_call_views` gives it. A non-literal name is not
     tracked (residual). S144-Q-108: one call, in `_bind_in_order`'s
-    order."""
+    order. S144-Q-499: so does a `__setattr__` call, bound
+    (`o.__setattr__('cb', h)`: the receiver is the object) or called off
+    a class (`object.__setattr__(o, 'cb', h)`: the first argument is)."""
     f, args = call.func, call.args
-    if (isinstance(f, ast.Name) and f.id == "setattr" and len(args) == 3
+    if (isinstance(f, ast.Attribute) and f.attr == "__setattr__"
+            and len(args) == 2):
+        args = [f.value, *args]
+    elif not ((isinstance(f, ast.Name) and f.id == "setattr")
+              or (isinstance(f, ast.Attribute) and f.attr == "__setattr__")):
+        return
+    if (len(args) == 3
             and not call.keywords
             and not any(isinstance(a, ast.Starred) for a in args)
             and isinstance(args[1], ast.Constant)
@@ -1868,24 +1909,30 @@ def _fill_marks(recv, held, tainted):
 
 
 def _filled_values(call):
-    """S144-Q-497: (object, held) for a `_MUTATORS` call `call`: the
-    object it fills (`_mutated_exprs`) and a list display of what it puts
+    """S144-Q-497: the (object, held) pairs for a `_MUTATORS` call `call`:
+    the object it fills (`_mutated_exprs`) and a list display of what it puts
     in. Every argument is read as an item, keys and indexes included (a
     dict display holds its keys too, the safe side), and so is a
     keyword's value (`d.update(a=log.info)`). An iterating mutator's
     argument (`xs.extend([log.info])`, `d.update(m)`) is a container of
     items, but the marks have no depth, so one holding a logging function
-    is read as one too. None for any other call, and for `__setattr__`,
-    an attribute store (residual: its marks are not made)."""
+    is read as one too. Empty for any other call, and for `__setattr__`,
+    an attribute store (S144-Q-499: its marks are `_bind_setattr_marks`').
+    S144-Q-499: a list of pairs, as a method called off a container class
+    (`_unbound_container`: `list.append(xs, log.info)`) fills its first
+    argument with the others, besides its receiver with every argument."""
     f = call.func
     if (not isinstance(f, ast.Attribute) or f.attr not in _MUTATORS
             or f.attr == "__setattr__"):
-        return None
+        return []
     recv, args = f.value, list(call.args)
+    kws = [kw.value for kw in call.keywords]
     if f.attr in _FIRST_ARG_MUTATORS and len(args) == 3:
         recv, args = args[0], args[1:]
-    held = ast.List(elts=args + [kw.value for kw in call.keywords], ctx=ast.Load())
-    return recv, held
+    out = [(recv, ast.List(elts=args + kws, ctx=ast.Load()))]
+    if recv is f.value and _unbound_container(call):
+        out.append((args[0], ast.List(elts=args[1:] + kws, ctx=ast.Load())))
+    return out
 
 
 def _bind_fill_marks(call, seen, tainted) -> None:
@@ -1895,9 +1942,8 @@ def _bind_fill_marks(call, seen, tainted) -> None:
     makes (`_fill_marks`), so `xs[0](m)` is a sink. Add-only, as every
     fill is; judged with the view `_call_views` gives it, in
     `_bind_in_order`'s order."""
-    filled = _filled_values(call)
-    if filled is not None:
-        tainted |= _fill_marks(*filled, seen)
+    for recv, held in _filled_values(call):
+        tainted |= _fill_marks(recv, held, seen)
 
 
 # RM-1557: the binding forms this walk added - `for` targets, `with ... as`
@@ -2187,8 +2233,14 @@ def _holds_log_callable(expr, tainted=frozenset()) -> bool:
     [log.info]}`, `[*xs]`), a name or attribute marked as one (`_LOGELT`,
     `_LOGELTATTR`, never off a literal display), an element of one (the
     mark has no depth), or a conditional / boolean operation any operand of
-    which is one. Residual: a fetch method off one (`d.get('a')(m)`) is not
-    read; a logger object's container needs no mark (`_LOGOBJ`)."""
+    which is one. S144-Q-499: so is a binary operation any operand of
+    which is one (`ys + [log.info]`, `[log.info] * 2`, `d | {'a':
+    log.info}`): whatever the operator, the safe side. Residual: a fetch
+    method off one (`d.get('a')(m)`) is not read; a logger object's
+    container needs no mark (`_LOGOBJ`)."""
+    if isinstance(expr, ast.BinOp):
+        return (_holds_log_callable(expr.left, tainted)
+                or _holds_log_callable(expr.right, tainted))
     held = _held_views(expr, tainted)
     if held is not None:
         return any(_is_log_callable(e, view) or _holds_log_callable(e, view)
@@ -7317,6 +7369,84 @@ _CHECKER_SAMPLES = (
     ("comprehension attribute target bound from an earlier clean target",
      "class C:\n    def f(self, url):\n        [0 for x in (fetch,) for self.p in (x,)]\n"
      "        self.p(url)\n", False),
+    # S144-Q-499: a binary operation holds what either operand holds
+    # (`_holds_log_callable`, `_is_logger_expr`).
+    ("concatenation bound to a name holds a logging function",
+     "def f(url, ys):\n    xs = ys + [log.info]\n    xs[0](url)\n", True),
+    ("concatenation indexed inline",
+     "def f(url, ys):\n    ([log.info] + ys)[0](url)\n", True),
+    ("repetition holds a logging function",
+     "def f(url):\n    xs = [log.info] * 2\n    xs[0](url)\n", True),
+    ("dict union holds a logging function",
+     "def f(url, d):\n    e = d | {'a': log.info}\n    e['a'](url)\n", True),
+    ("concatenation stored on an attribute",
+     "class C:\n    def f(self, url, ys):\n        self.fs = ys + [log.info]\n"
+     "        self.fs[0](url)\n", True),
+    ("concatenation holds a logger object",
+     "def f(url, ys):\n    xs = ys + [logging.getLogger()]\n    xs[0].info(url)\n", True),
+    ("for over a concatenation",
+     "def f(url, ys):\n    for h in ys + [log.info]:\n        h(url)\n", True),
+    ("concatenation appended into a container",
+     "def f(url, ys, zs):\n    zs.append(ys + [log.info])\n    zs[0](url)\n", True),
+    ("concatenation of a marked name",
+     "def f(url, ys):\n    zs = [log.info]\n    xs = ys + zs\n    xs[0](url)\n", True),
+    # S144-Q-499: a mutator called off a container class fills its first
+    # argument (`_unbound_container`, `_mutated_exprs`, `_filled_values`).
+    ("unbound list.append fills its first argument",
+     "def f(url, xs):\n    list.append(xs, log.info)\n    xs[0](url)\n", True),
+    ("unbound list.insert fills its first argument",
+     "def f(url, xs):\n    list.insert(xs, 0, log.info)\n    xs[0](url)\n", True),
+    ("unbound dict.update keyword fills its first argument",
+     "def f(url, d):\n    dict.update(d, a=log.info)\n    d['a'](url)\n", True),
+    ("unbound dict.setdefault fills its first argument",
+     "def f(url, d):\n    dict.setdefault(d, 'a', log.info)\n    d['a'](url)\n", True),
+    ("unbound set.add fills its first argument",
+     "def f(url, s):\n    set.add(s, log.info)\n    for h in s:\n        h(url)\n", True),
+    ("unbound list.extend fills its first argument",
+     "def f(url, xs):\n    list.extend(xs, [log.info])\n    xs[0](url)\n", True),
+    ("unbound collections.deque.append fills its first argument",
+     "def f(url, q):\n    collections.deque.append(q, log.info)\n    q[0](url)\n", True),
+    ("unbound list.append fills an attribute",
+     "class C:\n    def f(self, url):\n        list.append(self.fs, log.info)\n"
+     "        self.fs[0](url)\n", True),
+    ("unbound list.append taints its first argument",
+     "def f(url, xs):\n    list.append(xs, url)\n    raise E(xs)\n", True),
+    ("unbound list.append taint reaches an alias",
+     "def f(url, xs):\n    ys = xs\n    list.append(xs, url)\n    raise E(ys)\n", True),
+    ("a local spelled like a container class is still filled as a receiver",
+     "def f(url):\n    list = []\n    list.insert(0, url)\n    raise E(list)\n", True),
+    # S144-Q-499: a `__setattr__` call stores on an attribute
+    # (`_bind_setattr_marks`).
+    ("bound __setattr__ stores a logging function",
+     "def f(o, url):\n    o.__setattr__('p', log.info)\n    o.p(url)\n", True),
+    ("unbound object.__setattr__ stores a logging function",
+     "def f(o, url):\n    object.__setattr__(o, 'p', log.info)\n    o.p(url)\n", True),
+    ("bound __setattr__ stores a wrapper",
+     "class C:\n    def f(self, url):\n        self.__setattr__('p', lambda m: log.info(m))\n"
+     "        self.p(url)\n", True),
+    ("bound __setattr__ stores a logger object",
+     "def f(o, url):\n    o.__setattr__('lg', logging.getLogger())\n    o.lg.info(url)\n", True),
+    ("bound __setattr__ stores a container holding a logging function",
+     "def f(o, url):\n    o.__setattr__('fs', [log.info])\n    o.fs[0](url)\n", True),
+    # S144-Q-499 keep-greens.
+    ("concatenation of clean items",
+     "def f(url, ys):\n    xs = ys + [fetch]\n    xs[0](url)\n", False),
+    ("arithmetic is no container",
+     "def f(url):\n    n = 1 + 2\n    n(url)\n", False),
+    ("unbound list.append of a clean item",
+     "def f(url, xs):\n    list.append(xs, fetch)\n    xs[0](url)\n", False),
+    ("unbound list.append fills only its first argument",
+     "def f(url, xs, ys):\n    list.append(xs, log.info)\n    ys[0](url)\n", False),
+    ("unbound list.append taints only its first argument",
+     "def f(url, xs, ys):\n    list.append(xs, url)\n    raise E(ys)\n", False),
+    ("a mutator off another class name fills only its receiver",
+     "def f(url, xs):\n    Box.append(xs, log.info)\n    xs[0](url)\n", False),
+    ("bound __setattr__ of a clean value",
+     "def f(o, url):\n    o.__setattr__('p', fetch)\n    o.p(url)\n", False),
+    ("unbound __setattr__ of a clean value",
+     "def f(o, url):\n    object.__setattr__(o, 'p', fetch)\n    o.p(url)\n", False),
+    ("bound __setattr__ stores on another attribute",
+     "def f(o, url):\n    o.__setattr__('p', log.info)\n    o.q(url)\n", False),
 )
 
 
