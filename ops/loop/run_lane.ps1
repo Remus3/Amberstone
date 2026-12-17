@@ -130,6 +130,27 @@ $routeArgs += @("--log-path", $streamLog)
 $routeArgs += @("--", "--dangerously-skip-permissions")
 
 "lane start $(Get-Date -Format s) cwd=$Cwd model=$model kit_lane_model=$kitModel effort=$effort prompt=$PromptFile route=fleet_route" | Out-File $Log -Encoding utf8
+# HOOKS GUARD (s197). On 2026-12-16 a worker unset core.hooksPath; worktrees share one
+# config file, so every lane committed with no hooks for over four hours. Every lane
+# launch passes here, so the executor's own gate_inactive_reason() is asked about the
+# lane worktree right before the route. Only the exact answer "active" passes: a reason,
+# a fault or no python at all starts nothing. A $Cwd with no .githooks is not a checkout
+# of this repo and has no gate to check (same rule as gate_inactive_reason).
+if (Test-Path -LiteralPath (Join-Path $Cwd ".githooks")) {
+  $hooksPy = "import sys; sys.path.insert(0, sys.argv[1]); import executor as E; print(E.gate_inactive_reason(sys.argv[2]) or 'active')"
+  $hooks = ""
+  try {
+    $hooks = [string](& $pyC -I -c $hooksPy $PSScriptRoot $Cwd 2>$null)
+  } catch {
+    $hooks = ""
+  }
+  $hooks = $hooks.Trim()
+  if ($hooks -cne "active") {
+    if (-not $hooks) { $hooks = "the hooks check could not run" }
+    "lane refused $(Get-Date -Format s) - git hooks are off: $hooks; nothing started" | Out-File $Log -Append -Encoding utf8
+    exit 3
+  }
+}
 # `*>&1 |` merges every stream into the pipeline so Out-File sets the encoding
 # (UTF-8): the redirection operators alone write UTF-16LE on Windows PowerShell
 # 5.1 (MEASURED 2026-08-02, a mixed-encoding lane log). The reader stays
