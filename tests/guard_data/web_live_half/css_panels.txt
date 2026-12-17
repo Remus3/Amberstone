@@ -101,7 +101,7 @@ ff9e0bff9756ae5df716a7ed1aae5d85ccf69ffcb0514331571dd3563216da63  web/css/panels
 
 c2300909f54b4394e5ba2c61d94042b8eb0833b70e11d533482abf675355cb2d  web/css/panels/player_gpi.css
 
-4b112ff072374e81814445873a4c95630bdfb8e509b613c99d315ea28a7296b4  web/css/panels/player_snapshot.css
+505b01b712af53cf1f7ad357db2a973773fd20f5c3f6494d726bca93c125c2d1  web/css/panels/player_snapshot.css
 
 ef16d5e1d85d05da4f8d056b34b17cc2f8d161767f168921c5a685475c0eaae0  web/css/panels/playstyle_labels.css
 

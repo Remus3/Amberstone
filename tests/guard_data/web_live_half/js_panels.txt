@@ -99,7 +99,7 @@ db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/
 
 6cae6d41f8741ce6388984c8225c7ee9f1125038a180b1acebdd8c9a408e5df1  web/js/panels/player_gpi.js
 
-e6eb866242e9907e0c94eeda90c0419e079dad6ef27ce3deffd4b3468629ef45  web/js/panels/player_snapshot.js
+1fa3116839410d141ef993bdacad1101d74a441270ce069980f935487c2af9ad  web/js/panels/player_snapshot.js
 
 02030d06a1237e49399a4e94e8845732439b61609761f33cc4e52b21e8f4c8c7  web/js/panels/playstyle_labels.js
 
