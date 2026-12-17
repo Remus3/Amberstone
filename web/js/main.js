@@ -1462,14 +1462,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // coach's seconds second - a TFT coach row's game_time_s is its last
     // advice write and read 17:54 beside the game's 18:06. One order with
     // the Active Match subtitle (active_match.js amGameClockSeconds).
+    // S144-U-991: the words are kept in _clock so the tab title below names
+    // the same clock as the pill.
     const _gts = amGameClockSeconds(p, state.latest && state.latest.liveclient);
+    let _clock = null;
     if (_gts !== null) {
-      _putText(gameTime, _fmtMMSS(_gts));
+      _clock = _fmtMMSS(_gts);
     } else if (p.game_time != null) {
-      _putText(gameTime, safe(p.game_time));
+      _clock = safe(p.game_time);
     } else if (typeof p.game_time_s === "number") {
-      _putText(gameTime, _fmtMMSS(p.game_time_s));  // non-finite: "-"
+      _clock = _fmtMMSS(p.game_time_s);  // non-finite: "-"
     }
+    if (_clock !== null) _putText(gameTime, _clock);
     const lvlPill = el("lvl-pill"), lvlVal = el("lvl-val");
     const visPill = el("vis-pill"), visVal = el("vis-val");
     if (lvlPill && lvlVal) {
@@ -1653,13 +1657,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
     }
     // Dynamic page title - mode + champion, falls back to mode-only.
+    // S144-U-991: the clock is the header pill's own words (_clock above);
+    // the title used to read the coach's raw p.game_time string, so an SR or
+    // Arena coach (game_time_s only) left the tab with no clock and an ARAM
+    // row named the coach's last write beside a newer live clock. It is
+    // written only when its words change: each document.title assignment
+    // replaces the <title> text node even when the words are the same.
     const modeTag = (state.mode || "").toUpperCase();
-    const gt = p.game_time || "";
     const parts = ["RC"];
     if (p.champion) parts.push(p.champion);
     if (modeTag) parts.push(modeTag);
-    if (gt) parts.push(gt);
-    document.title = parts.join(" \u00b7 ");
+    if (_clock && _clock !== "-") parts.push(_clock);
+    const _title = parts.join(" \u00b7 ");
+    if (document.title !== _title) document.title = _title;
   }
 
   // Round 45: champion-pill fallback. When live-client isn't populating
