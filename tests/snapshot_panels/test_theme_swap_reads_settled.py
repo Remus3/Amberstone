@@ -559,7 +559,27 @@ here:
   - test_replay_grid_scroll_stop_named_s144u880: flips data-theme in-page,
     then adds the same sheet before it reads the scoreboard box's ring. The
     box runs nothing on swap, focus or blur without it: belt and braces.
-This module pins all ninety-five verdicts at runtime with each test's own opener,
+Audit (2026-12-17, s144 uiux cycle 907, S144-U-972, the page-wide detector
+at each colour read plus the failed-class re-class probe, with and without
+the opener's sheet, and with the fixed sleep vs a wait for the class), the
+s144 uiux module of S144-U-955, landed on lane/uiux with no row here (the
+inventory test below was red from cycle 892):
+  - test_lobby_copy_buttons_tell_the_truth_s144u955: boot-stamped
+    (?theme=, or no theme for its --bad vs --good read), never swaps
+    in-page; each colour read clicks a MAINS or PARTY copy button under a
+    refused clipboard write and reads its failed ink, border and surface.
+    The buttons fade color, border-color and background over 0.12s
+    (web/css/panels/header.css), and with no sheet a read taken as soon as
+    the failed class lands DOES straddle that fade (color and all four
+    border colours on .lv-mc-copy, no theme, hextech and arcane measured;
+    a themed boot also still fades the Lobby mains tabs and Find Match).
+    Before this cycle the read slept 200 ms and nothing ran then: settled
+    by a sleep with an 80 ms margin. Now the opener adds the transitions-
+    and animations-off sheet and both colour reads wait for the failed
+    class, so the sheet is LOAD-BEARING and the sleep is gone. Not in the
+    contrast map: its opener takes the clipboard mode first, and the read
+    clicks inside the test, which only the re-class probe sees.
+This module pins all ninety-six verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -648,7 +668,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The ninety-five modules audited above, keyed by file name.
+# The ninety-six modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -689,6 +709,7 @@ _COVERED = {
     "test_last_match_build_wpa_contrast.py",
     "test_last_match_review_nav_hover.py",
     "test_lm_hero_stats_disclosure.py",
+    "test_lobby_copy_buttons_tell_the_truth_s144u955.py",
     "test_lobby_lane_popup_keyboard.py",
     "test_lobby_mains_placeholder_contrast.py",
     "test_lobby_mains_recent_cell.py",
@@ -2780,3 +2801,75 @@ def test_replay_scoreboard_ring_reads_are_settled(mock_server, pw_browser):
         _check(page, ".replay-grid-wrap", True, "replay scoreboard box")
     finally:
         _close(ctx, page)
+
+
+# S144-U-972: the Lobby copy buttons of S144-U-955. Boot-stamped (?theme=,
+# or no theme for the --bad vs --good read), never swaps in-page; each read
+# clicks a copy button under a refused clipboard write and reads its failed
+# ink, border and surface. The buttons fade color / border / background
+# over 0.12s, so the opener's sheet is what makes the read settled.
+_COPY = "test_lobby_copy_buttons_tell_the_truth_s144u955"
+
+
+def _copy_mod():
+    import importlib
+
+    return importlib.import_module(f"tests.snapshot_panels.{_COPY}")
+
+
+def _copy_failed_reads(page, m955):
+    # Each colour read of the module: click, wait for the failed mark, then
+    # list what runs page-wide and what the failed re-class itself starts.
+    out = []
+    for sel in (m955._PARTY_MAINS, m955._PARTY_USER):
+        page.click(sel)
+        m955._wait_failed(page, sel)
+        out.extend(f"{sel} at read: {r}" for r in page.evaluate(_RUNNING_PAGE))
+        got = page.evaluate(_RECLASS_SEL_RUNNING,
+                            [sel, ["is-copy-failed"], []])
+        assert got["n"] == 1, f"{sel} matched nothing"
+        out.extend(got["running"])
+    return out
+
+
+@pytest.mark.parametrize("theme", [None, *_THEMES], ids=["no-theme", *_THEMES])
+def test_copy_failed_mark_reads_are_settled(mock_server, pw_browser, theme):
+    m955 = _copy_mod()
+    ctx, page, _errors = m955._open(pw_browser, mock_server, "reject", theme)
+    try:
+        running = _copy_failed_reads(page, m955)
+        assert not running, (
+            f"{theme}: a copy-failed colour read would straddle a "
+            f"transition (the opener's sheet): {running[:6]}")
+    finally:
+        _close(ctx, page)
+
+
+def test_copy_failed_probe_sees_the_fade_without_the_sheet(mock_server, pw_browser):
+    # Positive control: with the opener's sheet dropped the same probe sees
+    # the 0.12s colour fade, so an empty list above is the sheet's doing.
+    m955 = _copy_mod()
+    ctx, page, _errors = m955._open(pw_browser, mock_server, "reject", None)
+    try:
+        assert page.evaluate(_DROP_NO_MOTION) == 1
+        running = _copy_failed_reads(page, m955)
+        assert any(r.endswith(":: color") for r in running), running
+    finally:
+        _close(ctx, page)
+
+
+def test_copy_module_holds_its_sheet_and_no_sleep():
+    # The opener adds the sheet once, before any test reads; the two colour
+    # reads wait for the failed class, never a fixed sleep.
+    import inspect
+
+    m955 = _copy_mod()
+    for rule in ("transition: none !important", "animation: none !important"):
+        assert rule in m955._NO_MOTION, rule
+    src = inspect.getsource(m955._open)
+    assert src.count("page.add_style_tag(content=_NO_MOTION)") == 1, src
+    for fn in (m955.test_the_failed_mark_reads_unlike_the_copied_one,
+               m955.test_the_failed_mark_reads_3_to_1_on_its_surface):
+        body = inspect.getsource(fn)
+        assert "wait_for_timeout" not in body, fn.__name__
+        assert "_wait_failed(page" in body, fn.__name__

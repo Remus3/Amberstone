@@ -39,6 +39,13 @@ And: each filled MAINS copy button is named for what it copies -
 "Copy summary of <champ>" on YOUR MAINS, "Copy summary of <player> on
 <champ>" on PARTY MAINS - read through the browser's computed name.
 Every name here comes from web/data/ui_mock/lobby.json (synthetic, RM-906).
+
+S144-U-972: both copy buttons transition color, border-color and
+background over 0.12s (web/css/panels/header.css), so a colour read right
+after the failed mark lands would straddle the hover-to-failed fade. The
+opener adds the transitions- and animations-off sheet (_NO_MOTION), and
+the colour reads wait for the failed class, never a fixed sleep, as the
+RM-1132 audit asks (tests/snapshot_panels/test_theme_swap_reads_settled.py).
 """
 from __future__ import annotations
 
@@ -99,6 +106,11 @@ _PARTY_USER = ("#lv-members-list .lv-member-action[data-action='copy']"
                "[data-ign='Brawler#NA1']")
 _BUTTONS = ("party_mains", "your_mains", "party_username")
 
+# S144-U-972: transitions and animations off, so every colour read below is
+# the settled value (the buttons fade color / border / background 0.12s).
+_NO_MOTION = ("*, *::before, *::after { transition: none !important;"
+              " animation: none !important; }")
+
 
 def _open(pw_browser, mock_server, mode, theme=None):
     mock_server._store["data"] = {}
@@ -115,7 +127,15 @@ def _open(pw_browser, mock_server, mode, theme=None):
     page.wait_for_function("document.body.dataset.view === 'lobby'",
                            timeout=10_000)
     _wait_party_rows(page, [c["player"] for c in _fixture()["party_mains"]])
+    page.add_style_tag(content=_NO_MOTION)
     return ctx, page, errors
+
+
+def _wait_failed(page, sel):
+    """Wait for the failed mark itself (a content wait, not a settle)."""
+    page.wait_for_function(
+        "(s) => document.querySelector(s).classList"
+        ".contains('is-copy-failed')", arg=sel, timeout=3_000)
 
 
 def _target(page, which):
@@ -200,7 +220,7 @@ def test_the_failed_mark_reads_unlike_the_copied_one(pw_browser, mock_server):
     ctx, page, _errors = _open(pw_browser, mock_server, "reject")
     try:
         page.click(_PARTY_MAINS)
-        page.wait_for_timeout(200)
+        _wait_failed(page, _PARTY_MAINS)
         got = page.evaluate("""(s) => {
           const b = document.querySelector(s);
           const probe = document.createElement('span');
@@ -244,7 +264,7 @@ def test_the_failed_mark_reads_3_to_1_on_its_surface(theme, pw_browser,
         low = []
         for sel in (_PARTY_MAINS, _PARTY_USER):
             page.click(sel)
-            page.wait_for_timeout(200)
+            _wait_failed(page, sel)
             got = page.evaluate(_INK, sel)
             assert got["theme"] == theme, got
             assert "is-copy-failed" in got["cls"].split(), got
