@@ -49,11 +49,11 @@ a6c48b3fdf399e1de9dc6a3b820810638f0cfc32c76918666db39967acc521ef  web/js/lib/mat
 
 ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/overlay_hotkeys.js
 
-24e08528561b1a65a8b7e94929f4078c188749002e8c1dee8c8660f006529742  web/js/lib/overlay_idle.js
+64967a6d6429e610d611bf10a01af9cbb21df10cc82f7313802c3418756b9034  web/js/lib/overlay_idle.js
 
 31b02487b0a6687724d32dbafb46a20f64f1d90d6ad1eabf680dda8c5f6b9df2  web/js/lib/overlay_item_radial.js
 
-02a9291779559c5d70c162bf76a83ed1a16a9f67a487dae4acaaa7bc267b30a4  web/js/lib/overlay_layout.js
+e8a27ed196d0019872bc0ba2ec6a14ac29048d4c401c8e1eb31d2b7e0fff0489  web/js/lib/overlay_layout.js
 
 086bb9496d63c89d75089706c9b4960dc1b53a14a7f2b1ffc9db10711fae07d2  web/js/lib/overlay_phase.js
 
