@@ -146,6 +146,28 @@ def _budget_arg(raw: object, log: Callable[[str], object]) -> str | None:
     return raw.strip() if isinstance(raw, str) else str(raw)
 
 
+# The CLI's permission modes, a copy of the kit's PERMISSION_MODES
+# (ops/fleet_kit/fleet_headless.py), pinned equal to it by
+# tests/test_loop_executor_permission_mode_s144p1265.py.
+PERMISSION_MODES = ("acceptEdits", "bypassPermissions", "default", "dontAsk", "plan")
+DEFAULT_PERMISSION_MODE = "bypassPermissions"
+
+
+def permission_mode(cfg: dict | None) -> str:
+    """Return the --permission-mode value; a junk value raises ValueError."""
+    # An absent key is the default. A junk value is refused, never defaulted:
+    # the default is the widest mode, so a fallback would widen the run silently.
+    cfg = cfg or {}
+    if "permission_mode" not in cfg:
+        return DEFAULT_PERMISSION_MODE
+    raw = cfg["permission_mode"]
+    if isinstance(raw, str) and raw.strip() in PERMISSION_MODES:
+        return raw.strip()
+    msg = (f"permission_mode {_clipped_repr(raw)} is not one of "
+           f"{', '.join(PERMISSION_MODES)}")
+    raise ValueError(msg)
+
+
 # RM-137 (CCR-146). Appended to the system prompt of EVERY subagent a headless
 # cycle spawns via --append-subagent-system-prompt, which is something no hook
 # can do. The flag is UNDOCUMENTED (absent from `claude --help` on the pinned CLI
@@ -1373,7 +1395,7 @@ class SdkExecutor:
         import json as _json
         extra = [
             "--input-format", "text",
-            "--permission-mode", self.cfg.get("permission_mode", "bypassPermissions"),
+            "--permission-mode", permission_mode(self.cfg),
             "--json-schema", _json.dumps(DONE_SCHEMA),
             "--add-dir", str(cfg_repo_root(self.cfg)),
         ]
@@ -1439,7 +1461,6 @@ class SdkExecutor:
         body = enforce_agent_disjointness(cycle, body, log=self.log,
                                           awrite=self.awrite, ctl=self.ctl,
                                           note=self.deviations.append)
-        plan = self.spawn_plan(cycle)
         prompt = sdk_prompt(cycle, body, src)
         timeout = cycle_deadline_sec(self.cfg, self.log)
         self.log(f"cycle {cycle}: sdk executor starting ({len(body)} chars, timeout {timeout:.0f}s)")
@@ -1457,6 +1478,9 @@ class SdkExecutor:
         stream_log = str(cfg_repo_root(self.cfg) / "logs" /
                          f"sdk_cycle{cycle}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}.stream.jsonl")
         try:
+            # Inside the try (S144-P-1265): a junk permission_mode raises
+            # ValueError here and is a failed cycle that starts nothing.
+            plan = self.spawn_plan(cycle)
             _line, proc = fr.spawn(prompt, caller=SDK_CALLER, note=SDK_NOTE,
                                    log_path=stream_log,
                                    writes_code=True, bare=False, extra=plan["extra"],

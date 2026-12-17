@@ -236,7 +236,7 @@ _CENSUS = {
     'ops/launcher/update_cycle.py': 2,
     'ops/launcher/updater.py': 23,
     'ops/loop/drain_waves_2_3.py': 3,
-    'ops/loop/executor.py': 2,
+    'ops/loop/executor.py': 3,
     'ops/loop/fleet_route.py': 8,
     'ops/loop/headless_env.py': 1,
     'ops/loop/inbox_tick.py': 2,
@@ -362,9 +362,12 @@ _CENSUS = {
     'vision_server/_stats.py': 3,
 }
 
-_DIRECT_RAISES = 692   # s185 C49: +2 in tools/build_portable.py
+# +1 at s144 repo cycle 1136: ops/loop/executor.py permission_mode raises
+# ValueError on a junk config value (S144-P-1265); its one-line docstring
+# names the raise without a Raises section.
+_DIRECT_RAISES = 693   # s185 C49: +2 in tools/build_portable.py
 _BARE_RERAISES = 40
-_DISTINCT_FUNCTIONS = 671
+_DISTINCT_FUNCTIONS = 672
 _ASYNC_FUNCTIONS = 4
 # +1 at s144 true-audit cycle 560: coaches/sr_user_builds.py
 # _read_cached_locked documents the OSError it re-raises (S144-T-2218); its
@@ -443,9 +446,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 732
+    assert sum(_CENSUS.values()) == 733
     assert len(_CENSUS) == 292
-    assert _DIRECT_RAISES + _BARE_RERAISES == 732
+    assert _DIRECT_RAISES + _BARE_RERAISES == 733
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 44
