@@ -37,6 +37,7 @@ import http.client
 import json
 import logging
 import math
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -149,9 +150,19 @@ class AugmentPriorTable:
         return _finite((row.get("stage_win_rate") or {}).get(str(stage)))
 
 
+# S144-Q-485: current.txt names ONE directory under the DS data root
+# ("16.21.1"). The token is joined onto that root for the priors / meta cache
+# READ and WRITE, so "../x", "a/b", "C:x" or "." reads as no patch instead of
+# a path outside the root (the first character is never a dot and no
+# separator or colon is allowed, so "." and ".." cannot match). utf-8-sig:
+# a pointer saved with a BOM (PS 5.1 -Encoding UTF8) is the patch, not a new
+# "\ufeff<patch>" cache dir.
+_PATCH_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
+
+
 def _current_patch() -> str:
     try:
-        return _PATCH_FILE.read_text(encoding="utf-8").strip()
+        patch = _PATCH_FILE.read_text(encoding="utf-8-sig").strip()
     except (OSError, UnicodeDecodeError):
         # LANE 8 CYCLE 33: UnicodeDecodeError is a ValueError, NOT an OSError,
         # so a non-UTF-8 current.txt used to escape this function and every
@@ -159,6 +170,9 @@ def _current_patch() -> str:
         # fixed in cycle 24; fixed at the root here rather than by widening a
         # caller's handler, which is what that module's comment warns about.
         return ""
+    if not _PATCH_RE.fullmatch(patch):
+        return ""
+    return patch
 
 
 def _reject_non_finite(token: str):

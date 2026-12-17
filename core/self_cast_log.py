@@ -411,13 +411,15 @@ _COST_LOCK = threading.Lock()
 
 
 # current.txt names ONE directory under the DS data root ("16.21.1"), so
-# "../x", "a/b" or "." is refused instead of read outside the root.
+# "../x", "a/b" or "." is refused instead of read outside the root. Read as
+# utf-8-sig, so a pointer saved with a BOM (PS 5.1 -Encoding UTF8) is the
+# patch, not a refused token (S144-Q-485).
 _PATCH_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
 
 
 def _current_patch(root: Path) -> Optional[str]:
     try:
-        patch = (root / "current.txt").read_text(encoding="utf-8").strip()
+        patch = (root / "current.txt").read_text(encoding="utf-8-sig").strip()
     except (OSError, ValueError):
         return None
     if not _PATCH_RE.fullmatch(patch) or ".." in patch:
