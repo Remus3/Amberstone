@@ -4538,7 +4538,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // HOME_QA FE1: the greeting line (#home-hero-time) was removed - it read
     // as filler above the useful sub-line; the sub-line (games today +
     // streak) is the identity read now.
-    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    // S144-U-994: the sub-line and headline words and the headline's
+    // direction class are written only when they change (_putText); a
+    // same-value write threw the text node away every 20 s Home tick.
+    const set = (id, val) => { const el = document.getElementById(id); if (el) _putText(el, val); };
     const games = (t && t.games) || 0;
     const avg = t && t.avg_kda;
 
@@ -4577,26 +4580,29 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // still read .textContent / .get_attribute("class")).
     const headline = document.getElementById("home-hero-headline");
     if (headline) {
-      headline.classList.remove("up", "down", "flat");
+      let dir = "";
       if (games === 0) {
         // R30: idle landing -> a recent-form momentum verdict (the DIRECTION
         // read) instead of the decorative "Ready when you are" greeting.
         const verdict = _homeMomentumVerdict();
-        headline.textContent = verdict.text;
-        headline.classList.add(verdict.dir);
+        _putText(headline, verdict.text);
+        dir = verdict.dir;
       } else if (games >= 3) {
         const avgStr = avg != null ? avg.toFixed(2) : "-";
-        headline.textContent = `${games} game${games===1?"":"s"} \u00b7 ${avgStr} avg KDA`;
+        _putText(headline, `${games} game${games===1?"":"s"} \u00b7 ${avgStr} avg KDA`);
         // s218 v7: always .flat. The prior absolute-threshold classifier
         // (>=2.5 up / <1.5 down) had no comparison baseline - a single
         // 1.27-KDA day rendered as "down/red" even though there was
         // nothing to compare against. Real up/down should wait until
         // a yesterday/avg-of-last-N baseline is wired.
-        headline.classList.add("flat");
+        dir = "flat";
       } else {
         // 1-2 games today: too small to headline - hide it.
-        headline.textContent = "";
+        _putText(headline, "");
       }
+      // Exactly one direction class (none on a 1-2 game day); toggle with a
+      // force argument is a no-op when the class is already right.
+      for (const c of ["up", "down", "flat"]) headline.classList.toggle(c, c === dir);
     }
 
     // Chips. R30: home-hero-kda is NO LONGER set from today's KDA here - it
@@ -4643,17 +4649,15 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // attribute is authored in index.html and no longer un-set here); the
     // textContent/dataset population below keeps running unchanged
     // (visual-only hide, feedback_field_remove_visual_only).
-    if (!rank || !rank.ranked) {
-      box.dataset.tier = "";
-      if (tierEl) tierEl.textContent = (rank && rank.display) || "Unranked";
-      if (wrEl) wrEl.textContent = "";
-      return;
-    }
-    box.dataset.tier = String(rank.tier || "").toLowerCase();
-    if (tierEl) tierEl.textContent = rank.display || "Unranked";
+    // S144-U-994: data-tier and both spans are written only when they
+    // change; a same-value write is still a mutation every 20 s Home tick.
+    const ranked = !!(rank && rank.ranked);
+    const tier = ranked ? String(rank.tier || "").toLowerCase() : "";
+    if (box.dataset.tier !== tier) box.dataset.tier = tier;
+    if (tierEl) _putText(tierEl, (rank && rank.display) || "Unranked");
     if (wrEl) {
-      wrEl.textContent =
-        (rank.win_rate_pct != null) ? `${rank.win_rate_pct}% WR` : "";
+      _putText(wrEl,
+        (ranked && rank.win_rate_pct != null) ? `${rank.win_rate_pct}% WR` : "");
     }
   }
   // LIFT 3: paint the last-20 W/L pip strip + recent-form WR below the
