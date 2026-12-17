@@ -515,6 +515,9 @@ body > header { transition: height 180ms ease; }
     height: auto;
     max-height: 20rem;
   }
+  /* S144-U-964: the list is above here, so the hint's left pointer goes.
+   * Guard: tests/snapshot_panels/test_replay_meta_hint_arrow_s144u964.py. */
+  body:not([data-shell="overlay"]) .replay-meta-arrow { display: none; }
   /* The compact panel padding (14px, was 20 / 24): at 320 the view, pane,
    * Timeline and row chrome took 160 of the 320 px, and the event label
    * was left 32 px. */

@@ -8849,3 +8849,20 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - The live-half digest row for web/index.html is re-captured (markup text changed, no glyph).
 - 5-phase audit (headless, ?ui_mock=1#replay, MOCK_NORMAL_DRAFT_WIN loaded, 1920x920, 1920x1080 and 920x1280, measured with and without the two attributes on the same page): STRUCTURE the line's box identical with and without (420,146 1265x22 at 1920 wide; 265x65 at 920), no sideways page overflow at any size; TYPOGRAPHY 18 px, the same computed ink; HIT-TARGETS none added; ASCII 0 non-ASCII bytes added, 0 CR in the touched files; HIERARCHY unchanged (no stylesheet keys on role=status or aria-atomic). No MUST-FIX.
 - Reverses if: a writer starts replacing the meta node instead of its text (then the live region must move to a stable parent), or the view starts rewriting the line on re-entry (then the region would re-speak and the write must be skipped when the text is unchanged).
+
+### S144-U-964 - the Replay hint's "<-" pointer is a picture: never read out, and not drawn where the list is above (s144 uiux cycle 901)
+
+- Row: the cycle 900 NEXT CANDIDATE (the at-rest meta line "Select a match from the list <-" speaks its ASCII arrow).
+- Defect, measured headless on the prior tree (?ui_mock=1#replay at rest):
+  - The pointer was part of the `#replay-meta` text node, so Chromium's accessibility snapshot of the status line read "Select a match from the list <-": a screen reader reads the arrow out as punctuation.
+  - At 720 px and under the panes stack (RM-1785): the list sits ABOVE the meta line (list bottom <= meta top, measured at 640x900, 480x800 and 360x740), yet the hint still drew the LEFT pointer, at empty space.
+- Fix: the pointer is its own `<span class="replay-meta-arrow" aria-hidden="true">` (web/index.html), and the 720 px stacked-layout rule in web/css/panels/primitives.css hides it (`display: none`). The sentence itself stays. dev.js rewrites the whole line with textContent on a pick, so the span goes with it, as before.
+- Ruling: hide the pointer in the stacked layout rather than swap it for an up pointer. The sentence already says where to look, and an ASCII up pointer ("^") reads as a caret, not an arrow. The side-by-side pointer stays, because it is the one cue that ties the empty pane to the list.
+- Guard: `tests/snapshot_panels/test_replay_meta_hint_arrow_s144u964.py`. Cases:
+  - 1920x920: the list ends left of the line, the rendered text still ends in "<-", and the accessibility snapshot reads the sentence with no "<".
+  - 640x900, 480x800, 360x740: the list ends above the line, the rendered text is the sentence with no pointer, and the snapshot reads the same.
+  - Control: after a pick loads, the line holds no pointer span and no "<-".
+  - 4 red on the prior tree (the pointer exposed; the left pointer drawn in each stacked layout), the control and the ASCII check green before and after.
+- The live-half digest rows for web/index.html and web/css/panels/primitives.css are re-captured (markup and rule text changed, no glyph).
+- 5-phase audit (headless private static server over the worktree's web/, ?ui_mock=1#replay at rest, 1920x920, 1920x1080, 920x1280, 640x900 and 320x640, measured against the prior text on the same page): STRUCTURE the line's box identical before and after at every size (1396x22 at 1920 wide, 396x22 at 920, 480x22 at 640, 188x43 at 320), no sideways overflow in the view or the page; TYPOGRAPHY 18 px and the same computed ink on the sentence and the pointer; HIT-TARGETS none added; ASCII 0 non-ASCII bytes added, 0 CR in the touched files; HIERARCHY unchanged. No MUST-FIX.
+- Reverses if: the Replay panes stop stacking at 720 px or the list moves right of the pane (then the pointer rule must follow the layout), or the at-rest hint is written by script (then the script must keep the pointer aria-hidden).
