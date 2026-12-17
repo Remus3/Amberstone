@@ -75,7 +75,6 @@ _CENSUS = {
     "coaches/sr_coach.py": 2,
     "core/anvil_shadow.py": 1,
     "core/augment_shadow.py": 1,
-    "core/build_order_precompute.py": 1,
     "core/decision_detector.py": 1,
     "core/district_fusion.py": 1,
     "core/ds_calibration.py": 1,
@@ -83,7 +82,6 @@ _CENSUS = {
     "core/game_snapshot.py": 2,
     "core/game_window.py": 2,
     "core/highlight_reel.py": 1,
-    "core/laning_scenario_precompute.py": 1,
     "core/lcu_pool.py": 1,
     "core/live_session_recorder.py": 1,
     "core/liveclient_cache.py": 1,
@@ -228,8 +226,9 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # S144-T-2625 (cycle 642): coaches/experimental_builder.py now logs its spend-gate catch (-1).
-    assert sum(_CENSUS.values()) == 245
-    assert len(_CENSUS) == 119
+    # S144-Q-483: the two precompute resolve_patch catches are narrowed (-2 sites, -2 files).
+    assert sum(_CENSUS.values()) == 243
+    assert len(_CENSUS) == 117
 
 
 def test_every_site_is_except_exception_pass():
@@ -243,7 +242,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 245
+    assert checked == 243
 
 
 def test_probe_is_live():

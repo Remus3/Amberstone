@@ -149,7 +149,7 @@ _CENSUS = {
     'core/augment_shadow.py': 5,
     'core/base_worker.py': 2,
     'core/build_order.py': 4,
-    'core/build_order_precompute.py': 7,
+    'core/build_order_precompute.py': 6,
     'core/build_order_variants.py': 5,
     'core/build_planner/coherence.py': 4,
     'core/build_planner/fed_threat.py': 3,
@@ -195,7 +195,7 @@ _CENSUS = {
     'core/hz_build_shadow.py': 4,
     'core/hz_choice_shadow.py': 5,
     'core/laning_cv_overrides.py': 5,
-    'core/laning_scenario_precompute.py': 11,
+    'core/laning_scenario_precompute.py': 10,
     'core/lcu_events.py': 3,
     'core/lcu_mastery.py': 1,
     'core/lcu_pool.py': 1,
@@ -667,7 +667,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1847,
+    "BLE001": 1845,
     "D401": 1,
     "E402": 410,
     "E501": 1,
@@ -757,9 +757,10 @@ def test_census_files_are_tracked():
 def test_census_totals():
     # s194: +1 scripts/precommit_msg_check.py (optional warn-only module fails open, BLE001; re-derived).
     # RM-2017: -1 core/archetype_picks.py, -1 core/build_planner/kit_synergy.py (BLE001 pointer reads narrowed).
-    assert sum(_CENSUS.values()) == 2391  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    # S144-Q-483: -1 core/build_order_precompute.py, -1 core/laning_scenario_precompute.py (resolve_patch narrowed).
+    assert sum(_CENSUS.values()) == 2389  # s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 602
-    assert sum(_CODES.values()) == 2391 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2389 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

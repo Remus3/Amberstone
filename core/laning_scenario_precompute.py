@@ -166,7 +166,7 @@ from agents.daemon_slayer.spike_markers import compute_spike_markers
 # per-cell recall/back-timing + spike-ETA economy block. Pure import (no cycle:
 # lead_projection imports nothing from core).
 from core import lead_projection as _lead
-from core.ds_patch_resolver import fallback_patch
+from core.ds_patch_resolver import fallback_patch, is_patch_name
 from core.failed_load_gate import FailedLoadGate
 from core.polled_json import atomic_write_text
 
@@ -970,16 +970,17 @@ def generate_table(
 def resolve_patch() -> str:
     """Read the active patch from current.txt.
 
-    A missing or empty file falls back to the newest patch directory
-    (core.ds_patch_resolver).
+    The file must hold one patch name (core.ds_patch_resolver.is_patch_name;
+    a UTF-8 BOM and surrounding whitespace are allowed). A missing, empty,
+    unreadable or non-UTF-8 file, or any other content (a path, ``..``, two
+    lines), falls back to the newest patch directory, so no table read and no
+    default output dir leaves the DS root (S144-Q-483).
     """
     try:
-        txt = _CURRENT_TXT.read_text(encoding="utf-8").strip()
-        if txt:
-            return txt
-    except Exception:  # noqa: BLE001 - fail-soft to fallback
-        pass
-    return fallback_patch(_DS_DIR)
+        txt = _CURRENT_TXT.read_text(encoding="utf-8-sig").strip()
+    except (OSError, ValueError):  # ValueError: UnicodeDecodeError
+        txt = ""
+    return txt if is_patch_name(txt) else fallback_patch(_DS_DIR)
 
 
 def _now_iso() -> str:
