@@ -1929,6 +1929,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   }
 
   // -- Staleness sweep -------------------------------------------------
+  // S144-U-978: the sweep runs every 500 ms but a label's words change at
+  // most once a second, so every write is made only when it changes
+  // something. A textContent or className set with the same value still
+  // swaps the text node / queues a class record for every observer on the
+  // page (the overlay field's among them, S144-U-977), and classList.remove
+  // followed by add() of the class just removed flipped a stale panel's
+  // class away and back twice a second. classList.toggle(name, force) runs
+  // no update when the class is already where force puts it.
+  function _setStalenessLabel(elm, text, cls) {
+    if (elm.textContent !== text) elm.textContent = text;
+    if (elm.className !== cls) elm.className = cls;
+  }
   function applyStaleness() {
     const now = Date.now() / 1000;
     for (const [panelKey, elm, rootElm] of [
@@ -1938,20 +1950,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // NEXT panel's rows are retired.
     ]) {
       const touched = state.lastTouch[panelKey];
-      if (!touched) {
-        elm.textContent = "-";
-        elm.className = "staleness";
-        rootElm.classList.remove("stale", "severe");
-        continue;
+      let klass = "";
+      let text = "-";
+      if (touched) {
+        const age = Math.round(now - touched);
+        const c = CADENCE[panelKey];
+        klass = "fresh";
+        if (age >= c.severe) klass = "severe";
+        else if (age >= c.stale) klass = "stale";
+        text = age + "s";
       }
-      const age = Math.round(now - touched);
-      const c = CADENCE[panelKey];
-      let klass = "fresh";
-      rootElm.classList.remove("stale", "severe");
-      if (age >= c.severe) { klass = "severe"; rootElm.classList.add("severe"); }
-      else if (age >= c.stale) { klass = "stale"; rootElm.classList.add("stale"); }
-      elm.textContent = age + "s";
-      elm.className = "staleness " + klass;
+      rootElm.classList.toggle("stale", klass === "stale");
+      rootElm.classList.toggle("severe", klass === "severe");
+      _setStalenessLabel(elm, text, klass ? "staleness " + klass : "staleness");
     }
   }
   setInterval(applyStaleness, 500);
