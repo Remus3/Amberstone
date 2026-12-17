@@ -146,6 +146,33 @@ def receipt_session_id(raw: object) -> str | None:
     return raw.strip() or None
 
 
+# S144-P-1268: a git object name, abbreviated (7, git's default) up to a full
+# SHA-256 id (64). ASCII only: \d and str.isalnum would admit full-width digits.
+_DONE_SHA_RE = re.compile(r"[0-9a-f]{7,64}", re.ASCII)
+
+
+def done_sha(raw: object) -> str:
+    """Return a cycle's reported sha as a lower-case 7..64 hex id, else ""."""
+    # "" is the controller's cue to read HEAD itself (`rec.sha or head()`).
+    # DONE_SCHEMA types sha as any string, so model text must not stand in
+    # for a commit: it would steer the no-progress guard and the audit range.
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip().lower()
+    return text if _DONE_SHA_RE.fullmatch(text) else ""
+
+
+def _cycle_sha(cycle: int, raw: object, log: Callable[[str], object]) -> str:
+    """Return done_sha(raw), logging a present value it refuses."""
+    sha = done_sha(raw)
+    # Absent (None) or empty ("", what done_sentinel writes when git fails)
+    # is no report at all; anything else refused is junk worth a log line.
+    if not sha and raw is not None and (raw or not isinstance(raw, str)):
+        log(f"cycle {cycle}: done sha {_clipped_repr(raw)} is not a commit id "
+            "(7-64 hex); the controller reads HEAD instead")
+    return sha
+
+
 def _cycle_cost(cycle: int, raw: object, log: Callable[[str], object]) -> float:
     """Return receipt_usd(raw), logging a present value it refuses."""
     cost = receipt_usd(raw)
@@ -1285,7 +1312,7 @@ class AhkExecutor:
             done["summary"] = stamped
         return DoneRecord(
             cycle=cycle,
-            sha=done.get("sha") or "",
+            sha=_cycle_sha(cycle, done.get("sha"), self.log),
             tests_pass=done.get("tests_pass", "?"),
             regressions=bool(done.get("regressions")),
             raw=done,
@@ -1616,7 +1643,7 @@ class SdkExecutor:
             raw["summary"] = stamped
         return DoneRecord(
             cycle=cycle,
-            sha=str(so.get("sha") or ""),
+            sha=_cycle_sha(cycle, so.get("sha"), self.log),
             tests_pass=str(so.get("tests_pass", "?")),
             regressions=bool(so.get("regressions")),
             cost_usd=cost,
