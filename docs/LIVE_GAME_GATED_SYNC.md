@@ -1670,6 +1670,53 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   Retribution credit in the responses (the field the producer names when it lands) is 0 for the
   first and positive for the second. SUBSTITUTION CHECK: as G2-08 (an
   in-process `compute_dps` call, or the drained midpoint measurement, answers COMPUTES, not SENT).
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 256, S144-G-186, read at `c3cd83a59`;
+  NOT a tick; no game, RC :8888 and DS :8860 not answering at 2026-12-03T22:42-06:00).** The
+  cycle-86 block above was read at local main `ba0df749f`, and its RM-1338 sentence names the
+  16.21.1 -> 16.22.1 move; DS has since moved to `16.23.1`, ENGINE `1.292.0`
+  (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS
+  (blocked on wiring; the ruled live HP feed is still absent). (1) Still zero hits for
+  `assume_caster_lowhp` in `agents/daemon_slayer/server.py`, so no DS HTTP route parses it. (2) Every
+  non-test `.py` hit is inside `agents/daemon_slayer/`: the two entry points are still
+  `compute_burst_damage` (`burst.py` :533, forwarded at :729 and into `total_missing_hp_bonus_ad`
+  at :832) and `compute_dps` (`dps.py` :807, consumed at :1131); the other hits are comments or notes
+  (`_effects_data.py`, `_effects_types.py`, `_rune_offense_grants.py`). No `.js` / `.mjs` / `.json`
+  file names it, and `core/daemon_slayer_client.py` does not, so no live caller can arm it.
+  (3) `total_missing_hp_bonus_ad` (`dps.py` :743) still takes no caster HP input and still reads
+  the fixed `_ASSUMED_CASTER_MISSING_HP` 0.35 against `_RETRIBUTION_CAP_MISSING_HP` 0.70 (:129-130,
+  used at :781). (4) `caster_missing_hp_pct` is still the third entry of
+  `dashboard/routes_state.py` `_DS_PREVIEW_SEAM_FLOATS` (:992-996), the R5 heal-amp preview input,
+  not this seam. (5) The Retribution value did NOT move again at 16.23.1: the tracked `16.23.1` and
+  `16.22.1` `items.json` both read "Gain up to 10% increased Attack Damage based on your percent
+  missing Health" for 2501 (3300 gold), and `_effects_data.py` still carries
+  `missing_hp_ad_amp_max_pct` 0.10 for SR 2501 (:1959) and 0.175 for Arena 447111 (:3139). NEW
+  number, in-process and so COMPUTES only: `total_missing_hp_bonus_ad` on 100.0 total AD returns
+  5.0 for 2501 with the seam ON (0.10 x 0.35 / 0.70), 0.0 with it OFF, 8.75 for 447111 ON, and 0.0
+  for a build without Bloodmail (3071) ON; so the midpoint guess now credits +5.00 pct of total AD
+  at SR, not the drained +6.00, and a producer's recorded body graded under the predicate above
+  should expect the 10 pct ceiling (up to +10.00 pct at 70 pct missing HP). Precondition, predicate
+  and substitution check above are unchanged (S144-G-186, PREP, not a tick).
+  **AGE RE-CHECK 2026-12-14 at DS 16.24.1 (lane 9 s144 cycle 271, S144-G-199, read at `7292cc480`;
+  NOT a tick; no game: RC :8888 answered curl 000 and :2999 refused at 2026-12-14T00:02-06:00).**
+  The cycle-256 block above was read at DS `16.23.1`, ENGINE `1.292.0`; DS now reads `16.24.1`,
+  ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`, and
+  `/health` on :8860). The verdict HOLDS (blocked on wiring). (1) Still zero hits for
+  `assume_caster_lowhp` in `agents/daemon_slayer/server.py` and in `core/daemon_slayer_client.py`,
+  and no `.js` / `.mjs` / `.json` file names it. (2) The non-test `.py` hits are the same set at the
+  same lines: `burst.py` :533 / :729 / :832 (plus the :821 comment), `dps.py` :807 / :1131 (plus the
+  :126 / :128 / :1121 comments), and comment-only hits in `_effects_data.py`, `_effects_types.py`
+  and `_rune_offense_grants.py`. (3) `total_missing_hp_bonus_ad` is still at `dps.py` :743 with
+  signature `(item_ids, total_ad, assume_caster_lowhp=False, caster_ctx=None)`, so still no caster
+  HP input; the constants are still 0.70 / 0.35 at :129-130, used at :781. (4)
+  `caster_missing_hp_pct` is still the third entry of `dashboard/routes_state.py`
+  `_DS_PREVIEW_SEAM_FLOATS` (:992-996). No commit touched `dps.py`, `burst.py`, `_effects_data.py`
+  or `routes_state.py` since `c3cd83a59`, so every cite above stands. (5) Retribution did not move:
+  the tracked `16.24.1` `items.json` entry for 2501 is parsed-equal to the `16.23.1` one ("Gain up
+  to 10% increased Attack Damage based on your percent missing Health", 3300 gold), 447111 is
+  parsed-equal too, and `_effects_data.py` still carries 0.10 (:1959) and 0.175 (:3139). The
+  in-process numbers (COMPUTES only) reproduce exactly: 5.0 for 2501 ON, 0.0 OFF, 8.75 for 447111
+  ON, 0.0 for 3071 ON, on 100.0 total AD. Precondition, predicate and substitution check above are
+  unchanged (S144-G-199, PREP, not a tick).
 - **G2-19** `[BLOCKED ON WIRING 2026-11-06]` (was B3) DSV2/3/4 `assume_takedown` / `assume_squishy_target` / `assume_ability_amp` on the
   BURST scorer `burst.py rank_items_by_burst` (NOT rank.py). Transport WIRED (OQ17). R70 added the
   Hollow Radiance Desolate takedown eruption (6664/226664) to the `assume_takedown` stream - confirm an
@@ -1771,6 +1818,68 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   clauses are engine work with no live half until a stack source exists (no RC reader of one exists;
   whether `:2999` exposes one was NOT probed this cycle, no game was up); a human may move them under
   "Not actually live-gated" or to the DS roadmap.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 250, S144-G-179, read at `4eadd7b4d`;
+  NOT a tick).** The cycle-124 block above was read at ENGINE `1.291.0` / patch `16.22.1`; DS has
+  since moved to `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`,
+  `agents/daemon_slayer/__init__.py`). The verdict HOLDS; only line cites drifted. (1) Re-derived
+  cites: `rank_items` takes the flag at `agents/daemon_slayer/rank.py:1002` (was `:1001`) and
+  forwards it to BOTH `compute_dps` calls at `:1266` and `:1392` (were `:1252` / `:1378`), rationale
+  comment `:1198-1207` (was `:1184-1193`). The server still parses it on exactly three routes:
+  `_route_dps` `agents/daemon_slayer/server.py:711` (was `:706`, default False), `_route_rank` `:873`
+  (was `:868`, default False; `apply_extra_shot_procs` beside it at `:874`) and `_route_rank_onhit`
+  `:2228` (was `:2223`, default TRUE); no fourth route parses it. RC side: `rank_for` flag
+  `core/daemon_slayer_client.py:729` (was `:728`), body key only when True `:835-836` (was
+  `:834-835`), `apply_extra_shot_procs` `:730` / `:837-838`; `rank_for_primary_archetype` flag `:3111`
+  (was `:3058`, default False, forwarded to `rank_for` at `:3567-3568`); the onhit branch still
+  hard-codes `apply_passive_damage=True` into `rank_onhit_for` at `:3459` (was `:3406`). Not named
+  before: `dps_for` (`:3614`, flag `:3637` default False, body key `:3707-3708`, sends `/dps`) has
+  carried the same default-OFF key since 2026-07-25; no non-test caller passes it True. `git grep` of
+  `apply_passive_damage` in `*.py` / `*.js` / `*.mjs` outside `core/daemon_slayer_client.py`,
+  `agents/daemon_slayer/` and `tests/`: still only `tools/gated_ds_flag_eyeball.py:10` / `:97`, so
+  the onhit branch is still the ONE live-app sender. (2) COUNTS REPRODUCE in-process: registry
+  `_PASSIVE_DAMAGE_OVERRIDES` 34 entries, 26 cadence `on_hit`; allowlist `_AA_ROUTED_ON_HIT_KEYS`
+  (`agents/daemon_slayer/_passive_damage_overrides.py:1324`, was `:1205`) 6 keys (Akshan P, Gwen P,
+  Kayle E, KogMaw W, Orianna P, Warwick P), so 20 on_hit entries stay unrouted; `aa_routed_on_hit_entry`
+  (`:1343`) returns None for Lux, Ziggs, Akali and Khazix. `assumed_stacks` still a build-time
+  constant on the same 4 per-stack entries (Orianna 1.0 and Kaisa 2.0 on_hit, Darius 3.0 and Twitch
+  3.0 dot); fold now `:1242` (was `:1123`). `compute_dps` still reads only the allowlist
+  (`agents/daemon_slayer/dps.py:1668` `if apply_passive_damage:` -> `aa_routed_on_hit_entry(` `:1676`;
+  was `:1632-1660`). (3) `core.archetype_picks.get_archetype_for` (`core/archetype_picks.py:798`,
+  default source): Gwen / Kayle / KogMaw `onhit`, Akshan / Kaisa `carry`, Warwick `bruiser`, Orianna
+  `mage` - identical to cycle 124, so the same three champions are the only live senders and the
+  Akshan / Warwick / Orianna credit still reaches no live surface. The PREDICATE, EVIDENCE and
+  SUBSTITUTION lines above stand unchanged; still graded only after a producer flips the carry flag.
+  Whether `:2999` exposes a stack count is still NOT probed (no game). Live probe
+  2026-12-03T18:40-06:00: RC `:8888` `/api/state` curl status 000, `:2999` allgamedata 000, DS
+  `:8860` `/health` empty; no game.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 266, S144-G-194, read at `62d19b5dc0`;
+  NOT a tick).** The cycle-250 block above was read at ENGINE `1.292.0` / patch `16.23.1`; DS is now
+  `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS. Since `4eadd7b4d` only `agents/daemon_slayer/server.py` and
+  `core/daemon_slayer_client.py` changed among the files the block cites (s185 C35 loopback bind,
+  C45a log redaction / runtime paths, REL-7); `rank.py`, `dps.py`, `_passive_damage_overrides.py` and
+  `core/archetype_picks.py` are byte-unchanged. (1) Re-derived cites: `rank.py` flag `:1002`,
+  forwards `:1266` / `:1392` (unchanged). Server parses it on exactly three routes: `_route_dps`
+  `:713` (was `:711`, default False; `apply_extra_shot_procs` `:714`), `_route_rank` `:875` (was
+  `:873`, default False; extra shot `:876`), `_route_rank_onhit` `:2230` (was `:2228`, default TRUE);
+  no fourth route. RC side: `rank_for` (`:713`) flag `:747` (was `:729`), body key only when True
+  `:853-854` (was `:835-836`), extra shot `:748` / `:855-856`; `rank_for_primary_archetype` (`:3066`)
+  flag `:3129` (was `:3111`, default False, forwarded `:3585-3586`); the onhit branch hard-codes
+  `apply_passive_damage=True` into `rank_onhit_for` at `:3477` (was `:3459`); `dps_for` (`:3632`)
+  flag `:3655` (was `:3637`, default False), body key `:3725-3726`. `git grep apply_passive_damage`
+  in `*.py` / `*.js` / `*.mjs` outside the client, `agents/daemon_slayer/` and `tests/`: still only
+  `tools/gated_ds_flag_eyeball.py:10` / `:97`, so the onhit branch is still the ONE live-app sender.
+  (2) COUNTS REPRODUCE in-process: `_PASSIVE_DAMAGE_OVERRIDES` 34 entries, 26 cadence `on_hit`;
+  `_AA_ROUTED_ON_HIT_KEYS` (`:1324`) 6 keys (Akshan P, Gwen P, Kayle E, KogMaw W, Orianna P, Warwick
+  P), so 20 on_hit entries stay unrouted; `aa_routed_on_hit_entry` (`:1343`) None for Lux, Ziggs,
+  Akali, Khazix. `assumed_stacks` still a constant on the same 4 per-stack entries (Orianna 1.0 and
+  Kaisa 2.0 on_hit, Darius 3.0 and Twitch 3.0 dot), fold `:1242`; `compute_dps` reads only the
+  allowlist (`dps.py:1668` -> `aa_routed_on_hit_entry(` `:1676`). (3) `get_archetype_for`
+  (`core/archetype_picks.py:798`, source `default`): Gwen / Kayle / KogMaw `onhit`, Akshan / Kaisa
+  `carry`, Warwick `bruiser`, Orianna `mage` - identical, so the Akshan / Warwick / Orianna credit
+  still reaches no live surface. PREDICATE, EVIDENCE and SUBSTITUTION lines stand unchanged; the
+  `:2999` stack-count question is still NOT probed (no game). Live probe 2026-12-13T21:27-06:00: RC
+  `:8888` `/api/state` 000, `:2999` allgamedata 000, DS `:8860` `/health` 000, no League process.
 - **G2-22** (was B4) Anti-tank P3.2 - call `antitank.compute_antitank_live` with the live build +
   eyeball scaled %max-HP magnitudes. R93 added Darius E (Apprehend) as a PERCENT_PEN/SUSTAINED row
   (compute_antitank 0.0 -> 0.455, shreds_resist True), so this same eyeball surfaces Darius' shred.
@@ -1813,6 +1922,48 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `game_time_s`, mode and queue. SUBSTITUTION: a DS reply computed by hand from the live item list
   answers only whether the axis COMPUTES; it proves nothing about whether RC SENT the build, and a
   rendered score that equals the static `compute_antitank` value is the static path, not this row.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 249, S144-G-178, read at `8e7ebcce4`;
+  NOT a tick).** The cycle-123 block above was read at ENGINE `1.291.0` / patch `16.22.1`; DS has
+  since moved to `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`,
+  `agents/daemon_slayer/__init__.py`). The verdict HOLDS; only line cites drifted. (1) PRODUCER WIRED,
+  CONSUMER NOT, re-derived: `compute_antitank` is now `agents/daemon_slayer/antitank.py:732` (was
+  `:730`) and `compute_antitank_live` `:829` (was `:823`); `_route_antitank` is
+  `agents/daemon_slayer/server.py:2701` (was `:2696`), its live branch `if item_ids:` `:2736` ->
+  `compute_antitank_live(` `:2739`, static `compute_antitank(` `:2746`, route table entry `:3263`
+  (was `:3258`). `git grep` of the literal `/anti-tank` and of `compute_antitank_live` in `*.py` /
+  `*.js` / `*.mjs` outside `agents/daemon_slayer/` and `tests/`: still 0 hits each. Every RC consumer
+  still calls the STATIC axis with no build: `core/ds_antitank_hint.py:98` (`build_antitank_hint`),
+  reached from `dashboard/_deterministic_coaching.py:1383` (ARAM), `core/ds_coach_shadow.py:128`,
+  `core/ds_capability_gap.py:106` and `core/build_order_variants.py:258`; plus
+  `core/comp_coverage.py:348` directly. (2) NUMBERS REPRODUCE in-process (`DataSnapshot.load()`,
+  patch `16.23.1`; compute half only, DS `:8860` not answering, so no served-engine cross-check):
+  static -> `compute_antitank_live(snap, champ, 11, items)`: Darius 0.455 -> 0.455 (["3071"],
+  PERCENT_PEN, shreds_resist True), Gwen 0.85 -> 0.915 (["3089"]; ARAM same), Kog'Maw 0.926 -> 0.952
+  (["3089"]), Vi 1.11 -> 1.16293 and Camille 0.745 -> 0.7918304 (["3071"]), Vayne 0.95 -> 0.95
+  (control) - identical to cycle 123. Not recorded before: Kog'Maw's `top_kind` reads SHRED static
+  and MAX_HP live (the AP ratio lifts W past the shred), so a rendered `top_kind` alone can also
+  tell the two paths apart for that champion. The PREDICATE, EVIDENCE and SUBSTITUTION lines above
+  stand unchanged; still graded only after a producer lands. Live probe 2026-12-03T18:10-06:00:
+  RC `:8888` `/api/state` curl status 000, `:2999` allgamedata 000, no League process; no game.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 265, S144-G-193, read at `57d4b0148b`;
+  NOT a tick).** The cycle-249 block above was read at ENGINE `1.292.0` / patch `16.23.1`; the s186 C1
+  bump (`3617283640`) moved DS to `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`,
+  `agents/daemon_slayer/__init__.py`). The verdict HOLDS. (1) Cites that MOVED, all in
+  `agents/daemon_slayer/server.py` (+2): `_route_antitank` `:2703` (was `:2701`), `if item_ids:`
+  `:2738` (was `:2736`) -> `compute_antitank_live(` `:2741` (was `:2739`), static
+  `compute_antitank(` `:2748` (was `:2746`), route table entry `:3265` (was `:3263`). Cites that
+  HOLD: `antitank.py:732` / `:829`, `core/ds_antitank_hint.py:98`,
+  `dashboard/_deterministic_coaching.py:1383`, `core/ds_coach_shadow.py:128`,
+  `core/ds_capability_gap.py:106`, `core/build_order_variants.py:258`, `core/comp_coverage.py:348`.
+  `git grep` of `/anti-tank` and `compute_antitank_live` in `*.py` / `*.js` / `*.mjs` outside
+  `agents/daemon_slayer/` and `tests/`: still 0 hits, so still no producer. (2) NUMBERS REPRODUCE
+  in-process (`DataSnapshot.load()`, patch `16.24.1`; compute half only, DS `:8860` not answering):
+  static -> live L11 Darius 0.455 -> 0.455 (["3071"], PERCENT_PEN, shreds_resist True), Gwen 0.85 ->
+  0.915 (["3089"]; ARAM same), Kog'Maw 0.926 -> 0.952 (["3089"]; top_kind SHRED -> MAX_HP), Vi 1.11
+  -> 1.16293 and Camille 0.745 -> 0.7918304 (["3071"]), Vayne 0.95 -> 0.95 (control) - identical to
+  cycles 123 and 249. PREDICATE, EVIDENCE and SUBSTITUTION above stand unchanged. Live probe
+  2026-12-13T20:57-06:00: `:8888` `/api/state` 000, `:2999` allgamedata 000, `:8860` 000, no League
+  process; no game.
 - **G2-23** `[NEW ROW 2026-07-18 - 12 seam obligations that had NO checklist row]` Item-side
   survivability/burst seam BATTERY. All twelve shipped default-OFF between 2026-07-10 and 2026-07-14
   with an OWED operator flip-eyeball recorded ONLY in the live-flip ledger below. They share one
@@ -1889,6 +2040,72 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   predicate: they need a ranker kwarg (a) or a route (c) first, which is DS engine work (Tier-2),
   not a game. PROPOSAL, NOT A MOVE: a human may file (a) and (c)
   as DS seam rows and narrow this battery to group (b).
+
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 251, S144-G-180, read at `e113becb6`;
+  NOT a tick; no game, RC :8888, :2999 and DS :8860 not answering).** The cycle-125 block above was
+  read at ENGINE `1.291.0` / patch `16.22.1`; DS has since moved to `16.23.1`, ENGINE `1.292.0`
+  (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS; only
+  line cites drifted. (1) DEFAULTS: all twelve still default False, measured in-process with
+  `inspect.signature`. The `compute_ehp` (`agents/daemon_slayer/ehp.py:1391`) keyword defaults moved
+  +9: kaenic `:1427`, eclipse `:1432`, seraphs `:1444`, fimbulwinter `:1450`, omnivamp `:1473`,
+  revive `:1482`, stasis `:1494`, spell_shield `:1505`, mana_health `:1516`, resist_grants `:1525`,
+  bonus_hp_amp `:1535`; the burst flag is `agents/daemon_slayer/burst.py:545` (was `:542`). (2) STILL
+  A BODY KEY, NOT A RESTART: `_opt_bool` is `agents/daemon_slayer/server.py:547` (was `:542`); the
+  one `os.environ` read in `server.py` (`:3745`) is the log-file override and names none of the
+  twelve. (3) TRANSPORT, same three-way split. (a) `/ehp` ONLY (6): `_route_ehp` (`:911`) parses
+  revive / stasis at `:1058-1059` (was `:1053-1054`) and kaenic / eclipse / seraphs / fimbulwinter
+  at `:1124-1128` (was `:1119-1123`); `rank_items_by_ehp` (`ehp.py:3207`, was `:3194`),
+  `compute_hybrid` and `rank_items_by_hybrid` take none of the six (`inspect.signature`). (b)
+  RANKER-REACHABLE (5): spell_shield / mana_health / resist_grants / bonus_hp_amp are parsed by
+  `_route_ehp` `:991-1002`, `_route_rank_tank` (`:1207`) `:1277-1288` (was `:1272-1283`),
+  `_route_hybrid` (`:1517`) `:1568-1579` (was `:1563-1574`) and `_route_rank_bruiser` (`:1656`)
+  `:1721-1732` (was `:1716-1727`); omnivamp by `_route_ehp` `:1016` and `_route_rank_tank` `:1299`
+  (were `:1011` / `:1294`), sustain-only comment `:1295-1298`, `/rank-tank` score_by set
+  `:1255-1256`, `/rank-bruiser` blended / cc_blended only at `:1703-1705` (was `:1698-1700`).
+  spell_shield still discounts only the running `cc_total` that feeds `cc_blended_ehp`
+  (`ehp.py:2624-2625`; the old `:1490-1496` cite pointed at the kwarg block, not the discount), and
+  the bruiser ranker reads it at `agents/daemon_slayer/hybrid.py:1377-1388` (was `:1384-1388`;
+  `score_by == "cc_blended"` at `:1382`), `compute_hybrid` at `:638-640`. (c) NO ROUTE (1):
+  `assume_item_lowhp_magic_crit` still has zero hits in `server.py` and under `core/` (git grep this
+  cycle); its consumers are `compute_burst_damage` (`burst.py:510`, flag `:545`, use `:856`) and the
+  documented-inert `agents/daemon_slayer/ability_dps.py:1588-1598` (was `:1508-1518`). (4) STILL NO
+  LIVE SENDER: `ehp_for` (`core/daemon_slayer_client.py:1133`, was `:1131`) and `hybrid_for`
+  (`:2191`) have zero non-test callers; `rank_for_primary_archetype` (`:3048`) takes none of the
+  twelve, and its tank branch (`rank_tank_for`, `:3221-3234`, was `:3168-3180`) and bruiser branch
+  (`rank_bruiser_for`, `:3265-3282`, was `:3212-3229`) forward none; `recommend_defensive_items_via_ehp`
+  (`core/defensive_picks.py:507`, was `:351`) calls `rank_tank_for` at `:565` (was `:402`) with none
+  and still has no production caller (its only non-test hits are its own def and the module
+  docstring `:10`). The client is the only tracked non-doc file outside `agents/daemon_slayer/` and
+  `tests/` that names any of the twelve. So a game today still shows none of them on any surface;
+  the READY predicate, EVIDENCE and SUBSTITUTION check above are unchanged and are graded only after
+  a producer flips a group-(b) flag. The PROPOSAL above is unchanged.
+
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 267, S144-G-195, read at `59a0255059`;
+  NOT a tick; a TFT game was up, mode TFT, which proves nothing on this SR / ARAM item battery).**
+  The cycle-251 block above was read at ENGINE `1.292.0` / patch `16.23.1`; DS is now `16.24.1`,
+  ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The
+  verdict HOLDS; only the `server.py` (+2) and client (+18) cites drifted. (1) DEFAULTS: all twelve
+  still default False (`inspect.signature`); `ehp.py` and `burst.py` cites are unchanged (`compute_ehp`
+  `:1391`, kaenic `:1427` through bonus_hp_amp `:1535`; `compute_burst_damage` `:510`, flag `:545`,
+  use `:856`). (2) STILL A BODY KEY: `_opt_bool` is `server.py:549`; the one `os.environ` read
+  (`:3753`) is the log-file override and names none of the twelve. (3) TRANSPORT, same split. (a)
+  `/ehp` ONLY (6): `_route_ehp` (`:913`) parses revive / stasis at `:1060-1061` and kaenic / eclipse
+  / seraphs / fimbulwinter at `:1126-1130`; `rank_items_by_ehp` (`ehp.py:3207`), `compute_hybrid`
+  (`hybrid.py:383`) and `rank_items_by_hybrid` (`:938`) take none of the six. (b) RANKER-REACHABLE
+  (5): parsed by `_route_ehp` `:993-1004`, `_route_rank_tank` (`:1209`) `:1279-1290`,
+  `_route_hybrid` (`:1519`) `:1570-1581`, `_route_rank_bruiser` (`:1658`) `:1723-1734`; omnivamp by
+  `_route_ehp` `:1018` and `_route_rank_tank` `:1301`, sustain-only comment `:1297-1300`, `/rank-tank`
+  score_by set `:1257-1258`, `/rank-bruiser` blended / cc_blended only at `:1705-1707`; `ehp.py`
+  `:2624-2625` and `hybrid.py:1377-1388` / `:638-640` unchanged. (c) NO ROUTE (1):
+  `assume_item_lowhp_magic_crit` still has zero hits in `server.py` and under `core/` (git grep);
+  `ability_dps.py:1588-1598` still documented-inert. (4) STILL NO LIVE SENDER: `ehp_for`
+  (`core/daemon_slayer_client.py:1151`) and `hybrid_for` (`:2209`) have zero non-test callers;
+  `rank_for_primary_archetype` (`:3066`) takes none of the twelve, its tank call (`rank_tank_for`,
+  `:3239-3252`) and bruiser call (`rank_bruiser_for`, `:3283-3301`; its `_bruiser_hp_kwargs` spread
+  `:3279-3282` carries only `target_current_hp_pct`) forward none; `recommend_defensive_items_via_ehp`
+  (`core/defensive_picks.py:507`, call `:565`) is unchanged with no production caller. The client is
+  still the only tracked non-doc file outside `agents/daemon_slayer/` and `tests/` naming any of the
+  twelve. The READY predicate, EVIDENCE, SUBSTITUTION check and PROPOSAL above are unchanged.
 - **G2-24** (was B47b) R108 `assume_item_general_dr` - item UNTARGETED GENERAL %DR (Celestial
   Opposition 3869 "Blessing" 35% melee / 25% ranged + Crown of the Shattered Queen 664644 "Safeguard"
   40%), the ONLY item DR lane that touches the TRUE denominator. **PARTIAL 2026-07-18.**
@@ -1941,6 +2158,69 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `1/(1 - dr * 0.4)` and so answers COMPUTES, not UPTIME. A dashboard render answers neither. One
   screenshot of the icon proves it can be up, not how long it stays up. The Arena 444644 magnitude
   stays GATE 5 (G5-08, re-checked s144 S144-G-105).
+
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 252, S144-G-181, read at `02addf734`;
+  NOT a tick; no game, RC :8888, :2999 and DS :8860 not answering).** The cycle-129 block above was
+  read at ENGINE `1.291.0` / patch `16.22.1`; DS has since moved to `16.23.1`, ENGINE `1.292.0`
+  (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS. (1)
+  REGISTRY: `_GENERAL_DR_UPTIME` is still `0.4` and `_ITEM_GENERAL_DR` still maps `3869` to
+  `(0.35, 0.25)` and `664644` to `(0.40, 0.40)` (imported in-process). CLARIFICATION of the block
+  above: `444644` is NOT a key of `_ITEM_GENERAL_DR`; it sits in `_GENERAL_DR_UNSOURCED_MIRRORS`
+  (`{444644, 4644, 224644}`), a documented exclusion that prices the identity 1.0. (2) FEEDS at
+  16.23.1 (`data/daemon_slayer/16.23.1/items.json`): 3869 Celestial Opposition maps 11 and 453, prose
+  still magnitude-free ("Reduce incoming champion damage for 2 seconds after taking damage from a
+  champion"); 664644 map 11, "reducing incoming champion damage by 40%", persists 3 s; 444644 map 30
+  only, 90%; 4644 and 224644 no live map, 40%. The 16.23.1 `items_meraki.json` `items` payload is
+  identical to the 16.22.1 copy (320 items; only `patch` / `fetched_at` differ): 3869 still
+  `{{rd|35%|25%}}`, and its one Crown row is still keyed 444644 at "50%, lingering for 3 seconds".
+  (3) MECHANISM, re-measured in-process at `DataSnapshot.load()` patch 16.23.1, `compute_ehp` L13,
+  `true_ehp` on vs off: Soraka [3869, 3082] +11.11% (mult 0.90), Sion [3869, 3082] +16.28% (mult
+  0.86), both [3082] controls +0.00% (mult 1.0); Lux [664644] +19.05% (mult 0.84 =
+  1 - 0.40 * 0.4). Same caveat as above: these are the DR identity restating the constants and say
+  nothing about uptime. (4) STILL NO LIVE PRODUCER (`inspect.signature`, default `False` in every
+  one): DS `ehp.compute_ehp` (`agents/daemon_slayer/ehp.py:1391`), `ehp.rank_items_by_ehp` (`:3207`),
+  `hybrid.compute_hybrid` (`agents/daemon_slayer/hybrid.py:383`), `hybrid.rank_items_by_hybrid`
+  (`:938`); `server.py` parses it in `_route_ehp` (`:1003`), `_route_rank_tank` (`:1289`),
+  `_route_hybrid` (`:1580`) and `_route_rank_bruiser` (`:1733`); client `rank_tank_for`
+  (`core/daemon_slayer_client.py:909`), `ehp_for` (`:1133`), `rank_bruiser_for` (`:1517`) and
+  `hybrid_for` (`:2191`) take it. `rank_for_primary_archetype` (`:3048`) does not, and its tank
+  (`:3221`) and bruiser (`:3265`) calls forward it nowhere (the client's eight hits are the four
+  signatures and their four body forwards, `:967` / `:1110` / `:1172` / `:1350` / `:1577` / `:1674`
+  / `:2235` / `:2316`). `dispatch_for_coach` lives in `coach_integration/archetype_dispatch.py:289`
+  (not the client) and does not take it. `recommend_defensive_items_via_ehp`
+  (`core/defensive_picks.py:507`) calls `rank_tank_for` at `:565` without it and still has no
+  production caller. `_DS_PREVIEW_SEAM_BOOLS` (`dashboard/routes_state.py:978`) does not list it, and
+  outside `agents/daemon_slayer/`, the client, `tests/` and docs no tracked file names it (git grep
+  this cycle). (5) The pixel source stands: the Live Client API still carries no buffs
+  (`dashboard/_liveclient.py:334`). The READY drain, PREDICATE, EVIDENCE and SUBSTITUTION check above
+  are unchanged.
+
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 268, S144-G-196, read at `4ff613181`;
+  NOT a tick; a TFT game was up, PREP only, nothing of it watched; DS :8860 `/health` 16.24.1 /
+  `1.293.0`).** The cycle-252 block above was read at patch `16.23.1` / ENGINE `1.292.0`; DS is now
+  `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS and every number is unchanged. (1) REGISTRY (imported in-process):
+  `_GENERAL_DR_UPTIME` `0.4`; `_ITEM_GENERAL_DR` `3869` `(0.35, 0.25)`, `664644` `(0.40, 0.40)`;
+  `_GENERAL_DR_UNSOURCED_MIRRORS` `{444644, 4644, 224644}`. (2) FEEDS at 16.24.1: `items.json` maps
+  and prose for 3869 (maps 11 / 453, magnitude-free), 664644 (map 11, 40%), 444644 (map 30, 90%),
+  4644 and 224644 (no live map, 40%) read the same as the 16.23.1 copy; the 16.24.1
+  `items_meraki.json` `items` payload equals the 16.23.1 one (320 items; only `patch` /
+  `fetched_at` differ). (3) MECHANISM at `DataSnapshot.load()` patch 16.24.1, `compute_ehp` L13,
+  `true_ehp` on vs off: Soraka [3869, 3082] +11.11% (mult 0.90), Sion [3869, 3082] +16.28% (mult
+  0.86), both [3082] controls +0.00%, Lux [664644] +19.05% (mult 0.84). Still the DR identity, not
+  uptime. (4) STILL NO LIVE PRODUCER (`inspect.signature`, default `False` everywhere it is taken):
+  DS cites unchanged (`ehp.py:1391` / `:3207`, `hybrid.py:383` / `:938`). DRIFTED cites: `server.py`
+  parses it at `:1005` / `:1291` / `:1582` / `:1735` (+2 each); client `rank_tank_for` `:927`,
+  `ehp_for` `:1151`, `rank_bruiser_for` `:1535`, `hybrid_for` `:2209`, body forwards `:985` /
+  `:1128` / `:1190` / `:1368` / `:1595` / `:1692` / `:2253` / `:2334`, and `rank_for_primary_archetype`
+  `:3066` (still without it; tank call `:3239`, bruiser call `:3283`), all +18. Unchanged:
+  `dispatch_for_coach` (`coach_integration/archetype_dispatch.py:289`, does not take it),
+  `recommend_defensive_items_via_ehp` (`core/defensive_picks.py:507`, `rank_tank_for` at `:565`
+  without it, still no production caller), `_DS_PREVIEW_SEAM_BOOLS` (`dashboard/routes_state.py:978`,
+  does not list it); no tracked file outside `agents/daemon_slayer/`, the client, `tests/` and docs
+  names it (git grep this cycle). (5) The Live Client API still carries no buffs
+  (`dashboard/_liveclient.py:334`). The READY drain, PREDICATE, EVIDENCE and SUBSTITUTION check above
+  are unchanged.
 
 ### `[BATCH OVERLAY-PIXEL]` - overlay up, one screenshot pass
 
@@ -3393,6 +3673,34 @@ survivability flips below cannot roll otherwise.
   the operator's pane. NOT evidence: rendering `_csvBenchHtml` against a fixture or a replayed
   relay payload (the compute half). The precondition carried from G3-01 (vi) also binds: the
   launcher has been `halted` since 2026-11-01T02:17:21Z, so no agent and no bench data today.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 255, S144-G-185, read at `561c4053a`;
+  no game up, :8888 / :2999 / :8860 not answering at 2026-12-03T22:11-06:00; NOT a tick).** The
+  (iv) join above was read at index version `16.22.1`; RM-2126 (`2ce7851be`) has since moved the
+  tracked `web/data/champions_index.json` `version` to `16.23.1`, exactly the "patch bump that moves
+  the tracked index" case (iv) warns about. The join was re-run, read-only, against the main
+  checkout's gitignored mirror: `web/data/ddragon/` now holds ONLY a `16.23.1` dir (the 16.22.1 dir
+  is gone), and all 173 `byId` slugs have `web/data/ddragon/16.23.1/img/champion/<slug>.png`, 0
+  missing. So the precondition HOLDS at 16.23.1 and no mirror refresh is owed. Cites re-derived:
+  `ARAM_QUEUE_IDS` still holds 2400 (`lcu/champ_select_shape.py:60`; `"is_aram"` at `:439`),
+  `_csvBenchHtml` is now `web/js/panels/champ_select.js:1625` and its bench `<img>` with
+  `onerror` -> `display:none` is `:1655`, `_serve_web_asset` is `dashboard/routes_static.py:68`.
+  Launcher still `halted` (`ops/runtime/launcher_status.json` `state`, read 2026-12-03T22:12-06:00).
+  The predicate and the SUBSTITUTION rule above are unchanged; still re-run the join before the
+  champ select, because the mirror is pruned per patch.
+  **AGE RE-CHECK 2026-12-14 at DS 16.24.1 (lane 9 s144 cycle 272, S144-G-200, read at `bf61ec33a`;
+  no game up, :8888 and :2999 answering curl 000 at 2026-12-14T00:33-06:00, DS :8860 /health
+  patch 16.24.1 / ENGINE 1.293.0; NOT a tick).** The cycle-255 join above was read at index
+  version `16.23.1`; the s186 C1 patch bump (`3617283640`) has since moved the tracked
+  `web/data/champions_index.json` `version` to `16.24.1`, the same patch-bump case (iv) warns
+  about. The join was re-run, read-only, against the main checkout's gitignored mirror:
+  `web/data/ddragon/` now holds ONLY a `16.24.1` dir, and all 173 `byId` slugs have
+  `web/data/ddragon/16.24.1/img/champion/<slug>.png`, 0 missing. The precondition HOLDS at 16.24.1
+  and no mirror refresh is owed. Cites that HOLD (no commit touched `lcu/champ_select_shape.py`
+  since `561c4053a`): `ARAM_QUEUE_IDS` with 2400 at `:60`, `"is_aram"` at `:439`; `_csvBenchHtml`
+  at `web/js/panels/champ_select.js:1625` and its bench `<img>` `onerror` -> `display:none` at
+  `:1655`. Cite that MOVED: `_serve_web_asset` is now `dashboard/routes_static.py:74` (was `:68`).
+  Launcher still `halted` (`ops/runtime/launcher_status.json` `state`, read 2026-12-14T00:34-06:00).
+  The predicate and the SUBSTITUTION rule above are unchanged.
 - **G3-03** `[CS-SCENARIO - UNBLOCKED 2026-10-24 by RM-850; was BLOCKED ON WIRING the same day]` (was C2) Comp-verdict VARIANT
   branch still unobserved (SWAP + STAY validated at LGS2; never surfaced in-game 2026-07-04). Soundness
   discharged headless (OQ22). **WHY IT NEVER ROLLED (lane 9 PREP s133, source read at `373c693bb`,
@@ -3905,6 +4213,54 @@ survivability flips below cannot roll otherwise.
   doc's. (4) The live residual (how often allies consume the mark) still has no probe; the `eventdata`
   check above is unchanged. Idle: `/api/state` `mode_key` `client`, `liveclient` empty, LCU phase
   None at 2026-11-10 00:19 local; no game.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 248, S144-G-177, read at `953bdb854`;
+  NOT a tick).** The cycle-143 block above says "DS snapshot `16.22.1`"; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS. (1) STILL UNREACHABLE: in tracked non-test code `assume_ally_detonation` appears
+  only in `agents/daemon_slayer/burst.py` (`:537` kwarg, `:1270` gate), `dps.py` (`:811` kwarg,
+  `:1969` gate) and `_ally_detonation_overrides.py`; zero hits for `detonation` in
+  `agents/daemon_slayer/server.py` or `core/daemon_slayer_client.py`; `tests/test_ds_parity_map.py`
+  `_UNREACHABLE_OK` still lists it under `/burst` (`:88`) and `/dps` (`:89`). (2) MATH REPRODUCES
+  BYTE-EXACT in-process (compute half only; DS `:8860` `/health` returned an empty body, so no
+  served-engine cross-check this time), same call shape `compute_burst_damage(snap, "Leona", L,
+  item_ids=[3068, 3075], mode="ARAM")` vs the same plus `assume_ally_detonation=True`: L1 123.500 ->
+  138.700 (+15.200), L6 435.765 -> 467.590 (+31.825), L13 708.415 -> 763.515 (+55.100, +7.8%), L18
+  966.150 -> 1037.875 (+71.725) - identical to the cycle-143 numbers. Scope still ONE champion:
+  `_CHAMPION_DETONATION_OVERRIDES` (`:115`) = `['Leona']`, entry unchanged (`FLAT_MAGIC`, 32.0 / 151.0,
+  cadence 2.5), `_ITEM_DETONATION_OVERRIDES` and `_NONFIT_DETONATION_CANDIDATES` empty; Braum /
+  Nautilus / Thresh / Sett delta 0.0 at L13 under the flag. (3) CORRECTION (b) STILL OPEN, same
+  reason: the note (`_ally_detonation_overrides.py:122-123`) still cites `champion_abilities.json
+  16.13.1`; the 16.23.1 file (`data.Leona.P`) carries the same "32 : 151 (based on level)" text but
+  its header still reads `meraki_content_patch` `25.15` (frozen Meraki copy, RM-808), and the two
+  CommunityDragon tie-breakers still hold only `E` / `Q` / `R` / `W` for Leona (no `P`), with
+  `wiki_ability_stats.json` `Leona/Sunlight` still carrying no damage line. No local source confirms
+  32 : 151 at 16.23.1, so the re-anchor stays a DS-lane engine-data question. (4) The live residual
+  still has no probe. Idle: `:8888` curl rc 7 (refused) and `:2999` `allgamedata` empty at
+  2026-12-03T17:10-06:00; no game.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 264, S144-G-192, read at `af675336b`;
+  NOT a tick).** The cycle-248 block above says "at DS 16.23.1"; DS has since moved to `16.24.1`,
+  ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The
+  verdict HOLDS and every number is unchanged. (1) STILL UNREACHABLE: in tracked non-test code
+  `assume_ally_detonation` appears only in `agents/daemon_slayer/burst.py` (`:537` kwarg, `:1270`
+  gate), `dps.py` (`:811` kwarg, `:1969` gate) and `_ally_detonation_overrides.py`; zero hits for
+  `detonation` in `agents/daemon_slayer/server.py` or `core/daemon_slayer_client.py`;
+  `tests/test_ds_parity_map.py` `_UNREACHABLE_OK` still lists it under `/burst` (`:88`) and `/dps`
+  (`:89`). (2) MATH REPRODUCES BYTE-EXACT in-process (compute half only; DS `:8860` `/health` gave
+  curl status 000, so no served-engine cross-check), same call shape: L1 123.500 -> 138.700
+  (+15.200), L6 435.765 -> 467.590 (+31.825), L13 708.415 -> 763.515 (+55.100, +7.8%), L18 966.150 ->
+  1037.875 (+71.725). The call keeps the default target resists (`BurstResult.target_armor` /
+  `target_mr` read back 0.0 / 0.0), so Leona's own 16.24.1 armor change (`champions.json` `armor` 43
+  -> 38) is a defensive stat that cannot reach these numbers. Scope still ONE champion:
+  `_CHAMPION_DETONATION_OVERRIDES` (`:115`) = `['Leona']`, entry unchanged (`FLAT_MAGIC`, 32.0 /
+  151.0, cadence 2.5), `_ITEM_DETONATION_OVERRIDES` and `_NONFIT_DETONATION_CANDIDATES` empty; Braum
+  / Nautilus / Thresh / Sett delta 0.0 at L13 under the flag. (3) CORRECTION (b) STILL OPEN, same
+  reason: the note (`_ally_detonation_overrides.py:123`) still cites `champion_abilities.json
+  16.13.1`; the 16.24.1 file's `Leona.P` text still reads "32 : 151 (based on level)" but its header
+  still reads `meraki_content_patch` `25.15` (frozen Meraki copy, RM-808); `cdragon_spell_stats.json`
+  and `cdragon_ability_ratios.json` still hold only `E` / `Q` / `R` / `W` for Leona, and
+  `wiki_ability_stats.json` `Leona/Sunlight` still holds only `apiname` / `slot` / `spellshield`. (4)
+  The live residual still has no probe. Idle: `:8888` `/api/state` and `:2999` `allgamedata` both
+  gave curl status 000 at 2026-12-13T20:26:22-06:00; no game.
 - **G3-11** (was C11) cc_blended_ehp + cc_conditional ecosystem: the DATA-PATH half is validated live
   (DS /ehp cc_blended 5776 -> 2888 vs a real CC comp, 9 consumer surfaces grep-confirmed) but it is
   served only on the tank/bruiser scorer - a full close needs a **TANK/BRUISER PICK against a real CC
@@ -4671,6 +5027,47 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   models the TARGET's shield (`_lifeline_target_shield.py` docstring); a label slip only, outside
   this lane's write set (S144-G-133). The row's first paragraph carries a real match id; this
   re-check does not repeat it, and scrubbing it belongs to RM-906.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 253, S144-G-182, read at `830f5fffa`;
+  NOT a tick; no game, RC :8888, :2999 and DS :8860 not answering at 2026-12-03T20:41-06:00).** The
+  cycle-145 block above was read at ENGINE `1.291.0` / patch `16.22.1`; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The CLOSED verdict HOLDS and the measurement reproduces to the cent. (1) REPRODUCES (in-process,
+  `DataSnapshot.load()` reads patch `16.23.1`): the same Yone target build reads `compute_ehp` lvl18
+  hp 2405.00 / armor 141.20 / mr 66.85; the same Fizz burst build with that target reads
+  `compute_burst_damage` lvl18 3330.26 -> 2630.26, delta -700.00, and with no target modelled
+  4488.00 -> 3788.00. `target_lifeline_shield` reads 700.00 at lvl18 and 400.00 at lvl9; Sterak 3053
+  0.00 at `target_bonus_hp=0` and 1200.00 at 2000; Maw 3156 200.00 and 425.00 at 150 bonus AD. The
+  6673 / 3053 / 3156 records are parsed-dict equal across the `16.22.1` and `16.23.1` copies of both
+  `items.json` and `items_meraki.json`, so nothing moved underneath the numbers. (2) CITES DRIFTED
+  AGAIN, CONSUMER SET HOLDS: still exactly two engine consumers, both default `False` by
+  `inspect.signature` - `compute_burst_damage` (parameter `burst.py:539`, branch `:1394`) and
+  `compute_dps` (parameter `dps.py:813`, branch `:2001`). `rank_items_by_burst` (`burst.py:1956`),
+  `rank_at_level` (`ability_dps.py:339`) and `compute_rune_proc_damage` (`rune_procs.py:934`) still
+  lack the parameter; `git grep` over tracked non-test `.py` still names it only in `burst.py`,
+  `dps.py` and `_lifeline_target_shield.py`. (3) STILL NOT PENDING: `tests/test_ds_parity_map.py`
+  `_UNREACHABLE_OK` still lists it under `/burst` (:88) and `/dps` (:89), and
+  `agents/daemon_slayer/tests/test_stranded_hsp_seam_r197.py` `STRANDED_TODAY` (:281) still records
+  it operator-CLOSED s232 with the "caster-state lifeline" label slip (S144-G-133 unchanged). No live
+  residual; nothing ticked; no count moved.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 269, S144-G-197, read at `f82eef3d99`;
+  NOT a tick; no game, RC :8888 and :2999 curl 000 at 2026-12-13T22:58-06:00, DS :8860 up).** The
+  cycle-253 block above was read at ENGINE `1.292.0` / patch `16.23.1`; DS has since moved to
+  `16.24.1`, ENGINE `1.293.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`,
+  `:8860/health`). The CLOSED verdict HOLDS, every number reproduces to the cent and NO cite drifted.
+  (1) REPRODUCES (in-process, `DataSnapshot.load()` reads patch `16.24.1`): Yone target `compute_ehp`
+  lvl18 hp 2405.00 / armor 141.20 / mr 66.85; Fizz burst with that target 3330.26 -> 2630.26, delta
+  -700.00; no target 4488.00 -> 3788.00. `target_lifeline_shield` 700.00 at lvl18, 400.00 at lvl9;
+  Sterak 3053 0.00 at `target_bonus_hp=0`, 1200.00 at 2000; Maw 3156 200.00, 425.00 at 150 bonus AD.
+  The 6673 / 3053 / 3156 records are parsed-dict equal across the `16.23.1` and `16.24.1` copies of
+  both `items.json` and `items_meraki.json`. (2) CONSUMER SET AND CITES UNCHANGED: still exactly two
+  engine consumers, both default `False` by `inspect.signature` - `compute_burst_damage` (parameter
+  `burst.py:539`, branch `:1394`) and `compute_dps` (parameter `dps.py:813`, branch `:2001`);
+  `rank_items_by_burst` (`burst.py:1956`), `rank_at_level` (`ability_dps.py:339`) and
+  `compute_rune_proc_damage` (`rune_procs.py:934`) still lack the parameter; `git grep` over tracked
+  non-test `.py` still names it only in `burst.py`, `dps.py` and `_lifeline_target_shield.py`.
+  (3) STILL NOT PENDING: `tests/test_ds_parity_map.py` `_UNREACHABLE_OK` :88 (`/burst`) and :89
+  (`/dps`), and `test_stranded_hsp_seam_r197.py` `STRANDED_TODAY` :281 (operator-CLOSED s232, label
+  slip S144-G-133 unchanged). No live residual; nothing ticked; no count moved.
 - **G4-09** (was B43) R60 `assume_hsp_amp` (wielder Heal/Shield Power) - **PARTIAL 2026-07-18, and
   CORPUS-CLOSABLE more strongly than first filed.** SETTLED HEADLESS on REAL builds, both halves the
   row names:
@@ -5888,6 +6285,37 @@ waits on the RM-875 wiring.)
   checked against `game_time_s`. PREDICATE (the tick): PASS iff a boot named in `offered` (or bought)
   shows on the rendered build panel with a non-blank icon; a blank tile or a missing boot is FAIL; no
   boot anvil this game is NO RESULT.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 255, S144-G-185, read at `561c4053a`;
+  no game up; NOT a tick).** The cycle-97 block above read `web/data/items_index.json` and the local
+  icon cache at `16.22.1`; both are now `16.23.1` (RM-2126, `2ce7851be`; the mirror holds only a
+  `16.23.1` dir). The verdict HOLDS. (1) The tracked index (`version` `16.23.1`, 471 `byName`, 697
+  `byId`) still maps all eight boots to the 4-digit id: `berserkersgreaves` 3006, `sorcerersshoes`
+  3020, `platedsteelcaps` 3047, `mercurystreads` 3111, `ionianbootsoflucidity` 3158,
+  `bootsofswiftness` 3009, `symbioticsoles` 3010, `synchronizedsouls` 3013. (2) The cache
+  `<repo>/web/data/ddragon/16.23.1/img/item/` holds 863 PNGs, 176 of them 22-prefixed, both
+  `3006.png` and `223006.png`, and every one of the 697 `byId` ids has a PNG (0 missing), so the
+  no-CDN-retry variant-row path cannot blank on an indexed id today. (3) Cites that MOVED: the
+  shorter-id-first sort is now `scripts/data_pipeline.py:291` (block `:288-298`); `_resolveItemId`
+  is `web/js/lib/items_index.js:51` (was `:34`); the build-panel tile with the CDN retry is
+  `web/js/panels/item_build.js:219-227` (was `:106-112`); `_ibRenderRows` is `item_build.js:521`
+  (was `:412`) and hides on error at `:566`; the `main.js` item CDN retries are `:2868-2870` and
+  `:3730-3732` (was `:2752-2756`); `active_match.js` item retry `:3501-3508` (was `:2985-2999`).
+  Cites that HOLD: `core/anvil_shadow.py:189` / `:220` (`offered`). Arena `item_build` display
+  names are now written at `coaches/arena_coach.py:908` (was `:907`). The live predicate above is
+  unchanged.
+  **AGE RE-CHECK 2026-12-14 at DS 16.24.1 (lane 9 s144 cycle 272, S144-G-200, read at `bf61ec33a`;
+  no game up; NOT a tick).** The cycle-255 block above read the index and the icon cache at
+  `16.23.1`; both are now `16.24.1` (s186 C1, `3617283640`; the mirror holds only a `16.24.1` dir).
+  The verdict HOLDS. (1) The tracked index (`version` `16.24.1`, 471 `byName`, 697 `byId`) still
+  maps all eight boots to the 4-digit id: 3006, 3020, 3047, 3111, 3158, 3009, 3010, 3013 (same
+  `byName` keys as above). (2) `<repo>/web/data/ddragon/16.24.1/img/item/` holds 863 PNGs, 176 of
+  them 22-prefixed, both `3006.png` and `223006.png`, and every one of the 697 `byId` ids has a
+  PNG (0 missing). (3) Cites that HOLD: `scripts/data_pipeline.py:291` (block `:288-298`),
+  `web/js/lib/items_index.js:51` `_resolveItemId`, `web/js/panels/item_build.js:219-227` (tile CDN
+  retry), `_ibRenderRows` `:521`, hide on error `:566`, `core/anvil_shadow.py:189` / `:220`
+  (`offered`), `coaches/arena_coach.py:908`. Cites that MOVED: the `main.js` item CDN retries are
+  now `:2854-2856` and `:3716-3718` (were `:2868-2870` / `:3730-3732`); the `active_match.js` item
+  retry is now `:3537-3544` (was `:3501-3508`). The live predicate above is unchanged.
 - **G5-04** (was D9) R74/DSV8 `assume_physical_burst` (Goredrinker 226630 Thirsting Slash, 175% base
   AD physical AoE active) - **PREMISE REWRITTEN 2026-07-18: the blocker is NOT "no prismatic rolled",
   it is WIRING.** SETTLED HEADLESS: the engine math is exact and leak-free. The measured burst delta
@@ -6065,6 +6493,63 @@ waits on the RM-875 wiring.)
   scripts / tools / rc-shell file sets it; RC started 2026-11-10T02:21:30Z flag OFF). :8888
   `/api/state` answered nothing at 2026-11-11T08:39-06:00 (no game). Both predicates stand; CHECK B
   still owes a merger / operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game.
+  **AGE RE-CHECK at DS 16.23.1 (lane 9 PREP s144 cycle 257, 2026-12-03, source read at `797b738f3`;
+  NOT a tick; S144-G-188).** STALE in the cycle 167 block (kept as its record): "a CHECK B row must
+  carry `1.291.0`". RM-2126 (`2ce7851be`) bumped the engine to 1.292.0 at DS patch 16.23.1, so a
+  CHECK B row must now carry `1.292.0` (`core/ds_calibration.py:131` `current_engine_version` reads
+  the on-disk `ENGINE_VERSION`; the tool's engine guard compares against it, no code change needed).
+  Cites that MOVED: the flag read is now `coaches/arena_coach.py:87` (was `:86`); the dispatch call is
+  `:710` (was `:709`), the flag is passed at `:722` (was `:721`), the writer gate on dispatch rows is
+  `:729` (was `:728`) and the `log_ds_run` call with the four RM-875 keys is `:743-753` (was
+  `:742-752`); the focus board's hard-coded `False` is now `core/focus_board_live.py:481` in the
+  compute call (plus the `_result` default at `:446`; was `:439`); the first of the 19
+  `_opt_bool(body, "apply_mode_modifiers", False)` reads is now `agents/daemon_slayer/server.py:683`
+  (was `:678`). Cites that HOLD: `archetype_dispatch.py:458-459` and `:490`,
+  `core/ds_calibration.py:89` and `:127`, `engine.py:101-108` and `:378-382`. `inspect.signature`
+  still finds the flag on `dispatch_for_coach` and on 15 public client functions
+  (`rank_for_primary_archetype` among them). FLAG STATE unchanged: default `"0"`; `git grep` over
+  `ops/` `scripts/` `tools/` `rc-shell/` finds the name only in the G5-05 tool and an old lane report;
+  neither the HKCU nor the HKLM Session Manager `Environment` key holds it. BASELINE at
+  2026-12-03T23:20-06:00: chain = the base file only, 7193805 bytes, 10469 rows, newest 2026-08-02
+  (ARAM), 710 ARENA rows, none with the `apply_mode_modifiers` key (no rotation has fired yet, so the
+  cycle 167 warning stands: the next row any coach writes rotates all 10469 into `.1`).
+  `python tools/gated_g505_mode_mods.py coach --since 2026-07-01 --data-root <repo>` exits 1
+  INCOMPLETE (NO_RESULT): 615 rows, all `pre_rm875`, engine 1.292.0, read `ds_calibration.jsonl`; its
+  tests pass (35). DRAIN NOTE (new): RC was DOWN at this probe (:8888 `/api/state` and DS :8860
+  `/health` both gave no answer; `ops/runtime/health.json` last written 2026-11-14T03:21Z, pid 6360,
+  `started_at` 2026-11-13T21:13Z), so the `coach` mode's default `--since` (health.json `started_at`)
+  is stale until RC is up again: pass `--since <this game's load time>` explicitly, and `--rerun` needs
+  DS :8860 answering. Both predicates stand; CHECK B still owes a merger / operator restart under
+  `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 263, 2026-12-13, source read at `4b5954bd5b`;
+  NOT a tick; S144-G-191).** STALE in the cycle 257 block (kept as its record): "a CHECK B row must
+  now carry `1.292.0`". The s186 C1 DS patch bump (`3617283640`, 16.23.1 -> 16.24.1) moved the
+  engine to 1.293.0, so a CHECK B row must now carry `1.293.0`; `core/ds_calibration.py:131`
+  `current_engine_version` reads 1.293.0 and the tool's engine guard compares against it, so again no
+  code change. The literal in this doc goes stale at every DS patch: at drain time the AUTHORITY is
+  that function's value on the checkout RC was started from, never the number written here. Cites
+  that MOVED: the first of the 19 `_opt_bool(body, "apply_mode_modifiers", False)` reads is now
+  `agents/daemon_slayer/server.py:685` (was `:683`; still 19). Cites that HOLD (re-read at
+  `4b5954bd5b`): `coaches/arena_coach.py:87` / `:710` / `:722` / `:753` (the `log_ds_run` flag
+  kwarg), `core/focus_board_live.py:481` (+ `:446`), `coach_integration/archetype_dispatch.py:458-459`
+  and `:490`, `core/ds_calibration.py:89` and `:127`, `agents/daemon_slayer/engine.py:101-108` and
+  `:378-382`. `inspect.signature` still finds the flag on `dispatch_for_coach` and on 15 public
+  `core/daemon_slayer_client.py` functions (`rank_for_primary_archetype` among them). FLAG STATE
+  unchanged: default `"0"`; `git grep` over `ops/` `scripts/` `tools/` `rc-shell/` finds the name
+  only in the G5-05 tool and an old lane report; neither the HKCU nor the HKLM Session Manager
+  `Environment` key holds it. BASELINE at 2026-12-13T20:00-06:00 unchanged: the base file only,
+  7193805 bytes, 10469 rows, newest 2026-08-02, 710 ARENA rows, none with the `apply_mode_modifiers`
+  key (no rotation yet; the cycle 167 rotation warning stands).
+  `python tools/gated_g505_mode_mods.py coach --since 2026-07-01 --data-root <repo>` exits 1
+  INCOMPLETE (NO_RESULT): 615 rows, all `pre_rm875`, engine 1.293.0. DRAIN NOTE (updated): RC is
+  still DOWN (:8888 `/api/state` and DS :8860 `/health` both curl status 000); `ops/runtime/health.json`
+  was last written 2026-12-06T18:58Z (pid 13696, `started_at` 2026-12-06T10:59Z), so the cycle 257
+  pid / start time are superseded and the default `--since` is again stale until RC is up: pass
+  `--since <this game's load time>` explicitly. SUBSTITUTION CHECK: an `engine 1.293.0` in the tool's
+  output is the on-disk stamp, not proof that the running RC loaded it; a row only counts when its own
+  `engine_version` field matches and its ts is after the restart under the flag. Both predicates
+  stand; CHECK B still owes a merger / operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an
+  Arena game.
 - **G5-06** (was D5) `RC_ARENA_STATE_DEBOUNCE` default-ON flip validation. **TRY THE REPLAY
   ALTERNATIVE FIRST to dodge the Arena game entirely.** NOT attempted 2026-07-04.
   **PREP 2026-10-25 (lane 9 s133 cycle 6, source read at `6af9f081f`; NOT a tick).**
@@ -6516,6 +7001,61 @@ waits on the RM-875 wiring.)
   this note as the reason. The data-lift half (read `MaxLevel`, thread a level through
   `compute_augment_stats` / `StatContext.level_index`) is a "Not actually live-gated" candidate for the
   DS roadmap (S144-G-135), Tier-2. Nothing ticked; no count moved.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 254, S144-G-183, read at `55e42af2d`;
+  NOT a tick; no game, RC :8888, :2999 and DS :8860 not answering at 2026-12-03T21:18-06:00).** The
+  cycle-146 block above was read at ENGINE `1.291.0` / patch `16.22.1`; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS and the census reproduces exactly. (1) REPRODUCES: the tracked `16.23.1`
+  `arena_augments.json` has 208 of 225 records with `MaxLevel` (1.0 x62, 2.0 x103, 3.0 x43), the same
+  three Crafting records (`CraftingAugmentSlot`, `CraftingSellAugment`, `CraftingPrisStatAnvil`), one
+  record key set (the same ten keys), zero record-level keys containing "level", 1024 dataValues
+  entries that are all 7-element lists plus 13 scalar, and 147 augments whose lists differ along the
+  list. The `augments` list is parsed-equal to the `16.22.1` copy; only the top-level `patch` and
+  `fetched_at` differ, so the patch bump moved no augment data underneath the numbers. (2) CITES
+  DRIFTED BY ONE LINE, SEAM UNCHANGED: the "stack/level" comment is now `augments.py:93-94`, `_v`
+  is `augments.py:95` (still `idx: int = 0`), `compute_augment_stats` is `augments.py:333` (still
+  `(augments, snapshot)`, no `level` keyword), `StatContext.level_index` is
+  `augment_formula_eval.py:149`, read at `:244` inside `_level_index`. The shift is from two
+  ruff-ratchet commits (`c0d9bd900`, `3618daca6`), not a seam change. `git grep` over tracked non-test
+  `.py` / `.js` / `.mjs` still names neither `MaxLevel` nor `AugmentLevel`; the only `StatContext(`
+  built outside tests is the module's own `_EMPTY_CTX` (`augment_formula_eval.py:152`);
+  `tests/test_arena_s2_augment_leveling.py` still does not exist. So every Arena game still runs the
+  level-0 path. (3) NEW SINCE CYCLE 146: ADR-010 gained a dated "Update 2026-11-14 (S144-P-974)"
+  (`5bf3c0165`) that now records the `(augments, snapshot)` signature and the pre-staged
+  `StatContext.level_index`, so the cycle-146 "cited signature drifted" half is fixed in the ADR. But
+  its last bullet says whether any patch "has shipped the Arena Level-Up schema" is not pinned
+  because "The tree carries no evidence either way". The census in (1) is that evidence, on disk in
+  the tracked snapshot: the level data shipped, in a shape other than the ADR predicted (inside
+  `dataValues`, not a `levels[]` / `dataValuesByLevel` axis). The ADR line understates; fixing it is
+  outside this lane's write set (S144-G-184, a merger follow-up). (4) STILL LIVE-GATED, same
+  residual: only the index-to-level mapping and the on-screen level read; the cycle-146 READY
+  predicate stands unchanged, and the HOLD re-tag PROPOSAL and S144-G-135 stand. Nothing ticked; no
+  count moved.
+  **AGE RE-CHECK 2026-12-13 at DS 16.24.1 (lane 9 s144 cycle 270, S144-G-198, read at `300dc67d8`;
+  NOT a tick; no game, RC :8888 answering curl 000 and :2999 empty at 2026-12-13T23:32-06:00; DS
+  :8860 `/health` reports patch `16.24.1`, ENGINE `1.293.0`).** The cycle-254 block above was read at
+  `16.23.1` / `1.292.0`; DS has since moved to `16.24.1`, ENGINE `1.293.0` (`3617283640`,
+  `data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS and the
+  census reproduces exactly. (1) REPRODUCES: the tracked `16.24.1` `arena_augments.json` has 225
+  records, 208 of them with a `MaxLevel` key inside `dataValues` (1.0 x62, 2.0 x103, 3.0 x43); the 17
+  without include the same three Crafting records (`CraftingAugmentSlot`, `CraftingSellAugment`,
+  `CraftingPrisStatAnvil`); one record key set (the same ten keys), zero record-level keys containing
+  "level", 1024 dataValues entries that are all 7-element lists plus 13 scalar, and 147 augments whose
+  lists differ along the list. The `augments` list is parsed-equal to the `16.23.1` copy; only the
+  top-level `patch` and `fetched_at` differ, so this patch bump also moved no augment data. (2) CITES
+  UNCHANGED, SEAM UNCHANGED: no commit since `55e42af2d` touches `agents/daemon_slayer/augments.py`
+  or `augment_formula_eval.py` (the last is still `3618daca6`), so the "stack/level" comment is still
+  `augments.py:93-94`, `_v` `augments.py:95` (`idx: int = 0`), `compute_augment_stats`
+  `augments.py:333`, `StatContext.level_index` `augment_formula_eval.py:149`, read at `:244` inside
+  `_level_index` (`:242`). `git grep` over tracked non-test `.py` / `.js` / `.mjs` still names neither
+  `MaxLevel` nor `AugmentLevel`; the only non-test `StatContext(` construction is still `_EMPTY_CTX`
+  (`augment_formula_eval.py:152`); `tests/test_arena_s2_augment_leveling.py` still does not exist. So
+  every Arena game still runs the level-0 path. (3) S144-G-184 STILL OPEN: ADR-010 is unchanged since
+  `5bf3c0165`, and its line 194 still says "The tree carries no evidence either way" on the Level-Up
+  schema, while the census in (1) is that evidence, now on two consecutive patches. (4) STILL
+  LIVE-GATED, same residual: only the index-to-level mapping and the on-screen level read; the
+  cycle-146 READY predicate stands unchanged, and the HOLD re-tag PROPOSAL and S144-G-135 stand.
+  Nothing ticked; no count moved.
 - **G5-11** Focus-board Arena team layout - the GATE 5 verification RM-844 / RM-854 left owed ("shadow-only
   ... until a gated row verifies it in GATE 5", `BACKLOG.md` RM-844). Filed and READIED 2026-10-27 by lane 9 PREP (s144 cycle 11,
   source read at `d257c4f43`; NOT a tick). The shadow column (`core/arena_coach_shadow.py:139`
@@ -7000,6 +7540,25 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   file's history, never the screen's. Only the glance closes a mode. The predicate grades one
   envelope, so an auto-reload cannot move it; take the glance at least 5 s after any reload.
   RESIDUAL: one game per mode; then the row proposes RM-30's closure text (a human edit).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 287, 2026-12-14, source read at `93cf88c09`;
+  S144-G-215; no game up; NOT a tick).** The cycle-165 block was read at `e3a6cf82f`; the set, the
+  verdict, the expected live set and the predicate HOLD, now on a larger sample. (1) PROBE:
+  `python tools/gated_g704_st_census.py --json` exit 0 -> 90 rows from 94 keys, `html_only` and
+  `js_only` both empty, `unmapped` still only `xp_to_next`. (2) STORE GREW: 401 live-streamed matches
+  (was 340): aram 214 (+42, first new one 2026-11-13), arena 98 (+19, new range 2026-11-12 to
+  2026-12-03), sr 89 (+0); newest row 2026-12-14 01:03 UTC. Across all 401 the only mapped key that
+  carried a live value is still `level` (401 of 401); the other 92 mapped keys still have zero
+  live-streamed matches, and the post-game batch is still 2729 matches. So 61 new ARAM / Arena games
+  surfaced no new live producer. No SR game reached the store after 2026-11-09, so the SR drain card
+  is still the first one to run. (3) CITES HOLD (re-grepped): `coachPayload = st.coach || st`
+  `web/js/main.js:7909` / `:7984`; `web/js/panels/right_now.js` `_levelBreakdowns` `:157`,
+  `_hideEmptyStatRows` `:183`, `renderStats` `:208`; `dashboard/_state_builder.py:726`
+  `for k, v in lc.items()`; `dashboard/_liveclient.py` `liveclient_summary` `:271`, kp write `:453`;
+  `dashboard/_adaptation_latch.py` still latches `cs_at_10` / `csd_at_15`; `web/css/overlay.css:166`;
+  `web/css/panels/input_activity.css:588` `.panel-adaptation { display: none; }` inside the
+  `max-width: 1280px` block `:579`; `web/css/panels/map_state.css:294` `#stats-view`;
+  `core/match_metrics.py:363` `_PAYLOAD_METRIC_MAP`. Zero quoted `xp_to_next` in any tracked non-test
+  `.py`, so S144-G-162 (the two "at level" rows) still stands.
 - **G7-05** (was G5) RC2 P5.1/P5.2 CV laning: accrue `cv_override` rows in
   `data/hz_choice_shadow.jsonl` -> re-run hz_shadow_report WITH the CV layer -> set
   `RC_LANING_CV_SERVED=1` at >=70% agreement (tighten the ~8s stale-chip cache sig in the same flip
@@ -7028,6 +7587,27 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `dashboard/_deterministic_coaching.py:445`. RESIDUAL: a new acceptance number from the operator or
   MAIN (ADR-013 retired the 70% one), then the CV-aware reader, both offline. Filed as a
   "Not actually live-gated" CANDIDATE only; moving the row is a human doc edit.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 281, 2026-12-14, source read at `4faa3a5f1`;
+  S144-G-209; NOT a tick).** The cycle-151 block was read at `db40bed65`; all three findings and
+  the residual HOLD, every number identical, and two line cites drifted. (1) DISK UNCHANGED (a
+  read-only parse of the main checkout's `data/hz_choice_shadow.jsonl`; sha256 prefix
+  `9838274127ee3672` identical before and after): 58,806 rows (2 unparseable), 12,417 with a dict
+  `cv_override` (`enemy_dead` 11,419, `low_hp` 998; by `mode`: sr 7,963, aram 4,028, arena 306,
+  client 120), first CV row 2026-06-21T00:44:50Z, last row of any kind still 2026-08-02T22:34:15Z
+  (file mtime 2026-08-06); `data/det_coach_shadow.jsonl` and `data/hz_build_shadow.jsonl` still
+  end at the same second (.3988 / .4038). The writer was edited since (`629a1a9a9`, the dedup /
+  strict-JSON fix), which cannot add rows without a tick; its caller moved one line, now
+  `dashboard/_state_builder.py:1005` (was `:1004`). (2) THE RE-RUN TOOL STILL DOES NOT EXIST:
+  `tools/hz_shadow_report.py` contains `cv` zero times (case-insensitive), no file under `tools/`
+  reads `cv_override`, and its one reader is still `core/branch_review.py:238`. The docstring at
+  `core/laning_cv_overrides.py:26` still says `tools/hz_shadow_report` "can re-measure" with the CV
+  layer; that is a stated intent, not a reader. (3) Flag unchanged, cite drifted: the
+  `RC_LANING_CV_SERVED` default-OFF read is now `dashboard/_deterministic_coaching.py:451` (was
+  `:445`; `_cv_served_enabled` at `:445`); no lane branch touches `tools/hz_shadow_report.py` or
+  that module. RESIDUAL and the "Not actually live-gated" CANDIDATE above stand unchanged: a new
+  acceptance number (ADR-013 retired the 70% one), then a CV-aware read-only reader, both offline.
+  Live at this read (2026-12-14T05:07-06:00): no game (`:8888` and `:2999` curl 000, no League
+  process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-06** (was G6) DS calibration pipeline: needs **~20+ RANKED SR (queue 420)** games. Customs and
   Mayhem cannot feed it. SOURCE: RM-32.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 148, S144-G-138, source read at `4704d777b`; no game
@@ -7059,6 +7639,36 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   not a drain row: re-run the report after the ingest has caught up, and decide on the delta's
   confidence, never on a game count. Filed as S144-G-139 (re-word this row's gate to the delta
   bound; measure why `rewind_live_writer` landed no match after 2026-07-20).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 282, 2026-12-14, source read at `18021bca6`;
+  S144-G-210; NOT a tick).** The cycle-148 block was read at `4704d777b`; all four findings and the
+  verdict HOLD with every number identical, two line cites drifted, and one reader change landed
+  that a future re-measure must respect. (1) THRESHOLD STILL MET: the same in-memory call (no
+  `--out`; db opened `mode=ro`) over the main checkout's `data/ds_calibration.jsonl` (7,193,805 B,
+  sha256 prefix `64841972ab4a084b`, mtime 2026-08-02) and `data/rewind_history.db` gives `ticks`
+  10469, `coverage.games_in_log` 110, `games_joined` 50 (`games_unjoined` 60) - by `queue_id`: 420
+  x25 (14 wins), 400 x17, 1750 x4, 1700 x2, null x2. `MIN_BUCKET_N = 20` moved to
+  `core/ds_calibration_agreement.py:79` (was `:78`). (2) STILL NOT A VERDICT: `SR/dps` n=299 follow
+  0.2341 delta_shrunk +0.0677, `SR/unknown` n=96 -0.0926, `ARENA/dps` n=26 -0.0185, 3 cells below
+  min_n - identical. (3) PRODUCER STILL SILENT: newest `ts` 2026-08-02T17:32:38 local, oldest
+  2026-05-05; callers unchanged (`coaches/aram_coach.py:1131`, `coaches/arena_coach.py:734`,
+  `coaches/brawl_coach.py:426`, `coach_integration/_coach.py:335`); `log_ds_run` moved to
+  `core/ds_calibration.py:206` (was `:63`). NEW since the prior read (`aa86c7a8b`, S144-Q-123, not
+  an ancestor of `4704d777b`): the writer now rotates at `core/log_rotation.py:70`
+  `DEFAULT_MAX_BYTES` (5 MiB, 2 backups) and `load_records` (`core/ds_calibration_agreement.py`)
+  walks `log_generations` (`core/ds_calibration.py:54`). The base file is ALREADY past 5 MiB with no
+  `.1` / `.2` on disk, so the first coach tick of the next game rotates it to `.1`. EVIDENCE
+  CONTRACT for the re-run: count rows through `load_records` / the report tool, never by reading the
+  base file alone, or ~10,469 rows vanish and read as a reset. (4) OUTCOME FEED STILL STALLED: newest
+  `matches.game_creation_ts` 2026-07-21T03:27Z UTC (2026-07-20 local), newest queue 420 game
+  2026-07-01T04:22Z UTC (2026-06-30 local), 2,966 match rows; db mtime 2026-09-20. The live-writer
+  call site is unchanged at frozen `app/_game_lifecycle.py:222-223`. Unlanded lane edits: the only
+  one to the calibration modules or the report tool is `c42398416` (S144-P-563, a one-line
+  `Path.open` spelling in `core/ds_calibration_agreement.py`, behaviour-neutral), carried by
+  `lane/repo-backup-s158` alone; `lane/true-audit` carries `2443316c2` on
+  `lib/rewind_live_writer.py` (the never-raises contract on the legacy path), which does not by
+  itself explain the post-07-20 gap (still NOT measured). VERDICT and S144-G-139 stand
+  unchanged. Live at this read (2026-12-14T05:36-06:00): no game (`:8888` and `:2999` curl 000, no
+  League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-07** (was G7) `post_game_score` LR retrain at N>=20 real timelines (`core/post_game_score.py:220`).
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 147, S144-G-136, source read at `cf4681e61`; no game
   up; NOT a tick).** The accrual threshold was met before the row was filed, so this is not a rail
@@ -7082,6 +7692,30 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   something a game answers. VERDICT: NOT ACTUALLY LIVE-GATED - a `Not actually live-gated` candidate
   for a HUMAN to move. The retrain is headless (`train_from_db` reads the DB and writes the model
   file) and is filed as S144-G-137 with its map-scope decision; no game state moves this row.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 283, 2026-12-14, source read at `0e6810c2d`;
+  S144-G-211; NOT a tick).** The cycle-147 block was read at `cf4681e61`; all four findings and the
+  verdict HOLD with every number identical, and two line cites drifted by docstring-only commits.
+  (1) N STILL MET: the same read-only (`mode=ro&immutable=1`) query over the main checkout's
+  `data/rewind_history.db` with the `build_training_samples` predicate (`has_timeline=1 AND map_id
+  IN (11, 12)`, a team 100 or team 0 label row) gives **2797** labelled timelines - **716** on map 11
+  (queue 420 x516, 400 x141, 900 x28, 1400 x11, 740 x5, 830 x4, 430 x3, 440 x2, 1020 x2, and 480 /
+  700 / 1900 / 3140 x1 each) and **2081** on map 12 (450 x2073, 720 x7, 0 x1). Every matching row
+  has a label row. Newest `fetched_at` is still 2026-07-21T04:07:55Z and 2712 were fetched before
+  2026-05-20; db mtime 2026-09-20 (the same ingest stall G7-06 records). (2) THE TRAINED MODEL
+  STILL SHIPS UNCHANGED: `data/post_game_wpa_model.json` was last touched by `515248bad`, is
+  byte-identical in the main checkout (sha256 prefix `b6bb4aa5170f12f8`), and holds `n_samples` 800
+  and 13 weights. `dashboard/routes_post_game_wpa.py:93` `_MODEL_PATH` loads it through
+  `_load_usable_model` (`:149`), and `:321` labels the answer `"trained"` when a model loads. (3)
+  CITE DRIFT: the "Fallback estimator" banner is now `core/post_game_score.py:222` (was `:220`), and
+  the TODO sits in the `_fallback_prob` docstring at `:233` (was `:232`); the shifts come from the
+  ruff D-rule docstring slices (`5edfe40be`, `6d08888fa`), which are behaviour-neutral. (4) A NAIVE
+  RETRAIN IS STILL NOT THE SHIPPED ONE: `train_from_db` (`:811`) still calls
+  `build_training_samples` (`:706`) without `match_ids`, and that query (`:722`) still has no LIMIT,
+  so it would fit all 2797 (74 percent map 12) against the shipped SR-only 200. No lane branch
+  carries an unlanded edit to `core/post_game_score.py`, the route or the model file. S144-G-137 is
+  still unbuilt (no commit cites it beyond the cycle-147 filing `4704d777b`). VERDICT unchanged: NOT ACTUALLY LIVE-GATED, a `Not actually
+  live-gated` candidate for a HUMAN to move. Live at this read (2026-12-14T06:15-06:00): no game
+  (`:8888` and `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-08** (was G8) hz_mismatch ground-truth cross-ref - **DENSITY MEASURED 2026-07-18; this is NOT a
   drain-session row.** SETTLED HEADLESS over `rewind_history.db`: **2,139 distinct
   (lane, champ, champ) matchups, of which only 62 (2.9%) reach n>=5 and just 4 reach n>=10. Median
@@ -7115,6 +7749,31 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   row names is still open headless code. VERDICT: row stands as written (settled headless,
   background accrual only); the residual's accrual premise is stalled with the rewind ingest
   (S144-G-139 (b) owns that cause). No game state moves this row.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 284, 2026-12-14, source read at `4747d5b4b`;
+  S144-G-212; NOT a tick).** The cycle-149 block was read at `6051a971a`; every count and the verdict
+  HOLD with every number identical, and three line cites drifted by one line. (1) DENSITY
+  RE-DERIVED over the main checkout's `data/rewind_history.db` opened `mode=ro&immutable=1`, with
+  the match set from `tools/replay_matchup_validate.py:177` `select_sr_match_ids` (667 ids) and the
+  same clean-1v1 lane rule as `extract_lane_pairs`, keyed (lane, sorted champion pair): **2,144
+  distinct matchups, 63 (2.9%) at n>=5, 4 at n>=10, median n=1, max n=12**; ranked q420 alone
+  1,702 distinct, 46 at n>=5, 1 at n>=10, max n=10. The DB still holds 2966 matches, 667 CLASSIC
+  (516 queue 420, 141 queue 400), all with `has_timeline` 1; newest CLASSIC `game_creation_ts` is
+  still 2026-07-21 03:27 UTC and the db mtime is 2026-09-20, so the ingest stall G7-06 records
+  still holds. (2) CROSS-REF RE-RUN in memory, no md write: `tools/hz_mismatch_diagnose.py:441`
+  `rewind_cross_ref` over `data/hz_choice_shadow.jsonl` (still 58,806 records, newest `ts`
+  2026-08-02 22:34 UTC, file mtime 2026-08-06) through its `conn=` seam with a read-only
+  connection: 667 SR matches scanned at `_REWIND_MIN_SAMPLES = 3` (`:98`), 4,057 ARAM and 3 client
+  records excluded; of 13 classes **11 read insufficient_data** and 2 read disagree on the same
+  thin support (`hold->trade` 1 of 6 matchups over 4 lane games, `trade->hold` 2 of 10 over 5); the
+  SR mismatch side still sums to 24 matchup entries. (3) CITE DRIFT: `rewind_cross_ref` is now
+  `:441` (was `:442`), `_REWIND_MIN_SAMPLES` `:98` (was `:99`), and the un-`mode=ro` open `:477`
+  (was `:478`); all three come from `4e146bd3d` (S144-P-570) deleting the unread
+  `_REWIND_EXCLUDED_MODES` constant, behaviour-neutral. (4) POOLING STILL NOT BUILT: grep `pool`
+  over both tools still has no hit. No live lane branch carries an unlanded edit to either tool
+  (only the stale `lane/repo-backup-s158` shows that same one-line deletion). VERDICT unchanged:
+  settled headless, background accrual only, accrual premise stalled with the rewind ingest. Live
+  at this read (2026-12-14T06:44-06:00): no game (`:8888` and `:2999` curl 000, no League
+  process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-09** (was G9) Draft-Elo pairwise WR corpus densification - **DENSITY MEASURED 2026-07-18; this
   is NOT a drain-session row.** SETTLED HEADLESS: **8,188 distinct cross-team champion pairs observed,
   covering 55.0% of the C(173,2) = 14,878 possible pairs, but EXACTLY ONE pair reaches n>=20.** Median
@@ -7146,6 +7805,29 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   owners, NOT a gated one; recorded here so the next reader does not re-read "before proposing any
   consumer" as "no consumer exists". VERDICT: row stands (settled headless, background accrual only);
   no game state moves it.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 285, 2026-12-14, source read at `6ba08aa3d`;
+  S144-G-213; NOT a tick).** The cycle-150 block was read at `639800106`; both findings and the
+  verdict HOLD, every density number identical. (1) DISK UNCHANGED: the main checkout's
+  `data/rewind_history.db` opened `mode=ro`, sha256 prefix `99bd1ec2a446e716`, size and mtime
+  (2026-09-20) identical before and after the read; 2,966 match rows (2,965 with participant
+  rows). Same unordered-pair-once-per-match count: CLASSIC (667 matches) cross-team 8,201
+  distinct (55.1% of 14,878), 41 at n>=10, ONE at n>=20, max 24, median 1; `DEFAULT_SR_QUEUES`
+  (662) 8,167 (54.9%), one at n>=20; q420 (516) 6,974
+  (46.9%), one at n>=20. Same-team: CLASSIC 7,043 (one at n>=20, max 22), q420 5,915 with ZERO at
+  n>=20 (max 18). All 173 champions occur (DS `:8860` reports 173 at 16.24.1). Newest SR
+  `game_creation_ts` still 2026-07-21 UTC: the ingest stall G7-06 / G7-08 record persists, so the
+  RESIDUAL's accrual has still not run. (2) CONSUMER CAVEAT HOLDS, cites re-derived: the same three
+  routes are still the only non-test callers of `pair_winrate` (`dashboard/routes_draft_elo.py:179`
+  / `:183`, `dashboard/routes_ban_suggest.py:216` / `:242`, `core/draft_score.py:267`); DB side
+  still Laplace alpha=1 only (`core/draft_elo_db.py:203` `_rate`, `:208`; `pair_winrate` `:237`);
+  ban_suggest's `min_pair_n` (`:249`) is reported in the payload, never a gate, so still no
+  per-pair minimum n anywhere. `core/draft_score.py` drifted under `decfce8715` (junk-layer
+  hardening; logic unchanged): ally read `:197` -> `:267`, the summed `g` `:204` -> `:274`,
+  `MIN_GAMES = 5` `:66` -> `:73`, the layer gate `:115` -> `:185` (now also requires a finite
+  sub_score in [0, 1] and weight > 0), `_DUO_BLEND = 0.30` `:78` -> `:88`; `_layer` (`:386`)
+  still passes the SUM as `n`, so five 1-game ally pairs still clear the gate. VERDICT: row
+  stands (settled headless, background accrual only). Live at this read (2026-12-14T07:15-06:00):
+  no game (`:8888` and `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-10** (was G10) B1 `det_coach_shadow` / WS3 `objective_playbook_shadow` / WS4
   `macro_response_shadow` flip gates (rows accruing ~37.6K / 33.6K / 32.7K on 2026-07-01; the flip
   DECISIONS are pending). SOURCE: commits `ee70536a` / `2cdf64cb` / `aec17657`.
@@ -7180,6 +7862,31 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   verdict (15K-27K comparable rows already), so the residual is an offline decision plus the
   S144-G-144 tool fix, not a game wait: filed as a "Not actually live-gated" CANDIDATE only;
   moving the row is a human doc edit.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 280, 2026-12-14, source read at `8f0b13b21`;
+  S144-G-208; NOT a tick).** The cycle-152 block was read at `ecef3bcbc`; all four findings, the
+  predicate and the substitution check HOLD, every number identical. (1) DISK UNCHANGED (the three
+  report tools re-run read-only with `--path <main>/data/<file>.jsonl --json`; sha256 of all three
+  files identical before and after: prefixes `9ff0f90023a66dc1` det, `ea01be315dcfd036` objective,
+  `fedd5b3cacb737ef` macro): det 60,721 rows (18,689 both-present), objective 46,474 (27,345;
+  2,482 test-leak excluded), macro 45,578 (15,171; 2,480 excluded); last `ts` still
+  2026-08-02T22:34:15Z (det) and 22:29:50Z (objective, macro); mtimes still 2026-08-02 (det) and the
+  2026-10-25 RM-872 split (WS pair). Newest engine version in any row 1.270.0 against HEAD 1.293.0.
+  (2) VERDICTS IDENTICAL: det HOLD (294/18,689 = 0.0157; within-trade 5/256 = 0.0195; det domain
+  still `trade` x18,689); objective HOLD (11,072/27,345 = 0.4049); macro REVIEW (11,075/15,171 =
+  0.73, `_MIN_ALIGN` `tools/macro_response_shadow_report.py:78`, the REVIEW return `:379`-`:382`).
+  (3) DEGENERATE BASELINE STILL BEATS EVERY HEADLINE: macro native ACTIVE 14,097/15,171 = 0.9292,
+  BEHIND bucket 225/3,496 = 0.0644 (ahead 9,284 and even 2,391 det ACTIVE, behind det PASSIVE,
+  docstring still `:27`-`:28`); objective constant "dragon" 11,306/27,345 = 0.4135 > 0.4049.
+  S144-G-144 is still open: the three `_flip_hint`s are unmoved (`tools/det_coach_shadow_report.py:514`,
+  `tools/objective_playbook_shadow_report.py:334`, `tools/macro_response_shadow_report.py:359`) and
+  `baseline|majority` still hits only classifier prose (`objective_playbook_shadow_report.py:41`,
+  `macro_response_shadow_report.py:43`). The only edits to the three tools since `ecef3bcbc` are in
+  `det_coach_shadow_report.py` (a `Path.open` swap `bfa0bcbf1` and a D400 docstring split
+  `d801b1038`; the first is one-for-one at `:92`, the second sits below `:514`, so neither shifts
+  it); no lane branch carries a baseline change. (4) The
+  PREP probe, the ACCRUAL predicate, the substitution check and the "Not actually live-gated"
+  CANDIDATE above stand unchanged. Live at this read (2026-12-14T04:36-06:00): no game (`:8888` and
+  `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-11** (was G11) A3 tail: surface the DS-coach hints (anti-tank + scaling power-curve, SHADOW-only
   per item 328) only after `data/ds_coach_hints_shadow.jsonl` accrues + validates. SOURCE: RM-10.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 153, S144-G-145, source read at `8aa74df1b`; no game
@@ -7209,6 +7916,33 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   row's later code step and is never read off the log. The residual is an offline validator plus
   S144-G-146, not a game wait: filed as a "Not actually live-gated" CANDIDATE only; moving the row
   is a human doc edit.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 279, 2026-12-14, source read at `8fe639f15`;
+  S144-G-207; NOT a tick).** The cycle-153 block was read at `8aa74df1b` (ENGINE 1.291.0); all five
+  findings, the predicate and the substitution check HOLD. (1) DISK UNCHANGED (read-only over the
+  main checkout): sha256 prefix `d7046113ed97d2e7`, mtime still 2026-08-02; 7,542 rows, 0
+  unparseable, `ts` 2026-06-17T02:38:17 .. 2026-08-02T22:34:09; ARAM 6,827 rows / 112 groups, Arena
+  715 / 5 (last Arena row 2026-07-21); 20 engine versions 1.127.0 .. 1.270.0 against HEAD 1.293.0.
+  ARAM spread identical (antitank applies 3,893 / not 2,934, lean_in 426; scaling even 4,157 /
+  outscale 1,545 / falloff 1,125). PRECISION: "0 of 117 groups carry more than one hint" holds on
+  the two `hint` strings; on the full payloads 84 groups differ, and only in `scaling.stage` (the
+  game-time stage), so the about-117-matchups effective sample stands. (2) ARENA DEFECT STILL OPEN
+  (S144-G-146): all 715 Arena rows still `enemy_champions` []; cites drifted, logic unchanged:
+  `_shadow_log_hints` `coaches/_base_coach.py:788`, its `state.get("enemies")` loop now `:814` (was
+  `:811`, D400 slice `1348b6665`); the Arena state's `"teams"` key now `coaches/arena_coach.py:1352`
+  (was `:1351`), and `arena_coach.py` still writes no `"enemies"` key; the no-enemy "even" branch
+  is now `core/ds_scaling_hint.py:149`-`:150` (was `:148`, D413 blank line `e6c395237`). (3) WRITER
+  HARDENED, VERDICT UNCHANGED: `6b7f0a5dc` (2026-11-14) made `core/ds_coach_shadow.py`
+  `log_coach_hints` (`:96`, `SHADOW_PATH` `:33`) strict JSON, null-safe and lock-guarded, and a
+  junk champion now logs nothing; an empty Arena enemy list still logs a row with [] (`_clean_enemies`
+  `:66`), so the Arena half stays matchup-less. (4) STILL NO VALIDATOR: no `tools/*.py` or
+  `dashboard/*.py` names `ds_coach_hints_shadow` or `ds_coach_shadow`; `git grep -l
+  ds_coach_hints_shadow -- '*.py'` (the file-name literal only; the module name also hits ratchet
+  path lists) lists exactly six files: the writer, `_base_coach.py`, `tests/conftest.py` and three
+  tests (`test_ds_coach_shadow.py`, `test_ds_coach_shadow_true_audit_s144t464.py`,
+  `test_shadow_appenders_lf_s144p190.py`). The PREP
+  probe, the ACCRUAL / Arena predicates, the substitution check and the "Not actually live-gated"
+  CANDIDATE above stand unchanged. Live at this read (2026-12-14T04:06-06:00): no game (`:8888`
+  and `:2999` curl 000, no League process); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-12** (was G12) ADR-007 phase 3 prose-coach deprecation - after phase-1 detectors prove out in
   real games. SOURCE: RM-31.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 154, S144-G-148, source read at `79f73eaf7`; no game
@@ -7254,6 +7988,30 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   detectors stayed silent, only that nothing was clicked, so "zero fires" is never readable until
   S144-G-148 lands. Phase 3 itself (trimming prose coaches) is a code decision gated on that grading
   and on RM-31's operator scope, never on this log alone.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 278, 2026-12-14, source read at `f8a4d575e`;
+  S144-G-206; NOT a tick).** The cycle-154 block was read at `79f73eaf7`; all three findings, the
+  predicate and the substitution check HOLD. (1) DISK UNCHANGED (read-only over the main checkout):
+  `data/decisions_log.jsonl` sha256 prefix still `fbd7496c05161754`, still 12 rows (9 `coach_choice`,
+  2 `objective_contest` with decide-minus-create 1.4 ms / 6.4 ms, 1 `low_hp_back` at 23.4 s), newest
+  `decided_at_unix` still 2026-05-12, file mtime still 2026-06-21; `data/decisions_heartbeat.json`
+  still `counter` 7, `game_time` 0.0, `detectors` 6, `last_eval_unix` 2026-08-03T23:11:34Z, so the
+  loop has evaluated no fresh snapshot in the 19 weeks since. (2) STILL NO FIRE LEDGER: the only
+  change to `core/decision_detector.py` since is `0fe38103d` (S144-P-680, a ruff D400 docstring
+  split in `reconcile`, +3 lines, no logic), so the six `type` strings stay at `:347` / `:418` /
+  `:477` / `:580` / `:711` / `:770`, `reconcile` at `:863`, `_DEFAULT_POLL_S` `:65`,
+  `_MAX_PER_GAME` / `_MIN_GAP_S` `:113`-`:114`; the cites below `:863` drifted +3:
+  `record_coach_choice` `:892`, `record_choice` `:940`, `DecisionLoop` `:999`, `_apply_rate_cap`
+  `:1073` (its two drops still `_log.debug` at `:1087` / `:1091`), `_loop` `:1098`. The JSONL's
+  only appenders are still `record_coach_choice` (`:932`) and `record_choice` (`:981`);
+  `dashboard/routes_diag.py` `_LOG_PATH` (`:102`) only reads it. A dropped, expired or capped
+  decision still leaves no record, so S144-G-148 is still open and "zero fires" still unreadable.
+  (3) ADR-007 gained a dated Update (`e010124c2`, S144-P-972) that pins six detectors in the
+  registry and states the prose-coach trim has NOT landed (ARAM / Arena / Brawl `_DEBOUNCE_S`
+  loops still run); its "Watch for" skip-rate > 70% retirement metric (`:113`-`:117`) is unchanged
+  and still counts only `choice` `skip`. Phase 3 is therefore still unstarted, not a drain. The
+  PREP predicate and evidence contract above stand unchanged. Live at this read
+  (2026-12-14T03:35-06:00): no game (`:8888` and `:2999` curl 000, no League process, launcher
+  `halted`); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-13** (was G13) E2 umbrella: the DS 3-game live-flip pass (operator-played; rides the gate
   sessions above).
   **RAIL YIELD RE-CHECK 2026-11-11 (lane 9 s144 cycle 156, S144-G-151 slice (a); source read at
@@ -7307,6 +8065,51 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   engine, re-bake all three at HEAD) is S144-G-149, outside this doc's write set; the re-bake
   rewrites tracked files, so it is a merger act. Until it lands, a G7-13 game counts only if its
   report was baked after the last `ENGINE_VERSION` change.
+  **AGE RE-CHECK at DS 16.23.1 (lane 9 PREP s144 cycle 258, 2026-12-03, source read at `de0ced238`;
+  no game up, :8888 `/api/state` gave an empty body; NOT a tick; S144-G-189).** STALE in the cycle
+  157 block (kept as its record): "HEAD is 1.291.0 (last `ENGINE_VERSION` change `a14fc853e`) on
+  patch 16.22.1". RM-2126 (`2ce7851be`, 2026-11-26) moved the engine to 1.292.0 at patch 16.23.1
+  (`data/daemon_slayer/current.txt`), so the last `ENGINE_VERSION` change is now `2ce7851be`. THE
+  VERDICT HOLDS: the three reports are unchanged (last commits still `2be989c44` for the base report
+  and `36d00f5ac` for `bruiser/` and `squishy/`; no commit on main or on any lane/* branch touches
+  them, `live_flip_eyeball.py` (last `45d983399f`, 2026-11-06) or a stamp in
+  `tools/live_flip_watcher.py` (last `f469993420`, docstrings only)); none of the three JSON files
+  holds an `engine`, `patch` or `engine_version` key; the watcher still has no engine refusal and its
+  `_verdict_for` docstring still claims the seams are "computed identically in each report".
+  RE-BAKE AT 1.292.0 (same command as cycle 157, `--out-dir` a gitignored worktree scratch dir,
+  exit 0, 0.8 s, tracked reports untouched): of the 40 (champion, seam) pairs, 35 changed their OFF
+  or ON top-6 against the committed base report (`off_top` 34, `on_top` 34); the 5 unchanged pairs
+  are again `RF2_survivability_hps` for all 4 champions and Ezreal `DSP2_exempt_offclass`; no
+  `moves` flag, `moved_seams` set, mode (ARAM) or level (13) differs. Moved seams at 1.292.0: KSante
+  DSP8 tank / DSV3 / RF36; Briar DSP8 tank / DSV3 / RF1; Ezreal DSP11 burst + dps / DSP2 / DSP8 tank
+  / DSV3; Nilah DSP11 burst + dps / DSP8 tank / DSV3. SLICE (d) GATE (1) RE-MEASURED: with
+  `2ce7851be` as the engine change, the commit-order predicate below exits 1 (RED) for all 3
+  reports, and the main checkout's working copies still equal HEAD and `main` (blobs `76e46304`,
+  `eb17907a`, `a57cb56e`). S144-G-149 (stamp, refuse, re-bake) is still the fix and still a merger
+  act; no G7-13 game counts until it lands.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 273, 2026-12-14, source read at `99bf1ab5b`
+  on a lane holding `main` `57d4b0148`; no game up, :8888 `/api/state` and :2999 both curl 000;
+  NOT a tick; S144-G-201).** STALE in the cycle 258 block (kept as its record): "the last
+  `ENGINE_VERSION` change is now `2ce7851be`" at 1.292.0 / patch 16.23.1. The s186 C1 bump
+  (`3617283640`, 2026-12-09) moved the engine to 1.293.0 at patch 16.24.1
+  (`data/daemon_slayer/current.txt`; DS `:8860/health` reads the same, 173 champions), so the last
+  `ENGINE_VERSION` change is now `3617283640`. THE VERDICT HOLDS: the three reports are unchanged
+  (last commits still `2be989c44` for the base report and `36d00f5ac` for `bruiser/` and
+  `squishy/`; no lane/* branch carries a commit past `main` touching them,
+  `live_flip_eyeball.py` (last still `45d983399f`) or `tools/live_flip_watcher.py` (last still
+  `f469993420`, docstrings only)); none of the three JSON files holds an `engine`, `patch` or
+  `engine_version` key; the watcher still has no engine refusal and its `_verdict_for` docstring
+  still claims the seams are "computed identically in each report". RE-BAKE AT 1.293.0 (same
+  command as cycle 157, `--out-dir` a gitignored worktree scratch dir, exit 0, 0.7 s, a second
+  bake byte-identical, tracked reports untouched): of the 40 (champion, seam) pairs, 35 changed
+  their OFF or ON top-6 against the committed base report (`off_top` 34, `on_top` 34); the 5
+  unchanged pairs are again `RF2_survivability_hps` for all 4 champions and Ezreal
+  `DSP2_exempt_offclass`; no `moves` flag, `moved_seams` set, mode (ARAM) or level (13) differs, and
+  the moved seams per champion are the cycle 258 list unchanged. SLICE (d) GATE (1) RE-MEASURED:
+  with `3617283640` as the engine change, the commit-order predicate below exits 1 (RED) for all 3
+  reports, and the main checkout's working copies still equal `main` (blobs `76e46304`,
+  `eb17907a`, `a57cb56e`). S144-G-149 (stamp, refuse, re-bake) is still the fix and still a merger
+  act; no G7-13 game counts until it lands.
   **SEAM TRANSPORT RE-CHECK 2026-11-11 (lane 9 s144 cycle 158, S144-G-151 slice (c); source read at
   `b9d2c2c82`; no game up, :8888 and :2999 both refused; NOT a tick).** Which seam state each live
   surface actually ranks with, measured by `inspect.signature` and by reading every production
@@ -7508,6 +8311,40 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   what a %-current-HP proc saw on hit (proc timing within the fight, survived fights). It is the
   best corpus proxy, never a live observation. Moving the constant stays operator-gated: with the
   flag armed it re-ranks every SUSTAINED build holding one of the three procs.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 277, 2026-12-14, source read at `7ea8e997b`;
+  S144-G-205; NOT a tick and NOT a calibration: no constant moved).** The cycle-160 block was read
+  at `fc50eb5c6`; all four findings, the predicate and the substitution check HOLD. (1) Still no
+  live consumer: `core/ds_archetype_hp_pct.py` changed since (`43b6ec116`, S144-T-1453: any non-str
+  argument now resolves to 1.0 instead of raising, a str subclass is read by value, and the
+  docstring names "dps" among the sustained labels), but the value side is identical - `_SUSTAINED`
+  is still carry / dps / adc / marksman / bruiser / fighter / juggernaut / skirmisher -> 0.5, else
+  1.0, and the docstring (`:33-36`) still calls 0.5 a DESIGN value. Its one caller is still
+  `core/daemon_slayer_client.py` `rank_for_primary_archetype` (def `:3066`, flag
+  `assume_archetype_hp_pct: bool = False` `:3115`, resolver call `:3231`). `git grep -n
+  assume_archetype_hp_pct` over non-test `*.py` hits only that file, the resolver's docstring and
+  `tools/gated_g714_hp_curve.py:38`; `/api/ds-preview` cannot reach it either (absent from
+  `dashboard/routes_state.py` `_DS_PREVIEW_SEAM_BOOLS` `:978`, the only body-to-kwarg table that
+  forwards bools). So the flip is still the operator-gated G2-15 arm. (2) Still undrainable by a
+  game: the RM-601 fixture's `allPlayers[]` keys are unchanged (championName, isDead, items, level,
+  position, rawChampionName, respawnTimer, riotId, riotIdGameName, riotIdTagLine, scores,
+  summonerName, team; no HP field), and only `activePlayer.championStats` carries
+  `currentHealth`. Still a CANDIDATE for "Not actually live-gated" (a human moves it). (3)
+  `scripts/rewind_scraper.py` `parse_frame` (`:546`) still keeps no `championStats` field (its only
+  change since is the `7ef6f6c43` raw-docstring D301 slice), and `core/riot_api.py` still keys the
+  raw timeline as `match:v5:timeline:<id>` (`:1000`). (4) Tool re-run (2026-12-14 ~09:10Z,
+  read-only, `tools/gated_g714_hp_curve.py --fight-length <L> --json`, every run exit 0 and
+  `ready` READY): 3124 cached timelines (bad_json 0, every `frameInterval` 60000), 172,709 kills,
+  358 before frame 1, 7,434 dead at T, snapshot baseline mean 0.7388 over 863,854 frames; W 5 s n
+  13,601 mean 0.4253; W 8 s n 22,159 mean 0.5250 p50 0.5036; W 10 s n 27,865 mean 0.5710; W 20 s n
+  57,436 mean 0.6883; W 30 s n 85,609 mean 0.7413; W 60 s n 164,917 mean 0.7994 - every value
+  identical to cycle 160, because the cache is frozen: newest `match:v5:timeline:%` `fetched_at`
+  is 1789966156 = 2026-09-21T04:49:16Z (the block's "2026-09-20" is the local date), so no
+  timeline has been fetched in the 12 weeks since. READING unchanged: 0.5 is the corpus value for a
+  7-8 s fight to the kill, and choosing L is still the policy value the data cannot supply
+  (`core/ds_champion_fight_length.py` byte-unchanged since `fc50eb5c6`). PREDICATE addendum, stated
+  before any retune: a proposal quotes the newest `fetched_at` it read; if that is still
+  2026-09-21T04:49:16Z it must say the cache has not grown since this re-check. Live at this read:
+  no game (`:8888` and `:2999` curl 000; launcher `halted`); DS `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-15** `[MERGED 2026-07-18 - was the B45/B46/B47 tails]` The two shared incoming-share midpoints.
   **All three engine flips are now default-ON and live** (`assume_item_crit_dr` ehp.py:1184,
   `assume_item_aa_dr` :1185, `assume_item_enemy_as_slow` :1190) - do NOT re-pitch any of those flips.
@@ -7570,6 +8407,28 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   operator-gated under FOUR RULES rule 2 (it re-ranks every build holding Randuin's, and Randuin's leads
   the SR tank order partly on this credit, ehp.py:545-547); which figure the constant is meant to be
   (population, era, crit-heavy) is the same framing decision the AA half left open.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 286, 2026-12-14, source read at `f4c5f1d24`;
+  S144-G-214; NOT a tick).** The cycle-163 block was read at `75c5ddd56`; the verdict and the
+  "Not actually live-gated" CANDIDATE status HOLD, every number identical. (1) DISK UNCHANGED: the
+  main checkout's `data/rewind_history.db`, sha256 prefix `99bd1ec2a446e716` before and after the
+  run, size 1,870,598,144 B, mtime 2026-09-20; newest `matches.fetched_at` 2026-07-21 UTC over 2,966
+  matches (read separately, `mode=ro`, as the evidence contract asks), so nothing has accrued since
+  the cycle-163 run. (2) PROBE RE-RUN 2026-12-14 07:46 -06:00: `python tools/gated_g715_crit_share.py
+  --json` exit 0, `ready` `READY`; 272,573 rows (51 empty, 0 bad JSON), 253,504 kills with physical
+  damage, 47,495 with a crit. Pooled `aa_share` 0.3996 (anchor still reproduces), pooled
+  `crit_share` 0.0892, `crit_of_aa` 0.2233; CLASSIC 0.0816 (35,410), ARAM 0.0849 (199,438), CHERRY
+  0.1301 (15,159); era (re-summed from `by_patch`, physical-weighted) 13.x 0.0528, 14.x 0.0797, 15.x
+  0.0936, 16.x 0.1539 (7,790 kills); crit-heavy 0.2707; per-kill mean 0.0562, p50 0.0, p82 0.0618,
+  p90 0.2294; 0.5 at percentile 0.9707, 5.61x pooled; crit-named non-crit-attack 0.0007. (3) CITES:
+  the three default-ON flags still sit at ehp.py:1457 / :1458 / :1464 and :3282 / :3283 / :3284;
+  the constants at :551 (crit) and :599 (AA); the helpers at :554 / :602 / :648; the Randuin's-leads
+  comment at :543-550 (the cited :545-547 falls inside it). Only drift: Randuin's
+  `crit_damage_reduction=0.30` moved _effects_data.py:3068 -> :3072 (the Arena mirror 223143 carries
+  the same 0.30 at :4882). The one ehp.py commit since `75c5ddd56` (`34c041b0c`, S144-D-550..556,
+  mode-type hardening, 2 lines) touches no crit or AA seam. `core/death_recap.py:10-11` still says
+  the Live Client exposes only `ChampionKill` (no per-hit damage), so no game can drain this half.
+  Moving 0.5 stays operator-gated (FOUR RULES rule 2); a human still decides the move to "Not
+  actually live-gated".
 - **G7-16** `[HOLD]` (was G15) HZ-A v4 laning-table regen + shadow validation - blocked on a real ALIVE
   laning tick existing (zero today) + the 190MB monolith-vs-shard commit decision. SOURCE: BACKLOG.md:54.
   **AGE RE-CHECK (lane 9 s144 cycle 162, 2026-11-11, source read at `42ccc2a04`; S144-G-157; NOT a
@@ -7600,6 +8459,62 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `tools/laning_verdict_information_probe.py` reporting `finding: verdict_carries_signal`. Corpus
   idle: no SR or ARAM row since 2026-08-02 (the G7-11 DS-coach hints log stopped the same day), so
   nothing has accrued to G7-01 either.
+  **AGE RE-CHECK at DS 16.23.1 (lane 9 PREP s144 cycle 259, 2026-12-04, source read at `da55ef70b`;
+  no game up, :8888 `/api/state` and :2999 both gave no answer; NOT a tick; S144-G-190).** STALE in
+  the cycle 162 block (kept as its record): "the live patch 16.22.1" and the `BACKLOG.md:2092` cite.
+  RM-2126 (`2ce7851be`, 2026-11-26) moved DS to 16.23.1 (`data/daemon_slayer/current.txt`), and the
+  BACKLOG row ("HZ-A Lane A v4 laning-scenario data-table regen") is now `BACKLOG.md:3415`, still
+  saying the tables "cannot be shadow-validated until a real ALIVE laning tick exists". THE VERDICT
+  HOLDS (CANDIDATE for "Not actually live-gated" as SUPERSEDED; a human moves it). (1) Corpus
+  unchanged: the main checkout's `data/hz_choice_shadow.jsonl` is still mtime 2026-08-06, 58806
+  rows, last `ts` 2026-08-02; `python tools/hz_shadow_report.py --choice-path <repo>/data/hz_choice_shadow.jsonl --json`
+  (read-only, exit 0) again gives laning `comparable_covered` 8900, `agree` 3757 (0.4221),
+  `total` 58806, build 0, so the per-mode split and the strict SR L2 / L6 1389 cannot have moved.
+  `_is_non_laning_native_state` still sits at `tools/hz_shadow_report.py:292`, its skip at `:437`.
+  (2) Tables unchanged: the same 7 tracked tables (65.6 to 67.0 MB, patches 16.11.1 / 16.12.1 /
+  16.13.1, last commits `640afcd42` / `625cf3cd6` / `013942534`) still end in
+  `"schema":"laning_scenarios/v3"`; the generator still emits only `laning_scenarios/v4`
+  (`core/laning_scenario_precompute.py:51` / `:947`). Two generator commits sit in
+  `42ccc2a04..HEAD`: `7621bd924` (docstring text) and `8566277e4c` (2026-11-12, S144-Q-234), which
+  swaps the `_FALLBACK_PATCH = "16.11.1"` literal in `resolve_patch()` for
+  `core.ds_patch_resolver.fallback_patch`, so only a missing or empty `current.txt` behaves
+  differently; neither touches the table schema or the table fallback. Measured in-process: `resolve_patch()` = 16.23.1, no 16.23.1 table for sr / aram / arena,
+  and `_latest_available_patch` serves 16.13.1 for all three, so the prior-patch fallback gap is now
+  ten patches. (3) The ADRs stand: ADR-013 `:240` ("stops being owed *to this row*") and `:284`
+  ("do not build the v4") and ADR-014 `:171-184` read as cited. New since cycle 162: ADR-013 gained
+  "Update 2026-11-14 (S144-P-976)" (`53f42d6ee`), which keeps the decision and pins the served-patch
+  fallback against the tree; its `:295` bullet records the live Daemon Slayer patch as moved to
+  `16.22.1`, which is now one patch behind too.
+  No commit on main or any lane/* branch since `42ccc2a04` touches the tables, ADR-014 or
+  `tools/hz_shadow_report.py`; besides the two generator commits above, the unlanded
+  `lane/repo-backup-s158` branch carries one logging-only generator commit (`e45fb6ce7`). No game answers either open question (regen at all; monolith vs
+  shard).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 274, 2026-12-14, source read at `2e0d52885`;
+  no game up, :8888 `/api/state` and :2999 both gave curl 000; NOT a tick; S144-G-202).** STALE in
+  the cycle 259 block (kept as its record): "DS is now 16.23.1", "ten patches" and the
+  `BACKLOG.md:3415` cite. The s186 C1 bump (`3617283640`, 2026-12-09, ENGINE 1.293.0) moved DS to
+  16.24.1 (`data/daemon_slayer/current.txt`), and the BACKLOG row ("HZ-A Lane A v4 laning-scenario
+  data-table regen") is now `BACKLOG.md:3441`, still saying the tables "cannot be shadow-validated
+  until a real ALIVE laning tick exists". THE VERDICT HOLDS (CANDIDATE for "Not actually
+  live-gated" as SUPERSEDED; a human moves it). (1) Corpus unchanged: the main checkout's
+  `data/hz_choice_shadow.jsonl` is still mtime 2026-08-06, last `ts` 2026-08-02;
+  `python tools/hz_shadow_report.py --choice-path <repo>/data/hz_choice_shadow.jsonl --json`
+  (read-only, exit 0) again gives laning `total` 58806, `comparable_covered` 8900, `agree` 3757
+  (0.4221), per mode sr 1974 / 3042, aram 1761 / 5818, arena 21 / 36, client 1 / 4, build 0.
+  `_is_non_laning_native_state` still sits at `tools/hz_shadow_report.py:292`, its skip at `:437`.
+  (2) Tables unchanged: zero commits since `da55ef70b` touch `data/daemon_slayer/laning_scenarios/`;
+  the same 7 tracked tables (last commits `640afcd42` / `625cf3cd6` / `013942534`) still end in
+  `"schema":"laning_scenarios/v3"`, and the generator still emits only `laning_scenarios/v4`
+  (`core/laning_scenario_precompute.py:51` / `:947`; `fallback_patch` import `:169`, use `:982`).
+  Measured in-process: `resolve_patch()` = 16.24.1, no 16.24.1 table, and
+  `_latest_available_patch` (`:1035`) serves 16.13.1 for sr / aram / arena, so the prior-patch
+  fallback gap is now eleven patches. (3) The ADRs stand: ADR-013 `:240` ("stops being owed *to
+  this row*"), `:284` ("do not build the v4") and its "Update 2026-11-14" at `:291` read as cited,
+  and ADR-014 `:171-184` too; the ADR-013 `:295` bullet's "moved to `16.22.1`" / "nine patches old"
+  is now two patches behind (an ADR edit, not this lane's write set). Zero commits since
+  `da55ef70b` on main or any lane/* branch touch the generator, ADR-013, ADR-014 or
+  `tools/hz_shadow_report.py`, except the same unlanded `lane/repo-backup-s158` logging-only
+  commit (`e45fb6ce7`). No game answers either open question (regen at all; monolith vs shard).
 - **G7-17** (was G17) R76 Arena deterministic-coach shadow flip gate - **RAIL RE-RUN 2026-07-18; FLIP
   CONTRAINDICATED.** **CORRECTION: the row's "the file is now ~952 KB, this rail may now be readable"
   growth inference was WRONG.** The file has NOT grown - `data/arena_coach_shadow.jsonl` is 952,382
@@ -7691,6 +8606,27 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   fix for THIS game. Precondition, stated before any game: `launcher_status.json` top `state` reads
   `running` (`:1730-1731`) and `curl -sk https://127.0.0.1:8888/api/state` answers 200 BEFORE the
   game starts; else start RC first and use the new `started_at`, and record both times in the tick.
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 275, 2026-12-14, source read at `e00fdafa7`;
+  S144-G-203; NOT a tick).** The cycle-100 block was read at `7f361a92e`; the verdict and every
+  predicate above HOLD, only line cites drifted. Re-derived: `_since_filter`
+  `tools/arena_shadow_report.py:535` HOLDS (still a plain string compare, `r["ts"] >= since` `:545`),
+  `FLIP_GATE = 0.70` `:97` HOLDS; `_arena_artifact_is_blank` `dashboard/_deterministic_coaching.py:1484`
+  (was 1474); rule 1 `core/arena_action_rule.py:109-110` HOLDS; `USE_RELAY = False`
+  `coaches/arena_coach.py:1203` (was 1202); `_VISION_INTERVAL = 20.0` `:442` (was 441); `_top_state`
+  `ops/launcher/service_host.py:1897` (was 1718), its `running` return `:1909-1910` (was 1730-1731);
+  `4d07738aa` committer time still 2026-10-25T01:28:48-05:00 = the tool's 06:28:48Z.
+  Idle re-run (2026-12-14 ~08:10Z, no game; `:8888` /api/state empty body, `:2999` curl 000; DS
+  `:8860` 1.293.0 / 16.24.1 / 173): `python tools/gated_g717_arena_readback.py --samples 1
+  --interval 0` exit 1 INCOMPLETE; restart PASS (cutoff 2026-12-14T03:36:56Z); camp NOT_SEEN (0/1
+  snapshots; the coaching file is still the 2026-07-21T03:17:31Z one); cohort 0 rows; report
+  NO_DATA `awaiting_accrual`, 617 left out; anvil NO_ROW (`data/anvil_shadow.jsonl` still ABSENT).
+  `data/arena_coach_shadow.jsonl` still 617 rows, last `ts` 2026-07-21T03:17:06Z: zero Arena rows
+  accrued since the RM-868 fix, so the post-fix cohort has never had a single sample.
+  **The DEAD-RC TRAP REPRODUCES at this read:** `health.json` reads `alive` true, `pid` 19832,
+  `started_at` 2026-12-14T03:36:56Z (file mtime 04:54:18Z), but that pid is not running and
+  `launcher_status.json` top `state` reads `halted` (`updated` 2026-12-14T04:54:18Z). So tonight's
+  `restart` PASS is again the last run's start, not a live RC; the precondition above (launcher
+  `running` + `:8888` 200 before the game) is the only guard, and it is unchanged.
 - **G7-18** (was G18) ORUN5 grade-fold refinement (`assume_carry_share_grade` default-OFF at
   `core/post_game_rubric.py:410`, OR-gated with the existing carry_efficiency fold). Shipped headless
   byte-identical OFF (full-dict equality across 7 role/stat fixtures). The live default-ON flip = pass
@@ -7742,6 +8678,35 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   corpus run above or a replayed match never ticks this row. CANDIDATE for "Not actually
   live-gated": the re-baseline decision and the caller plumbing are headless; only (3) is live, and
   it is the same render path every post-game row already exercises (human decision; not moved here).
+  **AGE RE-CHECK at DS 16.24.1 (lane 9 PREP s144 cycle 276, 2026-12-14, source read at `c057fb818`;
+  S144-G-204; NOT a tick).** The cycle-161 block was read at `79f73eaf7`; the INERT verdict, the
+  READY predicate and the substitution check HOLD. `core/post_game_rubric.py`,
+  `scripts/postmortem_analyze.py` and `core/precomputed_replay_narrative.py` are byte-unchanged since
+  `79f73eaf7` (`git diff --stat` empty), so flag `:500`, def `:495`, fold gate `:589`, the raw-0 guard
+  `:472`, postmortem stats `:394` / call `:404` and narrative stats `:627` / `:646` / call `:658` all
+  HOLD; one correction: the "re-baseline and a gated product call" docstring is `:523-524` (filed
+  `:522-523`, off by one at that read). Drifted: the route's stats dict is now
+  `dashboard/routes_post_game_rubric.py:322` (was 234) and its call `:332` (was 244), still
+  `compute_role_grade(stats, row["team_position"])` with no flag and no mode filter. Re-grep: zero
+  `gold_share_pct`, `kp_pct` or `assume_carry_share_grade` in any of the 3 callers, so the flip as
+  filed is still INERT. The render surface CHANGED but the conclusion holds: the 5-bar `_AXES`
+  (`web/js/panels/last_match.js:1152`, was 934) is now suppressed (`_setRubricComponents` always
+  no-ops, `:1167`); the card is the 4-bar player snapshot INCOME / COMBAT / OBJECTIVES / VISION built
+  from cs_per_min, kda + dpm, obj_participation and vision only (`_buildPgrSnapshotModel` `:1272`,
+  bars `:1285-1290`), and the dial is `Math.round(total_score)` `:1292` (was 1073). So
+  `components.carry_efficiency` still has no bar: only the dial number and letter can show the fold,
+  and predicate (3) stands as written. Corpus re-run (2026-12-14 ~08:36Z, read-only):
+  `python tools/gated_g718_carry_fold.py` exit 0 -> map 11 CLASSIC 582 games, as filed moved 0
+  (INERT), fed raised 582 / lowered 0, letter up 238, mean +5.04, max +8.18, letters OFF
+  83/121/168/118/79/13 -> fed 58/95/164/107/104/54, no_kp 7; `--all-modes` exit 0 -> 2845 games,
+  letter up 1266, mean +5.69, max +10.0, no_kp 25. Identical to cycle 161 because the store is
+  frozen: `data/rewind_history.db` holds 2966 match rows, newest `game_creation_ts`
+  2026-07-21T03:27:14Z, so no game has reached it since. NEW PRECONDITION for the READY probe,
+  stated before any game: the match must actually land in `rewind_history.db` (tool exit 1 =
+  INCOMPLETE); with no game ingested since 2026-07-21, check that the new match's
+  `game_creation_ts` row exists before reading the route, and record the store's row count before
+  and after. Live at this read: no game (`:8888` and `:2999` curl 000; launcher `halted`); DS
+  `:8860` 1.293.0 / 16.24.1 / 173.
 - **G7-19** `[PARKED]` (was G16) Aggregator N F2 per-slot item win-rate ladder - defer until a richer corpus
   exists. SOURCE: BACKLOG.md:15.
 
