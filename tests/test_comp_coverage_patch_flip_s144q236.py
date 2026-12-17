@@ -275,7 +275,8 @@ def test_reset_drops_the_build_record(ds):
 
 def test_profile_tagged_with_rows_it_was_derived_from(ds):
     cc.champion_profile("Malphite")
-    tag, _profile = cc._PROFILE_CACHE["Malphite"]
+    # S144-Q-482 added the champion record as the entry's second tag.
+    tag, _champ_tag, _profile = cc._PROFILE_CACHE["Malphite"]
     assert tag is cc._abilities()
 
 
