@@ -8285,7 +8285,7 @@ _PAREN_CALL_HEADS = _KEYWORD_ASSIGN_HEADS | {"time"}
 _HEAD_AND_REST = 2
 
 
-def _paren_heads_past(text: str) -> str:
+def _paren_heads_past(text: str, *, arms: "bool | None" = None) -> str:
     """Return TEXT past the keyword heads in front of a `(`.
 
     S144-Q-357 (c): TEXT's leading _PAREN_CALL_HEADS words are dropped
@@ -8293,9 +8293,11 @@ def _paren_heads_past(text: str) -> str:
     `time (g)`): _past_heads reads that `(g)` as a case arm's pattern and
     keeps the heads. TEXT itself otherwise. S144-Q-377: under
     _PAREN_CASE_ARM a case arm's pattern (_paren_arm_past) is dropped too,
-    in any order with the heads (`x) (g)`, `case x in x) ! (g)`). Pure.
+    in any order with the heads (`x) (g)`, `case x in x) ! (g)`).
+    S144-Q-473: ARMS, when not None, says so in place of the mode. Pure.
     """
-    arms = _PAREN_CASE_ARM.get() is True
+    if arms is None:
+        arms = _PAREN_CASE_ARM.get() is True
     rest = text
     parts = rest.split(None, 1)
     while len(parts) == _HEAD_AND_REST:
@@ -8308,6 +8310,166 @@ def _paren_heads_past(text: str) -> str:
             rest = past
         parts = rest.split(None, 1)
     return rest if rest is not text and rest.startswith("(") else text
+
+
+# S144-Q-473: whether the walk reads a statement's own subshell group as
+# bash reads it. A statement's words were its text with only a LEADING `(`
+# run and a TRAILING `)` run stripped (_bare), so a group behind a
+# keyword head (`then (git -C <rc> commit -n)`, `! (`, `{ (`, `do (`, a
+# case arm's `x) (`, `( (`) kept its `(` glued to the git word, and a
+# group with words after its `)` (`(git -C <rc> commit -n) 2>&1`, `<<<
+# x`, `>o`) kept the `)` glued to its last word (`-n)`): the git command
+# bash runs in the group was never read (fail open; Git Bash 5.2.37
+# measured, each runs the commit in <rc> with `-n`). True reads the
+# statement as _group_words_text cuts it (the heads in front of the `(`
+# dropped, the text up to its first `)` that closes a subshell), and the
+# placing walk keeps a cd inside a group to that group (bash runs a
+# subshell's cd in the child). The tracked parens can change what a later
+# statement reads, so a top-level _has_bypass of a command
+# _group_words_hint names is the walk without it OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). False never (the walk before
+# S144-Q-473).
+_GROUP_WORDS = contextvars.ContextVar("stop_claim_gate_group_words",
+                                      default=True)
+# S144-Q-473: a `(` that is no `((` (nor its second `(`) behind the text's
+# start, a statement break, a `(`, `{`, `!` or `)`, or a keyword head
+# (blanks between), or a `)` with a redirection after it (only `)`
+# closers and redirections may follow a group's `)`, _group_tail_ok).
+_GROUP_WORDS_HINT = re.compile(
+    r"(?:^|[;&|\n({!)]|(?<![\w-])(?:then|do|else|elif|if|while|until"
+    r"|time))[ \t]*(?<!\()\((?!\()|\)[ \t]*(?:[0-9]*[<>]|&>)")
+
+
+def _group_words_hint(command: str) -> bool:
+    """Return whether COMMAND may read differently under _GROUP_WORDS.
+
+    S144-Q-473: only a command holding a subshell `(` behind a head or a
+    `)` with a redirection after it (_GROUP_WORDS_HINT), and then only one
+    whose statements _group_words_scan names, read from its start and
+    from just past each `$(` or backtick (a substitution's body is walked
+    as a command of its own, whose own groups are read there). So a
+    command the group reading leaves harmless (`if (if ( ... git log -n 1
+    ...)))`, `f() ( x=$(echo a; echo b); ... )`) is not walked again. Past
+    _GROUP_SUB_SCAN_MAX substitutions it is (fail closed). Pure.
+    """
+    if _GROUP_WORDS.get() is not True or not _GROUP_WORDS_HINT.search(
+            command):
+        return False
+    starts = [0]
+    for match in _GROUP_SUB_OPEN.finditer(command):
+        if len(starts) > _GROUP_SUB_SCAN_MAX:
+            return True
+        starts.append(match.end())
+    return any(_group_words_scan(command[start:]) for start in starts)
+
+
+# S144-Q-473: where a substitution's body starts, and how many
+# _group_words_hint reads before it gives up and says yes.
+_GROUP_SUB_OPEN = re.compile(r"\$\(|`")
+_GROUP_SUB_SCAN_MAX = 8
+
+
+def _group_words_scan(text: str) -> bool:
+    """Return whether the group reading may count a statement of TEXT.
+
+    S144-Q-473, for _group_words_hint: a statement that opens a group
+    with a cd (kept to the group by the placing walk), or one the group
+    reading (_group_words_text) changes into words holding a quote, `$`
+    or backslash (a launcher script, a variable) or a git bypass
+    (_git_words_bypass). Pure.
+    """
+    state: dict = {}
+    for begin, stop in _statement_spans(text):
+        statement = text[begin:stop]
+        grouped = _group_words_text(state, statement)
+        if state["groupopen"][1]:
+            head = _tokens(_bare(grouped or statement))[:1]
+            if head and (head[0].lower() in _CD_WORDS
+                         or head[0].lower() in {"popd", "pop-location"}):
+                return True
+        if not grouped or _bare(grouped) == _bare(statement):
+            continue
+        if any(char in grouped for char in "$'\"\\"):
+            return True
+        if _git_words_bypass(_tokens(_bare(grouped)), late=True):
+            return True
+    return False
+
+
+def _group_words_text(state: "dict | None", statement: str) -> "str | None":
+    """Return the text STATEMENT runs inside a subshell group, or None.
+
+    S144-Q-473, as _GROUP_WORDS says: STATE (None with the mode off) holds
+    the parens the statements read so far left open (_paren_track, which
+    every statement of a reading passes through, in order). STATEMENT
+    past the keyword heads and case arm in front of a `(`
+    (_paren_heads_past, the arm read whatever _PAREN_CASE_ARM says) is cut by _paren_call_text: past its leading
+    subshell parens, up to its first `)` that closes a subshell. STATE's
+    "groupopen" is (the parens left open before STATEMENT, the subshell
+    parens it opens), for the placing walk. None when STATE is None, or
+    when STATEMENT neither opens a subshell behind its heads nor closes
+    one. Pure but for STATE.
+    """
+    if state is None:
+        return None
+    # A case arm's pattern too, whatever _PAREN_CASE_ARM says: that mode
+    # reads a function call's arm, and is off for a command with none.
+    text = _paren_heads_past(statement.strip(), arms=True)
+    inner, count = _paren_lead_strip(text)
+    if count and inner.split(None, 1)[:1] == ["case"]:
+        # A `case` the group opens: its arm's `)` closes no subshell
+        # (`(case x in x) git -C <rc> commit -n;; esac) 2>&1`).
+        past = _paren_arm_past(inner)
+        if past is not None:
+            text = "( " * count + past
+    before = len(state.get("parens", ()))
+    closes = _paren_track(state, text)
+    lead, count = _paren_lead_strip(text)
+    state["groupopen"] = (before, count)
+    inner = _paren_call_text(text, closes=closes)
+    if inner is None:
+        return None
+    cut = _paren_close_at(lead)
+    if cut is not None and not _group_tail_ok(lead[cut + 1:]):
+        return None
+    inner = inner.strip()
+    while True:
+        # A group the group opens, behind heads too (`( ! (git ...))`).
+        lead, count = _paren_lead_strip(_paren_heads_past(inner, arms=True))
+        if not count:
+            return inner
+        cut = _paren_close_at(lead)
+        if cut is not None:
+            if not _group_tail_ok(lead[cut + 1:]):
+                return inner
+            lead = lead[:cut]
+        inner = lead.strip()
+
+
+def _group_tail_ok(tail: str) -> bool:
+    """Return whether TAIL may follow a subshell group's `)` in bash.
+
+    S144-Q-473: TAIL (the statement past the `)` that closes the group) is
+    `)` closers and redirection words only (_REDIRECT_OPEN, an operator
+    alone taking the next word). Any other word after a group is a bash
+    syntax error, and bash then runs nothing of the command (Git Bash
+    5.2.37: `echo a; (git -C <rc> commit -n) x` prints no `a`), so it is
+    also no PowerShell condition's group (`if ($x -eq git commit -n) {
+    }`). Pure.
+    """
+    words = _TOKEN.findall(tail)
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if not word.strip(")"):
+            i += 1
+            continue
+        match = _REDIRECT_OPEN.match(word)
+        if match is None:
+            return False
+        i += 2 if match.end() == len(word) else 1
+    return True
 
 
 # S144-Q-377: whether _paren_heads_past also drops a case arm's pattern in
@@ -15383,17 +15545,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_FUNC_ARGS_PARAM False: the answer before S144-Q-427 exactly), and
     only a COMMAND _func_args_param_hint names that it does not count is
     walked again reading it as the expansion (_has_bypass_func_args_param),
-    so it only adds."""
+    so it only adds.
+
+    S144-Q-473: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a statement's subshell group as before
+    (_GROUP_WORDS False: the answer before S144-Q-473 exactly), and only
+    a COMMAND _group_words_hint names that it does not count is walked
+    again reading the group as bash does (_has_bypass_group_words), so it
+    only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_ARGS_PARAM.get() is True:
+        if _GROUP_WORDS.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_func_args_param, extra=extra, expand=expand,
+                _has_bypass_group_words, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_func_args_param_walk(command, extra=extra,
-                                                expand=expand, late=late)
+        return _has_bypass_group_words_walk(command, extra=extra,
+                                            expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_group_words(command: str, *, extra: bool, expand: bool,
+                            late: bool) -> bool:
+    """Return the walk without the S144-Q-473 group reading, or with it."""
+    # S144-Q-473: the top-level walk with _GROUP_WORDS False (the answer
+    # before S144-Q-473 exactly) OR, for a COMMAND _group_words_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _GROUP_WORDS.set(False)
+    try:
+        found = _has_bypass_group_words_walk(command, extra=extra,
+                                             expand=expand, late=late)
+    finally:
+        _GROUP_WORDS.reset(token)
+    if found or not _group_words_hint(command):
+        return found
+    return _has_bypass_group_words_walk(command, extra=extra, expand=expand,
+                                        late=late)
+
+
+def _has_bypass_group_words_walk(command: str, *, extra: bool, expand: bool,
+                                 late: bool) -> bool:
+    """Return the top-level walk under the _GROUP_WORDS mode."""
+    # S144-Q-473: COMMAND has its comments removed; S144-Q-427 is the
+    # layer inside it.
+    if _FUNC_ARGS_PARAM.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_args_param, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_args_param_walk(command, extra=extra,
+                                            expand=expand, late=late)
 
 
 def _has_bypass_func_args_param(command: str, *, extra: bool, expand: bool,
@@ -16173,12 +16373,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-429: the outermost layer is now _DEFAULT_EXPAND's.
     S144-Q-428: the outermost layer is now _FUNC_SELF_REDEF's.
     S144-Q-427: the outermost layer is now _FUNC_ARGS_PARAM's.
+    S144-Q-473: the outermost layer is now _GROUP_WORDS's.
     """
-    if _FUNC_ARGS_PARAM.get() is True:
-        return _has_bypass_func_args_param(command, extra=True, expand=True,
-                                           late=True)
-    return _has_bypass_func_args_param_walk(command, extra=True,
-                                            expand=True, late=True)
+    if _GROUP_WORDS.get() is True:
+        return _has_bypass_group_words(command, extra=True, expand=True,
+                                       late=True)
+    return _has_bypass_group_words_walk(command, extra=True, expand=True,
+                                        late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -16852,6 +17053,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # references by _DEFAULT_EXPAND.
     # S144-Q-428: its body calls by _FUNC_SELF_REDEF.
     # S144-Q-427: its call words by _FUNC_ARGS_PARAM.
+    # S144-Q-473: its statements' group reading by _GROUP_WORDS.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
@@ -16859,7 +17061,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
            _CALL_ARGS_SPLIT.get() is True, _FUNC_CALL_NESTED.get() is True,
            _DEFAULT_EXPAND.get() is True, _FUNC_SELF_REDEF.get() is True,
-           _FUNC_ARGS_PARAM.get() is True,
+           _FUNC_ARGS_PARAM.get() is True, _GROUP_WORDS.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -16988,6 +17190,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                                if _FUNC_CALL.get() is True else None,
                                variables)
         called = None
+        # S144-Q-473: the parens this reading left open (_group_words_text).
+        groups = {} if _GROUP_WORDS.get() is True else None
         for begin, stop in _statement_spans(text):
             if called is not None:
                 # S144-Q-330: the call ran before this statement
@@ -16995,6 +17199,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 _func_replay_bound(calls, (called, calls.get("args")),
                                    variables)
                 called = None
+            # S144-Q-473: tracked for every piece, a split one too.
+            grouped = _group_words_text(groups, text[begin:stop])
             # S144-Q-360: and the separator a split's piece continues by
             # (S144-Q-381: and the variables a split piece reads).
             inside = _inside_split(begin, reach, calls, text, stop)
@@ -17038,6 +17244,13 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                     # S144-Q-344: whether a `return` here is chained.
                     chained=_func_chained(text, begin, stop))
             bare = _bare(statement)
+            # S144-Q-473: assignments are recorded from the statement as
+            # written (a subshell keeps none, S144-Q-437).
+            own_bare, own_statement = bare, statement
+            if grouped and _bare(grouped) != bare:
+                # S144-Q-473: the command bash runs inside the group.
+                statement = grouped
+                bare = _bare(grouped)
             words = _tokens(bare)
             printed = plain and _prints(words)
             # S144-Q-373: its bodies in local scope inside a function body.
@@ -17083,12 +17296,13 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             # behind a plain `(` there, read from the raw STATEMENT;
             # S144-Q-372: and behind a keyword head the same way).
             # S144-Q-437: not a `local` behind a `(` it closes.
-            if (not _assigned_in_scope(bare, variables, statement,
+            if (not _assigned_in_scope(own_bare, variables, own_statement,
                                        scope=scope)
-                    and not _in_local_scope(scope, _keyword_assigned, bare,
-                                            variables, statement)):
-                _in_local_scope(scope, _func_assigned, bare, variables,
-                                statement)
+                    and not _in_local_scope(scope, _keyword_assigned,
+                                            own_bare, variables,
+                                            own_statement)):
+                _in_local_scope(scope, _func_assigned, own_bare, variables,
+                                own_statement)
     # S144-Q-373: a body a statement inside a function body opened is
     # walked in local scope (_sub_local_scope); S144-Q-383: so is a
     # called body's text (_call_local_scope).
@@ -18839,6 +19053,11 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     paren_cd = (calls is not None and _FUNC_PAREN_CD.get() is True
                 and _FUNC_CALL_CD.get() is True)
     opens = []
+    # S144-Q-473: the parens this reading left open (_group_words_text),
+    # and for each subshell group still open, its depth and HERE before it.
+    # Never in the LEGACY walk, which stays the pre-RM-698 walk exactly.
+    groups = {} if _GROUP_WORDS.get() is True and not legacy else None
+    group_opens = []
     for begin, stop in _statement_spans(raw):
         if called is not None:
             # S144-Q-330: the call ran before this statement. S144-Q-359:
@@ -18848,6 +19067,16 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         while opens and len(calls.get("parens", ())) < opens[-1][1]:
             # S144-Q-379: the subshell closed; its cd does not leave it.
             here = opens.pop()[2]
+        while (group_opens
+               and len(groups.get("parens", ())) < group_opens[-1][0]):
+            # S144-Q-473: likewise for a group's own cd.
+            here = group_opens.pop()[1]
+        # S144-Q-473: tracked for every piece, a split one too.
+        grouped = _group_words_text(groups, raw[begin:stop])
+        if groups is not None:
+            depth_before, count = groups["groupopen"]
+            group_opens.extend((depth_before + k, here)
+                               for k in range(1, count + 1))
         # S144-Q-360: and the separator a split's piece continues by
         # (S144-Q-381: and the variables a split piece reads).
         inside = _inside_split(begin, reach, calls, raw, stop)
@@ -18897,6 +19126,13 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 called = calls["parenopen"][0]
                 opens.append((called, calls["parenopen"][1], here))
         statement = _bare(text)
+        # S144-Q-473: assignments are recorded from the statement as
+        # written (a subshell keeps none, S144-Q-437).
+        own_statement, own_text = statement, text
+        if grouped and _bare(grouped) != statement:
+            # S144-Q-473: the command bash runs inside the group.
+            text = grouped
+            statement = _bare(grouped)
         if not statement:
             continue
         # S144-Q-363: a word PowerShell 5.1 drops is read unquoted first
@@ -18997,7 +19233,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         only = only and len(targets) > placed_before
         # S144-Q-331: a `local` is read inside a function body.
         # S144-Q-437: not one behind a `(` the statement closes.
-        if _assigned_in_scope(statement, variables, text, scope=scope):
+        if _assigned_in_scope(own_statement, variables, own_text,
+                              scope=scope):
             # `$out = git push --no-verify` (PowerShell) RUNS what it assigns.
             # S144-Q-261 (b): the late pass reaches the command an
             # assignment runs through its bodies, walked above.
@@ -19077,10 +19314,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # function head is read from the raw TEXT (S144-Q-372: and a plain
         # `(` behind a keyword head).
         if (extra and not legacy
-                and not _in_local_scope(scope, _keyword_assigned, statement,
-                                        variables, text)):
-            _in_local_scope(scope, _func_assigned, statement, variables,
-                            text)
+                and not _in_local_scope(scope, _keyword_assigned,
+                                        own_statement, variables, own_text)):
+            _in_local_scope(scope, _func_assigned, own_statement, variables,
+                            own_text)
     return targets
 
 
@@ -19754,9 +19991,42 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-427 exactly), then, for a COMMAND
     _func_args_param_hint names that the walk reading it as the expansion
     counts, each target that walk places that it does not name yet:
-    `f(){ git -C <rc> commit $1; }; X=-n; f ${X}` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_args_param,
+    `f(){ git -C <rc> commit $1; }; X=-n; f ${X}` -> [<rc>].
+
+    S144-Q-473: the OUTERMOST layer, around every one above: a
+    statement's subshell group is read as before (_GROUP_WORDS False: the
+    answer before S144-Q-473 exactly), then, for a COMMAND
+    _group_words_hint names that the walk reading it as bash does counts,
+    each target that walk places that it does not name yet: `(git -C <rc>
+    commit -n) 2>&1` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_group_words,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_group_words(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-473)."""
+    if _GROUP_WORDS.get() is not True:
+        return _bypass_targets_func_args_param(command, cwd)
+    token = _GROUP_WORDS.set(False)
+    try:
+        base = _bypass_targets_func_args_param(command, cwd)
+    finally:
+        _GROUP_WORDS.reset(token)
+    if None in base or not _group_words_hint(command):
+        return base
+    # The walk reading it must count COMMAND by itself, not ORed with the
+    # walk without it (as for S144-Q-427).
+    if not _memo_scope(functools.partial(
+            _has_bypass_group_words_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_args_param(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-427):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_args_param(command: str, cwd: str) -> list:

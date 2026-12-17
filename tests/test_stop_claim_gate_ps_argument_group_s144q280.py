@@ -141,6 +141,9 @@ def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the argument groups off: the walk before this row."""
     def run():
         gate._PS_ARG_GROUPS.set(False)
+        # S144-Q-473: and the later group reading, which counts `time (git
+        # -C <rc> commit -n)` by itself (bash runs it in <rc>).
+        gate._GROUP_WORDS.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 

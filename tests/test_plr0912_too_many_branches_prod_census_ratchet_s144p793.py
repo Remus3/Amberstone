@@ -362,9 +362,11 @@ _CENSUS = {
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
 # s144 S144-Q-430: lane/queue gate growth moved two tools/stop_claim_gate.py
 # branch counts (buckets 16 and 33 down one each, 18 and 38 up one each), on purpose.
+# s144 S144-Q-473: the group reading moved _has_bypass_walk 18 -> 19 and
+# _placed_reading 38 -> 41 (tools/stop_claim_gate.py), on purpose.
 _SIZES = {
-    13: 80, 14: 63, 15: 51, 16: 41, 17: 36, 18: 18, 19: 25, 20: 16, 21: 11, 22: 15, 23: 9, 24: 13, 25: 5, 26: 5,
-    27: 4, 28: 5, 29: 3, 30: 5, 31: 2, 32: 2, 34: 2, 36: 3, 37: 2, 38: 3, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
+    13: 80, 14: 63, 15: 51, 16: 41, 17: 36, 18: 17, 19: 26, 20: 16, 21: 11, 22: 15, 23: 9, 24: 13, 25: 5, 26: 5,
+    27: 4, 28: 5, 29: 3, 30: 5, 31: 2, 32: 2, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 41: 1, 42: 1, 44: 1, 49: 2,
     50: 1, 51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
 
