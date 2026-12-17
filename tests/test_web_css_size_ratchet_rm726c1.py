@@ -124,6 +124,11 @@ S144-U-966 raised champ_select_view.css 25 bytes (119071), header.css 50
 bytes (193101) and last_match.css 25 bytes (71213): each empty-state
 sigil rule adds `content: "\\2756" / "";` (CSS alt text) after its plain
 content, so the sigil is drawn but a screen reader never reads it.
+S144-U-967 raised header.css 58 bytes (193159) and last_match.css 165
+bytes (71378): each win / loss triangle rule adds CSS alt text after its
+plain content (`/ ""` beside a VICTORY / DEFEAT word, `/ "Win "` or
+`/ "Loss "` where the triangle is the only non-hue result cue), so a
+screen reader reads a word or nothing, never the glyph name.
 """
 import re
 import subprocess
@@ -139,8 +144,8 @@ CAP_BYTES = 60 * 1024
 BASELINE = {
     "web/css/overlay.css": 72943,
     "web/css/panels/champ_select_view.css": 119071,
-    "web/css/panels/header.css": 193101,
-    "web/css/panels/last_match.css": 71213,
+    "web/css/panels/header.css": 193159,
+    "web/css/panels/last_match.css": 71378,
 }
 
 MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass

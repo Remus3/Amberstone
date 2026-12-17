@@ -2920,9 +2920,12 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-xs); font-weight: 800; line-height: 1;
   margin-right: var(--space-1); flex: 0 0 auto;
 }
-.history-match-row.result-win::before  { content: "\25B2"; color: var(--good); }
+.history-match-row.result-win::before {
+  content: "\25B2"; content: "\25B2" / "Win "; color: var(--good);
+}
 .history-match-row.result-loss::before {
-  content: "\25BC"; color: color-mix(in oklab, var(--bad) 70%, var(--text));
+  content: "\25BC"; content: "\25BC" / "Loss ";
+  color: color-mix(in oklab, var(--bad) 70%, var(--text));
 }
 
 /* Last-20 formstrip (deferred lift P2 - rendered once the W/L backfill

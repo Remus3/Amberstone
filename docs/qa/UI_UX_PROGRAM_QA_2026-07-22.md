@@ -8905,3 +8905,30 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: unchanged.
   - No MUST-FIX.
 - Reverses if: the sigil moves into markup (then that element carries aria-hidden and the alt form goes), or a supported shell engine is measured not drawing the sigil with the pair in place.
+
+### S144-U-967 - the win / loss triangles read a word or nothing, never a glyph name (s144 uiux cycle 904)
+
+- Row: the cycle 903 NEXT CANDIDATE (sweep the other decorative CSS generated content that reaches the accessible name). Scope taken: the result triangles (U+25B2 win, U+25BC loss) on the History match rows and the Post Game Review. The re-grep of web/css for a triangle `content:` found 14 rules; this unit rules 8 of them (header.css x2, last_match.css x6). The other 6 are named, not ruled (see FUTURE).
+- Defect, measured headless on the prior tree (the 8 rules built as minimal elements on the real index.html, plus the live /?ui_mock=1#history rows and the /?ui_mock=1&mode=sr#last-match badge and Build-tab pills). Chromium put the `::before` triangle into the accessible text. A History row's button was named "(up triangle) S Jinx - SR 8/3/12 ...", the hero badge read "(up triangle)VICTORY", and the Arena team label read "(up triangle)#2 OF 8". A screen reader reads the glyph's Unicode name as a word.
+- Ruling: each triangle is either a picture or a word.
+  - SILENT, alt text `""`, where a word beside it already says the result: the hero badge `.lm-hero-result` (VICTORY / DEFEAT) and the team-comp group pills `.lm-tc-group-result` (VICTORY / DEFEAT). In Arena the ally pill reads "#p OF n", and its win / loss is spoken by the team label in the list below it, so the pill stays silent too.
+  - SPOKEN, alt text `"Win "` / `"Loss "`, where the triangle is the only result cue that is not hue: the History match row (its text is grade, champion, mode, KDA and time) and the Arena team label `.lm-tc-team-label` ("#p OF n"). The words follow the row's own `data-result` (Arena: top half of the placements is a win).
+  - Each rule keeps its plain `content:` and adds the alt form after it, so an engine without the alt syntax drops that one declaration and still draws the triangle (the S144-U-966 pattern).
+- Guard: `tests/snapshot_panels/test_result_triangles_spoken_s144u967.py`. Cases:
+  - The 8 rules built as minimal elements: the computed `::before` still holds the triangle; the accessibility snapshot holds no triangle; a spoken rule reads "Win" / "Loss" before the element's words; a silent rule reads neither word.
+  - Live /?ui_mock=1#history (first session): every tinted match row is a button named "Win ..." or "Loss ...", with no triangle.
+  - Live /?ui_mock=1&mode=sr#last-match, Build tab open: the hero badge and both group pills read VICTORY / DEFEAT once, with no triangle and no Win / Loss word (3 checked).
+  - Live /?ui_mock=1&mode=arena#last-match, Build tab open: every team label with a result reads "Win #p OF n" or "Loss #p OF n", with no triangle.
+  - Source: every web/css rule block whose content is a triangle carries an alt form, except the 3 files named in `_NOT_YET_RULED`. A scan that finds fewer than 8 such blocks fails.
+  - On the prior tree all 5 were red.
+- Size ratchet: tests/test_web_css_size_ratchet_rm726c1.py BASELINE is raised with the reason. header.css goes up 58 bytes (193159), last_match.css 165 bytes (71378).
+- The live-half digest rows for header.css and last_match.css are re-captured. The rule text changed, but no glyph was added: the alt form is an ASCII escape.
+- 5-phase audit. It used a headless private static server over the worktree's web/, at /?ui_mock=1#history (first session) and /?ui_mock=1&mode=sr|arena#last-match (Build tab), at 1920x920, 1920x1080, 920x1280 and 640x900, before and after the fix on the same pages.
+  - STRUCTURE: every measured box is identical before and after (for example, a History row is 718.6x42 at 1920 wide, the hero badge 163.7x40.4, the SR pills 106.1x25.2 and 95.4x25.2). There is 0 sideways overflow on every page and size.
+  - TYPOGRAPHY: the `::before` keeps its size, weight and colour (row 16 px / 800, badge 22 px / 800, pills and labels 16 px / 700). Only the computed `content` changed, to `"(triangle)" / ""` or `"(triangle)" / "Win "`.
+  - HIT-TARGETS: none added. The History row keeps its 42 px min height.
+  - ASCII: 0 non-ASCII bytes added, and 0 CR in the touched files.
+  - HIERARCHY: unchanged.
+  - No MUST-FIX.
+- FUTURE (filed S144-U-968, not fixed here): 6 more triangle `content:` rules in 3 files are named in the guard's `_NOT_YET_RULED`, because their meaning is not yet ruled. They are the Build Insights WPA delta (build_insights.css; it has its own spoken test, test_build_insights_wpa_spoken.py, so first check what it already pins), the Champ Select enemy WR slot `.csv-enemy-wr-slot.is-good` / `.is-bad` (champ_select_view.css; it sits beside a raw percent, so the triangle is likely the only cue for favoured or losing), and `.status-good` / `.status-bad` (tokens.css). The tokens.css comment says "CSS generated content is already ignored by most screen readers"; this unit measured that false in Chromium, so the comment must be corrected when that rule is ruled.
+- Reverses if: a result word is added beside the History row or the Arena team label (then that triangle goes silent), the VICTORY / DEFEAT word leaves the badge or a pill (then that triangle must speak), or a supported shell engine is measured not drawing the triangle with the pair in place.

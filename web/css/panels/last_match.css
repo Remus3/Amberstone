@@ -475,13 +475,17 @@
   border-color: var(--good);
   background: var(--good-soft);
 }
-.lm-hero-result[data-result="win"]::before { content: "\25B2 "; }
+.lm-hero-result[data-result="win"]::before {
+  content: "\25B2 "; content: "\25B2 " / "";
+}
 .lm-hero-result[data-result="loss"] {
   color: var(--bad);
   border-color: var(--bad);
   background: var(--bad-soft);
 }
-.lm-hero-result[data-result="loss"]::before { content: "\25BC "; }
+.lm-hero-result[data-result="loss"]::before {
+  content: "\25BC "; content: "\25BC " / "";
+}
 .lm-hero-result[data-result="neutral"] {
   color: var(--text-dim);
 }
@@ -1435,7 +1439,9 @@
   color: var(--good);
   border-color: var(--good);
 }
-.lm-tc-group-result[data-result="win"]::before { content: "\25B2 "; }
+.lm-tc-group-result[data-result="win"]::before {
+  content: "\25B2 "; content: "\25B2 " / "";
+}
 /* S144-U-206: the DEFEAT word took bare --bad, 4.44:1 arcane and 4.48
  * moonlit on --surface. Text takes the RM-1550 red-text lift (70 percent
  * toward --text in oklab); the frame keeps bare --bad. */
@@ -1443,7 +1449,9 @@
   color: color-mix(in oklab, var(--bad) 70%, var(--text));
   border-color: var(--bad);
 }
-.lm-tc-group-result[data-result="loss"]::before { content: "\25BC "; }
+.lm-tc-group-result[data-result="loss"]::before {
+  content: "\25BC "; content: "\25BC " / "";
+}
 
 .lm-tc-list {
   list-style: none;
@@ -1844,11 +1852,15 @@
 }
 .lm-tc-team-label:not(:first-child) { margin-top: 6px; }
 .lm-tc-team-label[data-result="win"] { color: var(--good); }
-.lm-tc-team-label[data-result="win"]::before { content: "\25B2 "; }
+.lm-tc-team-label[data-result="win"]::before {
+  content: "\25B2 "; content: "\25B2 " / "Win ";
+}
 .lm-tc-team-label[data-result="loss"] {
   color: color-mix(in oklab, var(--bad) 70%, var(--text));
 }
-.lm-tc-team-label[data-result="loss"]::before { content: "\25BC "; }
+.lm-tc-team-label[data-result="loss"]::before {
+  content: "\25BC "; content: "\25BC " / "Loss ";
+}
 
 /* -- Quick Review - 3 columns -------------------------------------- */
 .lm-qr-cols {
