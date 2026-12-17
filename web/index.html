@@ -1364,7 +1364,12 @@
               <span class="ub-count" id="ub-count">-</span>
             </div>
             <ul class="ub-build-list" id="ub-build-list">
-              <li class="home-empty">pick a champion above ↑</li>
+              <!-- S144-U-965: the arrow is a picture, so a screen reader
+                   reads the words only; one sentence span keeps it on the
+                   sentence's line in the .home-empty column flex box.
+                   Pinned by
+                   tests/snapshot_panels/test_user_builds_pick_arrow_s144u965.py -->
+              <li class="home-empty"><span>pick a champion above<span class="ub-pick-arrow" aria-hidden="true"> &#x2191;</span></span></li>
             </ul>
           </aside>
           <section class="ub-form-pane" id="ub-form-pane" hidden>

@@ -1,7 +1,7 @@
 # Live-half digests for web/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-b05aa9bd443d0d73884b55ed75b215271ed80ece7d1f0682c3ac69a0f0a3e7f1  web/index.html
+a823775f64521876bbf2d24f3359f2a5d337da142d802eb6c46b3e042d5a947c  web/index.html
 
 040bb40b3d7d3f277e999e1b04c81d91450832ab2d1b7a55812e6cf6e550806c  web/legacy_index.html
 

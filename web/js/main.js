@@ -3233,7 +3233,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     if (!champ && !uiMockOn) {
-      list.innerHTML = '<li class="home-empty">pick a champion above \u2191</li>';
+      // S144-U-965: the arrow is aria-hidden (read as words only), inside
+      // one sentence span so the .home-empty column flex box keeps it on
+      // the sentence's line. Mirrors the static row in web/index.html.
+      list.innerHTML = '<li class="home-empty"><span>pick a champion above'
+        + '<span class="ub-pick-arrow" aria-hidden="true"> \u2191</span></span></li>';
       if (lbl) lbl.textContent = "No champion selected";
       if (cnt) cnt.textContent = "-";
       if (hint) hint.textContent = "Pick a champion to view their saved builds.";
