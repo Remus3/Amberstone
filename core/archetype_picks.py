@@ -246,13 +246,25 @@ def _axis_from_distribution(dd: dict) -> Optional[str]:
     return None
 
 
+# A patch token is joined onto _DS_DIR, so a separator, a drive colon or a
+# parent reference would point the read elsewhere; it is refused (same set as
+# core/build_planner/champ_kit_data.py and core/aram_item_interaction.py,
+# RM-2017). The pointer is read utf-8-sig: a PowerShell 5.1 -Encoding UTF8
+# write leaves a BOM that a plain utf-8 read keeps inside the token, so
+# champions.json went "missing".
+_PATCH_FORBIDDEN = ("/", "\\", ":", "..")
+
+
 def _resolve_ds_patch() -> Optional[str]:
-    """Active DS patch from ``data/daemon_slayer/current.txt`` (or ``None``)."""
+    """Active DS patch from ``data/daemon_slayer/current.txt`` (blank / refused -> ``None``)."""
     try:
-        txt = (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
-        return txt or None
-    except Exception:  # noqa: BLE001 - missing file -> no axis data
+        txt = (_DS_DIR / "current.txt").read_text(encoding="utf-8-sig").strip()
+    # UnicodeDecodeError is a ValueError, not an OSError (RM-291A).
+    except (OSError, ValueError):
         return None
+    if not txt or any(bad in txt for bad in _PATCH_FORBIDDEN):
+        return None
+    return txt
 
 
 def _load_damage_axes() -> dict[str, str]:

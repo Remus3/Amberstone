@@ -27,6 +27,9 @@ Re-pinned at the s180 repo landing to the merged tree: 198 findings in 136 files
 
 Re-pinned at the s197 true-audit landing to the merged tree: 195 findings in 135 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+
+RM-2017 (s144 queue lane): 193 findings in 133 files - the two DS patch pointer reads in core/archetype_picks.py
+and core/build_planner/kit_synergy.py no longer return inside the try body.
 """
 from __future__ import annotations
 
@@ -72,11 +75,9 @@ _CENSUS = {
     "core/aram_deterministic_coach.py": 1,
     "core/aram_fight_risk.py": 1,
     "core/aram_item_interaction_context.py": 1,
-    "core/archetype_picks.py": 1,
     "core/arena_coach_shadow.py": 1,
     "core/augment_shadow.py": 1,
     "core/build_planner/fed_threat.py": 2,
-    "core/build_planner/kit_synergy.py": 1,
     "core/champ_select_shadow.py": 1,
     "core/champion_movespeed.py": 2,
     "core/daemon_slayer_client.py": 1,
@@ -256,8 +257,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 195
-    assert len(_CENSUS) == 135
+    assert sum(_CENSUS.values()) == 193
+    assert len(_CENSUS) == 133
 
 
 def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
@@ -277,9 +278,9 @@ def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
         valued[has_value] += 1
         finally_[has_finally] += 1
         handlers[n_handlers] += 1
-    assert valued == {True: 182, False: 13}
-    assert finally_ == {False: 189, True: 6}
-    assert handlers == {1: 178, 2: 16, 3: 1}
+    assert valued == {True: 180, False: 13}
+    assert finally_ == {False: 187, True: 6}
+    assert handlers == {1: 176, 2: 16, 3: 1}
 
 
 def test_probe_is_live():
