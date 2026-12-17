@@ -42,6 +42,7 @@ import io
 import json
 import logging
 import os
+import re
 import secrets
 import ssl
 import sys
@@ -107,6 +108,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
+# The whole of a loopback Request.host, which urllib percent-decodes before it
+# connects: "127.0.0.1%23.evil.example" is a DNS name, not 127.0.0.1.
+_LOOPBACK = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]*)?", re.IGNORECASE)
+
 
 def _open_local(req: urllib.request.Request,
                 timeout: float) -> http.client.HTTPResponse:
@@ -119,8 +124,7 @@ def _open_local(req: urllib.request.Request,
         urllib.error.URLError: the host is not loopback (nothing is sent).
 
     """
-    parts = urllib.parse.urlsplit(req.full_url)
-    if "@" in parts.netloc or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
+    if not _LOOPBACK.fullmatch(req.host or ""):
         msg = "refused: the vision token is sent to a loopback host only"
         raise urllib.error.URLError(msg)
     return _OPENER.open(req, timeout=timeout)

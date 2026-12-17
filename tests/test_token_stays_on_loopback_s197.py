@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import http.server
+import importlib.util
 import logging
 import threading
 import urllib.error
@@ -32,7 +33,6 @@ from tft import tft_standalone
 from tests._module_view import bind_urlopen
 from tests._repo_walk import iter_repo_files
 from tools import (
-    gated_frame_readback,
     gated_g313_mayhem_aug,
     gated_g314_tower_input,
     gated_live_probe,
@@ -40,8 +40,6 @@ from tools import (
     keybind_listener,
     lcu_agent,
     liveclient_relay,
-    phase_watcher,
-    screen_agent,
 )
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -102,6 +100,18 @@ def _use_proxy(monkeypatch, proxy: _Server) -> None:
         monkeypatch.delenv(name, raising=False)
     # The process-wide default opener freezes the proxies of its first use.
     monkeypatch.setattr(urllib.request, "_opener", None)
+    # So does the helper's cached one: without this an opener an earlier test
+    # built, before the proxy was set, hides a lost ProxyHandler({}).
+    loopback_http._opener.cache_clear()
+
+
+def _fresh(name: str):
+    """Execute the tool again: its opener reads the proxy env at import."""
+    spec = importlib.util.spec_from_file_location(
+        f"_s197_{name}", _ROOT / "tools" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 # One call per sender: aim it at BASE, then make it send once.
@@ -140,16 +150,18 @@ def _lcu_post(mp, base):
     lcu_agent.post("/upload-lcu", {})
 
 
-def _phase(mp, base):
-    mp.setattr(phase_watcher, "LEGION_VISION", base)
-    mp.setattr(phase_watcher, "AUTH_TOKEN", _TOKEN)
-    phase_watcher.upload_event_frame({})
+def _phase(_mp, base):
+    mod = _fresh("phase_watcher")
+    mod.LEGION_VISION = base
+    mod.AUTH_TOKEN = _TOKEN
+    mod.upload_event_frame({})
 
 
-def _screen(mp, base):
-    mp.setattr(screen_agent, "LEGION_URL", base + "/upload-frame")
-    mp.setattr(screen_agent, "AUTH_TOKEN", _TOKEN)
-    screen_agent.upload("", "jpeg", 1, 1)
+def _screen(_mp, base):
+    mod = _fresh("screen_agent")
+    mod.LEGION_URL = base + "/upload-frame"
+    mod.AUTH_TOKEN = _TOKEN
+    mod.upload("", "jpeg", 1, 1)
 
 
 def _poller(mp, base):
@@ -180,7 +192,7 @@ def _g314(_mp, base):
 
 def _readback(mp, base):
     mp.setenv("RC_VISION_TOKEN", _TOKEN)
-    gated_frame_readback.read_back(base + "/latest-frame")
+    _fresh("gated_frame_readback").read_back(base + "/latest-frame")
 
 
 def _live_probe(_mp, base):
@@ -227,8 +239,22 @@ def test_a_redirect_never_carries_the_token_on(monkeypatch, serve, send, status)
     assert other.hits == []
 
 
+# urllib percent-decodes the host before it connects, and http.client splits
+# the port at the LAST colon: each of these starts like loopback and is not.
+_LOOKALIKES = [
+    "http://127.0.0.1%23.evil.example", "http://127.0.0.1%2f.evil.example",
+    "http://127.0.0.1%3F.evil.example", "http://127.0.0.1%40evil.example",
+    "http://127.0.0.1%5c.evil.example", "http://127.0.0.1%2523.evil.example",
+    "http://127.0.0.1%3a80.evil.example", "http://127.0.0.1%20",
+    "http://127.0.0.1:.evil.example%3a80", "http://127.0.0.1:.evil.example:80",
+    "http://[::1].evil.example", "http://127.0.0.1%0a",
+    "http://localhost%23.evil.example:8888", "http://[::1%25evil]:8888",
+]
+
+
 @_each_sender
-def test_a_remote_target_never_gets_the_token(monkeypatch, serve, send):
+@pytest.mark.parametrize("base", [_REMOTE, *_LOOKALIKES])
+def test_a_remote_target_never_gets_the_token(monkeypatch, serve, send, base):
     # The proxy stands in for the network: without the fix the request for
     # the remote host arrives there; with it nothing carrying a token leaves.
     proxy = serve()
@@ -240,7 +266,7 @@ def test_a_remote_target_never_gets_the_token(monkeypatch, serve, send):
         raise urllib.error.URLError("no network in this test")
 
     monkeypatch.setattr(urllib.request.OpenerDirector, "_open", _no_network)
-    _quietly(send, monkeypatch, _REMOTE)
+    _quietly(send, monkeypatch, base)
     assert all(req.get_header("X-rc-token") is None for req in sent)
     assert all(tok is None for _path, tok in proxy.hits)
 
@@ -296,6 +322,8 @@ def test_is_loopback_host(host, want):
     ("http://127.0.0.1:pw@192.0.2.5/x", False),  # rc-credential-scan: allow-fixture
     ("http://192.0.2.5/#@127.0.0.1", False),
     ("http://192.0.2.5\\@127.0.0.1/x", False),
+    *((base + "/x", False) for base in _LOOKALIKES),
+    ("http://%31%32%37.0.0.1:8888/x", True), ("http://127.0.0.1:/x", True),
     ("file:///c:/x", False), ("http://[bad/x", False), ("", False),
 ])
 def test_is_loopback_url(url, want):
@@ -367,3 +395,10 @@ def test_no_token_sender_uses_the_default_opener():
 ], ids=lambda m: m.__name__)
 def test_fixed_url_senders_use_the_shared_opener(mod):
     assert mod.open_local is loopback_http.open_local
+
+
+@pytest.mark.parametrize("base", _LOOKALIKES)
+def test_keybind_host_setting_never_keeps_a_lookalike(base):
+    # RESPOND_URL is built from this value, so it is the listener's own gate.
+    host = base.split("//", 1)[1]
+    assert keybind_listener._legion_host_from_env(host) == "127.0.0.1"

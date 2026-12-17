@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import functools
 import ipaddress
+import re
 import urllib.error
 import urllib.request
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     import ssl
@@ -30,6 +30,13 @@ if TYPE_CHECKING:
 
 # urllib.request.Request stores header names capitalized.
 _TOKEN_HEADER = "X-RC-Token".capitalize()
+
+# The whole of a loopback ``Request.host``. urllib percent-decodes the host
+# before it connects, so "127.0.0.1%23.evil.example" is the DNS name
+# "127.0.0.1#.evil.example"; a URL parser would stop at the "#" and call it
+# 127.0.0.1. A port that is not digits hides a name the same way.
+_LOOPBACK_SHAPE = re.compile(
+    r"(localhost|[0-9.]+|\[[0-9a-f:.]+\])(?::[0-9]*)?", re.IGNORECASE | re.ASCII)
 
 
 def is_loopback_host(host: object) -> bool:
@@ -53,8 +60,9 @@ def is_loopback_host(host: object) -> bool:
 def is_loopback_url(url: str | urllib.request.Request) -> bool:
     """Return True when urllib would connect ``url`` to a loopback host.
 
-    Judged on ``Request.host``, the value urllib connects to. Anything that
-    does not parse, is not http(s) or carries user info is not loopback.
+    Judged on ``Request.host``, the value urllib connects to, matched whole:
+    user info, a leftover escape, a delimiter, white space or a bad port is
+    not loopback, and neither is a URL that does not parse or is not http(s).
 
     Returns:
         True for a loopback target.
@@ -63,11 +71,12 @@ def is_loopback_url(url: str | urllib.request.Request) -> bool:
     try:
         req = (url if isinstance(url, urllib.request.Request)
                else urllib.request.Request(url))
-        if req.type not in {"http", "https"} or not req.host or "@" in req.host:
-            return False
-        return is_loopback_host(urlsplit(f"//{req.host}").hostname)
     except ValueError:
         return False
+    if req.type not in {"http", "https"}:
+        return False
+    shape = _LOOPBACK_SHAPE.fullmatch(req.host or "")
+    return shape is not None and is_loopback_host(shape[1])
 
 
 # Refuses every redirect; the 30x then raises as an HTTPError.
