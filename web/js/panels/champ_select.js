@@ -1093,7 +1093,8 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // list of sets + replaces by-uid (does NOT wipe other RC- sets), so
   // 4 variant sets coexist in the dropdown. Debounced via last-push key
   // so we only re-push when the variant set actually changes.
-  _csvMaybePushBuildsToLCU(myName, mode, variants);
+  // S144-U-959: never from the ?ui_mock=1 preview (fixture builds).
+  if (!_csvRenderIsPreview()) _csvMaybePushBuildsToLCU(myName, mode, variants);
   // Operator (2026-05-23): summoner spell strip. Selection mirrors the
   // current default variant's summoners (first row); click pushes to
   // LCU via the set_summoner_spell agent route (slot 1 = D, slot 2 = F).
@@ -1167,8 +1168,11 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // (one push per champ+pageId across re-render ticks) with a single deferred
   // re-assert so a saved-default/override lands AFTER the frozen RuneWriter's
   // one-shot enter push (last-writer-wins). No-ops until the rune-page model
-  // fetch lands (empty builds -> no pushPageId match).
-  _csvPushFollowedRune(myName, _activeBuildId, mode, { reassert: true });
+  // fetch lands (empty builds -> no pushPageId match). S144-U-959: never
+  // from the ?ui_mock=1 preview; a side-panel pick there still pushes.
+  if (!_csvRenderIsPreview()) {
+    _csvPushFollowedRune(myName, _activeBuildId, mode, { reassert: true });
+  }
   const buildsHtml = `
     <div class="csv-builds-row">
       <div class="csv-builds" data-champion="${myName || ""}" data-mode="${mode || "sr"}">
@@ -2835,9 +2839,19 @@ function _csvResolveArchetype(champion) {
 // agent (apply_item_sets_batch, lcu_agent.py L1031+) replaces
 // each variant by-uid, leaving other RC- sets intact. Debounced via a
 // last-push key so re-renders during the same champ-select session
-// don't re-PUT the same payload. NOOP in mock mode (LCU agent returns
-// "no summoner" - swallowed).
+// don't re-PUT the same payload. Never called for a ?ui_mock=1 render
+// (S144-U-959, _csvRenderIsPreview below).
 const _CSV_LAST_PUSH_KEY = { value: "" };
+// S144-U-959: true while the page runs the ?ui_mock=1 preview. Under it
+// main.js _csResolveLcu hands every render the FIXTURE session, even while a
+// real champ select is up, and the LCU agent's item-set writes need only a
+// logged-in client (no champ select). So a render-driven push from the
+// preview wrote the fixture's builds into the operator's account and wiped
+// their other RC- sets. The render calls the auto-push helpers only when
+// this is false; a click (a user act) still pushes.
+function _csvRenderIsPreview() {
+  return !!(document && document.body && document.body.dataset.uiMock === "1");
+}
 // Swap-wipe latch (2026-07-17): champion|mode scope of the last
 // delete_stale_rc_item_sets wipe. Separate from the push latch (which
 // also keys on itemSig) so a swap to a BUILD-LESS champion still wipes
