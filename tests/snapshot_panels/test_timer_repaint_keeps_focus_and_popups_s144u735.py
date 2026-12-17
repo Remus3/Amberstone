@@ -40,7 +40,8 @@ injected disclosure a timer closes - while the same injections WITH a carry /
 without the closing timer pass.
 
 Measured on this branch with these readers (s144 cycle 685): 0 lost focus,
-0 closed popups. Timer-destroyed kinds: Home .home-recent-card; champ select
+0 closed popups. Timer-destroyed kinds: Home .home-recent-card (none since
+S144-U-987: a still tick no longer rebuilds the cards); champ select
 SR #csv-lock-btn, .csv-summspell-edit, .csv-build-path-row,
 #csv-rune-save-default; ARAM the same plus .csv-bench-cell and .csv-build-row;
 Arena .csv-build-path-row and #csv-rune-save-default. No other ui_mock page
@@ -57,8 +58,14 @@ PAGES = [(name, query) for name, query, _ in _U733_PAGES]
 # The pages a timer repaints, and the focusable kinds each must be measured
 # destroying (the s144 cycle 685 floor; a new kind is welcome, a lost one is
 # a reader that stopped seeing the repaint).
+# S144-U-987: Home's 20 s tick no longer rebuilds the RECENT cards when its
+# rows did not change (it re-asked for every portrait and item icon), so a
+# still ui_mock feed destroys no Home control: its floor is empty, and the
+# page stays in the 360 sweep so a future Home repaint is still caught. The
+# changed-rows rebuild keeps focus: test_home_recent_card_focus_across_
+# refresh_s144u734.py.
 REPAINT_PAGES = {
-    "home": {"div.home-recent-card"},
+    "home": set(),
     "champ-select-sr": {"#csv-lock-btn", "#csv-rune-save-default",
                         "button.csv-summspell-edit", "div.csv-build-path-row"},
     "champ-select-aram": {"#csv-lock-btn", "#csv-rune-save-default",

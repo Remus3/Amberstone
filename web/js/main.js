@@ -4135,13 +4135,36 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             || cards[Math.min(Math.max(snap.pos, 0), cards.length - 1)];
     try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
   }
+  // S144-U-987: the 20 s summary tick re-sent the same rows, and every
+  // render rebuilt every card: a new champion portrait and item icon request
+  // per card per tick (the dashboard answers no-store). The cards are
+  // rebuilt only when what they draw changes: the shown rows, the DDragon
+  // version and each row's resolved portrait id (the champions index can
+  // land after the first paint); item names are set in place on
+  // rc:items-ready (S144-U-547). Any other writer of the list (the
+  // did-not-load line) replaces its first child, which re-arms the rebuild.
+  // A sig that cannot be taken rebuilds.
+  // Guard: tests/snapshot_panels/test_home_portraits_write_once_s144u987.py.
+  function _homeRecentSig(shown) {
+    const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
+    try {
+      return JSON.stringify([ver, shown,
+        shown.map((m) => _resolveChampId(_textOf(m && m.champion)) || "")]);
+    } catch (_) { return null; }
+  }
   function _homeRenderRecent(rows) {
     const ul = document.getElementById("home-recent-list");
     if (!ul) return;
+    const sig = _homeRecentSig(Array.isArray(rows) ? rows.slice(0, 3) : []);
+    if (sig !== null && ul.firstChild && ul.__rcRecentSig === sig
+        && ul.__rcRecentFirst === ul.firstChild) return;
+    ul.__rcRecentSig = null;
     const focusSnap = _homeRecentFocusSnap(ul);
     ul.innerHTML = "";
     if (!rows || !rows.length) {
       ul.innerHTML = '<div class="home-empty">no matches yet</div>';
+      ul.__rcRecentSig = sig;
+      ul.__rcRecentFirst = ul.firstChild;
       return;
     }
     // V1 redesign 2026-04-29: render each match as a visual card with a
@@ -4309,6 +4332,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       ul.appendChild(card);
     }
     _homeRecentFocusRestore(ul, focusSnap);
+    ul.__rcRecentSig = sig;
+    ul.__rcRecentFirst = ul.firstChild;
   }
   function _homeRenderWeek(rows) {
     // V2 redesign 2026-04-29: replace bullet list with horizontal bar
@@ -4865,8 +4890,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const reason = document.getElementById("home-coach-pick-reason");
       if (img) {
         const pickCid = _resolveChampId(pickChamp) || encodeURIComponent(pickChamp);
-        img.src = `/data/ddragon/${ver}/img/champion/${pickCid}.png`;
-        img.alt = pickChamp;
+        // S144-U-987: re-assigning the same src re-ran the image load (a
+        // new portrait request every 20 s tick, no-store), so src and alt
+        // are written only when they change.
+        const pickSrc = `/data/ddragon/${ver}/img/champion/${pickCid}.png`;
+        if (img.getAttribute("src") !== pickSrc) img.src = pickSrc;
+        if (img.alt !== pickChamp) img.alt = pickChamp;
         img.onerror = () => { img.style.visibility = "hidden"; };
       }
       if (champ) {
