@@ -66,16 +66,19 @@ _PATTERNS = ("*.py", "*.toml", "*.ini", "*.yml", "*.yaml", "*.json",
 # glyph does not churn the baseline.
 _BASELINE: dict[str, tuple[str, ...]] = {
     "tests/snapshot_panels/fixtures/sr.json": ("U+00B7", "U+2192"),
-    "tests/snapshot_panels/fixtures/tft.json": ("U+00B7", "U+2605"),
+    # tests/snapshot_panels/fixtures/tft.json left the baseline (S144-U-660):
+    # the invented row with its star and middle-dot glyphs became the served
+    # standalone TFT row, which is 7-bit ASCII.
     "web/css/panels/header.css": ("U+26A0", "U+2715", "U+27F3"),
     "web/css/panels/input_activity.css": ("U+203A",),
     # map_state.css lost its U+2212 with the retired WHAT WENT view (S144-U-260).
     "web/css/panels/map_state.css": ("U+27E8", "U+27E9"),
     # web/index.html lost U+2715 when #ub-form-close took the &#x2715; entity
-    # (S144-U-351).
+    # (S144-U-351), and U+2665 when the #heartbeat heart took the &#9829;
+    # entity (S144-U-758).
     "web/index.html": (
         "U+00B7", "U+00D7", "U+0394", "U+1F507", "U+2191", "U+2192", "U+2193",
-        "U+21BB", "U+25BE", "U+2665", "U+2795"),
+        "U+21BB", "U+25BE", "U+2795"),
     # web/js/lib/helpers.js, web/js/lib/items_index.js and web/js/main.js left the
     # baseline (RM-2191): every web/js glyph is a \uXXXX escape now (rendered
     # text unchanged); tests/test_web_js_ascii_rm2191.py holds web/js flat.

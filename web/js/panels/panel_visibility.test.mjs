@@ -29,6 +29,8 @@ import {
   serializeVisibility,
   setPanelVisible,
   isPanelVisible,
+  panelOfferedIn,
+  panelsForContext,
 } from "./panel_visibility.js";
 
 // S144-U-263: the legacy 5 <main> panels and the Right Now children sit in
@@ -343,4 +345,57 @@ test("normalizeTab: junk falls back to the given context, then to SR", () => {
   // a junk fallback resolves to the SR tab (never throws, never invalid)
   assert.strictEqual(normalizeTab("junk", "also-junk"), "in-game-sr");
   assert.strictEqual(normalizeTab(null, null), "in-game-sr");
+});
+
+// -- S144-U-664: rows offered per context ------------------------------------
+
+// The tabs each kept panel's row is offered on (a panel absent here is
+// offered on every tab). Measured renderer gates; see the registry comment.
+// S144-U-665: the spike curve is not offered on the ARENA tab.
+const OFFERED = {
+  "am-spike-curve": ["in-game-sr", "in-game-aram", "out-game"],
+  "am-spike-markers": ["in-game-sr", "in-game-aram", "in-game-arena", "out-game"],
+  "am-ward-heat": ["in-game-sr", "out-game"],
+  "aram-balance-panel": ["in-game-aram"],
+};
+
+test("panelsForContext: each tab offers only the panels that can draw there", () => {
+  for (const ctx of CONTEXTS) {
+    const want = KEPT_IDS.filter((id) => !OFFERED[id] || OFFERED[id].includes(ctx));
+    assert.deepStrictEqual(panelsForContext(ctx).map((p) => p.id), want, ctx);
+    for (const id of KEPT_IDS) {
+      assert.strictEqual(panelOfferedIn(ctx, id), want.includes(id), `${ctx}/${id}`);
+    }
+  }
+  // every kept panel is offered on at least one tab; every listed context is real
+  for (const p of PANELS) {
+    assert.ok(CONTEXTS.some((c) => panelOfferedIn(c, p.id)), p.id);
+    for (const c of p.contexts || []) {
+      assert.ok(CONTEXTS.includes(c), `${p.id}: ${c}`);
+    }
+    if (p.contexts) {
+      assert.ok(Object.isFrozen(p.contexts), p.id);
+    }
+  }
+});
+
+test("panelOfferedIn: unknown context / panel / legacy context -> false", () => {
+  assert.strictEqual(panelOfferedIn("in-game", "am-ward-heat"), false);
+  assert.strictEqual(panelOfferedIn("bogus", "coach-decisions"), false);
+  assert.strictEqual(panelOfferedIn("in-game-sr", "bogus"), false);
+  assert.strictEqual(panelOfferedIn("in-game-sr", "minimap"), false);
+  assert.deepStrictEqual(panelsForContext("in-game"), []);
+});
+
+test("isPanelVisible: a stored false on a tab that offers no row is ignored", () => {
+  const blob = setPanelVisible(
+    setPanelVisible("{}", "in-game-aram", "am-ward-heat", false),
+    "in-game-sr", "am-ward-heat", false);
+  // stored as written (the data layer is unchanged) ...
+  assert.strictEqual(readVisibility(blob)["in-game-aram"]["am-ward-heat"], false);
+  // ... but never resolves hidden where no row can undo it
+  assert.strictEqual(isPanelVisible(blob, "in-game-aram", "am-ward-heat"), true);
+  assert.strictEqual(isPanelVisible(blob, "in-game-sr", "am-ward-heat"), false);
+  const bal = setPanelVisible("{}", "out-game", "aram-balance-panel", false);
+  assert.strictEqual(isPanelVisible(bal, "out-game", "aram-balance-panel"), true);
 });

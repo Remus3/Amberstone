@@ -66,9 +66,13 @@ function _ovdsOptions(pairs, selected) {
 
 // Lowercase rc mode string -> DS engine mode. Unknown modes fall back
 // to SR (the engine's default resist curve) rather than hiding the pane.
+// S144-U-681: brawl -> SR. RC's brawl mode_key is URF / ARURF / ONEFORALL /
+// GAMEMODEX / NEXUSBLITZ on SR items, scored as SR by
+// coaches/brawl_coach.py _ds_engine_mode; the engine reads BRAWL as DDragon
+// map 35 (Riot's own Brawl, which RC does not coach).
 const _OVDS_MODE_MAP = {
   sr: "SR", classic: "SR", aram: "ARAM",
-  arena: "ARENA", cherry: "ARENA", brawl: "BRAWL",
+  arena: "ARENA", cherry: "ARENA", brawl: "SR",
 };
 
 // Per-champion operator knob overrides (null = auto / no-cap /
@@ -134,6 +138,14 @@ function _numOrNull(raw) {
   if (!s) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
+}
+
+// S144-U-739: the opacity slider speaks its value with its unit ("95%"),
+// not a bare number. A native number field ignores aria-valuetext in
+// Chromium (measured: it reads its own edit text), so the number fields
+// carry their unit in their name instead ("Auto-passive (seconds)").
+function _speakOpacity(el) {
+  if (el && el.value !== "") el.setAttribute("aria-valuetext", `${el.value}%`);
 }
 
 // Signature over knobs + rows: knob edits and re-ranks repaint, an
@@ -216,19 +228,23 @@ function _stripHtml(knobs, resolved) {
   const bv = knobs.budget === null ? "" : knobs.budget;
   const fv = knobs.fight_length === null ? "" : knobs.fight_length;
   return (
-    `<div class="ovds-strip">`
+    // S144-U-739: one group, so its four fields read as the fight model's;
+    // each field named in its own words (its painted caption is
+    // upper-cased by CSS, which Chromium speaks letter-case and all) and
+    // "(s)" spelled out.
+    `<div class="ovds-strip" role="group" aria-label="Fight model">`
     + `<label class="ovds-knob"><span>Enemy armor</span>`
     + `<input type="number" id="ovds-armor" min="0" max="500" step="5"`
-    + ` value="${av}" placeholder="auto${ra}"></label>`
+    + ` value="${av}" placeholder="auto${ra}" aria-label="Enemy armor"></label>`
     + `<label class="ovds-knob"><span>Enemy MR</span>`
     + `<input type="number" id="ovds-mr" min="0" max="500" step="5"`
-    + ` value="${mv}" placeholder="auto${rm}"></label>`
+    + ` value="${mv}" placeholder="auto${rm}" aria-label="Enemy MR"></label>`
     + `<label class="ovds-knob"><span>Gold cap</span>`
     + `<input type="number" id="ovds-budget" min="0" max="20000" step="250"`
-    + ` value="${bv}" placeholder="none"></label>`
+    + ` value="${bv}" placeholder="none" aria-label="Gold cap"></label>`
     + `<label class="ovds-knob"><span>Fight len (s)</span>`
     + `<input type="number" id="ovds-flen" min="0" max="120" step="0.5"`
-    + ` value="${fv}" placeholder="auto"></label>`
+    + ` value="${fv}" placeholder="auto" aria-label="Fight len (seconds)"></label>`
     + `</div>`
     + `<div class="ovds-rows" id="ovds-rows"></div>`
   );
@@ -277,8 +293,9 @@ function _wireInputs(body, champ) {
 // helper (localStorage mirror + rc-shell IPC when inside the Electron shell).
 function _settingsHtml() {
   return (
-    `<div class="ovset" id="ovset">`
-    + `<div class="ovset-cap">OVERLAY</div>`
+    // S144-U-739: the strip is one group named by its caption.
+    `<div class="ovset" id="ovset" role="group" aria-labelledby="ovset-cap">`
+    + `<div class="ovset-cap" id="ovset-cap">OVERLAY</div>`
     // Overlay item 8: stats-panel benchmark controls. The rank-tier selector
     // drives the in-game "You vs rank average" panel (mirrors the shared
     // rc-pgr-rank-tier key); the compare-role override is the relocated
@@ -312,9 +329,13 @@ function _settingsHtml() {
     + `<input type="checkbox" id="ovset-zones">`
     + `<span>Hover to interact</span></label>`
     + `<label class="ovset-row ovset-range"><span>Opacity</span>`
-    + `<input type="range" id="ovset-opacity" min="30" max="100" step="5"></label>`
+    // S144-U-739: named for what it sets (the launcher menu beside it has
+    // per-panel opacity sliders), keeping the visible "Opacity".
+    + `<input type="range" id="ovset-opacity" min="30" max="100" step="5"`
+    + ` aria-label="Overlay opacity"></label>`
     + `<label class="ovset-row ovset-num"><span>Auto-passive (s)</span>`
-    + `<input type="number" id="ovset-revert" min="3" max="120" step="1" inputmode="numeric"></label>`
+    + `<input type="number" id="ovset-revert" min="3" max="120" step="1" inputmode="numeric"`
+    + ` aria-label="Auto-passive (seconds)"></label>`
     // RC2 4.4: no-hotkey control of the overlay's last keyboard-only actions -
     // pick the panel set (was Alt+Shift+C cycle) + interact now (was Alt+Shift+A
     // passive<->active). Both fire one-way overlay ACTIONS at the rc-shell.
@@ -389,6 +410,7 @@ function _applySettingsToDom(body, s) {
   }
   // Do not clobber the seconds field while the operator is typing in it.
   if (rev && document.activeElement !== rev) rev.value = String(s.activeRevertSec);
+  _speakOpacity(opacity);
   // Overlay item 8: reflect the shared rank-tier + role override (do not
   // clobber a select the operator has focused / is opening).
   const rank = body.querySelector("#ovset-rank-tier");
@@ -450,6 +472,7 @@ function _wireSettings(body) {
     opacity.addEventListener("input", () => {
       const pct = Number(opacity.value);
       if (Number.isFinite(pct)) writeOverlaySettings({ overlayOpacity: pct / 100 });
+      _speakOpacity(opacity);
     });
   }
   if (rev) {
@@ -539,6 +562,13 @@ export function renderOverlayDsControls(p, ctx) {
 
   const body = document.getElementById("ovds-body");
   if (!body) return;
+
+  // S144-U-769: the widget is one group named by its overlay layout label
+  // (w-ovds "DS Controls", sentence case), the way the Build pane is "Build",
+  // so its OVERLAY and Fight model groups read as the DS controls'. Set here,
+  // not in index.html, because the pane only ever shows on the overlay.
+  pane.setAttribute("role", "group");
+  pane.setAttribute("aria-label", "DS controls");
 
   // OVL1: the overlay-settings strip mounts once and shows on the overlay shell
   // regardless of a resolved champion - the pane is visible for it. The

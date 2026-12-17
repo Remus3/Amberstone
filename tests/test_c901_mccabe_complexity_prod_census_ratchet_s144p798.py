@@ -245,7 +245,7 @@ _CENSUS = {
     "dashboard/_liveclient.py": 1,
     "dashboard/_state_builder.py": 2,
     "dashboard/_vision_watchdog.py": 1,
-    "dashboard/builders_last_match.py": 3,
+    "dashboard/builders_last_match.py": 2,
     "dashboard/builders_lcu_enrich.py": 2,
     "dashboard/routes_archetype.py": 1,
     "dashboard/routes_ban_suggestions.py": 1,
@@ -515,7 +515,7 @@ _CENSUS = {
 # s144 S144-Q-473: the group reading moved two tools/stop_claim_gate.py
 # scores (_has_bypass_walk 19 -> 20, _placed_reading 37 -> 40), on purpose.
 _SIZES = {
-    21: 16, 18: 25, 12: 105, 13: 98, 11: 142, 14: 66, 17: 43, 22: 15, 23: 11, 41: 1, 20: 23, 78: 1, 29: 6,
+    21: 16, 18: 24, 12: 104, 13: 98, 11: 142, 14: 66, 17: 43, 22: 15, 23: 11, 41: 1, 20: 24, 78: 1, 29: 6,
     16: 45, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 54, 24: 13, 19: 19, 25: 9, 30: 1, 31: 3, 50: 1, 39: 2, 32: 2,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 3, 42: 1, 35: 2, 152: 1, 27: 1,
 }
@@ -618,9 +618,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 737
+    assert sum(_CENSUS.values()) == 736
     assert len(_CENSUS) == 436
-    assert sum(_SIZES.values()) == 737
+    assert sum(_SIZES.values()) == 736
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -642,12 +642,12 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 636, "method": 94, "async method": 5, "async function": 2}
+    assert kinds == {"function": 635, "method": 94, "async method": 5, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
     assert sizes[11] == 142
-    assert sum(n for s, n in sizes.items() if s <= 12) == 247
+    assert sum(n for s, n in sizes.items() if s <= 12) == 246
     assert sum(n for s, n in sizes.items() if s >= 30) == 32
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 72

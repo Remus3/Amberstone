@@ -17,18 +17,31 @@
 //   payload for that mode (S144-U-570).
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, per-mode cache +
-// TTL, inflight guard, sig-dedup so an unchanged payload skips the rebuild, no
+// TTL, guarded fetch (S144-U-636), sig-dedup so an unchanged payload skips the rebuild, no
 // DOM writes outside renderChampBenchmarks(), degraded-mode text on error (never
 // a raw error string - repo Error-Handling rule).
 
-import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName } from '../lib/items_index.js';
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName, _resolveChampId } from '../lib/items_index.js';
+import { escHtml } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'bi-bench-mount';
 const _PANE = 'bi-bench';            // S144-U-404 mode tab / tabpanel ids
 const _MODES = ['sr', 'aram', 'arena'];
 const _CACHE = Object.create(null);     // mode -> response JSON
-const _INFLIGHT = Object.create(null);
+// S144-U-636: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js), keyed by mode. Before, a per-mode in-flight
+// flag was cleared only when the request answered, and build_insights.js
+// renders this tab only on activation or a mode press: a request that never
+// answered kept its mode blank for the page life, a failed answer painted
+// the degraded line and never asked again, and a failed answer for a mode
+// the operator had already left painted over the mode on screen. Now a
+// request settles as failed after 15 s, the mode is held off 15 s, then the
+// tab asks again on its own, at most 3 times in a row.
+const _GUARD = createGuardedFetch();
+// S144-U-692: a mode whose last ask failed and has not answered since, so a
+// press inside its back-off paints "unavailable", not a loading line.
+const _FAILED = Object.create(null);
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 let _sig = '';
@@ -200,10 +213,24 @@ function _statCell(stat, whole) {
 // S144-U-570: the row key is a DDragon id ("KSante"); the text a person
 // reads is its display name ("K'Sante", champDisplayName, which falls back
 // to the id before the index lands); the icon keeps the id.
+// S144-U-624: the key is the store's Match-V5 championName, which is the
+// DDragon id for every champion but one: "FiddleSticks" (id
+// "Fiddlesticks"), whose name missed nameById and whose icon asked a file
+// only a case-insensitive file system answers. The key resolves through
+// the champion index (byName holds every id lowercased, so an id resolves
+// to itself) and stays as it is when it does not resolve. Only a text
+// answer counts: byName is a parsed JSON object, so a key such as
+// "constructor" reads an Object.prototype member, never an id.
+function _champId(raw) {
+  if (!raw) return '';
+  const hit = _resolveChampId(raw);
+  return (typeof hit === 'string' && hit) ? hit : raw;
+}
+
 function _row(r) {
   const stats = (r.stats && typeof r.stats === 'object') ? r.stats : {};
   const cells = _COLS.map(([key, , whole]) => _statCell(stats[key], whole)).join('');
-  const champ = (typeof r.champion === 'string' && r.champion) ? r.champion : '';
+  const champ = _champId((typeof r.champion === 'string' && r.champion) ? r.champion : '');
   const name = champ
     ? _esc(champDisplayName(champ))
     : `<span aria-hidden="true">-</span><span class="cb-sr">champion not available</span>`;
@@ -232,9 +259,11 @@ function _modeBar() {
 // S144-U-404: the chart under the mode tablist is the one tabpanel its tabs
 // control, labelled by the selected tab (the tabs share it: a mode swaps the
 // panel's content, it does not show another panel).
-function _panel(inner) {
+// S144-U-692: a panel whose answer is still out says so (aria-busy).
+function _panel(inner, busy) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}"` +
+    `${busy ? ' aria-busy="true"' : ''}>${inner}</div>`;
 }
 
 function _html(data) {
@@ -352,9 +381,29 @@ function _paint(data) {
 function _degraded() {
   const mount = document.getElementById(_MOUNT);
   if (mount) {
+    // S144-U-636: the degraded line is not a table, so the next good
+    // answer must repaint even when its rows equal the last ones painted.
+    _sig = '';
     _swap(mount, _modeBar() +
       _panel(`<div class="cb-empty">Benchmark stats unavailable.</div>`));
   }
+}
+
+// S144-U-692: a mode with no answer yet paints its own mode bar (its button
+// selected) over a loading line while its request is out. Before, it painted
+// nothing, so a pressed mode kept the LEFT mode's table under the LEFT
+// mode's selected button for up to 15 s, and a first open was a blank mount.
+// The signature is the loading line's own, so a repeat render (a champion
+// index landing) skips the rebuild and the answer always replaces it.
+function _loading() {
+  const mount = document.getElementById(_MOUNT);
+  if (!mount) return;
+  const sig = 'loading|' + _mode;
+  if (sig === _sig) return;
+  _sig = sig;
+  _swap(mount, _modeBar() +
+    _panel(`<div class="cb-loading">Loading ${_esc(_mode.toUpperCase())} ` +
+      `benchmarks...</div>`, true));
 }
 
 // S144-U-570: CHAMPS hydrates async (items_index.js, "rc:champs-ready"); a
@@ -373,18 +422,49 @@ export function renderChampBenchmarks() {
   const mode = _mode;
   const now = Date.now();
   const cached = _CACHE[mode];
-  if (cached && _TS[mode] && (now - _TS[mode]) < _TTL_MS) { _paint(cached); return; }
-  if (_INFLIGHT[mode]) return;
-  _INFLIGHT[mode] = true;
-  fetch(_url(mode), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
-    .then((data) => {
-      if (!data || data.ok === false) { _degraded(); return; }
+  // A stale answer still paints (the sig skips an unchanged rebuild) while
+  // the refresh is out, so a mode pressed back to never shows the mode it
+  // left under its own selected button.
+  if (cached) _paint(cached);
+  if (cached && _TS[mode] && (now - _TS[mode]) < _TTL_MS) return;
+  // S144-U-692: the failed mark is restored when no ask starts (in flight,
+  // or held off after a failure); a started ask clears it, and its own
+  // failure sets it again.
+  const wasFailed = !!_FAILED[mode];
+  _FAILED[mode] = false;
+  const started = _GUARD.get(mode, _url(mode),
+    (data) => data.ok !== false,
+    (data) => {
+      _FAILED[mode] = false;
       _CACHE[mode] = data; _TS[mode] = Date.now();
-      if (_mode === mode) _paint(data);
-    })
-    .catch(() => { _degraded(); })
-    .finally(() => { _INFLIGHT[mode] = false; });
+      // A painter error degrades the tab, as the old fetch catch did.
+      if (_mode === mode) {
+        try { _paint(data); } catch (_e) { _degraded(); }
+      }
+    },
+    _retry,
+    () => {
+      _FAILED[mode] = true;
+      // Only the mode on screen says it failed, and a mode with an
+      // answer keeps it: a 5 min old personal-corpus table beats the
+      // "unavailable" line.
+      if (_mode !== mode) return;
+      if (_CACHE[mode]) _paint(_CACHE[mode]);
+      else _degraded();
+    });
+  if (!started) _FAILED[mode] = wasFailed;
+  // S144-U-692: a mode with no answer paints now, not when (if) one lands:
+  // "unavailable" while its failure is held off, else the loading line.
+  if (cached || _mode !== mode) return;
+  if (_FAILED[mode]) _degraded();
+  else _loading();
+}
+
+// The back-off's nudge: re-render only a tab that already holds content,
+// so a retry never fetches a tab the user has not opened.
+function _retry() {
+  const mount = document.getElementById(_MOUNT);
+  if (mount && mount.firstChild) renderChampBenchmarks();
 }
 
 // Test seam (web/js/panels/codeql_js_hardening.test.mjs).

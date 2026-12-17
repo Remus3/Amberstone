@@ -103,12 +103,14 @@ function _obj(v) {
   return v && typeof v === "object" && !Array.isArray(v) ? v : {};
 }
 
-// An integer in [lo, hi], else null. Only a real finite number counts - a
-// numeric string from a hand-edited file is not trusted (same law as the
-// dashboard strip, active_match.js _amIntIn).
+// An integer in [lo, hi], else null. Only a real whole number counts - a
+// numeric string from a hand-edited file is not trusted, and a fraction is
+// not rounded (S144-U-718: the producer's own reader, tft/tft_placement.py
+// _int, turns a non-integer float into None; rounding made a 0.4 HP lobby
+// row read "OUT"). Same law as the dashboard strip, active_match.js _amIntIn.
 export function intIn(v, lo, hi) {
-  if (typeof v !== "number" || !Number.isFinite(v)) return null;
-  const n = Math.round(v);
+  if (!Number.isInteger(v)) return null;
+  const n = v === 0 ? 0 : v;
   return n >= lo && n <= hi ? n : null;
 }
 
@@ -135,17 +137,35 @@ export function firstIn(cands, lo, hi) {
 
 const STAGE_RE = /^\s*(\d)\s*-\s*(\d)\s*$/;
 
+// S144-U-717: a stage-round is named only when the game has it - the RM-615
+// gate's structure (core/tft_stage_gate.py ordinal(): stage 1..7, round 1..4
+// in stage 1 and 1..7 after), the only reads the producer forwards. "0-0",
+// "1-9", "8-1" or a fractional stage number is no stage (null), never painted.
+const STAGE_MAX = 7;
+const STAGE1_ROUNDS = 4;
+const STAGE_ROUNDS = 7;
+
+function _stageLabel(s, r) {
+  if (!Number.isInteger(s) || !Number.isInteger(r)) return null;
+  if (s < 1 || s > STAGE_MAX) return null;
+  if (r < 1 || r > (s === 1 ? STAGE1_ROUNDS : STAGE_ROUNDS)) return null;
+  return `${s}-${r}`;
+}
+
 // "3-2" from the coach envelope: stage_round first (set only when the RM-615
-// gate accepted the read), then a "N-M" stage string, then stage + round ints.
+// gate accepted the read), then a "N-M" stage string, then stage + round
+// whole numbers; a candidate outside the structure falls through to the next.
+// The ONE stage rule for both screens: the overlay vitals here and the
+// dashboard TFT strip (active_match.js _amTftStage).
 export function stageOf(c) {
   const p = _obj(c);
   for (const s of [p.stage_round, p.stage]) {
     const m = typeof s === "string" ? STAGE_RE.exec(s) : null;
-    if (m && +m[1] >= 1 && +m[2] >= 1) return `${+m[1]}-${+m[2]}`;
+    const label = m ? _stageLabel(+m[1], +m[2]) : null;
+    if (label) return label;
   }
-  const st = intIn(p.stage, 1, 9);
-  const rd = intIn(p.round, 1, 9);
-  return st && rd ? `${st}-${rd}` : null;
+  if (typeof p.stage !== "number" || typeof p.round !== "number") return null;
+  return _stageLabel(p.stage, p.round);
 }
 
 export function fmtClock(sec) {
@@ -170,6 +190,19 @@ function _asOf(lc, c, source) {
     if (typeof clock === "string" && CLOCK_RE.test(clock)) return `as of ${clock}`;
   }
   return "";
+}
+
+// S144-U-809: true when the served provenance block (coach.tft_live, stamped
+// on every TFT envelope by dashboard/_state_builder.py from
+// tft/tft_standalone.py tft_live_status) says the standalone client with no
+// Live Client API AND no per-round file yet (eog false) - its own line then
+// reads "live data unavailable - vision only", so the vitals are screen
+// reads. The dashboard twin is active_match.js _amTftVisionOnly (S144-U-808).
+// A missing or malformed block is not provenance (false).
+function _visionOnly(c) {
+  const t = c.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return false;
+  return t.live_api === false && t.eog === false && t.source === "tft_standalone";
 }
 
 // "Akali_AD" -> "Akali AD". Names are already cleaned server-side
@@ -298,9 +331,13 @@ export function tftOverlayModel(st) {
   let time = typeof lc.game_time === "string" && CLOCK_RE.test(lc.game_time) ? lc.game_time : null;
   if (time === null) time = fmtClock(typeof lc.game_time_s === "number" ? lc.game_time_s : c.game_time_s);
 
+  // S144-U-809: the standalone client with no per-round file yet is a screen
+  // read, never a "ROUND FEED"; an as-of clock (the round file's) still wins.
   let source = "";
   if (lc.live_api === true) source = "LIVE";
-  else if (lc.source === "tft_standalone") source = "ROUND FEED";
+  else if (lc.source === "tft_standalone") {
+    source = _visionOnly(c) && !_asOf(lc, c, "") ? "SCREEN READ" : "ROUND FEED";
+  }
 
   const d = (v) => (v === null || v === undefined ? DASH : String(v));
   const band = tftHpBand(hp);
@@ -457,8 +494,12 @@ export const TFT_OVERLAY_CSS = [
   "  font-size: var(--fs-ov-chip); line-height: 1.2;",
   "  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
   "}",
+  // S144-U-794: the pips stack in one column (5px wide, 19px tall at three
+  // stars, inside the 22px between the chip borders). Laid in a row they took
+  // 19px, so the name box was 98px and "Lux (Blackthorn)" / "Lux (Elderwood)"
+  // were ellipsised by 8px / 2px; the column gives the name 14px back.
   'body[data-shell="overlay"] .ovt-panel .ovt-stars {',
-  "  display: flex; gap: 2px; flex: none;",
+  "  display: flex; flex-direction: column; gap: 2px; flex: none;",
   "}",
   'body[data-shell="overlay"] .ovt-panel .ovt-stars > i {',
   "  display: block; width: 5px; height: 5px; border-radius: 50%;",
@@ -771,6 +812,7 @@ export function registerTftOverlayPanel(spec) {
   if (!/^w-tft-[a-z0-9-]+$/.test(id) || !/^ovt-[a-z0-9-]+$/.test(mountId)) return false;
   if (typeof s.render !== "function") return false;
   if (Object.values(TFT_MOUNT_IDS).includes(mountId)) return false;
+  const label = typeof s.label === "string" && s.label ? s.label : id;
   const ok = registerOverlayWidget({
     id,
     sel: "#" + mountId,
@@ -778,14 +820,17 @@ export function registerTftOverlayPanel(spec) {
     y: s.y,
     w: s.w,
     tier: typeof s.tier === "string" ? s.tier : "ambient",
-    label: typeof s.label === "string" && s.label ? s.label : id,
+    label,
     game: "tft",
     // RC-HOTKEY-HINTS: passed through as named; registerOverlayWidget keeps a
     // known action only, so a picker gets its reminder and garbage gets none.
     hotkey: s.hotkey,
   });
   if (!ok) return false;
-  _extraPanels.set(id, { mountId, render: s.render });
+  // S144-U-818: the mount is a role="group" (_ensureMount); the registered
+  // label (the TFT menu's name for it) names it, as the built-ins name theirs
+  // on every render.
+  _extraPanels.set(id, { mountId, render: s.render, label });
   return true;
 }
 
@@ -839,6 +884,7 @@ export function renderTftOverlay(st) {
     for (const [, p] of _extraPanels) {
       const r = _ensureMount(doc, p.mountId, null);
       created = created || r.created;
+      if (r.el.getAttribute("aria-label") !== p.label) r.el.setAttribute("aria-label", p.label);
       let ok = true;
       try {
         p.render(_body(r.el), m, st);

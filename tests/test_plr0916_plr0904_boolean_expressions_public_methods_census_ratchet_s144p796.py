@@ -73,7 +73,7 @@ _CENSUS_METHODS = {
 }
 
 # operand count (ruff's own number) -> number of PLR0916 findings.
-_BOOL_SIZES = {6: 10, 7: 4, 8: 2}
+_BOOL_SIZES = {6: 9, 7: 5, 8: 2}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:

@@ -21,7 +21,8 @@
 //
 // The locked champion comes from cs.my_champion (numeric LCU championId)
 // resolved via resolveChampNames (re-exported from
-// cc_conditional_pressure.js). Mode comes from cs.queue_id.
+// cc_conditional_pressure.js). Mode comes from cs.queue_id through the shared
+// table in ../lib/ds_queue_mode.js (S144-U-682).
 //
 // Discipline: pure ESM, ASCII only, sig-dedup gate on the render, no DOM
 // writes outside renderDsRelscore(). Mirrors the ds_knobs.js /
@@ -29,6 +30,7 @@
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
 import { releaseBody } from '../lib/helpers.js';
+import { dsModeForQueue } from '../lib/ds_queue_mode.js';
 
 const _DSR_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSR_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -66,18 +68,22 @@ const _DSR_TIMEOUT_MS = 15 * 1000;
 // Same shape as fetchDsKnobs (S144-U-438).
 let _dsrHosts = new WeakMap();
 
-// queue_id -> DS mode (mirrors ds_knobs.js _DSK_MODE_MAP).
-const _DSR_MODE_MAP = {
-  450: "ARAM", 920: "ARAM", 2400: "ARAM",
-  1750: "ARENA", 1700: "ARENA", 1710: "ARENA",
-  400: "SR", 420: "SR", 430: "SR", 440: "SR",
-  830: "SR", 840: "SR", 850: "SR",
-};
+// queue_id -> DS mode: dsModeForQueue (../lib/ds_queue_mode.js), the one
+// table every DS card reads (S144-U-682). The card's own copy read
+// `queueId | 0`, so a junk 450.5 or [1750] asked ARAM / ARENA where the
+// statcheck card beside it asked SR.
 
 const _DSR_LEVEL = 11;
 
-function _modeForQueue(queueId) {
-  return _DSR_MODE_MAP[queueId | 0] || "SR";
+// S144-U-675: the level the card asks at. Active Match passes the operator's
+// live champion level on its synthetic champ-select state (cs.live_level,
+// active_match.js _amDsSyntheticCs); the route scores the champion AND the
+// auto-resolved enemy resists at that level, so a fixed 11 mis-scored every
+// other level. Champ select has no level and anything that is not an
+// integer 1..18 keeps _DSR_LEVEL.
+function _levelFor(cs) {
+  const lv = cs ? cs.live_level : null;
+  return (Number.isInteger(lv) && lv >= 1 && lv <= 18) ? lv : _DSR_LEVEL;
 }
 
 function _cacheKey(champ, mode, items, level) {
@@ -387,16 +393,17 @@ export function renderDsRelscore(blockEl, cs) {
     blockEl.hidden = true;
     return;
   }
-  const mode = _modeForQueue(cs.queue_id);
+  const mode = dsModeForQueue(cs.queue_id);
   const items = (cs.my_owned_items || cs.owned_items || [])
     .map((x) => String(x)).filter(Boolean);
 
   // Kick a fetch; re-render on land off this card's latest cs
   // (S144-U-443), never the cs that started the request.
-  fetchDsRelscore(champ, mode, items, _DSR_LEVEL, hostRec.repaint);
-  const payload = getCachedDsRelscore(champ, mode, items, _DSR_LEVEL);
+  const level = _levelFor(cs);
+  fetchDsRelscore(champ, mode, items, level, hostRec.repaint);
+  const payload = getCachedDsRelscore(champ, mode, items, level);
   const failed = payload == null
-    && _failedDsRelscore(champ, mode, items, _DSR_LEVEL);
+    && _failedDsRelscore(champ, mode, items, level);
 
   // Build the static shell once (or when the champion changes); rewiring
   // the header every tick would thrash the DOM.
@@ -436,7 +443,8 @@ export const __test = {
   _cacheKey,
   _rowsHtml,
   _signature,
-  _modeForQueue,
+  _modeForQueue: dsModeForQueue,
+  _levelFor,
   _goldLabel,
   _clampPct,
   _buildUrl,

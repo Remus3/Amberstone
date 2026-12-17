@@ -123,8 +123,10 @@ def test_aram_balance_panel_populated(mock_server, pw_browser):
         assert page.locator("#aram-balance-panel .ab-row").count() >= 9, (
             "expected the full ARAM roster to render"
         )
-        # Status is never color-alone: both buff (good) and nerf (bad) chips
-        # render, and the signed +/- value text carries the meaning.
+        # Both buff (good) and nerf (bad) chips render. Status is never
+        # color-alone: the sign cannot say it ("DMG taken -5%" is a buff), so
+        # each chip leads with an up / down triangle (pinned by
+        # test_aram_balance_painted_cue_s144u755.py).
         assert page.locator("#aram-balance-panel .ab-chip.ab-good").count() >= 1, (
             "expected at least one buff (ab-good) chip"
         )

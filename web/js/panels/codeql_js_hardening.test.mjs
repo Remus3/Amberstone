@@ -310,7 +310,13 @@ test("a markup-carrying item name keeps the old title child structure", () => {
 test("main.js show() renders data-tt-html through renderTooltipHtml, not innerHTML", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../main.js", import.meta.url), "utf8");
-  const m = src.match(/function show\(el\) \{([\s\S]*?)\n    \}/);
+  // S144-U-900: S144-U-849 gave show() a second parameter (focus), so the
+  // old /function show\(el\) \{/ found nothing and this test went red. Match
+  // the el-first signature with any further parameters, and only ONE such
+  // show, so the check never reads a different function's body.
+  const all = src.match(/function show\(el(?:, [A-Za-z_$][\w$]*)*\) \{/g) || [];
+  assert.strictEqual(all.length, 1, "main.js has exactly one tooltip show(el, ...)");
+  const m = src.match(/function show\(el(?:, [A-Za-z_$][\w$]*)*\) \{([\s\S]*?)\n    \}/);
   assert.ok(m, "main.js tooltip show() not found");
   const code = m[1].replace(/\/\/.*$/gm, "");   // ignore comments
   assert.match(code, /renderTooltipHtml\(tip, html\)/);

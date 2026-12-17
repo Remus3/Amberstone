@@ -92,6 +92,13 @@ def _focus_selected(page):
     return page.evaluate(_READ)
 
 
+# S144-U-664: each tab offers only the panels that can draw in its context
+# (test_panel_visibility_mode_rows_s144u664.py pins the lists).
+# S144-U-665: the ARENA tab also drops Spike Curve.
+_ROWS_PER_TAB = {"in-game-sr": 7, "in-game-aram": 7, "in-game-arena": 5,
+                 "in-game-tft": 4, "out-game": 7}
+
+
 def _assert_one_selected(r, ctx):
     """Exactly one tab is selected, it is `ctx`, it holds focus and the only
     tab-sequence stop, and the rows below are that context's."""
@@ -100,7 +107,7 @@ def _assert_one_selected(r, ctx):
     stops = [t["ctx"] for t in r["tabs"] if t["tabIndex"] == 0]
     assert stops == [ctx], f"roving tabindex: tab stops {stops}"
     assert r["rowContexts"] == [ctx], r["rowContexts"]
-    assert r["rowCount"] >= 8, r["rowCount"]
+    assert r["rowCount"] == _ROWS_PER_TAB[ctx], (ctx, r["rowCount"])
     assert r["stored"] == ctx, f"selection not persisted: {r['stored']}"
 
 

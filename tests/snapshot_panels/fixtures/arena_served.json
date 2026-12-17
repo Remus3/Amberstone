@@ -1,0 +1,338 @@
+{
+  "mode_key": "arena",
+  "coach_source": "arena_coaching_data.json",
+  "health": {
+    "alive": true,
+    "pid": 9999,
+    "mode": "arena",
+    "has_game": true,
+    "arena_mode": true
+  },
+  "coach": {
+    "mode": "arena",
+    "action": null,
+    "round_strategy": null,
+    "fight_rule": null,
+    "augment_advice": "Spectate opponent augments this round. At next camp: prioritize damage amp (Cut Down vs 100% HP enemies) or CC utility (Sudden Impact post-dash). Avoid conditional augments.",
+    "anvil_advice": "N/A - dead. At next camp phase: complete BotRK -> Rageblade -> Wit's End core. If gold tight, buy Negatron Cloak vs [E]Hwei magic burst or Quicksilver Sash vs [E]Seraphine R chain.",
+    "target_priority": null,
+    "risk": null,
+    "teams": [
+      {
+        "name": "Vayne",
+        "hp_pct": 0,
+        "is_you": true,
+        "is_partner": false,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Gluttonous Greaves",
+          "Dragonheart",
+          "Bloodthirster",
+          "Blade of The Ruined King",
+          "Guinsoo's Rageblade",
+          "Phantom Dancer",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Teemo",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Night Harvester",
+          "Wooglet's Witchcap",
+          "Liandry's Anguish",
+          "Malignance",
+          "Morellonomicon",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Caitlyn",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Berserker's Greaves",
+          "Hexbolt Companion",
+          "Infinity Edge",
+          "Kraken Slayer",
+          "Guinsoo's Rageblade",
+          "Blade of The Ruined King",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Viego",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Berserker's Greaves",
+          "Regicide",
+          "The Collector",
+          "Trinity Force",
+          "Reaper's Toll",
+          "Dragonheart",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Syndra",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Innervating Locket",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Kai'Sa",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Berserker's Greaves",
+          "Cryptbloom",
+          "Shadowflame",
+          "Fulmination",
+          "Luden's Echo",
+          "Voltaic Cyclosword",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Hwei",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Gluttonous Greaves",
+          "Pyromancer's Cloak",
+          "Blackfire Torch",
+          "Liandry's Anguish",
+          "Shadowflame",
+          "Rabadon's Deathcap",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Ekko",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Gluttonous Greaves",
+          "Wooglet's Witchcap",
+          "Liandry's Anguish",
+          "Blackfire Torch",
+          "Pyromancer's Cloak",
+          "Lich Bane",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Renekton",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Titanic Hydra",
+          "Heartsteel",
+          "Duskblade of Draktharr",
+          "Mercury's Treads",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Aurora",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Sorcerer's Shoes",
+          "Night Harvester",
+          "Luden's Echo",
+          "Stormsurge",
+          "Rabadon's Deathcap",
+          "Void Staff",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Pantheon",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Mercury's Treads",
+          "Regicide",
+          "The Collector",
+          "Infinity Edge",
+          "Eclipse",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Gragas",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Sorcerer's Shoes",
+          "Runecarver",
+          "Stormsurge",
+          "Lich Bane",
+          "Night Harvester",
+          "Rabadon's Deathcap",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Nautilus",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Locket of the Iron Solari",
+          "Cruelty",
+          "Thornmail",
+          "Mercury's Treads",
+          "Zeke's Convergence",
+          "Force of Nature",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Draven",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Galeforce",
+          "The Collector",
+          "Gambler's Blade",
+          "Infinity Edge",
+          "Hamstringer",
+          "Berserker's Greaves",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Renata Glasc",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Ionian Boots of Lucidity",
+          "Echoes of Helia",
+          "Imperial Mandate",
+          "Knight's Vow",
+          "Mikael's Blessing",
+          "Cloak of Starry Night",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Seraphine",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Ionian Boots of Lucidity",
+          "Wooglet's Witchcap",
+          "Seraph's Embrace",
+          "Runecarver",
+          "Void Staff",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Jinx",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Leona",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Force Of Entropy",
+          "Arcane Sweeper"
+        ]
+      }
+    ],
+    "round": "~11",
+    "rank": "?",
+    "alive_teams": 6,
+    "hp_pct": 3,
+    "augment_select": true,
+    "aug_take": "Critical Shard",
+    "aug_why": "Vayne with Guinsoo's Rageblade and high attack speed benefits massively from critical strikes to amplify her burst damage and proc True Damage more frequently.",
+    "aug_plan": "Position Vayne to kite and auto-attack targets constantly, letting critical hits trigger Rageblade stacks faster and maximize her True Damage procs from Blade of The Ruined King while maintaining distance with Phantom Dancer's movespeed.",
+    "augment_choices": [
+      "Critical Shard",
+      "Unbreakable Shard",
+      "Attack Damage Shard"
+    ],
+    "augments_picked": [],
+    "augments_source": "haiku_rec",
+    "choices": [],
+    "wins": 5,
+    "losses": 9,
+    "game_time_s": 1107.716796875,
+    "camp_phase": false,
+    "champion": "Vayne",
+    "ally_spells": {},
+    "kda": "5/9/5",
+    "level": 15,
+    "gold": 250,
+    "item_build": "Reaper's Toll, Hamstringer, Kraken Slayer, Hexbolt Companion, Fulmination, Darksteel Talons"
+  },
+  "lcu": {
+    "phase": "InProgress",
+    "game_queue_id": 1700
+  }
+}

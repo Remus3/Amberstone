@@ -173,7 +173,7 @@ const mod = await import(url.pathToFileURL(MODULE_FILE).href);
 const {
   compCardModel, createCompsController, registerTftCompsPanel,
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
-  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE,
+  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE, COMPUTED_WORDS, COMPUTED_ITEM_WORD,
 } = mod;
 const layout = await import(url.pathToFileURL(path.join(HERE, "overlay_layout.js")).href);
 const tftMod = await import(url.pathToFileURL(path.join(HERE, "overlay_tft.js")).href);
@@ -263,7 +263,7 @@ test("model: the selected comp reads label, badge, sample, carry, items, stages,
   assert.strictEqual(s.comp_id, "op-ahri-line");
   assert.strictEqual(s.label, "Ahri line (own games)");
   assert.strictEqual(s.source_label, "PINNED");
-  assert.strictEqual(s.sample_text, "6g avg 3.2");
+  assert.strictEqual(s.sample_text, "6 games, avg place 3.2");
   assert.strictEqual(s.carry.name, "Ahri");
   assert.strictEqual(s.carry.cost, 4);
   assert.deepStrictEqual(s.carry.items, ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"]);
@@ -315,8 +315,8 @@ test("model: the four source labels, and UNTESTED never carries a number", () =>
   const byLabel = {};
   for (const r of m.list) byLabel[r.source_label] = byLabel[r.source_label] || r; // first of each
   assert.deepStrictEqual(Object.keys(byLabel).sort(), ["CLUSTER", "OWN-HISTORY", "PINNED", "UNTESTED"]);
-  assert.strictEqual(byLabel.PINNED.sample_text, "6g avg 3.2");
-  assert.strictEqual(byLabel.CLUSTER.sample_text, "9g avg 3.9");
+  assert.strictEqual(byLabel.PINNED.sample_text, "6 games, avg place 3.2");
+  assert.strictEqual(byLabel.CLUSTER.sample_text, "9 games, avg place 3.9");
   assert.strictEqual(byLabel.UNTESTED.sample_text, "UNTESTED");
   for (const r of m.list.filter((x) => x.source_label === "UNTESTED")) {
     assert.ok(!/\d/.test(r.sample_text), "no digit on an untested row");
@@ -326,7 +326,34 @@ test("model: the four source labels, and UNTESTED never carries a number", () =>
 test("model: a thin sample is shown plainly as low, never hidden", () => {
   const m = compCardModel(withSelected(readMock(), null), {});
   const row = m.list.find((r) => r.comp_id === "c-5d21e8a0b4");
-  assert.strictEqual(row.sample_text, "2g avg 4.5 (low)");
+  assert.strictEqual(row.sample_text, "only 2 games, avg place 4.5");
+});
+
+// S144-U-835: games and place in words; "6g avg 3.2" named neither, "(low)"
+// named nothing, and a missing average painted "6g avg -".
+test("model: the sample says games and average place in words, singular and partial", () => {
+  const p = withSelected(readMock(), null);
+  const c = p.book.comps.find((x) => x.comp_id === "op-ahri-line");
+  const say = (sample) => {
+    c.sample = sample;
+    return compCardModel(p, {}).list.find((r) => r.comp_id === "op-ahri-line").sample_text;
+  };
+  assert.strictEqual(say({ games: 1, avg_placement: 4, insufficient: true }), "only 1 game, avg place 4.0");
+  assert.strictEqual(say({ games: 1, avg_placement: 2.25 }), "1 game, avg place 2.3");
+  assert.strictEqual(say({ games: 6 }), "6 games");
+  assert.strictEqual(say({ games: 6, avg_placement: null, insufficient: true }), "only 6 games");
+  assert.strictEqual(say({ games: 0, avg_placement: Number.NaN }), "0 games");
+  assert.strictEqual(say({}), "-", "no games count stays the dash");
+  // S144-U-838: the PASSIVE pick card paints the same whole line as the ACTIVE
+  // row; the games-only short form (S144-U-835) is gone
+  c.sample = { games: 2, avg_placement: 4.5, insufficient: true };
+  const sel = compCardModel(withSelected(p, "op-ahri-line"), {}).selected;
+  assert.strictEqual(sel.sample_text, "only 2 games, avg place 4.5");
+  assert.ok(!("card_sample_text" in sel), "the short-form field is gone");
+  for (const r of compCardModel(withSelected(readMock(), null), {}).list) {
+    assert.ok(!/\b\d+g\b/.test(r.sample_text), r.sample_text);
+    assert.ok(!r.sample_text.includes("(low)") && !r.sample_text.endsWith(" -"), r.sample_text);
+  }
 });
 
 test("model: a solver comp that arrives WITH a sample is still UNTESTED, and an unknown label degrades to UNTESTED", () => {
@@ -382,9 +409,10 @@ test("model: the ACTIVE list carries EVERY comp (S1), so comps past 8 are pickab
 
 test("model: every backend status has its friendly text, and none shows a list", () => {
   const base = readMock();
+  // S144-U-845: the mock serves live_set 19, so the missing-set line names it.
   const want = {
     warming: "Comp Book loading",
-    set_not_ingested: "Set data missing for this set",
+    set_not_ingested: "Set 19 data missing",
     empty: "No comps yet",
   };
   for (const [status, text] of Object.entries(want)) {
@@ -398,6 +426,32 @@ test("model: every backend status has its friendly text, and none shows a list",
   // a ready book with no comps reads as empty
   const none = { ...base, book: { ...base.book, comps: [] } };
   assert.strictEqual(compCardModel(none, {}).status_text, "No comps yet");
+});
+
+// S144-U-845: the missing-set line names the set the route serves as
+// live_set, as the dashboard twin does since S144-U-844 ("Set 19 data
+// missing"), never "Set data missing for this set". With no usable live set
+// (absent, null, a string, a fraction, zero) it keeps the generic words.
+test("S144-U-845: the missing-set line names the live set", () => {
+  const miss = (live_set) => compCardModel(
+    { ok: true, status: "set_not_ingested", set_id: null, live_set, book: null }, { active: false });
+  assert.strictEqual(miss(19).status_text, "Set 19 data missing");
+  assert.strictEqual(miss(20).status_text, "Set 20 data missing");
+  assert.strictEqual(miss(19).visible, true);
+  assert.strictEqual(miss(19).status, "set_not_ingested");
+  assert.deepStrictEqual(miss(19).list, []);
+  assert.strictEqual(miss(19).selected, null);
+  for (const bad of [undefined, null, "19", 19.5, 0, -3, NaN]) {
+    assert.strictEqual(miss(bad).status_text, "Set data missing for this set", String(bad));
+  }
+  assert.strictEqual(compCardModel({ ok: true, status: "set_not_ingested", book: null }, {}).status_text,
+    "Set data missing for this set");
+  // the shared table keeps the generic words for the no-live-set case
+  assert.strictEqual(mod.STATUS_TEXT.set_not_ingested, "Set data missing for this set");
+  // ACTIVE says the same words
+  assert.strictEqual(compCardModel(
+    { ok: true, status: "set_not_ingested", live_set: 19, book: null }, { active: true }).status_text,
+  "Set 19 data missing");
 });
 
 test("model: no payload -> hidden while passive, friendly text only once ACTIVE", () => {
@@ -490,11 +544,14 @@ test("passive card with a pick: label, badge, sample, carry, items, Start / Fina
   const text = allText(t.body);
   // s182 C5 M1: the compact card paints the opener ("Start") and the FINAL board
   // ("Final") only - Mid is dropped to free the height the 13 px text needs.
-  for (const want of ["Ahri line (own games)", "PINNED", "6g avg 3.2", "Ahri", "Rabadon's Deathcap",
+  for (const want of ["Ahri line (own games)", "PINNED", "6 games", "Ahri", "Rabadon's Deathcap",
     "Blue Buff", "Jeweled Gauntlet", "Start", "Final", "Lillia, Neeko, Gragas, Annie",
     "Akali KDA", "Arcanist 4", "Bodyguard 2"]) {
     assert.ok(text.includes(want), `missing "${want}" in: ${text}`);
   }
+  // S144-U-838: the pick card's metadata row says games AND average place
+  assert.strictEqual(t.body.querySelector(".ovc-card").querySelector(".ovc-sample").textContent,
+    "6 games, avg place 3.2");
   assert.strictEqual(zones(t.body).length, 0, "the passive card is fully click-through");
   assert.ok(!IMPERATIVE.test(text));
   assert.ok(!text.toLowerCase().includes(ENGINE.toLowerCase()));
@@ -564,7 +621,7 @@ test("ACTIVE: each row names its badge, sample and label; the pick is marked", a
   const picked = rows.filter((r) => r.getAttribute("aria-pressed") === "true");
   assert.strictEqual(picked.length, 1);
   assert.ok(picked[0].textContent.includes("Ahri line (own games)"));
-  assert.ok(picked[0].textContent.includes("6g avg 3.2"));
+  assert.ok(picked[0].textContent.includes("6 games, avg place 3.2"));
   const untested = rows.find((r) => r.querySelector(".ovc-label").textContent === "Bodyguard 4");
   assert.ok(untested.textContent.includes("UNTESTED"));
   assert.ok(!/\d/.test(untested.querySelector(".ovc-row-sample").textContent.replace(/Bodyguard 4/, "")));
@@ -732,8 +789,9 @@ test("R1: a frozen-book payload paints like any other (live / frozen flags chang
 
 test("status payloads paint their friendly text in the same card", async () => {
   const base = readMock();
+  // S144-U-845: the mock serves live_set 19, so the missing-set line names it.
   const want = {
-    set_not_ingested: "Set data missing for this set",
+    set_not_ingested: "Set 19 data missing",
     empty: "No comps yet",
     warming: "Comp Book loading",
   };
@@ -1033,8 +1091,10 @@ test("DOM: the INFERRED word shows on the pick card for an inferred pick and hid
   // INFERRED rides the card's own metadata line (.ovc-card .ovc-id).
   const idRow = inf.body.querySelector(".ovc-card").querySelector(".ovc-id");
   assert.ok(visText(idRow).includes(INFERRED_TEXT), visText(idRow));
+  // S144-U-854: the badge is aria-hidden; the clipped words span says it
   const badge = idRow.querySelector(".ovc-inf");
-  assert.ok(/inferred/.test(badge.getAttribute("aria-label")), "named for a screen reader");
+  assert.strictEqual(badge.getAttribute("aria-hidden"), "true");
+  assert.strictEqual(idRow.querySelector(".ovc-sr").textContent, "from set data, not played yet, inferred");
   assert.strictEqual(inf.body.querySelector(".ovt-head").hidden, true, "the duplicate title head is hidden");
   const plain = mountCtl();
   plain.render();
@@ -1072,12 +1132,515 @@ test("DOM: a computed carry paints 'name*' items and the '*calc' note; an observ
   assert.deepStrictEqual(items, ["Gargoyle Stoneplate*", "Warmog's Armor*", "-"]);
   assert.ok(visText(t.body).includes(COMPUTED_NOTE));
   const note = t.body.querySelector(".ovc-carry-note");
-  assert.ok(/computed/.test(note.getAttribute("aria-label")));
+  // S144-U-855: the key is aria-hidden; a clipped words span says its meaning
+  assert.strictEqual(note.getAttribute("aria-hidden"), "true");
+  const words = t.body.querySelector(".ovc-calc-words");
+  assert.ok(words && !words.hidden && words.textContent === COMPUTED_WORDS);
+  assert.ok(/^starred items computed/.test(COMPUTED_WORDS));
   const o = mountCtl();
   o.render();
   await flush();
   o.render();
   assert.ok(!visText(o.body).includes(COMPUTED_NOTE));
+  assert.ok(o.body.querySelector(".ovc-calc-words").hidden);
   assert.ok(o.body.querySelectorAll(".ovc-item").every((e) => !e.textContent.endsWith("*")));
   assert.ok(/^[\x00-\x7f]*$/.test(INFERRED_TEXT + COMPUTED_MARK + COMPUTED_NOTE));
+});
+
+test("S144-U-888: a computed item's star is aria-hidden and a words span after it says 'computed'", async () => {
+  const t = mountCtl({ payload: withSelected(readMock(), "s-92d4a6c801") });
+  t.render();
+  await flush();
+  t.render();
+  const items = t.body.querySelectorAll(".ovc-item");
+  assert.strictEqual(items.length, 3, "an empty items row would pass the loop below");
+  const sib = (e) => e.parentNode.children[e.parentNode.children.indexOf(e) + 1];
+  for (const [i, calc] of [[0, true], [1, true], [2, false]]) {
+    const mark = items[i].querySelector(".ovc-item-mark");
+    const words = sib(items[i]);
+    assert.strictEqual(mark.getAttribute("aria-hidden"), "true");
+    assert.strictEqual(mark.hidden, !calc);
+    assert.strictEqual(mark.textContent, calc ? COMPUTED_MARK : "");
+    assert.ok(words.classList.contains("ovc-sr") && words.classList.contains("ovc-item-words"));
+    assert.strictEqual(words.hidden, !calc);
+    assert.strictEqual(words.textContent, COMPUTED_ITEM_WORD);
+  }
+  assert.strictEqual(COMPUTED_ITEM_WORD, "computed");
+  // a switch to an observed pick takes every star and word away
+  const o = mountCtl();
+  o.render();
+  await flush();
+  o.render();
+  const seen = o.body.querySelectorAll(".ovc-item");
+  assert.strictEqual(seen.length, 3);
+  assert.ok(seen.every((e) => e.querySelector(".ovc-item-mark").hidden));
+  assert.ok(o.body.querySelectorAll(".ovc-item-words").every((w) => w.hidden));
+  assert.ok(seen.every((e) => !e.textContent.endsWith(COMPUTED_MARK)));
+});
+
+// S144-U-891: the S144-U-888 test reads the computed and the observed pick on
+// two separate mounts. The card's item slots are painted in place, so ONE
+// mount must drop every star and "computed" word when the pick moves to an
+// observed comp, and bring them back when it moves to a computed one.
+test("S144-U-891: one card repaints a computed pick -> an observed pick -> computed in place", async () => {
+  const picks = ["s-92d4a6c801", "op-ahri-line", "s-92d4a6c801"];
+  let ver = 0;
+  const fetchFn = makeFetch(async () => {
+    const i = Math.min(ver, picks.length - 1);
+    ver += 1;
+    const p = withSelected(readMock(), picks[i]);
+    p.book.version = "u891000" + i;
+    return { body: p };
+  });
+  const t = mountCtl({ fetchFn });
+  const step = async () => {
+    t.render();
+    await flush();
+    t.render();
+  };
+  const read = () => {
+    const items = t.body.querySelectorAll(".ovc-item");
+    const sib = (e) => e.parentNode.children[e.parentNode.children.indexOf(e) + 1];
+    return {
+      items,
+      text: items.map((e) => e.textContent),
+      marks: items.map((e) => [e.querySelector(".ovc-item-mark").textContent, e.querySelector(".ovc-item-mark").hidden]),
+      words: items.map((e) => sib(e)).map((w) => [w.classList.contains("ovc-item-words"), w.hidden]),
+      note: t.body.querySelector(".ovc-carry-note").hidden,
+      calcWords: t.body.querySelector(".ovc-calc-words").hidden,
+    };
+  };
+  await step();
+  const a = read();
+  assert.strictEqual(a.items.length, 3, "an empty items row would pass every check below");
+  assert.deepStrictEqual(a.text, ["Gargoyle Stoneplate*", "Warmog's Armor*", "-"]);
+  assert.deepStrictEqual(a.marks, [[COMPUTED_MARK, false], [COMPUTED_MARK, false], ["", true]]);
+  assert.deepStrictEqual(a.words, [[true, false], [true, false], [true, true]]);
+  assert.deepStrictEqual([a.note, a.calcWords], [false, false]);
+
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  await step();
+  assert.strictEqual(fetchFn.calls.length, 2, "the refresh read the second book");
+  const b = read();
+  b.items.forEach((n, i) => assert.strictEqual(n, a.items[i], "item " + i + " is the same node"));
+  assert.deepStrictEqual(b.text, ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"]);
+  assert.deepStrictEqual(b.marks, [["", true], ["", true], ["", true]]);
+  assert.deepStrictEqual(b.words, [[true, true], [true, true], [true, true]]);
+  assert.deepStrictEqual([b.note, b.calcWords], [true, true]);
+  assert.ok(!visText(t.body).includes(COMPUTED_NOTE));
+
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  await step();
+  const c = read();
+  c.items.forEach((n, i) => assert.strictEqual(n, a.items[i], "item " + i + " is the same node"));
+  assert.deepStrictEqual(c.text, a.text);
+  assert.deepStrictEqual(c.marks, a.marks);
+  assert.deepStrictEqual(c.words, a.words);
+  assert.deepStrictEqual([c.note, c.calcWords], [false, false]);
+});
+
+test("S144-U-853: a row's name says its source in words, never the badge code, and no '-' sample", async () => {
+  const { compRowName } = mod;
+  const words = {
+    PINNED: "pinned by you",
+    "OWN-HISTORY": "from your own games",
+    CLUSTER: "from past lobbies",
+    UNTESTED: "from set data, not played yet",
+  };
+  assert.strictEqual(
+    compRowName({ label: "Yone line", source_label: "CLUSTER", inferred: false, sample_text: "9 games, avg place 3.9" }),
+    "Yone line, from past lobbies, 9 games, avg place 3.9");
+  assert.strictEqual(
+    compRowName({ label: "KDA 4", source_label: "OWN-HISTORY", inferred: true, sample_text: "only 2 games, avg place 4.5" }),
+    "KDA 4, from your own games, inferred, only 2 games, avg place 4.5");
+  // an UNTESTED row's sample is the code itself; it adds no segment
+  assert.strictEqual(
+    compRowName({ label: "KDA 6", source_label: "UNTESTED", inferred: false, sample_text: "UNTESTED" }),
+    "KDA 6, from set data, not played yet");
+  // a measured comp with no readable sample says nothing for it, never "-"
+  assert.strictEqual(
+    compRowName({ label: "Ahri line", source_label: "PINNED", inferred: false, sample_text: "-" }),
+    "Ahri line, pinned by you");
+  // the painted rows, every source in the mock
+  const p = readMock();
+  p.book.comps[3].sample = null;
+  const t = mountCtl({ payload: withSelected(p, null), active: true });
+  t.render();
+  await flush();
+  t.render();
+  const rows = t.body.querySelectorAll(".ovc-row");
+  const srcs = new Set();
+  for (const row of rows) {
+    const src = row.querySelector(".ovc-badge").getAttribute("data-src");
+    srcs.add(src);
+    const aria = row.getAttribute("aria-label");
+    assert.ok(aria.includes(words[src]), aria);
+    assert.ok(!/\b(PINNED|OWN-HISTORY|CLUSTER|UNTESTED)\b/.test(aria), aria);
+    assert.ok(!aria.split(", ").includes("-"), aria);
+  }
+  assert.deepStrictEqual([...srcs].sort(), Object.keys(words).sort(), "every source is painted");
+});
+
+test("S144-U-854: the PASSIVE card and brief badges are aria-hidden; a clipped span says the source in words", async () => {
+  const { compSourceWords } = mod;
+  assert.strictEqual(compSourceWords({ source_label: "CLUSTER", inferred: false }), "from past lobbies");
+  assert.strictEqual(compSourceWords({ source_label: "OWN-HISTORY", inferred: true }), "from your own games, inferred");
+  // an unknown code reads as untested, never as the code
+  assert.strictEqual(compSourceWords({ source_label: "NEW-THING", inferred: false }), "from set data, not played yet");
+  // the brief: every shown row hides its badges and says its words after the label
+  const b = mountCtl({ payload: withSelected(readMock(), null) });
+  b.render();
+  await flush();
+  b.render();
+  const shown = b.body.querySelectorAll(".ovc-brief-row").filter((r) => !r.hidden);
+  assert.strictEqual(shown.length, 3, "an empty brief would pass the loop below");
+  const said = [];
+  for (const row of shown) {
+    for (const badge of row.querySelectorAll(".ovc-badge")) {
+      assert.strictEqual(badge.getAttribute("aria-hidden"), "true", badge.className);
+    }
+    const last = row.children[row.children.length - 1];
+    assert.strictEqual(last.className, "ovc-sr", "the words follow the label");
+    said.push(last.textContent);
+  }
+  assert.deepStrictEqual(said, ["pinned by you", "from your own games, inferred", "from past lobbies"]);
+  // the pick card: the words sit between the badges and the sample
+  const c = mountCtl({ payload: withSelected(readMock(), "l-a41c09d7e2") });
+  c.render();
+  await flush();
+  c.render();
+  const id = c.body.querySelector(".ovc-card").querySelector(".ovc-id");
+  assert.deepStrictEqual(id.children.map((e) => e.className),
+    ["ovc-badge", "ovc-badge ovc-inf", "ovc-sr", "ovc-sample"]);
+  assert.strictEqual(id.querySelector(".ovc-sr").textContent, "from past lobbies");
+  assert.strictEqual(id.querySelector(".ovc-badge").textContent, "CLUSTER", "the eye still reads the code");
+});
+
+// --- S144-U-863: a book read in flight at pick time never repaints the old pick ----------
+
+// A fetch whose every call waits until the test lets it go. The server state is
+// the stored pick, read when the call is MADE (that is what a real GET answers).
+function gatedServer(initialPick) {
+  const srv = { pick: initialPick, pending: [], posts: [] };
+  srv.fetchFn = makeFetch((u, init) => {
+    if (init.method === "POST") {
+      const id = JSON.parse(init.body).comp_id;
+      srv.posts.push(id);
+      return new Promise((resolve) => {
+        srv.pending.push({
+          kind: "POST",
+          go: () => { srv.pick = id; resolve({ body: { ok: true, selected_comp_id: id } }); },
+          // S144-U-864: the server refuses this pick; the stored pick stays
+          no: () => resolve({ ok: false, status: 500, body: { ok: false } }),
+        });
+      });
+    }
+    const body = withSelected(readMock(), srv.pick);
+    return new Promise((resolve) => {
+      srv.pending.push({ kind: "GET", go: () => resolve({ body }) });
+    });
+  });
+  srv.release = async (kind, refuse = false) => {
+    const i = srv.pending.findIndex((p) => p.kind === kind);
+    assert.ok(i >= 0, `no ${kind} in flight`);
+    const p = srv.pending.splice(i, 1)[0];
+    if (refuse) p.no(); else p.go();
+    await flush();
+    await flush();
+  };
+  return srv;
+}
+
+const pickedNames = (body) => body.querySelectorAll(".ovc-row")
+  .filter((r) => r.getAttribute("aria-pressed") === "true")
+  .map((r) => r.textContent);
+
+async function mountGated() {
+  const srv = gatedServer("op-ahri-line");
+  const t = mountCtl({ active: true, fetchFn: srv.fetchFn });
+  t.render();
+  await srv.release("GET");
+  t.render();
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"), "starts on the stored pick");
+  return { srv, t };
+}
+
+test("S144-U-863: a refresh read in flight at pick time lands AFTER the POST and never repaints the old pick", async () => {
+  const { srv, t } = await mountGated();
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render(); // the 60 s refresh starts reading the pre-pick book
+  t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line")).click();
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "optimistic pick painted");
+  await srv.release("POST"); // stored; the post-pick reload queues behind the stale read
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "still the pick after the POST");
+  await srv.release("GET"); // the read made before the pick lands
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the stale read repainted the old pick: ${seen[0]}`);
+  await srv.release("GET"); // the queued read after the pick
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"));
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+  assert.deepStrictEqual(srv.posts, ["l-0be63f1a98"]);
+});
+
+test("S144-U-863: a read that lands BEFORE the POST is stored keeps the pick, and a read after it is trusted again", async () => {
+  const { srv, t } = await mountGated();
+  t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line")).click();
+  await flush();
+  // a phase change starts a read while the POST is still out
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await srv.release("GET");
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "a read made while the POST was out kept the pick");
+  await srv.release("POST");
+  await srv.release("GET"); // the post-pick read: the stored pick
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"));
+  // the book changed elsewhere (the dashboard picked another comp): a later read is the truth
+  srv.pick = "c-5d21e8a0b4";
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await srv.release("GET");
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(!seen[0].includes("Yone line") && !seen[0].includes("Ahri line"), `a clean read was not adopted: ${seen[0]}`);
+});
+
+test("S144-U-863: a failed POST with a read in flight shows the stored pick, never the failed one", async () => {
+  const srv = gatedServer("op-ahri-line");
+  const fetchFn = makeFetch((u, init) => {
+    if (init.method === "POST") return Promise.resolve({ ok: false, status: 400, body: { ok: false } });
+    return srv.fetchFn(u, init).then((r) => r.json().then((body) => ({ body })));
+  });
+  const t = mountCtl({ active: true, fetchFn });
+  t.render();
+  await srv.release("GET");
+  t.render();
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render();
+  t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line")).click();
+  await flush();
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"), "the failed pick rolled back");
+  await srv.release("GET");
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"));
+  await srv.release("GET");
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"));
+  assert.strictEqual(srv.pending.length, 0);
+});
+
+// --- S144-U-864: a refused pick never undoes a newer pick, nor shows a refused one ----------
+
+const clickRow = (t, name) => t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes(name)).click();
+
+test("S144-U-864: two quick picks where the FIRST is refused keep the second pick on the card at every step", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "the newest pick painted");
+  await srv.release("POST", true); // the first pick is refused while the second is out
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("KDA 4"), `a refused older pick rolled the card back: ${seen[0]}`);
+  await srv.release("POST"); // the second pick is stored
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "still the newest pick after it is stored");
+  await srv.release("GET"); // the read made while the second POST was out
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"));
+  await srv.release("GET"); // the read after it: the stored pick
+  seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("KDA 4"), `the stored pick is not shown: ${seen[0]}`);
+  assert.strictEqual(srv.pending.length, 0, "no call left in flight");
+  assert.deepStrictEqual(srv.posts, ["l-0be63f1a98", "c-5d21e8a0b4"]);
+});
+
+test("S144-U-864: two quick picks both refused end on the STORED pick, never on the refused first one", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  await srv.release("POST", true);
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "the newest pick is still pending");
+  await srv.release("POST", true); // the newest is refused too
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Ahri line"), `a refused pick shows as Selected: ${seen[0]}`);
+  while (srv.pending.length) {
+    await srv.release("GET");
+    seen = pickedNames(t.body);
+    assert.ok(seen[0].includes("Ahri line"), `a read moved the card off the stored pick: ${seen[0]}`);
+  }
+  assert.strictEqual(srv.pending.length, 0);
+});
+
+test("S144-U-864: the newest pick refused while an older one is out shows the stored pick, then the older one once stored", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  // the newest POST is refused first; the older one is still on the wire
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true);
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Ahri line"), `the refused newest pick rolled back to an unstored pick: ${seen[0]}`);
+  older.go(); // the older pick is stored
+  await flush();
+  await flush();
+  while (srv.pending.length) await srv.release("GET");
+  seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the stored older pick is not shown: ${seen[0]}`);
+});
+
+test("S144-U-864: an older pick stored, then the newest refused, shows the stored older pick at once", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  await srv.release("POST"); // the older pick is stored
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"), "the newest pick is still pending");
+  await srv.release("POST", true); // the newest is refused
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the refused pick did not fall back to the stored one: ${seen[0]}`);
+  while (srv.pending.length) {
+    await srv.release("GET");
+    seen = pickedNames(t.body);
+    assert.ok(seen[0].includes("Yone line"), `a read moved the card off the stored pick: ${seen[0]}`);
+  }
+});
+
+// --- S144-U-865: an older pick stored after the newest was refused shows at once ----------
+
+test("S144-U-865: the newest pick refused, then an older one stored, shows the older pick at once, before any read lands", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true); // the newest is refused; the card rolls back to the stored pick
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"), "rolled back to the stored pick");
+  older.go(); // the older pick is stored
+  await flush();
+  await flush();
+  assert.ok(srv.pending.some((p) => p.kind === "GET"), "a read is still in flight");
+  let seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("Yone line"), `the card still shows a pick the server no longer holds: ${seen[0]}`);
+  while (srv.pending.length) {
+    await srv.release("GET");
+    seen = pickedNames(t.body);
+    assert.strictEqual(seen.length, 1);
+    assert.ok(seen[0].includes("Yone line"), `a read moved the card off the stored pick: ${seen[0]}`);
+  }
+});
+
+test("S144-U-865: an older pick stored after a rollback never repaints over a pick made since", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true); // the newest is refused; rolled back to the stored pick
+  assert.ok(pickedNames(t.body)[0].includes("Ahri line"));
+  clickRow(t, "Yone line"); // the player picks again before the older POST answers
+  await flush();
+  const before = pickedNames(t.body);
+  older.go();
+  await flush();
+  await flush();
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.strictEqual(seen[0], before[0], "the card moved off the pick made since the rollback");
+  // the third pick is now the card's owner: its refusal rolls back to the stored older pick
+  await srv.release("POST", true);
+  assert.ok(pickedNames(t.body)[0].includes("Yone line"), "rolled back to the stored older pick");
+});
+
+test("S144-U-865: a pick made after a rollback, then a third, keeps the newest when an older POST is stored", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  clickRow(t, "KDA 4 + Arcanist 2");
+  await flush();
+  const i = srv.pending.findIndex((p) => p.kind === "POST");
+  const older = srv.pending.splice(i, 1)[0];
+  await srv.release("POST", true); // rollback to the stored pick
+  clickRow(t, "KDA 4 + Arcanist 2"); // a new pick since the rollback, still out
+  await flush();
+  assert.ok(pickedNames(t.body)[0].includes("KDA 4"));
+  older.go();
+  await flush();
+  await flush();
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].includes("KDA 4"), `an older stored pick repainted over a pending newer pick: ${seen[0]}`);
+});
+
+// --- S144-U-866: a read that STARTS while a pick's POST is out, and the POST is then refused ----------
+// (the cycle-808 verifier's unpinned interleaving: the S144-U-863 failed-POST test starts its read
+// BEFORE the pick). The card shows exactly one pick at every step, never the refused one, and ends on
+// the pick the server holds.
+
+const onePick = (t, msg) => {
+  const seen = pickedNames(t.body);
+  assert.strictEqual(seen.length, 1, `${msg}: ${seen.length} rows pressed`);
+  return seen[0];
+};
+
+test("S144-U-866: a read started during a POST that is then refused lands after the refusal on the stored pick", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } }); // a read starts while the POST is out
+  assert.ok(onePick(t, "pending").includes("Yone line"), "the optimistic pick is painted");
+  await srv.release("POST", true); // refused; the post-pick reload queues behind the read
+  assert.ok(onePick(t, "after refusal").includes("Ahri line"), "rolled back to the stored pick");
+  await srv.release("GET"); // the read made while the POST was out
+  assert.ok(onePick(t, "after the in-flight read").includes("Ahri line"));
+  await srv.release("GET"); // the queued read after the refusal
+  assert.ok(onePick(t, "after the follow-up read").includes("Ahri line"));
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+  assert.deepStrictEqual(srv.posts, ["l-0be63f1a98"]);
+  assert.strictEqual(srv.pick, "op-ahri-line", "the server never stored the refused pick");
+});
+
+test("S144-U-866: a read started during a POST that lands BEFORE the refusal keeps the pick, then the refusal rolls back", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await srv.release("GET"); // the read lands while the POST is still out: not trusted over the pick
+  assert.ok(onePick(t, "read before refusal").includes("Yone line"), "a read made during the POST kept the pick");
+  await srv.release("POST", true);
+  assert.ok(onePick(t, "after refusal").includes("Ahri line"), "rolled back to the stored pick");
+  await srv.release("GET"); // the post-pick read: the stored pick
+  assert.ok(onePick(t, "after the follow-up read").includes("Ahri line"));
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
+});
+
+test("S144-U-866: a pick changed elsewhere while the refused POST was out is the card's pick once a read after it lands", async () => {
+  const { srv, t } = await mountGated();
+  clickRow(t, "Yone line");
+  await flush();
+  srv.pick = "c-5d21e8a0b4"; // the dashboard picks another comp while the overlay POST is out
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } }); // this read already carries it
+  await srv.release("POST", true);
+  assert.ok(!onePick(t, "after refusal").includes("Yone line"), "the refused pick is never shown as Selected");
+  await srv.release("GET"); // the read made while the POST was out
+  assert.ok(!onePick(t, "after the in-flight read").includes("Yone line"));
+  await srv.release("GET"); // a clean read after the refusal is the truth
+  assert.ok(onePick(t, "after the follow-up read").includes("KDA 4 + Arcanist 2"), "the clean read was not adopted");
+  assert.strictEqual(srv.pending.length, 0, "no read left in flight");
 });

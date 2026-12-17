@@ -1,11 +1,11 @@
 {
   "mock": true,
-  "note": "Active Match TFT mock fixture, populated state (session 134, lane uiux, RM-895). Activated via ?ui_mock=1&mode=tft_live#active-match. KEY SET = data/tft_coaching_data.json as tft/tft_coach_engine.py writes it (stage / round / level / gold / health / stage_round plus the advice fields). VALUES = the HUD the session 134 TFT QA report read in the recorded live Normal TFT game (queue 1090, 2026-10-25) at round 4-2 before the spend: level 8, gold 57, HP 100 (HP read 100 in every sampled frame). game_time_s, kills, deaths, alive_others and the board / bench / shop / trait strings were not read at 4-2, so they keep the engine defaults (0 / 7 / empty) rather than invented values. The advice fields stay empty and the SR leftovers risk / fight_rule ride along as in the served row: the no-feed fallback never paints a coach imperative (B4). Unavailable twin: active_match_tft.json (?mode=tft).",
+  "note": "Active Match TFT mock fixture, populated state (session 134, lane uiux, RM-895). Activated via ?ui_mock=1&mode=tft_live#active-match. KEY SET = data/tft_coaching_data.json as tft/tft_coach_engine.py writes it (stage / round / level / gold / health / stage_round plus the advice fields). VALUES = the HUD the session 134 TFT QA report read in the recorded live Normal TFT game (queue 1090, 2026-10-25) at round 4-2 before the spend: level 8, gold 57, HP 100 (HP read 100 in every sampled frame). game_time_s = 1189 (S144-U-727), the same game's 4-2 read: its QA report puts game clock zero at about 12:03:00 UTC (EOG gameLength 2097 s) and the first 4-2 HUD frame at 12:22:49 UTC; the engine default 0 painted the overlay HUD clock 0:00 beside STAGE 4-2. kills, deaths, alive_others and the board / bench / shop / trait strings were not read at 4-2, so they keep the engine defaults (0 / 7 / empty) rather than invented values. The advice fields stay empty and the SR leftovers risk / fight_rule ride along as in the served row: the no-feed fallback never paints a coach imperative (B4). coach.tft_live (S144-U-808) is the provenance block dashboard/_state_builder.py stamps on every served TFT envelope (tft/tft_standalone.py tft_live_status), verbatim from the recorded s136 rows of this shape (run 20261025-162857 rows 1-4: standalone client, no round file yet, stage / level / HP / gold read from the screen); the status line reads it, so this vision-only state never says Live. liveclient (S144-U-810) is the standalone summary the server serves beside that block (dashboard/_state_builder.py, tft/tft_standalone.py standalone_liveclient_summary: game_mode / source / live_api / game_time_s / game_time, nothing else before the first round file), as on every such recorded s136 row, at this fixture's clock (1189 s = 19:49); its game_id is dropped as in active_match_tft_round.json (RM-906). It was {} (the pre-S134-P0 shape), which hid the overlay Vitals source tag the live overlay paints (SCREEN READ, S144-U-809). Unavailable twin: active_match_tft.json (?mode=tft).",
   "mode": "tft",
   "phase": "InProgress",
   "coach": {
     "mode": "tft",
-    "game_time_s": 0,
+    "game_time_s": 1189,
     "stage": 4,
     "round": 2,
     "level": 8,
@@ -31,9 +31,21 @@
     "placement": "",
     "upgrade": "",
     "risk": "MEDIUM",
-    "fight_rule": "FAIR FIGHT - trade only on cooldowns, avoid coinflips"
+    "fight_rule": "FAIR FIGHT - trade only on cooldowns, avoid coinflips",
+    "tft_live": {
+      "source": "tft_standalone",
+      "live_api": false,
+      "eog": false,
+      "line": "TFT standalone client: live data unavailable - vision only."
+    }
   },
-  "liveclient": {},
+  "liveclient": {
+    "game_mode": "TFT",
+    "source": "tft_standalone",
+    "live_api": false,
+    "game_time_s": 1189.0,
+    "game_time": "19:49"
+  },
   "minimap_rect": null,
   "minimap_dots": [],
   "zoi": null,

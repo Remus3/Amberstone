@@ -11,10 +11,13 @@
 import test from "node:test";
 import assert from "node:assert";
 
-import { __test } from "./objective_gauges.js";
+import {
+  __test, renderObjectiveGauges, _resetObjectiveGauges,
+} from "./objective_gauges.js";
 
 const {
   OG_SCHED, computeGauges, _alertTier, _drakeDial, fmtEta, dialHtml, gaugesSig,
+  gaugesHtml,
 } = __test;
 
 function byKey(dials, key) {
@@ -209,9 +212,9 @@ test("drake dial suppressed to '-' once Elder is up or taken (redundant pit)", (
   assert.notStrictEqual(byKey(early, "drake").state, "none");
 });
 
-test("fmtEta: M:SS floored, never negative", () => {
+test("fmtEta: M:SS rounded up (S144-U-619), never negative", () => {
   assert.strictEqual(fmtEta(240), "4:00");
-  assert.strictEqual(fmtEta(90.7), "1:30");
+  assert.strictEqual(fmtEta(90.7), "1:31");
   assert.strictEqual(fmtEta(0), "0:00");
   assert.strictEqual(fmtEta(-12), "0:00");
 });
@@ -360,4 +363,192 @@ test("dialHtml emits data-og-alert; gaugesSig separates the tiers", () => {
   // The sig must change when only the tier changes, or the DOM would keep a
   // stale alert class through a threshold crossing.
   assert.notStrictEqual(gaugesSig([d("soon")]), gaugesSig([d("imminent")]));
+});
+
+// --- S144-U-616: the repaint signature is the painted dial --------------------
+// The dial paints its ETA in whole seconds (fmtEta; floored then, rounded up
+// since S144-U-619) and its ring arc at 0.1 of OG_RING_C, but the signature
+// used to ROUND the ETA and cut frac to 0.01. A tick that crossed a painted
+// second without crossing a round second (45.4 s -> 44.6 s left) matched the
+// old signature, so the dial kept its old reading for a second, then skipped
+// one. Painted values below are the rounded-up ones (0:46 -> 0:45).
+
+const _FIRE_TAKE = [
+  { name: "dragon", killer_team: "ally", down_at_s: 300, dragon_type: "Fire" },
+];
+
+function fakeGaugeDom() {
+  const mount = { innerHTML: "", hidden: true };
+  globalThis.document = {
+    body: { dataset: { shell: "overlay" } },
+    getElementById: (id) => (id === "am-obj-gauges" ? mount : null),
+  };
+  return mount;
+}
+
+test("S144-U-616: premise - the two ticks paint different ETAs", () => {
+  const a = computeGauges("sr", { game_time_s: 554.6, objective_events: _FIRE_TAKE });
+  const b = computeGauges("sr", { game_time_s: 555.4, objective_events: _FIRE_TAKE });
+  assert.ok(dialHtml(byKey(a, "drake")).includes(">0:46<"));
+  assert.ok(dialHtml(byKey(b, "drake")).includes(">0:45<"));
+  assert.ok(dialHtml(byKey(a, "baron")).includes(">10:46<"));
+  assert.ok(dialHtml(byKey(b, "baron")).includes(">10:45<"));
+  // Same rounded second and alert tier on both ticks: the old key matched.
+  assert.strictEqual(Math.round(byKey(a, "drake").etaS), Math.round(byKey(b, "drake").etaS));
+  assert.strictEqual(byKey(a, "drake").alert, byKey(b, "drake").alert);
+});
+
+test("S144-U-616: gaugesSig moves whenever the painted markup moves", () => {
+  const a = computeGauges("sr", { game_time_s: 554.6, objective_events: _FIRE_TAKE });
+  const b = computeGauges("sr", { game_time_s: 555.4, objective_events: _FIRE_TAKE });
+  assert.notStrictEqual(gaugesSig(a), gaugesSig(b));
+  assert.strictEqual(gaugesSig(a), gaugesHtml(a));
+});
+
+test("S144-U-616: a tick that paints a new second repaints the dial", () => {
+  _resetObjectiveGauges();
+  const mount = fakeGaugeDom();
+  renderObjectiveGauges({ mode: "sr", liveclient: { game_time_s: 554.6, objective_events: _FIRE_TAKE } });
+  assert.strictEqual(mount.hidden, false);
+  assert.ok(mount.innerHTML.includes(">0:46<"));
+  renderObjectiveGauges({ mode: "sr", liveclient: { game_time_s: 555.4, objective_events: _FIRE_TAKE } });
+  assert.ok(mount.innerHTML.includes(">0:45<"), "drake dial must read 0:45");
+  assert.ok(mount.innerHTML.includes(">10:45<"), "baron dial must read 10:45");
+  assert.ok(!mount.innerHTML.includes(">0:46<"));
+  delete globalThis.document;
+  _resetObjectiveGauges();
+});
+
+test("S144-U-616: an unchanged painted tick still skips the DOM write", () => {
+  _resetObjectiveGauges();
+  const mount = fakeGaugeDom();
+  const lc = { game_time_s: 554.6, objective_events: _FIRE_TAKE };
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  let writes = 0;
+  let html = mount.innerHTML;
+  Object.defineProperty(mount, "innerHTML", {
+    get: () => html,
+    set: (v) => { writes += 1; html = v; },
+  });
+  renderObjectiveGauges({ mode: "sr", liveclient: { ...lc } });
+  assert.strictEqual(writes, 0);
+  delete globalThis.document;
+  _resetObjectiveGauges();
+});
+
+test("S144-U-616: leaving and re-entering the overlay repaints an unchanged tick", () => {
+  _resetObjectiveGauges();
+  const mount = fakeGaugeDom();
+  const lc = { game_time_s: 554.6, objective_events: _FIRE_TAKE };
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  assert.strictEqual(mount.hidden, false);
+  document.body.dataset.shell = "dashboard";
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  assert.strictEqual(mount.hidden, true);
+  document.body.dataset.shell = "overlay";
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  assert.strictEqual(mount.hidden, false, "same sig must not leave the dials hidden");
+  delete globalThis.document;
+  _resetObjectiveGauges();
+});
+
+// --- S144-U-619: one pending-ETA rounding rule for the dials and the chips ----
+// The overlay shows the same objective twice: a dial here and a respawn chip
+// in objective_chips.js. The chips round a pending ETA UP (S144-T-1856), so a
+// countdown never reads 0:00 while the objective is still down. The dials
+// FLOORED it, so the two surfaces read a second apart on every non-whole tick
+// (44.6 s left: dial 0:44, chip 0:45) and a dial 0.4 s from the spawn read
+// 0:00 while still counting. Ruling: both round a pending ETA UP.
+
+import { __test as chipsTest } from "./objective_chips.js";
+
+const _DIAL_ETA_RE = /class="og-eta[^"]*">([^<]*)</;
+
+function _dialText(dial) {
+  return dialHtml(dial).match(_DIAL_ETA_RE)[1];
+}
+
+function _chipText(chips, name) {
+  const c = chips.find((x) => x.name === name);
+  return c.up ? "UP" : chipsTest.fmtEta(c.etaS);
+}
+
+test("S144-U-619: fmtEta rounds a pending ETA up and never reads 0:00 while counting", () => {
+  assert.strictEqual(fmtEta(0.4), "0:01");
+  assert.strictEqual(fmtEta(44.6), "0:45");
+  assert.strictEqual(fmtEta(59.2), "1:00");
+  assert.strictEqual(fmtEta(90.7), "1:31");
+  assert.strictEqual(fmtEta(45), "0:45");
+  assert.strictEqual(fmtEta(5998.5), "99:59");
+  assert.strictEqual(fmtEta(5999.5), "-");
+});
+
+test("S144-U-619: a drake dial and the drake chip read the same text on every tick", () => {
+  const events = [
+    { name: "dragon", killer_team: "ally", down_at_s: 300, dragon_type: "Fire" },
+  ];
+  let compared = 0;
+  for (let i = 3000; i <= 6050; i += 1) {
+    const gt = i / 10;
+    const dial = byKey(computeGauges("sr", { game_time_s: gt, objective_events: events }), "drake");
+    const chips = chipsTest.objectiveEtas(events, gt);
+    const want = _chipText(chips, "dragon");
+    assert.strictEqual(_dialText(dial), want, `gt ${gt}: dial vs chip`);
+    if (dial.state === "eta") assert.notStrictEqual(_dialText(dial), "0:00", `gt ${gt}`);
+    compared += 1;
+  }
+  assert.ok(compared > 3000);
+});
+
+test("S144-U-619: a Baron dial and the Baron chip read the same text on every tick", () => {
+  const events = [{ name: "baron", killer_team: "enemy", down_at_s: 1300 }];
+  for (let i = 13000; i <= 16700; i += 1) {
+    const gt = i / 10;
+    const dial = byKey(computeGauges("sr", { game_time_s: gt, objective_events: events }), "baron");
+    const chips = chipsTest.objectiveEtas(events, gt);
+    assert.strictEqual(_dialText(dial), _chipText(chips, "baron"), `gt ${gt}`);
+  }
+});
+
+test("S144-U-619: a dial reads 0:10 or less exactly when it is imminent", () => {
+  // The alert tiers compare the raw ETA against 10 s / 90 s; with the ETA
+  // rounded up, the painted number crosses each threshold on the same tick.
+  for (let i = 1; i <= 1200; i += 1) {
+    const eta = i / 10;
+    const d = _drakeDial([], OG_SCHED.drakeFirstS - eta);
+    const [m, s] = _dialText(d).split(":").map(Number);
+    const shown = m * 60 + s;
+    assert.strictEqual(d.alert === "imminent", shown <= OG_SCHED.alertImminentS, `eta ${eta}`);
+    assert.strictEqual(d.alert !== "", shown <= OG_SCHED.alertSoonS, `eta ${eta}`);
+  }
+});
+
+// S144-U-740: every dial names its objective and its state in words, on the
+// same whole second the ring paints; the "-" sentinel reads "no timer".
+test("S144-U-740: spokenEta words the painted second; dialName names each state", () => {
+  const { spokenEta, dialName } = __test;
+  assert.strictEqual(spokenEta(240), "4 minutes");
+  assert.strictEqual(spokenEta(61), "1 minute 1 second");
+  assert.strictEqual(spokenEta(60), "1 minute");
+  assert.strictEqual(spokenEta(8.5), "9 seconds");
+  assert.strictEqual(spokenEta(0.4), "1 second");
+  assert.strictEqual(spokenEta(Number.NaN), null);
+  assert.strictEqual(spokenEta(__test.OG_MAX_ETA_S + 1), null);
+  for (let i = 1; i <= 7200; i += 1) {
+    const eta = i / 10;
+    const [m, s] = fmtEta(eta).split(":").map(Number);
+    const words = spokenEta(eta);
+    const mm = /(\d+) minutes?/.exec(words);
+    const ss = /(\d+) seconds?/.exec(words);
+    assert.strictEqual((mm ? Number(mm[1]) : 0) * 60 + (ss ? Number(ss[1]) : 0),
+      m * 60 + s, `eta ${eta}`);
+  }
+  const d = (key, state, etaS) => ({ key, label: key.toUpperCase(), state, etaS, frac: 0 });
+  assert.strictEqual(dialName(d("drake", "up", 0)), "Drake up");
+  assert.strictEqual(dialName(d("baron", "eta", 78)), "Baron up in 1 minute 18 seconds");
+  assert.strictEqual(dialName(d("elder", "none", 0)), "Elder no timer");
+  assert.strictEqual(dialName(d("baron", "eta", Number.NaN)), "Baron no timer");
+  const html = gaugesHtml([d("drake", "up", 0)]);
+  assert.ok(html.includes('role="group" aria-label="Objective timers"'), html);
+  assert.ok(html.includes('role="img" aria-label="Drake up"'), html);
 });

@@ -18,6 +18,7 @@ cell instead (s144 true-audit, S144-T-2153..2157).
 """
 import json
 import math
+import re
 import sqlite3
 
 from dashboard._context import (
@@ -25,6 +26,7 @@ from dashboard._context import (
     DB_CONN_LOCAL as _DB_CONN_LOCAL,
     ro_conn as _ro_conn,
 )
+from dashboard.builders_lcu_enrich import detail_is_later_game
 
 # Largest id a League item / queue can carry here; past it the value is junk.
 _MAX_ID = 2**31 - 1
@@ -114,6 +116,23 @@ def _lcu_build_items(raw_data: str | None) -> list[int]:
     return [_as_id(stats.get(f"item{i}")) for i in range(6)]
 
 
+# S144-U-930: the match lists' half of S144-U-929. The pre-item-211 ingest
+# race stamped the NEXT game's LCU detail on the previous row (measured
+# 2026-12-16: 10 of 354 non-TFT rows), so History / Session tinted such a
+# row with the other game's result and named it by the other game's mode,
+# and Home's Recent strip would show that game's items. A row whose detail
+# is a later game (builders_lcu_enrich.detail_is_later_game, the PGR's own
+# rule) hands the readers None, so it renders like a pre-ingest row. Any
+# other blob, unreadable ones included, comes back as the same object.
+def _own_game_raw(raw_data: object, row_ts: object,
+                  row_game_time_s: object) -> object:
+    """Return a row's raw_data, or None when its LCU detail is a later game."""
+    detail = _raw_blob(raw_data).get("lcu_match_detail")
+    if detail_is_later_game(detail, row_ts, row_game_time_s):
+        return None
+    return raw_data
+
+
 # queueId -> ARAM sub-variant label. The operator's A6 concern (HOME QA
 # 2026-07-04) was distinguishing ARAM Classic (q450) from ARAM Mayhem
 # (q2400 KIWI); modes with no Classic/Mayhem split (SR / Arena) stay None.
@@ -138,13 +157,34 @@ def _lcu_queue_subtype(raw_data: str | None) -> str | None:
     return _QUEUE_SUBTYPE.get(_as_id(detail.get("queueId")))
 
 
+# S144-U-896: a Riot gameMode token as the LCU match detail stores it
+# ("CLASSIC", "ARAM", "KIWI", "URF", "CHERRY"): letters, digits and "_" only.
+_GAME_MODE_TOKEN = re.compile(r"[A-Za-z0-9_]{1,32}")
+
+
+def _lcu_game_mode(raw_data: str | None) -> str | None:
+    """The Riot gameMode stored in a match row's ``lcu_match_detail`` blob
+    (S144-U-896), trimmed, or None for a pre-ingest row, a blob that is not
+    a JSON object, or a value that is not a gameMode token. The match lists
+    read it to name a game RC folded into one of its own modes (KIWI under
+    "ARAM", URF under "BRAWL"); the stored mode stays the row's mode."""
+    detail = _raw_blob(raw_data).get("lcu_match_detail")
+    gm = detail.get("gameMode") if isinstance(detail, dict) else None
+    if not isinstance(gm, str):
+        return None
+    gm = gm.strip()
+    return gm if _GAME_MODE_TOKEN.fullmatch(gm) else None
+
+
 def _lcu_match_stats(raw_data: str | None) -> dict | None:
     """Resolve the tracked player's ``stats`` dict from a match row's
-    ``raw_data`` blob via the same puuid -> participantId -> stats walk
-    that :func:`_lcu_build_items` uses for item ids.
+    ``raw_data`` blob via the puuid -> participantId -> stats walk that
+    :func:`_lcu_build_items` and :func:`_lcu_win` both read.
 
     Returns ``None`` for rows that predate the s219 LCU-ingest pipeline
-    (no ``lcu_match_detail``) or on any structural mismatch. Centralises
+    (no ``lcu_match_detail``) or on any structural mismatch, never raises
+    (S144-U-897: the History / Session / Home builds catch only sqlite
+    errors, so one bad blob used to blank the whole view). Centralises
     the walk so per-stat accessors (win, items, ...) stay consistent.
     A wrong-typed field (a non-object blob, detail, identity, player,
     participant or stats, a non-list roster, a non-str puuid) is a
@@ -161,6 +201,7 @@ def _lcu_match_stats(raw_data: str | None) -> dict | None:
     if (not tracked_puuid or not isinstance(identities, list)
             or not isinstance(participants, list)):
         return None
+    # S144-U-897: a non-object entry (or player) is skipped, not fatal.
     me_pid = None
     for ident in identities:
         player = ident.get("player") if isinstance(ident, dict) else None
@@ -292,6 +333,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         for (ts, mode, champ, grade, kda, dur, k, d, a, cs, cspm,
              label, raw_data) in cur:
             kills, deaths, assists = (int(_num(v)) for v in (k, d, a))
+            own = _own_game_raw(raw_data, ts, dur)  # S144-U-930
             out["recent"].append({
                 "timestamp": ts if isinstance(ts, str) else None,
                 "mode": _text(mode, "?"),
@@ -305,11 +347,11 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
                 # Classic/Mayhem split from the queueId already stored in
                 # the lcu_match_detail blob - None for pre-ingest / SR /
                 # Arena rows.
-                "items": _lcu_build_items(raw_data),
-                "mode_subtype": _lcu_queue_subtype(raw_data),
+                "items": _lcu_build_items(own),
+                "mode_subtype": _lcu_queue_subtype(own),
                 # WIN-CAPTURE keystone (item 77): win/loss from the LCU
                 # ingest blob already in raw_data; None for pre-ingest rows.
-                "win": _lcu_win(raw_data),
+                "win": _lcu_win(own),
             })
         # Today's session - group all rows whose timestamp date == today.
         # TFT excluded for the same reason as Recent 3: keeps the "N

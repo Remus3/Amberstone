@@ -27,18 +27,28 @@
 //   (never a raw error string - repo Error-Handling rule).
 //
 // Discipline mirrors ds_profile.js: pure ESM, ASCII only (no unicode glyphs /
-// em-dashes / smart quotes), per-key cache + TTL, inflight guard, sig-dedup
+// em-dashes / smart quotes), per-key cache + TTL, a guarded GET
+// (lib/guarded_fetch.js: timeout, back-off, bounded retry), sig-dedup
 // gate so an unchanged payload skips the innerHTML+SVG rebuild, and no DOM
 // writes outside renderPlayerGpi(). The radar is SVG so the polygon scales
 // crisply at the 1920x1080 baseline with no raster blur.
 
-import { CHAMPS } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
+import { CHAMPS, champDisplayName } from '../lib/items_index.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _GPI_CACHE = Object.create(null);     // mode|champ -> response JSON
-const _GPI_INFLIGHT = Object.create(null);
 const _GPI_TS = Object.create(null);
+// S144-U-640: keys whose last ask failed and that hold no answer yet; they
+// read back as the not-ok envelope (the muted unavailable line).
+const _GPI_UNAVAIL = Object.create(null);
+// S144-U-640: mount id -> the mode|champ key that mount shows now, so a late
+// answer or failure for a key the operator has left never paints over it.
+const _GPI_WANT = Object.create(null);
+const _GPI_GUARD = createGuardedFetch();
 const _GPI_SIG = Object.create(null);       // mount-id -> last-rendered sig
+// S144-U-709: mount-id -> the last renderPlayerGpi arguments, so the radar
+// repaints its champion names once the champion index lands.
+const _GPI_LAST = Object.create(null);
 const _GPI_TTL_MS = 5 * 60 * 1000;
 
 const _DEFAULT_MOUNT = "player-gpi-panel";
@@ -96,37 +106,52 @@ function _round(x) {
   return Math.round(x * 100) / 100;
 }
 
-// Fetch + memoize for one mode. ``onLand`` re-render callback fires once the
-// payload lands. A 503 / network error caches a synthetic not-ok envelope so
-// the panel renders the muted unavailable line instead of spinning forever.
-export function fetchPlayerProfile(mode, champion, onLand) {
+// Fetch + memoize for one mode. ``onLand`` fires once the payload lands, and
+// once when an ask fails while the key holds no answer (it then reads back as
+// the not-ok envelope, so the panel paints the muted unavailable line instead
+// of spinning forever). ``onRetry`` (optional) runs once after a failure's
+// back-off, so the caller can ask again.
+//
+// S144-U-640: the GET runs through web/js/lib/guarded_fetch.js. Before, the
+// key was marked in flight until the request answered and any non-2xx or
+// network error cached a not-ok envelope for the full 5 min TTL, so a hung
+// request pinned the key for the page life, a failed one was asked again by
+// nobody for 5 min (not even a second "View Profile" click), and a refresh
+// past the TTL that failed replaced a painted radar with the unavailable
+// line. Now a request settles as failed after 15 s, only an ok:true body is
+// an answer, a failed key is held off 15 s then onRetry runs (at most 3 in a
+// row), and a failed refresh keeps the cached answer.
+export function fetchPlayerProfile(mode, champion, onLand, onRetry) {
   const key = _key(mode, champion);
   const fresh = _GPI_CACHE[key] && _GPI_TS[key]
                 && (Date.now() - _GPI_TS[key]) < _GPI_TTL_MS;
-  if (fresh || _GPI_INFLIGHT[key]) return;
-  _GPI_INFLIGHT[key] = true;
+  if (fresh) return;
   const params = { mode: _mode(mode) };
   if (champion != null && champion !== "") params.champion = String(champion);
   const qs = new URLSearchParams(params);
-  fetch("/api/player-profile?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : (releaseBody(r), { ok: false, reason: "unavailable" })))
-    .then((data) => {
-      _GPI_INFLIGHT[key] = false;
-      _GPI_CACHE[key] = data || { ok: false, reason: "unavailable" };
+  _GPI_GUARD.get(
+    key,
+    "/api/player-profile?" + qs.toString(),
+    (data) => data.ok === true,
+    (data) => {
+      _GPI_CACHE[key] = data;
       _GPI_TS[key] = Date.now();
+      delete _GPI_UNAVAIL[key];
       if (typeof onLand === "function") onLand();
-    })
-    .catch(() => {
-      _GPI_INFLIGHT[key] = false;
-      // Cache a not-ok envelope so render shows the muted line, not a spinner.
-      _GPI_CACHE[key] = { ok: false, reason: "unavailable" };
-      _GPI_TS[key] = Date.now();
+    },
+    () => { if (typeof onRetry === "function") onRetry(); },
+    () => {
+      // A failed refresh keeps the answer already painted.
+      if (_GPI_CACHE[key]) return;
+      _GPI_UNAVAIL[key] = true;
       if (typeof onLand === "function") onLand();
     });
 }
 
 export function getCachedPlayerProfile(mode, champion) {
-  return _GPI_CACHE[_key(mode, champion)] || null;
+  const key = _key(mode, champion);
+  if (_GPI_CACHE[key]) return _GPI_CACHE[key];
+  return _GPI_UNAVAIL[key] ? { ok: false, reason: "unavailable" } : null;
 }
 
 export function getPlayerProfileCacheCount() {
@@ -333,12 +358,29 @@ function _toggleSvgless(activeMode) {
   return out;
 }
 
-// Resolve a champion id to its display name via the shared CHAMPS byId index
-// (the same resolver champ_select.js uses); fall back to "cid:<n>" before the
-// name table loads or for an unknown id.
-function _champName(cid) {
-  const nm = CHAMPS && CHAMPS.byId ? CHAMPS.byId[String(cid)] : "";
-  return nm || ("cid:" + cid);
+// S144-U-709: what a person reads for a champion id with no name: the
+// index lacks it (Riot shipped the champion after the local DDragon mirror)
+// or has not landed yet (the radar repaints on rc:champs-ready). The same
+// label champ select uses (S144-U-708); the internal "cid:<n>" token never
+// reaches a reader. Option values keep the id. The champion picker is
+// capped at 150px (player_gpi.css), where "Unknown champion (12)" measures
+// 185px at its font and clips, so its options take the short form; the
+// picker's own "All champions" says what the list holds.
+const _GPI_UNKNOWN_CHAMP = "Unknown champion";
+const _GPI_UNKNOWN_SHORT = "Unknown";
+
+// Resolve a numeric champion id to the name a person reads ("Lee Sin",
+// "Wukong", "Kai'Sa"): CHAMPS.byId gives the DDragon id ("LeeSin",
+// "MonkeyKing", "Kaisa"), champDisplayName turns it into the display name
+// (S144-U-318, as champ select does). Own text keys only. ``short`` asks
+// for the picker's short no-name label.
+function _champName(cid, short) {
+  const m = CHAMPS && CHAMPS.byId;
+  const k = cid == null ? "" : String(cid);
+  const id = k && m && typeof m === "object" && Object.hasOwn(m, k)
+    ? m[k] : null;
+  return typeof id === "string" && id
+    ? champDisplayName(id) : (short ? _GPI_UNKNOWN_SHORT : _GPI_UNKNOWN_CHAMP);
 }
 
 // Coarse relative age for the match legend ("3h ago"). Coarse on purpose -
@@ -376,19 +418,31 @@ function _matchLegend(thisMatch) {
 // played champ (name + game count), the active champion pre-selected. Populated
 // from the payload's mode-wide champions[] pool so every option persists after
 // a drilldown. activeChampion "" == the all-games view.
+// S144-U-715: two or more options with no name ("Unknown") each take an
+// ordinal in pool order ("Unknown 1 (9)", "Unknown 2 (9)"), so no two read
+// the same; a lone one keeps "Unknown (n)". In the closed 150px picker the
+// "Unknown <k>" part reads whole (up to k = 40); its count may end in an
+// ellipsis there, as a long name's does ("Aurelion Sol (12)"), and the open
+// list shows it whole.
 function _champSelect(champions, activeChampion) {
   const list = Array.isArray(champions) ? champions : [];
   const active = (activeChampion == null ? "" : String(activeChampion));
+  const rows = list.map((c) => {
+    const cid = String(c && c.champion_id);
+    return { cid, n: (c && c.n_games) | 0, name: _champName(cid, true) };
+  });
+  const unnamed = rows.filter((r) => r.name === _GPI_UNKNOWN_SHORT).length;
+  let k = 0;
   let out = '<select class="gpi-champ-select" data-gpi-champ'
           + ' aria-label="filter profile by champion">';
   out += '<option value=""' + (active === "" ? " selected" : "")
        + ">All champions</option>";
-  for (const c of list) {
-    const cid = String(c && c.champion_id);
-    const n = (c && c.n_games) | 0;
-    out += '<option value="' + _esc(cid) + '"'
-         + (cid === active ? " selected" : "") + ">"
-         + _esc(_champName(cid)) + " (" + n + ")</option>";
+  for (const r of rows) {
+    const name = unnamed > 1 && r.name === _GPI_UNKNOWN_SHORT
+      ? _GPI_UNKNOWN_SHORT + " " + (++k) : r.name;
+    out += '<option value="' + _esc(r.cid) + '"'
+         + (r.cid === active ? " selected" : "") + ">"
+         + _esc(name) + " (" + r.n + ")</option>";
   }
   out += "</select>";
   return out;
@@ -402,7 +456,11 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
   const sigKey = blockEl.id || "_gpi_default";
   const mode = _mode(activeMode || (payload && payload.mode));
   const champ = (activeChampion == null ? "" : String(activeChampion));
-  const sig = mode + "::" + champ + "::" + _signature(payload);
+  // S144-U-709: the champion index's arrival changes every name, so it
+  // is part of the signature (the rc:champs-ready repaint is not skipped).
+  const sig = mode + "::" + champ + "::" + (CHAMPS.ready ? "n" : "-")
+    + "::" + _signature(payload);
+  _GPI_LAST[sigKey] = { blockEl, payload, activeMode, activeChampion };
   // Cold load (no payload yet) keeps the panel hidden so it does not flash an
   // empty card before the first fetch lands.
   const hide = !payload;
@@ -415,9 +473,45 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
 
   if (hide) {
     blockEl.hidden = true;
+    blockEl.removeAttribute("aria-busy");
     return;
   }
   blockEl.hidden = false;
+  // S144-U-695: a key whose ask is still out says so (aria-busy), and a
+  // rebuild keeps keyboard focus on the head control that had it.
+  const loading = !payload.ok && payload.reason === "loading";
+  if (loading) blockEl.setAttribute("aria-busy", "true");
+  else blockEl.removeAttribute("aria-busy");
+  const refocus = _focusedControl(blockEl);
+  _paintBody(blockEl, payload, mode, champ, loading);
+  _restoreFocus(blockEl, refocus);
+}
+
+// S144-U-695: the head control (mode button or champion picker) that holds
+// keyboard focus inside the mount, as a selector that finds its rebuilt
+// twin; null when focus is elsewhere. An innerHTML rebuild drops focus to
+// the page, so a keyboard press would otherwise lose its place twice: on
+// the loading paint and again on the answer's.
+function _focusedControl(blockEl) {
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  if (!a || !blockEl.contains || !blockEl.contains(a) || !a.getAttribute) {
+    return null;
+  }
+  const m = a.getAttribute("data-gpi-mode");
+  if (m) return '[data-gpi-mode="' + _mode(m) + '"]';
+  if (a.hasAttribute && a.hasAttribute("data-gpi-champ")) {
+    return "[data-gpi-champ]";
+  }
+  return null;
+}
+
+function _restoreFocus(blockEl, selector) {
+  if (!selector || !blockEl.querySelector) return;
+  const el = blockEl.querySelector(selector);
+  if (el && typeof el.focus === "function") el.focus();
+}
+
+function _paintBody(blockEl, payload, mode, champ, loading) {
 
   const champs = (payload && Array.isArray(payload.champions))
     ? payload.champions : [];
@@ -428,6 +522,16 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
     + (champs.length ? _champSelect(champs, champ) : "")
     + "</div>"
     + "</div>";
+
+  // S144-U-695: a key with no answer yet, ask out -> the head over a
+  // loading line naming the key, instead of a hidden mount.
+  if (loading) {
+    const who = champ ? " for " + _champName(champ) : "";
+    blockEl.innerHTML = head
+      + '<div class="gpi-msg gpi-msg-dim gpi-loading">Loading '
+      + _esc(mode.toUpperCase()) + " profile" + _esc(who) + "...</div>";
+    return;
+  }
 
   // Not-ok (503 / network) -> muted unavailable line, never a raw error.
   if (!payload.ok) {
@@ -506,14 +610,51 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
 // default mount (or ``blockId``). The host that owns the mode toggle wires a
 // click handler onto [data-gpi-mode] and re-invokes this with the new mode.
 export function showPlayerGpi(mode, blockId, champion) {
-  const block = document.getElementById(blockId || _DEFAULT_MOUNT);
+  const id = blockId || _DEFAULT_MOUNT;
+  const block = document.getElementById(id);
   if (!block) return;
   const m = _mode(mode);
   const c = (champion == null ? "" : String(champion));
-  fetchPlayerProfile(m, c, () => renderPlayerGpi(
-    block, getCachedPlayerProfile(m, c), m, c));
-  renderPlayerGpi(block, getCachedPlayerProfile(m, c), m, c);
+  const key = _key(m, c);
+  _GPI_WANT[id] = key;
+  // S144-U-640: a landing or failure paints, and a retry asks again, only
+  // while this mount still shows this key.
+  const still = () => _GPI_WANT[id] === key;
+  fetchPlayerProfile(m, c,
+    () => { if (still()) renderPlayerGpi(block, getCachedPlayerProfile(m, c), m, c); },
+    () => { if (still()) showPlayerGpi(m, id, c); });
+  // S144-U-695: a key with no answer and no held-off failure paints a
+  // loading line now. Before, the null payload HID the mount, so the first
+  // "View Profile" click showed nothing and a pressed mode or champion made
+  // the whole radar (its toggle and picker too) vanish until the answer
+  // landed, up to 15 s on a hung route. A held-off failure still reads back
+  // as the unavailable envelope; a direct renderPlayerGpi(el, null) caller
+  // keeps the cold-load hide.
+  renderPlayerGpi(block,
+    getCachedPlayerProfile(m, c) || _loadingPayload(m),
+    m, c);
   _wireControls(block);
+}
+
+// S144-U-695: the loading stand-in for a key with no answer. It carries the
+// mode's champion pool from any answer already held for that mode (the pool
+// is mode-wide), so a picked champion keeps the picker it was picked in.
+function _loadingPayload(mode) {
+  const prefix = _mode(mode) + "|";
+  let champions = [];
+  const all = _GPI_CACHE[prefix];
+  if (all && Array.isArray(all.champions)) {
+    champions = all.champions;
+  } else {
+    for (const k of Object.keys(_GPI_CACHE)) {
+      const p = _GPI_CACHE[k];
+      if (k.indexOf(prefix) === 0 && p && Array.isArray(p.champions)) {
+        champions = p.champions;
+        break;
+      }
+    }
+  }
+  return { ok: false, reason: "loading", mode: _mode(mode), champions };
 }
 
 // Read the currently-active mode back from the rendered toggle so the champion
@@ -547,12 +688,29 @@ function _wireControls(block) {
   });
 }
 
+// S144-U-709: a radar painted before the champion index landed names every
+// champion "Unknown champion"; repaint each shown mount once it lands, with
+// the arguments it last painted (focus is kept by renderPlayerGpi).
+function _repaintNames() {
+  for (const k of Object.keys(_GPI_LAST)) {
+    const a = _GPI_LAST[k];
+    if (!a || !a.payload || !a.blockEl || a.blockEl.hidden) continue;
+    renderPlayerGpi(a.blockEl, a.payload, a.activeMode, a.activeChampion);
+  }
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("rc:champs-ready", _repaintNames);
+}
+
 // Reset helper for tests (clears in-memory cache + sig stamps).
 export function _resetPlayerGpi() {
   for (const k of Object.keys(_GPI_CACHE))    delete _GPI_CACHE[k];
-  for (const k of Object.keys(_GPI_INFLIGHT)) delete _GPI_INFLIGHT[k];
   for (const k of Object.keys(_GPI_TS))       delete _GPI_TS[k];
+  for (const k of Object.keys(_GPI_UNAVAIL))  delete _GPI_UNAVAIL[k];
+  for (const k of Object.keys(_GPI_WANT))     delete _GPI_WANT[k];
   for (const k of Object.keys(_GPI_SIG))      delete _GPI_SIG[k];
+  for (const k of Object.keys(_GPI_LAST))     delete _GPI_LAST[k];
+  _GPI_GUARD.reset();
 }
 
 export const __test = {
@@ -565,6 +723,8 @@ export const __test = {
   _fmtScore,
   _esc,
   _champName,
+  _GPI_UNKNOWN_CHAMP,
+  _GPI_UNKNOWN_SHORT,
   _champSelect,
   _matchDotsSvg,
   _matchLegend,

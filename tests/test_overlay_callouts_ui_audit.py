@@ -48,6 +48,7 @@ import re
 import shutil
 import subprocess
 import threading
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -367,33 +368,67 @@ def test_callout_row_ellipsis_is_reachable():
     assert "white-space: nowrap" in body
 
 
-def _measure(scale: float) -> dict:
-    """Render the two widgets with the REAL stylesheets in headless Chromium."""
-    playwright = pytest.importorskip("playwright.sync_api")
-    page_html = f"""
+def _page_html(scale: float) -> str:
+    """The synthetic overlay page the geometry probe renders.
+
+    S144-U-787: the wrappers above `#rn-lead` copy the real web/index.html
+    ancestry (main#view-content > div.coaching-grid > section#right-now >
+    div.panel-body), so the overlay.css wrapper rules that key on
+    `.coaching-grid` (S144-U-785 (a)) reach this page as they reach the real
+    one. Before, a bare `<main>` + `div#right-now` stood in, and the
+    `.coaching-grid` rules matched nothing here.
+
+    S144-U-788: the scale reaches the widget the way overlay_layout.js
+    `_applyPos` writes it - the `--ovx-scale` custom property on the mount,
+    read by overlay.css `.ovx-widget { zoom: var(--ovx-scale, 1) }`. Before, a
+    `body { zoom }` rule stood in, and overlay.css's own
+    `body[data-shell="overlay"] { zoom: var(--rc-overlay-scale, 1) }` outranks
+    it, so every point in the band measured scale 1.0.
+    """
+    scale_decl = f";--ovx-scale:{scale}" if scale != 1 else ""
+    return f"""
 <style>
 {TOKENS_CSS.read_text(encoding="utf-8")}
 {_css()}
 {OVERLAY_CSS.read_text(encoding="utf-8")}
 html, body {{ margin: 0; }}
-body {{ zoom: {scale}; }}
 </style>
 <body data-shell="overlay" class="ovx-ready">
-<main><div id="right-now"><div class="panel-body">
-  <div id="rn-lead" class="ovx-widget rc-lead rc-lead-behind" style="left:786px;top:44px">
+<main id="view-content" class="view-content">
+<div class="coaching-grid" role="region" aria-label="Coaching panels">
+<section id="right-now" class="panel panel-right-now"><div class="panel-body">
+  <div id="rn-lead" class="ovx-widget rc-lead rc-lead-behind" style="left:786px;top:44px{scale_decl}">
     <span class="rc-lead-line">{REAL_LEAD_LINE}</span>
     <span class="rc-lead-tag">{REAL_LEAD_TAG}</span>
   </div>
-</div></div></main>
+</div></section>
+</div>
+</main>
 </body>
 """
+
+
+def _measure(scale: float) -> dict:
+    """Render the two widgets with the REAL stylesheets in headless Chromium."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    page_html = _page_html(scale)
     js = """() => {
       const lead = document.getElementById('rn-lead');
       const line = lead.querySelector('.rc-lead-line');
       const box = lead.getBoundingClientRect();
+      const wrap = (el) => {
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return { display: cs.display, padding: cs.padding,
+                 background: cs.backgroundColor, borderTop: cs.borderTopStyle };
+      };
       return { scrollW: lead.scrollWidth, clientW: lead.clientWidth,
                lineW: line.getBoundingClientRect().width,
-               height: box.height, position: getComputedStyle(lead).position };
+               height: box.height, rectW: box.width, offsetW: lead.offsetWidth,
+               zoom: getComputedStyle(lead).zoom,
+               position: getComputedStyle(lead).position,
+               grid: wrap(document.querySelector('.coaching-grid')),
+               rightNow: wrap(document.getElementById('right-now')) };
     }"""
 
     def render() -> dict:
@@ -456,6 +491,14 @@ def test_lead_pill_fits_the_overlay_widget_across_the_scale_band(scale):
     silent clip of the state tag, not a scrollbar."""
     m = _measure(scale)
     assert m["position"] == "fixed", "the .ovx-widget frame did not apply"
+    # S144-U-788: the point in the band must be the scale the widget renders
+    # at, or the fit below is a scale-1.0 measurement under another label.
+    assert float(m["zoom"]) == pytest.approx(scale), (
+        f"the widget renders at zoom {m['zoom']}, not the band point {scale}"
+    )
+    assert m["rectW"] == pytest.approx(scale * m["offsetW"], abs=1.0), (
+        f"the painted box is {m['rectW']}px, not {scale} x {m['offsetW']}px"
+    )
     assert m["scrollW"] <= m["clientW"], (
         f"lead pill overflows its widget at scale {scale}: "
         f"{m['scrollW']} > {m['clientW']}"
@@ -479,6 +522,83 @@ def test_lead_pill_is_not_a_ragged_column():
     still fails the pre-fix render."""
     m = _measure(1.0)
     assert m["height"] <= 140, f"lead pill is {m['height']:.1f}px tall"
+
+
+class _Ancestry(HTMLParser):
+    """Open-element stack at `#rn-lead`: (tag, id, sorted classes) per level."""
+
+    VOID = {"br", "img", "input", "meta", "link", "hr", "source", "wbr"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: list[tuple[str, str, tuple[str, ...]]] = []
+        self.found: list[tuple[str, str, tuple[str, ...]]] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if a.get("id") == "rn-lead" and self.found is None:
+            self.found = list(self.stack)
+        if tag not in self.VOID:
+            self.stack.append((tag, a.get("id") or "",
+                               tuple(sorted((a.get("class") or "").split()))))
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+
+
+def _lead_ancestry(markup: str) -> list[tuple[str, str, tuple[str, ...]]]:
+    """`#rn-lead`'s ancestors from the first <main> down (main inclusive)."""
+    p = _Ancestry()
+    p.feed(markup)
+    assert p.found is not None, "no #rn-lead in the markup"
+    tags = [t for t, _i, _c in p.found]
+    assert "main" in tags, f"#rn-lead is not inside a <main>: {p.found}"
+    return p.found[tags.index("main"):]
+
+
+def test_the_probe_page_mirrors_the_real_lead_ancestry():
+    """S144-U-787. The geometry probe is only about the overlay if its page
+    nests `#rn-lead` the way web/index.html does. Pre-fix the probe wrapped it
+    in a bare `<main>` + `div#right-now`, while the real tree is
+    main#view-content > div.coaching-grid > section#right-now > div.panel-body,
+    and since S144-U-785 (a) overlay.css keys its wrapper rules on
+    `.coaching-grid`, so the probe no longer got them."""
+    real = _lead_ancestry(INDEX_HTML.read_text(encoding="utf-8"))
+    probe = _lead_ancestry(_page_html(1.0))
+    assert [t for t, _i, _c in real] == ["main", "div", "section", "div"], real
+    assert probe == real, f"probe ancestry {probe} != index.html {real}"
+
+
+def test_overlay_wrapper_rules_reach_the_probe_wrappers():
+    """S144-U-787, measured form. overlay.css rule 3 collapses the wrappers
+    that hold the widget mounts (display:block, padding 0, no backing, no
+    border). On the probe page they must apply to the same two wrappers the
+    real overlay shell collapses: `.coaching-grid` and `#right-now`."""
+    m = _measure(1.0)
+    for name in ("grid", "rightNow"):
+        w = m[name]
+        assert w is not None, f"the probe page has no {name} wrapper"
+        assert w["display"] == "block", (name, w)
+        assert w["padding"] == "0px", (name, w)
+        assert w["background"] == "rgba(0, 0, 0, 0)", (name, w)
+        assert w["borderTop"] == "none", (name, w)
+
+
+def test_the_probe_scales_the_widget_the_way_apply_pos_does():
+    """S144-U-788, source form. `_applyPos` scales a widget by writing
+    `--ovx-scale` on its mount, and overlay.css turns that into the widget's
+    `zoom`. The probe page must use the same knob, and must not set a body
+    zoom (overlay.css `body[data-shell="overlay"]` outranks a bare `body`
+    rule, which is how the old probe measured scale 1.0 at every point)."""
+    src = OVERLAY_LAYOUT_JS.read_text(encoding="utf-8")
+    assert 'el.style.setProperty("--ovx-scale", String(p.scale))' in src
+    assert "zoom: var(--ovx-scale, 1);" in OVERLAY_CSS.read_text(encoding="utf-8")
+    page = _page_html(1.6)
+    assert "--ovx-scale:1.6" in page
+    assert not re.search(r"\bbody\s*\{[^}]*zoom", page), "the probe sets a body zoom"
 
 
 def test_the_probe_measures_inside_a_running_loop():
@@ -553,7 +673,10 @@ def test_overlay_layout_still_owns_the_classes_this_panel_must_not_touch():
     out = _run_node(
         """
 globalThis.window = { innerWidth: 1920, innerHeight: 1080 };
-globalThis.document = { body: {} };
+// S144-U-935: _applyPos ends in _refreshRooms (S144-U-822), which looks each
+// room widget up with document.querySelector. This page has no other widget,
+// so the lookup finds none and no room cap is touched.
+globalThis.document = { body: {}, querySelector: () => null };
 globalThis.getComputedStyle = () => ({ zoom: "1" });
 const { _internals } = await import("__URI__");
 function mount() {

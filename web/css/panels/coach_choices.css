@@ -169,6 +169,22 @@
   background: var(--signal-bad);
 }
 
+/* S144-U-766: the spoken save outcome (coach_choices.js _sayOutcome), the
+ * words the aria-hidden bubble draws. Visually hidden; absolute, so it
+ * takes no flex slot or gap in the #rn-choices column. */
+#rn-choices .rc-choice-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .rc-band {
   display: inline-flex;
   align-items: center;

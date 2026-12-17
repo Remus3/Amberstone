@@ -320,24 +320,32 @@ function normZoi(zoi) {
   return { bubbles, demarcation, map_control, mia, dmz, districts, championDots };
 }
 
-// A coarse signature of the SHAPE of the smoothed scene (team count + rounded
-// control%). When this is unchanged AND the EMA has converged we skip the
-// redraw. Granular motion is caught by the EMA-settled check, not this.
-function _sig(z) {
+// The redraw key for everything the EMA does NOT smooth. When this is
+// unchanged AND the EMA has converged we skip the redraw; granular bubble and
+// demarcation motion is caught by the EMA-settled check, not this.
+// S144-U-617: the discrete layers (spec G mia / dmz / districts, spec H
+// champion dots) are keyed by the normalised values _paint reads, not by
+// their count, so a dot or ring that moves with the same count repaints once
+// the bubbles have settled. The bubble teams and the ally side (the flood)
+// are not EMA-smoothed either, and the box size is in the key because a
+// canvas.width / canvas.height write clears the backing store.
+function _sig(z, w, h) {
   if (!z) return "";
-  const n = z.bubbles.length;
   const pct = z.map_control ? z.map_control.ally_control_pct : -1;
-  const dm = z.demarcation ? 1 : 0;
-  // Additive keys (spec G) do NOT ride the EMA (they are discrete overlays, not
-  // jittering centroids), so fold them into the shape signature - any change in
-  // their presence/cardinality must force a redraw even once the EMA has settled.
-  const mia = z.mia ? z.mia.count : 0;
-  const dz = z.dmz ? z.dmz.path.length : 0;
-  const dd = z.districts ? z.districts.length : 0;
-  // Spec H: champion-identity dots are discrete identity markers  -  NOT EMA
-  // smoothed  -  so their count forces a redraw on arrival/departure.
-  const cd = z.championDots ? z.championDots.length : 0;
-  return `${n}|${pct}|${dm}|${mia}|${dz}|${dd}|${cd}`;
+  const initial = (s) => (s ? s.charAt(0).toUpperCase() : "");
+  // missing_for_s is not painted (it grows every tick), so it is left out.
+  return JSON.stringify([
+    z.bubbles.map((b) => b.team),
+    pct,
+    z.demarcation ? z.demarcation.ally_side : 0,
+    z.mia ? z.mia.rings.map((r) => [r.cx, r.cy, r.r_frac, r.confidence,
+      initial(r.champion)]) : 0,
+    z.dmz ? [z.dmz.path, z.dmz.band_w_frac] : 0,
+    z.districts ? z.districts.map((d) => [d.ally, d.enemy]) : 0,
+    z.championDots ? z.championDots.map((d) => [d.team, d.cx, d.cy,
+      d.confidence, initial(d.champion)]) : 0,
+    w, h,
+  ]);
 }
 
 // -- module-scope render state -----------------------------------------
@@ -776,10 +784,11 @@ export function renderMinimapZoi(zoi) {
   canvas.style.opacity = "1";
 
   const { bubbles, demarc, settled } = _advanceEma(z);
-  const sig = _sig(z);
+  const sig = _sig(z, w, h);
 
-  // Idempotent: skip the redraw only when the shape is unchanged AND nothing is
-  // still animating. While converging we redraw every tick.
+  // Idempotent: skip the redraw only when the discrete scene and the box are
+  // unchanged AND nothing is still animating. While converging we redraw every
+  // tick.
   if (sig === _lastSig && settled) return;
   _lastSig = sig;
 

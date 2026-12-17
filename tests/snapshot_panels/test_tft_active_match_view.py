@@ -30,6 +30,8 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
+
 from tests.snapshot_panels.conftest import _WS_STUB
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -154,7 +156,7 @@ def test_real_tft_row_renders_the_honest_tft_fallback(mock_server, pw_browser):
         assert page.evaluate("document.body.dataset.view") == "active-match"
         assert page.locator("#view-active-match").is_visible()
         assert _text(page, "am-sub") == (
-            "TFT - phase InProgress - live data unavailable"
+            "TFT - Game in progress - live data unavailable"
         )
         head = page.locator(_FALLBACK_HEAD)
         assert head.get_attribute("role") == "status"
@@ -572,7 +574,8 @@ def test_eliminated_player_strip_reads_out(mock_server, pw_browser):
             ["STAGE", "5-2", False], ["LEVEL", "-", True],
             ["HP", "OUT", False], ["GOLD", "-", True],
         ]
-        assert _text(page, "am-sub") == "TFT - stage 5-2 - 8th of 8 - phase InProgress"
+        # no lobby rows in this payload, so no lobby size to name (S144-U-721)
+        assert _text(page, "am-sub") == "TFT - stage 5-2 - 8th"
         clipped = page.evaluate(
             "() => [...document.querySelectorAll('#am-call-body .am-tft-stat-value')]"
             ".filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)")
@@ -601,7 +604,7 @@ def test_placeholder_hp_beside_lobby_you_row_is_not_out(mock_server, pw_browser)
         _wait_fallback(page, "tft")
         page.wait_for_function(
             "() => (document.getElementById('am-sub') || {}).textContent"
-            " === 'TFT - stage 3-2 - 3rd of 3 - phase InProgress'",
+            " === 'TFT - stage 3-2 - 3rd of 3'",
             timeout=_LIVE_TICK_MS,
         )
         assert _stat_cells(page) == [
@@ -630,7 +633,7 @@ def test_start_sentinel_hp_falls_through_to_coach_health(mock_server, pw_browser
         _wait_fallback(page, "tft")
         page.wait_for_function(
             "() => (document.getElementById('am-sub') || {}).textContent"
-            " === 'TFT - stage 1-2 - phase InProgress'",
+            " === 'TFT - stage 1-2'",
             timeout=_LIVE_TICK_MS,
         )
         assert _stat_cells(page) == [
@@ -753,6 +756,287 @@ def test_strip_hp_cell_band_matches_the_overlay_vitals(mock_server, pw_browser):
             assert cells[2] == ["HP", hp_text, band]
             assert [c[2] for c in cells[:2] + cells[3:]] == ["", "", ""]
             assert page.evaluate(_OVERLAY_BAND_JS, data["coach"]) == band
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
+
+
+# The overlay vitals STAGE text for the same coach payload, computed in the
+# same page by the overlay's own module (web/js/lib/overlay_tft.js).
+_OVERLAY_STAGE_JS = (
+    "(coach) => import('/js/lib/overlay_tft.js').then(m =>"
+    " m.tftOverlayModel({ mode_key: 'tft', liveclient: {}, coach })"
+    ".vitals.find(v => v.key === 'stage').text)"
+)
+
+
+def test_stage_outside_the_game_structure_reads_no_stage(mock_server, pw_browser):
+    """S144-U-717: the real live row (tft_live_s134) with a stage_round the
+    game has not got ("0-0", "1-9", "12-34" - outside core/tft_stage_gate.py
+    ordinal(): stage 1..7, round 1..4 in stage 1 and 1..7 after) paints the
+    no-data "-" in the STAGE cell, dimmed, and no stage in the sub line -
+    the strip used to paint any "N-M" string as given. The overlay vitals
+    read the same text for the same payload (one stage rule, both screens).
+    A legal stage (7-7) still paints."""
+    for sr, want in (("0-0", "-"), ("1-9", "-"), ("12-34", "-"), ("7-7", "7-7")):
+        data = copy.deepcopy(_load("tft_live_s134"))
+        data["coach"].update({"stage_round": sr, "level": 6, "gold": 30})
+        ctx, page, errors = _open(mock_server, pw_browser, data)
+        try:
+            _wait_fallback(page, "tft")
+            page.wait_for_function(
+                "() => [...document.querySelectorAll('#am-call-body .am-tft-stat-value')]"
+                ".some(v => v.textContent === '6')",
+                timeout=_LIVE_TICK_MS,
+            )
+            cells = _stat_cells(page)
+            assert cells[0] == ["STAGE", want, want == "-"], (sr, cells)
+            assert cells[1] == ["LEVEL", "6", False], (sr, cells)
+            sub = _text(page, "am-sub")
+            if want == "-":
+                assert "stage" not in sub, (sr, sub)
+            else:
+                # S144-U-832: the stage may end the line (no "- phase" tail).
+                assert (sub == f"TFT - stage {want}"
+                        or sub.startswith(f"TFT - stage {want} - ")), (sr, sub)
+            assert page.evaluate(_OVERLAY_STAGE_JS, data["coach"]) == want, sr
+        finally:
+            page.close()
+            ctx.close()
+        assert not errors, f"JS errors ({sr}): {errors[:3]}"
+
+
+# The overlay lobby chip texts for the same coach payload, computed in the
+# same page by the overlay's own module (web/js/lib/overlay_tft.js).
+_OVERLAY_LOBBY_JS = (
+    "(coach) => import('/js/lib/overlay_tft.js').then(m =>"
+    " m.tftOverlayModel({ mode_key: 'tft', liveclient: {}, coach })"
+    ".lobby.map(c => c.text))"
+)
+
+
+def test_fractional_lobby_hp_is_no_data_not_an_elimination(mock_server, pw_browser):
+    """S144-U-718: a lobby HP is a whole number or no data. The real row 77
+    lobby (tft_qa run 20261025-162857) with its last opponent's 4 HP swapped
+    for 0.4 used to ROUND to 0 and paint that row "out" on the dashboard (head
+    "7 of 8 alive") and "OUT" on the overlay chips - an elimination nobody
+    had. tft/tft_placement.py _int turns a non-integer float into None, so the
+    row is unknown HP: "-" on the dashboard lobby (S144-U-720: kept at its
+    8th place, it was skipped) and on the overlay. The 1.6 standing beside it
+    is an unknown placement, never "2nd"."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    healths = (70, 64, 60, 52, 36, 28, 25, 0.4)
+    players = [
+        {"standing": s, "health": h, "you": s == 5}
+        for s, h in zip(range(1, 9), healths)
+    ]
+    players[1]["standing"] = 1.6
+    data["coach"].update({"hp": 36, "standing": 5, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+            timeout=_LIVE_TICK_MS,
+        )
+        rows = page.evaluate(
+            "() => Array.from(document.querySelectorAll('#am-map-body .am-tft-lob-row'))"
+            ".map(r => [r.querySelector('.am-tft-lob-place').textContent,"
+            " r.querySelector('.am-tft-lob-hp').textContent, r.getAttribute('aria-label')])"
+        )
+        assert [r[1] for r in rows] == ["70", "60", "52", "36", "28", "25", "-", "64"], rows
+        assert not any(r[1] == "out" for r in rows), rows
+        assert [r[0] for r in rows] == ["1st", "3rd", "4th", "5th", "6th", "7th", "8th", "-"], rows
+        assert not any("2nd" in r[2] for r in rows), rows
+        head = page.evaluate(
+            "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
+            ".firstElementChild.textContent"
+        )
+        assert head.startswith("LOBBY - 7 of 8 alive, 1 HP unknown"), head
+        chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
+        assert "OUT" not in chips, chips
+        assert chips[-1] == "-", chips
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
+
+
+def test_lobby_hp_above_the_pool_reads_unknown_on_both_screens(mock_server, pw_browser):
+    """S144-U-719: the TFT HP pool is 0..100 on both screens. The real row 77
+    lobby (tft_qa run 20261025-162857) with its leader's 70 HP swapped for
+    150 used to paint "1st ... 150" on the dashboard lobby (its reader kept
+    0..999) while the overlay chip read the same row "-" (0..100), so the two
+    screens disagreed on one opponent. Every other TFT HP reader holds 0..100
+    (tft/tft_placement.py local_hp, tft/tft_coach_engine.py, the Post Game
+    Review per S144-U-449), so an above-pool HP is unknown: "-" on both
+    screens (S144-U-720: the dashboard row stays at 1st; it was skipped)."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    healths = (150, 64, 60, 52, 36, 28, 25, 4)
+    players = [
+        {"standing": s, "health": h, "you": s == 5}
+        for s, h in zip(range(1, 9), healths)
+    ]
+    data["coach"].update({"hp": 36, "standing": 5, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+            timeout=_LIVE_TICK_MS,
+        )
+        rows = page.evaluate(
+            "() => Array.from(document.querySelectorAll('#am-map-body .am-tft-lob-row'))"
+            ".map(r => [r.querySelector('.am-tft-lob-place').textContent,"
+            " r.querySelector('.am-tft-lob-hp').textContent, r.getAttribute('aria-label')])"
+        )
+        assert [r[1] for r in rows] == ["-", "64", "60", "52", "36", "28", "25", "4"], rows
+        assert [r[0] for r in rows] == ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"], rows
+        assert not any("150" in r[1] or "150" in r[2] for r in rows), rows
+        head = page.evaluate(
+            "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
+            ".firstElementChild.textContent"
+        )
+        assert head.startswith("LOBBY - 7 of 8 alive, 1 HP unknown"), head
+        chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
+        assert chips == ["64", "60", "52", "28", "25", "4", "-"], chips
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
+
+
+_LOBBY_ROWS_JS = (
+    "() => Array.from(document.querySelectorAll('#am-map-body .am-tft-lob-row'))"
+    ".map(r => ({place: r.querySelector('.am-tft-lob-place').textContent,"
+    " hp: r.querySelector('.am-tft-lob-hp').textContent,"
+    " label: r.getAttribute('aria-label'),"
+    " out: r.classList.contains('is-out'),"
+    " width: r.querySelector('.am-tft-lob-fill').style.width,"
+    " band: r.querySelector('.am-tft-lob-fill').dataset.band || ''}))"
+)
+
+
+def test_lobby_row_with_unknown_hp_keeps_its_placement(mock_server, pw_browser):
+    """S144-U-720: the dashboard lobby dropped a row whose HP is unknown while
+    the overlay chip showed the same opponent "-". The real row 77 lobby
+    (tft_qa run 20261025-162857) with its 3rd-place opponent's 60 HP read as
+    unknown (null) painted "1st, 2nd, 4th .. 8th" under a "7 of 7 alive" head:
+    a placement gap and a lobby one player short. The row stays, "-" with an
+    empty bar, no band and no "out", and the head names the unknown one."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    healths = (70, 64, None, 52, 36, 28, 25, 0)
+    players = [
+        {"standing": s, "health": h, "you": s == 5}
+        for s, h in zip(range(1, 9), healths)
+    ]
+    data["coach"].update({"hp": 36, "standing": 5, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+            timeout=_LIVE_TICK_MS,
+        )
+        rows = page.evaluate(_LOBBY_ROWS_JS)
+        assert [r["place"] for r in rows] == [
+            "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"], rows
+        assert [r["hp"] for r in rows] == [
+            "70", "64", "-", "52", "36", "28", "25", "out"], rows
+        unk = rows[2]
+        assert unk["label"] == "3rd, Opponent, HP unknown", unk
+        assert unk["out"] is False, unk
+        assert unk["width"] == "0%", unk
+        assert unk["band"] == "", unk
+        assert rows[7]["out"] is True, rows[7]
+        head = page.evaluate(
+            "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
+            ".firstElementChild.textContent"
+        )
+        assert head.startswith("LOBBY - 6 of 8 alive, 1 HP unknown"), head
+        chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
+        assert chips == ["70", "64", "52", "28", "25", "-", "OUT"], chips
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
+
+
+@pytest.mark.parametrize(("rows", "standing", "want"), [
+    (8, 5, "TFT - stage 4-6 - 5th of 8"),
+    (2, 3, "TFT - stage 4-6 - 3rd"),
+    (7, 8, "TFT - stage 4-6 - 8th"),
+])
+def test_sub_line_names_a_lobby_size_only_when_the_lobby_holds_the_placement(
+        mock_server, pw_browser, rows, standing, want):
+    """S144-U-721: the Active Match sub line read "<place> of <lobby rows>",
+    so a partial lobby file (the real row 77 lobby of tft_qa run
+    20261025-162857 cut to its first 2 or 7 rows) painted "3rd of 2" /
+    "8th of 7". "of <n>" now needs a lobby of 2..8 rows no smaller than the
+    placement, the Post Game Review hero's rule (S144-U-450); else the
+    placement stands alone. A whole lobby keeps "5th of 8"."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    healths = (70, 64, 60, 52, 36, 28, 25, 0)
+    players = [
+        {"standing": s, "health": h, "you": s == standing}
+        for s, h in zip(range(1, 9), healths)
+    ][:rows]
+    data["coach"].update({"hp": 36, "standing": standing, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "() => document.getElementById('am-sub').innerText.includes('stage 4-6')",
+            timeout=_LIVE_TICK_MS,
+        )
+        assert _text(page, "am-sub") == want
+        head = page.evaluate(
+            "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
+            ".firstElementChild.textContent"
+        )
+        assert f" of {rows} alive" in head, head
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
+
+
+def test_lobby_row_with_no_placement_never_speaks_a_dash(mock_server, pw_browser):
+    """S144-U-722: a lobby row with an HP but no placement (tft/tft_standalone.py
+    _lobby serves ``standing`` None when _place cannot read ffaStanding; the
+    sort keeps it last with ``or 99``) painted "-" in its place cell, as it
+    should, but its accessible name read "-, Opponent, 45 HP", so a screen
+    reader spoke the painted dash (or nothing) where the placement goes. The
+    overlay's rule (S144-U-386): the "-" is painted, never spoken. The name
+    now says "Place unknown"; a placed row's name is unchanged."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    players = [
+        {"standing": s, "health": h, "you": s == 5}
+        for s, h in zip(range(1, 8), (70, 64, 60, 52, 36, 28, 25))
+    ]
+    players.append({"standing": None, "health": 45, "you": False})
+    data["coach"].update({"hp": 36, "standing": 5, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+            timeout=_LIVE_TICK_MS,
+        )
+        rows = page.evaluate(_LOBBY_ROWS_JS)
+        assert [r["place"] for r in rows] == [
+            "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "-"], rows
+        assert rows[7]["label"] == "Place unknown, Opponent, 45 HP", rows[7]
+        assert rows[7]["hp"] == "45", rows[7]
+        assert rows[4]["label"] == "5th, You, 36 HP", rows[4]
+        assert rows[0]["label"] == "1st, Opponent, 70 HP", rows[0]
+        assert not any(r["label"].startswith("-") for r in rows), rows
     finally:
         page.close()
         ctx.close()

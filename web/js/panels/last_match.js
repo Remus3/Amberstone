@@ -30,12 +30,14 @@
 // the team-comp row renderer falls back to a numeric id label so it
 // stays informative rather than blank. ITEMS.version drives item
 // icon paths so we stay current with the patch.
-import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib/items_index.js';
 // Item C (s220): rich DDragon item tooltips via the shared app-wide
 // data-tt-html plumbing - same lib champ_select.js uses (s213).
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
+import { requestView } from '../lib/state.js';
 // s220 PGR S2: phases-that-mattered (WPA decomposition of the timeline).
 import { fetchAndRenderPhases, clearPhases } from './post_game_phases.js';
+import { matchFamily } from '../lib/match_family.js';
 // Item 275 PGR S2: "your build, graded by your career" - career item-WPA
 // + skill-WPA chips on this match's actual loadout.
 import { renderPgrBuildWpa } from './pgr_build_wpa.js';
@@ -54,6 +56,10 @@ import { renderPgrLoadout } from './pgr_loadout.js';
 // payload already fetched by _setHeroRoleGrade - no new fetch.
 import { renderPlayerSnapshot } from './player_snapshot.js';
 import { releaseBody } from '../lib/helpers.js';
+// S144-U-825: the benchmark cohort in words on the Gold% / KP% / Damage tooltips.
+import { setCellCohortTooltip } from '../lib/bench_cohort.js';
+// S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
+import { foldedModeWord } from '../lib/mode_words.js';
 
 // Numeric summoner-spell id -> DDragon filename. Covers SR + ARAM common
 // set and the Arena (CHERRY) pair. Source: DDragon summoner.json
@@ -151,6 +157,10 @@ let _wired = false;
 // Item C (s220): cached so the rc:lol-descriptions-ready listener can
 // re-render once the DDragon item-description fetch resolves.
 let _lastData = null;
+// S144-U-944: true once renderLastMatch has painted anything (a review or
+// an empty state), so a failed live fetch knows whether the view still
+// shows the index.html "loading..." placeholder.
+let _lmPainted = false;
 
 // s-PGR-S2 (#9 augments): id -> {name, icon_url, rarity} from
 // /api/dictionary/augments (the patch-versioned cherry_augments
@@ -304,9 +314,8 @@ export function wireLastMatchOnce() {
       const champ = champEl.dataset.champion || "";
       if (!champ) return;
       try { sessionStorage.setItem("rc-history-focus-champion", champ); } catch (_) {}
-      try { location.hash = "#history"; } catch (_) {}
-      if (typeof window._viewSaveManual === "function") window._viewSaveManual("history");
-      if (typeof window._viewResolveAndApply === "function") window._viewResolveAndApply();
+      // S144-U-622: a manual pick, so the next launch keeps History.
+      requestView("history");
     };
     champEl.addEventListener("click", goHistory);
     champEl.addEventListener("keydown", (e) => {
@@ -324,9 +333,7 @@ export function wireLastMatchOnce() {
       if (mid) {
         try { sessionStorage.setItem("rc-replay-focus-match", mid); } catch (_) {}
       }
-      try { location.hash = "#replay"; } catch (_) {}
-      if (typeof window._viewSaveManual === "function") window._viewSaveManual("replay");
-      if (typeof window._viewResolveAndApply === "function") window._viewResolveAndApply();
+      requestView("replay");
     });
   }
 
@@ -342,6 +349,19 @@ export function wireLastMatchOnce() {
     rankSel.addEventListener("change", () => {
       try { localStorage.setItem(_RANK_LS_KEY, rankSel.value); } catch (_) {}
       _renderRankCompare(rankSel.value);
+    });
+    // S144-U-937: another window of the origin (the rc-shell overlay's DS
+    // Settings rank selector) writes the same key; the native storage event
+    // reaches only OTHER windows, so follow it here - the select and the
+    // tier-average cells - instead of waiting for the next data render.
+    window.addEventListener("storage", (e) => {
+      if (e && e.storageArea && e.storageArea !== window.localStorage) return;
+      if (e && e.key != null && e.key !== _RANK_LS_KEY) return;
+      let v = "";
+      try { v = localStorage.getItem(_RANK_LS_KEY) || ""; } catch (_) {}
+      if (!Array.from(rankSel.options).some((o) => o.value === v)) v = "";
+      if (rankSel.value !== v) rankSel.value = v;
+      _renderRankCompare(v);
     });
   }
 
@@ -374,7 +394,29 @@ export function wireLastMatchOnce() {
         try { localStorage.setItem(_TAB_LS_KEY, which); } catch (_) {}
       });
     });
+    const list = document.getElementById("lm-tabs-list");
+    if (list) list.addEventListener("keydown", _onTabKeydown);
   }
+}
+
+// S144-U-771: the arrow-key half of the roving tabindex, the S144-U-403
+// Build Insights pattern (WAI-ARIA APG tabs, horizontal, MANUAL
+// activation): Left / Right move focus with wrap, Home / End jump to the
+// ends, and Enter or Space (the native button click) selects. Manual, so
+// both tab strips on the dashboard behave the same. Modified keys and
+// Up / Down are left to the browser.
+function _onTabKeydown(e) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll(".lm-tab[data-tab]"));
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let next = -1;
+  if (e.key === "ArrowRight") next = (at + 1) % tabs.length;
+  else if (e.key === "ArrowLeft") next = (at - 1 + tabs.length) % tabs.length;
+  else if (e.key === "Home") next = 0;
+  else if (e.key === "End") next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  tabs[next].focus();
 }
 
 const _TAB_LS_KEY = "rc-pgr-tab";
@@ -399,8 +441,13 @@ function _migrateLegacyTab(saved) {
 function _activateTab(which) {
   const tabsRoot = document.getElementById("lm-tabbed-section");
   if (!tabsRoot) return;
+  // S144-U-771: the selected tab says so (aria-selected) and is the one
+  // Tab stop of the tablist (roving tabindex), not only drawn active.
   tabsRoot.querySelectorAll(".lm-tab[data-tab]").forEach((t) => {
-    t.classList.toggle("is-active", t.dataset.tab === which);
+    const on = t.dataset.tab === which;
+    t.classList.toggle("is-active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
   });
   tabsRoot.querySelectorAll(".lm-tab-panel[data-tab-panel]").forEach((p) => {
     const match = p.dataset.tabPanel === which;
@@ -444,6 +491,10 @@ function _lmMockUrl() {
     // inactive trait chips.
     else if (m === "tft_merged") url = "/data/ui_mock/last_match_tft_merged.json";
     else if (m === "brawl") url = "/data/ui_mock/last_match_brawl.json";
+    // S144-U-920: an ARAM Mayhem game (queue 2400, game mode KIWI, stored
+    // as ARAM): augments and no rune page, the one mock whose ARAM roster
+    // widens to the augment column.
+    else if (m === "mayhem") url = "/data/ui_mock/last_match_mayhem.json";
   } catch (_) {}
   return url;
 }
@@ -489,12 +540,19 @@ function _liveFetch(_b) {
     .then((data) => renderLastMatch(data))
     .catch((err) => {
       // Surface in console; leave any pre-existing rendered state in place.
+      // S144-U-944: with nothing painted yet (a refused connection or a body
+      // that is not JSON on the first visit) the view would read
+      // "loading..." with no end, so paint the empty state the archived
+      // review (historical_pgr.js) paints on the same failure. Guard:
+      // tests/snapshot_panels/test_last_match_fetch_failed_s144u944.py.
       try { console.warn("[last-match] fetch failed:", err); } catch (_) {}
+      if (!_lmPainted) _setEmptyState("fetch failed");
     });
 }
 
 function renderLastMatch(data) {
   _lastData = data;
+  _lmPainted = true;
   // RM-616 / s134 QA D4: the newest game was TFT - render its own card and
   // hide the LoL body, instead of a stale other-mode match.
   if (data && data.found && data.kind === "tft") {
@@ -509,6 +567,8 @@ function renderLastMatch(data) {
   const m = data.match || {};
   const qr = data.quick_review || {};
   const enriched = m.enriched || null;
+  // S144-U-913: one family read for the whole review (see _reviewFamily).
+  const family = _reviewFamily(m, enriched);
 
   _setHero(m, enriched);
   _setStatsGrid(m, enriched);
@@ -516,7 +576,7 @@ function renderLastMatch(data) {
   // spells now live in the Team Composition card (operator's own row);
   // DS picks belong on champ-select + active-match, not post-game. The
   // dead _setEnrichedBuild + _setDsPicks renderers were removed (RC2 E11).
-  _setTeamComp(enriched);
+  _setTeamComp(enriched, family);
   // s220 PGR S3: aggregator-G-style operator 0-100 match-score block in the
   // hero. Runs after _setTeamComp so the roster + scores are computed;
   // _setHeroScore reuses _rosterScores so the number is consistent
@@ -536,7 +596,7 @@ function renderLastMatch(data) {
   // PGR reframe S4: lane / role comparison renders from the same
   // /api/last-match roster. Fail-soft: hides for ARAM / Arena / no opponent.
   try { renderPgrLaneCompare(data); } catch (_e) { /* PGR never errors on lane compare */ }
-  _setChart(enriched);
+  _setChart(enriched, family);
   _setTimeline(enriched);
   _setPhases(m, enriched);
   _setQuickReview(qr);
@@ -686,12 +746,15 @@ function _setTakeaway(qr) {
     wrap.dataset.kind = "";
     textEl.textContent = "";
     textEl.removeAttribute("title");
+    textEl.removeAttribute("data-tt");
     return;
   }
   labelEl.textContent = pick.label;
   textEl.textContent = pick.item.text;
+  // S144-U-852: a cleared why clears the app tooltip's copy (data-tt) too,
+  // so the next hover never shows the old pick's why.
   if (pick.item.why) textEl.title = pick.item.why;
-  else textEl.removeAttribute("title");
+  else { textEl.removeAttribute("title"); textEl.removeAttribute("data-tt"); }
   wrap.dataset.kind = pick.kind;
   wrap.hidden = false;
 }
@@ -710,6 +773,19 @@ function _modeText(v) {
   return _textOf(v);
 }
 
+// S144-U-895: the mode WORD the meta line and the hero tag paint. RC stores
+// a URF / ARURF / One for All / Nexus Blitz / Ultimate Spellbook game as
+// "BRAWL" (the name of a different Riot mode RC never touches) and ARAM
+// Mayhem as "ARAM"; the LCU gameMode (enriched.game_mode) names the game
+// where RC folded it (lib/mode_words.js), else the stored mode stands. It
+// never fills a missing stored mode. Display only: _lastMatchMode,
+// _pgrInferMode and the phase gate keep reading the stored mode.
+function _modeWord(m, enriched) {
+  const stored = _modeText(m && m.mode);
+  if (!stored) return "";
+  return foldedModeWord(stored, enriched && enriched.game_mode) || stored;
+}
+
 // S144-U-460: the hero's stored champion name, KDA string and grade are TEXT
 // too, read through the same rule: a string with something in it after
 // trimming, painted trimmed, else "". So 5, true, a list or an object never
@@ -720,7 +796,7 @@ function _textOf(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function _setMeta(m, historyCount, _enriched) {
+function _setMeta(m, historyCount, enriched) {
   // s219 v4: trimmed to mode - "X ago" - baseline-count. Duration
   // already lives in the hero stats inline; the "LCU detail ingested"
   // debug callout was operator-noise. The N in "baseline - N prior
@@ -729,7 +805,7 @@ function _setMeta(m, historyCount, _enriched) {
   // SQL clause; once Settings ships a knob it'll propagate here).
   const meta = document.getElementById("lm-meta");
   if (!meta) return;
-  const parts = [_modeText(m.mode), _matchAgo(m.timestamp)];
+  const parts = [_modeWord(m, enriched), _matchAgo(m.timestamp)];
   if (typeof historyCount === "number" && historyCount > 0) {
     parts.push(`baseline - ${historyCount} prior games`);
   }
@@ -777,7 +853,7 @@ function _setHero(m, enriched) {
     champEl.textContent = champion;
     _setChampLink(champEl, name);
   }
-  if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
+  if (modeTag) modeTag.textContent = _modeWord(m, enriched) || "-";
   if (kdaText) kdaText.textContent = _textOf(m.kda_str) || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;
@@ -795,8 +871,12 @@ function _setHero(m, enriched) {
   // has 4 sub-teams and `win` semantics differ; suppress there until
   // we model subteam_placement.
   if (result) {
-    const queueId = enriched && enriched.queue_id;
-    const isArenaSubteamMode = (queueId === 1700 || queueId === 1710 || queueId === 1750);
+    // S144-U-911: the family read the rest of the review makes (a CHERRY
+    // game with no queue id is Arena here too). S144-U-913: through
+    // _reviewFamily, so the store word ARENA counts when the enrichment
+    // names no queue or game mode.
+    const isArenaSubteamMode = !!enriched
+      && _reviewFamily(m, enriched) === "arena";
     if (enriched && enriched.win != null && !isArenaSubteamMode) {
       const won = !!enriched.win;
       let label = won ? "VICTORY" : "DEFEAT";
@@ -831,11 +911,9 @@ function _setHero(m, enriched) {
 // subteam_placement, else the operator's enriched.subteam_placement); a team
 // placed in the top half of the lobby won (all 2414 recorded map-30 rows).
 // Returns null outside Arena. historical_pgr.js carries the same helper.
-function _tcArenaSides(enriched, roster) {
-  const queueId = enriched.queue_id || 0;
-  const gameMode = _modeText(enriched.game_mode).toUpperCase();
-  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  if (!isArena) return null;
+// S144-U-913: `family` is the review's _reviewFamily read.
+function _tcArenaSides(enriched, roster, family) {
+  if (family !== "arena") return null;
   const me = roster.find((r) => r && r.is_me) || null;
   const mySub = me ? (Number(me.subteam_id) || 0) : 0;
   const sideOf = mySub > 0
@@ -889,7 +967,7 @@ function _tcArenaSides(enriched, roster) {
   return { sideOf, mySide, place, nTeams, won, order, withLabels };
 }
 
-function _setTeamComp(enriched) {
+function _setTeamComp(enriched, family) {
   const table = document.getElementById("lm-tc-table");
   const allyList = document.getElementById("lm-tc-ally-list");
   const enemyList = document.getElementById("lm-tc-enemy-list");
@@ -907,7 +985,7 @@ function _setTeamComp(enriched) {
 
   const myTeamId = enriched.team_id;
   const roster = enriched.roster || [];
-  const arena = _tcArenaSides(enriched, roster);
+  const arena = _tcArenaSides(enriched, roster, family);
   const sideOf = arena ? arena.sideOf : (r) => r.team_id;
   const mySide = arena ? arena.mySide : myTeamId;
   const ally  = roster.filter((r) => sideOf(r) === mySide);
@@ -1086,6 +1164,17 @@ function _setHeroScore(_m, _enriched) {
   if (wrap) { wrap.hidden = true; wrap.dataset.tier = ""; }
 }
 
+// S144-U-688: the rewind store's id of this match ("<platformId>_<gameId>",
+// /api/last-match match.match_id). /api/post-game-rubric, /api/post-game-wpa
+// and the Replay rows all key on it; match.id is the match_history ROW id,
+// which the rewind store never holds (measured 2026-12-04: 0 of 354 rows
+// resolved by it), so a fetch keyed on it always missed. "" when the match
+// names none: no fetch, the empty card.
+function _lmRewindMatchId(m) {
+  const k = m && m.match_id;
+  return (typeof k === "string" && k.trim()) ? k.trim() : "";
+}
+
 // Item 131 Slice A wire: per-role grading rubric FETCH. Fetches
 // /api/post-game-rubric for the operator's row in this match. The grade
 // is role-aware (sourced from core/post_game_rubric.py).
@@ -1103,7 +1192,7 @@ function _setHeroRoleGrade(m) {
   const tierEl  = document.getElementById("lm-hero-role-grade-tier");
   if (wrap) { wrap.hidden = true; wrap.dataset.tier = ""; }
   const cardEl = document.getElementById("pgr-snapshot-card");
-  const matchId = (m && m.id) || "";
+  const matchId = _lmRewindMatchId(m);
   if (!matchId) {
     if (roleEl)  roleEl.textContent = "-";
     if (valueEl) valueEl.textContent = "-";
@@ -1174,10 +1263,18 @@ function _setRubricComponents(_data) {
 // Task 7 (spec 7.2): shared axis-saturation formula - identical to the
 // one _setRubricComponents used before its DOM write was suppressed.
 // sat = comp / (2*weight), clamped [0,1]; *100 for a 0..100 bar score.
+// S144-U-729: null when the rubric did not grade the axis - its weight is
+// absent or not > 0 (the data/post_game_rubric_weights.json override can
+// set 0), or its component is absent / non-numeric. The card paints null
+// as "-" and never names an ungraded axis as a strong or weak tag; it
+// used to read 0, a measured "0" on an axis the grade never judged.
 function _pgrSaturation(comps, weights, compKey, weightKey) {
-  const comp = Number(comps && comps[compKey]);
-  const w = Number(weights && weights[weightKey]);
-  if (!Number.isFinite(comp) || !Number.isFinite(w) || w <= 0) return 0;
+  const rawComp = comps ? comps[compKey] : null;
+  const rawW = weights ? weights[weightKey] : null;
+  if (rawComp == null || rawW == null) return null;
+  const comp = Number(rawComp);
+  const w = Number(rawW);
+  if (!Number.isFinite(comp) || !Number.isFinite(w) || !(w > 0)) return null;
   let sat = comp / (2 * w);
   if (sat < 0) sat = 0;
   if (sat > 1) sat = 1;
@@ -1192,19 +1289,26 @@ function _pgrDialBand(value) {
   return "poor";
 }
 
+// S144-U-913: the review's ONE family read - "sr", "aram" or "arena" -
+// lib/match_family.js matchFamily over the enriched queue id and the enriched
+// game mode, the store row's mode word (core/match_db.py SR / ARAM / ARENA /
+// BRAWL / TFT) standing in only when the enriched game mode is blank. The
+// result pill, the Team Comp grouping, the team totals chart and the PGR
+// card's View Profile all read it; before, only the card fell back to the
+// store word, so an Arena game with no enriched queue id or game mode was
+// Arena on the card and Summoner's Rift everywhere else (a VICTORY / DEFEAT
+// pill, the lobby split on team_id 100 / 200). historical_pgr.js carries the
+// same helper. dashboard/builders_last_match.py _is_arena_game reads the
+// store word too.
+function _reviewFamily(m, enriched) {
+  const gameMode = _modeText(enriched && enriched.game_mode) || _modeText(m && m.mode);
+  return matchFamily(enriched && enriched.queue_id, gameMode);
+}
+
 // Task 7 (spec 7.2): mode inference from the last-match `m` for
-// profile_ref.mode - the same queue_id/game_mode heuristic _setPhases
-// uses elsewhere in this file (isAram/isArena/isSr).
+// profile_ref.mode. S144-U-911 / S144-U-913: the review's _reviewFamily.
 function _pgrInferMode(m) {
-  const enriched = m && m.enriched;
-  const queueId = (enriched && enriched.queue_id) || 0;
-  const gameMode = (_modeText(enriched && enriched.game_mode)
-                    || _modeText(m && m.mode)).toUpperCase();
-  const isAram = queueId === 450 || queueId === 2400 || gameMode === "ARAM" || gameMode === "KIWI";
-  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  if (isAram) return "aram";
-  if (isArena) return "arena";
-  return "sr";
+  return _reviewFamily(m, m && m.enriched);
 }
 
 // Task 7 (spec 7.2): the empty/failure-path model - rendered whenever
@@ -1280,7 +1384,12 @@ function _buildPgrSnapshotModel(m, rubric) {
   const satObj  = _pgrSaturation(comps, weights, "obj_participation", "obj_participation");
   const satDpm  = _pgrSaturation(comps, weights, "dpm", "damage_per_min");
   const satVis  = _pgrSaturation(comps, weights, "vision", "vision_score");
-  const satCombat = (satKda + satDpm) / 2;
+  // S144-U-729: COMBAT is the mean of its GRADED halves only; null when
+  // neither KDA nor DPM was graded.
+  const combatHalves = [satKda, satDpm].filter((s) => s !== null);
+  const satCombat = combatHalves.length
+    ? combatHalves.reduce((a, b) => a + b, 0) / combatHalves.length
+    : null;
 
   const bars = [
     { key: "income",     label: "INCOME",     score: satCs,     provenance: "source_truth" },
@@ -1315,22 +1424,28 @@ function _buildPgrSnapshotModel(m, rubric) {
     { key: "kp", value: kpVal, provenance: "source_truth" },
   ];
 
+  // S144-U-729: only GRADED axes (non-null saturation) can name the strong
+  // or weak tag; with none graded both slots are omitted (the card
+  // contract: "a slot is omitted, never invented").
   const axisScores = [
     ["kda", satKda], ["cs_per_min", satCs], ["obj_participation", satObj],
     ["vision", satVis], ["dpm", satDpm],
-  ];
-  let strongest = axisScores[0];
-  let weakest = axisScores[0];
+  ].filter((pair) => pair[1] !== null);
+  let strongest = axisScores[0] || null;
+  let weakest = axisScores[0] || null;
   for (const pair of axisScores) {
     if (pair[1] > strongest[1]) strongest = pair;
     if (pair[1] < weakest[1]) weakest = pair;
   }
   const roleTag = String((rubric && rubric.role) || "").trim();
-  const tags = [
-    { label: _PGR_AXIS_TAG[strongest[0]] || "Balanced", tone: "strong" },
-    { label: roleTag || "This Match", tone: "neutral" },
-    { label: _PGR_AXIS_TAG_WEAK[weakest[0]] || "Balanced", tone: "weak" },
-  ];
+  const neutralTag = { label: roleTag || "This Match", tone: "neutral" };
+  const tags = strongest
+    ? [
+      { label: _PGR_AXIS_TAG[strongest[0]] || "Balanced", tone: "strong" },
+      neutralTag,
+      { label: _PGR_AXIS_TAG_WEAK[weakest[0]] || "Balanced", tone: "weak" },
+    ]
+    : [neutralTag];
 
   const hasRubric = !!(rubric && rubric.ok);
   return {
@@ -1424,14 +1539,41 @@ function _rosterScores(roster) {
 // is neither). Old payloads LACK carry_normalized entirely - any null
 // value/p50 keeps the sub-line hidden. Idempotent (re-render safe):
 // band classes are stripped up front, hidden+text reset on the null arm.
-function _setBenchSub(elId, metricObj) {
+// S144-U-824: `share` marks a cell whose value line is NOT the benchmarked
+// percent (Damage paints raw damage dealt, the band rates the share of
+// team damage), so the line names the share and its unit: "HIGH - 28%
+// share, p50 23%"; a share that is not a finite number keeps the band and
+// median, "HIGH - share p50 23%". The share line is painted as two
+// unbreakable groups (.lm-bench-part), so a narrow column (1280 to 1440
+// wide windows) breaks it once, before "p50", never mid-phrase.
+function _paintBench(el, band, metricObj, share) {
+  const tag = band.toUpperCase();
+  const p50 = Math.round(metricObj.p50);
+  if (!share) {
+    el.textContent = `${tag} - p50 ${p50}`;
+    return;
+  }
+  const v = metricObj.value;
+  const head = (typeof v === "number" && Number.isFinite(v))
+    ? `${tag} - ${Math.round(v)}% share,` : `${tag} - share`;
+  el.textContent = "";
+  [head, `p50 ${p50}%`].forEach((t, i) => {
+    if (i) el.appendChild(document.createTextNode(" "));
+    const part = document.createElement("span");
+    part.className = "lm-bench-part";
+    part.textContent = t;
+    el.appendChild(part);
+  });
+}
+
+function _setBenchSub(elId, metricObj, share = false) {
   const el = document.getElementById(elId);
   if (!el) return;
   el.classList.remove("lm-bench-high", "lm-bench-low");
   if (metricObj && metricObj.value != null && metricObj.p50 != null) {
     const band = (metricObj.band === "high" || metricObj.band === "low")
                   ? metricObj.band : "avg";
-    el.textContent = `${band.toUpperCase()} - p50 ${Math.round(metricObj.p50)}`;
+    _paintBench(el, band, metricObj, share);
     if (band === "high") el.classList.add("lm-bench-high");
     else if (band === "low") el.classList.add("lm-bench-low");
     el.hidden = false;
@@ -1441,21 +1583,21 @@ function _setBenchSub(elId, metricObj) {
   }
 }
 
-// OQ12: append " vs <bench_key> (n=<kp n>)" to each bench-carrying stat
-// cell's data-tt tooltip. The pristine tooltip is stashed in
-// data-tt-base on first touch so repeated renders re-compose instead of
-// accreting (renderer-idempotency rule).
-function _extendBenchTooltips(cn, benchIds) {
+// OQ12: add the benchmark cohort to each bench-carrying stat cell's data-tt
+// tooltip. S144-U-825: the cohort is a row in words ("Compared with mid
+// laners in games of 30 min or longer (455 player games).", lib/
+// bench_cohort.js), never the raw "MIDDLE|long" key, and each cell counts
+// its OWN metric's samples (an Arena bench holds 108 KP samples but 216
+// gold / damage ones). The pristine tooltip is stashed in data-tt-base on
+// first touch so repeated renders re-compose instead of accreting
+// (renderer-idempotency rule).
+function _extendBenchTooltips(cn, cells) {
   const benchKey = cn ? cn.bench_key : null;
-  const n = (cn && cn.kp_pct && cn.kp_pct.n != null) ? cn.kp_pct.n : null;
-  for (const id of benchIds) {
+  for (const [id, metric] of cells) {
     const el = document.getElementById(id);
-    const cell = el && el.closest(".lm-hero-stat");
-    if (!cell) continue;
-    if (cell.dataset.ttBase == null) cell.dataset.ttBase = cell.dataset.tt || "";
-    cell.dataset.tt = (benchKey != null)
-      ? `${cell.dataset.ttBase} vs ${benchKey} (n=${n != null ? n : "?"})`
-      : cell.dataset.ttBase;
+    const m = (cn && cn[metric]) || null;
+    setCellCohortTooltip(el && el.closest(".lm-hero-stat"), benchKey,
+                         m ? m.n : null);
   }
 }
 
@@ -1499,9 +1641,10 @@ function _setStatsGrid(m, enriched) {
   const cn = m.carry_normalized || null;
   _setBenchSub("lm-kp-bench",         cn ? cn.kp_pct         : null);
   _setBenchSub("lm-gold-share-bench", cn ? cn.gold_share_pct : null);
-  _setBenchSub("lm-dmg-bench",        cn ? cn.dmg_share_pct  : null);
-  _extendBenchTooltips(cn,
-    ["lm-kp-bench", "lm-gold-share-bench", "lm-dmg-bench"]);
+  _setBenchSub("lm-dmg-bench",        cn ? cn.dmg_share_pct  : null, true);
+  _extendBenchTooltips(cn, [["lm-kp-bench", "kp_pct"],
+                            ["lm-gold-share-bench", "gold_share_pct"],
+                            ["lm-dmg-bench", "dmg_share_pct"]]);
 }
 
 // s219 v5: Chart tab - team-aggregate ally vs enemy bars.
@@ -1546,7 +1689,7 @@ const _LM_NO_WARD_MAPS = Object.freeze([12, 30]);
 // so two players are not compared with the rest of the lobby summed.
 const _LM_NO_TOWER_MAPS = Object.freeze([30]);
 
-function _setChart(enriched) {
+function _setChart(enriched, family) {
   const wrap = document.getElementById("lm-chart-wrap");
   const list = document.getElementById("lm-chart-list");
   const pending = document.getElementById("lm-chart-pending");
@@ -1560,11 +1703,11 @@ function _setChart(enriched) {
   if (pending) pending.hidden = true;
 
   // Build rows. Suppress mode-irrelevant rows.
-  const queueId = enriched.queue_id || 0;
-  const gameMode = _modeText(enriched.game_mode).toUpperCase();
-  const isAram   = queueId === 450 || queueId === 2400 || gameMode === "ARAM" || gameMode === "KIWI";
-  const isArena  = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  const isSr     = !isAram && !isArena;
+  // S144-U-911: the family from the core-pinned queue table, so a 720 / 920 /
+  // Mayhem-variant game with a blank game mode and no map id is not drawn
+  // the Rift's pit rows. S144-U-913: `family` is the review's _reviewFamily.
+  const isArena  = family === "arena";
+  const isSr     = family === "sr";
 
   const myTid = enriched.team_id;
   const roster = enriched.roster || [];
@@ -1750,10 +1893,10 @@ function _fmtSigned(v, thousands) {
 }
 
 function _setPhases(m, enriched) {
-  // s220 PGR S2: trigger the WPA fetch for this match. The match id
-  // comes from /api/last-match (m.id). operator's side may live on
+  // s220 PGR S2: trigger the WPA fetch for this match, keyed on the rewind
+  // store's id (S144-U-688, _lmRewindMatchId). operator's side may live on
   // m.tracked_side or enriched.tracked_side - check both.
-  const matchId = (m && m.id) || (enriched && enriched.match_id) || "";
+  const matchId = _lmRewindMatchId(m);
   let operatorTeam = 0;
   if (m && (m.tracked_side === 100 || m.tracked_side === 200)) {
     operatorTeam = m.tracked_side;
@@ -1804,7 +1947,9 @@ function _renderQrColumn(elementId, items) {
 function _setReviewButton(m) {
   const btn = document.getElementById("lm-go-to-review");
   if (!btn) return;
-  btn.dataset.matchId = String(m.id || "");
+  // S144-U-688: Replay's rows carry the rewind key, so that is the id the
+  // focus hand-off stashes; the button still opens Replay without one.
+  btn.dataset.matchId = _lmRewindMatchId(m);
   btn.disabled = !m.id;
 }
 
@@ -2062,7 +2207,7 @@ function _renderTftLastMatch(data) {
   }).join("") : `<li class="lm-tft-note">no traits recorded</li>`;
   const augs = (Array.isArray(m.augments) ? m.augments : []).map(_tftText).filter(Boolean);
   const augHtml = (m.augments_recorded && augs.length)
-    ? `<ul class="lm-tft-traits">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
+    ? `<ul class="lm-tft-traits" aria-labelledby="lm-tft-h-augments">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
     : `<p class="lm-tft-note">Not recorded by the client for this game.</p>`;
   const lobbyRows = (Array.isArray(m.lobby) ? m.lobby : []).filter(_tftIsRow).map((p) => {
     const units = (Array.isArray(p.units) ? p.units : []).filter(_tftIsRow)
@@ -2077,6 +2222,11 @@ function _renderTftLastMatch(data) {
     const pl = place === null ? "?" : _ordinal(place);
     return `<li data-local="${isMe ? "1" : "0"}">${_escHtml(`${pl}${who}${lvl} - ${units || "no board"}`)}</li>`;
   }).join("");
+  // S144-U-773: each list is named by the h3 of its own section, so moving
+  // by list lands on "Final board", "Traits" or "Lobby", not a bare "list".
+  // A head names a list only when its section holds one: Augments only when
+  // the client recorded augments (its id is set on the DOM below), HP curve
+  // never. Ids only; no CSS reads them.
   host.innerHTML = `
     <div class="lm-tft-hero" data-top="${top ? "1" : "0"}">
       <span class="lm-tft-place">${_escHtml(placeTxt)}</span>
@@ -2084,12 +2234,12 @@ function _renderTftLastMatch(data) {
     </div>
     <dl class="lm-tft-facts" aria-label="Match facts">${factsHtml}</dl>
     <section class="lm-tft-section">
-      <h3>Final board</h3>
-      <ul class="lm-tft-board">${boardHtml}</ul>
+      <h3 id="lm-tft-h-board">Final board</h3>
+      <ul class="lm-tft-board" aria-labelledby="lm-tft-h-board">${boardHtml}</ul>
     </section>
     <section class="lm-tft-section">
-      <h3>${tiersKnown ? "Traits" : "Traits (unit counts)"}</h3>
-      <ul class="lm-tft-traits" data-list="traits">${traitsHtml}</ul>
+      <h3 id="lm-tft-h-traits">${tiersKnown ? "Traits" : "Traits (unit counts)"}</h3>
+      <ul class="lm-tft-traits" data-list="traits" aria-labelledby="lm-tft-h-traits">${traitsHtml}</ul>
     </section>
     <section class="lm-tft-section">
       <h3>Augments</h3>
@@ -2100,9 +2250,12 @@ function _renderTftLastMatch(data) {
       <p class="lm-tft-note">Not recorded yet - per-round history is not captured.</p>
     </section>
     <section class="lm-tft-section">
-      <h3>Lobby</h3>
-      <ul class="lm-tft-lobby">${lobbyRows || '<li class="lm-tft-note">no lobby recorded</li>'}</ul>
+      <h3 id="lm-tft-h-lobby">Lobby</h3>
+      <ul class="lm-tft-lobby" aria-labelledby="lm-tft-h-lobby">${lobbyRows || '<li class="lm-tft-note">no lobby recorded</li>'}</ul>
     </section>`;
+  const augList = host.querySelector('ul[aria-labelledby="lm-tft-h-augments"]');
+  const augH3 = augList ? augList.closest(".lm-tft-section").querySelector("h3") : null;
+  if (augH3) augH3.id = "lm-tft-h-augments";
   // S144-U-382: an unknown fact keeps its visible "-" but hides it from a
   // screen reader, which hears a visually hidden "not recorded" instead.
   host.querySelectorAll('.lm-tft-facts .lm-tft-fact-value[data-empty="1"]').forEach((dd) => {
@@ -2227,12 +2380,14 @@ function _agoText(delta) {
   return `${days}d ago`;
 }
 
+// S144-U-621: the champion display name ("Wukong", "Kai'Sa") to its DDragon
+// file id ("MonkeyKing", "Kaisa") through the items_index resolver. The old
+// probe of window._resolveChampId always missed (nothing sets that global),
+// so every name fell to the letter strip below, which is kept only for a
+// name the index does not hold yet.
 function _resolveChampKey(name) {
-  // Mirror of main.js _resolveChampId - try the window-level resolver
-  // if available, else best-effort capitalize+strip-spaces.
-  if (typeof window._resolveChampId === "function") {
-    try { return window._resolveChampId(name) || ""; } catch (_) {}
-  }
+  const cid = _resolveChampId(name);
+  if (cid) return cid;
   if (!name) return "";
   return String(name).replace(/[^A-Za-z]/g, "");
 }
@@ -2273,7 +2428,19 @@ document.addEventListener("rc:lol-descriptions-ready", () => {
 document.addEventListener("rc:items-ready", () => {
   if (_lastData) renderLastMatch(_lastData);
 });
+// S144-U-621: and once the champion index or the rename map lands, so the
+// roster and MVP portraits (CHAMPS.byId) and the hero portrait
+// (_resolveChampKey) of a review drawn first pick up their champion.
+document.addEventListener("rc:champs-ready", () => {
+  if (_lastData) renderLastMatch(_lastData);
+});
+document.addEventListener("rc:champ-aliases-ready", () => {
+  if (_lastData) renderLastMatch(_lastData);
+});
 
 // RM-967: the icon tag builders, exposed for web/js/panels/pgr_cdn_fallback.test.mjs
 // (same shape as dev.js __test). Not a runtime API.
-export const __test = { _itemImgTag, _summonerImgTag };
+// S144-U-729: the snapshot adapter, for pgr_snapshot_ungraded_axis.test.mjs.
+export const __test = {
+  _itemImgTag, _summonerImgTag, _pgrSaturation, _buildPgrSnapshotModel,
+};

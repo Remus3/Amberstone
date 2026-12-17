@@ -13,7 +13,8 @@ names and ids), and this file pins what the League PGR body renders from it
 in real headless Chromium.
 
 What the render must show for a Brawl game:
-- the hero reads the BRAWL mode tag, the D grade the brawl rubric gives a
+- the hero reads the URF mode tag (S144-U-895: the game's own name, never
+  RC's folded "BRAWL"), the D grade the brawl rubric gives a
   3/13/9 line, and a DEFEAT pill (a 5v5 loss, not Arena's neutral pill);
 - URF runs on Summoner's Rift, so the team comparison carries the tower,
   dragon, baron and herald rows with the real objective counts;
@@ -127,7 +128,7 @@ def test_brawl_mock_renders_the_league_body_not_the_tft_card(brawl_pgr):
 
 def test_brawl_hero_reads_mode_grade_and_a_defeat_pill(brawl_pgr):
     r, _ = brawl_pgr
-    assert r["tag"] == "BRAWL"
+    assert r["tag"] == "URF"  # S144-U-895: the game's name, never "BRAWL"
     assert r["champ"] == "Quinn"
     assert r["kda"] == "3/13/9"
     # performance_tracker.calculate_brawl_rating on 3/13/9 scores 23.5 -> D.

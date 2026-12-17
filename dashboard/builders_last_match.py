@@ -9,6 +9,7 @@ Payload-boundary slice of the former monolithic `dashboard.builders`
 working without churn. Function bodies are extracted byte-verbatim -
 behavior is pinned by the last-match / quick-review tests.
 """
+import math
 import sqlite3
 
 from dashboard._context import (
@@ -20,14 +21,48 @@ from dashboard._context import (
 from dashboard.builders_lcu_enrich import (
     _attach_match_timeline,
     _enrich_from_lcu,
+    detail_is_later_game,
+    rewind_match_id,
 )
 from core import carry_benchmarks as _carry_benchmarks
 from core.carry_share import dmg_share_pct, gold_share_pct
+# _as_id is the module's own documented id parser (its input contract), the
+# one mode_key_from_queue_id applies; reused so the rotating-queue check
+# reads an id exactly as the family lookup did.
+from core.queue_modes import _as_id as _queue_id_of
+from core.queue_modes import mode_key_from_queue_id
 
 # match_history.db mode strings -> the Match-V5 game_mode keys the carry
 # benchmark corpus (rewind_history.db) groups on. Used only when the row
 # has no LCU enrichment (enriched.game_mode is preferred).
 _MODE_TO_BENCH = {"SR": "CLASSIC", "ARAM": "ARAM", "ARENA": "CHERRY"}
+
+# A game mode whose own benchmark group does not qualify -> the corpus it is
+# rated against instead (S144-U-928). The corpus is Match-V5, which serves no
+# event mode, so it holds one ARAM Mayhem (KIWI) match, under the 50-row
+# floor: every enriched Mayhem game painted no band, while an unenriched row
+# of the same store mode "ARAM" was rated against the ARAM corpus. Mayhem is
+# ARAM on the Howling Abyss, five a side, and save_rating stores it as ARAM.
+# The game's own group is tried first, so a KIWI group that reaches the
+# floor wins. KIWI only: no other mode borrows a corpus.
+_BENCH_FALLBACK_MODE = {"KIWI": "ARAM"}
+
+
+def _resolve_bench(role: object, mode: object, duration_s: int) -> tuple:
+    """Resolve the game's own benchmark, then its fallback mode's corpus.
+
+    Returns:
+        (bench_key, metrics) from core.carry_benchmarks.resolve: the game
+        mode's own group when one qualifies, else the _BENCH_FALLBACK_MODE
+        corpus for that mode, else (None, {}).
+
+    """
+    bench_key, metrics = _carry_benchmarks.resolve(role, mode, duration_s)
+    if bench_key is None and isinstance(mode, str) \
+            and mode in _BENCH_FALLBACK_MODE:
+        return _carry_benchmarks.resolve(
+            role, _BENCH_FALLBACK_MODE[mode], duration_s)
+    return bench_key, metrics
 
 
 def _bench_role(enriched, lcu_detail) -> str | None:
@@ -83,7 +118,7 @@ def _carry_normalized(match_row: dict, enriched, lcu_detail) -> dict:
         mode = (enriched.get("game_mode") if enriched
                 else _MODE_TO_BENCH.get(match_row.get("mode")))
         role = _bench_role(enriched, lcu_detail)
-        bench_key, metrics = _carry_benchmarks.resolve(
+        bench_key, metrics = _resolve_bench(
             role, mode, int(match_row.get("duration_s") or 0))
         out: dict = {"bench_key": bench_key}
         for metric, v in values.items():
@@ -120,19 +155,45 @@ ARENA_TEAM_ROW = {
 }
 
 
-_ARENA_QUEUES = (1700, 1710, 1750)
+# S144-U-917: a game's family comes from the core-pinned queue table
+# (core/queue_modes.py mode_key_from_queue_id: an int, an integral float or
+# a plain decimal string; junk reads unmapped, never raises), OR the LCU
+# game-mode word. The hand-kept lists this replaced missed Swiftplay (480,
+# game mode SWIFTPLAY), Legend of the Poro King (920, KINGPORO), ARAM Clash
+# (720), every ARAM Mayhem variant and a string queue id. The rotating Rift
+# modes the core table also files under "sr" keep the S144-U-498 "other"
+# bucket: they run no SR objective checks.
+_ARAM_GAME_MODES = frozenset({"ARAM", "KIWI", "KINGPORO"})
+_SR_GAME_MODES = frozenset({"CLASSIC", "SWIFTPLAY"})
+_ARENA_GAME_MODES = frozenset({"CHERRY"})
+_ROTATING_RIFT_QUEUES = frozenset({900, 1020, 1400, 1900})
 
 
-def _is_arena_game(enriched: dict | None, mode: str = "") -> bool:
+def _word(value: object) -> str:
+    """Return a mode word as trimmed upper-case text ('' for a non-str)."""
+    return value.strip().upper() if isinstance(value, str) else ""
+
+
+def _queue_family(queue_id: object) -> str:
+    """Return the core table's family for a queue id ('' when unmapped)."""
+    # sr / aram / arena / tft / jade. A rotating Rift mode (ARURF, One for
+    # All, Ultimate Spellbook, URF) reads '' here, not sr.
+    fam = mode_key_from_queue_id(queue_id) or ""
+    if fam == "sr" and _queue_id_of(queue_id) in _ROTATING_RIFT_QUEUES:
+        return ""
+    return fam
+
+
+def _is_arena_game(enriched: dict | None, mode: object = "") -> bool:
     """True for an Arena game: the store row's mode ARENA, or an Arena
     queue / CHERRY game mode on whatever enrichment exists (S144-U-505:
     an Arena game gets ARENA_TEAM_ROW with or without enrichment)."""
-    if (mode or "").upper() == "ARENA":
+    if _word(mode) == "ARENA":
         return True
     if not isinstance(enriched, dict):
         return False
-    return ((enriched.get("queue_id") or 0) in _ARENA_QUEUES
-            or (enriched.get("game_mode") or "").upper() == "CHERRY")
+    return (_queue_family(enriched.get("queue_id")) == "arena"
+            or _word(enriched.get("game_mode")) in _ARENA_GAME_MODES)
 
 
 # The "No team-level red flags" why lists only the checks the game's mode
@@ -150,30 +211,168 @@ _NO_FLAGS_CHECKED = {
 }
 
 
-def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a: int) -> list[dict]:
+# The "Lost first tower" why names the game's own map (S144-U-921). The SR
+# line is the original wording and also serves the "other" bucket (URF, One
+# for All and ARURF run on Summoner's Rift). An ARAM-family game is played on
+# the one-lane Howling Abyss: no turret plating, no laning freeze.
+_FIRST_TOWER_WHY = {
+    "sr":   ("Enemy team took the first tower (250g globally + "
+             "platings + first-tower trinket bounty). Indicates "
+             "early lane pressure was conceded - common cause: "
+             "death timer + freeze break."),
+    "aram": ("Enemy team took the first tower. The Howling Abyss has "
+             "one lane, so the fight moves up to your next tower - "
+             "common cause: a lost early teamfight or slower "
+             "waveclear on your side."),
+}
+
+
+# The "Gold deficit" why closes on advice for the game's own map
+# (S144-U-925). The SR line is the original wording and also serves the
+# "other" bucket (URF, One for All and ARURF run on Summoner's Rift); the
+# one-lane Howling Abyss has no dragons, Herald or Baron to trade, and its
+# gold swings on teamfight kills and the towers that fall after them. The
+# 8000g line itself is shared: replayed read-only over
+# data/match_history.db on 2026-12-16 it trips 8.9 pct of 90 ARAM losses
+# and 56.5 pct of 23 SR losses, never a win, so it does not over-flag ARAM.
+_GOLD_DEFICIT_REVIEW = {
+    "sr":   "review mid-game objective trades.",
+    "aram": ("review the teamfights where the kills swung and the "
+             "towers that fell after them."),
+}
+
+# The "Death count cost the team" line trips at the game's own family death
+# line (S144-U-923). Measured read-only in data/match_history.db on
+# 2026-12-16: an SR game reached 10 deaths in 26.5 pct of 83 recorded games,
+# an ARAM game in 74.9 pct of 243 (median 12), so the Rift line flagged three
+# ARAM games in four. 15 deaths trips 21.4 pct of the ARAM games, the
+# nearest rate at or below the Rift line's. The SR why is the original
+# wording and also serves URF / One for All / ARURF and an unknown game; the
+# one-lane Howling Abyss has no "map pressure" to hand back.
+_DEATH_LINE = {"sr": 10, "aram": 15}
+_DEATH_COST_WHY = {
+    "sr":   "is gold + 30+s map pressure handed back.",
+    "aram": ("hands the enemy a kill bounty and a numbers edge in the "
+             "next fight on the one lane."),
+}
+
+
+# The "Deaths above your average" chronic line compares a game with the
+# window's games of its own store mode word (S144-U-924). Measured read-only
+# in data/match_history.db on 2026-12-16 (243 ARAM rows, median 12 deaths;
+# 83 SR and 28 ARENA rows, median 7), replaying the 20-game window: the
+# mixed-mode median flagged 21.5 pct of ARAM games and 8.4 pct of SR games;
+# a same-mode median with at least 3 games flags 13.2 / 16.9 pct (ARENA
+# 3.6 pct). 3 is the grade-slump line's own floor.
+_CHRONIC_DEATHS_MIN = 3
+_CHRONIC_MODE_LABEL = {"SR": "SR", "ARAM": "ARAM", "ARENA": "Arena",
+                       "BRAWL": "rotating-mode"}
+
+
+# The "High team-fight participation" standout keeps its 70 floor and is
+# vetoed when the payload's own KP band (carry_normalized.kp_pct.band, the
+# band the page paints under the KP stat) reads "avg" or "low" (S144-U-927).
+# The ARAM corpus p75 is 73.0 to 77.1, so a 70 to 77 ARAM KP painted
+# "AVG - p50 69" beside the standout: 15 of the 35 benchmarked ARAM games at
+# KP >= 70 in data/match_history.db, measured read-only 2026-12-16. Every SR
+# benchmark p75 is below 70, so no SR game is vetoed; a game with no band
+# (no benchmark resolved) keeps the 70 line. ARAM Mayhem is banded against
+# the ARAM corpus (S144-U-928, _BENCH_FALLBACK_MODE), so it is vetoed too.
+# _compute_quick_review keeps its own `kp >= 70` test; the floor is named
+# here for the helpers below.
+_KP_STANDOUT_FLOOR = 70
+_KP_BANDS = frozenset({"low", "avg", "high"})
+_KP_VETO_BANDS = frozenset({"avg", "low"})
+
+
+def _kp_bench(current: dict) -> tuple[object, object]:
+    """Return (band, p75) of carry_normalized.kp_pct, None where unreadable."""
+    cn = current.get("carry_normalized")
+    kp = cn.get("kp_pct") if isinstance(cn, dict) else None
+    if not isinstance(kp, dict):
+        return None, None
+    band = kp.get("band") if kp.get("band") in _KP_BANDS else None
+    p75 = kp.get("p75")
+    if isinstance(p75, bool) or not isinstance(p75, (int, float)) \
+            or not math.isfinite(p75):
+        p75 = None
+    return band, p75
+
+
+def _kp_vetoed(current: dict) -> bool:
+    """Return True when the page's own KP band reads avg or low."""
+    return _kp_bench(current)[0] in _KP_VETO_BANDS
+
+
+def _kp_note_item(current: dict, kp: float) -> str:
+    """Return the KP check the "No standout positives" note names."""
+    # The band, not the 70 floor, failed a vetoed KP (S144-U-927).
+    if kp < _KP_STANDOUT_FLOOR or not _kp_vetoed(current):
+        return "KP>=70%"
+    p75 = _kp_bench(current)[1]
+    return ("KP>=70% and above its "
+            + (f"p75 of {p75:g}%" if p75 is not None else "benchmark p75"))
+
+
+def _death_bucket(enriched: object, mode: object = "") -> str:
+    """Return 'aram' for an ARAM-family game, else 'sr' (S144-U-923)."""
+    # The enrichment's queue id / game mode decides first, by the same tests
+    # the team column's is_aram / is_sr use; the store row's mode word (every
+    # ARAM-family game is stored ARAM) decides only when the enrichment
+    # names neither family.
+    if isinstance(enriched, dict):
+        family = _queue_family(enriched.get("queue_id"))
+        game_mode = _word(enriched.get("game_mode"))
+        if family == "aram" or game_mode in _ARAM_GAME_MODES:
+            return "aram"
+        if family == "sr" or game_mode in _SR_GAME_MODES:
+            return "sr"
+    return "aram" if _word(mode) == "ARAM" else "sr"
+
+
+def _death_line_lead(deaths: int, bucket: str) -> str:
+    """Return the why's opening clause for the bucket's death line."""
+    # The Rift clause is the original wording; the ARAM clause names the
+    # ARAM line with its own number.
+    if bucket == "aram":
+        return (f"{deaths} deaths is at or past the "
+                f"{_DEATH_LINE['aram']}-death ARAM line")
+    return f"{deaths} deaths is a {_DEATH_LINE['sr']}+ threshold"
+
+
+def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
+                                      op_a: int, mode: object = "") -> list[dict]:
     """Team-level "what went wrong" signals derived from LCU enrichment.
 
     enriched.teams provides:  win, first_blood, first_tower, first_baron,
       first_dragon, first_inhibitor, baron_kills, dragon_kills, tower_kills,
       inhibitor_kills, rift_herald_kills, horde_kills, bans.
 
-    Heuristics per mode bucket:
-      - SR (queueId 400/420/430/440):
+    `mode` is the store row's own mode word (core/match_db.py SR / ARAM /
+    ARENA / BRAWL / TFT); only ARENA is read, as in _is_arena_game.
+
+    Heuristics per mode bucket (S144-U-917: the family is the core-pinned
+    queue table's, else the game-mode word - see _queue_family):
+      - SR (a core-table Rift queue other than the rotating modes, or
+        CLASSIC / SWIFTPLAY game mode):
           objective-control + soul + baron + tower diff
-      - ARAM / Mayhem (queueId 450 / 2400 / KIWI mode):
+      - ARAM family (a core-table ARAM queue: 450 / 720 / 920 / the 2400
+        Mayhem set; or ARAM / KIWI / KINGPORO game mode):
           tower diff + KDA disparity (only rift to push on)
-      - Arena (queueId 1750 live, 1700/1710 legacy / CHERRY mode):
+      - Arena (a core-table Arena queue, CHERRY game mode or the store
+        word ARENA):
           no team heuristics (two-player teams, no single enemy team);
           one ARENA_TEAM_ROW line says so instead of an empty column
-      - Other: degrade gracefully to operator-side death/KDA proxies.
+      - Other (URF / ARURF / One for All / Ultimate Spellbook, unknown):
+          first blood / first tower + roster aggregates + operator proxies.
 
     Each emitted item is {text, why} - `why` backs the tooltip on hover.
     """
     out: list[dict] = []
 
-    queue_id  = enriched.get("queue_id") or 0
-    game_mode = (enriched.get("game_mode") or "").upper()
-    if _is_arena_game(enriched):
+    family    = _queue_family(enriched.get("queue_id"))
+    game_mode = _word(enriched.get("game_mode"))
+    if _is_arena_game(enriched, mode):
         # Arena has no single enemy team to compare against, so the
         # team-level heuristics below are not run; the right + chronic
         # sections still fire on operator-side stats. Checked BEFORE the
@@ -190,10 +389,10 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
     if not me or not opp:
         return out
 
-    is_aram    = (queue_id in (450, 2400)
-                  or game_mode in ("ARAM", "KIWI"))
-    is_sr      = (queue_id in (400, 420, 430, 440)
-                  or (game_mode == "CLASSIC" and not is_aram))
+    is_aram    = (family == "aram"
+                  or game_mode in _ARAM_GAME_MODES)
+    is_sr      = (family == "sr"
+                  or (game_mode in _SR_GAME_MODES and not is_aram))
 
     # -- First-objective losses (works in SR + ARAM) --------------------
     if opp.get("first_blood") and not me.get("first_blood"):
@@ -206,10 +405,7 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
     if opp.get("first_tower") and not me.get("first_tower"):
         out.append({
             "text": "Lost first tower",
-            "why":  ("Enemy team took the first tower (250g globally + "
-                     "platings + first-tower trinket bounty). Indicates "
-                     "early lane pressure was conceded - common cause: "
-                     "death timer + freeze break."),
+            "why":  _FIRST_TOWER_WHY["aram" if is_aram else "sr"],
         })
 
     # -- Tower differential (SR only - ARAM has its own framing below) -
@@ -307,17 +503,18 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
                              # ids are mode specials), so 8000g+ is more than
                              # two. No mythics since the 2024 item rework.
                              "That's more than two completed legendary "
-                             "items' worth across the team - review "
-                             "mid-game objective trades."),
+                             "items' worth across the team - "
+                             f"{_GOLD_DEFICIT_REVIEW['aram' if is_aram else 'sr']}"),
                 })
 
     # -- Operator-side proxies (always fire if applicable) -------------
-    if op_d >= 10:
+    death_bucket = _death_bucket(enriched, mode)
+    if op_d >= _DEATH_LINE[death_bucket]:
         out.append({
             "text": f"Death count cost the team ({op_d} deaths)",
-            "why":  (f"{op_d} deaths is a 10+ threshold. Even with the "
-                     f"objectives + team aggregates above, each personal "
-                     f"death is gold + 30+s map pressure handed back."),
+            "why":  (f"{_death_line_lead(op_d, death_bucket)}. Even with "
+                     f"the objectives + team aggregates above, each "
+                     f"personal death {_DEATH_COST_WHY[death_bucket]}"),
         })
 
     # Filler line: the PGR view (web/js/panels/last_match.js
@@ -390,7 +587,8 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
             "why": f"{int(current.get('cs') or 0)} CS at {cspm:.1f}/min - at "
                    f"or above the 8.0 CS/min standard for SR.",
         })
-    if isinstance(kp, (int, float)) and kp >= 70:
+    if isinstance(kp, (int, float)) and kp >= 70 \
+            and not _kp_vetoed(current):
         right.append({
             "text": f"High team-fight participation ({int(kp)}% KP)",
             "why": f"You took part in {int(kp)}% of team kills - strong "
@@ -404,10 +602,18 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
         })
 
     if not right:
+        # The note lists only the checks that ran above (S144-U-926): the
+        # farm check is SR-only and the KP check needs a numeric kp_pct, so
+        # an ARAM / Arena / Brawl game never reads "CS/min>=8" as a miss.
+        ran = ["S/A grade", "KDA>=3"]
+        if current.get("mode") == "SR":
+            ran.append("CS/min>=8")
+        if isinstance(kp, (int, float)):
+            ran.append(_kp_note_item(current, kp))
         right.append({
             "text": "No standout positives this match",
-            "why": "None of the v1 thresholds tripped (S/A grade, KDA>=3, "
-                   "CS/min>=8, KP>=70%, or 10+ kills with <=5 deaths).",
+            "why": f"None of the v1 thresholds tripped ({', '.join(ran)}, "
+                   f"or 10+ kills with <=5 deaths).",
         })
 
     # -- wrong_team: team-level issues this match ------------------------
@@ -421,8 +627,9 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
     # change from death / KDA proxies to the Arena line on ingest.
     enriched = current.get("enriched") if isinstance(current, dict) else None
     if isinstance(enriched, dict) and enriched.get("teams"):
-        wrong_team.extend(_compute_wrong_team_from_enriched(enriched, k, d, a))
-    elif _is_arena_game(enriched, current.get("mode") or ""):
+        wrong_team.extend(_compute_wrong_team_from_enriched(
+            enriched, k, d, a, mode=current.get("mode")))
+    elif _is_arena_game(enriched, current.get("mode")):
         wrong_team.append(dict(ARENA_TEAM_ROW))
     else:
         wrong_team.append({
@@ -431,12 +638,14 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
                    "agent auto-POSTs on EndOfGame; this section unlocks "
                    "team objectives + roster signals once that lands.",
         })
-        if d >= 10:
+        death_bucket = _death_bucket(enriched, current.get("mode"))
+        if d >= _DEATH_LINE[death_bucket]:
             wrong_team.append({
                 "text": f"Death count cost the team ({d} deaths)",
-                "why": f"{d} deaths is a 10+ threshold - even with high KP "
+                "why": f"{_death_line_lead(d, death_bucket)} - even with "
+                       f"high KP "
                        f"({int(kp) if isinstance(kp,(int,float)) else '?'}%), "
-                       f"each death is gold + 30+s map pressure handed back.",
+                       f"each death {_DEATH_COST_WHY[death_bucket]}",
             })
         if cur_kda < 1.0 and (k + d + a) > 0:
             wrong_team.append({
@@ -448,14 +657,23 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
 
     # -- my_chronic: repeated patterns across history --------------------
     if history:
-        deaths_hist = sorted(int(r.get("deaths") or 0) for r in history)
-        median_d = deaths_hist[len(deaths_hist) // 2] if deaths_hist else 0
+        # The deaths median reads only the window's games of this game's
+        # own store mode word, and needs _CHRONIC_DEATHS_MIN of them
+        # (S144-U-924; the measured trip rates are at _CHRONIC_MODE_LABEL).
+        cur_word = _word(current.get("mode"))
+        deaths_hist = sorted(int(r.get("deaths") or 0) for r in history
+                             if cur_word and _word(r.get("mode")) == cur_word)
+        median_d = (deaths_hist[len(deaths_hist) // 2]
+                    if len(deaths_hist) >= _CHRONIC_DEATHS_MIN else 0)
         if d > median_d + 3 and median_d > 0:
+            label = _CHRONIC_MODE_LABEL.get(cur_word, cur_word)
             my_chronic.append({
-                "text": f"Deaths above your average ({d} vs ~{median_d} median)",
-                "why": f"Across your last {len(history)} non-TFT games, your "
-                       f"median deaths is {median_d}. This match's {d} is "
-                       f"3+ above that - repeating pattern of overcommitting.",
+                "text": (f"Deaths above your {label} average "
+                         f"({d} vs ~{median_d} median)"),
+                "why": f"Across your last {len(deaths_hist)} {label} games, "
+                       f"your median deaths is {median_d}. This match's {d} "
+                       f"is 3+ above that - repeating pattern of "
+                       f"overcommitting.",
             })
 
         cspm_hist = [float(r.get("cs_per_min") or 0.0) for r in history
@@ -581,6 +799,53 @@ def _build_tft_last_match(rec: dict) -> dict:
             "quick_review": {"right": [], "wrong_team": [], "my_chronic": []}}
 
 
+# S144-U-898: each blob field is read on its own. A blob that is empty,
+# not JSON or not an object reads as all-empty; a field of the wrong type
+# reads as its empty value ([] / "" / {}) and never drops the others (a
+# non-string coach_action used to raise inside one shared try and lose the
+# LCU detail, the tracked puuid and the ingest stamp read after it).
+# ds_picks keeps only its object entries.
+def _blob_fields(raw: object) -> tuple[list, str, dict, str, str]:
+    """Return (ds_picks, coach_action, lcu_detail, puuid, ingested_at)."""
+    import json
+    rd = None
+    if raw:
+        try:
+            rd = json.loads(raw)
+        except Exception:  # noqa: BLE001 - an unreadable blob reads as empty
+            rd = None
+    if not isinstance(rd, dict):
+        rd = {}
+
+    def _text(key: str) -> str:
+        value = rd.get(key)
+        return value.strip() if isinstance(value, str) else ""
+
+    picks = rd.get("daemon_slayer_picks")
+    ds_picks = ([p for p in picks if isinstance(p, dict)]
+                if isinstance(picks, list) else [])
+    lcu_detail = rd.get("lcu_match_detail")
+    if not isinstance(lcu_detail, dict):
+        lcu_detail = {}
+    ingested = rd.get("lcu_ingested_at")
+    return (ds_picks, _text("coach_action"), lcu_detail,
+            _text("tracked_puuid"),
+            ingested if isinstance(ingested, str) else "")
+
+
+# S144-U-929: a detail recording a LATER game (the pre-item-211 ingest race
+# stamped the next game's detail on the previous row) reads as no detail, so
+# the page never paints another game's scoreboard, mode or benchmark under
+# this row's own stats.
+def _own_game_detail(lcu_detail: dict, ingested_at: str, row_ts: object,
+                     row_game_time_s: object) -> tuple[dict, str]:
+    # (lcu_detail, ingested_at) as read, or both emptied for a later game.
+    if lcu_detail and detail_is_later_game(lcu_detail, row_ts,
+                                           row_game_time_s):
+        return {}, ""
+    return lcu_detail, ingested_at
+
+
 def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
     """Post Game Review payload for the Last Match page.
 
@@ -610,7 +875,6 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
       }
 
     """
-    import json
     # s220: baseline window is operator-configurable from the Settings
     # page (localStorage rc-pgr-baseline -> ?baseline= query param).
     # Idempotent, so callers that pre-clamp to build a cache key (the
@@ -660,21 +924,10 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
         (mid, ts, mode, champ, grade, kda_str, dur,
          k, d, a, cs, cspm, gold, gpm, kp, label, raw) = latest
 
-        ds_picks: list = []
-        coach_action: str = ""
-        lcu_detail: dict = {}
-        tracked_puuid: str = ""
-        lcu_ingested_at: str = ""
-        if raw:
-            try:
-                rd = json.loads(raw)
-                ds_picks        = rd.get("daemon_slayer_picks") or []
-                coach_action    = (rd.get("coach_action") or "").strip()
-                lcu_detail      = rd.get("lcu_match_detail") or {}
-                tracked_puuid   = (rd.get("tracked_puuid") or "").strip()
-                lcu_ingested_at = rd.get("lcu_ingested_at") or ""
-            except Exception:  # noqa: BLE001
-                pass
+        (ds_picks, coach_action, lcu_detail, tracked_puuid,
+         lcu_ingested_at) = _blob_fields(raw)
+        lcu_detail, lcu_ingested_at = _own_game_detail(
+            lcu_detail, lcu_ingested_at, ts, dur)
 
         kda_ratio = round((int(k or 0) + int(a or 0)) / max(int(d or 0), 1), 2)
 
@@ -720,6 +973,10 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
                                       if enriched else None)
         match_row["carry_normalized"] = _carry_normalized(
             match_row, enriched, lcu_detail)
+        # S144-U-688: the rewind store's key for this game. The PGR's rubric
+        # and WPA asks look the match up in rewind_history.db by it; "id"
+        # above is the match_history ROW id, which that store never holds.
+        match_row["match_id"] = rewind_match_id(lcu_detail)
 
         # Baseline rows for chronic-fail computation (exclude this one)
         history: list[dict] = []

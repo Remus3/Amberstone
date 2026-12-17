@@ -25,6 +25,21 @@ export const SPELLS = { ready: false, byName: {} };
 
 export const _itemResolveCache = new Map();
 
+// S144-U-625: the name resolvers below read OWN keys only, and only the
+// value shape each map holds. The maps are plain objects (parsed JSON or a
+// `{}` literal) and inherit Object.prototype; "constructor" is the one
+// prototype member a lowercase-alphanumeric key can spell, and it used to
+// read back the Object function, which callers turned into an icon URL or
+// painted. Pinned by web/js/lib/items_index_own_key.test.mjs.
+function _ownVal(map, key, ok) {
+  if (!map || typeof map !== "object" || !Object.hasOwn(map, key)) return null;
+  const v = map[key];
+  return ok(v) ? v : null;
+}
+const _isText = (v) => typeof v === "string" && v !== "";
+const _isItemId = (v) => _isText(v) || (typeof v === "number" && Number.isFinite(v));
+const _isSpellRow = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
 export function _normItemName(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -52,7 +67,7 @@ export function _resolveItemId(name) {
   const n = _normItemName(name);
   if (!n) return null;
   if (_itemResolveCache.has(n)) return _itemResolveCache.get(n);
-  let id = ITEMS.byName[n] || null;
+  let id = _ownVal(ITEMS.byName, n, _isItemId);
   if (!id) {
     let best = _bestItemKey((k) => k.startsWith(n), false);
     if (!best && n.length >= 5) best = _bestItemKey((k) => k.endsWith(n), false);
@@ -61,7 +76,7 @@ export function _resolveItemId(name) {
       const stem = n.slice(0, 6);
       best = _bestItemKey((k) => k.startsWith(stem), false);
     }
-    if (best) id = ITEMS.byName[best];
+    if (best) id = _ownVal(ITEMS.byName, best, _isItemId);
   }
   _itemResolveCache.set(n, id);
   return id;
@@ -119,9 +134,9 @@ const _CHAMP_RENAME_OVERRIDES = {};
 export function _resolveChampId(name) {
   const n = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!n) return null;
-  if (CHAMPS.byName[n]) return CHAMPS.byName[n];
-  if (_CHAMP_RENAME_OVERRIDES[n]) return _CHAMP_RENAME_OVERRIDES[n];
-  return null;
+  // Own text keys only (S144-U-625): "constructor" is not a champion.
+  return _ownVal(CHAMPS.byName, n, _isText)
+    || _ownVal(_CHAMP_RENAME_OVERRIDES, n, _isText);
 }
 
 // S144-U-318: the DDragon DISPLAY name of a DDragon id, for text a person
@@ -143,7 +158,7 @@ export function champDisplayName(id) {
 // Resolve a summoner spell name to its DDragon key.
 export function _resolveSpell(name) {
   const k = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  return SPELLS.byName[k] || null;
+  return _ownVal(SPELLS.byName, k, _isSpellRow);
 }
 
 // -- Async loaders ------------------------------------------------------------
@@ -394,5 +409,9 @@ export function parseItemTooltip(detail) {
     if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const j = await r.json();
     for (const [k, v] of Object.entries(j)) _CHAMP_RENAME_OVERRIDES[k] = v;
+    // S144-U-621: a view that resolved a renamed champion ("Wukong") before
+    // this map landed re-draws on this event; it can land before or after
+    // rc:champs-ready.
+    document.dispatchEvent(new CustomEvent("rc:champ-aliases-ready"));
   } catch (_) {}
 })();

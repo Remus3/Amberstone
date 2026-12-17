@@ -52,6 +52,21 @@
 // reads the dictionary when it shows). The repaint keeps the card's icon,
 // its aria-describedby and its timers. Pin:
 // tests/snapshot_panels/test_item_card_repaint_on_dict_land.py.
+//
+// S144-U-751: a BUILD pane repaint (active_match.js _renderAmBuildBody, e.g.
+// the S144-U-607 repaint on that same rc:recipes-ready) rebuilds every icon,
+// so the card's icon left the page while the card stayed up: no icon named
+// it in aria-describedby until the pointer's next move re-armed the new icon
+// 350 ms later. The pane now keys the card's icon before its wipe
+// (itemTipKey: the item id and which of that id's icons in the pane) and
+// hands the card to the rebuilt icon after it (syncItemTipAnchor): the card
+// stays up in place, the new icon names it, and its hide grace keeps
+// running. A pending show follows to the new icon. When the item left the
+// pane the card hides, never stranded over an icon that is gone. A keyboard
+// card is not hidden by the blur Chrome fires as the repaint removes its
+// focused icon: that blur's hide waits for the running task, so the focus
+// hand-back and the card hand-over land first. Pin:
+// tests/snapshot_panels/test_item_card_follows_repaint_s144u751.py.
 
 import { ITEM_DETAILS, ensureItemDict, parseItemTooltip } from "./items_index.js";
 import { isLayerOpen, onLayerOpen, registerEscapeLayer } from "./escape_layers.js";
@@ -69,6 +84,8 @@ let _shownId = null;      // S144-U-447: the item id of that content
 let _shownNote = "";      // S144-U-598: the note line of that content
 let _kb = null;           // { el, id, name, note }: the icon holding keyboard focus
 const _over = new Set();  // S144-U-366: names of layers that announced an open
+const _args = new WeakMap();  // S144-U-751: icon -> { id, name, note } it was wired with
+const _TIP_SEL = "[data-item-tip]";
 
 // Match overlay_layout._bodyZoom: the dashboard body carries a `zoom` (base.css)
 // and a position:fixed tip on <html> must scale to match its visual size.
@@ -149,9 +166,13 @@ function _overlaid() {
   return false;
 }
 
-// Build the tip body: bold name (16px) -> [note (13px)] -> stats lines (13px)
-// -> passive prose (13px). Only the prose block and the note are allowed
-// wrapped text (per the doctrine).
+// Build the tip body: bold name (16px) -> [note] -> stats lines -> passive
+// prose, the body at the overlay chip scale (13px). Only the prose block and
+// the note are allowed wrapped text (per the doctrine).
+// S144-U-599: the body falls back to the dashboard floor token, not to a
+// literal 13px. --fs-ov-chip is set only under the overlay shell (RM-139,
+// web/css/overlay.css), so on the dashboard the old literal fallback put the
+// whole body under the 16px --fs-xs floor; it now reads --fs-xs there.
 // S144-U-598: ``note`` is the icon's own one-line reason, shown under the
 // name (a DEFENSE pick's "why"; it was in a native title only). Amber, the
 // DEFENSE tile's own border hue; data-tip-note marks it for tests.
@@ -166,12 +187,12 @@ function _renderInto(tip, detail, note) {
     const nt = document.createElement("div");
     nt.setAttribute("data-tip-note", "");
     nt.textContent = String(note);
-    nt.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.35;color:#f5b041;margin-bottom:4px;";
+    nt.style.cssText = "font-size:var(--fs-ov-chip,var(--fs-xs,16px));line-height:1.35;color:#f5b041;margin-bottom:4px;";
     tip.appendChild(nt);
   }
   if (t.stats.length) {
     const st = document.createElement("div");
-    st.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.35;color:#cfe8ff;";
+    st.style.cssText = "font-size:var(--fs-ov-chip,var(--fs-xs,16px));line-height:1.35;color:#cfe8ff;";
     t.stats.forEach((line) => {
       const row = document.createElement("div");
       row.textContent = line;
@@ -182,7 +203,7 @@ function _renderInto(tip, detail, note) {
   if (t.passive) {
     const ps = document.createElement("div");
     ps.textContent = t.passive;
-    ps.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.4;color:#b9bdc7;margin-top:6px;white-space:pre-line;";
+    ps.style.cssText = "font-size:var(--fs-ov-chip,var(--fs-xs,16px));line-height:1.4;color:#b9bdc7;margin-top:6px;white-space:pre-line;";
     tip.appendChild(ps);
   }
 }
@@ -248,6 +269,76 @@ function _dismiss() {
   _hideNow();
 }
 
+// S144-U-751: ``el``'s key under ``root`` ({ id, nth }: its item key and
+// which of the icons carrying that key it is), or null when ``el`` is not a
+// wired icon inside ``root``.
+function _tipKeyIn(root, el) {
+  if (!el || !el.hasAttribute || !el.hasAttribute("data-item-tip")) return null;
+  if (!root.contains(el)) return null;
+  const id = el.getAttribute("data-item-tip");
+  const same = Array.from(root.querySelectorAll(_TIP_SEL))
+    .filter((e) => e.getAttribute("data-item-tip") === id);
+  return { id, nth: Math.max(0, same.indexOf(el)) };
+}
+
+function _tipFind(root, key) {
+  if (!key) return null;
+  return Array.from(root.querySelectorAll(_TIP_SEL))
+    .filter((e) => e.getAttribute("data-item-tip") === key.id)[key.nth] || null;
+}
+
+// S144-U-751: the key of the icon the card is shown for (shown) and of the
+// icon a card is shown or pending for (owner), when either is inside
+// ``root``; null when the card has nothing to do with ``root``. Take it
+// before ``root`` is wiped.
+export function itemTipKey(root) {
+  if (!root || typeof root.contains !== "function"
+      || typeof root.querySelectorAll !== "function") return null;
+  const shown = _tipKeyIn(root, _shownFor);
+  const owner = _tipKeyIn(root, _owner);
+  return (shown || owner) ? { shown, owner } : null;
+}
+
+// S144-U-751: after ``root`` is rebuilt, hand the card to the icon that took
+// the keyed icon's place. A shown card stays up where it is and the new icon
+// names it; a pending show follows to the new icon. No new icon for the
+// shown card's item: the card hides. A no-op for a null key, or when the
+// keyed icons are still in the page.
+export function syncItemTipAnchor(root, key) {
+  if (!root || !key || typeof root.querySelectorAll !== "function") return;
+  if (key.shown && _shownFor && !_shownFor.isConnected) {
+    const old = _shownFor;
+    const el = _tipFind(root, key.shown);
+    if (el) {
+      _shownFor = el;
+      if (_owner === old) _owner = el;
+      if (_tip) {
+        el.setAttribute("aria-describedby", _tip.id);
+        if (_tip.style.visibility === "visible") _place(_tip, el);
+      }
+    } else {
+      if (_tip) _tip.style.visibility = "hidden";
+      _shownFor = null;
+      _shownId = null;
+      _shownNote = "";
+      if (_owner === old) {
+        _owner = null;
+        _clearTimers();
+      }
+    }
+  }
+  if (key.owner && _owner && !_owner.isConnected) {
+    const el = _tipFind(root, key.owner);
+    const a = el ? _args.get(el) : null;
+    if (_showT && a) _arm(el, a.id, a.name, a.note);
+    else if (el) _owner = el;
+    else {
+      if (_showT) { clearTimeout(_showT); _showT = 0; }
+      _owner = null;
+    }
+  }
+}
+
 // Arm the card for one icon: it becomes the owner and its card shows after
 // SHOW_DELAY (a card already up for another icon stays until then).
 function _arm(anchorEl, itemId, itemName, note) {
@@ -285,6 +376,11 @@ function _arm(anchorEl, itemId, itemName, note) {
 // under the name; callers without one are unchanged.
 export function installItemTooltip(anchorEl, itemId, itemName, note) {
   if (!anchorEl) return;
+  // S144-U-751: the key a BUILD repaint hands the card across by.
+  _args.set(anchorEl, { id: itemId, name: itemName, note: note });
+  if (typeof anchorEl.setAttribute === "function") {
+    anchorEl.setAttribute("data-item-tip", String(itemId || itemName || ""));
+  }
   let hovered = false;   // the pointer is on this icon
   let kbFocus = false;   // this icon holds keyboard (:focus-visible) focus
   anchorEl.addEventListener("mouseenter", () => {
@@ -322,6 +418,15 @@ export function installItemTooltip(anchorEl, itemId, itemName, note) {
     if (_kb && _kb.el === anchorEl) _kb = null;
     // The pointer on the icon keeps the card (its leave hides it later).
     if (!was || hovered || _owner !== anchorEl) return;
-    _dismiss();
+    // S144-U-751: Chrome blurs a focused icon as a repaint removes it, while
+    // it still reads isConnected. Decide once the running task is done: an
+    // icon still in the page hides its card as before; a removed one leaves
+    // it to the repaint's hand-over (syncItemTipAnchor), and hides it only
+    // when no hand-over took it.
+    queueMicrotask(() => {
+      if (_owner === anchorEl || (!anchorEl.isConnected && _shownFor === anchorEl)) {
+        _dismiss();
+      }
+    });
   });
 }

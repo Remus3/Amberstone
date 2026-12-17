@@ -59,6 +59,10 @@ function deathTimerS(level, timeMs) {
 // between the killer's bracketing frames against the kill position at mean 2636
 // / median 2094 / max 14785 units (n = 11884; includes the killer's attack-range
 // offset) - a confident point with a multi-thousand-unit error.
+
+import { matchFamily } from "../lib/match_family.js";
+import { queueName } from "../lib/queue_names.js";
+
 const HALO_BY_AGE = Object.freeze([
   [0, 0], [5, 788], [15, 1811], [25, 2748], [35, 3559], [45, 4063], [55, 4394],
 ].map((k) => Object.freeze(k)));
@@ -92,16 +96,38 @@ const MAP_ART = Object.freeze({
   aram: { ddragon: "map12.png", svg: "/data/icons/aram-minimap.svg" },
 });
 
-const ARAM_QUEUES = new Set([100, 450, 920]);
-// 2400 = ARAM Mayhem event mode: no timeline frames are stored for it
-// (measured 2026-10-04: zero timeline_frames rows for queue 2400). Arena
-// queues use a different map with no art mapping here.
-const NO_MAP_QUEUES = new Set([2400, 1700, 1750]);
+// S144-U-915: the map is chosen by the game's family (lib/match_family.js
+// matchFamily: the core-pinned queue table, then the stored game mode), not a
+// hand-kept list. The old one held ARAM 100 / 450 / 920 and no-map 2400 /
+// 1700 / 1750, so an ARAM Clash (720) or custom ARAM game (queue 0, game mode
+// ARAM) drew its Howling Abyss positions on the Rift art, and a legacy 1710
+// Arena game drew map 30 positions past 22000 units on the Rift art too
+// (measured 2026-12-16 in data/rewind_history.db: 7 / 1 / 3 such games with
+// stored positions). Queue 100 is not in the table; its game mode ARAM reads
+// it.
+//   - Arena (any queue id, or game mode CHERRY / ARENA): a different map with
+//     no art mapping here, so no map.
+//   - Nexus Blitz (queue 1300 or game mode NEXUSBLITZ): map 21, no art here
+//     either (4 stored games), so no map.
+//   - ARAM Mayhem (every id lib/queue_names.js names ARAM Mayhem, or game
+//     mode KIWI): an event mode with no timeline frames stored (measured
+//     2026-10-04: zero timeline_frames rows for queue 2400), kept hidden.
+//   - every other ARAM family game: the ARAM map; anything else: the Rift.
+const _NB_MODE = "NEXUSBLITZ";
+const _MAYHEM_MODE = "KIWI";
 
-function mapKindForQueue(queueId) {
-  const q = Number(queueId);
-  if (NO_MAP_QUEUES.has(q)) return null;
-  return ARAM_QUEUES.has(q) ? "aram" : "sr";
+function _modeWord(gameMode) {
+  return typeof gameMode === "string" ? gameMode.trim().toUpperCase() : "";
+}
+
+function mapKindForQueue(queueId, gameMode) {
+  const gm = _modeWord(gameMode);
+  const qName = queueName(queueId);
+  if (qName === "ARAM Mayhem" || gm === _MAYHEM_MODE) return null;
+  if (qName === "Nexus Blitz" || gm === _NB_MODE) return null;
+  const fam = matchFamily(queueId, gameMode);
+  if (fam === "arena") return null;
+  return fam === "aram" ? "aram" : "sr";
 }
 
 // A DDragon version is dot-separated word segments (16.22.1, the ancient
@@ -210,7 +236,7 @@ function _median(xs) {
 // }
 function buildModel(match) {
   const d = match || {};
-  const kind = mapKindForQueue(d.queue_id);
+  const kind = mapKindForQueue(d.queue_id, d.game_mode);
   const empty = { hidden: true, kind, teamOf: new Map(), fountains: {},
                   windows: new Map(), samples: new Map(), flags: [] };
   if (!kind) return empty;

@@ -91,6 +91,12 @@ def _open(mock_server, pw_browser, mode, install_routes, ready):
     return ctx, page, errors
 
 
+# The page's own champion icon handlers: the hide, and the S144-U-704 swap
+# to "?" in the boxes whose missing-URL template is "?" (champ_select.js
+# _CSV_PORTRAIT_FALLBACK). Any other onerror on an icon is injected.
+_OWN_ONERROR = ["this.style.display='none'", "this.replaceWith('?')"]
+
+
 # Per mode: the selector of a cell whose index id is hostile, so the wait
 # knows that cell has painted its icon.
 _HOSTILE_CELL_IMG = {
@@ -125,6 +131,7 @@ def test_champion_icon_src_is_an_id_token(mock_server, pw_browser, mode, version
         got = page.evaluate(
             f"""() => {{
   const view = document.querySelector('{_VIEW}');
+  const _OWN = {json.dumps(_OWN_ONERROR)};
   const srcs = [...view.querySelectorAll('img')]
     .map((i) => i.getAttribute('src') || '')
     .filter((s) => s.includes('/img/champion/'));
@@ -133,7 +140,7 @@ def test_champion_icon_src_is_an_id_token(mock_server, pw_browser, mode, version
     injected: view.querySelectorAll('.inj').length,
     stray: [...view.querySelectorAll('img')]
       .filter((i) => (i.getAttribute('src') || '').includes('/img/champion/'))
-      .filter((i) => i.getAttribute('onerror') !== "this.style.display='none'").length,
+      .filter((i) => !_OWN.includes(i.getAttribute('onerror'))).length,
     pwned: document.body.dataset.pwned || null,
   }};
 }}"""

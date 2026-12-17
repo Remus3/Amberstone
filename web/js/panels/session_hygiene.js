@@ -23,13 +23,14 @@
 // outside renderSessionHygiene(), degraded text on error (never a raw error
 // string - repo Error-Handling rule).
 
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { escHtml } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'session-hygiene-card';
 const _TTL_MS = 5 * 60 * 1000;
 let _cache = null;
 let _ts = 0;
-let _inflight = false;
+const _GUARD = createGuardedFetch();
 let _sig = '';
 
 const _FACTOR_LABEL = {
@@ -292,35 +293,41 @@ function _signature(payload) {
   return sessionHygieneHtml(payload);
 }
 
+// S144-U-634: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js). Before, a module-wide in-flight flag was
+// cleared only when the request answered, and main.js renders this card
+// only when the Session view is activated: a request that never answered
+// kept the card hidden for the page life (every later visit returned at the
+// flag), and a failed answer painted the degraded line and asked nobody to
+// render again, so it stayed until the operator left the view and came
+// back. Now a request settles as failed after 15 s (the degraded line
+// paints), the card is held off 15 s, then asks again on its own, at most
+// 3 times in a row.
 export function renderSessionHygiene() {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
   const now = Date.now();
   if (_cache && (now - _ts) < _TTL_MS) { _paint(mount, _cache); return; }
-  if (_inflight) return;
-  _inflight = true;
   // ?ui_mock=1 audit path: the Session view's mock fixture carries, under
   // `session_hygiene`, what core.session_hygiene computes for the fixture's
   // own six games (S144-U-469); the UNKNOWN branch (Y-04) is driven by the
   // snapshot tests that route their own payload.
   const mock = !!(document.body && document.body.dataset.uiMock === '1');
-  const req = mock
-    ? fetch('/data/ui_mock/session.json', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : releaseBody(r)))
-        .then((d) => (d && d.session_hygiene) || null)
-    : fetch('/api/session-hygiene', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : releaseBody(r)));
-  req
-    .then((data) => {
-      if (data && data.ok !== false) {
-        _cache = data; _ts = Date.now();
-        _paint(mount, data);
-      } else {
-        _degraded(mount);
-      }
-    })
-    .catch(() => { _degraded(mount); })
-    .finally(() => { _inflight = false; });
+  const pick = (d) => {
+    const x = mock ? d.session_hygiene : d;
+    return (x && typeof x === 'object' && !Array.isArray(x)) ? x : null;
+  };
+  _GUARD.get(mock ? 'mock' : 'live',
+    mock ? '/data/ui_mock/session.json' : '/api/session-hygiene',
+    (d) => { const x = pick(d); return !!x && x.ok !== false; },
+    (d) => {
+      const data = pick(d);
+      _cache = data; _ts = Date.now();
+      // A painter error degrades the card, as the old fetch catch did.
+      try { _paint(mount, data); } catch (_e) { _degraded(mount); }
+    },
+    renderSessionHygiene,
+    () => { _degraded(mount); });
 }
 
 function _paint(mount, data) {
@@ -339,7 +346,8 @@ function _degraded(mount) {
 }
 
 export function _resetSessionHygiene() {
-  _cache = null; _ts = 0; _inflight = false; _sig = '';
+  _cache = null; _ts = 0; _sig = '';
+  _GUARD.reset();
 }
 
 export const __test = {

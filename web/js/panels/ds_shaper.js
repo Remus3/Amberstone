@@ -142,14 +142,21 @@ function _refresh(champion, mode, outEl) {
   }, _DEBOUNCE_MS);
 }
 
+// PURE. The spoken word for an axis field ("damage" -> "Damage"): the step
+// status sentence opens with it and each axis group is named by it
+// (S144-U-750), so the strip says one word per axis everywhere.
+export function shaperAxisWord(field) {
+  const f = String(field || '');
+  return f.charAt(0).toUpperCase() + f.slice(1);
+}
+
 // PURE. The sentence the strip's status region carries after one press
 // (S144-U-358). `before` / `after` are the knob values around the press. A
 // press that moves the level reads "<Axis> <n>", plus ", maximum" /
 // ", minimum" when it lands on the bound; a press the clamp stops reads
 // "<Axis> already at maximum, <n>" so the stopped press is not silent.
 export function shaperStepText(field, before, after) {
-  const f = String(field || '');
-  const axis = f.charAt(0).toUpperCase() + f.slice(1);
+  const axis = shaperAxisWord(field);
   const bound = (after >= KNOB_MAX) ? 'maximum' : ((after <= KNOB_MIN) ? 'minimum' : '');
   if (after === before) {
     return bound ? axis + ' already at ' + bound + ', ' + after : axis + ' ' + after;
@@ -166,6 +173,11 @@ function _buildAxis(ax, champion, mode, outEl, statusEl) {
   const wrap = document.createElement('div');
   wrap.className = 'bm-shaper-axis';
   wrap.dataset.axis = ax.field;
+  // S144-U-750: the axis is one group named by its word, so its level ("0")
+  // is read as that axis's; the abbreviated caption below (DMG / SURV /
+  // UTIL, spelled letter by letter) is that name and is not read again.
+  wrap.setAttribute('role', 'group');
+  wrap.setAttribute('aria-label', shaperAxisWord(ax.field));
 
   // BATCH A counter layout: the "- value +" counter on top, the cyan axis label
   // directly BELOW it (the operator EXAMPLE - a compact 2-row block), instead of
@@ -214,6 +226,7 @@ function _buildAxis(ax, champion, mode, outEl, statusEl) {
   const label = document.createElement('span');
   label.className = 'bm-shaper-label';
   label.textContent = ax.label;
+  label.setAttribute('aria-hidden', 'true');
 
   wrap.appendChild(counter);
   wrap.appendChild(label);
@@ -251,6 +264,10 @@ export function renderShaperStrip(rowEl, champion, mode) {
   // without it every click passed through the overlay to the game and the
   // counters never changed (clickthrough_zones.js ZONE_SELECTOR = [data-rc-zone]).
   strip.setAttribute('data-rc-zone', '');
+  // S144-U-750: the three axes are one group, "Build shaper" (the row's
+  // painted SHAPER label is wiped by the rebuild above, so nothing names it).
+  strip.setAttribute('role', 'group');
+  strip.setAttribute('aria-label', 'Build shaper');
 
   const out = document.createElement('div');
   out.className = 'bm-shaper-out';

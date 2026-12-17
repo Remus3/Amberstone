@@ -91,8 +91,12 @@ class AlertCadenceTests(unittest.TestCase):
         js = _read(GAUGE_JS)
         self.assertIn("data-og-alert=", js)
         # Without the tier in the sig, a threshold crossing on an otherwise
-        # unchanged tick would leave a stale alert in the DOM.
-        self.assertIn('`:${d.alert || ""}`', js)
+        # unchanged tick would leave a stale alert in the DOM. S144-U-616: the
+        # sig is the rendered markup itself, which carries data-og-alert.
+        start = js.index("function gaugesSig(")
+        body = js[start:js.index("\n}", start)]
+        self.assertIn("return gaugesHtml(dials);", body)
+        self.assertIn('data-og-alert="${d.alert || ""}"', js)
 
     def test_css_styles_both_tiers_without_moving_geometry(self):
         css = _read(GAUGE_CSS)
@@ -174,13 +178,15 @@ class NextBuyModuleTests(unittest.TestCase):
 
     def test_widget_is_widened_to_fit_the_longest_value(self):
         """Widen-to-fit law (overlay.css): the default 210px ellipsised
-        "Farsight Alteration"."""
+        "Farsight Alteration", and 260px still cut "Blade of The Ruined
+        King" and 17 more Rift / ARAM item names (S144-U-698, measured in
+        tests/snapshot_panels/test_overlay_next_buy_names_fit_s144u698.py)."""
         css = _read(ROOT / "web" / "css" / "overlay.css")
         self.assertIn('data-ovx-id="w-nextbuy"', css)
         m = re.search(
             r'data-ovx-id="w-nextbuy"\]\s*\{\s*--ovx-w:\s*(\d+)px', css)
         self.assertTrue(m, "w-nextbuy must set --ovx-w")
-        self.assertGreaterEqual(int(m.group(1)), 260)
+        self.assertGreaterEqual(int(m.group(1)), 330)
 
     def test_html_is_escaped(self):
         js = _read(PANEL_JS)

@@ -27,6 +27,7 @@ builder writes (dashboard/builders_home.py: mode + mode_subtype, two-digit
 minutes, a CS rate) and two long champion display names. No game data.
 """
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -186,7 +187,15 @@ def test_recent_card_layout_follows_its_width(measured, mock_server,
         assert champ["fs"] == got["fsMd"], (champ["fs"], got["fsMd"])
         assert meta["fs"] == got["fsSm"], (meta["fs"], got["fsSm"])
     # The authored desktop and companion cards are untouched: one row,
-    # 63 px tall with the served fixture.
+    # 65 px tall with the served fixture on Windows. S144-U-658: the served
+    # rows now carry the builder's duration_s / cs / cs_per_min, so the meta
+    # line joins "ARAM Classic", "20m" and "1.5/min" with U+00B7 dots; the
+    # RM-1078 stub font maps only U+0020..U+007E, so the host's fallback face
+    # draws the dots and sets the line (22 -> 24 px on Windows, the card
+    # 63 -> 65). As with RM-1657, only Windows pins the number; every host
+    # pins one height for all three cards.
     if state == "served" and vp in ((1920, 920), (1536, 864), (923, 1280)):
-        assert [round(c["card"]["h"]) for c in got["cards"]] == [63] * 3, (
-            vp, [c["card"]["h"] for c in got["cards"]])
+        hs = [round(c["card"]["h"]) for c in got["cards"]]
+        assert len(set(hs)) == 1, (vp, hs)
+        if sys.platform == "win32":
+            assert hs == [65] * 3, (vp, [c["card"]["h"] for c in got["cards"]])

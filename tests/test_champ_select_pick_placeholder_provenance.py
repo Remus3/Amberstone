@@ -82,6 +82,9 @@ def _foreach_statement(src: str, anchor: str) -> str:
 
 
 def _pick_fallback_block(src: str) -> str:
+    """The role-match pick pad. It and the `allPicks.forEach(` WHY THESE
+    loop are cut from the body of _csvRenderPickBan, so this file moves with
+    that function (docs/WEB_JS_SPLIT_PLAN.md CS-7 lists it as coupled)."""
     return _map_statement(src, "const roleMatchPicks =")
 
 
@@ -116,15 +119,24 @@ class StaticSourceGuards(unittest.TestCase):
 
 @unittest.skipUnless(_NODE, "node not on PATH")
 class PickProvenanceBehaviorTests(unittest.TestCase):
-    """Extract the real placeholder table + pick-pad + reason-line loop and
-    run them in node against the live-reproduced thin payload (1 pick) and a
-    fat payload (3 picks)."""
+    """Extract the real pick-pad + reason-line loop and run them in node
+    against the live-reproduced thin payload (1 pick) and a fat payload
+    (3 picks).
+
+    S144-U-713 retired the _PB_PLACEHOLDERS table from champ_select.js (the
+    ban row was its last reader), so the harness defines a stand-in with the
+    retired table's BOT champions: a pad that went back to borrowing one
+    would still draw Vayne / Kai'Sa and fail here."""
 
     @classmethod
     def setUpClass(cls) -> None:
         src = _read_source()
-        start = src.index("const _PB_PLACEHOLDERS =")
-        pb = src[start:_match_all(src, src.index("{", start)) + 1]
+        pb = (
+            "const _PB_PLACEHOLDERS = {BOT: {"
+            "performance: {champId: 51, champName: 'Caitlyn', reason: 'r'},"
+            " mastery: {champId: 67, champName: 'Vayne', reason: 'r'},"
+            " meta: {champId: 145, champName: \"Kai'Sa\", reason: 'r'}}}"
+        )
         picks_block = _pick_fallback_block(src)
         expl_block = _foreach_statement(src, "allPicks.forEach(")
         harness = (

@@ -3,14 +3,14 @@
   "note": "Mock fixture for the Home view (state-coverage check 5/7 per docs/UI_SCALE_SPEC_V2.md page #6, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle.",
   "today": {
     "games": 4,
-    "total_kda": "32/14/47",
-    "avg_kda": 5.64,
+    "total_kda": "30/18/54",
+    "avg_kda": 4.67,
     "grades": {"S": 1, "A": 2, "B": 1},
-    "modes": {"ARAM": 2, "Ranked Solo": 1, "Arena": 1}
+    "modes": {"ARAM": 2, "SR": 1, "ARENA": 1}
   },
   "streaks": {
     "play_days": 5,
-    "good_grades": 3
+    "good_grades": 2
   },
   "last20": {
     "results": ["W", "L", "W", "W", "L", "W", "W", "W", "L", "W", "L", "W", "W", "W", "L", "W", "L", "W", "W", "L"],
@@ -19,18 +19,14 @@
     "win_rate": 65.0
   },
   "recent": [
-    {"champion": "Jinx",        "mode": "ARAM",        "kda": "12/3/8",  "grade": "S",  "items": [3094, 3006, 3144, 3072, 3046, 3158], "timestamp": "2026-05-22 15:42:00"},
-    {"champion": "Senna",       "mode": "ARAM",        "kda": "5/8/22",  "grade": "A",  "items": [3107, 3504, 3158, 6676, 3050],       "timestamp": "2026-05-22 15:14:00"},
-    {"champion": "Kai'Sa",      "mode": "Ranked Solo", "kda": "9/4/11",  "grade": "A-", "items": [3006, 3094, 3144, 3036, 3072, 3046], "timestamp": "2026-05-22 12:55:00"},
-    {"champion": "RenataGlasc", "mode": "Arena",       "kda": "4/3/13",  "grade": "B+", "items": [223742, 223107, 223504],             "timestamp": "2026-05-22 12:18:00"},
-    {"champion": "Tristana",    "mode": "ARAM",        "kda": "11/3/8",  "grade": "A",  "items": [3094, 3006, 3072, 3046, 3036, 3158], "timestamp": "2026-05-22 11:48:00"}
+    {"timestamp": "2026-05-22 15:14:00", "mode": "ARAM",  "champion": "Senna",        "grade": "A", "kda": "5/8/22", "duration_s": 1236, "label": "GREAT - above baseline, one area to sharpen",  "cs": 30,  "cs_per_min": 1.5, "items": [3107, 3504, 3158, 6676, 3050, 0],    "mode_subtype": "Classic", "win": true},
+    {"timestamp": "2026-05-22 12:55:00", "mode": "SR",    "champion": "Kai'Sa",       "grade": "A", "kda": "9/4/11", "duration_s": 1931, "label": "GREAT - above baseline, one area to sharpen",  "cs": 260, "cs_per_min": 8.1, "items": [3006, 3094, 3144, 3036, 3072, 3046], "mode_subtype": null,      "win": true},
+    {"timestamp": "2026-05-22 12:18:00", "mode": "ARENA", "champion": "Renata Glasc", "grade": "B", "kda": "4/3/13", "duration_s": 1150, "label": "SOLID - on track, tighten fundamentals",       "cs": 0,   "cs_per_min": 0.0, "items": [223742, 223107, 223504, 0, 0, 0],    "mode_subtype": null,      "win": false}
   ],
   "this_week": [
-    {"champion": "Jinx",        "games": 6, "avg_kda": 9.2, "kills": 55, "deaths": 22, "assists": 48, "cs_total": 1340, "cs_per_min": 7.4, "best_grade": "S"},
-    {"champion": "Kai'Sa",      "games": 4, "avg_kda": 4.8, "kills": 32, "deaths": 15, "assists": 40, "cs_total": 920,  "cs_per_min": 8.1, "best_grade": "A"},
-    {"champion": "Tristana",    "games": 3, "avg_kda": 5.3, "kills": 28, "deaths": 9,  "assists": 19, "cs_total": 580,  "cs_per_min": 6.9, "best_grade": "A"},
-    {"champion": "Senna",       "games": 2, "avg_kda": 3.4, "kills": 12, "deaths": 8,  "assists": 27, "cs_total": 0,    "cs_per_min": 0,   "best_grade": "B"},
-    {"champion": "RenataGlasc", "games": 1, "avg_kda": 5.7, "kills": 4,  "deaths": 3,  "assists": 13, "cs_total": 0,    "cs_per_min": 0,   "best_grade": "B"}
+    {"champion": "Jinx",     "games": 6, "avg_kda": 9.17, "kills": 52, "deaths": 12, "assists": 58, "cs_total": 1340, "cs_per_min": 7.4, "best_grade": "S", "modes": ["ARAM", "SR"]},
+    {"champion": "Kai'Sa",   "games": 4, "avg_kda": 4.8,  "kills": 32, "deaths": 15, "assists": 40, "cs_total": 920,  "cs_per_min": 8.1, "best_grade": "A", "modes": ["SR"]},
+    {"champion": "Tristana", "games": 3, "avg_kda": 5.22, "kills": 28, "deaths": 9,  "assists": 19, "cs_total": 580,  "cs_per_min": 6.9, "best_grade": "A", "modes": ["ARAM"]}
   ],
   "trends": {
     "cs_per_min": [
@@ -84,9 +80,11 @@
   },
   "tonight_pick": {
     "champion": "Jinx",
-    "reason": "9.2 KDA over 6 games this week",
-    "modes": ["Ranked Solo", "ARAM"],
+    "avg_kda": 9.17,
+    "games": 6,
     "grade": "S",
+    "modes": ["ARAM", "SR"],
+    "reason": "9.2 KDA over 6 games this week",
     "tips": {
       "good": "9.2 avg KDA over 6 games",
       "bad": "2.0 deaths per game",

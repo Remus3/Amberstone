@@ -31,11 +31,21 @@
 // 0..1 win rate is the dim "-" with no bar; counts never go through "| 0"; a
 // null, scalar or nameless layer row is skipped instead of throwing out of
 // the champ-select render; the painted card keys the repaint.
+//
+// S144-U-633: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js). Before, a request that never answered
+// pinned its draft in flight for the page life (the card stayed hidden), and
+// a failed answer asked nobody to render again: champ select renders only on
+// an LCU change, so the card stayed hidden until the draft moved, and each
+// unrelated re-render re-asked with no back-off. Now a request settles as
+// failed after 15 s, a failed draft is held off 15 s and then asks the
+// caller to render once more, at most 3 times in a row.
 
-import { releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
+
 
 const _DS_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _DS_INFLIGHT = Object.create(null);
+const _DS_GUARD = createGuardedFetch();
 const _DS_TS = Object.create(null);
 const _DS_SIG = Object.create(null);
 const _DS_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
@@ -219,8 +229,7 @@ export function fetchDraftScore(allyIds, enemyIds, queueIds, onLand) {
   const key = _cacheKey(allyIds, enemyIds, queueIds);
   const fresh = _DS_CACHE[key] && _DS_TS[key]
     && (Date.now() - _DS_TS[key]) < _DS_TTL_MS;
-  if (fresh || _DS_INFLIGHT[key]) return;
-  _DS_INFLIGHT[key] = true;
+  if (fresh || _DS_GUARD.busy(key)) return;
   const params = { ally: allyIds.join(',') };
   if (Array.isArray(enemyIds) && enemyIds.length === 5) {
     params.enemy = enemyIds.join(',');
@@ -229,17 +238,15 @@ export function fetchDraftScore(allyIds, enemyIds, queueIds, onLand) {
     params.queue = queueIds.join(',');
   }
   const qs = new URLSearchParams(params);
-  fetch('/api/draft-score?' + qs.toString(), { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _DS_INFLIGHT[key] = false;
-      if (data && data.ok !== false) {
-        _DS_CACHE[key] = data;
-        _DS_TS[key] = Date.now();
-        if (typeof onLand === 'function') onLand();
-      }
-    })
-    .catch(() => { _DS_INFLIGHT[key] = false; });
+  const land = () => { if (typeof onLand === 'function') onLand(); };
+  _DS_GUARD.get(key, '/api/draft-score?' + qs.toString(),
+    (data) => data.ok !== false,
+    (data) => {
+      _DS_CACHE[key] = data;
+      _DS_TS[key] = Date.now();
+      land();
+    },
+    land);
 }
 
 export function getCachedDraftScore(allyIds, enemyIds, queueIds) {
@@ -273,7 +280,7 @@ export function renderDraftScore(blockEl, payload) {
 
 export function _resetDraftScore() {
   for (const k of Object.keys(_DS_CACHE)) delete _DS_CACHE[k];
-  for (const k of Object.keys(_DS_INFLIGHT)) delete _DS_INFLIGHT[k];
+  _DS_GUARD.reset();
   for (const k of Object.keys(_DS_TS)) delete _DS_TS[k];
   for (const k of Object.keys(_DS_SIG)) delete _DS_SIG[k];
 }

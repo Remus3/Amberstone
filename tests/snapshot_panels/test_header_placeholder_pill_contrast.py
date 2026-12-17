@@ -158,10 +158,12 @@ def test_every_header_line_reaches_its_floor(theme, vp, measured,
     got = _get(measured, mock_server, pw_browser, theme, vp)
     lines = got["lines"]
     ids = {ln["id"] for ln in lines}
-    # The three placeholders are on the page, so an empty read cannot pass.
-    assert {"zone-label", "cs-val", "vis-val"} <= ids, ids
-    assert any(ln["id"] == "cs-pill" and ln["text"] == "CS"
-               for ln in lines), lines
+    # The zone placeholder is on the page, so an empty read cannot pass.
+    # S144-U-760: the CS and vision pills are operator-hidden in every
+    # state, their placeholders included, so neither paints a line.
+    assert "zone-label" in ids, ids
+    assert not ids & {"cs-val", "vis-val"}, ids
+    assert not any(ln["cls"] == "cs-label" for ln in lines), lines
     bad = []
     for ln in lines:
         assert ln["bg"] is not None, (theme, ln)
@@ -178,7 +180,10 @@ def test_every_header_line_reaches_its_floor(theme, vp, measured,
 def test_zone_and_cs_placeholders_are_faint_text_on_a_faded_fill(
         theme, measured, mock_server, pw_browser):
     got = _get(measured, mock_server, pw_browser, theme, _VIEWPORTS[0])
-    for key in ("zone", "cs"):
+    # S144-U-760: the CS placeholder is gone (operator hide, every state);
+    # its S144-U-240 faint-text rule stays for a future un-hide.
+    assert not got["cs"]["shown"], (theme, got["cs"])
+    for key in ("zone",):
         p = got[key]
         assert p["shown"], (theme, key, p)
         assert "hidden" in p["cls"].split(), (theme, key, p)
@@ -186,7 +191,6 @@ def test_zone_and_cs_placeholders_are_faint_text_on_a_faded_fill(
         assert p["color"] == got["faint"], (theme, key, p, got["faint"])
         # The fill stays a translucent tint, never a solid chip.
         assert 0 < p["bg"][3] < 1, (theme, key, p)
-    assert got["csVal"] == got["faint"], (theme, got["csVal"])
 
 
 @pytest.mark.parametrize("theme", _THEMES)

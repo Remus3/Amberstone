@@ -154,5 +154,7 @@ def test_ui_version_delegates_and_the_page_polls_every_4s():
     body = routes.split("def _serve_ui_version", 1)[1].split("\ndef ", 1)[0]
     assert "compute_asset_hash()" in body
     js = _read("web/js/main.js")
-    assert 'fetch("/api/ui-version"' in js
+    # S144-U-649: the poll reads /api/ui-version through autoReload's
+    # bounded reader (a timed-out fetch) instead of a bare fetch.
+    assert '_getJsonBounded("/api/ui-version")' in js
     assert "setInterval(check, 4000)" in js

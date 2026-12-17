@@ -444,12 +444,47 @@ body > header { transition: height 180ms ease; }
 .replay-map-flags:empty { display: none; }
 /* /RM-612 */
 
+/* S144-U-879: flex: 1 0 auto, not flex: 1 (basis 0). The pane scrolls
+ * (RM-1019), so once its children overflow a basis-0 wrap shrank to the
+ * 360px floor and scrolled the last players inside it: two scrollers on
+ * one axis, and an unnamed Tab stop. It still grows into free room, but
+ * never shrinks under its rows; overflow: auto stays for the sideways
+ * scroll (RM-1777). Pin: test_replay_grid_one_scroll_s144u879.py. */
 .replay-grid-wrap {
-  flex: 1; overflow: auto;
+  flex: 1 0 auto; overflow: auto;
   border-radius: var(--panel-radius-sm);
   min-height: 360px;
   /* S144-U-185: sizes the grid note to the visible pane (cqw below). */
   container-type: inline-size;
+}
+/* S144-U-890: where the table fits (dev.js marks data-xscroll="false") the
+ * wrap clips instead of scrolling. clip is no scroll container, so the
+ * sticky head cells stick to the scrolling pane and stay in view down a
+ * 16-player Arena scoreboard; the rounded clip is kept. Where the table is
+ * wider the wrap keeps overflow: auto and its sideways scroll (RM-1777).
+ * Pin: test_replay_grid_sticky_head_s144u890.py. */
+.replay-grid-wrap[data-xscroll="false"] { overflow: clip; }
+/* The pinned head's inset: the top padding of the box it sticks to, the
+ * pane (padding above) here, the view section below 720 px (rule there). */
+.replay-main-pane { --replay-head-inset: var(--panel-padding); }
+/* S144-U-880: a sideways-scrolling wrap is a Tab stop; it draws the system
+ * ring, not the UA one (near-black here). Outer: an inset shadow paints
+ * under the opaque sticky head cells and the row tints. The pane's padding
+ * holds it. Pin: test_replay_grid_scroll_stop_named_s144u880.py. */
+.replay-grid-wrap:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* S144-U-885: a view that scrolls with no control inside (the TFT Post Game
+ * Review at 1600 and 1280 wide) is a Tab stop too. Same ring, outer: an
+ * inset one paints under the opaque cards that scroll past the 2 px edge.
+ * z-index lifts the bottom edge over the footer that follows (the section
+ * is a flex item of body, so no position change and no new containing
+ * block). Pin: test_implicit_scroll_stops_ring_s144u885.py. */
+.view-section:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  z-index: 1;
 }
 /* RM-1785: narrow windows and high zoom (300% of the 1920x920 baseline
  * is 640 wide, 400% is 480; WCAG 1.4.10 reflows at 320) - the 720px line
@@ -488,6 +523,9 @@ body > header { transition: height 180ms ease; }
     overflow-x: clip;
     overflow-y: visible;
     padding: var(--panel-padding-comp);
+    /* S144-U-890: the pane no longer scrolls, so the head sticks to the
+     * view section: its top padding (#view-replay, above). */
+    --replay-head-inset: var(--space-4);
   }
 }
 .replay-grid {
@@ -500,10 +538,23 @@ body > header { transition: height 180ms ease; }
   text-align: left;
   padding: var(--space-2) var(--panel-gap-tight);
   background: var(--surface-head);
-  position: sticky; top: 0;
+  /* S144-U-890: a sticky box stops at its scroller's padding edge, so a
+   * top of 0 left the pane's top padding as a strip where rows slid past
+   * above the pinned head. Minus that padding pins it to the visible top
+   * edge. 0 inside the wrap (no padding, no y scroll there). */
+  position: sticky; top: calc(-1 * var(--replay-head-inset, 0px));
   font-size: var(--fs-xs); letter-spacing: 0.1em;
   color: var(--text-dim);
   text-transform: uppercase;
+}
+/* S144-U-893: where the table scrolls sideways the wrap is the head's scroll
+ * container and never scrolls on y, so the sticky top above cannot follow
+ * the page. dev.js _replayGridSyncHead sets --replay-head-shift (how far the
+ * table's top has gone above the visible top edge, held inside the table)
+ * and the head cells move down by it. Pin:
+ * test_replay_grid_xscroll_head_s144u893.py. */
+.replay-grid-wrap[data-xscroll="true"] .replay-grid th {
+  transform: translateY(var(--replay-head-shift, 0px));
 }
 .replay-grid td {
   padding: var(--space-2) var(--panel-gap-tight);
@@ -516,6 +567,21 @@ body > header { transition: height 180ms ease; }
 .replay-grid tr.won  { background: var(--good-soft); }
 .replay-grid tr.lost { background: var(--bad-soft); }
 .replay-col-team   { width: 32px; }
+/* S144-U-782: the team cell paints its one letter (aria-hidden, hover
+ * title) and names the side with this visually hidden word ("Blue" /
+ * "Red" / "Unknown"), so the column keeps its 32px width. */
+.replay-grid .replay-team-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .replay-col-champ  { display: flex; align-items: center; gap: var(--space-2); }
 .replay-col-num    { text-align: right; width: 90px; }
 .replay-col-items  { padding: var(--space-1) var(--space-2); }

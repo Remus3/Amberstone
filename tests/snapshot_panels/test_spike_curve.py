@@ -230,17 +230,23 @@ def test_item_minutes_threaded_through_ctx():
 
 
 def test_mode_map_covers_supported_modes():
-    """The mode mapping in active_match.js must cover the same set the
-    backend supports: SR, ARAM, ARENA, BRAWL. TFT / KIWI variants
-    should be silently skipped (the backend returns 400 for them)."""
+    """The mode mapping in active_match.js asks only modes the backend
+    supports (SR, ARAM, ARENA, BRAWL). TFT / KIWI variants should be
+    silently skipped (the backend returns 400 for them).
+
+    S144-U-681: RC's brawl mode_key maps to SR, not BRAWL. It is URF /
+    ARURF / ONEFORALL / GAMEMODEX / NEXUSBLITZ on SR items, scored as SR by
+    coaches/brawl_coach.py _ds_engine_mode; the engine reads BRAWL as
+    DDragon map 35 (Riot's own Brawl, MODE_UNSUPPORTED in RC)."""
     src = _read(ACTIVE_MATCH_JS)
     m = re.search(r"_SPK_MODE_MAP\s*=\s*\{(.*?)\};", src, re.DOTALL)
     assert m, "_SPK_MODE_MAP not found in active_match.js"
-    block = m.group(1)
-    for backend_mode in ("SR", "ARAM", "ARENA", "BRAWL"):
-        assert backend_mode in block, (
-            f"_SPK_MODE_MAP missing backend mode {backend_mode!r}"
-        )
+    pairs = dict(re.findall(r"(\w+):\s*\"(\w+)\"", m.group(1)))
+    assert pairs == {
+        "sr": "SR", "classic": "SR", "aram": "ARAM", "arena": "ARENA",
+        "cherry": "ARENA", "brawl": "SR",
+    }, pairs
+    assert set(pairs.values()) <= {"SR", "ARAM", "ARENA", "BRAWL"}
 
 
 def test_no_em_or_en_dashes_in_new_files():

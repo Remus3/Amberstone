@@ -131,7 +131,10 @@
   color: var(--text-faint, #9ca3af);
   line-height: 1.5;
 }
-#bi-bench-mount .cb-empty {
+/* S144-U-692: the loading line a mode paints while its answer is out
+ * reads as the empty / unavailable lines do. */
+#bi-bench-mount .cb-empty,
+#bi-bench-mount .cb-loading {
   font-size: var(--fs-sm, 18px);
   color: var(--text-faint, #9ca3af);
   padding: var(--space-5, 24px) 0;

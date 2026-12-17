@@ -59,6 +59,7 @@ import { resolveChampNames } from './cc_conditional_pressure.js';
 import { findLocalCell } from '../lib/local_cell.js';
 import { champDisplayName } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
+import { dsModeForQueue } from '../lib/ds_queue_mode.js';
 
 const _DSM_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSM_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -364,6 +365,18 @@ function _enemyRows(cs) {
   return out;
 }
 
+// S144-U-686: how many committed enemies cs names, uncapped (the same cell
+// test as _enemyRows). An Arena roster runs past the grid's five rows, and
+// the grid's title says how many of these it shows.
+function _committedEnemyCount(cs) {
+  const raw = (cs && Array.isArray(cs.their_team)) ? cs.their_team : [];
+  let n = 0;
+  for (const p of raw) {
+    if (p && typeof p === "object" && ((p.championId | 0) || 0) > 0) n += 1;
+  }
+  return n;
+}
+
 // F5: index of the ROLE-MATCHED lane opponent. Falls back to the first
 // committed enemy when the operator's role is unknown (ARAM / Arena report
 // NONE) or no enemy declares the matching role - which reproduces the
@@ -475,7 +488,7 @@ export function getDsMatchupCacheCount() {
 // changes the rendered card should change the sig so an unchanged payload
 // skips the innerHTML rebuild. S144-U-434: the head is the painted view
 // itself, so a notes- or full-combo-only refetch repaints.
-function _signature(payload, grid) {
+function _signature(payload, grid, total) {
   const view = dsMatchupView(payload);
   const reason = _isRow(payload) ? _text(payload.reason) : "";
   const head = view ? JSON.stringify(view) : (reason ? `_${reason}` : "_empty");
@@ -492,7 +505,14 @@ function _signature(payload, grid) {
     !!(c && c.isLane),
     dsMatchupView(c && c.payload),
   ]));
-  return head + "#" + tail;
+  return head + "#" + tail + "#" + _shownOf(cells.length, total);
+}
+
+// S144-U-686: " - 5 of 12 shown" when the grid left committed enemies out,
+// "" when it shows them all or the count is not a whole number above it.
+function _shownOf(shown, total) {
+  if (!Number.isInteger(total) || total <= shown || shown < 1) return "";
+  return ` - ${shown} of ${total} shown`;
 }
 
 // HTML-escape the small free-form strings (champ names, notes) the backend
@@ -544,7 +564,7 @@ function _notesHtml(view, champA, champB) {
 // visibly agree about which pairing the swing bar above describes. A cell
 // whose fetch has not landed renders a muted placeholder rather than
 // reflowing the grid when it arrives (no-reflow-on-data-absence).
-function _gridHtml(grid) {
+function _gridHtml(grid, total) {
   const cells = Array.isArray(grid) ? grid : [];
   if (cells.length < 2) return "";  // a lone enemy IS the headline card
   // C-09: every handed row renders, INCLUDING one whose fetch is still in
@@ -605,9 +625,11 @@ function _gridHtml(grid) {
       + `</li>`
     );
   }).join("");
-  const title = roleMatched
+  // S144-U-686: a grid capped below the committed roster (Arena) says how
+  // many of the enemies it shows, in the title and so in the list's name.
+  const title = (roleMatched
     ? "Enemy team - lane opponent marked"
-    : "Enemy team";
+    : "Enemy team") + _shownOf(cells.length, total);
   // S144-U-394: the list is named by the title it paints (an aria-label, not
   // an id reference: the card can mount in more than one block), and the
   // painted title is aria-hidden so a reader hears it once, as the list's
@@ -623,12 +645,13 @@ function _gridHtml(grid) {
 // Render the matchup card into the provided element. payload is the backend
 // response for the LANE opponent (may be null on cold-load); grid is the
 // optional per-enemy severity list. Hides when dsMatchupView() keeps no
-// reading and there is no roster to scaffold.
-export function renderDsMatchup(blockEl, payload, grid) {
+// reading and there is no roster to scaffold. total (optional, S144-U-686)
+// is the committed enemy count the grid was cut from.
+export function renderDsMatchup(blockEl, payload, grid, total) {
   if (!blockEl) return;
   const cells = Array.isArray(grid) ? grid : [];
   const sigKey = blockEl.id || "_dsm_default";
-  const sig = _signature(payload, cells);
+  const sig = _signature(payload, cells, total);
   const view = dsMatchupView(payload);
   const ok = !!view;
   // C-09 no-reflow gate. Collapsing is correct ONLY for truly-no-data-anywhere
@@ -677,7 +700,7 @@ export function renderDsMatchup(blockEl, payload, grid) {
     return `<span class="dsm-swing-pct">${pct}% removed</span>`;
   };
   const notes = ok ? _notesHtml(view, champA, champB) : "";
-  const gridHtml = _gridHtml(cells);
+  const gridHtml = _gridHtml(cells, total);
   const laneRole = _esc(_roleShort(laneCell && laneCell.role));
   const laneTag = laneRole
     ? `<span class="dsm-head-lane">${laneRole} lane</span>`
@@ -753,7 +776,9 @@ export function renderDsMatchupForChampSelect(cs, blockId) {
     block.hidden = true;
     return;
   }
-  const mode = "SR";
+  // S144-U-677: the mode of the game cs describes (Active Match passes the
+  // live game's queue_id), not a fixed SR.
+  const mode = dsModeForQueue(cs.queue_id);
   const laneIdx = _laneOpponentIdx(rows, _myRole(cs));
   const grid = [];
   for (let i = 0; i < rows.length; i += 1) {
@@ -779,7 +804,7 @@ export function renderDsMatchupForChampSelect(cs, blockId) {
   // resolved enemy is the same fallback _laneOpponentIdx already uses.
   const lane = grid.find((c) => c.isLane) || grid[0];
   lane.isLane = true;
-  renderDsMatchup(block, lane.payload, grid);
+  renderDsMatchup(block, lane.payload, grid, _committedEnemyCount(cs));
 }
 
 // Re-render hook fired when a fetch lands. The orchestrator wires the real
@@ -829,6 +854,7 @@ export const __test = {
   _roleShort,
   _myRole,
   _enemyRows,
+  _committedEnemyCount,
   _laneOpponentIdx,
   _severity,
   _severityOfView,

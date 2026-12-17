@@ -32,6 +32,7 @@
 // branch and choice lists are skipped, never thrown on.
 
 import { directivesAllowed } from '../lib/live_directive_gate.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const WRAP_ID = 'lm-branch-review';
 const LIST_ID = 'lm-br-list';
@@ -214,6 +215,10 @@ export function renderBranchReview(data, state) {
   note.hidden = v.note === '';
   note.textContent = v.note;
   list.innerHTML = v.html;
+  // S144-U-774: no rows, no list - an empty <ol> reads "list, 0 items"
+  // beside the card's own empty line. The list is named by the card head
+  // (web/index.html aria-labelledby="lm-br-h") whenever it shows.
+  list.hidden = v.html === '';
   _lastSig = sig;
 }
 
@@ -248,7 +253,7 @@ export function refreshBranchReview(state, runId) {
     req = Promise.reject(err);
   }
   return req
-    .then((r) => ((r && r.ok) ? r.json() : null))
+    .then((r) => ((r && r.ok) ? r.json() : releaseBody(r)))  // RM-2174
     .then((data) => paint(data))
     .catch(() => paint(null))
     .finally(() => {

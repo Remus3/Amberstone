@@ -21,7 +21,8 @@ transparent background.
 Drive path mirrors test_active_match_view.py (C2):
 /?ui_mock=1&mode=sr&overlay=1. The forced applyView("active-match") fires
 _amMockLoad, which fetches /data/ui_mock/active_match_sr.json and renders
-the CALL pane with phase=InProgress - we wait on that #am-sub stamp.
+the CALL pane with phase=InProgress - we wait on the #am-sub
+data-am-state="live" stamp (S144-U-832).
 
 Also covered: the panel-set deltas (coach core persists; build adds w-build,
 threat adds w-threat + drops choices), the ovscale body-zoom of the field, the
@@ -96,10 +97,10 @@ def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1",
     page.goto(mock_server.url + "/" + query,
               wait_until="domcontentloaded", timeout=15_000)
     # Wait for the ui_mock active-match fixture render to land (the
-    # isLive branch stamps "phase InProgress" into #am-sub).
+    # isLive branch stamps data-am-state="live" on #am-sub, S144-U-832).
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
     return ctx, page, errors
@@ -773,7 +774,7 @@ def test_overlay_pulse_suppressed_when_toggle_off(mock_server, pw_browser):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.querySelector('#am-sub') && "
-            "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+            "document.querySelector('#am-sub').dataset.amState === 'live'",
             timeout=10_000,
         )
         # Let the initial mock-render pulse window + throttle expire.
@@ -826,7 +827,7 @@ def test_overlay_s0_pulse_rations_sustained_choices_via_producer(mock_server, pw
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.querySelector('#am-sub') && "
-            "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+            "document.querySelector('#am-sub').dataset.amState === 'live'",
             timeout=10_000,
         )
         # Drive the REAL producer three times: (1) a non-choices action forces
@@ -883,7 +884,7 @@ def test_no_overlay_param_keeps_normal_shell(mock_server, pw_browser):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.querySelector('#am-sub') && "
-            "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+            "document.querySelector('#am-sub').dataset.amState === 'live'",
             timeout=10_000,
         )
         assert page.evaluate("document.body.dataset.shell || ''") == ""
@@ -1024,7 +1025,7 @@ def _open_overlay_scaled(pw_browser, mock_server, query, vw, vh):
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
     return ctx, page, errors

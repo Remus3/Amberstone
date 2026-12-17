@@ -26,20 +26,43 @@
 // ASCII only, sig-dedup gate, no DOM writes outside renderSpikeMarkers().
 // Mirrors the cc_conditional_pressure.js / spike_curve.js patterns.
 
-import { releaseBody } from '../lib/helpers.js';
-
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 const _SPM_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _SPM_INFLIGHT = Object.create(null);
+// S144-U-642: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js). Before, an in-flight flag was cleared only
+// when the request answered, and active_match.js asks only from a render:
+// a request that never answered hid the strip for the page life (every
+// later render for the same key returned at the flag), a failed answer
+// (a 503 while the DS engine is down, a network error) asked nobody to
+// render again on a quiet page, and a busy page re-asked the failed key on
+// every state tick with no back-off. Now a request settles as failed after
+// 15 s, the key is held off 15 s, then the strip re-renders from its newest
+// inputs (onLand) on its own, at most 3 times in a row.
+const _SPM_GUARD = createGuardedFetch();
 const _SPM_TS = Object.create(null);
 const _SPM_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _SPM_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 
-function _cacheKey(champion, level, itemCount, mode) {
+// S144-U-615: the key carries the SORTED owned ids, as the backend's does
+// (dashboard/routes_spike_markers.py _cache_key). Keyed on the finished
+// count alone, a component buy at the same level kept the old answer, so
+// every cell's dps_at stayed the previous build's and nothing asked again.
+function _idsKey(itemIds) {
+  if (!Array.isArray(itemIds)) return "";
+  return itemIds
+    .map((id) => String(id == null ? "" : id).trim())
+    .filter((s) => s !== "")
+    .sort()
+    .join(",");
+}
+
+function _cacheKey(champion, level, itemCount, mode, itemIds) {
   return [
     String(champion || ""),
     +level || 0,
     +itemCount || 0,
     String(mode || "SR").toUpperCase(),
+    _idsKey(itemIds),
   ].join("|");
 }
 
@@ -48,14 +71,14 @@ function _cacheKey(champion, level, itemCount, mode) {
 // list (threaded to the DS curve for dps_at); itemCount is the finished-
 // legendary count (optional - backend proxies from itemIds when absent).
 // Returns nothing; caller re-renders on the next tick once the cache
-// lands. ``onLand`` optional re-render callback.
+// lands. ``onLand`` optional re-render callback; it also runs once after a
+// failed answer's back-off (S144-U-642), so the caller asks again.
 export function fetchSpikeMarkers(champion, level, itemIds, mode, itemCount, onLand) {
   if (!champion) return;
-  const key = _cacheKey(champion, level, itemCount, mode);
+  const key = _cacheKey(champion, level, itemCount, mode, itemIds);
   const fresh = _SPM_CACHE[key] && _SPM_TS[key]
                 && (Date.now() - _SPM_TS[key]) < _SPM_TTL_MS;
-  if (fresh || _SPM_INFLIGHT[key]) return;
-  _SPM_INFLIGHT[key] = true;
+  if (fresh) return;
   const params = {
     champion: String(champion),
     level: String(+level || 1),
@@ -68,21 +91,24 @@ export function fetchSpikeMarkers(champion, level, itemIds, mode, itemCount, onL
     params.item_count = String(+itemCount);
   }
   const qs = new URLSearchParams(params);
-  fetch("/api/spike-markers?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _SPM_INFLIGHT[key] = false;
-      if (data) {
-        _SPM_CACHE[key] = data;
-        _SPM_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _SPM_INFLIGHT[key] = false; });
+  const land = (typeof onLand === "function") ? onLand : null;
+  // Any 2xx plain-object body is an answer, as before: an ok:false
+  // no_markers body is a settled state the strip hides on. A non-2xx (the
+  // route's 503 / 400 / 500), a network error, a non-object body or no
+  // answer in 15 s is a failure.
+  _SPM_GUARD.get(key, "/api/spike-markers?" + qs.toString(),
+    () => true,
+    (data) => {
+      _SPM_CACHE[key] = data;
+      _SPM_TS[key] = Date.now();
+      if (land) land();
+    },
+    land ? () => land() : null);
 }
 
-export function getCachedSpikeMarkers(champion, level, itemCount, mode) {
-  return _SPM_CACHE[_cacheKey(champion, level, itemCount, mode)] || null;
+// itemIds: the same owned-id list the fetch was given (order-free).
+export function getCachedSpikeMarkers(champion, level, itemCount, mode, itemIds) {
+  return _SPM_CACHE[_cacheKey(champion, level, itemCount, mode, itemIds)] || null;
 }
 
 export function getSpikeMarkersCacheCount() {
@@ -94,9 +120,14 @@ function _signature(payload) {
     return payload && payload.reason ? `_${payload.reason}` : "_empty";
   }
   const markers = Array.isArray(payload.markers) ? payload.markers : [];
-  return markers
-    .map((m) => `${m.kind}${m.threshold}:${m.crossed ? 1 : 0}${m.next ? "n" : ""}`)
-    .join("|") || "_nomarkers";
+  // S144-U-615: the sig carries every painted field - the rounded dps_at
+  // and the label too - so an answer whose DPS figures moved repaints.
+  const nx = payload.next || null;
+  const nxSig = nx ? `>${nx.kind}${nx.threshold}:${nx.label}` : "";
+  return (markers
+    .map((m) => `${m.kind}${m.threshold}:${m.crossed ? 1 : 0}${m.next ? "n" : ""}`
+      + `:${_dpsText(m)}:${m.label == null ? "" : m.label}`)
+    .join("|") || "_nomarkers") + nxSig;
 }
 
 // HTML-escape backend label text before innerHTML interpolation
@@ -108,6 +139,13 @@ function _esc(s) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+// The painted DPS figure for one marker: rounded, "" when absent or
+// non-finite. Shared by the cell and the sig so the two cannot drift.
+function _dpsText(m) {
+  const n = Number(m && m.dps_at);
+  return (m && m.dps_at != null && Number.isFinite(n)) ? `${Math.round(n)}` : "";
 }
 
 // State word for one marker: crossed | next | future.
@@ -158,9 +196,8 @@ export function renderSpikeMarkers(blockEl, payload) {
 
   const cell = (m) => {
     const st = _state(m);
-    const dpsN = Number(m.dps_at);
-    const dps = (m.dps_at != null && Number.isFinite(dpsN))
-      ? `<span class="spm-dps">${Math.round(dpsN)}</span>` : "";
+    const dpsT = _dpsText(m);
+    const dps = dpsT ? `<span class="spm-dps">${dpsT}</span>` : "";
     const lbl = _esc(m.label || "");
     return (
       `<div class="spm-cell" data-spm-state="${st}" title="${lbl}">`
@@ -216,7 +253,7 @@ export function renderSpikeMarkers(blockEl, payload) {
 // Reset helper for tests (clears in-memory cache + sig stamps).
 export function _resetSpikeMarkers() {
   for (const k of Object.keys(_SPM_CACHE))    delete _SPM_CACHE[k];
-  for (const k of Object.keys(_SPM_INFLIGHT)) delete _SPM_INFLIGHT[k];
+  _SPM_GUARD.reset();
   for (const k of Object.keys(_SPM_TS))       delete _SPM_TS[k];
   for (const k of Object.keys(_SPM_SIG))      delete _SPM_SIG[k];
 }

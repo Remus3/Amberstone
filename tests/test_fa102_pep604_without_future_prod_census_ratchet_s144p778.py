@@ -60,7 +60,7 @@ _CENSUS = {
     "dashboard/_dispatch.py": 2,
     "dashboard/_static.py": 2,
     "dashboard/builders.py": 2,
-    "dashboard/builders_home.py": 11,
+    "dashboard/builders_home.py": 13,
     "dashboard/builders_last_match.py": 4,
     "dashboard/routes_coach.py": 1,
     "dashboard/routes_history.py": 2,
@@ -158,7 +158,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 87
+    assert sum(_CENSUS.values()) == 89
     assert len(_CENSUS) == 28
 
 
@@ -167,7 +167,7 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
     findings = _prod_findings()
     positions = sorted(set(findings))
     chained = sorted(p for p in positions if findings.count(p) > 1)
-    assert (len(findings), len(positions)) == (87, 85)
+    assert (len(findings), len(positions)) == (89, 87)
     assert chained == [("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 32, 52)]
 
     trees: dict[str, ast.Module] = {}
@@ -176,7 +176,7 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
         if rel not in trees:
             trees[rel] = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
         split[_context_of(trees[rel], row, col)] += 1
-    assert dict(split) == {"func": 75, "assign": 10}, split
+    assert dict(split) == {"func": 77, "assign": 10}, split
 
     with_future = sorted(
         rel for rel, tree in trees.items()

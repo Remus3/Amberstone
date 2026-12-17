@@ -122,8 +122,18 @@ class Rm850BehaviorTests(unittest.TestCase):
         # harness runs the real code, never a re-implementation.
         if "function _csvCompVerdictVariants(" in js:
             fns.insert(0, _fn_source(js, "_csvCompVerdictVariants"))
+        # S144-U-629: the fetch runs through the shared guarded fetch and
+        # lands through _csvCompVerdictLand; extract both so the harness
+        # still runs the real code.
+        for helper in ("_csvGuardedOnceFetch", "_csvCompVerdictLand"):
+            fns.insert(0, _fn_source(js, helper))
         harness = (
-            'const _CSV_COMPVERDICT = { key: "", data: null, inflight: false };\n'
+            'const _CSV_COMPVERDICT = { key: "", data: null, want: "" };\n'
+            "const _CSV_COMPVERDICT_INFLIGHT = {};\n"
+            "const _CSV_COMPVERDICT_FAIL = {};\n"
+            "const _CSV_ONCE_TIMEOUT_MS = 15000;\n"
+            "const _CSV_REC_FAIL_TTL_MS = 15000;\n"
+            "const _CSV_REC_RETRY_MAX = 3;\n"
             "const document = { body: { dataset: { uiMock: '0' } } };\n"
             "const _NAMES = { 1: 'Ashe', 2: 'Garen', 3: 'Lux', 4: 'Jinx',"
             " 5: 'Sona', 6: 'Darius', 7: 'Zed', 8: 'Annie' };\n"
@@ -145,7 +155,11 @@ class Rm850BehaviorTests(unittest.TestCase):
             " _calls.length = 0; return c; }\n"
             "function reset(mock) {\n"
             "  _CSV_COMPVERDICT.key = ''; _CSV_COMPVERDICT.data = null;\n"
-            "  _CSV_COMPVERDICT.inflight = false;\n"
+            "  _CSV_COMPVERDICT.want = '';\n"
+            "  for (const m of [_CSV_COMPVERDICT_INFLIGHT,"
+            " _CSV_COMPVERDICT_FAIL]) {\n"
+            "    for (const k of Object.keys(m)) delete m[k];\n"
+            "  }\n"
             "  document.body.dataset.uiMock = mock ? '1' : '0';\n"
             "}\n"
             "const cs = { my_champion: 1,\n"

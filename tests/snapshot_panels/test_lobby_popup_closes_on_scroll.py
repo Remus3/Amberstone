@@ -50,6 +50,16 @@ _STATE = """
 """
 
 
+_MODE_GEO = """
+() => {
+  const v = document.getElementById('view-lobby').getBoundingClientRect();
+  const m = document.getElementById('lv-mode-menu').getBoundingClientRect();
+  return {viewTop: v.top, viewBottom: v.bottom,
+          menuTop: m.top, menuBottom: m.bottom};
+}
+"""
+
+
 def _open_lobby(pw_browser, mock_server, vp):
     ctx, page, errors = _new_page(pw_browser, mock_server, vp)
     posts: list[str] = []
@@ -207,12 +217,22 @@ def test_mode_menu_with_focus_inside_hands_it_back_in_place(mock_server, pw_brow
     try:
         page.click("#lv-mode-trigger")
         page.focus("#lv-mode-menu .lq-mode-item")
-        assert page.evaluate(_STATE)["mode"]
-        _wheel(page, 600, "() => document.getElementById('view-lobby').scrollTop > 0")
         st = page.evaluate(_STATE)
-        # Scrolling to the view's end moves the menu up inside the view, so
-        # it shows no less (the open already scrolled it whole, RM-1429):
-        # it stays open, focus still inside it.
+        assert st["mode"]
+        opened_at = st["scroll"]
+        # A short scroll down moves the menu up inside the view, so it shows
+        # no less (the open already scrolled it whole, RM-1429): it stays
+        # open, focus still inside it. S144-U-882: 120 px, as the sibling
+        # test, not 600 px. Since the ui_mock Lobby paints its real MAINS and
+        # MY TOP 8 rows (S144-U-797, S144-U-800) the view scrolls 401 px at
+        # 1280x720, not 212, so a wheel to its end carries the menu's top
+        # 39 px past the view's and the RM-1422 rule rightly closes it.
+        _wheel(page, 120, "() => document.getElementById('view-lobby').scrollTop"
+                          f" > {opened_at}")
+        geo = page.evaluate(_MODE_GEO)
+        assert geo["menuTop"] >= geo["viewTop"], (
+            f"anchor: the 120 px wheel must keep the mode menu whole: {geo}")
+        st = page.evaluate(_STATE)
         assert st["mode"] and st["focus"] != "lv-mode-trigger", st
         _wheel(page, -600,
                "() => document.getElementById('view-lobby').scrollTop === 0")

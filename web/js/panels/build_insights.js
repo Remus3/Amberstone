@@ -416,6 +416,8 @@ function _mkState() {
     loaded: false,
     inFlight: false,
     failed: false,
+    // S144-U-950: request sequence; a reply whose seq is stale is dropped.
+    seq: 0,
   };
 }
 
@@ -872,10 +874,29 @@ function _wireHeaders(tab, mount) {
   });
 }
 
+// S144-U-949: a table GET is aborted after this long (the guarded_fetch.js
+// GUARDED_TIMEOUT_MS figure, as _RUNE_DESC_TIMEOUT_MS above), so a request
+// that never answers rejects into finish(null): the tab paints its failMsg,
+// its in-flight mark clears, and the next visit asks again, instead of
+// holding "loading..." with the mark pinned for good.
+// Guard: tests/snapshot_panels/test_build_insights_table_hung_fetch_s144u949.py.
+const BI_FETCH_TIMEOUT_MS = 15 * 1000;
+function _biGetJson(url) {
+  const ctl = (typeof AbortController === 'function')
+            ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), BI_FETCH_TIMEOUT_MS) : null;
+  const opts = { cache: 'no-store' };
+  if (ctl) opts.signal = ctl.signal;
+  return fetch(url, opts)
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
 function _fetch(tab) {
   const st = _ST[tab.key];
   if (st.inFlight) return;
   st.inFlight = true;
+  const seq = ++st.seq;
   // Warm the DDragon rune-effect catalog in parallel with the rune-WPA rows so
   // the descriptive hover titles are ready (or re-stamped) as soon as possible.
   if (tab.key === 'runes') _loadRuneDescs();
@@ -883,7 +904,10 @@ function _fetch(tab) {
   // `data` is null on an HTTP error, a network error or an `ok: false`
   // reply. S144-U-209: a failure is not cached (loaded stays false and the
   // ui_mock promise is dropped), so the next visit to the tab fetches again.
+  // S144-U-950: a reply superseded by a Min change (seq moved on) is
+  // dropped: no paint, no state change; the newer request owns the tab.
   const finish = (data) => {
+    if (seq !== st.seq) return;
     st.inFlight = false;
     st.failed = !data;
     st.loaded = !!data;
@@ -896,8 +920,7 @@ function _fetch(tab) {
     return;
   }
   const url = `${tab.endpoint}?min_n=${encodeURIComponent(_ST.minN)}`;
-  fetch(url, { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
+  _biGetJson(url)
     .then((d) => finish(d && d.ok ? d : null))
     .catch(() => finish(null));
 }
@@ -1028,10 +1051,19 @@ function _wireControlsOnce() {
       _MOCK.skills = null;
       _MOCK.runes = null;
       _MOCK.spells = null;
-      _ST.items.loaded = false;
-      _ST.skills.loaded = false;
-      _ST.runes.loaded = false;
-      _ST.spells.loaded = false;
+      // S144-U-950: a table request still in flight was asked with the old
+      // min_n; supersede it (bump seq, clear the in-flight mark) so the
+      // active tab asks again now with the new Min and the late reply is
+      // dropped, instead of landing as the new Min's answer.
+      // Guard: tests/snapshot_panels/test_build_insights_min_change_in_flight_s144u950.py.
+      _TABLE_KEYS.forEach((k) => {
+        const t = _ST[k];
+        t.loaded = false;
+        if (t.inFlight) {
+          t.inFlight = false;
+          t.seq += 1;
+        }
+      });
       _renderActive();
     }, 300);
   });

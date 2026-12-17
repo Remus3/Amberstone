@@ -24,6 +24,7 @@
 // wipe + hand-editable); absent the bridge it degrades to localStorage-only,
 // which already survives a reload since the overlay shares the dashboard origin.
 
+import { registerEscapeLayer } from "./escape_layers.js";
 import { widgetAllowedInPhase } from "./overlay_phase.js";
 import {
   HOTKEY_DEFAULTS,
@@ -56,10 +57,14 @@ const WIDGETS = [
   // (920,540 -> 340,600) moved OFF the center combat column - they were rendering
   // over the champion / top play lane in-game. The rest keep the near-eye anchors;
   // drag still overrides per-widget (Ctrl+Shift+A then drag; Alt+Shift+R resets).
-  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, tier: "ambient", label: "Macro Lead" },
-  { id: "w-call", sel: "#view-active-match .am-pane-call", x: 180, y: 130, tier: "primary", label: "Coach Call" },
-  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, tier: "urgent", label: "A/B Choices" },
-  { id: "w-callouts", sel: "#rn-callouts", x: 1486, y: 780, tier: "ambient", label: "Callouts" },
+  // S144-U-820: `w` is the width overlay.css paints each widget at (its
+  // --ovx-w, else the .ovx-widget 210 px default); _fitDefault needs it to tell
+  // which third of the field a box sits in. tests/snapshot_panels/
+  // test_overlay_league_defaults_on_small_field_s144u820.py pins it to the CSS.
+  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, w: 210, tier: "ambient", label: "Macro Lead" },
+  { id: "w-call", sel: "#view-active-match .am-pane-call", x: 180, y: 130, w: 210, tier: "primary", label: "Coach Call" },
+  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, w: 210, tier: "urgent", label: "A/B Choices" },
+  { id: "w-callouts", sel: "#rn-callouts", x: 1486, y: 780, w: 210, tier: "ambient", label: "Callouts" },
   // w-threat (Threat / CDs, .am-pane-cd) removed 2026-07-05 (operator): the enemy
   // CD ledger guessed at cooldowns the Live Client API does not expose - not needed.
   // S144-U-282: y is a LOWER-HALF flag for this TALL widget, not a top edge.
@@ -71,12 +76,12 @@ const WIDGETS = [
   // the bottom-anchored path at every H below 1200: bottom 16 px, growing upward
   // with its content. tests/test_overlay_default_layout_collision.py models the
   // grown box and keeps it clear of w-call.
-  { id: "w-build", sel: "#view-active-match .am-pane-build", x: 70, y: 600, tier: "ambient", label: "Build", tall: true },
+  { id: "w-build", sel: "#view-active-match .am-pane-build", x: 70, y: 600, w: 412, tier: "ambient", label: "Build", tall: true },
   // 2026-07-27 collision sweep (see the registry recheck note below): 430 put
   // this 210px column 52px UNDER w-build's 412px box (right edge 482) for 537px
   // of height, which truncated build text in-game. 490 clears that edge by 8px
   // and is still left of the centre combat column.
-  { id: "w-ovds", sel: "#am-pane-ovds", x: 490, y: 80, tier: "ambient", label: "DS Controls" },
+  { id: "w-ovds", sel: "#am-pane-ovds", x: 490, y: 80, w: 260, tier: "ambient", label: "DS Controls" },
   // New doctrine cue (OVERLAY_DOCTRINE section 4). Data-gated (its renderer
   // un-hides the mount only when actionable) + coach-core. Mounted as a direct
   // am-grid child (NOT inside a pane) so position:fixed is viewport-relative, not
@@ -98,7 +103,7 @@ const WIDGETS = [
   // gutter, and its bottom ran into w-build. The peripheral upper-right edge is
   // the only slot that fits 240x240 without entering the combat column or the
   // minimap (top ~y 720).
-  { id: "w-stats", sel: "#am-statspanel", x: 1670, y: 220, tier: "ambient", label: "Stats" },
+  { id: "w-stats", sel: "#am-statspanel", x: 1670, y: 220, w: 240, tier: "ambient", label: "Stats" },
   // OQ16 (OQ3 variant A): peripheral objective gauge cluster (DRAKE/BARON/
   // ELDER ring dials, panels/objective_gauges.js). Display-only + data-gated
   // (SR in-game only); peripheral right-edge default, clear of the minimap
@@ -109,7 +114,7 @@ const WIDGETS = [
   // y 400 -> 90 as well: a 288px-wide box cannot sit RIGHT of the ARAM grid
   // (1670 + 288 > 1920), so it clears that grid by staying ABOVE its y 290 top
   // instead. Still the peripheral right edge, still well clear of the minimap.
-  { id: "w-objgauges", sel: "#am-obj-gauges", x: 1632, y: 90, tier: "ambient", label: "Objective Gauges" },
+  { id: "w-objgauges", sel: "#am-obj-gauges", x: 1632, y: 90, w: 288, tier: "ambient", label: "Objective Gauges" },
   // NEXT BUY rule lines (panels/next_buy.js): gold-to-next-DS-item + the free
   // trinket upgrade. Display-only + data-gated (a live game with a build path).
   // 2026-07-27 collision sweep: "low-left under the Stats panel" put its
@@ -117,7 +122,7 @@ const WIDGETS = [
   // populated build module rendered straight through it. Moved to the free
   // low-centre-right strip, which is the side the in-game gold / shop readout
   // actually lives on and is above the ability bar.
-  { id: "w-nextbuy", sel: "#am-next-buy", x: 1010, y: 790, tier: "ambient", label: "Next Buy" },
+  { id: "w-nextbuy", sel: "#am-next-buy", x: 1010, y: 790, w: 330, tier: "ambient", label: "Next Buy" },
   // ARAM balance grid (panels/aram_balance.js). Promoted OUT of the BUILD pane
   // to its own widget 2026-07-20 (operator): once the champion-resolution fix
   // made it actually populate, its ~11 rows pushed META BUILD / the DS item row
@@ -131,7 +136,10 @@ const WIDGETS = [
   // 3-chip row needs ~615px or the chips wrap and DOUBLE the height of all 11
   // rows), and the populated grid MEASURES 436px tall at 10 rows (headless
   // overlay probe), so budget ~480 for a full 11-row ARAM lobby: the box is
-  // x 1050..1670, y 290..~770. Drag still overrides + persists.
+  // x 1050..1670, y 290..~770. Drag still overrides + persists. (S144-U-822:
+  // in the overlay the cap is the room above the bottom row, 478 px at design
+  // (y 290..768, 12 px above w-callouts 780); see _applyRoom. The dashboard
+  // keeps the active_match.css 320 px cap.)
   //
   // REGISTRY RECHECK 2026-07-27. The claim that used to sit here - that this
   // anchor was "deliberately checked against EVERY other default" - was only
@@ -151,7 +159,21 @@ const WIDGETS = [
   // off-screen default pair, so the claim cannot rot again. The one exempt
   // pair is w-arambalance vs w-objgauges (ARAM-only vs SR-only, so they can
   // never paint together).
-  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, tier: "ambient", label: "ARAM Balance" },
+  //
+  // S144-U-821: `h` is the height the grid paints at, populated: the
+  // #view-active-match #aram-balance-panel max-height of 320 (active_match.css;
+  // it self-scrolls past that), measured y 290..610 headless with a full
+  // ten-player lobby. _posFor fits the y of an entry with an `h` by its box
+  // centre (450, the middle third) the way it fits x by `w`: the grid then
+  // keeps its offset from the field's centre on a short field. With no `h` the
+  // y was classed by its top (290, near third) and never moved while the
+  // bottom-row cues rose, so at 1280x720 (field H 900) its bottom edge 610 ran
+  // 10 px into the data-gated w-callouts (y 600) and met w-nextbuy (610).
+  // tests/snapshot_panels/test_overlay_aram_grid_on_short_field_s144u821.py
+  // pins `h` to the dashboard cap. S144-U-822: in the overlay `h` is also the
+  // FLOOR of the room cap (ROOM_IDS, _applyRoom); the fit still classes the y
+  // by the 320 px box, and the grown box stops above the bottom row.
+  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, h: 320, tier: "ambient", label: "ARAM Balance" },
 ];
 
 // TFT widget set (S134 N9, docs/TFT_PROGRAM.md 4.3). The WIDGETS above are the
@@ -279,6 +301,88 @@ function _tallFloorTop(left, right, anchor, boxes, gap = TALL_FLOOR_GAP) {
     if (floor === null || top > floor) floor = top;
   }
   return floor;
+}
+
+// S144-U-822: a registry entry with an `h` (the ARAM grid) is a capped box that
+// self-scrolls past its cap. In the overlay that scroll is unusable: the field
+// is click-through outside ACTIVE, so a row past the cap is a row the player
+// never sees. The fixed 320 px cap hid 116 px of a stock 16.12.1 lobby (435 px
+// of content) and 261 px of the real 16.23.1 roster (580 px) at 1920x1080,
+// while the field held 478 px of free room above the bottom-row cues. So the
+// overlay cap is that room: down to TALL_FLOOR_GAP above the nearest widget
+// placed below the box's top in its column, never past the screen bottom
+// margin, and never under the registry `h` (the old cap, so no box shrinks).
+// overlay.css reads it as --ovx-roomh; the dashboard keeps its 320 px cap.
+const ROOM_IDS = new Set(WIDGETS.filter((w) => Number.isFinite(w.h) && w.h > 0).map((w) => w.id));
+
+// Pure: the design-px height a top-anchored box spanning [left, right] from
+// `top` may grow to before the nearest box below its top that crosses its
+// column, less `gap`; null when no box applies.
+function _roomBelow(left, right, top, boxes, gap = TALL_FLOOR_GAP) {
+  let room = null;
+  for (const b of boxes || []) {
+    if (!b || !(Math.min(right, b.right) - Math.max(left, b.left) > 0)) continue;
+    if (!(b.top > top)) continue;
+    const r = b.top - gap - top;
+    if (room === null || r < room) room = r;
+  }
+  return room;
+}
+
+// Design-px boxes (left / right / top) of every other widget of the field's
+// game family where it is PLACED (_posFor, clamped like _applyPos), shown or
+// still data-gated: a cue that has not painted yet will, so the room leaves its
+// place free. An operator-hidden widget never paints and is skipped. A TALL
+// widget bottom-anchored in the lower half reads its rendered top.
+function _placedBoxes(id, W, H, z) {
+  const tft = _isTftNow();
+  const out = [];
+  for (const w of _registry()) {
+    if (w.id === id || !_inGame(w, tft)) continue;
+    const p = _posFor(w);
+    if (p.hidden) continue;
+    const s = Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1;
+    const c = _clampXY(p.x, p.y, W, H);
+    let top = c.y;
+    if (TALL_IDS.has(w.id) && p.y > H * 0.5) {
+      const el = document.querySelector(w.sel);
+      const r = el ? el.getBoundingClientRect() : null;
+      if (!r || !(r.height >= 1)) continue;
+      top = r.top / z;
+    }
+    out.push({ left: c.x, right: c.x + (w.w || 0) * s, top });
+  }
+  return out;
+}
+
+// S144-U-822: set (or clear) the overlay cap of a ROOM_IDS widget from where
+// it is placed now. Called by _applyPos for the widget itself and, after any
+// other widget moves, for every room widget, so a cue dropped under the grid
+// re-caps it at once.
+function _applyRoom(el, w) {
+  if (!el || !w) return;
+  const p = _posFor(w);
+  if (el.dataset.ovxAnchor !== "top") {
+    el.style.removeProperty("--ovx-roomh");
+    return;
+  }
+  const z = _bodyZoom() || 1;
+  const H = (window.innerHeight / z) || 1080;
+  const W = (window.innerWidth / z) || 1920;
+  const s = Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1;
+  const c = _clampXY(p.x, p.y, W, H);
+  const avail = H - c.y - 16;
+  const room = _roomBelow(c.x, c.x + w.w * s, c.y, _placedBoxes(w.id, W, H, z));
+  const cap = Math.max(w.h * s, Math.min(avail, room === null ? avail : room));
+  el.style.setProperty("--ovx-roomh", Math.floor(cap / s) + "px");
+}
+
+function _refreshRooms() {
+  for (const w of WIDGETS) {
+    if (!ROOM_IDS.has(w.id)) continue;
+    const el = document.querySelector(w.sel);
+    if (el && el.dataset.ovxId === w.id) _applyRoom(el, w);
+  }
 }
 
 // Design-px boxes of the visible primary widgets other than `el`.
@@ -575,11 +679,66 @@ function _persist() {
   }, 400);
 }
 
+// S144-U-819: the design field every default (x,y) is authored on.
+const DESIGN_W = 1920;
+const DESIGN_H = 1080;
+
+// The live field in design px (the window divided by the body zoom).
+function _fieldWH() {
+  try {
+    const z = _bodyZoom() || 1;
+    return {
+      W: (window.innerWidth / z) || DESIGN_W,
+      H: (window.innerHeight / z) || DESIGN_H,
+    };
+  } catch (_e) {
+    return { W: DESIGN_W, H: DESIGN_H }; // no window (node): the design field
+  }
+}
+
+// S144-U-819: one axis of a DEFAULT place on a field SMALLER than design. The
+// shell clamps ovscale at 0.8 (rc-shell overlay_state.js OVERLAY_SCALE_MIN), so
+// a display under 1536x864 DIP gets a field under 1920x1080 (1366x768 -> 1707.5
+// x 960) and _applyPos keeps only 48 px on screen: the TFT board default ran
+// 157 px off the right of a 1366x768 screen. S144-U-820 (the League set) cut
+// the field into THIRDS by the box centre: a near-third (left / top) box is
+// unchanged, a far-third (right / bottom) box keeps its gap to the far edge,
+// and a middle-third box keeps its offset from the field's centre (half the
+// shift). The middle zone is what keeps a row of cues apart: the League bottom
+// row is w-choices (centre 865), w-nextbuy (1175) and w-callouts (1591), and
+// moving next buy the whole shift while the A/B choices stayed put laid one
+// over the other; two middle boxes keep their gap exactly. Every field at or
+// above design is returned unchanged. Pure, so it is unit-testable.
+function _fitDefault(v, size, design, field) {
+  if (!Number.isFinite(v) || !Number.isFinite(field) || !(field < design)) return v;
+  const s = Number.isFinite(size) && size > 0 ? size : 0;
+  const c = v + s / 2;
+  const d = design - field;
+  if (c <= design / 3) return v;
+  if (c >= (design * 2) / 3) return Math.max(0, Math.round(v - d));
+  return Math.max(0, Math.round(v - d / 2));
+}
+
 function _posFor(w) {
   const saved = _layout[w.id] || {};
+  let x = Number.isFinite(saved.x) ? saved.x : w.x;
+  let y = Number.isFinite(saved.y) ? saved.y : w.y;
+  // S144-U-819 (TFT) + S144-U-820 (League): an axis still on its default is
+  // fitted to a field smaller than design; an operator's drop is never moved.
+  // The box width is the registry `w` (the CSS width) times the panel scale. A
+  // TALL widget's y is a lower-half flag that _applyPos bottom-anchors, so it
+  // is never fitted (600 -> 480 on H 960 would flip it to top-anchored).
+  if (!Number.isFinite(saved.x) || !Number.isFinite(saved.y)) {
+    const f = _fieldWH();
+    const k = Number.isFinite(saved.scale) && saved.scale > 0 ? saved.scale : 1;
+    if (!Number.isFinite(saved.x)) x = _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W);
+    // S144-U-821: an entry with a registry `h` (a widget whose painted height
+    // is capped) is classed by its box centre; every other y by its top edge.
+    if (!Number.isFinite(saved.y) && !TALL_IDS.has(w.id)) y = _fitDefault(w.y, (w.h || 0) * k, DESIGN_H, f.H);
+  }
   return {
-    x: Number.isFinite(saved.x) ? saved.x : w.x,
-    y: Number.isFinite(saved.y) ? saved.y : w.y,
+    x,
+    y,
     hidden: saved.hidden === true,
     scale: Number.isFinite(saved.scale) ? saved.scale : 1,
     // Per-panel opacity (operator 2026-06-28): a 0.3-1.0 multiplier so each cue
@@ -653,6 +812,8 @@ function _applyPos(el, p) {
   }
   el.classList.toggle("ovx-hidden", p.hidden || p.modeOff === true || p.phaseOff === true);
   if (isTall) _fitDropGroups(el);
+  // S144-U-822: this widget, or one placed under it, may change a room cap.
+  _refreshRooms();
 }
 
 function _bodyZoom() {
@@ -1143,6 +1304,9 @@ function _installLauncher(el, w, onTap) {
 function _setMenu(open) {
   if (!_menuEl) return;
   _menuEl.classList.toggle("ovx-menu-open", !!open);
+  // S144-U-764: the launcher's keyboard button says whether its menu is open.
+  const btn = _menuEl.parentElement && _menuEl.parentElement.querySelector(".ovx-launcher-icon");
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
   if (open) _renderMenu(_menuEl);
   else _dropMenuFocus(_menuEl);
 }
@@ -1159,6 +1323,52 @@ function _dropMenuFocus(menu) {
     if (ae && ae !== document.body && menu.contains(ae) && typeof ae.blur === "function") ae.blur();
   } catch (_e) {
     // additive polish; never break the close over it.
+  }
+}
+
+function _menuOpen() {
+  return !!_menuEl && _menuEl.classList.contains("ovx-menu-open");
+}
+
+// The menu's one way out, shared by its Done row and Escape (S144-U-737):
+// close it, drop focus that sat on one of its controls (a display:none
+// control can take no key, so it is dropped, not moved), and go back to play.
+// Back to PASSIVE / click-through: this sent "set-active" until S134, which
+// the shell runs as the Ctrl+Shift+A flip TO interactive, so "back to play"
+// left a full-screen overlay eating game clicks (and holding focus) for the
+// 20 s auto-revert. An rc-shell without "set-passive" drops the unknown
+// action (normOverlayAction allow-list), which is still the safe side.
+function _closeMenuToPlay() {
+  try {
+    const a = document.activeElement;
+    if (_menuEl && a && _menuEl.contains(a) && typeof a.blur === "function") a.blur();
+  } catch (_e) {
+    // headless / locked-down document: closing still goes ahead.
+  }
+  _setMenu(false);
+  _shellAction({ action: "set-passive" });
+}
+
+// S144-U-737: one Escape closes the open menu through the page's one
+// dispatcher (escape_layers.js), as it closes the build-order ring and the
+// item card: the press is consumed, so the page's own Escape chain (main.js:
+// modal, reply toast, zen) stands down on it, and a shut menu lets it pass.
+// Registered once; el() and isOpen() read _menuEl live, so a launcher that a
+// re-render re-created is still the one Escape closes.
+let _menuEscapeBound = false;
+
+function _bindMenuEscape() {
+  if (_menuEscapeBound) return;
+  _menuEscapeBound = true;
+  try {
+    registerEscapeLayer({
+      name: "overlay-launcher-menu",
+      el: () => _menuEl,
+      isOpen: _menuOpen,
+      close: _closeMenuToPlay,
+    });
+  } catch (_e) {
+    // a host with no document listeners: the Done row still closes the menu.
   }
 }
 
@@ -1264,6 +1474,20 @@ function _restoreMenuFocus(menu, snap) {
   }
 }
 
+// S144-U-738: ten panel rows each carry an "op" and an "sz" slider, so the
+// bare <label> text named twenty sliders "op" / "sz" alike and none said
+// which panel it sets. Each slider is named "<panel> opacity (op)" /
+// "<panel> size (sz)": the panel first (what tells them apart while
+// tabbing), the setting spelled out, the painted word kept for a voice user.
+// Both are percents, so the value reads "<n>%"; the input handler re-calls
+// this without a name to keep the value text on the live value.
+const MENU_HEAD_ID = "ovx-launcher-menu-head";
+
+function _nameMenuSlider(input, name) {
+  if (name) input.setAttribute("aria-label", name);
+  input.setAttribute("aria-valuetext", String(input.value) + "%");
+}
+
 // Build one per-panel control row: a show/hide toggle + an opacity slider + a
 // scale slider. Each control mutates only its own _layout field through the
 // shared read-side path (_applyPos) + persistence, so they compose cleanly.
@@ -1278,7 +1502,15 @@ function _menuPanelRow(menu, w) {
   toggle.className = "ovx-menu-row ovx-menu-toggle";
   toggle.setAttribute(CTL_ATTR, _ctlKey("toggle", w.id));
   toggle.dataset.on = p.hidden ? "0" : "1";
-  toggle.textContent = (p.hidden ? "[ ] " : "[x] ") + (w.label || w.id);
+  // S144-U-738: the button is named by its panel alone and says whether the
+  // panel is shown through aria-pressed; the painted "[x] " / "[ ] " box is
+  // the same state drawn, so the name leaves it out. One text node, not a
+  // box span: the row is a flex box, and a span would be its own flex item
+  // whose trailing space is trimmed ("[x]Macro Lead").
+  const label = w.label || w.id;
+  toggle.setAttribute("aria-pressed", p.hidden ? "false" : "true");
+  toggle.setAttribute("aria-label", label);
+  toggle.textContent = (p.hidden ? "[ ] " : "[x] ") + label;
   toggle.addEventListener("click", () => {
     _toggleHidden(w);
     _renderMenu(menu); // refresh every row's state
@@ -1298,7 +1530,11 @@ function _menuPanelRow(menu, w) {
   op.min = "30"; op.max = "100"; op.step = "5";
   op.value = String(Math.round((p.opacity == null ? 1 : p.opacity) * 100));
   op.setAttribute(CTL_ATTR, _ctlKey("op", w.id));
-  op.addEventListener("input", () => { _setOpacity(w, Number(op.value) / 100); });
+  _nameMenuSlider(op, label + " opacity (op)");
+  op.addEventListener("input", () => {
+    _setOpacity(w, Number(op.value) / 100);
+    _nameMenuSlider(op);
+  });
   _installRangeBusy(op);
   opWrap.appendChild(op);
   sliders.appendChild(opWrap);
@@ -1311,7 +1547,11 @@ function _menuPanelRow(menu, w) {
   sc.min = "50"; sc.max = "160"; sc.step = "10";
   sc.value = String(Math.round((p.scale == null ? 1 : p.scale) * 100));
   sc.setAttribute(CTL_ATTR, _ctlKey("sz", w.id));
-  sc.addEventListener("input", () => { _setScale(w, Number(sc.value) / 100); });
+  _nameMenuSlider(sc, label + " size (sz)");
+  sc.addEventListener("input", () => {
+    _setScale(w, Number(sc.value) / 100);
+    _nameMenuSlider(sc);
+  });
   _installRangeBusy(sc);
   scWrap.appendChild(sc);
   sliders.appendChild(scWrap);
@@ -1335,6 +1575,7 @@ function _renderMenu(menu) {
   menu.innerHTML = "";
   const head = document.createElement("div");
   head.className = "ovx-menu-head";
+  head.id = MENU_HEAD_ID; // names the menu group (S144-U-738)
   // S134 N9: the menu lists the panels of the game on screen - the TFT set in a
   // TFT match, the League set otherwise (QA match 3: a TFT menu offered only
   // SR / ARAM panels).
@@ -1360,15 +1601,7 @@ function _renderMenu(menu) {
   done.className = "ovx-menu-row ovx-menu-done";
   done.setAttribute(CTL_ATTR, _ctlKey("done"));
   done.textContent = "Done (back to play)";
-  done.addEventListener("click", () => {
-    _setMenu(false);
-    // Back to PASSIVE / click-through. This sent "set-active" until S134, which
-    // the shell runs as the Ctrl+Shift+A flip TO interactive: "back to play"
-    // left a full-screen overlay eating game clicks (and holding focus) for the
-    // 20 s auto-revert. An rc-shell without "set-passive" drops the unknown
-    // action (normOverlayAction allow-list), which is still the safe side.
-    _shellAction({ action: "set-passive" });
-  });
+  done.addEventListener("click", _closeMenuToPlay);
   menu.appendChild(done);
 
   // RC-HOTKEY-HINTS: the overlay keys worth pressing, live, in the one surface
@@ -1416,7 +1649,6 @@ function _ensureLauncher() {
     el.dataset.ovxId = LAUNCHER.id;
     el.dataset.ovxTier = LAUNCHER.tier;
     el.title = "overlay menu - tap to open, drag to move";
-    el.setAttribute("aria-label", "Open overlay layout menu");
     // Click-through ZONE: the rc-shell makes the window interactive on hover over
     // any [data-rc-zone] element, so the launcher (+ its menu, a child) is usable
     // mid-game in PASSIVE without the ACTIVE toggle (operator 2026-06-28).
@@ -1426,11 +1658,24 @@ function _ensureLauncher() {
     icon.className = "ovx-launcher-icon";
     // three CSS bars (a hamburger glyph drawn in CSS - no non-ASCII source char).
     icon.innerHTML = "<span></span><span></span><span></span>";
+    // S144-U-764: the icon fills the square and is the menu's KEYBOARD button
+    // (the square itself cannot be one: it holds the menu, and a button's
+    // children are presentational, which would hide the menu's named group).
+    // The pointer path stays on the square (tap vs drag, _installLauncher).
+    icon.setAttribute("role", "button");
+    icon.tabIndex = 0;
+    icon.setAttribute("aria-label", "Overlay menu");
+    icon.setAttribute("aria-controls", "ovx-launcher-menu");
+    icon.setAttribute("aria-expanded", "false");
     el.appendChild(icon);
 
     const menu = document.createElement("div");
     menu.className = "ovx-launcher-menu";
     menu.id = "ovx-launcher-menu";
+    // S144-U-738: one named group, its name the head _renderMenu paints
+    // ("PANELS" / "TFT PANELS"); the head keeps MENU_HEAD_ID across repaints.
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-labelledby", MENU_HEAD_ID);
     el.appendChild(menu);
     _menuEl = menu;
 
@@ -1438,6 +1683,13 @@ function _ensureLauncher() {
     _applyPos(el, _posFor(LAUNCHER));
     _makeHotkeyHint(el, LAUNCHER);
     _installLauncher(el, LAUNCHER, () => _setMenu(!menu.classList.contains("ovx-menu-open")));
+    // Enter / Space on the button toggle the menu, as a tap on the square does.
+    icon.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (!e.repeat) _setMenu(!menu.classList.contains("ovx-menu-open"));
+    });
+    _bindMenuEscape();
     return el;
   } catch (_e) {
     return null; // additive widget; never break the field over it.
@@ -1622,6 +1874,8 @@ export const _internals = {
   TALL_FLOOR_GAP,
   TALL_MIN_H,
   _tallFloorTop,
+  ROOM_IDS,
+  _roomBelow,
   _fitDropGroups,
   _dropOrder,
   _dropsFirstAt,
@@ -1633,6 +1887,7 @@ export const _internals = {
   _midDrag,
   _clampXY,
   _effectiveXY,
+  _fitDefault,
   MIN_VISIBLE,
   LS_KEY,
   _posFor,

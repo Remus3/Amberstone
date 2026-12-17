@@ -264,3 +264,87 @@ test("a huge dedupTtlMs is capped, so the entry cannot live for days", async () 
   assert.strictEqual(_dedupTtlFor({ dedupTtlMs: 0 }), 0);
   assert.strictEqual(_dedupTtlFor(undefined), 100);
 });
+
+// ---- S144-U-632: a hung request is not joined forever ----------------------
+
+// A fetch stub whose first `hangFirst` calls never settle; later calls answer.
+function _hangStub(hangFirst) {
+  const calls = [];
+  globalThis.fetch = (url, init) => {
+    calls.push({ url, init });
+    const n = calls.length;
+    if (n <= hangFirst) return new Promise(() => {});
+    return Promise.resolve(new Response(JSON.stringify({ n }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }));
+  };
+  return calls;
+}
+
+test("a pending request younger than DEDUP_MAX_JOIN_MS is still joined", async (t) => {
+  const { DEDUP_MAX_JOIN_MS } = await import("./dedup_fetch.js");
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  const calls = _hangStub(1);
+  dedupFetch("/api/loadout/list", { method: "POST", body: "{}" });
+  now += DEDUP_MAX_JOIN_MS - 1;
+  dedupFetch("/api/loadout/list", { method: "POST", body: "{}" });
+  assert.strictEqual(calls.length, 1);
+});
+
+test("a request pending DEDUP_MAX_JOIN_MS is not joined: the next caller reaches the network", async (t) => {
+  const { DEDUP_MAX_JOIN_MS } = await import("./dedup_fetch.js");
+  assert.ok(DEDUP_MAX_JOIN_MS > 0 && DEDUP_MAX_JOIN_MS <= 8000,
+    "below item_build's 8 s list timeout, so its retry is a fresh request");
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  const calls = _hangStub(1);
+  dedupFetch("/api/loadout/list", { method: "POST", body: "{}" });
+  now += DEDUP_MAX_JOIN_MS;
+  const fresh = await dedupFetch("/api/loadout/list", { method: "POST", body: "{}" })
+    .then((r) => r.json());
+  assert.strictEqual(calls.length, 2);
+  assert.deepStrictEqual(fresh, { n: 2 });
+  // The fresh request owns the key: an immediate caller joins it, not the hang.
+  const joined = await dedupFetch("/api/loadout/list", { method: "POST", body: "{}" })
+    .then((r) => r.json());
+  assert.strictEqual(calls.length, 2);
+  assert.deepStrictEqual(joined, { n: 2 });
+});
+
+test("a superseded request's late answer never evicts the newer entry", async (t) => {
+  const { DEDUP_MAX_JOIN_MS } = await import("./dedup_fetch.js");
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  let release = null;
+  const calls = [];
+  globalThis.fetch = () => {
+    calls.push(1);
+    if (calls.length === 1) {
+      return new Promise((_, rej) => { release = () => rej(new TypeError("late")); });
+    }
+    return new Promise(() => {});  // the newer request is still pending
+  };
+  const old = dedupFetch("/x").catch((e) => e.message);
+  now += DEDUP_MAX_JOIN_MS;
+  dedupFetch("/x");
+  assert.strictEqual(calls.length, 2);
+  release();
+  assert.strictEqual(await old, "late");
+  assert.strictEqual(_dedupInflightSize(), 1);
+  now += 1;
+  dedupFetch("/x");
+  assert.strictEqual(calls.length, 2, "the newer pending entry is still joined");
+});
+
+test("a settled answer inside its grace TTL is joined whatever its age", async (t) => {
+  const { DEDUP_MAX_JOIN_MS } = await import("./dedup_fetch.js");
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  const calls = _hangStub(0);
+  await dedupFetch("/x", { dedupTtlMs: 10000 });
+  now += DEDUP_MAX_JOIN_MS + 1;
+  await dedupFetch("/x", { dedupTtlMs: 10000 });
+  assert.strictEqual(calls.length, 1);
+});

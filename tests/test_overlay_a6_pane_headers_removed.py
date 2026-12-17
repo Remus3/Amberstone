@@ -53,7 +53,9 @@ class FunctionalHeadersPreserved(unittest.TestCase):
 
     def test_build_header_kept_for_section_b(self):
         # BUILD header is folded into WP-B1, not A6 - it must survive here.
-        self.assertIn('am-pane-head">BUILD', self.html)
+        # S144-U-750 made the head aria-hidden (the pane is group "Build"),
+        # so match the head div by class and text, whatever its attributes.
+        self.assertRegex(self.html, r'<div class="am-pane-head"[^>]*>BUILD</div>')
 
     def test_draft_elo_chip_survives(self):
         # The draft-elo chip lives inside the BUILD header.

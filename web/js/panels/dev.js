@@ -1,6 +1,7 @@
 // Dev panel - Settings view (incl. spend gates), replay scrubber + past-match minimap.
 import { el, releaseBody } from '../lib/helpers.js';
-import { ITEMS, _resolveChampId } from '../lib/items_index.js';
+import { matchQueueLabel } from '../lib/queue_names.js';
+import { ITEMS, _resolveChampId, champDisplayName } from '../lib/items_index.js';
 import { applyTheme, saveTheme, readStoredTheme, queryTheme, DEFAULT_THEME } from '../lib/theme.js';
 // s220 PGR S5: Match-V5 timeline event ribbon for the Replay view.
 // Sidecar architecture per docs/adr/ADR-009-replay-events-cleanroom.md.
@@ -15,9 +16,44 @@ import { loadReviewPlayer } from './review_player.js';
 import { _itemIconUrl } from './last_match.js';
 
 // -- Settings view (2026-04-26) -----------------------------------
+// S144-U-937: the Settings selects whose key another control also writes -
+// [select id, localStorage key, value when the key is absent or holds no
+// option of the select]. rc-pgr-rank-tier is written by the Post Game Review
+// inline select (last_match.js) and by the overlay DS Settings
+// (lib/overlay_settings.js writeBenchmarkRankTier, a SECOND window of the
+// origin inside rc-shell); rc-lobby-party-default by the lobby Party toggle
+// (main.js). The wiring below runs once, so these are re-read on every
+// Settings show and on a native storage event from another window.
+const _SHARED_SELECTS = [
+  ["set-pgr-rank-tier", "rc-pgr-rank-tier", ""],
+  ["set-lobby-party-default", "rc-lobby-party-default", "open"],
+];
+
+// Reflect the stored value into each shared select (only the one whose key
+// is `key`, or all of them when `key` is null: a Settings show, or a storage
+// event from localStorage.clear()). A stored value the select has no option
+// for reads as the fallback, never a blank select. Never throws.
+function _reflectSharedSelects(key) {
+  for (const [id, k, fallback] of _SHARED_SELECTS) {
+    if (key != null && key !== k) continue;
+    const sel = document.getElementById(id);
+    if (!sel) continue;
+    let v = null;
+    try { v = localStorage.getItem(k); } catch (_) {}
+    const known = v !== null && Array.from(sel.options).some((o) => o.value === v);
+    const want = known ? v : fallback;
+    if (sel.value !== want) sel.value = want;
+  }
+}
+
 function _settingsRefresh() {
+  _reflectSharedSelects(null);
   if (window.__settingsWired) return;
   window.__settingsWired = true;
+  window.addEventListener("storage", (e) => {
+    if (e && e.storageArea && e.storageArea !== window.localStorage) return;
+    _reflectSharedSelects(e ? e.key : null);
+  });
   const get = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; }};
   const setLS = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
   const cb = (id, key, onSet, invert) => {
@@ -32,14 +68,32 @@ function _settingsRefresh() {
       if (onSet) onSet(el.checked);
     });
   };
-  cb("set-voice-on", "rc-voice-on");
-  cb("set-force-flash-snowball", "rc-force-flash-snowball");
-  cb("set-zen", "rc-zen", (v) => { document.body.dataset.zen = v ? "1" : ""; });
+  // S144-U-877: set-voice-on and set-voice-name are main.js
+  // setupVoiceToggle's (the live voice state, never the stored key).
+  // S144-U-942: the "Force Flash + Snowball in ARAM" box and a set-zen
+  // wiring are gone. The first stored rc-force-flash-snowball, which nothing
+  // has read since s208 retired the #cs-overlay override for good (ARAM
+  // spells are Flash + Snowball by the backend default anyway); index.html
+  // has no #set-zen (zen is the Z key's). Guard:
+  // tests/snapshot_panels/test_settings_no_dead_controls_s144u942.py.
   // UI scale v2 (2026-05-23, docs/UI_SCALE_SPEC_V2.md): the page-zoom
   // slider was removed in favor of a per-element 25% scale across the
   // token layer. Mock-data toggle replaces it - dev affordance for
   // panel layout work, default OFF.
-  cb("set-ui-mock", "rc-ui-mock", (v) => { document.body.dataset.uiMock = v ? "1" : ""; });
+  // S144-U-938: rc:prefs-changed tells main.js to repaint the footer prefs
+  // chip ("ui-mock:on") now, not at the next reload.
+  cb("set-ui-mock", "rc-ui-mock", (v) => {
+    document.body.dataset.uiMock = v ? "1" : "";
+    document.dispatchEvent(new CustomEvent("rc:prefs-changed"));
+  });
+  // S144-U-941: the box shows the SESSION's mock state, like the theme
+  // select below shows a ?theme= override. main.js's boot IIFE sets
+  // body[data-ui-mock] from the stored flag OR a session-only ?ui_mock=1
+  // param, and cb() above read the stored flag alone, so URL-forced mock
+  // rendered fixtures beside an unchecked box. Reflecting writes nothing;
+  // a change still applies live and persists.
+  const mockCb = document.getElementById("set-ui-mock");
+  if (mockCb) mockCb.checked = document.body.dataset.uiMock === "1";
   // item 1 Phase 5 (2026-07-11): champ-select auto-push toggles, relocated
   // from the in-panel build-chooser control. INVERTED (checked unless "0") so
   // they default ON - champ_select._csvGetPushFlags reads the SAME 3 flat keys.
@@ -50,11 +104,11 @@ function _settingsRefresh() {
   // s220: Post Game Review knobs. Rank-tier writes the SAME
   // localStorage key the PGR page's inline dropdown uses
   // (rc-pgr-rank-tier) - Settings is the canonical home, the two stay
-  // in sync via the shared key. Baseline window (rc-pgr-baseline) is
+  // in sync via the shared key (its value is set by _reflectSharedSelects
+  // above). Baseline window (rc-pgr-baseline) is
   // read by last_match.js and passed to /api/last-match?baseline=.
   const pgrTier = document.getElementById("set-pgr-rank-tier");
   if (pgrTier) {
-    pgrTier.value = get("rc-pgr-rank-tier") || "";
     pgrTier.addEventListener("change", () => {
       setLS("rc-pgr-rank-tier", pgrTier.value);
     });
@@ -78,10 +132,10 @@ function _settingsRefresh() {
   // same key - last-write-wins, survives reload. Per the operator's
   // choice this is NOT auto-pushed to LCU on lobby entry; it's just the
   // persisted preference. (The lobby Auto Accept checkbox in this same
-  // card is agent-CONFIG-backed and wired in main.js, not here.)
+  // card is agent-CONFIG-backed and wired in main.js, not here.) Its value
+  // is set by _reflectSharedSelects above.
   const lpd = document.getElementById("set-lobby-party-default");
   if (lpd) {
-    lpd.value = get("rc-lobby-party-default") || "open";
     lpd.addEventListener("change", () => { setLS("rc-lobby-party-default", lpd.value); });
   }
 
@@ -256,6 +310,21 @@ function renderSpendGates() {
 // flight (_replayShowPending clears `match` for that time), else null.
 const _REPLAY = { match: null, snapshotIdx: 0, itemsIndex: null, loadSeq: 0, listSeq: 0, pendingId: null };
 
+// S144-U-948: the list and match GETs are aborted after this long (the
+// guarded_fetch.js GUARDED_TIMEOUT_MS figure, as replay_events.js uses), so
+// a request that never answers rejects into the failure paint the view
+// already has instead of holding "loading..." for good.
+// Guard: tests/snapshot_panels/test_replay_hung_fetch_s144u948.py.
+const REPLAY_FETCH_TIMEOUT_MS = 15 * 1000;
+function _replayGetJson(url) {
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), REPLAY_FETCH_TIMEOUT_MS) : null;
+  return fetch(url, ctl ? { signal: ctl.signal } : undefined)
+    .then(r => r.ok ? r.json() : releaseBody(r))
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
 // UI scale v2.1 page #3 audit ritual step 5 state-coverage mock fixture
 // (2026-05-23). When body.dataset.uiMock === "1" the three fetch
 // sites below short-circuit to /data/ui_mock/replay.json instead of
@@ -279,13 +348,13 @@ function _replayMockLoad() {
 function _replayIsMock() {
   return document.body && document.body.dataset.uiMock === "1";
 }
-function _replayQueueLabel(q) {
-  return ({
-    400:"Normal Draft",420:"Ranked Solo",430:"Normal Blind",
-    440:"Ranked Flex",450:"ARAM",700:"Clash",900:"ARURF",
-    920:"Poro King",1700:"Arena",1750:"Arena",1900:"URF",2400:"ARAM Mayhem",
-  })[q] || ("queue " + q);
-}
+// S144-U-901: the Replay row's queue label is the one shared table's
+// (lib/queue_names.js), the label champ select paints; this list used to
+// keep its own map ("Ranked Solo", no 1020 / 1300 / 1400 / Mayhem-variant
+// rows, so "queue 1020"). S144-U-918: a queue the table does not name reads
+// the match's stored game mode ("URF" for a queue-740 game, "Custom ARAM"
+// for a queue-0 one), never "queue 740" or a blank label.
+const _replayQueueLabel = matchQueueLabel;
 function _replayDurStr(s) {
   const m = Math.floor(s / 60), ss = s % 60;
   return `${m}:${String(ss).padStart(2,"0")}`;
@@ -294,6 +363,41 @@ function _replayDateStr(ts) {
   if (!ts) return "?";
   const d = new Date(ts);
   return d.toLocaleString("en-US", { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" });
+}
+// S144-U-655: the replay routes send participants.champion_name of the
+// rewind store, the Match-V5 championName - an id-like token ("LeeSin",
+// "Kaisa", "MissFortune", "MonkeyKing", "Renata"), not the name a person
+// reads. The list row, the grid cell (text, alt, title), the revive caption
+// and the canvas monogram paint champDisplayName of the index-resolved id
+// ("Lee Sin", "Kai'Sa", "Miss Fortune", "Wukong", "Renata Glasc"), the
+// replay_events.js chip rule (S144-U-623). A token the index does not hold
+// yet (it loads async) paints as sent; each painted node keeps the token in
+// data-champ-token and _replayRelabelChamps rewrites it in place when the
+// index lands (same nodes, so focus and the scroll position stay put).
+function _replayChampText(token) {
+  const t = (typeof token === "string") ? token : "";
+  const cid = _resolveChampId(t);
+  return cid ? champDisplayName(cid) : t;
+}
+function _replayRelabelChamps() {
+  for (const n of document.querySelectorAll(
+      "#replay-match-list [data-champ-token],"
+      + " #replay-grid-body [data-champ-token]")) {
+    const txt = _replayChampText(n.dataset.champToken) || "?";
+    if (n.tagName === "IMG") {
+      if (n.alt !== txt) n.alt = txt;
+      if (n.title !== txt) n.title = txt;
+    } else if (n.textContent !== txt) {
+      n.textContent = txt;
+    }
+  }
+  // The canvas caches nothing by name; a redraw repaints the caption and
+  // any monogram with the new text.
+  _replayMapSchedule();
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("rc:champs-ready", _replayRelabelChamps);
+  document.addEventListener("rc:champ-aliases-ready", _replayRelabelChamps);
 }
 function _replayChampIconUrl(name) {
   if (!name) return "";
@@ -347,7 +451,7 @@ function _replayViewRefresh() {
   };
   const matchesPromise = _replayIsMock()
     ? _replayMockLoad().then((m) => (m && Array.isArray(m.matches)) ? { matches: m.matches } : null)
-    : fetch("/api/replay/matches?limit=30").then(r => r.ok ? r.json() : releaseBody(r));
+    : _replayGetJson("/api/replay/matches?limit=30");
   // A rejected fetch reads as null here, so only a FETCH failure paints the
   // did-not-load line; a throw while painting rows is logged below, as
   // before, and never replaces rows already painted.
@@ -376,7 +480,8 @@ function _replayViewRefresh() {
         if (m.tracked && m.tracked.win === true)  btn.classList.add("won");
         if (m.tracked && m.tracked.win === false) btn.classList.add("lost");
         btn.dataset.matchId = m.match_id;
-        const champ = (m.tracked && m.tracked.champion_name) || "?";
+        const champTok = (m.tracked && typeof m.tracked.champion_name === "string")
+          ? m.tracked.champion_name : "";
         const verdict = m.tracked && m.tracked.win === true ? "W" :
                         m.tracked && m.tracked.win === false ? "L" : "-";
         const top = document.createElement("span");
@@ -386,10 +491,13 @@ function _replayViewRefresh() {
         span1.textContent = verdict;
         const span2 = document.createElement("span");
         span2.className = "replay-match-champ";
-        span2.textContent = champ;
+        // S144-U-655: the name a person reads; the token rides along so the
+        // index landing can relabel this node in place.
+        span2.dataset.champToken = champTok;
+        span2.textContent = _replayChampText(champTok) || "?";
         const span3 = document.createElement("span");
         span3.className = "replay-match-queue";
-        span3.textContent = _replayQueueLabel(m.queue_id);
+        span3.textContent = _replayQueueLabel(m.queue_id, m.game_mode);
         top.append(span1, span2, span3);
         const bot = document.createElement("span");
         bot.className = "replay-match-bot";
@@ -522,7 +630,7 @@ function _replayLoadMatch(matchId, rowEl, opts) {
         if (!m || !Array.isArray(m.matches)) return null;
         return m.matches.find((x) => x.match_id === matchId) || null;
       })
-    : fetch("/api/replay/match/" + encodeURIComponent(matchId)).then(r => r.ok ? r.json() : releaseBody(r));
+    : _replayGetJson("/api/replay/match/" + encodeURIComponent(matchId));
   // S144-U-184: a newest pick that does not load (a null reply: a 404 or a
   // ui_mock id the fixture lacks; or a rejected fetch) used to leave the
   // meta line on "loading <id>..." for good, with the previous match still
@@ -536,7 +644,11 @@ function _replayLoadMatch(matchId, rowEl, opts) {
     _REPLAY.pendingId = null;
     _REPLAY.snapshotIdx = 0;
     const slider = document.getElementById("replay-slider");
-    if (slider) { slider.max = "0"; slider.value = "0"; slider.disabled = true; }
+    if (slider) {
+      slider.max = "0"; slider.value = "0"; slider.disabled = true;
+      // S144-U-730: no frame, no value text (never the last match's minute).
+      slider.removeAttribute("aria-valuetext");
+    }
     const m = document.getElementById("replay-meta");
     if (m) m.textContent = "could not load " + matchId + " - pick it again to retry";
     _replayShowNoFrames("match did not load");
@@ -578,7 +690,7 @@ function _replayLoadMatch(matchId, rowEl, opts) {
                 ? " (L)"
                 : "")
           : "";
-        m.textContent = `${d.match_id} - ${_replayQueueLabel(d.queue_id)} - ${_replayDurStr(d.duration_s)} - patch ${d.patch || "?"}${v}`;
+        m.textContent = `${d.match_id} - ${_replayQueueLabel(d.queue_id, d.game_mode)} - ${_replayDurStr(d.duration_s)} - patch ${d.patch || "?"}${v}`;
       }
       {
         const me = (d.participants || []).find(p =>
@@ -614,7 +726,11 @@ function _replayShowPending() {
   _REPLAY.match = null;
   _REPLAY.snapshotIdx = 0;
   const slider = document.getElementById("replay-slider");
-  if (slider) { slider.max = "0"; slider.value = "0"; slider.disabled = true; }
+  if (slider) {
+    slider.max = "0"; slider.value = "0"; slider.disabled = true;
+    // S144-U-730: no frame, no value text (never the last match's minute).
+    slider.removeAttribute("aria-valuetext");
+  }
   const clock = document.getElementById("replay-clock");
   if (clock) clock.textContent = "-";
   _REPLAY_MAP.model = null;
@@ -665,12 +781,40 @@ function _replayGridNote(note) {
   tr.appendChild(td);
   tbody.appendChild(tr);
 }
+// S144-U-782: the scoreboard's side for a participant row. The rewind store
+// writes team_id 100 or 200 for every queue; anything else (an entry whose
+// participant row is absent) is no known side, never a guessed Blue.
+// Guard: tests/snapshot_panels/test_replay_grid_team_side_s144u782.py.
+function _replayTeamSide(p) {
+  const t = p && p.team_id;
+  if (t === 100) return { rank: 0, letter: "B", name: "Blue", title: "Blue side" };
+  if (t === 200) return { rank: 1, letter: "R", name: "Red", title: "Red side" };
+  return { rank: 2, letter: "-", name: "Unknown", title: "Side unknown" };
+}
+// The cell shows the one letter (aria-hidden, hover title) and names the
+// side with a visually hidden word, so the Team column reads "Blue" / "Red"
+// to a screen reader instead of a bare "B" / "R".
+function _replayPaintTeamCell(td, side) {
+  const letter = document.createElement("span");
+  letter.className = "replay-team-letter";
+  letter.setAttribute("aria-hidden", "true");
+  letter.title = side.title;
+  letter.textContent = side.letter;
+  const word = document.createElement("span");
+  word.className = "replay-team-name";
+  word.textContent = side.name;
+  td.append(letter, word);
+}
 function _replayRenderSnapshot(idx, mapTms) {
   const d = _REPLAY.match;
   if (!d || !d.snapshots || !d.snapshots.length) return;
   const snap = d.snapshots[Math.max(0, Math.min(idx, d.snapshots.length - 1))];
   const clock = document.getElementById("replay-clock");
   if (clock) clock.textContent = `t = ${snap.minute.toFixed(1)}min`;
+  // S144-U-730: the scrubber speaks the minute the clock shows, never the
+  // bare frame index its value holds.
+  const slider = document.getElementById("replay-slider");
+  if (slider) slider.setAttribute("aria-valuetext", `${snap.minute.toFixed(1)} min`);
   // RM-612: the slider puts the map on the frame time; a timeline-event seek
   // passes the event's exact clock so the map shows that moment (with halos
   // for sample age) while the grid shows the nearest frame.
@@ -680,11 +824,11 @@ function _replayRenderSnapshot(idx, mapTms) {
   tbody.innerHTML = "";
   const partsByPid = new Map();
   for (const p of d.participants || []) partsByPid.set(p.participant_id, p);
-  // Sort: team 100 first, then team 200; preserve participant_id order.
+  // Sort: team 100 first, then team 200, then any entry with no known side
+  // (S144-U-782: it sorted first, as team 0); preserve participant_id order.
   const entries = (snap.entries || []).slice().sort((a, b) => {
-    const pa = partsByPid.get(a.participant_id);
-    const pb = partsByPid.get(b.participant_id);
-    const ta = (pa && pa.team_id) || 0, tb = (pb && pb.team_id) || 0;
+    const ta = _replayTeamSide(partsByPid.get(a.participant_id)).rank;
+    const tb = _replayTeamSide(partsByPid.get(b.participant_id)).rank;
     if (ta !== tb) return ta - tb;
     return a.participant_id - b.participant_id;
   });
@@ -700,9 +844,15 @@ function _replayRenderSnapshot(idx, mapTms) {
     const tr = document.createElement("tr");
     if (p.team_won === true) tr.classList.add("won");
     if (p.team_won === false) tr.classList.add("lost");
+    // S144-U-655: the icon keys on the store token, the text a person reads
+    // on its display name (alt and title too); a non-text token paints none.
+    const champTok = (typeof p.champion_name === "string") ? p.champion_name : "";
+    const teamTd = document.createElement("td");
+    teamTd.className = "replay-col-team";
+    _replayPaintTeamCell(teamTd, _replayTeamSide(p));
+    tr.appendChild(teamTd);
     const cells = [
-      ["replay-col-team",   p.team_id === 200 ? "R" : "B"],
-      ["replay-col-champ",  null, _replayChampIconUrl(p.champion_name), p.champion_name],
+      ["replay-col-champ",  null, _replayChampIconUrl(champTok), champTok],
       ["replay-col-name",   p.summoner_name || ""],
       ["replay-col-num",    e.level != null ? String(e.level) : "-"],
       ["replay-col-num",    e.total_gold != null ? e.total_gold.toLocaleString() : "-"],
@@ -714,10 +864,13 @@ function _replayRenderSnapshot(idx, mapTms) {
       if (c[2]) {
         const img = document.createElement("img");
         img.className = "replay-champ-icon";
-        img.src = c[2]; img.alt = c[3] || "";
-        img.title = c[3] || "";
+        const champTxt = _replayChampText(c[3]);
+        img.src = c[2]; img.alt = champTxt;
+        img.title = champTxt;
+        img.dataset.champToken = c[3];
         const sp = document.createElement("span");
-        sp.textContent = c[3] || "";
+        sp.dataset.champToken = c[3];
+        sp.textContent = champTxt;
         td.append(img, sp);
       } else {
         td.textContent = c[1];
@@ -800,7 +953,9 @@ function _replayMapAttach(d) {
   const model = buildModel(d);
   _REPLAY_MAP.model = model;
   if (!fig) return;
-  // Event modes (queue 2400) and matches with no stored positions: no map.
+  // Event modes (ARAM Mayhem), Arena, Nexus Blitz (S144-U-915: by the
+  // game's family and stored game mode) and matches with no stored
+  // positions: no map.
   if (model.hidden) { fig.hidden = true; return; }
   fig.hidden = false;
   const tracked = (d.participants || []).find(p =>
@@ -882,7 +1037,7 @@ function _replayMapDraw() {
       if (s.deathPos) dead.push({ s, color });
     } else if (s.visible) {
       alive.push({ p, s, color });
-      if (s.revive) revived.push(p.champion_name || "?");
+      if (s.revive) revived.push(_replayChampText(p.champion_name) || "?");
     }
   }
   // Death spots: a small cross where the victim fell; the badge itself is
@@ -940,7 +1095,7 @@ function _replayMapDraw() {
       ctx.font = "bold 17px Lato, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(monogram(p.champion_name), x, y + 1);
+      ctx.fillText(monogram(_replayChampText(p.champion_name)), x, y + 1);
     }
     ctx.lineWidth = 3;
     ctx.strokeStyle = color;
@@ -971,6 +1126,76 @@ function _replayViewWireOnce() {
   try { wireReplayEventsOnce(); } catch (_) {}
   // R30 page-6: let a timeline-row click drive the scrubber above.
   try { setReplaySeekHandler(_replaySeekToClock); } catch (_) {}
+  _replayGridWatchFit();
+}
+// S144-U-890: the scoreboard head is sticky to its nearest scroll container.
+// The wrap scrolls only sideways (RM-1777; it grows with its rows, S144-U-879),
+// so while it is a scroll container the head scrolled away with the pane on a
+// 16-player Arena game. Mark whether the table is wider than the wrap; where
+// it fits, primitives.css clips the wrap instead (not a scroll container), so
+// the head sticks to the pane. Both boxes are watched: a window resize moves
+// the wrap, new rows or names move the table.
+// Guard: tests/snapshot_panels/test_replay_grid_sticky_head_s144u890.py.
+function _replayGridSyncFit(wrap, table) {
+  const wide = table.getBoundingClientRect().width > wrap.clientWidth + 0.5;
+  const mark = wide ? "true" : "false";
+  if (wrap.dataset.xscroll !== mark) wrap.dataset.xscroll = mark;
+  _replayGridSyncHead(wrap, table);
+}
+// S144-U-893: where the table is wider than the wrap (923x1280, 640 and
+// under) the wrap stays a scroll container for the sideways scroll, so the
+// sticky head can only stick inside it, and it never scrolls on y: on a
+// 16-player game the head scrolled away with the page. A sticky box cannot
+// follow a y scroller past an x scroller, so here the head is moved down by
+// hand: --replay-head-shift is how far the table's top has gone above the
+// visible top edge (the highest clipping ancestor's padding edge, or the
+// window top), held inside the table so the head never runs past its last
+// row nor grows the wrap's scroll area. primitives.css turns it into a
+// translateY on the head cells only while data-xscroll is "true"; elsewhere
+// the property is removed and the CSS sticky head of S144-U-890 holds.
+// Guard: tests/snapshot_panels/test_replay_grid_xscroll_head_s144u893.py.
+function _replayGridSyncHead(wrap, table) {
+  const head = table.tHead;
+  if (wrap.dataset.xscroll !== "true" || !head || !wrap.getClientRects().length) {
+    if (wrap.style.getPropertyValue("--replay-head-shift")) {
+      wrap.style.removeProperty("--replay-head-shift");
+    }
+    return;
+  }
+  let edge = 0;
+  for (let el = wrap.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+    if (getComputedStyle(el).overflowY === "visible") continue;
+    edge = Math.max(edge, el.getBoundingClientRect().top + el.clientTop);
+  }
+  const tb = table.getBoundingClientRect();
+  const room = Math.max(0, tb.height - head.offsetHeight);
+  const shift = Math.round(Math.min(room, Math.max(0, edge - tb.top)));
+  const value = shift + "px";
+  if (wrap.style.getPropertyValue("--replay-head-shift") !== value) {
+    wrap.style.setProperty("--replay-head-shift", value);
+  }
+}
+function _replayGridWatchFit() {
+  const wrap = document.querySelector(".replay-grid-wrap");
+  const table = wrap && wrap.querySelector("table");
+  if (!table) return;
+  _replayGridSyncFit(wrap, table);
+  // S144-U-893: any scroll (the pane, or below 720 px the view section; a
+  // scroll event does not bubble, so it is caught on the way down) moves the
+  // table under the visible top edge. One read per frame.
+  let queued = false;
+  document.addEventListener("scroll", () => {
+    if (queued || wrap.dataset.xscroll !== "true") return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      _replayGridSyncHead(wrap, table);
+    });
+  }, { capture: true, passive: true });
+  if (typeof ResizeObserver !== "function") return;
+  const ro = new ResizeObserver(() => _replayGridSyncFit(wrap, table));
+  ro.observe(wrap);
+  ro.observe(table);
 }
 
 export {

@@ -91,6 +91,17 @@ header .cs-pill.hidden {
   box-shadow: none;
 }
 header .cs-pill.hidden b { color: var(--text-faint); }
+/* S144-U-760: an operator-hidden pill (KDA + spells 2026-04-25 below, CS +
+ * vision 2026-04-29 in map_state.css) stays hidden in every state. Those
+ * hides miss the no-value .hidden form, which the static-pill rule (0,2,1)
+ * showed as a faded "CS -" / "-" (a KDA "-" in TFT), so the row reflowed
+ * when a CS value arrived. To un-hide a pill, drop its line here too. */
+body header .kda.hidden,
+body header .self-spells.hidden,
+body header .cs-pill.hidden,
+body header .vis-pill.hidden {
+  display: none !important;
+}
 /* (2026-04-26) Hide the WIN pill in CLIENT mode per user - "client panel
  * does not need the hp,mana, win% pills". Visual-only hide; JS still
  * populates #win-pct-val so any future ALT-tab indicator or aftergame
@@ -312,6 +323,31 @@ footer .prefs-chip:hover { color: var(--text); }
  * to carry this). Green when live, muted gray when offline/pending. */
 .hb.hb-connected { color: var(--good); opacity: 1; }
 .hb.hb-offline   { color: var(--text-dim); opacity: 0.55; }
+/* S144-U-758: the spoken line that names the live link and its state
+ * ("Live link connected, last update" + the painted clock). Visually
+ * hidden: the painted pill stays the heart and the clock.
+ * S144-U-759: the same visually hidden line in every other row-1 pill
+ * (.pill-sr: "Win chance 58 percent", "Game clock, no data", ...), written
+ * by web/js/lib/header_pill_say.js. Absolute, so it takes no flex slot. */
+.hb .hb-sr,
+header .pill-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+/* The zone pill paints its call in capitals (text-transform), which a
+ * screen reader would get as "MAP ZONE"; the spoken line keeps its case.
+ * It never paints (clipped to 1px), but takes the value's --text ink, not
+ * the pill's dim label ink, so a contrast sweep over header text reads it
+ * as the value it stands for. */
+header .pill-sr { text-transform: none; color: var(--text); }
 
 .title {
   font-size: 21px;
@@ -804,27 +840,23 @@ footer .prefs-chip:hover { color: var(--text); }
  * above it and the review got a 245px band at 1920x920. Guard (reads the
  * list from state.js): tests/snapshot_panels/
  * test_historical_pgr_hides_coaching_main.py. */
-body[data-view="home"] main,
-body[data-view="lobby"] main,
-body[data-view="active-match"] main,
-body[data-view="session"] main,
-body[data-view="history"] main,
-body[data-view="user-builds"] main,
-body[data-view="build-insights"] main,
-body[data-view="settings"] main,
-body[data-view="champ-select"] main,
-body[data-view="last-match"] main,
-body[data-view="historical-pgr"] main,
-body[data-view="replay"] main { display: none; }
-/* s220 PGR S5: the broad `body[data-view="replay"] main` selector
- * above unintentionally also hid the nested <main class="replay-main-
- * pane"> inside view-replay (a <main> tag inside the view section,
- * not the top-level coaching-panels <main>). Pre-S5 this was masked
- * because nobody clicked into the Replay view long enough to notice
- * the empty right pane. Surgical un-hide preserves the original
- * intent (hide the top-level dashboard main) while letting the
- * Replay scaffold render. */
-body[data-view="replay"] main.replay-main-pane { display: flex; }
+body[data-view="home"] .coaching-grid,
+body[data-view="lobby"] .coaching-grid,
+body[data-view="active-match"] .coaching-grid,
+body[data-view="session"] .coaching-grid,
+body[data-view="history"] .coaching-grid,
+body[data-view="user-builds"] .coaching-grid,
+body[data-view="build-insights"] .coaching-grid,
+body[data-view="settings"] .coaching-grid,
+body[data-view="champ-select"] .coaching-grid,
+body[data-view="last-match"] .coaching-grid,
+body[data-view="historical-pgr"] .coaching-grid,
+body[data-view="replay"] .coaching-grid { display: none; }
+/* S144-U-780: the Replay detail pane is a <div role="region">, no longer
+ * a nested <main>, so the selector above no longer reaches it and the
+ * s220 PGR S5 un-hide that followed here is gone; .replay-main-pane
+ * (primitives.css) keeps its display: flex. Guard:
+ * tests/snapshot_panels/test_replay_pane_not_nested_main_s144u780.py. */
 
 /* s219: hide live-game pills on Post Game Review - operator doesn't
  * want CS / Vision / ZOI / level / ult / gold / win cluttering the top
@@ -1353,6 +1385,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-top8-list {
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-direction: column; gap: var(--space-1);  /* R30: 3px -> grid */
+  container: lv-top8 / inline-size;  /* S144-U-804 */
 }
 .lv-top8-row,
 .lv-top8-search {
@@ -1483,7 +1516,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * The overlay lifts the effective target to var(--hit-min) without
  * growing the row: centred on a 39px row at a 43px pitch it reaches
  * 1.5px into each 4px list gap and stops short of the neighbour's. Full
- * width only - the rank cell and online dot sit beside it. */
+ * width only - the rank cell and online dot sit beside it.
+ * S144-U-801: above 840px the band is the 34px row pitch (block below). */
 .lv-top8-tag {
   appearance: none; -webkit-appearance: none;
   position: relative;
@@ -1513,7 +1547,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * s162 v9: tag (Notes) cell flipped to right-align - it's the last
  * data column before the action buttons, and right-aligning gives
  * the trailing edge a clean stop before the dot/invite/reorder. */
-.lv-top8-name   { text-align: left; }
+/* S144-U-803: the name was weight 400, the lightest text in its row
+ * (games 700, role 800, rank 700), so "142 G" led the row, not the
+ * friend. 800 matches the PARTY .lobby-member-name, so one member reads
+ * alike in both panels; every fixture name still fits its cell. */
+.lv-top8-name   { text-align: left; font-weight: 800; }
 .lv-top8-tag    { text-align: right; }
 .lv-top8-dot {
   width: 10px; height: 10px; border-radius: 50%;
@@ -1579,7 +1617,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * unavoidably so: two 14px controls stacked 1px apart cannot BOTH clear
  * 42px without one eating the other, which is the defect being fixed.
  * Widening the visible chevrons is a layout change, not a hit-target
- * one, and belongs to its own row. */
+ * one, and belongs to its own row.
+ * S144-U-801: this stacked geometry now holds only at 840px and under. */
 .lv-top8-reorder-btn::before {
   content: "";
   position: absolute;
@@ -1595,9 +1634,61 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-top8-reorder-btn:last-child::before  { top: 0; }
 .lv-top8-reorder-btn:hover { color: var(--info); border-color: var(--info); }
 .lv-top8-reorder-btn:disabled { opacity: 0.3; cursor: default; }
+/* S144-U-881: the chevrons had no :focus-visible rule and drew the UA ring
+ * (1.46-1.67:1 on the row, arcane). Same ring as the row's invite / remove
+ * (.lv-member-action, RM-1249); at 840px and under it is drawn inset (see
+ * that media block). Pin:
+ * tests/snapshot_panels/test_lobby_top8_reorder_focus_ring_s144u881.py */
+.lv-top8-reorder-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lv-top8-spacer-reorder { width: 26px; }
 .lv-top8-spacer-remove  { width: 26px; }
 .lv-top8-spacer-dot     { width: 14px; }   /* s162 v10: replaces removed online dot in search row */
+/* S144-U-801: a FULL Top 8 fits the 1920x920 baseline. A filled row was
+ * 39px (the stacked chevrons) against the 30px empty slot, so 8 filled
+ * rows scrolled the Lobby 70px, with 0px of slack in any card. Above
+ * the 840px line a filled row now holds 20px of content like the empty
+ * slot: chevrons side by side, 20px row buttons and rank pill.
+ * Ruling (UI_UX_PROGRAM_QA): a 42px TALL band per row cannot exist at a
+ * 34px pitch without covering the next row, so each row control's band
+ * is the pitch tall and --hit-min wide. Controls sit at a 42px centre
+ * pitch (34px tracks + the 8px gap), so the bands tile with no overlap.
+ * Was: invite / remove 30x43, up 41x21, down 41x22.
+ * Pin: tests/snapshot_panels/test_lobby_top8_full_fits_baseline_s144u801.py */
+@media not all and (max-width: 840px) {
+  .lv-top8-row,
+  .lv-top8-search {
+    grid-template-columns: 1.4fr 0.6fr 0.5fr 1.2fr 0.9fr 14px 34px 76px 34px;
+  }
+  .lv-top8-row > .lv-member-action,
+  .lv-top8-search > .lv-member-action { justify-self: center; }
+  .lv-top8-row > .lv-member-action,
+  .lv-top8-reorder-btn { height: 20px; }
+  .lv-top8-reorder {
+    display: grid; grid-template-columns: 34px 34px;
+    column-gap: var(--space-2);
+    justify-items: center; align-items: center;
+    width: auto;
+  }
+  .lv-top8-row > .lv-member-action::before,
+  .lv-top8-reorder-btn::before,
+  .lv-top8-reorder-btn:first-child::before,
+  .lv-top8-reorder-btn:last-child::before {
+    top: 50%; bottom: auto; left: 50%;
+    width: calc(34px + var(--space-2));
+    height: calc(30px + var(--space-1));
+    transform: translate(-50%, -50%);
+  }
+  .lv-top8-tag::before { height: calc(30px + var(--space-1)); }
+  .lv-top8-rank-pip { line-height: 18px; }
+  /* S144-U-804: games, role and rank never shrink under their content
+   * (they clipped it). The search row keeps the plain fr template. */
+  .lv-top8-row {
+    grid-template-columns:
+      minmax(0, 1.4fr) minmax(max-content, 0.6fr)
+      minmax(max-content, 0.5fr) minmax(max-content, 1.2fr)
+      minmax(0, 0.9fr) 14px 34px 76px 34px;
+  }
+}
 
 /* ---- s162 v4: Party panel ---- */
 .lv-party-title {
@@ -1916,7 +2007,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   border: 1px solid var(--border-soft);
   border-radius: 4px;
   cursor: pointer;
-  font-size: 14px; padding: 0;
+  /* S144-U-802: glyphs 14 -> 16px floor, in the same boxes */
+  font-size: var(--fs-xs); padding: 0;
   transition: color 0.12s, border-color 0.12s, background 0.12s;
 }
 .lv-member-action::before {
@@ -1988,6 +2080,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   outline: none;
   box-shadow: var(--focus-ring);
 }
+/* S144-U-775: the tabpanel both tabs control wraps the category heads and
+   the rows. display: contents keeps each child a flex item of
+   .lv-mainchamps-block, so its 6px gap and the reflow rules are unchanged.
+   Pinned by tests/snapshot_panels/test_lobby_mains_tablist_s144u775.py. */
+.lv-mc-panel { display: contents; }
 /* E11: tab-aware 4-column mains grid. The icon column is always 76px
  * (icon + copy button). YOUR MAINS = icon | Recent | Overall | Form.
  * PARTY MAINS = icon | Player | Mastery | Recent. Grid tracks are
@@ -2028,6 +2125,10 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 /* E11: per-tab row column tracks (must match the category-header sets). */
 .lv-mainchamps-list[data-tab="you"]   .lv-mc-row { grid-template-columns: 76px 1.0fr 1.6fr 1.8fr; }
+/* S144-U-797: four 72 px YOUR MAINS rows scrolled #view-lobby 21 px at
+ * 1920x920; 64 px rows fit (821 of 821). */
+.lv-mainchamps-list[data-tab="you"]   .lv-mc-row { padding-block: 2px; }
+.lv-mainchamps-list[data-tab="you"]   .lv-mc-overall { gap: 0; }
 .lv-mainchamps-list[data-tab="party"] .lv-mc-row { grid-template-columns: 76px 1.4fr 1.2fr 1.0fr; }
 /* s162 v4: rank=1 gold border removed per operator. Selection-state
  * highlight (PARTY MAINS only) uses .is-selected instead. */
@@ -2109,6 +2210,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   transform: translate(-50%, -50%);
 }
 .lv-mc-copy:hover { color: var(--info); border-color: var(--info); }
+/* S144-U-797: the UA ring read 1.46:1 on the arcane row surface. */
+.lv-mc-copy:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .lv-mc-copy.is-copied {
   color: var(--good); border-color: var(--good);
   background: var(--good-soft);
@@ -2155,6 +2258,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * Guard: tests/snapshot_panels/test_lobby_mains_recent_cell.py. */
 .lv-mc-result-win  { color: var(--good); }
 .lv-mc-result-loss { color: color-mix(in oklab, var(--bad) 70%, var(--text)); }
+/* S144-U-814: a row with no last match reads its "-" dim, like its KDA. */
+.lv-mc-result.is-empty { color: var(--text-dim); }
 .lv-mc-kda {
   /* UI scale v2.1: 13 -> --fs-xs (16). */
   font-size: var(--fs-xs); color: var(--text-dim);
@@ -2344,6 +2449,54 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   .lv-mainchamps-categories[data-tab="you"] .lv-mc-cat:nth-child(4) {
     display: none;
   }
+}
+/* S144-U-804: the two-line TOP 8 row above, when the LIST is under 640px
+ * in any window (two Lobby columns: 584px at 1440x900, 424 at 1280x720),
+ * where the one-line row clipped ranks, games, roles and names. Above
+ * 840px an invite / remove button keeps the 4px sides of its 34px track,
+ * so the S144-U-801 hit bands still tile. Pinned by
+ * tests/snapshot_panels/test_lobby_top8_card_width_reflow_s144u804.py. */
+@container lv-top8 (width < 640px) {
+  .lv-top8-row {
+    display: flex; flex-wrap: wrap; align-items: center;
+    row-gap: calc(var(--space-1) / 2);
+  }
+  .lv-top8-row > * { flex: none; }
+  .lv-top8-row > :nth-child(1) { flex: 1 1 6em; min-width: 0; }
+  .lv-top8-row::before { content: ""; order: 1; flex: 0 0 100%; }
+  .lv-top8-row > :nth-child(n+5) { order: 2; }
+  .lv-top8-row > :nth-child(5) { flex: 1 1 4em; min-width: 0; }
+}
+@media not all and (max-width: 840px) {
+  @container lv-top8 (width < 640px) {
+    .lv-top8-row > .lv-member-action { margin-inline: 4px; }
+  }
+}
+/* S144-U-806: at 840px and under every TOP 8 row control owns its whole
+ * visible box. MEASURED at the lane tip (ui_mock lobby, 7 rows, 840 to
+ * 320 wide): the stacked up / down chevrons' 44px-wide bands sat 9px past
+ * their 26px boxes across an 8px gap, so the right 1px column of every
+ * invite button clicked "move"; and the 16px chevron glyph's text box is
+ * taller than the 12px content box it is centred in, so the down glyph
+ * spilled 3px up across the 1px seam and took the up chevron's bottom
+ * border row. Now invite, up, down and remove bands are the 26px box plus
+ * half the 8px gap on each side, so they tile the line with no overlap
+ * (invite / remove gain 4px, the chevrons lose only what they overlapped),
+ * and the chevrons sit 2px apart, so each glyph's spill ends in the seam.
+ * Each chevron band also covers its own seam-side border row (-1px): it
+ * ended on that row's edge, so a rounded corner pixel there hit the stack
+ * behind it. The stack is 30px, the row's second line 1px taller.
+ * Pinned by
+ * tests/snapshot_panels/test_lobby_top8_control_boxes_own_their_pixels_s144u806.py. */
+@media (max-width: 840px) {
+  .lv-top8-row > .lv-member-action::before,
+  .lv-top8-reorder-btn::before { width: calc(26px + var(--space-2)); }
+  .lv-top8-reorder { gap: 2px; }
+  .lv-top8-reorder-btn:first-child::before { bottom: -1px; }
+  .lv-top8-reorder-btn:last-child::before { top: -1px; }
+  /* S144-U-881: the stacked chevrons sit 2px apart, so an outer ring
+   * (reach 3px) would paint over the other one; inset, reach 0. */
+  .lv-top8-reorder-btn:focus-visible { outline-offset: -2px; }
 }
 @media (max-width: 400px) {
   .lv-mainchamps-list[data-tab="you"] .lv-mc-row,
@@ -2580,9 +2733,22 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   /* hx-card tactical frame: card body surface + gold corner brackets. */
   position: relative;
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--panel-radius-sm); padding: var(--panel-padding-comp);
+  border-radius: var(--panel-radius-sm);
   box-shadow: var(--shadow-card);
-  max-height: 540px; overflow-y: auto;
+  max-height: 540px;
+  display: flex; flex-direction: column;
+}
+/* S144-U-817: the card is never a scroll box; its content scrolls here.
+ * A scrolling card clipped its own brackets at its padding edge (1 px of
+ * the 2 px L), scrolled the bottom-right one up with a long list, and the
+ * ::after at -1px gave every card 1 px of overflow both ways, which made
+ * the control-less ALL GAMES card an unnamed Tab stop. The body takes the
+ * card's old padding, so no content moves.
+ * Guard: tests/snapshot_panels/test_history_cards_scroll_body_s144u817.py */
+.history-card-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: var(--panel-padding-comp);
+  border-radius: inherit;
 }
 /* Gold corner brackets (the Hextech bracket motif from .hx-card). Two
  * 14px L-strokes at top-left + bottom-right; decorative + pointer-inert. */

@@ -1,0 +1,110 @@
+{
+  "mode_key": "aram",
+  "coach_source": "aram_coaching_data.json",
+  "health": {
+    "alive": true,
+    "pid": 9999,
+    "mode": "aram",
+    "has_game": true
+  },
+  "lcu": {
+    "phase": "InProgress",
+    "game_queue_id": 2400
+  },
+  "coach": {
+    "mode": "aram",
+    "action": null,
+    "immediate": null,
+    "fight_rule": null,
+    "reset_item": "No. Mercurial Scimitar - Malzahar Nether Grasp counter",
+    "risk": null,
+    "item_build": "Mercurial Scimitar",
+    "item_extra": "omit",
+    "my_tower_hp": 100,
+    "enemy_tower_hp": 100,
+    "wave_pct": 50,
+    "hp_packs": [
+      true,
+      true
+    ],
+    "my_team": "ORDER",
+    "positioning": "",
+    "objective": "",
+    "choices": [],
+    "game_time": "17:07",
+    "game_time_s": 1027.9976806640625,
+    "hp_pct": 84,
+    "kda": "13/13/15",
+    "champion": "Caitlyn",
+    "ally_spells": {},
+    "items_display": "The Collector, Hexoptics C44, Phantom Dancer, Blade of The Ruined King, Kraken Slayer, Recurve Bow",
+    "game_mode": "KIWI",
+    "mayhem": true,
+    "item_build_reasons": {
+      "The Collector": "early lethality spike",
+      "Hexoptics": "lane dominance headshot procs",
+      "Phantom Dancer": "crit+MS for kiting",
+      "Blade": "attack speed+sustain vs poke",
+      "Kraken Slayer": "crit finisher burst",
+      "Mercurial Scimitar": "QSS cleanses Malz"
+    },
+    "item_interaction_cues": {
+      "Mercurial Scimitar": "-"
+    },
+    "item_interaction_provenance": "own ARAM corpus n=2049 patches 13.16-15.17",
+    "level": 18,
+    "gold": 219,
+    "daemon_slayer_picks": [
+      {
+        "id": "3036",
+        "name": "Lord Dominik's Regards",
+        "delta_dps": 252.99,
+        "gold": 3300,
+        "delta": 252.99,
+        "scorer": "dps",
+        "unique_passive_key": "last_whisper",
+        "family": "last_whisper"
+      },
+      {
+        "id": "3085",
+        "name": "Runaan's Hurricane",
+        "delta_dps": 299.9,
+        "gold": 2650,
+        "delta": 299.9,
+        "scorer": "dps",
+        "unique_passive_key": "",
+        "family": ""
+      },
+      {
+        "id": "3033",
+        "name": "Mortal Reminder",
+        "delta_dps": 148.0,
+        "gold": 3000,
+        "delta": 148.0,
+        "scorer": "dps",
+        "unique_passive_key": "last_whisper",
+        "family": "last_whisper"
+      },
+      {
+        "id": "3302",
+        "name": "Terminus",
+        "delta_dps": 174.08,
+        "gold": 3000,
+        "delta": 174.08,
+        "scorer": "dps",
+        "unique_passive_key": "",
+        "family": ""
+      },
+      {
+        "id": "6694",
+        "name": "Serylda's Grudge",
+        "delta_dps": 130.59,
+        "gold": 3000,
+        "delta": 130.59,
+        "scorer": "dps",
+        "unique_passive_key": "last_whisper",
+        "family": "last_whisper"
+      }
+    ]
+  }
+}

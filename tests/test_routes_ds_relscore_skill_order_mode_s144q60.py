@@ -195,9 +195,11 @@ class ConsumerPinTests(unittest.TestCase):
     not a proof of what a browser sends. The lists name the edits that were tried;
     an edit in no list is unmeasured, not covered.
 
-    Red on, in the plain one-line form: a value in the _DSR_MODE_MAP literal that
-    is not a double-quoted supported name; the map name used anywhere but its
-    declaration and its one lookup; the map fallback changing from "SR"; either
+    Red on, in the plain one-line form: a value in the shared _DS_MODE_BY_FAMILY
+    literal (web/js/lib/ds_queue_mode.js, S144-U-682 / S144-U-907) that is not a
+    double-quoted supported name; the relscore panel not importing dsModeForQueue from that
+    lib, or declaring a ``*_MODE_MAP`` of its own again; the lib fallback
+    changing from "SR"; either
     panel's ``const mode`` value changing, or a second ``const mode``; any change
     to either call's arguments other than whitespace or a whole-line comment, or
     a second call in the same spelling; a ``*.js`` file elsewhere under web/
@@ -207,7 +209,7 @@ class ConsumerPinTests(unittest.TestCase):
     Blind to: a ``let``, ``var`` or parameter named ``mode`` shadowing the
     constant, or a ``const`` that declares it another way; a spread or a shorthand
     key inside the map literal, or a map value continued on the next line; an early
-    return inside _modeForQueue; an alias inside the owner file, or a split route
+    return inside dsModeForQueue; an alias inside the owner file, or a split route
     string; a second call spelled differently (a space before the paren, ``.call``,
     ``?.(``) beside the literal one; a trailing or block comment keeping a literal
     alive while other code carries the real value; what ``cs.queue_id`` holds; a
@@ -245,22 +247,34 @@ class ConsumerPinTests(unittest.TestCase):
         return found
 
     def test_relscore_map_values_are_all_supported(self) -> None:
-        code = _code_lines(_PANELS / "ds_relscore.js")
-        block = re.search(r"const _DSR_MODE_MAP = \{(.*?)\};", code, re.DOTALL)
+        # S144-U-682: the panel's own _DSR_MODE_MAP is gone; it reads the
+        # shared function in web/js/lib/ds_queue_mode.js. S144-U-907: that
+        # function reads the queue's family from the core-pinned CS_ADAPT_MODE
+        # table and names each family's DS mode in _DS_MODE_BY_FAMILY.
+        lib = _code_lines(_WEB / "js" / "lib" / "ds_queue_mode.js")
+        block = re.search(
+            r"const _DS_MODE_BY_FAMILY = Object\.freeze\(Object\.assign\("
+            r"Object\.create\(null\), \{(.*?)\}\)\);",
+            lib, re.DOTALL)
         self.assertIsNotNone(block)
         values = [v.strip() for v in re.findall(r":\s*([^,\n}]+)", block.group(1))]
         # An empty findall would pass the subset check, so anchor it.
         self.assertTrue(values)
         self.assertLessEqual(set(values), {f'"{m}"' for m in _SUPPORTED})
-        self.assertEqual(code.count("_DSR_MODE_MAP"), 2)
-        self.assertIn('return _DSR_MODE_MAP[queueId | 0] || "SR";', code)
+        self.assertIn('&& _DS_MODE_BY_FAMILY[fam]) || "SR";', lib)
+        self.assertIn('if (q === null || !_hasOwn(CS_ADAPT_MODE, q)) return "SR";', lib)
+        code = _code_lines(_PANELS / "ds_relscore.js")
+        self.assertIn(
+            "import { dsModeForQueue } from '../lib/ds_queue_mode.js';", code)
+        self.assertNotRegex(code, r"_MODE_MAP\b")
 
     def test_relscore_render_sends_the_mapped_mode(self) -> None:
         code = _code_lines(_PANELS / "ds_relscore.js")
-        self.assertEqual(self._const_modes(code), ["_modeForQueue(cs.queue_id)"])
+        self.assertEqual(self._const_modes(code), ["dsModeForQueue(cs.queue_id)"])
+        # S144-U-675: the card asks at the live level (_levelFor(cs)).
         self.assertEqual(
             self._calls(code, "fetchDsRelscore"),
-            ["champ,mode,items,_DSR_LEVEL,hostRec.repaint"]  # S144-U-443,
+            ["champ,mode,items,level,hostRec.repaint"]  # S144-U-443,
         )
 
     def test_skill_order_render_sends_literal_sr(self) -> None:

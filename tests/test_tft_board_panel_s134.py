@@ -57,34 +57,37 @@ def test_fixture_is_sanitised():
 # "Radiant Hand of Justice") in the repo's "<Trait> Emblem" convention
 # (tft/tft_placement.display_from_id, tft/engine/comps.EMBLEM_SUFFIX): the
 # client's category token (Component_ / Artifact_) is dropped, a _Radiant
-# suffix leads, and interior connectors read lower case. Apostrophes and
-# "B.F." are NOT restored: that needs the set's item-name data, not a string
-# rule.
+# suffix leads, and interior connectors read lower case. S144-U-792: where
+# the ingested set data (data/meta/tft_set18_cdragon.json) names the id with
+# the same letters, its name wins, so apostrophes, "B.F." and the game's case
+# come back ("Hand Of Justice", the recorded EOG string);
+# tests/test_tft_item_display_names_s144u792.py pins that rule.
 _REAL_ITEM_IDS = [
     ("DA_18_EmblemFloraFatalis", "Flora Fatalis Emblem"),
     ("DA_18_EmblemFae", "Fae Emblem"),
     ("DA_SteadfastHeart", "Steadfast Heart"),
     ("DA_InfinityEdge", "Infinity Edge"),
     ("DA_Evenshroud", "Evenshroud"),
-    ("DA_Component_BFSword", "BF Sword"),
+    ("DA_Component_BFSword", "B.F. Sword"),
     ("DA_Component_NeedlesslyLargeRod", "Needlessly Large Rod"),
-    ("DA_Component_TearOfTheGoddess", "Tear of the Goddess"),
+    ("DA_Component_TearOfTheGoddess", "Tear Of The Goddess"),
     ("DA_Component_Spatula", "Spatula"),
     ("DA_Artifact_AegisOfDawn", "Aegis of Dawn"),
     ("DA_Artifact_TheIndomitable", "The Indomitable"),
-    ("DA_Artifact_NavoriFlickerblade", "Navori Flickerblade"),
+    # S144-U-795: a DA_ id's own set-data row, the recorded EOG string
+    ("DA_Artifact_NavoriFlickerblade", "Flickerblades"),
     ("DA_GiantSlayer_Radiant", "Radiant Giant Slayer"),
-    ("DA_ThiefsGlovesRadiant", "Radiant Thiefs Gloves"),
-    ("DA_KrakensFury_Radiant", "Radiant Krakens Fury"),
-    ("DA_HandOfJustice", "Hand of Justice"),
+    ("DA_ThiefsGlovesRadiant", "Radiant Thief's Gloves"),
+    ("DA_KrakensFury_Radiant", "Radiant Kraken's Fury"),
+    ("DA_HandOfJustice", "Hand Of Justice"),
     ("DA_SpearOfShojin", "Spear of Shojin"),
     ("DA_EdgeOfNight", "Edge of Night"),
-    ("DA_GuinsoosRageblade", "Guinsoos Rageblade"),
+    ("DA_GuinsoosRageblade", "Guinsoo's Rageblade"),
 ]
 
 
 @pytest.mark.parametrize("raw,clean", _REAL_ITEM_IDS + [
-    ("TFT_Item_GuinsoosRageblade", "Guinsoos Rageblade"),
+    ("TFT_Item_GuinsoosRageblade", "Guinsoo's Rageblade"),
     # a bare category or modifier word is a name, never emptied
     ("DA_Component", "Component"),
     ("DA_Radiant", "Radiant"),

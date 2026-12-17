@@ -23,7 +23,8 @@
 //
 // The locked champion comes from cs.my_champion (numeric LCU championId)
 // resolved via resolveChampNames (re-exported from
-// cc_conditional_pressure.js). Mode comes from cs.queue_id.
+// cc_conditional_pressure.js). Mode comes from cs.queue_id through the shared
+// table in ../lib/ds_queue_mode.js (S144-U-682).
 //
 // Discipline: pure ESM, ASCII only, sig-dedup gate on the rows render, no
 // DOM writes outside renderDsKnobs(). Knob-change re-fetches are debounced.
@@ -31,6 +32,7 @@
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
 import { releaseBody } from '../lib/helpers.js';
+import { dsModeForQueue } from '../lib/ds_queue_mode.js';
 
 const _DSK_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSK_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -74,22 +76,25 @@ let _dskHosts = new WeakMap();
 // / no-reweight.
 const _DSK_KNOBS = Object.create(null);     // champ -> {armor, mr, budget, fight_length}
 
-// queue_id -> DS mode (mirrors champ_select.js modeMap).
-const _DSK_MODE_MAP = {
-  450: "ARAM", 920: "ARAM", 2400: "ARAM",
-  1750: "ARENA", 1700: "ARENA", 1710: "ARENA",
-  400: "SR", 420: "SR", 430: "SR", 440: "SR",
-  830: "SR", 840: "SR", 850: "SR",
-};
+// queue_id -> DS mode: dsModeForQueue (../lib/ds_queue_mode.js), the one
+// table every DS card reads (S144-U-682). The card's own copy read
+// `queueId | 0`, so a junk 450.5 or [1750] asked ARAM / ARENA where the
+// statcheck card beside it asked SR.
 
 const _DSK_LEVEL = 11;
 
+// S144-U-675: the level the card asks at - the operator's live champion
+// level when Active Match passes one (cs.live_level, active_match.js
+// _amDsSyntheticCs), else _DSK_LEVEL. The route scores the champion and the
+// auto-resolved enemy resists at that level. Anything that is not an
+// integer 1..18 keeps _DSK_LEVEL.
+function _levelFor(cs) {
+  const lv = cs ? cs.live_level : null;
+  return (Number.isInteger(lv) && lv >= 1 && lv <= 18) ? lv : _DSK_LEVEL;
+}
+
 let _dskDebounceTimer = null;
 let _dskWired = false;        // control-strip listeners attached once per block
-
-function _modeForQueue(queueId) {
-  return _DSK_MODE_MAP[queueId | 0] || "SR";
-}
 
 function _knobsFor(champ) {
   if (!_DSK_KNOBS[champ]) {
@@ -431,16 +436,17 @@ export function renderDsKnobs(blockEl, cs) {
     blockEl.hidden = true;
     return;
   }
-  const mode = _modeForQueue(cs.queue_id);
+  const mode = dsModeForQueue(cs.queue_id);
   const items = (cs.my_owned_items || cs.owned_items || [])
     .map((x) => String(x)).filter(Boolean);
   const knobs = _knobsFor(champ);
 
   // Kick a fetch with the current knob state; re-render on land off this
   // card's latest cs (S144-U-438), never the cs that started the request.
-  fetchDsKnobs(champ, mode, items, knobs, _DSK_LEVEL, hostRec.repaint);
-  const payload = getCachedDsKnobs(champ, mode, items, knobs, _DSK_LEVEL);
-  const failed = dsKnobsFailed(champ, mode, items, knobs, _DSK_LEVEL);
+  const level = _levelFor(cs);
+  fetchDsKnobs(champ, mode, items, knobs, level, hostRec.repaint);
+  const payload = getCachedDsKnobs(champ, mode, items, knobs, level);
+  const failed = dsKnobsFailed(champ, mode, items, knobs, level);
 
   // Build the control strip once (or when the champion changes); wiring
   // listeners every tick would stack handlers.
@@ -530,7 +536,8 @@ export function _resetDsKnobs() {
 export const __test = {
   _cacheKey,
   _signature,
-  _modeForQueue,
+  _modeForQueue: dsModeForQueue,
+  _levelFor,
   _numOrNull,
   _goldLabel,
   _finite,

@@ -19,8 +19,9 @@ Two guards:
   the review section starts right under the header and runs to the footer;
 - every VIEW_ID: with body[data-view] set to it, the top-level <main> is
   display:none, so a view added later without a hide rule fails here. The
-  list is read from state.js, so it cannot go stale; the nested Replay
-  <main class="replay-main-pane"> must still render in the Replay view.
+  list is read from state.js, so it cannot go stale; the Replay detail
+  pane (.replay-main-pane, a <div role=region> since S144-U-780, a nested
+  <main> before) must still render in the Replay view.
 """
 import json
 import re
@@ -51,7 +52,7 @@ _VIEW_IDS = _view_ids()
 _READ = r"""() => {
   const R = (e) => { const b = e.getBoundingClientRect();
     return [b.x, b.y, b.width, b.height]; };
-  const main = document.querySelector('body > main');
+  const main = document.querySelector('.coaching-grid');
   const view = document.getElementById('view-historical-pgr');
   const head = document.querySelector('body > header');
   const foot = document.querySelector('body > footer');
@@ -151,8 +152,8 @@ def per_view(mock_server, pw_browser):
         for v in _VIEW_IDS:
             out[v] = page.evaluate(
                 """(v) => { document.body.dataset.view = v;
-                  const m = document.querySelector('body > main');
-                  const r = document.querySelector('main.replay-main-pane');
+                  const m = document.querySelector('.coaching-grid');
+                  const r = document.querySelector('#view-replay .replay-main-pane');
                   return { main: getComputedStyle(m).display,
                            replay: r ? getComputedStyle(r).display : null }; }""",
                 v)
@@ -173,5 +174,5 @@ def test_every_view_hides_the_top_level_main(view, per_view):
     assert per_view[view]["main"] == "none", (view, per_view[view])
 
 
-def test_replay_keeps_its_own_nested_main(per_view):
+def test_replay_keeps_its_detail_pane(per_view):
     assert per_view["replay"]["replay"] == "flex", per_view["replay"]

@@ -18,7 +18,7 @@ logic is unchanged. This guards: the new wrappers exist, the roster is no
 longer an absolute overlay, and the map figure is height-capped (demoted).
 
 Drive path mirrors test_active_match_view.py:
-  /?ui_mock=1&mode=<mode>#active-match  (wait on the #am-sub InProgress stamp)
+  /?ui_mock=1&mode=<mode>#active-match  (wait on the #am-sub data-am-state live stamp)
 """
 from pathlib import Path
 
@@ -45,7 +45,7 @@ def _open(pw_browser, mock_server, mode, w=1920, h=1080):
     )
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
     # Map shell builds on the active-match render; wait for it to attach.
@@ -157,14 +157,17 @@ def test_header_fits_companion_width(mode, mock_server, pw_browser):
 
 def test_header_single_row_at_desktop(mock_server, pw_browser):
     """The companion reflow must NOT leak to the 1920 desktop: row-1 stays a
-    single line (heartbeat vertically aligned with the CS pill) and nothing
-    overflows the desktop viewport."""
+    single line (heartbeat vertically aligned with the zone pill) and nothing
+    overflows the desktop viewport. S144-U-760: the CS pill is
+    operator-hidden in every state, so the zone pill, shown on this no-mode
+    mock page, is the anchor (a display:none CS pill reads top 0 and proves
+    nothing)."""
     ctx, page, errors = _open(pw_browser, mock_server, "sr", w=1920, h=1080)
     try:
         r = page.evaluate(
             "() => {"
             " const hb = document.getElementById('heartbeat');"
-            " const cs = document.getElementById('cs-pill');"
+            " const cs = document.getElementById('zone-pill');"
             " const worst = (" + _HEADER_WORST_RIGHT_JS + ")();"
             " return {"
             "   hbTop: hb ? Math.round(hb.getBoundingClientRect().top) : null,"
@@ -173,9 +176,10 @@ def test_header_single_row_at_desktop(mock_server, pw_browser):
             " }; }"
         )
         assert r["hbTop"] is not None and r["csTop"] is not None
+        assert r["csTop"] > 0, r
         assert abs(r["hbTop"] - r["csTop"]) <= 4, (
             f"row-1 wrapped at desktop: heartbeat top {r['hbTop']} vs "
-            f"CS pill top {r['csTop']}"
+            f"zone pill top {r['csTop']}"
         )
         assert r["worst"] <= 1921, f"header overflows 1920 desktop: {r['worst']}px"
     finally:
@@ -184,12 +188,14 @@ def test_header_single_row_at_desktop(mock_server, pw_browser):
     assert not errors, f"JS errors [desktop]: {errors[:3]}"
 
 
-@pytest.mark.parametrize("mode,hidden", [("aram", True), ("sr", False), ("arena", False)])
+@pytest.mark.parametrize("mode,hidden", [("aram", True), ("sr", False), ("arena", True)])
 def test_ward_heat_lane_strip_hidden_in_aram(mode, hidden, mock_server, pw_browser):
     """ARAM is the single Howling Abyss bridge, so the ward-heat strip's
     per-lane TOP/JG/MID/BOT x2-team breakdown is meaningless noise (6 of 8
     cells permanent dead space). It is hidden in ARAM - the MAP intel MIA
-    roster already carries ARAM vision. SR/Arena keep the lane strip."""
+    roster already carries ARAM vision. SR keeps the lane strip. S144-U-663:
+    Arena hides it too (no lanes, and no ward item the producer tracks is
+    legal on map 30; test_arena_ward_strip_hidden_s144u663.py)."""
     ctx, page, errors = _open(pw_browser, mock_server, mode)
     try:
         disp = page.eval_on_selector(

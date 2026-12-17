@@ -1,11 +1,12 @@
 {
   "mock": true,
-  "note": "Active Match ARAM mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #12 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=aram URL flags. ARAM 5v5 shared-vision shape; ctx.mode=aram drives _AM_SHARED_VISION suppression of the dot overlay. Coach payload mirrors data/aram_coaching_data.json shape. The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, items, clock, HP and mana; levels, scores, creep scores and gold are one real ARAM game's at 12:18, no ids copied (S144-U-488); coach.level follows it (13; level 9 is not a real ARAM level at 12:18). coach.daemon_slayer_picks carry scorer dps, the scorer the producer routes Senna (archetype carry) to and the one recorded ARAM Senna Daemon Slayer ticks carry; \"carry\" is an archetype name, not a scorer (S144-U-594). Each pick row is the row the producer sends (coach_integration/archetype_dispatch._build_display_rows: id as a string, name, delta_dps, gold = DDragon gold.total, delta, scorer), the shape the recorded coaching file carries (S144-U-595).",
+  "note": "Active Match ARAM mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #12 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=aram URL flags. ARAM 5v5 shared-vision shape; ctx.mode=aram drives _AM_SHARED_VISION suppression of the dot overlay. Coach payload mirrors data/aram_coaching_data.json shape. The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, items, clock, HP and mana; levels, scores, creep scores and gold are one real ARAM game's at 12:18, no ids copied (S144-U-488); coach.level follows it (13; level 9 is not a real ARAM level at 12:18). coach.daemon_slayer_picks carry scorer dps, the scorer the producer routes Senna (archetype carry) to and the one recorded ARAM Senna Daemon Slayer ticks carry; \"carry\" is an archetype name, not a scorer (S144-U-594). Each pick row is the row the producer sends (coach_integration/archetype_dispatch._build_display_rows: id as a string, name, delta_dps, gold = DDragon gold.total, delta, scorer), the shape the recorded coaching file carries (S144-U-595), plus unique_passive_key and family, both the engine ITEM_EFFECTS unique_passive_key (\"\" for none), which the producer forwards since S144-U-669.",
   "mode": "aram",
   "phase": "InProgress",
   "coach": {
     "champion": "Senna",
     "game_time": "12:18",
+    "game_time_s": 738,
     "level": 13,
     "items": [
       "Mortal Reminder",
@@ -15,7 +16,7 @@
     "action": "Stay back and farm souls - poke with Q at max range",
     "immediate": "Save Q for Yasuo all-in attempt",
     "next": "Wait for Ashe ult to land before committing to fight",
-    "objective": "First Mountain Soul team wins - track at 14:30",
+    "objective": "Poke the enemy tower; do not chase past T1 range without allies.",
     "daemon_slayer_picks": [
       {
         "id": "3036",
@@ -23,7 +24,9 @@
         "delta_dps": 124.0,
         "gold": 3300,
         "delta": 124.0,
-        "scorer": "dps"
+        "scorer": "dps",
+        "unique_passive_key": "last_whisper",
+        "family": "last_whisper"
       },
       {
         "id": "3031",
@@ -31,7 +34,9 @@
         "delta_dps": 87.0,
         "gold": 3500,
         "delta": 87.0,
-        "scorer": "dps"
+        "scorer": "dps",
+        "unique_passive_key": "",
+        "family": ""
       },
       {
         "id": "3046",
@@ -39,7 +44,9 @@
         "delta_dps": 72.0,
         "gold": 2650,
         "delta": 72.0,
-        "scorer": "dps"
+        "scorer": "dps",
+        "unique_passive_key": "",
+        "family": ""
       },
       {
         "id": "3072",
@@ -47,7 +54,9 @@
         "delta_dps": 58.0,
         "gold": 3400,
         "delta": 58.0,
-        "scorer": "dps"
+        "scorer": "dps",
+        "unique_passive_key": "",
+        "family": ""
       },
       {
         "id": "3085",
@@ -55,7 +64,9 @@
         "delta_dps": 49.0,
         "gold": 2650,
         "delta": 49.0,
-        "scorer": "dps"
+        "scorer": "dps",
+        "unique_passive_key": "",
+        "family": ""
       }
     ]
   },

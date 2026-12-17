@@ -29,7 +29,7 @@ that both states keep one geometry (no reflow when the feed lands).
 
 Drive path: /?ui_mock=1&mode=<tft|tft_live>#active-match with an empty /api/state
 (auto-derive lands on home, the hash wins). The view-change kick runs
-_amMockLoad; the landed render stamps "phase InProgress" into #am-sub.
+_amMockLoad; the landed render stamps data-am-state="live" on #am-sub.
 """
 import json
 
@@ -52,7 +52,7 @@ _LOL_ONLY = (
 
 _EXPECT = {
     "tft": {
-        "sub": "TFT - phase InProgress - live data unavailable",
+        "sub": "TFT - Game in progress - live data unavailable",
         "status": "Unavailable - no live feed from the TFT client yet.",
         "cells": [
             ["STAGE", "-", True], ["LEVEL", "-", True],
@@ -60,8 +60,10 @@ _EXPECT = {
         ],
     },
     "tft_live": {
-        "sub": "TFT - stage 4-2 - phase InProgress",
-        "status": "Live",
+        "sub": "TFT - stage 4-2",
+        # S144-U-808: the fixture carries the served vision-only
+        # coach.tft_live block and no round file, so never "Live".
+        "status": "Screen read - board and lobby after the first round",
         "cells": [
             ["STAGE", "4-2", False], ["LEVEL", "8", False],
             ["HP", "100", False], ["GOLD", "57", False],
@@ -83,8 +85,8 @@ def _open(pw_browser, mock_server, mode: str):
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     return ctx, page, errors
@@ -250,7 +252,7 @@ def test_tft_ui_mock_round_feed_paints_board_and_lobby(mock_server, pw_browser):
             timeout=10_000,
         )
         assert _text(page, "am-sub") == (
-            "TFT - stage 3-5 - 5th of 8 - phase InProgress"
+            "TFT - stage 3-5 - 5th of 8"
         )
         head_text = page.locator(_FALLBACK_HEAD).inner_text()
         assert "Board, HP and placement as of 17:27 (last combat start)" in head_text
@@ -269,7 +271,7 @@ def test_tft_ui_mock_round_feed_paints_board_and_lobby(mock_server, pw_browser):
         # RM-946: the chip line reads the game's item names, not the
         # client's "Component " category token.
         items = page.evaluate(_ITEMS_JS)
-        assert items[0] == "BF Sword / Guinsoos Rageblade", items
+        assert items[0] == "B.F. Sword / Guinsoo's Rageblade", items
         assert not any("Component" in t for t in items), items
         lobby = page.evaluate(_LOBBY_JS)
         assert [r[0] for r in lobby] == _ROUND_LOBBY_HP

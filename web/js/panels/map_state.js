@@ -35,9 +35,12 @@ function _applyGamePhase(gtS) {
     document.body.dataset.phase = phase;
   }
 }
+// S144-U-725: whole elapsed seconds (floor), the game HUD's own rule and the
+// one the Live Client summary, the coach "M:SS" strings and the TFT overlay
+// clock use; rounding put the header a second ahead half of every second.
 function _fmtMMSS(s) {
   if (typeof s !== "number" || !Number.isFinite(s)) return "-";
-  s = Math.max(0, Math.round(s));
+  s = Math.max(0, Math.floor(s));
   const m = Math.floor(s / 60), ss = s % 60;
   return `${m}:${ss.toString().padStart(2, "0")}`;
 }

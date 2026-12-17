@@ -13,10 +13,12 @@
 // - source-tag pill (synth / archetype_sim / winrate_hist / etc)
 // On click OR Alt+1/Alt+2/Alt+3 hotkey: POST /api/coach-choice with the
 // selection + a tiny game context snapshot, log-only on the server; chip
-// visually marks selected with a green ring + a brief "PICKED" toast once
+// visually marks selected with a green ring (and aria-pressed "true",
+// S144-U-765) + a brief "PICKED" toast once
 // the server took it. A pick the server did not take (non-2xx, network
 // error, no answer within POST_TIMEOUT_MS) shows "NOT SAVED" instead and
-// drops the selection, so the same key can be sent again.
+// drops the selection, so the same key can be sent again. The outcome is
+// also said through one polite status line in the group (S144-U-766).
 //
 // When state.coach.choices is empty or absent, the mount is hidden + no
 // DOM is generated. The hotkey handler is a NO-OP when no chips exist.
@@ -160,7 +162,7 @@ function _chipHtml(raw) {
     : "";
   return `
     <button type="button" class="rc-chip" data-key="${_esc(k)}" data-label="${_esc(label)}"
-            data-confidence="${_esc(confidence)}" data-source="${_esc(src)}"
+            aria-pressed="false" data-confidence="${_esc(confidence)}" data-source="${_esc(src)}"
             title="${_esc(outcome)}">
       <span class="rc-key">${_esc(k)}</span>
       <span class="rc-labelcol">
@@ -263,18 +265,60 @@ async function _postSelection(chip, state, timeoutMs = POST_TIMEOUT_MS) {
   }
 }
 
+// An attribute write that never throws: this module runs inside main.js's
+// envelope handler, so a host without setAttribute costs the attribute only.
+function _setAttr(el, name, value) {
+  if (el && typeof el.setAttribute === "function") el.setAttribute(name, value);
+}
+
+// S144-U-765: the pick is said the way it is drawn - aria-pressed "true"
+// exactly on the chip that draws the .rc-selected ring, "false" on the rest
+// (an unsaved pick drops both together), so a screen reader hears which
+// chip is picked and hears an unsaved pick undo itself.
 function _markSelected(mount) {
   if (!mount || typeof mount.querySelectorAll !== "function") return;
-  mount.querySelectorAll(".rc-chip").forEach((c) => c.classList.toggle(
-    "rc-selected", c.dataset.key === _lastSelectedKey));
+  mount.querySelectorAll(".rc-chip").forEach((c) => {
+    const on = c.dataset.key === _lastSelectedKey;
+    c.classList.toggle("rc-selected", on);
+    _setAttr(c, "aria-pressed", on ? "true" : "false");
+  });
+}
+
+// S144-U-766: the one polite status line inside the group (painted with the
+// chips in renderCoachChoices, visually hidden by .rc-choice-say), so the
+// save outcome the bubble draws is also said.
+const SAY_CLASS = "rc-choice-say";
+const SAY_HTML = `<span class="${SAY_CLASS}" role="status" aria-live="polite" aria-atomic="true"></span>`;
+// Bumped on every write, so a deferred write never lands over a newer one.
+let _saySeq = 0;
+
+// Say the outcome of a pick: "Picked A, <label>." or "Not saved: A,
+// <label>. Pick it again to resend." The line is emptied first and written
+// on the next task, so the same outcome twice is two changes (a screen
+// reader skips a write that leaves the text as it was).
+function _sayOutcome(mount, chip, saved) {
+  if (!mount || typeof mount.querySelector !== "function" || !chip) return;
+  const say = mount.querySelector(`.${SAY_CLASS}`);
+  if (!say) return;
+  const key = (chip.dataset && chip.dataset.key) || "";
+  const label = (chip.dataset && chip.dataset.label) || "";
+  const name = label ? `${key}, ${label}` : key;
+  const msg = saved ? `Picked ${name}.` : `Not saved: ${name}. Pick it again to resend.`;
+  const seq = ++_saySeq;
+  say.textContent = "";
+  setTimeout(() => {
+    if (seq === _saySeq && say.isConnected !== false) say.textContent = msg;
+  }, 50);
 }
 
 // Brief bubble over the chip so a hotkey-driven pick (no mouse cursor near
-// the chip) still shows whether the choice was logged.
+// the chip) still shows whether the choice was logged. aria-hidden
+// (S144-U-766): the status line says it, and the chip's name never changes.
 function _ackBubble(chip, saved) {
   if (typeof document === "undefined" || !chip || typeof chip.appendChild !== "function") return;
   const bubble = document.createElement("span");
   bubble.className = saved ? "rc-ack-bubble" : "rc-ack-bubble rc-ack-fail";
+  _setAttr(bubble, "aria-hidden", "true");
   bubble.textContent = saved ? "PICKED" : "NOT SAVED";
   chip.appendChild(bubble);
   if (typeof requestAnimationFrame === "function") {
@@ -300,6 +344,7 @@ function _activateChip(mount, chip, state) {
       _markSelected(mount);
     }
     _ackBubble(chip, saved);
+    _sayOutcome(mount, chip, saved);
   }).catch(() => {});
 }
 
@@ -355,6 +400,7 @@ export function renderCoachChoices(state) {
       _lastSig = "";
       _lastSelectedKey = null;
       _pickSeq += 1;
+      _saySeq += 1;
       _chipByKey = {};
     }
     return;
@@ -364,7 +410,14 @@ export function renderCoachChoices(state) {
   _lastSelectedKey = null;
   _pickSeq += 1;
   mount.hidden = false;
-  mount.innerHTML = choices.map(_chipHtml).join("");
+  // S144-U-765: the 2-3 chips are one choice, so the mount is one group
+  // named for it (each chip starts aria-pressed "false" in _chipHtml).
+  _setAttr(mount, "role", "group");
+  _setAttr(mount, "aria-label", "Coach choices");
+  // S144-U-766: the status line paints with the chips (empty), so it is in
+  // the accessibility tree before the first pick writes to it.
+  _saySeq += 1;
+  mount.innerHTML = choices.map(_chipHtml).join("") + SAY_HTML;
   _chipByKey = {};
   mount.querySelectorAll(".rc-chip").forEach((chip) => {
     _chipByKey[chip.dataset.key] = chip;

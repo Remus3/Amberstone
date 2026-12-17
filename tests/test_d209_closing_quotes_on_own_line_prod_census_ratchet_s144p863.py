@@ -296,7 +296,7 @@ _CENSUS = {
     'dashboard/_writers.py': 1,
     'dashboard/api_schema.py': 1,
     'dashboard/builders.py': 2,
-    'dashboard/builders_home.py': 5,
+    'dashboard/builders_home.py': 6,
     'dashboard/builders_last_match.py': 5,
     'dashboard/builders_lcu_enrich.py': 7,
     'dashboard/routes_adaptive_summoners.py': 6,
@@ -582,7 +582,7 @@ _CENSUS = {
     'vision_server/_relay.py': 3,
 }
 
-_TOTAL = 2957
+_TOTAL = 2958
 _FILES = 515
 _TOP_DIRS = {
     '<root>': 21,
@@ -591,7 +591,7 @@ _TOP_DIRS = {
     'coach_integration': 1,
     'coaches': 97,
     'core': 863,
-    'dashboard': 411,
+    'dashboard': 412,
     'docs': 1,
     'game_reader': 6,
     'lcu': 28,
@@ -607,7 +607,7 @@ _TOP_DIRS = {
     'vision_server': 28,
 }
 _SPLITS = {
-    "docstring_node": 2957, "module": 4, "class": 101, "function": 2836, "async_function": 16,
+    "docstring_node": 2958, "module": 4, "class": 101, "function": 2837, "async_function": 16,
     "raw_prefix": 12,
 }
 

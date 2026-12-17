@@ -40,6 +40,7 @@ _PRELUDE = (
     "const {_AB}=__test;"
     "class El{constructor(t){this.tagName=t;this.children=[];this.className='';"
     "this._t='';this.dataset={};this.style={};this.isFrag=false;}"
+    "setAttribute(k,v){this.attrs=this.attrs||{};this.attrs[k]=String(v);}"
     "appendChild(c){if(c.isFrag){this.children.push(...c.children);}"
     "else{this.children.push(c);}return c;}"
     "replaceChildren(...cs){this.children=[];for(const c of cs)this.appendChild(c);}"
@@ -104,7 +105,8 @@ def test_whole_percent_and_flat_ah_keep_their_plain_form():
         )
         + "out({vals:texts('ab-chip-val')});"
     )
-    assert out["vals"] == ["+10%", "+20%", "+3 AH"]
+    # S144-U-748: the AH unit is the chip label, so the value carries none.
+    assert out["vals"] == ["+10%", "+20%", "+3"]
 
 
 # -- S144-T-1839: stale onLand replay --------------------------------------

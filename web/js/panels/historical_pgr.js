@@ -22,8 +22,14 @@
  * arbitrary historical match_ts, and are out of scope for the archive
  * view.
  */
-import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib/items_index.js';
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
+import { requestView } from '../lib/state.js';
+// S144-U-825: the benchmark cohort in words on the KP% / Damage tooltips.
+import { setCellCohortTooltip } from '../lib/bench_cohort.js';
+// S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
+import { foldedModeWord } from '../lib/mode_words.js';
+import { matchFamily } from '../lib/match_family.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
 // the Arena pair; S144-U-533 pins every entry to DDragon summoner.json).
@@ -102,9 +108,8 @@ export function wireHistoricalPgrOnce() {
     back.addEventListener("click", () => {
       // Return to History. We do NOT touch the live PGR state here - it
       // was never mutated, so the operator's most-recent game is intact.
-      try { location.hash = "#history"; } catch (_) {}
-      if (typeof window._viewSaveManual === "function") window._viewSaveManual("history");
-      if (typeof window._viewResolveAndApply === "function") window._viewResolveAndApply();
+      // S144-U-622: a manual pick, so the next launch opens History.
+      requestView("history");
     });
   }
 }
@@ -156,8 +161,8 @@ function _render(data) {
   _setHero(m, enriched);
   _setStatsGrid(m, enriched);
   _setHeroScore(enriched);
-  _setTeamComp(enriched);
-  _setMeta(m);
+  _setTeamComp(enriched, _reviewFamily(m, enriched));
+  _setMeta(m, enriched);
 }
 
 // S144-U-457: the same reader as last_match.js _modeText. The stored mode is
@@ -167,6 +172,24 @@ function _render(data) {
 // paints the no-data "-".
 function _modeText(v) {
   return _textOf(v);
+}
+
+// S144-U-913: the same family read as last_match.js _reviewFamily (see
+// there): matchFamily over the enriched queue id and game mode, the store
+// row's mode word standing in only for a blank enriched game mode. So an
+// Arena game with no enriched queue id or game mode reads Arena on the
+// result pill and in the Team Comp grouping here too.
+function _reviewFamily(m, enriched) {
+  const gameMode = _modeText(enriched && enriched.game_mode) || _modeText(m && m.mode);
+  return matchFamily(enriched && enriched.queue_id, gameMode);
+}
+
+// S144-U-895: the same mode word as last_match.js _modeWord - the game's
+// own name where RC folded it ("URF", never "BRAWL"), else the stored mode.
+function _modeWord(m, enriched) {
+  const stored = _modeText(m && m.mode);
+  if (!stored) return "";
+  return foldedModeWord(stored, enriched && enriched.game_mode) || stored;
 }
 
 // S144-U-460: the same reader as last_match.js _textOf, for the hero's
@@ -179,10 +202,10 @@ function _textOf(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function _setMeta(m) {
+function _setMeta(m, enriched) {
   const meta = document.getElementById("hpgr-meta");
   if (!meta) return;
-  const parts = [_modeText(m.mode), _matchAgo(m.timestamp), "archived match"];
+  const parts = [_modeWord(m, enriched), _matchAgo(m.timestamp), "archived match"];
   meta.textContent = parts.filter(Boolean).join(" - ");
 }
 
@@ -203,7 +226,7 @@ function _setHero(m, enriched) {
     portrait.alt = champion;
   }
   if (champEl) champEl.textContent = champion;
-  if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
+  if (modeTag) modeTag.textContent = _modeWord(m, enriched) || "-";
   if (kdaText) kdaText.textContent = _textOf(m.kda_str) || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;
@@ -216,8 +239,11 @@ function _setHero(m, enriched) {
   }
   if (heroBox) heroBox.dataset.grade = (g && g !== "-") ? g : "";
   if (result) {
-    const queueId = enriched && enriched.queue_id;
-    const isArenaSubteamMode = (queueId === 1700 || queueId === 1710 || queueId === 1750);
+    // S144-U-911: the shared family read (a CHERRY game with no queue id is
+    // Arena here too), as in last_match.js. S144-U-913: _reviewFamily, so
+    // the store word ARENA counts for a blank enrichment.
+    const isArenaSubteamMode = !!enriched
+      && _reviewFamily(m, enriched) === "arena";
     if (enriched && enriched.win != null && !isArenaSubteamMode) {
       const won = !!enriched.win;
       let label = won ? "VICTORY" : "DEFEAT";
@@ -242,14 +268,36 @@ function _setHero(m, enriched) {
 // carry_normalized.{kp_pct,dmg_share_pct}: {value,p25,p50,p75,n,band}.
 // Old payloads LACK carry_normalized - any null value/p50 keeps the
 // sub-line hidden. Idempotent (re-render safe).
-function _setBenchSub(elId, metricObj) {
+// S144-U-824: `share` marks the Damage cell, whose value line is raw damage
+// dealt while the band rates the share of team damage, so the line names
+// the share and its unit ("HIGH - 28% share, p50 23%"; a share that is not
+// a finite number reads "HIGH - share p50 23%"), as last_match.js does.
+function _setBenchSub(elId, metricObj, share = false) {
   const el = document.getElementById(elId);
   if (!el) return;
   el.classList.remove("lm-bench-high", "lm-bench-low");
   if (metricObj && metricObj.value != null && metricObj.p50 != null) {
     const band = (metricObj.band === "high" || metricObj.band === "low")
                   ? metricObj.band : "avg";
-    el.textContent = `${band.toUpperCase()} - p50 ${Math.round(metricObj.p50)}`;
+    const tag = band.toUpperCase();
+    const p50 = Math.round(metricObj.p50);
+    const v = metricObj.value;
+    if (!share) {
+      el.textContent = `${tag} - p50 ${p50}`;
+    } else {
+      // Two unbreakable groups (.lm-bench-part): a narrow column breaks
+      // the line once, before "p50", never mid-phrase.
+      const head = (typeof v === "number" && Number.isFinite(v))
+        ? `${tag} - ${Math.round(v)}% share,` : `${tag} - share`;
+      el.textContent = "";
+      [head, `p50 ${p50}%`].forEach((t, i) => {
+        if (i) el.appendChild(document.createTextNode(" "));
+        const part = document.createElement("span");
+        part.className = "lm-bench-part";
+        part.textContent = t;
+        el.appendChild(part);
+      });
+    }
     if (band === "high") el.classList.add("lm-bench-high");
     else if (band === "low") el.classList.add("lm-bench-low");
     el.hidden = false;
@@ -289,7 +337,16 @@ function _setStatsGrid(m, enriched) {
   // has no Gold% cell - the gold bench stays FUTURE).
   const cn = m.carry_normalized || null;
   _setBenchSub("hpgr-kp-bench",  cn ? cn.kp_pct        : null);
-  _setBenchSub("hpgr-dmg-bench", cn ? cn.dmg_share_pct : null);
+  _setBenchSub("hpgr-dmg-bench", cn ? cn.dmg_share_pct : null, true);
+  // S144-U-825: each benchmarked cell's tooltip names the cohort in words,
+  // with its own metric's sample count (the live PGR does the same).
+  for (const [id, metric] of [["hpgr-kp-bench", "kp_pct"],
+                              ["hpgr-dmg-bench", "dmg_share_pct"]]) {
+    const el = document.getElementById(id);
+    const mo = (cn && cn[metric]) || null;
+    setCellCohortTooltip(el && el.closest(".lm-hero-stat"),
+                         cn ? cn.bench_key : null, mo ? mo.n : null);
+  }
 }
 
 function _scoreTier(score) {
@@ -325,11 +382,9 @@ function _setHeroScore(enriched) {
 // there for the measurement): the real team is subteam_id, team_id only a
 // 100 / 200 half of the lobby; team_id stands in when no subteam is sent.
 // Returns null outside Arena.
-function _tcArenaSides(enriched, roster) {
-  const queueId = enriched.queue_id || 0;
-  const gameMode = _modeText(enriched.game_mode).toUpperCase();
-  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
-  if (!isArena) return null;
+// S144-U-913: `family` is the review's _reviewFamily read.
+function _tcArenaSides(enriched, roster, family) {
+  if (family !== "arena") return null;
   const me = roster.find((r) => r && r.is_me) || null;
   const mySub = me ? (Number(me.subteam_id) || 0) : 0;
   const sideOf = mySub > 0
@@ -379,7 +434,7 @@ function _tcArenaSides(enriched, roster) {
   return { sideOf, mySide, place, nTeams, won, order, withLabels };
 }
 
-function _setTeamComp(enriched) {
+function _setTeamComp(enriched, family) {
   const table = document.getElementById("hpgr-tc-table");
   const allyList = document.getElementById("hpgr-tc-ally-list");
   const enemyList = document.getElementById("hpgr-tc-enemy-list");
@@ -397,7 +452,7 @@ function _setTeamComp(enriched) {
 
   const myTeamId = enriched.team_id;
   const roster = enriched.roster || [];
-  const arena = _tcArenaSides(enriched, roster);
+  const arena = _tcArenaSides(enriched, roster, family);
   const sideOf = arena ? arena.sideOf : (r) => r.team_id;
   const mySide = arena ? arena.mySide : myTeamId;
   const ally  = roster.filter((r) => sideOf(r) === mySide);
@@ -600,10 +655,14 @@ function _matchAgo(ts) {
   return `${days}d ago`;
 }
 
+// S144-U-621: the champion display name ("Wukong", "Kai'Sa") to its DDragon
+// file id ("MonkeyKing", "Kaisa") through the items_index resolver. The old
+// probe of window._resolveChampId always missed (nothing sets that global),
+// so every name fell to the letter strip below, which is kept only for a
+// name the index does not hold yet.
 function _resolveChampKey(name) {
-  if (typeof window._resolveChampId === "function") {
-    try { return window._resolveChampId(name) || ""; } catch (_) {}
-  }
+  const cid = _resolveChampId(name);
+  if (cid) return cid;
   if (!name) return "";
   return String(name).replace(/[^A-Za-z]/g, "");
 }
@@ -624,6 +683,14 @@ document.addEventListener("rc:lol-descriptions-ready", () => {
 });
 // S144-U-539: and once the items index lands, for the item names.
 document.addEventListener("rc:items-ready", () => {
+  if (_lastData) _render(_lastData);
+});
+// S144-U-621: and once the champion index or the rename map lands, for the
+// roster and hero portraits. Mirrors last_match.js.
+document.addEventListener("rc:champs-ready", () => {
+  if (_lastData) _render(_lastData);
+});
+document.addEventListener("rc:champ-aliases-ready", () => {
   if (_lastData) _render(_lastData);
 });
 

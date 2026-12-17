@@ -167,7 +167,9 @@ def _render(pw_browser, mock_server, mode: str) -> dict:
 
 _ARENA = "\n".join([
     f"- text: DS matchup Jinx vs Garen {_SR}",
-    '- list "Enemy team":',
+    # S144-U-686: the arena fixture names 10 opponents; the grid shows 5
+    # and its name says so.
+    '- list "Enemy team - 5 of 10 shown":',
     f"  - listitem: Garen {_SR}",
     f"  - listitem: Lulu {_SR}",
     f"  - listitem: Yasuo {_SR}",

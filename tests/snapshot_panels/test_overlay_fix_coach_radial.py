@@ -64,7 +64,7 @@ def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
     return ctx, page, errors

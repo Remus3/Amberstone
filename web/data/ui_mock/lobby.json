@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Pre-Game Lobby view (state-coverage check per docs/UI_SCALE_SPEC_V2.md page #7, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. Top-level shape mirrors the lcu envelope's `lobby` block so _lobbyViewRefresh + _renderPartyMembers can read state.latest.lcu.lobby through the short-circuit in main.js without further translation.",
+  "note": "Mock fixture for the Pre-Game Lobby view (state-coverage check per docs/UI_SCALE_SPEC_V2.md page #7, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. Top-level shape mirrors the lcu envelope's `lobby` block so _lobbyViewRefresh + _renderPartyMembers can read state.latest.lcu.lobby through the short-circuit in main.js without further translation. main_champs (S144-U-797) is the /api/mains answer's main_champs list in the shape dashboard/routes_lobby_aux.py serves, and _renderMains paints it on the YOUR MAINS tab instead of asking /api/mains. VALUES: the first four rows _operator_mains returned over the real match store (data/rewind_history.db, read-only, 2026-12-14), with one removal: last_match.ts (no surface reads it). mastery_level / mastery_points are absent because the route adds them only from a live LCU snapshot. party_mains (S144-U-798) is the lcu.party_mains list in the card shape dashboard/_party_mains.py _member_top_main serves ({name, player, mastery_level, mastery_points}), one card per non-self member in lobby order, player = that member's summoner_name; _renderPartyMains paints it on the PARTY MAINS tab, the default tab for this party of 3. VALUES: synthetic (the players are synthetic; RC holds no other player's mastery), inside the served bounds. top8 (S144-U-798 b) is the /api/top8 entries list in the row shape dashboard/routes_lobby_aux.py _sanitize_top8_entry serves (riot_id, summoner_name, note, added_ts, rank {tier, division, lp}, summoner_level, user_tag, is_online, games_with_me, preferred_role; no puuid); The page does not read it yet: the MY TOP 8 read (a page-local copy, never POSTed to /api/top8 or written to localStorage) is filed as S144-U-800, behind the S144-U-801 baseline-fit fix for filled rows. VALUES: synthetic (every riot_id is in main.js _TOP8_FAKE_RIOT_IDS, the s170 sim-fixture set; RC stores only riot_id / summoner_name / note / added_ts for a real Top 8 row), seven rows so one slot stays empty; Brawler and WardBot are also lobby members, so their rows read in-party.",
   "phase": "Lobby",
   "lobby": {
     "queue_id": 420,
@@ -89,57 +89,111 @@
   "config": {
     "auto_accept": true
   },
-  "mains": {
-    "tab": "you",
-    "you": [
-      {
-        "champion": "Jinx",
-        "icon": "/data/ddragon/16.10.1/img/champion/Jinx.png",
-        "mastery_level": 7,
-        "mastery_points": 412800,
-        "recent_result": "W",
-        "recent_kda": "8/3/12",
-        "games": 47,
-        "wins": 28,
-        "losses": 19,
-        "total_kda": "9.1/4.2/8.4",
-        "avg_kda": 4.17
+  "main_champs": [
+    {
+      "name": "Vayne",
+      "champion_id": 67,
+      "icon": "/icons/champions/Vayne.png",
+      "last_match": {
+        "result": "WIN",
+        "kda": "11/10/24"
       },
-      {
-        "champion": "Kai'Sa",
-        "icon": "/data/ddragon/16.10.1/img/champion/Kaisa.png",
-        "mastery_level": 6,
-        "mastery_points": 184500,
-        "recent_result": "L",
-        "recent_kda": "5/7/4",
-        "games": 32,
-        "wins": 17,
-        "losses": 15,
-        "total_kda": "7.8/5.1/6.3",
-        "avg_kda": 2.76
+      "overall": {
+        "games": 182,
+        "wins": 99,
+        "losses": 83,
+        "total_kda": "1918/1679/2276"
       },
-      {
-        "champion": "Tristana",
-        "icon": "/data/ddragon/16.10.1/img/champion/Tristana.png",
-        "mastery_level": 7,
-        "mastery_points": 298400,
-        "recent_result": "W",
-        "recent_kda": "11/2/9",
-        "games": 38,
-        "wins": 24,
-        "losses": 14,
-        "total_kda": "8.6/3.8/7.9",
-        "avg_kda": 4.34
+      "averaged": {
+        "kp": 51.0,
+        "cs": 87,
+        "vision": 5.0,
+        "dmg": 35407,
+        "cs_per_min": 4.0,
+        "avg5": "C"
       }
-    ]
-  },
+    },
+    {
+      "name": "Tristana",
+      "champion_id": 18,
+      "icon": "/icons/champions/Tristana.png",
+      "last_match": {
+        "result": "LOSS",
+        "kda": "4/16/20"
+      },
+      "overall": {
+        "games": 147,
+        "wins": 87,
+        "losses": 60,
+        "total_kda": "1678/1165/1772"
+      },
+      "averaged": {
+        "kp": 55.3,
+        "cs": 133,
+        "vision": 9.4,
+        "dmg": 31132,
+        "cs_per_min": 5.9,
+        "avg5": "C"
+      }
+    },
+    {
+      "name": "Vladimir",
+      "champion_id": 8,
+      "icon": "/icons/champions/Vladimir.png",
+      "last_match": {
+        "result": "LOSS",
+        "kda": "7/13/23"
+      },
+      "overall": {
+        "games": 132,
+        "wins": 79,
+        "losses": 53,
+        "total_kda": "1016/565/765"
+      },
+      "averaged": {
+        "kp": 45.3,
+        "cs": 200,
+        "vision": 13.0,
+        "dmg": 27904,
+        "cs_per_min": 7.7,
+        "avg5": "B"
+      }
+    },
+    {
+      "name": "Jinx",
+      "champion_id": 222,
+      "icon": "/icons/champions/Jinx.png",
+      "last_match": {
+        "result": "WIN",
+        "kda": "29/10/21"
+      },
+      "overall": {
+        "games": 120,
+        "wins": 76,
+        "losses": 44,
+        "total_kda": "1597/1115/2278"
+      },
+      "averaged": {
+        "kp": 65.8,
+        "cs": 112,
+        "vision": 5.4,
+        "dmg": 37621,
+        "cs_per_min": 5.2,
+        "avg5": "A"
+      }
+    }
+  ],
+  "party_mains": [
+    {"name": "Lee Sin", "player": "Brawler", "mastery_level": 31, "mastery_points": 342871},
+    {"name": "Thresh", "player": "WardBot", "mastery_level": 18, "mastery_points": 198466}
+  ],
   "top8": [
-    {"riot_id": "FrenLuvr#NA1",    "summoner_name": "FrenLuvr",    "rank": {"tier": "EMERALD",  "division": "III"}, "games": 142, "main_role": "TOP",    "online": true},
-    {"riot_id": "Brawler#NA1",     "summoner_name": "Brawler",     "rank": {"tier": "PLATINUM", "division": "II"},  "games": 88,  "main_role": "JUNGLE", "online": true},
-    {"riot_id": "SmurfLord#PRO",   "summoner_name": "SmurfLord",   "rank": {"tier": "MASTER",   "division": "I"},   "games": 217, "main_role": "MIDDLE", "online": false},
-    {"riot_id": "WardBot#SUP",     "summoner_name": "WardBot",     "rank": {"tier": "GOLD",     "division": "I"},   "games": 64,  "main_role": "UTILITY","online": true},
-    {"riot_id": "CarryHarder#NA1", "summoner_name": "CarryHarder", "rank": {"tier": "DIAMOND",  "division": "IV"},  "games": 105, "main_role": "BOTTOM", "online": false},
-    {"riot_id": "SkillIssue#TT",   "summoner_name": "SkillIssue",  "rank": {"tier": "SILVER",   "division": "II"},  "games": 23,  "main_role": "FILL",   "online": false},
-    {"riot_id": "NoobieMcGee#NEW", "summoner_name": "NoobieMcGee", "rank": null,                                       "games": 9,   "main_role": "TOP",    "online": true}
+    {"riot_id": "FrenLuvr#NA1", "summoner_name": "FrenLuvr", "note": "", "added_ts": 1797000000, "rank": {"tier": "EMERALD", "division": "III", "lp": 41}, "user_tag": "duo", "is_online": true, "games_with_me": 142, "preferred_role": "TOP"},
+    {"riot_id": "Brawler#NA1", "summoner_name": "Brawler", "note": "", "added_ts": 1797000600, "rank": {"tier": "PLATINUM", "division": "II", "lp": 77}, "user_tag": "", "is_online": true, "games_with_me": 88, "preferred_role": "JUNGLE"},
+    {"riot_id": "SmurfLord#PRO", "summoner_name": "SmurfLord", "note": "", "added_ts": 1797001200, "rank": {"tier": "MASTER", "division": "I", "lp": 212}, "user_tag": "flex 5s", "is_online": false, "games_with_me": 217, "preferred_role": "MIDDLE"},
+    {"riot_id": "WardBot#SUP", "summoner_name": "WardBot", "note": "", "added_ts": 1797001800, "rank": {"tier": "GOLD", "division": "I", "lp": 0}, "user_tag": "", "is_online": true, "games_with_me": 64, "preferred_role": "UTILITY"},
+    {"riot_id": "CarryHarder#NA1", "summoner_name": "CarryHarder", "note": "", "added_ts": 1797002400, "rank": {"tier": "DIAMOND", "division": "IV", "lp": 18}, "user_tag": "", "is_online": false, "games_with_me": 105, "preferred_role": "BOTTOM"},
+    {"riot_id": "SkillIssue#TT", "summoner_name": "SkillIssue", "note": "", "added_ts": 1797003000, "rank": {"tier": "SILVER", "division": "II", "lp": 55}, "user_tag": "", "is_online": false, "games_with_me": 23, "preferred_role": "FILL"},
+    {"riot_id": "NoobieMcGee#NEW", "summoner_name": "NoobieMcGee", "note": "", "added_ts": 1797003600, "summoner_level": 31, "user_tag": "", "is_online": true, "games_with_me": 9, "preferred_role": "TOP"}
   ]
 }

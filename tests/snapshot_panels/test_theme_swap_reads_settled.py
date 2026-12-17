@@ -484,7 +484,71 @@ the s144 uiux module of S144-U-384, landed on lane/uiux with no row here
     sheet, then reads every trait chip's ink, border and fill in one
     evaluate. It joins the contrast pin below through its _measure (its
     1920x920 render).
-This module pins all eighty-seven verdicts at runtime with each test's own opener,
+Audit (2026-12-04, s144 uiux cycle 591, S144-U-635, the page-wide
+detector at the read plus the swap detector over the read elements, run
+inside the probe just before the read), the two s144 uiux modules of
+S144-U-605 and S144-U-606, landed on lane/uiux with no row here (the
+inventory test below was red from cycle 587):
+  - test_build_owned_next_s144u605, test_build_plan_tile_s144u606: no
+    theme stamp at boot; one evaluate reads the Daemon Slayer build row's
+    cells, then flips data-theme through all six themes reading the
+    fallback tiles' monogram ink and fill, and puts the theme back. U-606
+    reads through U-605's opener with its own read swapped in. The opener
+    adds the transitions-off sheet before the read, but with the sheet
+    dropped nothing runs at the read nor on any in-read swap (fallback
+    tiles, dashboard 1920x920 and overlay 1920x1080 measured), so the
+    sheet is belt and braces, not a fix. Not in the contrast map: their
+    _measure takes a case, not a theme, and the U-605 opener keeps a
+    500 ms wait for the overlay layout observer, not as a settle.
+Audit (2026-12-05, s144 uiux cycle 696, S144-U-747, the page-wide
+detector at each read of each module's own opener, plus a re-class probe
+for the read that re-classes My Pick, with and without each opener's sheet
+and with its fixed sleep skipped), the two s144 uiux modules of
+S144-U-703 and S144-U-705, landed on lane/uiux with no row here (the
+inventory test below was red from cycle 652):
+  - test_champ_select_bench_empty_icon_s144u703: boot-stamped (?theme=, or
+    no theme for its geometry read), never swaps in-page; one read per
+    boot of the ARAM bench "?" boxes (size, tone, box geometry, and the
+    "?" over its resolved surface). Its opener adds a transitions- and
+    animations-off sheet and then sleeps 200 ms, but with the sheet
+    dropped and the sleep skipped nothing runs at the read (1920x920, no
+    theme and every theme measured), so both are belt and braces.
+  - test_champ_select_question_mark_tone_s144u705: boot-stamped (?theme=),
+    never swaps in-page; one read per boot of every "?" box, which also
+    turns My Pick into its no-pick box (drops locked / hovering, adds
+    empty) and reads it in the same evaluate. Its opener adds the
+    _NO_MOTION init sheet and sleeps 300 ms between two ready waits; with
+    the sheet dropped and the sleep skipped nothing runs at the read nor
+    on the re-class (sr, aram, arena measured), so both are belt and
+    braces. Neither module is in the contrast map: their openers take a
+    memo dict first, and keep their fixed sleeps.
+Audit (2026-12-13, s144 uiux cycle 714, S144-U-767, the page-wide
+detector at the read plus the _RUNNING focus sweep over every Tab stop on
+the booted theme, run inside the probe just before the read, with and
+without each opener's sheet and with its fixed sleep skipped), the two
+s144 uiux focus-ring modules of S144-U-762 and S144-U-763, landed on
+lane/uiux with no row here (the inventory test below was red from cycle
+709):
+  - test_focus_visible_every_page_s144u762: boot-stamped (?theme=, or the
+    arcane default for its 28-page sweep), never swaps in-page; one read
+    per boot that focuses every Tab stop and reads its outline and new
+    box-shadow at once. Its opener adds a transitions- and animations-off
+    sheet, and that sheet is LOAD-BEARING: with it dropped, focus DOES
+    transition the champ select lock button's box-shadow (SR and ARAM, all
+    six themes), the ARAM bench cells' box-shadow, the User Builds champion
+    input's border and box-shadow and the Historical PGR back button's
+    fill and border, and the read then reports 1 (SR), 10 (ARAM) and 1
+    (User Builds) rings under 3:1 that are settled at 3:1 or better. Its
+    1200 ms sleep is a content wait, not a settle: skipped, nothing runs
+    and every page focuses the same count.
+  - test_overlay_focus_ring_every_control_s144u763: boot-stamped
+    (&theme=), never swaps in-page; the same focus-then-read over every
+    overlay Tab stop with the launcher menu open. Its opener adds the same
+    sheet, but with it dropped nothing runs at the read nor on any focus
+    (all 30 theme x family loads), so there it is belt and braces.
+  Neither module is in the contrast map: their reads focus inside the
+  evaluate, which only the focus sweep sees.
+This module pins all ninety-three verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -573,27 +637,32 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The eighty-seven modules audited above, keyed by file name.
+# The ninety-three modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
     "test_am_map_roster_state_contrast.py",
     "test_build_insights_chart_text_contrast.py",
     "test_build_insights_sort_header_hover.py",
+    "test_build_owned_next_s144u605.py",
+    "test_build_plan_tile_s144u606.py",
     "test_champ_select_arena_augment_options.py",
     "test_champ_select_arena_pane_contrast.py",
     "test_champ_select_ban_phase_over_head_contrast.py",
+    "test_champ_select_bench_empty_icon_s144u703.py",
     "test_champ_select_counter_keyboard.py",
     "test_champ_select_enemy_wr_slot_contrast.py",
     "test_champ_select_enemy_wr_slot_stale_cue.py",
     "test_champ_select_lock_button_focus.py",
     "test_champ_select_personal_build_contrast.py",
+    "test_champ_select_question_mark_tone_s144u705.py",
     "test_champ_select_rune_side_hover_fill.py",
     "test_coach_decisions_banner_contrast.py",
     "test_ds_cards_muted_text_contrast.py",
     "test_ds_combo_controls_hit_floor.py",
     "test_ds_knob_inputs_focus_ring.py",
     "test_ds_matchup_text_contrast.py",
+    "test_focus_visible_every_page_s144u762.py",
     "test_footer_mode_pill_contrast.py",
     "test_header_placeholder_pill_contrast.py",
     "test_historical_pgr_text_contrast.py",
@@ -629,6 +698,7 @@ _COVERED = {
     "test_overlay_call_objective_contrast.py",
     "test_overlay_coach_widgets_contrast.py",
     "test_overlay_empty_caption_contrast.py",
+    "test_overlay_focus_ring_every_control_s144u763.py",
     "test_overlay_hotkey_hint_contrast.py",
     "test_overlay_lead_bar_contrast.py",
     "test_overlay_league_text_contrast.py",
@@ -779,8 +849,9 @@ def test_settings_reads_are_settled(mock_server, pw_browser):
         n = _check(page, "#view-settings input[type=checkbox]", True, "checkboxes")
         # Anchor against an empty read. S144-U-263 cut the PANEL VISIBILITY
         # card to the eight panels a view can show, which left the view
-        # with 18 checkboxes; the old ">= 20" predated that cut.
-        assert n >= 18, f"only {n} settings checkboxes"
+        # with 18 checkboxes; the old ">= 20" predated that cut. S144-U-664
+        # offers 7 rows on the OUT-OF-GAME tab this page opens on: 17.
+        assert n >= 17, f"only {n} settings checkboxes"
     finally:
         _close(ctx, page)
 
@@ -1388,8 +1459,10 @@ def test_review_nav_hover_reads_wait_out_their_transition(mock_server, pw_browse
         assert page.evaluate(_BOOTED) == theme, (
             f"review nav: booted on the wrong theme, not {theme}"
         )
-        for sel, own in ((lm._NAV, "lm-go-to-review"), (lm._TAB, "lm-tab")):
+        for sel, own in ((lm._NAV, "lm-go-to-review"), (lm._TAB, "lm-tab-graph")):
             # On the tab itself, not an ancestor: "<id or class> :: color".
+            # S144-U-771 gave each Post Game Review tab an id (lm-tab-<key>,
+            # the tablist wiring), so the Graph tab is named by it.
             want = f"{own} :: color"
             for step, move in (("hover", lambda s=sel: page.hover(s)),
                                ("un-hover", lambda: page.mouse.move(2, 2))):
@@ -1628,6 +1701,39 @@ _RECLASS_RUNNING = """(specs) => {
 }"""
 
 
+# Re-class the first element matching sel (remove drop, add add), force style
+# on it, its children and its ancestors, list what runs on them, then put the
+# class back and finish what that started (S144-U-747: the U-705 read turns
+# the My Pick box into its no-pick state and reads it in the same evaluate).
+_RECLASS_SEL_RUNNING = """([sel, drop, add]) => {
+  const el = document.querySelector(sel);
+  if (!el) return {n: 0, running: []};
+  const watched = new Set([el, ...el.querySelectorAll('*')]);
+  for (let p = el.parentElement; p; p = p.parentElement) watched.add(p);
+  const keep = el.className;
+  el.classList.remove(...drop);
+  el.classList.add(...add);
+  for (const w of watched) {
+    const cs = getComputedStyle(w);
+    void (cs.color + cs.backgroundColor + cs.boxShadow + cs.borderTopColor);
+  }
+  const out = [];
+  for (const a of document.getAnimations()) {
+    const tg = a.effect && a.effect.target;
+    if (!tg || !watched.has(tg)) continue;
+    out.push(sel + ': ' + (tg.id || tg.className) + ' :: ' +
+      (a.transitionProperty || a.animationName || 'animation'));
+  }
+  el.className = keep;
+  void getComputedStyle(el).color;
+  for (const a of document.getAnimations()) {
+    const tg = a.effect && a.effect.target;
+    if (tg && watched.has(tg) && a.transitionProperty) a.finish();
+  }
+  return {n: 1, running: out};
+}"""
+
+
 # What a module's re-class may transition: properties its read never touches.
 # Empty since S144-U-319: the Lobby opener's sheet stops the Accept / Party
 # toggles' border-colour transitions too, so its re-class sees nothing run.
@@ -1657,13 +1763,51 @@ class _ProbePage:
                 got = self._page.evaluate(_RECLASS_RUNNING, self._rec["reclass"])
                 self._rec["reclassed"] += got["n"]
                 self._rec["reclass_running"] += got["running"]
+            if self._rec.get("swap") and expr == self._rec["measure"]:
+                # A read that flips data-theme inside itself (S144-U-635):
+                # sweep the same swaps first, then put the theme back.
+                keep = self._page.evaluate(
+                    "() => document.documentElement.getAttribute('data-theme')")
+                got = self._page.evaluate(_RUNNING, self._rec["swap"])
+                self._rec["swap_n"] += got["n"]
+                self._rec["swap_running"] += got["running"]
+                if keep is not None:
+                    self._page.evaluate(
+                        "(t) => document.documentElement.setAttribute("
+                        "'data-theme', t)", keep)
+            if self._rec.get("reclass_sel") and expr == self._rec["measure"]:
+                # A read that re-classes one element inside itself and reads
+                # it at once (S144-U-747): the same re-class first, undone.
+                got = self._page.evaluate(_RECLASS_SEL_RUNNING,
+                                          self._rec["reclass_sel"])
+                self._rec["reclassed"] += got["n"]
+                self._rec["reclass_running"] += got["running"]
         return self._page.evaluate(expr, *args, **kw)
 
     def add_style_tag(self, **kw):
-        if self._rec.get("drop_sheet") and kw.get("content") == _SHEET:
+        # drop_sheet: True drops this module's _SHEET; a string drops that
+        # exact sheet (a module whose own sheet differs, S144-U-747).
+        sheet = self._rec.get("drop_sheet")
+        if sheet and kw.get("content") == (_SHEET if sheet is True else sheet):
             self._rec["dropped"] += 1
             return None
         return self._page.add_style_tag(**kw)
+
+    def add_init_script(self, script=None, **kw):
+        # drop_init: that exact init script is not added (an opener's
+        # _NO_MOTION sheet, S144-U-747).
+        if script is not None and script == self._rec.get("drop_init"):
+            self._rec["dropped"] += 1
+            return None
+        return self._page.add_init_script(script, **kw)
+
+    def wait_for_timeout(self, ms):
+        # Every fixed sleep the opener takes is listed; skip_sleep leaves it
+        # out, so a verdict can say whether the sleep is what settles a read.
+        self._rec.setdefault("sleeps", []).append(ms)
+        if self._rec.get("skip_sleep"):
+            return None
+        return self._page.wait_for_timeout(ms)
 
     def __getattr__(self, name):
         return getattr(self._page, name)
@@ -2168,3 +2312,429 @@ def test_inventory_covers_every_theme_swapping_reader():
     assert found == _COVERED, (
         f"new: {sorted(found - _COVERED)}; gone: {sorted(_COVERED - found)}"
     )
+
+
+# S144-U-635: the two Daemon Slayer build-row modules of S144-U-605 and
+# U-606. Each reads in ONE evaluate that flips data-theme through every
+# theme; the probe sweeps those swaps over the read elements first.
+_BUILD_ROW = ("test_build_owned_next_s144u605", "test_build_plan_tile_s144u606")
+_BUILD_ROW_SEL = ", ".join(
+    f"#am-build-body .bm-strip {s}"
+    for s in (".bm-fb", ".bm-fb-name", ".bm-check", ".bm-state", "img")
+)
+
+
+def _build_row_cases():
+    from tests.snapshot_panels import test_build_owned_next_s144u605 as m605
+
+    # Fallback tiles (every icon 404), dashboard and overlay at 1920 wide:
+    # the tiles carry the monogram, band and check reads.
+    return [c for c in m605._CASES
+            if not c[3] and c[1] in ((1920, 920), (1920, 1080))]
+
+
+def _build_row_run(mock_server, pw_browser, name, case, **opts):
+    import importlib
+
+    from tests.snapshot_panels import test_build_owned_next_s144u605 as m605
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    themes = [t or "hextech" for t in m605._THEMES]
+    rec = {"reads": 0, "running": [], "reclass_running": [], "reclassed": 0,
+           "dropped": 0, "measure": mod._READ, "reclass": None,
+           "swap": [_BUILD_ROW_SEL, themes, False], "swap_n": 0,
+           "swap_running": [], **opts}
+    try:
+        mod._measure(mock_server, _ProbeBrowser(pw_browser, rec), case)
+    finally:
+        mock_server._store["data"] = {}
+    return rec
+
+
+@pytest.mark.parametrize("case", _build_row_cases(),
+                         ids=lambda c: f"{c[0]}-{c[1][0]}x{c[1][1]}")
+@pytest.mark.parametrize("name", _BUILD_ROW)
+def test_build_row_reads_are_settled(mock_server, pw_browser, name, case):
+    rec = _build_row_run(mock_server, pw_browser, name, case)
+    assert rec["reads"] >= 1, f"{name}: the probe saw no colour read"
+    assert rec["swap_n"] > 0, f"{name}: the swap probe matched nothing"
+    assert not rec["running"], (
+        f"{name}: a read would straddle a transition: "
+        f"{sorted(set(rec['running']))[:8]}"
+    )
+    assert not rec["swap_running"], (
+        f"{name}: an in-read theme swap would straddle a transition (keep the"
+        f" transitions-off sheet in the S144-U-605 opener):"
+        f" {sorted(set(rec['swap_running']))[:8]}"
+    )
+
+
+def test_build_row_sheet_is_belt_and_braces(mock_server, pw_browser):
+    # With the opener's sheet dropped nothing runs at the read, nor on any
+    # of its in-read swaps: the sheet is belt and braces, not a fix. A new
+    # transition on the build row fails here; re-audit then.
+    rec = _build_row_run(mock_server, pw_browser, _BUILD_ROW[0],
+                         _build_row_cases()[0], drop_sheet=True)
+    assert rec["dropped"] == 1, rec
+    assert rec["swap_n"] > 0, rec
+    assert not rec["running"], sorted(set(rec["running"]))
+    assert not rec["swap_running"], sorted(set(rec["swap_running"]))
+
+
+def test_build_row_swap_probe_sees_a_transition(mock_server, pw_browser):
+    # The in-read swap probe is not blind: given a colour transition on the
+    # tile monogram, it is caught on a swap.
+    rec = _build_row_run(
+        mock_server, pw_browser, _BUILD_ROW[0], _build_row_cases()[0],
+        drop_sheet=True,
+        inject=(".bm-fb-name { transition: color 2s linear !important; }",),
+    )
+    assert rec["dropped"] == 1, rec
+    assert any("bm-fb-name" in r and r.endswith(":: color")
+               for r in rec["swap_running"]), rec["swap_running"]
+
+
+def test_build_row_modules_hold_the_sheet():
+    # Both read through the S144-U-605 opener, which adds this module's
+    # exact sheet before the read.
+    from tests.snapshot_panels import test_build_owned_next_s144u605 as m605
+
+    assert m605._SHEET == _SHEET
+    src605 = (_HERE / f"{_BUILD_ROW[0]}.py").read_text(encoding="utf-8")
+    src606 = (_HERE / f"{_BUILD_ROW[1]}.py").read_text(encoding="utf-8")
+    assert src605.count("add_style_tag(content=_SHEET)") == 1
+    assert "_measure as _measure605" in src606
+    assert "add_style_tag" not in src606 and "new_context" not in src606
+
+
+# S144-U-747: the two champ select "?" placeholder modules of S144-U-703 and
+# U-705. Both boot-stamp (?theme=) and never swap in-page; each reads through
+# its own opener, probed at every colour read.
+_QMARK_BENCH = "test_champ_select_bench_empty_icon_s144u703"
+_QMARK_TONE = "test_champ_select_question_mark_tone_s144u705"
+_MYPICK_RECLASS = ["#view-champ-select .csv-mypick-icon",
+                   ["locked", "hovering"], ["empty"]]
+
+
+def _qmark_run(mock_server, pw_browser, name, case, **opts):
+    import importlib
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    rec = {"reads": 0, "running": [], "reclass_running": [], "reclassed": 0,
+           "dropped": 0, "sleeps": [], "measure": mod._READ, "reclass": None,
+           **opts}
+    probe = _ProbeBrowser(pw_browser, rec)
+    try:
+        if name == _QMARK_BENCH:
+            # case = the theme (None: the geometry read on the default boot).
+            mod._get({}, mock_server, probe, mod._VPS[0], case)
+        else:
+            mode, theme = case
+            rec.setdefault("reclass_sel", _MYPICK_RECLASS)
+            mod._render({}, mock_server, probe, mode, theme)
+    finally:
+        mock_server._store["data"] = {}
+    return rec
+
+
+@pytest.mark.parametrize("theme", [None, *_THEMES], ids=["no-theme", *_THEMES])
+def test_bench_question_mark_reads_are_settled(mock_server, pw_browser, theme):
+    # test_champ_select_bench_empty_icon_s144u703: one read per boot, the
+    # geometry read (no theme) or the contrast read (?theme=).
+    rec = _qmark_run(mock_server, pw_browser, _QMARK_BENCH, theme)
+    assert rec["reads"] == 1, f"bench/{theme}: the probe saw {rec['reads']} reads"
+    assert not rec["running"], (
+        f"bench/{theme}: a read would straddle a transition:"
+        f" {sorted(set(rec['running']))[:8]}"
+    )
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+@pytest.mark.parametrize("mode", ["sr", "aram", "arena"])
+def test_question_mark_tone_reads_are_settled(mock_server, pw_browser, mode, theme):
+    # test_champ_select_question_mark_tone_s144u705: one read per boot,
+    # which also turns My Pick into its no-pick box and reads it at once,
+    # so the re-class is probed too (the Arena pane has no My Pick).
+    from tests.snapshot_panels import test_champ_select_question_mark_tone_s144u705 as m705
+
+    rec = _qmark_run(mock_server, pw_browser, _QMARK_TONE, (mode, theme))
+    assert rec["reads"] == 1, f"{mode}/{theme}: the probe saw {rec['reads']} reads"
+    assert not rec["running"], (
+        f"{mode}/{theme}: a read would straddle a transition:"
+        f" {sorted(set(rec['running']))[:8]}"
+    )
+    assert rec["reclassed"] == (1 if mode in m705._HAS_MYPICK else 0), rec
+    assert not rec["reclass_running"], (
+        f"{mode}/{theme}: the no-pick re-class would straddle a transition:"
+        f" {sorted(set(rec['reclass_running']))[:8]}"
+    )
+
+
+_QMARK_CASES = [
+    (_QMARK_BENCH, None), (_QMARK_BENCH, "ember"),
+    (_QMARK_TONE, ("sr", "hextech")), (_QMARK_TONE, ("aram", "moonlit")),
+    (_QMARK_TONE, ("arena", "arcane")),
+]
+
+
+def _qmark_drop(name):
+    import importlib
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    if name == _QMARK_BENCH:
+        return {"drop_sheet": mod._SHEET}
+    return {"drop_init": mod._NO_MOTION}
+
+
+@pytest.mark.parametrize(("name", "case"), _QMARK_CASES,
+                         ids=[f"{n[-7:]}-{c}" for n, c in _QMARK_CASES])
+def test_question_mark_sheet_and_sleep_are_belt_and_braces(
+        mock_server, pw_browser, name, case):
+    # With the opener's sheet dropped AND its fixed sleep skipped, nothing
+    # runs at the read nor on the no-pick re-class: neither the sheet nor
+    # the sleep is what settles these reads. A new transition on a "?" box
+    # or its surfaces fails here; re-audit then.
+    rec = _qmark_run(mock_server, pw_browser, name, case, skip_sleep=True,
+                     **_qmark_drop(name))
+    assert rec["dropped"] == 1, rec
+    assert rec["reads"] == 1, rec
+    assert not rec["running"], sorted(set(rec["running"]))
+    assert not rec["reclass_running"], sorted(set(rec["reclass_running"]))
+
+
+# An endless animation on the "?" box: the page probe must list it with the
+# sheet dropped, and must not with the sheet on (so the drop is real too).
+_QMARK_SPIN = ("@keyframes u747spin { from { opacity: 1; } to { opacity: 0.99; } }"
+               " %s { animation: u747spin 2s linear infinite; }")
+
+
+@pytest.mark.parametrize(("name", "case", "box"), [
+    (_QMARK_BENCH, "ember", "csv-bench-cell-icon"),
+    (_QMARK_TONE, ("aram", "ember"), "csv-mypick-icon"),
+], ids=["u703", "u705"])
+def test_question_mark_page_probe_sees_an_animation(
+        mock_server, pw_browser, name, case, box):
+    spin = (_QMARK_SPIN % f".{box}",)
+    on = _qmark_run(mock_server, pw_browser, name, case, inject=spin)
+    assert on["reads"] == 1 and not on["running"], on["running"]
+    off = _qmark_run(mock_server, pw_browser, name, case, inject=spin,
+                     **_qmark_drop(name))
+    assert off["dropped"] == 1, off
+    assert any(r.startswith(box) and r.endswith(":: u747spin")
+               for r in off["running"]), off["running"]
+
+
+def test_question_mark_reclass_probe_sees_a_transition(mock_server, pw_browser):
+    # The no-pick re-class probe is not blind: given a colour transition on
+    # the no-pick box, it is caught with the _NO_MOTION sheet dropped, and
+    # stopped by the sheet when it is on.
+    fade = (".csv-mypick-icon.empty { color: rgb(250, 0, 0);"
+            " transition: color 2s linear; }",)
+    on = _qmark_run(mock_server, pw_browser, _QMARK_TONE, ("sr", "ember"),
+                    inject=fade)
+    assert on["reclassed"] == 1 and not on["reclass_running"], on
+    off = _qmark_run(mock_server, pw_browser, _QMARK_TONE, ("sr", "ember"),
+                     inject=fade, **_qmark_drop(_QMARK_TONE))
+    assert off["dropped"] == 1 and off["reclassed"] == 1, off
+    assert any("csv-mypick-icon" in r and r.endswith(":: color")
+               for r in off["reclass_running"]), off["reclass_running"]
+
+
+def test_question_mark_modules_hold_their_sheets():
+    # Belt and braces, still held: the U-703 opener adds its transitions-
+    # and animations-off sheet once, the U-705 opener the _NO_MOTION sheet.
+    from tests.snapshot_panels import test_champ_select_bench_empty_icon_s144u703 as m703
+    from tests.snapshot_panels import test_champ_select_question_mark_tone_s144u705 as m705
+
+    for rule in ("transition: none !important", "animation: none !important"):
+        assert rule in m703._SHEET, rule
+    src = (_HERE / f"{_QMARK_BENCH}.py").read_text(encoding="utf-8")
+    assert src.count("add_style_tag(content=_SHEET)") == 1
+    _holds_no_motion(f"{_QMARK_TONE}.py", m705._NO_MOTION)
+
+
+# S144-U-767: the two focus-ring modules of S144-U-762 (every ui_mock page)
+# and S144-U-763 (the in-game overlay). Both boot-stamp (?theme=, or the
+# default arcane boot) and never swap in-page, but their one read focuses
+# every Tab stop INSIDE the evaluate and reads its ring at once, so the
+# probe sweeps the same focus / blur over the same Tab stops first (the
+# _RUNNING focus sweep on the booted theme, theme put back after).
+_RING_PAGES = "test_focus_visible_every_page_s144u762"
+_RING_OVERLAY = "test_overlay_focus_ring_every_control_s144u763"
+_RING_FOC = ("a[href],button,input,select,textarea,summary,"
+             '[tabindex]:not([tabindex="-1"])')
+
+
+def _ring_run(mock_server, pw_browser, name, case, **opts):
+    import importlib
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    rec = {"reads": 0, "running": [], "reclass_running": [], "reclassed": 0,
+           "dropped": 0, "sleeps": [], "measure": mod._MEASURE,
+           "reclass": None, "swap_n": 0, "swap_running": [], **opts}
+    probe = _ProbeBrowser(pw_browser, rec)
+    ctx = page = None
+    try:
+        if name == _RING_PAGES:
+            # case = (theme or None for the arcane default boot, query).
+            theme, query = case
+            if theme:
+                query = query.replace("/?", f"/?theme={theme}&", 1)
+            ctx, page = mod._open(probe, mock_server, query)
+        else:
+            theme, family = case
+            ctx, page, _errors = mod._open(probe, mock_server, family, theme)
+        booted = page.evaluate(_BOOTED)
+        rec.setdefault("swap", [_RING_FOC, [booted], True])
+        rec["booted"] = booted
+        rec["result"] = mod._measure(page)
+    finally:
+        if page is not None:
+            page.close()
+        if ctx is not None:
+            ctx.close()
+        mock_server._store["data"] = {}
+    return rec
+
+
+def _ring_page_cases():
+    from tests.snapshot_panels import test_focus_visible_every_page_s144u762 as m762
+
+    return ([(None, q) for _n, q in m762.PAGES]
+            + [(t, q) for t, _n, q in m762.THEME_CASES])
+
+
+def _ring_overlay_cases():
+    from tests.snapshot_panels import test_overlay_focus_ring_every_control_s144u763 as m763
+
+    return list(m763.CASES)
+
+
+def _ring_settled(rec, tag):
+    assert rec["reads"] == 1, f"{tag}: the probe saw {rec['reads']} reads"
+    assert rec["swap_n"] > 0, f"{tag}: the focus probe matched no Tab stop"
+    assert rec["result"]["measured"] >= 1, f"{tag}: the read focused nothing"
+    assert not rec["running"], (
+        f"{tag}: a read would straddle a transition:"
+        f" {sorted(set(rec['running']))[:8]}"
+    )
+    assert not rec["swap_running"], (
+        f"{tag}: a focus inside the read would straddle a transition (keep"
+        f" the _NO_MOTION sheet in the opener): {sorted(set(rec['swap_running']))[:8]}"
+    )
+
+
+@pytest.mark.parametrize("case", _ring_page_cases(),
+                         ids=lambda c: f"{c[0] or 'arcane'}-{c[1].split('?', 1)[1]}")
+def test_focus_ring_page_reads_are_settled(mock_server, pw_browser, case):
+    # test_focus_visible_every_page_s144u762: one read per boot (all 28
+    # pages on the arcane default, the three theme pages in the other
+    # five themes), with every focus inside it probed first.
+    rec = _ring_run(mock_server, pw_browser, _RING_PAGES, case)
+    assert rec["booted"] == (case[0] or "arcane"), rec["booted"]
+    _ring_settled(rec, f"{case[0] or 'arcane'}/{case[1]}")
+
+
+@pytest.mark.parametrize("case", _ring_overlay_cases(),
+                         ids=lambda c: f"{c[0]}-{c[1]}")
+def test_overlay_ring_reads_are_settled(mock_server, pw_browser, case):
+    # test_overlay_focus_ring_every_control_s144u763: one read per boot (six
+    # themes x five families, launcher menu open), every focus probed first.
+    rec = _ring_run(mock_server, pw_browser, _RING_OVERLAY, case)
+    assert rec["booted"] == case[0], rec["booted"]
+    _ring_settled(rec, f"{case[0]}/{case[1]}")
+
+
+# The four U-762 pages whose Tab stops DO transition on focus, measured with
+# the opener's _NO_MOTION sheet dropped (s144 uiux cycle 714, every theme on
+# the champ select SR page), and how many rings the module's own read then
+# reports under 3:1 because it read the ring mid-transition.
+_RING_LOAD_BEARING = [
+    ("/?ui_mock=1&mode=sr#champ-select",
+     {"button#csv-lock-btn.csv-lock-btn :: box-shadow"}, 1),
+    ("/?ui_mock=1&mode=aram#champ-select",
+     {"button#csv-lock-btn.csv-lock-btn :: box-shadow",
+      "div.csv-bench-cell.is-clickable :: box-shadow"}, 10),
+    ("/?ui_mock=1#user-builds",
+     {"input#ub-champion-input :: box-shadow",
+      "input#ub-champion-input :: border-top-color"}, 1),
+    ("/?ui_mock=1#historical-pgr",
+     {"button#hpgr-back.hpgr-back :: background-color",
+      "button#hpgr-back.hpgr-back :: border-top-color"}, 0),
+]
+
+
+def _ring_drop(name):
+    import importlib
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    return {"drop_sheet": mod._NO_MOTION}
+
+
+@pytest.mark.parametrize(("query", "want", "faint"), _RING_LOAD_BEARING,
+                         ids=[q.split("?", 1)[1] for q, _w, _f in _RING_LOAD_BEARING])
+def test_focus_ring_page_sheet_is_load_bearing(
+        mock_server, pw_browser, query, want, faint):
+    # With the U-762 opener's sheet dropped, these Tab stops transition on
+    # focus and the read lands mid-transition: the sheet is the fix, not
+    # belt and braces. This is also the focus probe's not-blind control.
+    rec = _ring_run(mock_server, pw_browser, _RING_PAGES, (None, query),
+                    **_ring_drop(_RING_PAGES))
+    assert rec["dropped"] == 1, rec
+    assert not rec["running"], sorted(set(rec["running"]))
+    seen = {r.split(": ", 1)[1] for r in rec["swap_running"]}
+    assert want <= seen, f"{query}: the focus probe missed {sorted(want - seen)}"
+    assert len(rec["result"]["faint"]) == faint, rec["result"]["faint"]
+
+
+@pytest.mark.parametrize("query", [q for q, _w, _f in _RING_LOAD_BEARING]
+                         + ["/?ui_mock=1#home"],
+                         ids=lambda q: q.split("?", 1)[1])
+def test_focus_ring_page_sleep_settles_nothing(mock_server, pw_browser, query):
+    # The U-762 opener's 1200 ms sleep is a content wait for the ui_mock
+    # fetches, not a settle: with the sheet on and the sleep skipped,
+    # nothing runs at the read nor on any focus inside it.
+    rec = _ring_run(mock_server, pw_browser, _RING_PAGES, (None, query),
+                    skip_sleep=True)
+    assert rec["sleeps"] == [1200], rec["sleeps"]
+    _ring_settled(rec, query)
+
+
+@pytest.mark.parametrize("family", ["sr", "aram", "arena", "mayhem", "tft"])
+def test_overlay_ring_sheet_is_belt_and_braces(mock_server, pw_browser, family):
+    # With the U-763 opener's sheet dropped nothing runs at the read nor on
+    # any focus inside it (all 30 theme x family loads measured, s144 uiux
+    # cycle 714): the sheet is belt and braces there. A new focus
+    # transition on an overlay control fails here; re-audit then.
+    rec = _ring_run(mock_server, pw_browser, _RING_OVERLAY, ("ember", family),
+                    **_ring_drop(_RING_OVERLAY))
+    assert rec["dropped"] == 1, rec
+    _ring_settled(rec, f"ember/{family}")
+
+
+def test_overlay_ring_focus_probe_sees_a_transition(mock_server, pw_browser):
+    # The focus probe is not blind on the overlay: given a box-shadow
+    # transition on the launcher menu rows, it is caught on their focus.
+    rec = _ring_run(
+        mock_server, pw_browser, _RING_OVERLAY, ("arcane", "sr"),
+        inject=("#ovx-launcher-menu .ovx-menu-row"
+                " { transition: box-shadow 2s linear !important; }",),
+        **_ring_drop(_RING_OVERLAY))
+    assert rec["dropped"] == 1, rec
+    assert any("ovx-menu-row" in r and r.endswith(":: box-shadow")
+               for r in rec["swap_running"]), sorted(set(rec["swap_running"]))[:8]
+
+
+def test_focus_ring_modules_hold_their_sheet():
+    # Both openers add their transitions- and animations-off sheet once,
+    # before the read (load-bearing on U-762, belt and braces on U-763).
+    import importlib
+
+    for name in (_RING_PAGES, _RING_OVERLAY):
+        mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+        for rule in ("transition:none!important", "animation:none!important"):
+            assert rule in mod._NO_MOTION, (name, rule)
+        src = (_HERE / f"{name}.py").read_text(encoding="utf-8")
+        assert src.count("page.add_style_tag(content=_NO_MOTION)") == 1, name
+        assert src.index("add_style_tag(content=_NO_MOTION)") < src.index(
+            "def _measure("), name

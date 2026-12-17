@@ -64,12 +64,12 @@ def test_spike_markers_strip_renders(mock_server, pw_browser):
     # Let the one-shot mock render settle FIRST: _amMockLoad fetches the
     # active_match_sr fixture and re-fires renderActiveMatch (phase InProgress),
     # whose _renderSpikeMarkersFromCtx pass clears #am-spike-markers (no spike
-    # payload in the fixture). Waiting on "InProgress" in #am-sub means that
+    # payload in the fixture). Waiting on data-am-state="live" on #am-sub means that
     # one-shot pass is done, so our direct render below is the LAST DOM write
     # (the WS is stubbed - no further state ticks to clobber it).
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
 

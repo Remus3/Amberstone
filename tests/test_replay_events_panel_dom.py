@@ -29,6 +29,8 @@ EVENTS_JS        = ROOT / "web" / "js" / "panels" / "replay_events.js"
 EVENTS_CSS       = ROOT / "web" / "css" / "panels" / "replay_events.css"
 DEV_JS           = ROOT / "web" / "js" / "panels" / "dev.js"
 LAST_MATCH_JS    = ROOT / "web" / "js" / "panels" / "last_match.js"
+STATE_JS         = ROOT / "web" / "js" / "lib" / "state.js"
+MAIN_JS          = ROOT / "web" / "js" / "main.js"
 DASHBOARD_CSS    = ROOT / "web" / "css" / "dashboard.css"
 ADR_DOC          = ROOT / "docs" / "adr" / "ADR-009-replay-events-cleanroom.md"
 
@@ -72,16 +74,23 @@ class PgrReviewButtonRoutingTests(unittest.TestCase):
     VIEW_IDS (it has 'replay'). Falls back to home silently. S5 fixes
     the route + renames the sessionStorage key for consistency."""
 
+    # S144-U-622: the button routes through requestView (web/js/lib/state.js),
+    # which writes the hash and dispatches the event main.js saves as the
+    # manual view pick (the window._viewSaveManual probe always missed).
     def test_button_routes_to_hash_replay(self):
         js = _read(LAST_MATCH_JS)
-        self.assertIn('location.hash = "#replay"', js)
+        self.assertIn('requestView("replay")', js)
         # Old wire is gone.
         self.assertNotIn('location.hash = "#review"', js)
+        self.assertNotIn('requestView("review")', js)
+        state = _read(STATE_JS)
+        self.assertIn('location.hash = "#" + viewId', state)
 
     def test_button_saves_replay_view(self):
         js = _read(LAST_MATCH_JS)
-        self.assertIn('_viewSaveManual("replay")', js)
+        self.assertIn('requestView("replay")', js)
         self.assertNotIn('_viewSaveManual("review")', js)
+        self.assertIn("VIEW_NAV_EVENT", _read(MAIN_JS))
 
     def test_session_storage_key_uses_replay_namespace(self):
         js = _read(LAST_MATCH_JS)

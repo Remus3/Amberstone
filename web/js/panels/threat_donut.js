@@ -22,8 +22,7 @@
 //   filled async once the fetch resolves. Re-rendering with the same
 //   (champId, items) within 60s hits the cache instead of refetching.
 
-import { releaseBody } from "../lib/helpers.js";
-
+import { createGuardedFetch } from "../lib/guarded_fetch.js";
 // Damage-type hues come from the Y-07 data-viz tier (web/css/tokens.css
 // --data-dmg-*, re-pointed onto --ovx-dmg-* parts inside the overlay shell).
 // They are applied through arc.style.stroke, never setAttribute("stroke"):
@@ -43,9 +42,26 @@ const _PALETTE = {
 const _threatDonutCache = new Map();
 const _CACHE_TTL_MS = 60_000;
 
-// In-flight registry so 5 enemies on the same tick don't fire 5 fetches
-// for the same (champId, items) combo when the cache is cold.
-const _inFlight = new Map();
+// S144-U-644: the fetch runs through lib/guarded_fetch.js, keyed by the
+// cache key, so 5 enemies on the same tick still fire one fetch per
+// (champId, items) combo. Before, one promise per key stayed in flight until
+// the request answered, and a donut is drawn only when the build pane
+// repaints, so a hung request kept the "." tile (and every later repaint
+// of that key) for the page life, a failed answer drew "?" and was never
+// asked again on a quiet pane, and a repaint right after a failure re-asked
+// at once. Now a request settles as failed after 15 s (aborted), the key is
+// held off for 15 s, then the module re-asks on its own for the tiles still
+// on the page (at most 3 times in a row; after that the next repaint past
+// the back-off asks again). A tile drawn while its key backs off reads
+// "unavailable" until that re-ask lands.
+const _guard = createGuardedFetch();
+// key -> Set of tile wraps waiting on that key (drawn ".", or "?" after a
+// failure). A wrap that left the page is dropped at the next settle.
+const _waiting = new Map();
+// key -> the newest ask (champId, sorted items, level, mode); a re-ask uses it.
+const _asks = new Map();
+// Keys whose last settle failed and that have not answered since.
+const _failedKeys = new Set();
 
 function _itemsHash(items) {
   // Normalize: drop falsy, stringify, sort. Empty array -> "" so
@@ -74,19 +90,56 @@ function _writeCache(key, mix) {
   _threatDonutCache.set(key, { mix, fetchedAt: Date.now() });
 }
 
-async function _fetchMix(champId, items, level, mode) {
-  const url = `/api/damage-mix?champ_id=${encodeURIComponent(champId)}`
-            + `&items=${encodeURIComponent(items.join(","))}`
-            + `&level=${level | 0}`
-            + `&mode=${encodeURIComponent(mode)}`;
-  const resp = await fetch(url, { cache: "no-store" });
-  if (!resp.ok) { releaseBody(resp);  // RM-2174
-    // 400 / 500 -> swallow + return null. Caller renders the "?" tile.
-    return null;
+function _mixUrl(champId, items, level, mode) {
+  return `/api/damage-mix?champ_id=${encodeURIComponent(champId)}`
+       + `&items=${encodeURIComponent(items.join(","))}`
+       + `&level=${level | 0}`
+       + `&mode=${encodeURIComponent(mode)}`;
+}
+
+// A 200 body counts only with ok and a mix object; a 400 / 500, a network
+// error or anything else settles as failed (the "?" tile).
+function _isMix(j) {
+  return !!(j && j.ok && j.mix && typeof j.mix === "object");
+}
+
+// The wraps still on the page that wait on key (the rest are dropped).
+function _liveWaiting(key) {
+  const set = _waiting.get(key);
+  if (!set) return [];
+  for (const w of Array.from(set)) {
+    if (!w.isConnected) set.delete(w);
   }
-  const j = await resp.json();
-  if (!j || !j.ok || !j.mix) return null;
-  return j.mix;
+  if (!set.size) {
+    _waiting.delete(key);
+    return [];
+  }
+  return Array.from(set);
+}
+
+// Ask for key unless it is in flight or backing off.
+function _ask(key) {
+  const a = _asks.get(key);
+  if (!a) return false;
+  return _guard.get(
+    key,
+    _mixUrl(a.champId, a.items, a.level, a.mode),
+    _isMix,
+    (j) => {
+      _failedKeys.delete(key);
+      _writeCache(key, j.mix);
+      for (const w of _liveWaiting(key)) _renderInto(w, j.mix);
+      _waiting.delete(key);
+    },
+    () => {
+      // Re-ask only while a tile for the key is still on the page.
+      if (_liveWaiting(key).length) _ask(key);
+    },
+    () => {
+      _failedKeys.add(key);
+      for (const w of _liveWaiting(key)) _paintFailed(w);
+    },
+  );
 }
 
 // S144-U-390: the donut wrap is ONE named image in every state, its name the
@@ -216,6 +269,16 @@ function _renderInto(wrap, mix) {
             + ` / true ${pct("true")}% / on-hit ${pct("on_hit")}%`);
 }
 
+// Fetch failed (400 unknown id / 500 / network / hung) -> degrade gracefully
+// to a "?" tile so the row layout still reads.
+function _paintFailed(wrap) {
+  while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+  wrap.classList.remove("threat-donut-loading");
+  wrap.classList.add("threat-donut-empty");
+  _name(wrap, _WORDS_FAILED);
+  wrap.appendChild(_sigilSvg("?"));
+}
+
 // Public renderer. Synchronously appends a loading wrap to parentEl and
 // returns it; the wrap is filled async once the fetch resolves (or
 // stays as a "?" placeholder on empty items / fetch error).
@@ -256,36 +319,21 @@ export function renderThreatDonut(parentEl, champId, items, opts) {
   wrap.appendChild(_sigilSvg("."));
   parentEl.appendChild(wrap);
 
-  // De-dupe concurrent fetches for the same key.
-  let inflight = _inFlight.get(key);
-  if (!inflight) {
-    const normItems = String(itemsHash).split(",");
-    inflight = _fetchMix(champId, normItems, level, mode)
-      .then((mix) => {
-        _inFlight.delete(key);
-        if (mix) _writeCache(key, mix);
-        return mix;
-      })
-      .catch(() => {
-        _inFlight.delete(key);
-        return null;
-      });
-    _inFlight.set(key, inflight);
-  }
-  inflight.then((mix) => {
-    if (!wrap.isConnected) return;
-    if (mix) {
-      _renderInto(wrap, mix);
-    } else {
-      // Fetch failed (400 unknown id / 500 / network) -> degrade
-      // gracefully to a "?" tile so the row layout still reads.
-      while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
-      wrap.classList.remove("threat-donut-loading");
-      wrap.classList.add("threat-donut-empty");
-      _name(wrap, _WORDS_FAILED);
-      wrap.appendChild(_sigilSvg("?"));
-    }
+  // S144-U-644: wait on the key; ask unless it is in flight or backing off.
+  // A key whose last answer failed and that this call did not ask again
+  // (backing off, or a re-ask already running) draws "?" like the tiles
+  // before it, not a "." that claims this tile started a request; the
+  // module's own re-ask fills it.
+  _asks.set(key, {
+    champId, items: String(itemsHash).split(","), level, mode,
   });
+  let set = _waiting.get(key);
+  if (!set) {
+    set = new Set();
+    _waiting.set(key, set);
+  }
+  set.add(wrap);
+  if (!_ask(key) && _failedKeys.has(key)) _paintFailed(wrap);
   return wrap;
 }
 

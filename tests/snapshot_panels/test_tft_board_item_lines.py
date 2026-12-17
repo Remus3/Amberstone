@@ -51,13 +51,13 @@ _ROUND = (Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock"
           / "active_match_tft_round.json")
 
 _RECORDED_ITEMS = [
-    "BF Sword / Guinsoos Rageblade", "no items", "no items",
-    "Guinsoos Rageblade", "Bramble Vest", "no items", "no items",
+    "B.F. Sword / Guinsoo's Rageblade", "no items", "no items",
+    "Guinsoo's Rageblade", "Bramble Vest", "no items", "no items",
 ]
 
 _FULL_ITEMS = ["Infinity Edge", "Last Whisper", "Guinsoo's Rageblade"]
-_RADIANT_ITEMS = ["Radiant Guinsoos Rageblade", "Radiant Gargoyle Stoneplate",
-                  "Radiant Rabadons Deathcap"]
+_RADIANT_ITEMS = ["Radiant Guinsoo's Rageblade", "Radiant Gargoyle Stoneplate",
+                  "Radiant Rabadon's Deathcap"]
 _FULL_NAMES = ["Yunara", "Rakan", "Yorick", "Karma", "Diana",
                "Fiddlesticks", "Vi", "Jinx", "Caitlyn", "Lulu"]
 
@@ -193,7 +193,7 @@ def test_recorded_board_shows_every_item_whole(w, h, mock_server, pw_browser):
         assert 1 <= u["lines"] <= 4, u
     # The one-item chip that was cut at the baseline reads on its own.
     karma = m["units"][3]
-    assert karma["text"] == "Guinsoos Rageblade" and karma["lines"] <= 2, karma
+    assert karma["text"] == "Guinsoo's Rageblade" and karma["lines"] <= 2, karma
 
 
 def test_box_reserves_four_item_lines_and_keeps_the_baseline(

@@ -222,7 +222,7 @@ _CENSUS = {
     'dashboard/_state_builder.py': 5,
     'dashboard/builders.py': 2,
     'dashboard/builders_home.py': 3,
-    'dashboard/builders_last_match.py': 3,
+    'dashboard/builders_last_match.py': 2,
     'dashboard/builders_lcu_enrich.py': 2,
     'dashboard/routes_adaptive_summoners.py': 2,
     'dashboard/routes_aram_balance.py': 1,
@@ -479,7 +479,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 692
+    assert sum(_CENSUS.values()) == 691
     assert len(_CENSUS) == 332
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
@@ -560,7 +560,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 692
+    assert len(seen) == 691
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

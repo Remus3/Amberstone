@@ -19,9 +19,10 @@ Contract pinned here (the RM-1327 routes_ds_sweep discipline):
   * a blank or absent mode still defaults to SR.
 
 The engine is stubbed, so these tests pin the route contract, not the numbers.
-Neither route needs a consumer fold today: each panel's render path fetches with
-a literal SR. A caller that sends a live mode has to fold it first (see
-_amDsComboMode). ConsumerPinTests is a tripwire for the plain edit only; its
+Each panel's render path folds its mode first: since S144-U-677 both read
+dsModeForQueue(cs.queue_id) (web/js/lib/ds_queue_mode.js, which answers only
+SR / ARAM / ARENA; web/js/lib/ds_queue_mode.test.mjs pins that). Any other
+caller that sends a live mode has to fold it first too (see _amDsComboMode). ConsumerPinTests is a tripwire for the plain edit only; its
 docstring lists what it catches and what it cannot see.
 """
 from __future__ import annotations
@@ -183,7 +184,8 @@ class ConsumerPinTests(unittest.TestCase):
     """Text pins on panel source. They are a tripwire for the plain edit, not a
     proof of what a browser sends and not a JS parse.
 
-    Red on: the ``const mode`` value changing, the literal call no longer naming
+    Red on: the ``const mode`` value changing from the ds_queue_mode fold
+    (S144-U-677; it was a literal "SR" before), the literal call no longer naming
     ``mode``, a second literal call, or a panel module under web/js/panels (top
     level, ``*.js``) naming the other panel's fetch function or route.
 
@@ -201,18 +203,21 @@ class ConsumerPinTests(unittest.TestCase):
         "ds_profile.js": ("fetchDsProfile", "/api/ds-profile"),
     }
 
-    def _assert_one_sr_fetch(self, panel: str, fetch_fn: str, call: str) -> None:
+    def _assert_one_folded_fetch(self, panel: str, fetch_fn: str, call: str) -> None:
         code = _code_lines(_PANELS / panel)
         calls = re.findall(rf"(?<!function ){fetch_fn}\(([^)]*)\)", code)
         self.assertEqual([c.strip() for c in calls], [call])
-        self.assertEqual(re.findall(r"\bconst mode\s*=\s*([^;]+);", code), ['"SR"'])
+        self.assertEqual(re.findall(r"\bconst mode\s*=\s*([^;]+);", code),
+                         ["dsModeForQueue(cs.queue_id)"])
+        self.assertIn("import { dsModeForQueue } from '../lib/ds_queue_mode.js';",
+                      code)
 
-    def test_matchup_panel_fetches_with_literal_sr(self) -> None:
-        self._assert_one_sr_fetch("ds_matchup.js", "fetchDsMatchup",
+    def test_matchup_panel_fetches_with_the_folded_mode(self) -> None:
+        self._assert_one_folded_fetch("ds_matchup.js", "fetchDsMatchup",
                                   "champA, champB, mode, _dsmOnLand")
 
-    def test_profile_panel_fetches_with_literal_sr(self) -> None:
-        self._assert_one_sr_fetch("ds_profile.js", "fetchDsProfile",
+    def test_profile_panel_fetches_with_the_folded_mode(self) -> None:
+        self._assert_one_folded_fetch("ds_profile.js", "fetchDsProfile",
                                   "champ, mode, _dspOnLand")
 
     def test_no_other_panel_module_names_either_route(self) -> None:

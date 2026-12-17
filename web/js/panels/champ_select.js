@@ -8,10 +8,13 @@ import { itemTooltipHtml, keystoneTooltipHtml, preloadLolDescriptions } from '..
 import { championTags, preloadChampionTags } from '../lib/champion_tags.js';
 // QA 2026-07-03 slice A (B6+B7): the standalone DS-vs-Enemy-Comp card was
 // merged into the build chooser as a compact ordered-sequence strip; the
-// strip reuses the /api/build-order data path via these two exports.
-import { fetchBuildOrder, getCachedBuildOrder } from './build_order.js';
+// strip reuses the /api/build-order data path via these exports
+// (buildOrderFailed: S144-U-945, the strip's "unavailable" state).
+import { fetchBuildOrder, getCachedBuildOrder, buildOrderFailed } from './build_order.js';
 import { archetypeChipHtml } from './archetype_chip.js';
 import { dedupFetch } from '../lib/dedup_fetch.js';
+import { queueLabel, queueIdOf, queueName, isDraftQueue } from '../lib/queue_names.js';
+import { CS_ADAPT_MODE } from '../lib/cs_adaptation.js';
 import { findLocalCell } from '../lib/local_cell.js';
 import {
   fetchCcBlendedEhpThreat, getCachedCcBlendedEhpThreat,
@@ -32,7 +35,7 @@ import {
 // items they win with from rewind_history.db. Backend routes_personal_build.
 import {
   fetchPersonalBuild, getCachedPersonalBuild,
-  getPersonalBuildCacheCount, renderPersonalBuild, pbwModeForQueue,
+  getPersonalBuildCacheCount, renderPersonalBuild,
 } from './personal_build.js';
 // Haiku-to-ZERO 2026-07-23: deterministic five-layer draft-quality score for
 // the committed ally comp (optionally vs the enemy comp). SR-draft-only - the
@@ -104,6 +107,13 @@ function _csChampImg(cid) {
   const ver = _csvIdToken(CHAMPS.version) || "latest";
   return `/data/ddragon/${ver}/img/champion/${nm}.png`;
 }
+// S144-U-704: the onerror of a champion portrait in a box whose missing-URL
+// template is the bare "?" (My Pick, ARAM bench, Arena duo / enemy cells,
+// the Pick & Ban grid). A portrait that fails to load (a file missing from
+// the local DDragon mirror) is swapped for that same "?" text, so the box
+// draws exactly what a missing URL draws instead of an empty tile. Boxes
+// whose missing-URL template is empty keep onerror="this.style.display='none'".
+const _CSV_PORTRAIT_FALLBACK = "this.replaceWith('?')";
 function _csChampName(cid) {
   return (cid && CHAMPS.byId[String(cid)]) || "";
 }
@@ -115,6 +125,12 @@ function _csChampName(cid) {
 function _csChampLabel(cid) {
   return champDisplayName(_csChampName(cid));
 }
+// S144-U-708: what a person reads for a champion id the loaded index does
+// not hold (Riot shipped the champion after the local DDragon mirror was
+// built; the view paints only once CHAMPS.ready, so this is never a load
+// race). Visible text, titles, alts and aria-labels use it; the internal
+// "cid:<n>" token never reaches a reader. Data attributes keep the id.
+const _CSV_UNKNOWN_CHAMP = "Unknown champion";
 
 // 2026-04-25: Cold-start champ-select coaching. When LCU phase is
 // ChampSelect and we have a locked-in champion + enemy team, surface
@@ -287,8 +303,18 @@ const _CSV_SHORT_ROLE = {
   TOP: "TOP", JUNGLE: "JG", MIDDLE: "MID",
   BOTTOM: "ADC", UTILITY: "SUP",
 };
+// S144-U-712: the LCU sends assignedPosition in lower case ("utility"),
+// while the ?ui_mock=1 fixtures carry it in upper case, so the map is read
+// by the upper-cased key. A non-string or blank value reads "-".
 function _csvShortRole(pos) {
-  return _CSV_SHORT_ROLE[pos] || pos || "-";
+  const p = (typeof pos === "string") ? pos.trim() : "";
+  if (!p) return "-";
+  return _CSV_SHORT_ROLE[p.toUpperCase()] || p;
+}
+// S144-U-712: a served string, or "" for anything else, so a wrong-type
+// value never reaches text, a slice() or a class name through String().
+function _csvStr(v) {
+  return (typeof v === "string") ? v : "";
 }
 // Singleton popup that appears when the operator clicks an ally's
 // summoner name. Structure: a SWAP / TRADE header row above three
@@ -378,52 +404,45 @@ function _csvShowTradeChoice(cellId, anchorEl, opts) {
 let _csvActiveRound = null;
 
 // Mode classifier for the champ-select view. SR draft is the historical
-// default; ARAM (450/920/2400), Arena (1750 live, 1700/1710 legacy) get
-// distinct central + enemies layouts because the LCU surface they
-// expose differs structurally - ARAM has a bench but no roles/bans,
-// Arena has 6 teams of 3 + augments and no enemy-team field. s214 v2:
-// Brawl mode retired from the live League rotation; brawl branches
-// dropped from this classifier. 2026-05-24 (#89): Arena live queue
-// flipped 1700 -> 1750 (verified via /lol-game-queues/v1/queues
-// catalog); 1700/1710 retained as legacy aliases for historical match
-// data still in rewind_history.db.
+// default; the ARAM and Arena families (_csvQueueFamily(cs) over
+// CS_ADAPT_MODE, below) get distinct central + enemies layouts
+// because the LCU surface they expose differs structurally - ARAM
+// has a bench but no roles/bans, Arena has 6 teams of 3 + augments
+// and no enemy-team field. s214 v2: Brawl mode retired from the live
+// League rotation; brawl branches dropped from this classifier.
+// 2026-05-24 (#89): Arena live queue flipped 1700 -> 1750 (verified
+// via /lol-game-queues/v1/queues catalog); 1700/1710 retained as
+// legacy aliases for historical match data still in rewind_history.db.
+// S144-U-905: the queue -> sr / aram / arena family is the dashboard's
+// core-pinned table (lib/cs_adaptation.js CS_ADAPT_MODE, held equal to
+// core/queue_modes.py by tests/test_cs_adaptation_queue_parity_true_audit_
+// s144t508.py), not a hand-kept subset: this read ARAM only for 450 / 920 /
+// 2400, so 720 ARAM Clash and the Mayhem variants (2401 / 2403 / 2405 / 2410
+// / 2450) without cs.is_aram got the SR draft layout. A queue the table does
+// not hold (the rotating 900 / 1020 / 1400 / 1900, an unknown id) is null.
+function _csvQueueFamily(cs) {
+  const q = queueIdOf(cs && cs.queue_id);
+  if (q === null) return null;
+  const fam = CS_ADAPT_MODE[q];
+  return typeof fam === "string" ? fam : null;
+}
+
 function _csvDetectMode(cs) {
   if (!cs) return "sr";
-  const q = (cs.queue_id | 0);
-  if (q === 1700 || q === 1710 || q === 1750) return "arena";
-  if (cs.is_aram || q === 450 || q === 920 || q === 2400) return "aram";
+  const fam = _csvQueueFamily(cs);
+  if (fam === "arena") return "arena";
+  if (cs.is_aram || fam === "aram") return "aram";
   return "sr";
 }
 
-// s209: queue_id -> human label for the CS sub-line. Mirrors the agent's
-// `_LOBBY_QUEUE_NAMES` map in lcu/snapshot_shape.py (tools/lcu_agent.py
-// re-exports it) - the agent
-// forwards `queue_name` on the lobby envelope but not the champ-select
-// envelope, so the dashboard needs its own local mapping. Unknown IDs
-// fall through to "queue <N>" for visibility.
-const _CSV_QUEUE_NAMES = {
-  400:  "Normal Draft",
-  420:  "Ranked Solo/Duo",
-  430:  "Normal Blind",
-  440:  "Ranked Flex",
-  450:  "ARAM",
-  480:  "Swiftplay",
-  490:  "Quickplay",
-  700:  "Clash",
-  900:  "URF",
-  920:  "Poro King",
-  1020: "One for All",
-  1300: "Nexus Blitz",
-  1400: "Ultimate Spellbook",
-  1700: "Arena",
-  1710: "Arena",
-  1750: "Arena",  // Live Arena 3x6 (CHERRY mapId 30) - 2026-05-24 #89.
-  2400: "ARAM Mayhem",
-};
-function _csvQueueLabel(queueId) {
-  const q = queueId | 0;
-  return _CSV_QUEUE_NAMES[q] || (q ? "queue " + q : "");
-}
+// s209: queue_id -> human label for the CS sub-line. The agent forwards
+// `queue_name` on the lobby envelope but not the champ-select envelope, so
+// the dashboard labels the id itself. S144-U-901: the label is the one
+// shared table's (lib/queue_names.js queueLabel), so champ select, the Replay
+// list and the Active Match idle line name a queue the same way (this map
+// used to call 900 "URF" and paint "queue 1900" / "queue 2401"). Unknown
+// ids still fall through to "queue <N>" for visibility.
+const _csvQueueLabel = queueLabel;
 
 // s209: rune-tree icon paths. Files live at data/icons/runes/<slug>.png
 // and ride the numeric-prefix convention DDragon ships them with. The
@@ -445,9 +464,14 @@ function _csvTreeIcon(treeName) {
 // of mid-rebrand assets with "Temp" / "Veteran" prefixes that haven't
 // been renamed back. Keep this map small - add entries only when a
 // concrete file mismatch is observed.
+// S144-U-878: the two newest keystones shipped under their asset names
+// (data/icons/runes/); the derived slugs asked for files that do not
+// exist, so their icons 404ed and hid on every build row and rune page.
 const _CSV_KEYSTONE_SLUG_OVERRIDES = {
   "Lethal Tempo": "LethalTempoTemp",
   "Aftershock":   "VeteranAftershock",
+  "Stormraider's Surge": "StormraidersSurgeRuneIcon2",
+  "Deathfire Touch":     "DEATHFIRE_TOUCH_KEYSTONE",
 };
 // Keystone slug - TitleCase each word + strip spaces. ("Press the Attack"
 // -> "PressTheAttack", "Grasp of the Undying" -> "GraspOfTheUndying").
@@ -522,10 +546,10 @@ const _CSV_WR_DAYS = 30;
 // S144-U-318 (c): who the tooltip names. The cell's own display name comes
 // first; the route's champ_name is participants.champion_name, the Riot id
 // ("Khazix"), so it is mapped and only used when the cell knows no name
-// (the "cid:<n>" placeholder).
+// (the _CSV_UNKNOWN_CHAMP label, S144-U-708).
 function _csvWrWho(champNm, payload) {
   const cell = String(champNm || "");
-  if (cell && !cell.startsWith("cid:")) return cell;
+  if (cell && cell !== _CSV_UNKNOWN_CHAMP) return cell;
   const routed = champDisplayName(payload && payload.champ_name);
   return routed || cell;
 }
@@ -711,10 +735,12 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
   arr.forEach((p, idx) => {
     const cid = (p && p.championId) | 0;
     const isMe = !!(myCid && cid === myCid);
-    const champNm = _csChampName(cid) || (cid ? "cid:" + cid : "-");
-    const champLabel = _csChampLabel(cid) || champNm;
-    const summ = (p && p.summonerName) || "";
-    const pos = (p && p.assignedPosition) || "";
+    const champNm = _csChampName(cid);
+    const champLabel = _csChampLabel(cid) || (cid ? _CSV_UNKNOWN_CHAMP : "-");
+    // S144-U-712: a non-string name or position draws an empty label / no
+    // role pip; it used to throw at .slice() or paint "[object Object]".
+    const summ = _csvStr(p && p.summonerName);
+    const pos = _csvStr(p && p.assignedPosition).trim();
     const stateCls = !cid ? "empty" : (_csvCellLocked(p) ? "locked" : "hovering");
     const url = _csChampImg(cid);
 
@@ -903,7 +929,12 @@ export function renderChampSelectView(lcu) {
   // "FINALIZATION" -> "Finalization", etc.). Raw shouty-snake-case
   // looked like a debug log line in the live sub-line.
   const bits = [];
-  const modeLabel = { sr: "SR DRAFT", aram: "ARAM", arena: "ARENA" }[mode] || "";
+  // S144-U-904: "SR DRAFT" only for a queue with a draft (lib/queue_names.js
+  // DRAFT_QUEUE_IDS); a blind, quick, bot or rotating Rift queue, or an
+  // unknown / missing id, reads "SR" - "SR DRAFT . URF" contradicted itself.
+  const modeLabel = (mode === "sr")
+    ? (isDraftQueue(cs.queue_id) ? "SR DRAFT" : "SR")
+    : ({ aram: "ARAM", arena: "ARENA" }[mode] || "");
   if (modeLabel) bits.push(modeLabel);
   if (cs.queue_id) bits.push(_csvQueueLabel(cs.queue_id));
   if (cs.phase) bits.push(_csvHumanPhase(cs.phase));
@@ -1026,7 +1057,7 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // "Nunu & Willump" reads "&AMP;".
   const myLabel = _csChampLabel(myCid) || myName;
   const iconHtml = (myCid && iconUrl)
-    ? `<img src="${iconUrl}" alt="${escHtml(myLabel)}" onerror="this.style.display='none'">`
+    ? `<img src="${iconUrl}" alt="${escHtml(myLabel)}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
     : "?";
   const stateCls = myCid ? (locked ? "locked" : "hovering") : "";
   const stateTxt = locked ? "OK LOCKED" : (myCid ? "... HOVERING" : "no pick yet");
@@ -1268,6 +1299,127 @@ function _csvRenderSuggestions(cs, myCid, myName, mode) {
   renderDsSkillOrderForChampSelect(cs);
 }
 
+// S144-U-627: the three draft-recommendation fetches (pickban-recs,
+// counter-picks, team-damage-mix) share one guarded fetch. Before, each
+// marked its key in flight and cleared the mark only when the request
+// answered, and a failure (a non-2xx, a body with ok !== true, a network
+// error) cached nothing and asked nobody to render again:
+//   - a request that never answered pinned its key in flight for the
+//     whole page life, so that key was never asked again;
+//   - a failed or hung first answer left the panel on its placeholder
+//     ("[no data]", "no counter data", "reading team damage profile")
+//     until a draft change moved the champ-select render signature.
+// Now a request settles as failed after _CSV_REC_TIMEOUT_MS (aborted
+// when AbortController exists; a superseded request's late answer is
+// dropped), a failure is held off for _CSV_REC_FAIL_TTL_MS (renders
+// inside the back-off do not re-ask; the last good answer, if any, keeps
+// painting), and a failure asks onLoad to render again once the back-off
+// has passed, at most _CSV_REC_RETRY_MAX times in a row per key, so a
+// route that stays down is not polled for ever. The failure state lives
+// in its own map, so the success cache - whose key count feeds the
+// render signature - still only counts real answers. The RM-1199 /
+// RM-1200 enemy win-rate slot fetch (_csvWrSlotFetch) is the precedent.
+const _CSV_REC_TIMEOUT_MS = 8 * 1000;
+const _CSV_REC_FAIL_TTL_MS = 15 * 1000;
+const _CSV_REC_RETRY_MAX = 3;
+
+function _csvGuardedRecFetch(cache, inflight, fail, key, url, ttlMs, onLoad) {
+  const now = Date.now();
+  const cached = cache[key];
+  if (cached && (now - cached.fetchedAt) < ttlMs) return cached.data;
+  const lastGood = cached ? cached.data : null;
+  if (inflight[key]) return lastGood;
+  const failed = fail[key];
+  if (failed && (now - failed.at) < _CSV_REC_FAIL_TTL_MS) return lastGood;
+  const req = {};
+  inflight[key] = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (j) => {
+    if (inflight[key] !== req) return;
+    delete inflight[key];
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (j && j.ok === true) {
+      cache[key] = { data: j, fetchedAt: Date.now() };
+      delete fail[key];
+      if (typeof onLoad === "function") onLoad();
+      return;
+    }
+    const fails = ((fail[key] && fail[key].fails) | 0) + 1;
+    fail[key] = { at: Date.now(), fails: fails };
+    if (typeof onLoad === "function" && fails <= _CSV_REC_RETRY_MAX) {
+      setTimeout(onLoad, _CSV_REC_FAIL_TTL_MS + 100);
+    }
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(null);
+    if (ctl) ctl.abort();
+  }, _CSV_REC_TIMEOUT_MS);
+  fetch(url, ctl ? { signal: ctl.signal } : undefined)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
+    .then(settle)
+    .catch(() => settle(null));
+  return lastGood;
+}
+
+// S144-U-628: the per-champion fetches whose answer is kept for the page
+// life (DS builds, archetype, adaptive summoners, rune pages) share this
+// guard - the S144-U-627 rule for caches with no TTL. Before, each marked
+// its key in flight and cleared the mark only when the request answered:
+//   - a request that never answered pinned its key for the page life;
+//   - a failed DS / archetype / adaptive answer cached nothing and asked
+//     nobody to render again, and was re-asked by every unrelated
+//     re-render with no back-off and no bound;
+//   - a failed rune-page answer cached the EMPTY model, so the rune side
+//     panel never asked again.
+// Now a request settles as failed after _CSV_ONCE_TIMEOUT_MS (15 s, the DS
+// panels' timeout: a cold DS rank is slower than a draft-rec lookup), a
+// failure is held off for _CSV_REC_FAIL_TTL_MS and then schedules one
+// more render, at most _CSV_REC_RETRY_MAX times in a row per key. A
+// superseded request's late answer is dropped. The caller keeps its own
+// success cache and checks it first; isGood(body) says whether a 2xx body
+// is an answer (false counts as a failure), and onGood(body) stores it.
+// start(signal) issues the request and passes the signal on, so a timeout
+// aborts it.
+const _CSV_ONCE_TIMEOUT_MS = 15 * 1000;
+
+function _csvGuardedOnceFetch(inflight, fail, key, start, isGood, onGood) {
+  if (inflight[key]) return;
+  const failed = fail[key];
+  if (failed && (Date.now() - failed.at) < _CSV_REC_FAIL_TTL_MS) return;
+  const req = {};
+  inflight[key] = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (body) => {
+    if (inflight[key] !== req) return;
+    delete inflight[key];
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (body !== null && isGood(body)) {
+      delete fail[key];
+      onGood(body);
+      return;
+    }
+    const fails = ((fail[key] && fail[key].fails) | 0) + 1;
+    fail[key] = { at: Date.now(), fails: fails };
+    if (fails <= _CSV_REC_RETRY_MAX) {
+      setTimeout(_csvScheduleRender, _CSV_REC_FAIL_TTL_MS + 100);
+    }
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(null);
+    if (ctl) ctl.abort();
+  }, _CSV_ONCE_TIMEOUT_MS);
+  start(ctl ? ctl.signal : undefined)
+    .then((r) => (r && r.ok) ? r.json() : releaseBody(r))
+    .then((j) => settle((j && typeof j === "object") ? j : null))
+    .catch(() => settle(null));
+}
+
 // RC2 E4 (P2): live counter-picks vs the enemy comp. The single-decision
 // "pick into this comp" prompt that wins the short pick window. Resolves
 // the live enemy ids off the session, excludes everything already on the
@@ -1276,6 +1428,7 @@ function _csvRenderSuggestions(cs, myCid, myName, mode) {
 // a glanceable top-5 list.
 const _CSV_COUNTER_CACHE = {};   // {key: {data, fetchedAt}}
 const _CSV_COUNTER_INFLIGHT = {};
+const _CSV_COUNTER_FAIL = {};    // {key: {at, fails}} - S144-U-627
 const _CSV_COUNTER_TTL_MS = 30_000;
 
 function _csvFetchCounterPicks(role, enemyIds, excludeIds, onLoad) {
@@ -1283,26 +1436,12 @@ function _csvFetchCounterPicks(role, enemyIds, excludeIds, onLoad) {
   const x = (excludeIds || []).filter((v) => (v | 0) > 0).slice().sort((a, b) => a - b);
   if (!e.length) return null;
   const key = [role || "-", `e:${e.join(",")}`, `x:${x.join(",")}`].join("|");
-  const now = Date.now();
-  const cached = _CSV_COUNTER_CACHE[key];
-  if (cached && (now - cached.fetchedAt) < _CSV_COUNTER_TTL_MS) return cached.data;
-  if (_CSV_COUNTER_INFLIGHT[key]) return cached ? cached.data : null;
-  _CSV_COUNTER_INFLIGHT[key] = true;
   let url = "/api/champ-select/counter-picks?top=5"
           + `&enemies=${encodeURIComponent(e.join(","))}`;
   if (role && role !== "-") url += `&role=${encodeURIComponent(role)}`;
   if (x.length) url += `&exclude=${encodeURIComponent(x.join(","))}`;
-  fetch(url)
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _CSV_COUNTER_INFLIGHT[key] = false;
-      if (j && j.ok) {
-        _CSV_COUNTER_CACHE[key] = { data: j, fetchedAt: Date.now() };
-        if (typeof onLoad === "function") onLoad();
-      }
-    })
-    .catch(() => { _CSV_COUNTER_INFLIGHT[key] = false; });
-  return cached ? cached.data : null;
+  return _csvGuardedRecFetch(_CSV_COUNTER_CACHE, _CSV_COUNTER_INFLIGHT,
+    _CSV_COUNTER_FAIL, key, url, _CSV_COUNTER_TTL_MS, onLoad);
 }
 
 // Indirection so the render path can be driven by a stubbed fetch in the
@@ -1315,30 +1454,17 @@ let _csvCounterFetch = _csvFetchCounterPicks;
 // guard, synchronous cached-return). Drives /api/champ-select/team-damage-mix.
 const _CSV_TDMG_CACHE = {};   // {key: {data, fetchedAt}}
 const _CSV_TDMG_INFLIGHT = {};
+const _CSV_TDMG_FAIL = {};    // {key: {at, fails}} - S144-U-627
 const _CSV_TDMG_TTL_MS = 30_000;
 
 function _csvFetchTeamDamage(teamIds, onLoad) {
   const t = (teamIds || []).filter((x) => (x | 0) > 0).slice().sort((a, b) => a - b);
   if (!t.length) return null;
   const key = `t:${t.join(",")}`;
-  const now = Date.now();
-  const cached = _CSV_TDMG_CACHE[key];
-  if (cached && (now - cached.fetchedAt) < _CSV_TDMG_TTL_MS) return cached.data;
-  if (_CSV_TDMG_INFLIGHT[key]) return cached ? cached.data : null;
-  _CSV_TDMG_INFLIGHT[key] = true;
   const url = "/api/champ-select/team-damage-mix?team_ids="
             + encodeURIComponent(t.join(","));
-  fetch(url)
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _CSV_TDMG_INFLIGHT[key] = false;
-      if (j && j.ok) {
-        _CSV_TDMG_CACHE[key] = { data: j, fetchedAt: Date.now() };
-        if (typeof onLoad === "function") onLoad();
-      }
-    })
-    .catch(() => { _CSV_TDMG_INFLIGHT[key] = false; });
-  return cached ? cached.data : null;
+  return _csvGuardedRecFetch(_CSV_TDMG_CACHE, _CSV_TDMG_INFLIGHT,
+    _CSV_TDMG_FAIL, key, url, _CSV_TDMG_TTL_MS, onLoad);
 }
 
 // Same indirection pattern as _csvCounterFetch so the snapshot harness can
@@ -1488,10 +1614,10 @@ function _csvRenderCounterPicks(cs) {
 
 // S144-U-322: a counter entry names its champion by the DDragon display name
 // of its champId (the served name only for an id the index does not know,
-// the cid placeholder only when neither exists). Text, not markup: every
-// caller escapes it.
+// _CSV_UNKNOWN_CHAMP only when neither exists, S144-U-708). Text, not
+// markup: every caller escapes it.
 function _csvCounterName(cid, served) {
-  return _csvPbName(cid, String(served || "")) || (cid ? "cid:" + cid : "?");
+  return _csvPbName(cid, String(served || "")) || (cid ? _CSV_UNKNOWN_CHAMP : "?");
 }
 
 // S144-U-322: a clickable counter entry (a real champId) is a named keyboard
@@ -1639,8 +1765,9 @@ function _csvBenchHtml(cs) {
   // When the verdict recommends a swap, highlight the matching bench cell
   // (case-insensitive alnum-normalized name match against swap_to).
   const verdict = _CSV_COMPVERDICT.data;
-  const swapTarget = (verdict && verdict.ok && verdict.recommendation === "swap")
-    ? _csvNormChampName(verdict.swap_to) : "";
+  // S144-U-712: the same recommendation read the banner uses.
+  const swapTarget = (verdict && verdict.ok && _csvVerdictRec(verdict) === "swap")
+    ? _csvNormChampName(_csvStr(verdict.swap_to)) : "";
   // Bench ids + names come off the LCU payload (WebSocket): escape every
   // interpolation (CodeQL js/xss). Dataset reads decode the entities back, so
   // the click handler still sees the raw id / name.
@@ -1649,10 +1776,11 @@ function _csvBenchHtml(cs) {
     const nmEsc = escHtml(nm);
     // S144-U-318 (b): the title and alt are read by a person, so they name
     // the display name; data-bench-name and the swap match stay the id.
-    const labelEsc = escHtml(_csChampLabel(cid) || nm);
+    // S144-U-708: an id the index lacks is named _CSV_UNKNOWN_CHAMP there.
+    const labelEsc = escHtml(_csChampLabel(cid) || _CSV_UNKNOWN_CHAMP);
     const src = _csChampImg(cid);
     const img = src
-      ? `<img src="${src}" alt="${labelEsc}" onerror="this.style.display='none'">`
+      ? `<img src="${src}" alt="${labelEsc}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
       : "?";
     const isSwap = swapTarget && _csvNormChampName(nm) === swapTarget;
     const swapCls = isSwap ? " is-verdict-swap" : "";
@@ -1716,11 +1844,18 @@ function _csvBansSig(bans) {
 // carries the countdown independently of the innerHTML
 // rebuild. DS / user-variant / archetype caches are folded in as a
 // 1-or-0 presence stamp so the render fires once when each cache lands.
+// S144-U-618: a cell's assignedPosition (its role pip, and for the operator
+// the PICK / BAN role _csvResolveRole reads) and the operator's spell pair
+// (the pickban-recs my_summoners the cleanse advisory keys on) are keyed
+// too: a lane swap or a spell swap changes nothing else in the sig, so the
+// gate held the old pips and never re-asked the recs.
 function _csvComputeSig(cs, mode, myCid, myName) {
   const teamSig = (t) => (t || []).map((p) => {
     if (!p) return "_";
-    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}`;
+    const pos = (typeof p.assignedPosition === "string") ? p.assignedPosition : "";
+    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}:${pos}`;
   }).join(",");
+  const mySpells = _csvMySummoners(cs, findLocalCell(cs)).join(",");
   // DS cache key folds in the resolved archetype primary alongside mode
   // so the sig tracks the server-default scorer. The operator archetype
   // picker was removed (LEDGER 823), so there is no localStorage override.
@@ -1777,6 +1912,7 @@ function _csvComputeSig(cs, mode, myCid, myName) {
     // RM-1202: the Arena pane renders cs.augments, so a new offer, a new
     // round or a filled slot must clear the gate too.
     _csvAugSig(cs.augments),
+    `spells:${mySpells}`,
     `ds:${dsKey}|usr:${userKey}|arch:${archKey}|adapt:${adaptCount}|ccbe:${ccBlendedCount}|ccp:${ccCondCount}|pbw:${pbwCount}|cnt:${counterCount}`,
     verdictKey,
   ].join("|");
@@ -1889,12 +2025,14 @@ document.addEventListener("click", (ev) => {
 // CHAMPS.ready transition (handled implicitly - page reload clears).
 const _CSV_DS_CACHE    = Object.create(null);
 const _CSV_DS_INFLIGHT = Object.create(null);
+const _CSV_DS_FAIL     = Object.create(null);  // S144-U-628
 
 // s171.8: parallel cache for user-curated variants from /api/loadout/list.
 // User variants are persisted to disk via loadout_resolver, so different
 // modes for the same champion can carry different variant sets.
 const _CSV_USER_CACHE    = Object.create(null);
 const _CSV_USER_INFLIGHT = Object.create(null);
+const _CSV_USER_FAIL     = Object.create(null);  // S144-U-632
 
 // item 1 Phase 2: parallel cache for the deduped rune-page model from
 // /api/loadout/rune-pages (rune-follows-build). Keyed champion|mode like the
@@ -1902,6 +2040,7 @@ const _CSV_USER_INFLIGHT = Object.create(null);
 // recommendedPageId}]}. Feeds the champ-wide rune SIDE panel.
 const _CSV_RUNEPAGES_CACHE    = Object.create(null);
 const _CSV_RUNEPAGES_INFLIGHT = Object.create(null);
+const _CSV_RUNEPAGES_FAIL     = Object.create(null);  // S144-U-628
 
 // item 1 Phase 2: single in-memory rune-page override slot. A side-panel
 // option click sets it to {champ, buildId, pageId}. It is DISCARDED (not
@@ -1920,6 +2059,7 @@ const _CSV_RUNE_REPUSH_PENDING = Object.create(null); // champ -> true while a d
 // + base summoner pair). Refetches when enemies lock new champs.
 const _CSV_ADAPT_CACHE    = Object.create(null);
 const _CSV_ADAPT_INFLIGHT = Object.create(null);
+const _CSV_ADAPT_FAIL     = Object.create(null);  // S144-U-628
 
 // QA 2026-07-03 slice A (A2): the ban-suggestions cache + fetch were
 // removed with the ghost bans grid.
@@ -1933,7 +2073,25 @@ const _CSV_ADAPT_INFLIGHT = Object.create(null);
 // refetches. Backed by POST /api/aram-comp-verdict (the parallel backend
 // slice); mock mode reads the aram_comp_verdict key from the
 // champ_select_aram.json fixture and keeps the variant-less key.
-const _CSV_COMPVERDICT = { key: "", data: null, inflight: false };
+// S144-U-629: `want` is the key the latest render asked for; a request
+// for any other key that answers late is dropped, so a superseded draft's
+// verdict never replaces the current one. In-flight and failure state are
+// per key (_csvGuardedOnceFetch). Before, one page-wide `inflight` flag,
+// cleared only when the request answered, let a hung request stop every
+// later verdict for the page life, and a failure asked nobody to render
+// again.
+const _CSV_COMPVERDICT = { key: "", data: null, want: "" };
+const _CSV_COMPVERDICT_INFLIGHT = {};
+const _CSV_COMPVERDICT_FAIL = {};    // {key: {at, fails}} - S144-U-629
+
+// Store a verdict that answered for `key`, unless a newer render has since
+// asked for another key.
+function _csvCompVerdictLand(key, data) {
+  if (key !== _CSV_COMPVERDICT.want) return;
+  _CSV_COMPVERDICT.data = data;
+  _CSV_COMPVERDICT.key = key;
+  _csvScheduleRender();
+}
 
 // RM-850: the chooser rows reduced to the fields the engine reads
 // (core/aram_comp_verdict.py _variant_addresses text-matches key / label /
@@ -1969,7 +2127,12 @@ function _csvCompVerdictKey(cs, variants, currentVariant) {
 // reads the fixture, mirroring _csvFetchUserVariants. RM-850: `variants`
 // are the chooser rows from _csvBuildVariantsFor and `currentVariant` the
 // active row's bare key; the live POST carries both so the engine can
-// return its VARIANT verdict.
+// return its VARIANT verdict. S144-U-629: both paths run through
+// _csvGuardedOnceFetch (15 s timeout, 15 s failure back-off, at most 3
+// scheduled retries per key). A live answer is good only with ok === true
+// (the engine's ok=false "too thin to judge" counts as no answer, as it
+// always stored nothing); a fixture is good only with its
+// aram_comp_verdict block.
 function _csvFetchCompVerdict(cs, variants, currentVariant) {
   if (!cs) return;
   const isMock = !!(document && document.body
@@ -1980,18 +2143,13 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
     ? _csvCompVerdictKey(cs)
     : _csvCompVerdictKey(cs, variantRows, activeVariant);
   if (key === _CSV_COMPVERDICT.key && _CSV_COMPVERDICT.data) return;
-  if (_CSV_COMPVERDICT.inflight) return;
   if (isMock) {
-    _CSV_COMPVERDICT.inflight = true;
-    fetch("/data/ui_mock/champ_select_aram.json", { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      .then((json) => {
-        _CSV_COMPVERDICT.inflight = false;
-        _CSV_COMPVERDICT.data = (json && json.aram_comp_verdict) || null;
-        _CSV_COMPVERDICT.key = key;
-        if (_CSV_COMPVERDICT.data) _csvScheduleRender();
-      })
-      .catch(() => { _CSV_COMPVERDICT.inflight = false; });
+    _CSV_COMPVERDICT.want = key;
+    _csvGuardedOnceFetch(_CSV_COMPVERDICT_INFLIGHT, _CSV_COMPVERDICT_FAIL, key,
+      (signal) => fetch("/data/ui_mock/champ_select_aram.json",
+        { cache: "no-store", signal }),
+      (json) => !!json.aram_comp_verdict,
+      (json) => _csvCompVerdictLand(key, json.aram_comp_verdict));
     return;
   }
   // Live path: resolve championIds -> display names the engine expects.
@@ -2004,26 +2162,20 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
     .map((c) => _csChampName(c)).filter(Boolean);
   // The deterministic engine needs >=3 known allies to score a comp.
   if (team.length < 3) return;
-  _CSV_COMPVERDICT.inflight = true;
-  fetch("/api/aram-comp-verdict", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      my_champion: myName, my_team: team,
-      their_team: enemies, bench: bench,
-      variants: variantRows, current_variant: activeVariant,
+  _CSV_COMPVERDICT.want = key;
+  const body = JSON.stringify({
+    my_champion: myName, my_team: team,
+    their_team: enemies, bench: bench,
+    variants: variantRows, current_variant: activeVariant,
+  });
+  _csvGuardedOnceFetch(_CSV_COMPVERDICT_INFLIGHT, _CSV_COMPVERDICT_FAIL, key,
+    (signal) => fetch("/api/aram-comp-verdict", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body, signal,
     }),
-  })
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-    .then((json) => {
-      _CSV_COMPVERDICT.inflight = false;
-      if (json && json.ok) {
-        _CSV_COMPVERDICT.data = json;
-        _CSV_COMPVERDICT.key = key;
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_COMPVERDICT.inflight = false; });
+    (json) => json.ok === true,
+    (json) => _csvCompVerdictLand(key, json));
 }
 
 // Normalise a champion name for case-insensitive alnum-only comparison
@@ -2037,25 +2189,69 @@ function _csvNormChampName(s) {
 // entry the champ select sent, the DDragon id (MissFortune), so the banner
 // names its display name (Miss Fortune); the bench highlight still matches
 // on the id. Every served string is escaped: the reason can be Haiku text.
+const _CSV_VERDICT_RECS = new Set(["stay", "swap", "variant"]);
+const _CSV_VERDICT_CONFS = new Set(["high", "medium", "low"]);
+// S144-U-712: the verdict's recommendation, trimmed and lower-cased; an
+// absent one reads "stay", anything not in _CSV_VERDICT_RECS reads "".
+function _csvVerdictRec(data) {
+  const raw = data.recommendation == null ? "stay" : _csvStr(data.recommendation);
+  const rec = raw.trim().toLowerCase();
+  return _CSV_VERDICT_RECS.has(rec) ? rec : "";
+}
 function _csvCompVerdictHtml() {
   const data = _CSV_COMPVERDICT.data;
   if (!data || !data.ok) return "";
-  const rec = String(data.recommendation || "stay");
+  // S144-U-712: only a known recommendation draws a banner (an absent one
+  // still reads STAY), and only a known confidence level draws its chip and
+  // class modifier; an absent level draws no chip rather than claiming
+  // "low". A non-string target or reason reads "?" / nothing, never
+  // "[object Object]".
+  const rec = _csvVerdictRec(data);
+  if (!rec) return "";
   let recTxt = "STAY";
-  if (rec === "swap") recTxt = `SWAP -> ${champDisplayName(data.swap_to) || "?"}`;
-  else if (rec === "variant") recTxt = `VARIANT -> ${data.variant_to || "?"}`;
-  const conf = String(data.confidence || "low");
+  if (rec === "swap") {
+    recTxt = `SWAP -> ${champDisplayName(_csvStr(data.swap_to).trim()) || "?"}`;
+  } else if (rec === "variant") {
+    recTxt = `VARIANT -> ${_csvStr(data.variant_to).trim() || "?"}`;
+  }
+  const conf = _csvStr(data.confidence).trim().toLowerCase();
+  const confHtml = _CSV_VERDICT_CONFS.has(conf)
+    ? `<span class="csv-bench-verdict-conf csv-bench-verdict-conf--${conf}">${conf}</span>`
+    : "";
   return `
-    <div class="csv-bench-verdict csv-bench-verdict--${escHtml(rec)}">
+    <div class="csv-bench-verdict csv-bench-verdict--${rec}">
       <span class="csv-bench-verdict-label">COMP VERDICT</span>
       <span class="csv-bench-verdict-rec">${escHtml(recTxt)}</span>
-      <span class="csv-bench-verdict-conf csv-bench-verdict-conf--${escHtml(conf)}">${escHtml(conf)}</span>
-      <span class="csv-bench-verdict-reason">${escHtml(data.reason || "")}</span>
+      ${confHtml}
+      <span class="csv-bench-verdict-reason">${escHtml(_csvStr(data.reason))}</span>
     </div>`;
 }
 
 // QA 2026-07-03 slice A (A2+A7): the ban-suggestion fetch + the dual-score
 // HURTS-THEM / HELPS-US toggle wire were removed with the ghost wrappers.
+
+// S144-U-908: queue_id -> the mode the CC chips (/api/cc-blended-ehp-threat,
+// /api/cc-conditional-pressure) and the TEAM ANALYSIS verdict ask for. ONE
+// copy: the three hand-kept maps it replaces named SR only for 400 / 420 /
+// 430 / 700 and sent ARAM for every other Rift queue (440 Ranked Flex, 480,
+// 490, 710, the bot queues, the rotating 900 / 1020 / 1400 / 1900), where
+// agents/daemon_slayer/cc_pressure.py applies the per-champion aramTenacity
+// balance; and they sent ARAM for the Mayhem variants where 2400 sends KIWI.
+// The family is the core-pinned table (lib/cs_adaptation.js CS_ADAPT_MODE,
+// the same read as _csvQueueFamily); the ARAM Mayhem set is KIWI; any other
+// queue the dashboard names (lib/queue_names.js: the Rift queues, the
+// rotating modes, Nexus Blitz) is SR, identity tenacity, as no ARAM balance
+// applies there. A queue neither names (none, unknown, junk) keeps the old
+// ARAM default, the routes' own.
+function _csvCcMode(cs) {
+  const fam = _csvQueueFamily(cs);
+  if (fam === "arena") return "ARENA";
+  if (fam === "aram") {
+    return queueName(cs.queue_id) === "ARAM Mayhem" ? "KIWI" : "ARAM";
+  }
+  if (fam === "sr" || queueName(cs && cs.queue_id)) return "SR";
+  return "ARAM";
+}
 
 // 2026-05-22 (item 139 carry (a)): FIRST dashboard UI consumer of
 // cc_blended_ehp. Calls /api/cc-blended-ehp-threat with the operator's
@@ -2086,16 +2282,9 @@ function _csvRenderCcBlendedEhpThreat(cs) {
     block.hidden = true;
     return;
   }
-  // Map queue_id to mode. ARAM (450), KIWI/Mayhem (2400), Arena
-  // (1750 live, 1700/1710 legacy) all benefit from the chip; SR (420
-  // ranked / 400 normal) computes cleanly at identity tenacity. The
-  // backend accepts any of these and defaults to ARAM if absent.
-  let mode = "ARAM";
-  const q = cs.queue_id | 0;
-  if (q === 2400) mode = "KIWI";
-  else if (q === 1700 || q === 1710 || q === 1750) mode = "ARENA";
-  else if (q === 420 || q === 400 || q === 430 || q === 700) mode = "SR";
-  else if (q === 450 || q === 920) mode = "ARAM";
+  // S144-U-908: the queue -> CC route mode is _csvCcMode, shared with the
+  // conditional chip and the TEAM ANALYSIS verdict.
+  const mode = _csvCcMode(cs);
 
   fetchCcBlendedEhpThreat(allyNames, enemyNames, mode, _csvScheduleRender);
   const payload = getCachedCcBlendedEhpThreat(allyNames, enemyNames, mode);
@@ -2132,13 +2321,8 @@ function _csvRenderCcConditionalPressure(cs) {
     block.hidden = true;
     return;
   }
-  // Map queue_id to mode (same mapping as _csvRenderCcBlendedEhpThreat).
-  let mode = "ARAM";
-  const q = cs.queue_id | 0;
-  if (q === 2400) mode = "KIWI";
-  else if (q === 1700 || q === 1710 || q === 1750) mode = "ARENA";
-  else if (q === 420 || q === 400 || q === 430 || q === 700) mode = "SR";
-  else if (q === 450 || q === 920) mode = "ARAM";
+  // S144-U-908: the same queue -> mode as the blended chip and the verdict.
+  const mode = _csvCcMode(cs);
 
   fetchCcConditionalPressure(allyNames, enemyNames, mode, _csvScheduleRender);
   const payload = getCachedCcConditionalPressure(allyNames, enemyNames, mode);
@@ -2194,21 +2378,14 @@ function _csvTaSetOpen(v) {
   catch (_) {}
 }
 
-// Roster + mode derivation shared by the cluster verdict. Mirrors the
-// chip renderers' own derivations (KIWI stays correct for the CC
-// backends - queue 2400 carries a distinct tenacity model there).
+// Roster + mode derivation shared by the cluster verdict. The mode is the
+// chips' own (_csvCcMode), so the verdict reads the cache key they filled.
 function _csvTaContext(cs) {
   const allyIds = (cs && cs.my_team || [])
     .map((p) => (p && (p.championId | 0)) || 0).filter((x) => x > 0);
   const enemyIds = (cs && cs.their_team || [])
     .map((p) => (p && (p.championId | 0)) || 0).filter((x) => x > 0);
-  let ccMode = "ARAM";
-  const q = cs ? (cs.queue_id | 0) : 0;
-  if (q === 2400) ccMode = "KIWI";
-  else if (q === 1700 || q === 1710 || q === 1750) ccMode = "ARENA";
-  else if (q === 420 || q === 400 || q === 430 || q === 700) ccMode = "SR";
-  else if (q === 450 || q === 920) ccMode = "ARAM";
-  return { allyIds, enemyIds, ccMode };
+  return { allyIds, enemyIds, ccMode: _csvCcMode(cs) };
 }
 
 // Deterministic verdict rule (documented; strongest signal wins):
@@ -2308,8 +2485,15 @@ function _csvRenderTeamAnalysis(cs) {
 // no new endpoint is added. Keyed by my-champion + enemy roster + mode so a
 // pick/ban swap re-fetches. The cache stores `false` for a resolved
 // no-gap (or flag-off) response so we do not refetch the same key forever.
+// S144-U-629: only a real answer resolves a key. Before, a failed answer
+// (the route's 503 "DS engine unavailable", any non-2xx) also stored
+// `false`, so the chip never asked again for that draft; a network error
+// was re-asked by every render; a hung request pinned the key for the
+// page life. It now runs through _csvGuardedOnceFetch (15 s timeout, 15 s
+// failure back-off, at most 3 scheduled retries per key).
 const _CSV_CAPGAP_CACHE = {};
 const _CSV_CAPGAP_INFLIGHT = {};
+const _CSV_CAPGAP_FAIL = {};    // {key: {at, fails}} - S144-U-629
 
 // ?ui_mock=1 Champ Select fixtures by ?mode= value - the ONE map. main.js
 // _csMockLoad renders the page from it, and the build-chooser and
@@ -2345,8 +2529,7 @@ function _csvCapgapKey(myChamp, enemyNames, mode) {
 function _csvFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   if (!myChamp || !(enemyNames && enemyNames.length) || !mode) return;
   const key = _csvCapgapKey(myChamp, enemyNames, mode);
-  if (key in _CSV_CAPGAP_CACHE || _CSV_CAPGAP_INFLIGHT[key]) return;
-  _CSV_CAPGAP_INFLIGHT[key] = true;
+  if (key in _CSV_CAPGAP_CACHE) return;
   // UI mock short-circuit (mirrors _csvFetchUserVariants): under
   // ?ui_mock=1 the chip seeds from the fixture's capability_gap block so
   // the champ-select page renders the chip deterministically for the
@@ -2354,33 +2537,25 @@ function _csvFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   // The fixture is the one the page renders; one with no capability_gap
   // block leaves the chip hidden.
   const isMock = !!(document && document.body && document.body.dataset.uiMock === "1");
-  if (isMock) {
-    fetch(_csvMockFixtureUrl(), { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      .then((data) => {
-        _CSV_CAPGAP_INFLIGHT[key] = false;
-        _CSV_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
-        if (_CSV_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-      })
-      .catch(() => { _CSV_CAPGAP_INFLIGHT[key] = false; _CSV_CAPGAP_CACHE[key] = false; });
-    return;
-  }
-  fetch("/api/ds-preview", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
-    }),
-  })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _CSV_CAPGAP_INFLIGHT[key] = false;
+  const body = JSON.stringify({
+    champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
+  });
+  _csvGuardedOnceFetch(_CSV_CAPGAP_INFLIGHT, _CSV_CAPGAP_FAIL, key,
+    isMock
+      ? (signal) => fetch(_csvMockFixtureUrl(), { cache: "no-store", signal })
+      : (signal) => fetch("/api/ds-preview", {
+          method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body, signal,
+        }),
+    // A served DS answer carries ok: true; a fixture has no ok field.
+    (data) => isMock || data.ok === true,
+    (data) => {
       // null (flag OFF / no gap) -> store `false` so the `in` guard above
       // treats the key as resolved and we stop refetching it.
-      _CSV_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
+      _CSV_CAPGAP_CACHE[key] = data.capability_gap || false;
       if (_CSV_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-    })
-    .catch(() => { _CSV_CAPGAP_INFLIGHT[key] = false; });
+    });
 }
 
 function _csvGetCachedCapabilityGap(myChamp, enemyNames, mode) {
@@ -2390,10 +2565,15 @@ function _csvGetCachedCapabilityGap(myChamp, enemyNames, mode) {
 
 // Axis -> operator-facing label. The backend axis keys are itemization-
 // direct; the labels name the COUNTER the operator should buy/play toward.
+// S144-U-753: the same map as active_match.js _AM_CAPGAP_AXIS_LABEL. The two
+// item-634 axes were missing here, so the same /api/ds-preview answer painted
+// "ZONE CONTROL" in champ select and "ANTI-ZONE" on Active Match.
 const _CSV_CAPGAP_AXIS_LABEL = {
-  anti_tank: "Anti-tank",
-  sustain:   "Anti-heal",
-  poke:      "Anti-poke",
+  anti_tank:        "Anti-tank",
+  sustain:          "Anti-heal",
+  poke:             "Anti-poke",
+  zone_control:     "Anti-zone",
+  objective_damage: "Anti-siege",
 };
 
 function _csvRenderCapabilityGapBlock(block, payload) {
@@ -2403,9 +2583,14 @@ function _csvRenderCapabilityGapBlock(block, payload) {
     || (axis ? axis.replace(/_/g, " ") : "Gap");
   const verdict = String(payload.verdict || "");
   block.dataset.capgapAxis = axis || "none";
+  // S144-U-753: one group named by its axis, as on Active Match
+  // (renderCapabilityGapChip); the painted head is not read a second time.
+  block.setAttribute("role", "group");
+  block.setAttribute("aria-label",
+    axis ? `Capability gap: ${axisLabel}` : "Capability gap");
   block.hidden = false;
   block.innerHTML = `
-    <div class="capability-gap-head">
+    <div class="capability-gap-head" aria-hidden="true">
       <span class="capability-gap-badge">GAP</span>
       <span class="capability-gap-axis">${escHtml(axisLabel)}</span>
     </div>
@@ -2442,8 +2627,9 @@ function _csvRenderCapabilityGap(cs) {
 // 2026-06-25: personal best-build card. Reads the operator's OWN locked
 // champion (cs.my_champion -> resolveChampNames) and renders, per completed
 // item they win with on it, the win-rate lift vs their own baseline inside the
-// #csv-personal-build block. Mode comes from cs.queue_id (the route's
-// lowercase sr|aram|arena vocabulary). Mirrors _csvRenderCooldownWatch but on
+// #csv-personal-build block. Mode is the layout's own (_csvDetectMode, the
+// route's lowercase sr|aram|arena vocabulary; S144-U-910: never a second
+// queue table, so a junk id the layout reads as SR asks sr). Mirrors _csvRenderCooldownWatch but on
 // the operator's own-pick side. Hidden until a champion is locked + the
 // personal sample clears the backend threshold. Read-only.
 function _csvRenderPersonalBuild(cs) {
@@ -2461,7 +2647,7 @@ function _csvRenderPersonalBuild(cs) {
     block.hidden = true;
     return;
   }
-  const mode = pbwModeForQueue(cs.queue_id);
+  const mode = _csvDetectMode(cs);
   fetchPersonalBuild(champ, mode, _csvScheduleRender);
   const payload = getCachedPersonalBuild(champ, mode);
   renderPersonalBuild(block, payload);
@@ -2486,23 +2672,20 @@ function _csvAdaptKey(champion, enemyIds, baseSummoners, role) {
 function _csvFetchAdaptiveSummoners(champion, enemyIds, baseSummoners, role) {
   if (!champion) return;
   const key = _csvAdaptKey(champion, enemyIds, baseSummoners, role);
-  if (_CSV_ADAPT_CACHE[key] || _CSV_ADAPT_INFLIGHT[key]) return;
-  _CSV_ADAPT_INFLIGHT[key] = true;
+  if (_CSV_ADAPT_CACHE[key]) return;
   const url = `/api/champ-select/adaptive-summoners`
             + `?champion=${encodeURIComponent(champion)}`
             + `&enemy_ids=${encodeURIComponent((enemyIds || []).join(","))}`
             + `&base=${encodeURIComponent((baseSummoners || []).join(","))}`
             + `&role=${encodeURIComponent(role || "")}`;
-  fetch(url, { cache: "no-store" })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_ADAPT_INFLIGHT[key] = false;
-      if (data && data.ok) {
-        _CSV_ADAPT_CACHE[key] = data;
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_ADAPT_INFLIGHT[key] = false; });
+  // S144-U-628: guarded (timeout, failure back-off, bounded retry).
+  _csvGuardedOnceFetch(_CSV_ADAPT_INFLIGHT, _CSV_ADAPT_FAIL, key,
+    (signal) => fetch(url, { cache: "no-store", signal }),
+    (data) => !!data.ok,
+    (data) => {
+      _CSV_ADAPT_CACHE[key] = data;
+      _csvScheduleRender();
+    });
 }
 
 // s171.8: shared storage key with item_build.js (_ibStorageKey). Picking
@@ -2617,24 +2800,21 @@ function _csvSaveRuneDefault(champion, buildId, pageId) {
 // re-renders when the fetch lands. Same pattern as _CSV_DS_CACHE.
 const _CSV_ARCH_CACHE = Object.create(null);
 const _CSV_ARCH_INFLIGHT = Object.create(null);
+const _CSV_ARCH_FAIL = Object.create(null);  // S144-U-628
 
 function _csvFetchArchetype(champion) {
   if (!champion) return;
-  if (_CSV_ARCH_CACHE[champion] || _CSV_ARCH_INFLIGHT[champion]) return;
-  _CSV_ARCH_INFLIGHT[champion] = true;
-  fetch("/api/cs-archetype-pick?champion=" + encodeURIComponent(champion), {
-    cache: "no-store",
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_ARCH_INFLIGHT[champion] = false;
-      if (data && data.ok && data.pick) {
-        _CSV_ARCH_CACHE[champion] = data.pick;
-        // s209 v2: rAF-coalesced - see _csvScheduleRender.
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_ARCH_INFLIGHT[champion] = false; });
+  if (_CSV_ARCH_CACHE[champion]) return;
+  const url = "/api/cs-archetype-pick?champion=" + encodeURIComponent(champion);
+  // S144-U-628: guarded (timeout, failure back-off, bounded retry).
+  _csvGuardedOnceFetch(_CSV_ARCH_INFLIGHT, _CSV_ARCH_FAIL, champion,
+    (signal) => fetch(url, { cache: "no-store", signal }),
+    (data) => !!(data.ok && data.pick),
+    (data) => {
+      _CSV_ARCH_CACHE[champion] = data.pick;
+      // s209 v2: rAF-coalesced - see _csvScheduleRender.
+      _csvScheduleRender();
+    });
 }
 
 // Resolve the champion's server-side archetype (the DDragon-tag + kit-axis
@@ -3142,28 +3322,27 @@ function _csvDsCacheKey(champion, dsMode, archetype) {
 function _csvFetchDsBuilds(champion, dsMode, archetype) {
   if (!champion || !dsMode) return;
   const key = _csvDsCacheKey(champion, dsMode, archetype);
-  if (_CSV_DS_CACHE[key] || _CSV_DS_INFLIGHT[key]) return;
-  _CSV_DS_INFLIGHT[key] = true;
+  if (_CSV_DS_CACHE[key]) return;
   const body = { champion, mode: dsMode, level: 6, items: [] };
   if (archetype) body.archetype = archetype;
-  fetch("/api/ds-preview", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_DS_INFLIGHT[key] = false;
-      if (data && data.ok && Array.isArray(data.ranked) && data.ranked.length) {
-        _CSV_DS_CACHE[key] = data.ranked;
-        // s209: trigger a CS re-render so the build chooser picks up
-        // the fresh cache. s209 v2: routed through _csvScheduleRender so
-        // simultaneous fetches don't trigger N back-to-back innerHTML
-        // rebuilds (the visible build-chooser flicker on cold load).
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_DS_INFLIGHT[key] = false; });
+  // S144-U-628: guarded (timeout, failure back-off, bounded retry). An
+  // empty ranking counts as a failure, as it always kept the key uncached.
+  _csvGuardedOnceFetch(_CSV_DS_INFLIGHT, _CSV_DS_FAIL, key,
+    (signal) => fetch("/api/ds-preview", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+    (data) => !!(data.ok && Array.isArray(data.ranked) && data.ranked.length),
+    (data) => {
+      _CSV_DS_CACHE[key] = data.ranked;
+      // s209: trigger a CS re-render so the build chooser picks up
+      // the fresh cache. s209 v2: routed through _csvScheduleRender so
+      // simultaneous fetches don't trigger N back-to-back innerHTML
+      // rebuilds (the visible build-chooser flicker on cold load).
+      _csvScheduleRender();
+    });
 }
 
 // s171.8: fetch user-curated variants (loadout_resolver). Mode label is
@@ -3174,7 +3353,6 @@ function _csvFetchUserVariants(champion, mode) {
   if (!champion || !mode) return;
   const key = `${champion}|${mode}`;
   if (_CSV_USER_CACHE[key] !== undefined || _CSV_USER_INFLIGHT[key]) return;
-  _CSV_USER_INFLIGHT[key] = true;
   // UI scale v2.1 page #8 audit (2026-05-23): when body.dataset.uiMock
   // === "1", short-circuit the live POST and seed the cache from the
   // mock fixture so the build chooser renders the operator-curated
@@ -3182,6 +3360,7 @@ function _csvFetchUserVariants(champion, mode) {
   // the fixture the page renders (CS_MOCK_FIXTURES), never SR for every mode.
   const isMock = !!(document && document.body && document.body.dataset.uiMock === "1");
   if (isMock) {
+    _CSV_USER_INFLIGHT[key] = true;
     fetch(_csvMockFixtureUrl(), { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
@@ -3195,26 +3374,30 @@ function _csvFetchUserVariants(champion, mode) {
   }
   // item 186: dedupFetch coalesces with item_build.js's parallel POSTs
   // for the same (champion, mode) tuple within the 100ms render-storm
-  // grace window.
-  dedupFetch("/api/loadout/list", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ champion, mode }),
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_USER_INFLIGHT[key] = false;
+  // grace window. S144-U-632: a 2xx answer is kept for the page life (an
+  // empty list included); a non-2xx, a network error or no answer within
+  // _CSV_ONCE_TIMEOUT_MS is NOT cached - it is held off and retried a
+  // bounded number of times (_csvGuardedOnceFetch). Before, a failure
+  // cached the empty list, so the operator's saved builds never showed for
+  // the page life, and a request that never answered pinned the key. The
+  // timeout's abort signal is not passed on: dedupFetch passes a signalled
+  // call straight through and it would stop coalescing. The retry still
+  // reaches the network, because dedupFetch does not join a request
+  // pending longer than DEDUP_MAX_JOIN_MS.
+  _csvGuardedOnceFetch(_CSV_USER_INFLIGHT, _CSV_USER_FAIL, key,
+    () => dedupFetch("/api/loadout/list", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ champion, mode }),
+    }),
+    () => true,
+    (data) => {
       // Mark "empty" with [] (truthy in lookup) so we don't refetch
       // forever for champions/modes with no user variants saved.
-      const variants = (data && Array.isArray(data.variants))
-        ? data.variants : [];
+      const variants = Array.isArray(data.variants) ? data.variants : [];
       _CSV_USER_CACHE[key] = variants;
       // s209 v2: rAF-coalesced - see _csvScheduleRender.
       if (variants.length) _csvScheduleRender();
-    })
-    .catch(() => {
-      _CSV_USER_INFLIGHT[key] = false;
-      _CSV_USER_CACHE[key] = [];
     });
 }
 
@@ -3224,29 +3407,32 @@ function _csvFetchUserVariants(champion, mode) {
 // schedules a render so the side panel fills in on the next tick. The
 // rune-page model is a pure function of champion+mode (deterministic, not
 // game-state), so the fetch runs under ?ui_mock too: the live route
-// populates the mocked champ-select, and a no-API host degrades to the empty
-// model via the .catch below (dedupFetch is one-shot - no retry, no hang).
+// populates the mocked champ-select. S144-U-628: a 2xx answer is kept for
+// the page life (an empty model included); a non-2xx, a network error or
+// no answer within _CSV_ONCE_TIMEOUT_MS is NOT cached - it is held off and
+// retried a bounded number of times (_csvGuardedOnceFetch). Before, a
+// failure cached the empty model and the side panel never asked again,
+// and a request that never answered pinned the key. A plain fetch, not
+// dedupFetch: no other panel posts this route (the guard's in-flight map
+// already coalesces this one), and dedupFetch keeps a hung request as the
+// shared answer for its key, so a retry would wait on the same hang.
 function _csvFetchRunePages(champion, mode) {
   if (!champion || !mode) return;
   const key = `${champion}|${mode}`;
-  if (_CSV_RUNEPAGES_CACHE[key] !== undefined || _CSV_RUNEPAGES_INFLIGHT[key]) return;
-  _CSV_RUNEPAGES_INFLIGHT[key] = true;
-  dedupFetch("/api/loadout/rune-pages", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ champion, mode }),
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_RUNEPAGES_INFLIGHT[key] = false;
-      const pages  = (data && Array.isArray(data.pages))  ? data.pages  : [];
-      const builds = (data && Array.isArray(data.builds)) ? data.builds : [];
+  if (_CSV_RUNEPAGES_CACHE[key] !== undefined) return;
+  _csvGuardedOnceFetch(_CSV_RUNEPAGES_INFLIGHT, _CSV_RUNEPAGES_FAIL, key,
+    (signal) => fetch("/api/loadout/rune-pages", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ champion, mode }),
+      signal,
+    }),
+    () => true,
+    (data) => {
+      const pages  = Array.isArray(data.pages)  ? data.pages  : [];
+      const builds = Array.isArray(data.builds) ? data.builds : [];
       _CSV_RUNEPAGES_CACHE[key] = { pages, builds };
       if (pages.length) _csvScheduleRender();
-    })
-    .catch(() => {
-      _CSV_RUNEPAGES_INFLIGHT[key] = false;
-      _CSV_RUNEPAGES_CACHE[key] = { pages: [], builds: [] };
     });
 }
 
@@ -3458,7 +3644,21 @@ function _csvBuildSeqStripHtml(champion, dsMode, archetype, enemies, variants) {
   if (!champion || champion === "-" || !dsMode) return "";
   const data = getCachedBuildOrder(champion, dsMode, archetype, enemies);
   if (!data) {
-    fetchBuildOrder(champion, dsMode, archetype, _csvScheduleRender, enemies);
+    // S144-U-945: a failed request re-renders the strip too (onFail), and a
+    // key whose last request failed with no retry out reads "unavailable".
+    // Before, only a good answer re-rendered, so a refused, 5xx, no-order or
+    // hung POST left "computing..." up for good. The ask comes first, so a
+    // retry the backoff lets through reads "computing..." while it is out.
+    // Guard: tests/snapshot_panels/test_champ_select_build_order_failed_s144u945.py.
+    fetchBuildOrder(champion, dsMode, archetype, _csvScheduleRender, enemies,
+      _csvScheduleRender);
+    if (buildOrderFailed(champion, dsMode, archetype, enemies)) {
+      return `
+      <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="failed">
+        <span class="csv-boseq-tag">ORDERED SEQUENCE</span>
+        <span class="csv-boseq-msg">build order unavailable right now</span>
+      </div>`;
+    }
     return `
       <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="loading">
         <span class="csv-boseq-tag">ORDERED SEQUENCE</span>
@@ -3621,6 +3821,13 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
     if (found >= 0) selectedIdx = found;
   }
   return variants.map((v, idx) => {
+    // S144-U-707: the no-champion placeholder (_csvBuildVariantsFor's
+    // "empty" pseudo-variant) is a note, not a build: drawn as a row its
+    // label was elided in the fixed 200 px badge ("no champion yet -
+    // hov...") and the row was a Tab stop that picked nothing.
+    if (v && v.key === "empty") {
+      return `<div class="csv-empty">${escHtml(v.label || "")}</div>`;
+    }
     const reasons = v.reasons || {};
     const items = (v.item_ids || []).slice(0, 6).map((iid) => {
       // s213: rich item tooltip from DDragon item description. Falls
@@ -3695,9 +3902,19 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
           const url = sumImg(sid);
           const tip = escHtml(spellTooltip(sid, isSecondary));
           const cls = "csv-build-spell" + (isSecondary && swappedSecondary ? " is-swapped" : "");
-          return url
-            ? `<img class="${cls}" src="${escHtml(url)}" title="${tip}" onerror="this.style.display='none'">`
-            : `<span class="${cls} empty" title="${tip}">?</span>`;
+          // S144-U-784: the icon's alt is its hover title (the row is a
+          // role=button named from its content), and a no-icon slot keeps
+          // its "?" glyph aria-hidden and names the spell with a visually
+          // hidden word, so the row never reads "?".
+          // S144-U-786: an img draws no ::after, so a swapped icon sits in
+          // a span.csv-build-spell-swap that paints the "!" corner badge;
+          // a swapped icon that fails to load hides that wrapper too, so
+          // no badge is left floating over an empty slot.
+          const swapWrap = cls.indexOf("is-swapped") !== -1;
+          const slot = url
+            ? `<img class="${cls}" src="${escHtml(url)}" alt="${tip}" title="${tip}" onerror="this.style.display='none'${swapWrap ? ";this.parentNode.style.display='none'" : ""}">`
+            : `<span class="${cls} empty" title="${tip}"><span aria-hidden="true">?</span><span class="csv-build-spell-name">${tip}</span></span>`;
+          return swapWrap ? `<span class="csv-build-spell-swap">${slot}</span>` : slot;
         }).join("")}</span>`
       : "";
     // s211: runes-text caption removed - rune main + sub icons replace
@@ -4121,10 +4338,10 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
         <div class="csv-duo-cell-name">waiting...</div>
       </div>`;
     }
-    const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
+    const nm = escHtml(_csChampLabel(c.championId) || _CSV_UNKNOWN_CHAMP);
     const src = _csChampImg(c.championId);
     const img = src
-      ? `<img src="${src}" alt="${nm}" onerror="this.style.display='none'">`
+      ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
       : "?";
     const lockCls = _csvArenaCellLocked(c, rows) ? "locked" : "hovering";
     return `<div class="csv-duo-cell ${lockCls}${isMe ? " is-me" : ""}">
@@ -4257,10 +4474,10 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
           <div class="csv-arena-cell-name">-</div>
         </div>`;
       }
-      const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
+      const nm = escHtml(_csChampLabel(c.championId) || _CSV_UNKNOWN_CHAMP);
       const src = _csChampImg(c.championId);
       const img = src
-        ? `<img src="${src}" alt="${nm}" onerror="this.style.display='none'">`
+        ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
         : "?";
       // s214: per-cell timer removed for Arena teams too - same
       // rationale as SR/ARAM. Lock glyph kept for arena since the
@@ -4369,58 +4586,28 @@ function _csvResolveRole(cs) {
   // Mayhem is queue 2400 (KIWI), not 920 - 920 is Legend of the Poro
   // King (ARAM-family). Real Mayhem games were falling through to the
   // SR position logic and never showing the MAYHEM badge.
-  if (cs.queue_id === 1700 || cs.queue_id === 1710 || cs.queue_id === 1750) return "ARENA";
-  if (cs.queue_id === 450 || cs.queue_id === 920) return "ARAM";
-  if (cs.queue_id === 2400) return "MAYHEM";
+  // S144-U-905: the family comes from the same table as _csvDetectMode, so
+  // 720 reads ARAM and every Mayhem variant (and a digit-string id) MAYHEM;
+  // the strict 450 / 920 / 2400 checks sent those to the SR position read.
+  const fam = _csvQueueFamily(cs);
+  if (fam === "arena") return "ARENA";
+  if (fam === "aram") {
+    return queueName(cs.queue_id) === "ARAM Mayhem" ? "MAYHEM" : "ARAM";
+  }
   // SR: read assignedPosition from my local cell. S144-T-1714: the -1
   // "no local cell" sentinel (or an absent cell) matches no row.
   const me = findLocalCell(cs);
-  const pos = (me && me.assignedPosition) || "";
+  // S144-U-712: a non-string position used to throw at toUpperCase().
+  const pos = _csvStr(me && me.assignedPosition).trim();
   return _ROLE_FROM_LCU[pos.toUpperCase()] || "-";
 }
 
-// Placeholder pick/ban data per role. Phase B replaces this with
-// computed values from rewind_history.db + counter matrix + LCU mastery.
-// 2026-07-20: the PICK rows no longer read this table at all - a short
-// backend payload pads with an empty ("-", champId 0) slot instead of
-// borrowing a champion name it has no data for. Only `.bans` is still
-// consumed (and only for the name; its pct is forced to 0, see counterBans).
-const _PB_PLACEHOLDERS = {
-  BOT: {
-    performance: {
-      champId: 51, champName: "Caitlyn",
-      reason: "62% WR . 14 BOT games . early lane-bully matchups favor you",
-      bans: [
-        { champId: 119, name: "Draven",  pct: 78 },
-        { champId: 236, name: "Lucian",  pct: 64 },
-        { champId: 555, name: "Pyke",    pct: 71 },
-      ],
-    },
-    mastery: {
-      champId: 67, champName: "Vayne",
-      reason: "M8 . 388k pts . 47 ranked games . highest mastery on role",
-      bans: [
-        { champId: 51,  name: "Caitlyn", pct: 81 },
-        { champId: 81,  name: "Ezreal",  pct: 58 },
-        { champId: 53,  name: "Overlay App E",   pct: 76 },
-      ],
-    },
-    meta: {
-      champId: 145, champName: "Kai'Sa",
-      reason: "S+ tier ADC this patch . 53% global WR . scales well vs comp",
-      bans: [
-        { champId: 15,  name: "Sivir",   pct: 72 },
-        { champId: 222, name: "Jinx",    pct: 61 },
-        { champId: 89,  name: "Leona",   pct: 69 },
-      ],
-    },
-  },
-  // Other roles inherit BOT placeholders until backend lands.
-};
-
-function _pbPlaceholdersFor(role) {
-  return _PB_PLACEHOLDERS[role] || _PB_PLACEHOLDERS.BOT;
-}
+// S144-U-713: the hard-coded _PB_PLACEHOLDERS table (BOT-lane picks and
+// bans: Caitlyn / Vayne / Kai'Sa, Draven / Lucian / Pyke ...) is gone. The
+// PICK row stopped reading it on 2026-07-20; the BAN row still padded a
+// short pickban-recs payload from it, for every role, as clickable ban
+// buttons that ignored the draft (an enemy who had locked Draven still drew
+// "Ban Draven"). Both rows now pad with the empty "-" slot (champId 0).
 
 // QA 2026-07-03 slice A (A3): mood is removed ENTIRELY - no mood
 // buttons, no sessionStorage mood state, no client-side filtering of
@@ -4433,6 +4620,7 @@ function _pbPlaceholdersFor(role) {
 // dedupe to keep the panel responsive.
 const _CSV_PB_CACHE = {};   // {`${role}|${queue}`: {data, fetchedAt}}
 const _CSV_PB_INFLIGHT = {};
+const _CSV_PB_FAIL = {};    // {key: {at, fails}} - S144-U-627
 const _CSV_PB_TTL_MS = 60_000;
 
 function _csvFetchPickBanRecs(role, queueId, opts, onLoad) {
@@ -4454,30 +4642,14 @@ function _csvFetchPickBanRecs(role, queueId, opts, onLoad) {
     `e:${exclude.join(",")}`,
     `n:${enemies.join(",")}`, `s:${mySumms.join(",")}`,
   ].join("|");
-  const now = Date.now();
-  const cached = _CSV_PB_CACHE[cacheKey];
-  if (cached && (now - cached.fetchedAt) < _CSV_PB_TTL_MS) {
-    return cached.data;
-  }
-  if (_CSV_PB_INFLIGHT[cacheKey]) return cached ? cached.data : null;
-  _CSV_PB_INFLIGHT[cacheKey] = true;
   let url = `/api/champ-select/pickban-recs?role=${encodeURIComponent(role)}`
           + (queueId ? `&queue=${queueId}` : "")
           + `&top=${top}`;
   if (exclude.length) url += `&exclude=${encodeURIComponent(exclude.join(","))}`;
   if (enemies.length) url += `&enemies=${encodeURIComponent(enemies.join(","))}`;
   if (mySumms.length) url += `&my_summoners=${encodeURIComponent(mySumms.join(","))}`;
-  fetch(url)
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _CSV_PB_INFLIGHT[cacheKey] = false;
-      if (j && j.ok) {
-        _CSV_PB_CACHE[cacheKey] = { data: j, fetchedAt: Date.now() };
-        if (typeof onLoad === "function") onLoad();
-      }
-    })
-    .catch(() => { _CSV_PB_INFLIGHT[cacheKey] = false; });
-  return cached ? cached.data : null;
+  return _csvGuardedRecFetch(_CSV_PB_CACHE, _CSV_PB_INFLIGHT, _CSV_PB_FAIL,
+    cacheKey, url, _CSV_PB_TTL_MS, onLoad);
 }
 
 // QA 2026-07-03 slice A (A4): the deprecated YOUR RECORD code path
@@ -4538,6 +4710,25 @@ function _csvPbName(cid, served) {
   return _csChampLabel(cid) || champDisplayName(served) || "";
 }
 
+// S144-U-714: the title of a PICK / BAN cell. A filled cell reads
+// "<name> - <why>", or its name alone when the route sent no reason string
+// (it used to read "<name> - undefined"). An EMPTY slot (champId 0, the "-"
+// pad) says in words why it is empty: its title used to be built as if it
+// held a champion, so hovering it showed "- - [no data]" or a bare "-".
+// The words are true before the payload lands, after a route failure and
+// for a short list alike.
+const _CSV_PB_EMPTY_TITLE = {
+  pick:     "No pick recommendation for this slot",
+  last:     "No last-in-queue pick for this slot",
+  ban:      "No ban recommendation for this slot",
+  struggle: "No struggle ban for this slot",
+};
+
+function _csvPbCellTitle(cid, name, why, emptyKey) {
+  if (!(cid > 0)) return _CSV_PB_EMPTY_TITLE[emptyKey] || "";
+  return (typeof why === "string" && why) ? `${name} - ${why}` : name;
+}
+
 // S144-U-320: a clickable PICK / BAN cell is a keyboard control (role=button,
 // tabindex=0, Enter / Space through _csvChooserKeyActivates), and
 // _csvRenderPickBan rebuilds both rows through innerHTML on every champ
@@ -4578,7 +4769,6 @@ function _csvRenderPickBan(cs, myCid) {
     return;
   }
   const role = _csvResolveRole(cs);
-  const ph = _pbPlaceholdersFor(role);
 
   // s214: build the cascade exclude-set - every champion already
   // committed in the draft is off-limits as a recommendation. Source
@@ -4714,14 +4904,15 @@ function _csvRenderPickBan(cs, myCid) {
         sourceKey:  "counter",
       };
     }
-    // Use placeholder ban data when backend can't supply 3.
-    // Audit 2026-07-09 (Lane 2.2): placeholder bans have NO sample, so
-    // pct is forced to 0. _csvBanReasonLabel emits "" for pct <= 0, so
-    // the cell renders name-only instead of a fabricated "beats you N%".
-    const fbBan = (ph.performance.bans || [])[i] || {};
+    // S144-U-713: a slot the backend could not fill is EMPTY ("-",
+    // champId 0: not a control, no reason label), the way the PICK row
+    // and the struggle ban pad. It used to borrow a hard-coded BOT-lane
+    // champion (Draven / Lucian / Pyke) with no data behind it, for any
+    // role, as a live "Ban <name>" button (the 2026-07-09 audit had
+    // already zeroed its fabricated pct).
     return {
-      champId:    fbBan.champId || 0,
-      name:       _csvPbName(fbBan.champId, fbBan.name) || "-",
+      champId:    0,
+      name:       "-",
       pct:        0,
       encounters: 0,
       losses:     0,
@@ -4762,9 +4953,12 @@ function _csvRenderPickBan(cs, myCid) {
     // Honest source tag: the pick's own provenance, never the positional
     // sourceKey (which only names the slot / tint - see roleMatchPicks).
     const tag = p.provenance || p.sourceKey;
+    // S144-U-714: a pick the route sent without a reason string names its
+    // source alone, never "<name>: undefined (...)".
+    const why = (typeof p.reason === "string" && p.reason) ? `${p.reason} ` : "";
     explanationLines.push({
       cls: `csv-pb168-expl-pick is-${p.sourceKey}`,
-      text: `${p.champName}: ${p.reason} (${tag})`,
+      text: `${p.champName}: ${why}(${tag})`,
     });
   });
 
@@ -4783,8 +4977,9 @@ function _csvRenderPickBan(cs, myCid) {
   //   430 Normal Blind  - no bans, alt picks only
   //   440 Ranked Flex   - same as 420
   //   490 Quickplay     - no bans, alt picks
-  // ARAM (450/920/2400) + Arena (1700/1710/1750) don't show the P&B panel
-  // (CSS hides it via data-cs-mode), so this gate is SR-only in practice.
+  // The ARAM and Arena families (every queue CS_ADAPT_MODE maps to aram /
+  // arena, read by _csvDetectMode) don't show the P&B panel (CSS hides it
+  // via data-cs-mode), so this gate is SR-only in practice.
   // s214 v2: Brawl branch retired from this list (mode removed).
   const inActiveBanRound = !!(cs.active_round
                               && cs.active_round.type === "ban");
@@ -4792,7 +4987,7 @@ function _csvRenderPickBan(cs, myCid) {
 
   const champImg = (cid) => {
     const src = _csChampImg(cid);
-    return src ? `<img src="${src}" onerror="this.style.display='none'" alt="">` : "?";
+    return src ? `<img src="${src}" onerror="${_CSV_PORTRAIT_FALLBACK}" alt="">` : "?";
   };
 
   // Item 168: 3-stacked-sub-panel render.
@@ -4812,8 +5007,10 @@ function _csvRenderPickBan(cs, myCid) {
     const tag = p.sourceKey === "last" ? "LAST"
               : (p.sourceKey === "performance" ? "TOP"
                  : (p.sourceKey === "mastery" ? "#2" : "#3"));
+    const pickTitle = _csvPbCellTitle(p.champId, p.champName, p.reason,
+                                      p.sourceKey === "last" ? "last" : "pick");
     return `
-      <div class="${cls}"${dataAttr} title="${escHtml(`${p.champName} - ${p.reason}`)}">
+      <div class="${cls}"${dataAttr} title="${escHtml(pickTitle)}">
         <span class="csv-pb168-tag">${tag}</span>
         <div class="csv-pb168-icon">${champImg(p.champId)}</div>
         <div class="csv-pb168-name">${escHtml(p.champName)}</div>
@@ -4841,7 +5038,8 @@ function _csvRenderPickBan(cs, myCid) {
     const reason = _csvBanReasonLabel(b);
     const reasonHtml = reason
       ? `<div class="csv-pb168-reason">${_csvBanReasonHtml(reason)}</div>` : "";
-    const cellTitle = reason ? `${b.name} - ${reason}` : b.name;
+    const cellTitle = _csvPbCellTitle(b.champId, b.name, reason,
+                                      b.sourceKey === "struggle" ? "struggle" : "ban");
     return `
       <div class="${cls}"${dataAttr} title="${escHtml(cellTitle)}">
         ${struggleLabel}

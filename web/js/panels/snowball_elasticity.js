@@ -24,17 +24,24 @@
 // side with zero games -> no chip.
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, single-slot
-// cache + TTL, inflight guard, sig-dedup so an unchanged payload skips the
-// rebuild, no DOM writes outside renderSnowballElasticity(), degraded-mode
+// cache + TTL, guarded fetch (S144-U-641), sig-dedup so an unchanged payload
+// skips the rebuild, no DOM writes outside renderSnowballElasticity(), degraded-mode
 // text on error (never a raw error string - repo Error-Handling rule), and
 // _degraded() resets _sig so a matching refetch still repaints.
 
-import { releaseBody } from '../lib/helpers.js';
-
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 const _MOUNT = 'bi-snowball-mount';
 const _KEY = 'sr';
 const _CACHE = Object.create(null);
-const _INFLIGHT = Object.create(null);
+// S144-U-641: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js). Before, an in-flight flag was cleared only
+// when the request answered, and build_insights.js renders this tab only on
+// activation: a request that never answered kept the tab blank for the page
+// life, a failed answer painted the degraded line and never asked again,
+// and a failed refresh swapped a painted chart for the degraded line. Now a
+// request settles as failed after 15 s, the key is held off 15 s, then the
+// tab asks again on its own, at most 3 times in a row.
+const _GUARD = createGuardedFetch();
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 // Elasticity thresholds in winrate percentage points (ahead - behind).
@@ -317,16 +324,29 @@ export function renderSnowballElasticity() {
   const key = _KEY;
   const now = Date.now();
   const cached = _CACHE[key];
-  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) { _paint(cached); return; }
-  if (_INFLIGHT[key]) return;
-  _INFLIGHT[key] = true;
-  fetch(_url(), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
-    .then((data) => {
-      if (!data || data.ok === false) { _degraded(); return; }
+  // A stale answer still paints (the sig skips an unchanged rebuild) while
+  // its refresh is out.
+  if (cached) _paint(cached);
+  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
+  _GUARD.get(key, _url(),
+    (data) => data.ok !== false,
+    (data) => {
       _CACHE[key] = data; _TS[key] = Date.now();
-      _paint(data);
-    })
-    .catch(() => { _degraded(); })
-    .finally(() => { _INFLIGHT[key] = false; });
+      // A painter error degrades the tab, as the old fetch catch did.
+      try { _paint(data); } catch (_e) { _degraded(); }
+    },
+    _retry,
+    () => {
+      // A key with an answer keeps it: a 5 min old personal-corpus chart
+      // beats the "unavailable" line.
+      if (_CACHE[key]) _paint(_CACHE[key]);
+      else _degraded();
+    });
+}
+
+// The back-off's nudge: re-render only a tab that already holds content,
+// so a retry never fetches a tab the user has not opened.
+function _retry() {
+  const mount = document.getElementById(_MOUNT);
+  if (mount && mount.firstChild) renderSnowballElasticity();
 }

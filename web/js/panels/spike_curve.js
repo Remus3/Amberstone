@@ -197,13 +197,16 @@ export function fetchSpikeCurve(allyIds, enemyIds, mode, onLand) {
 
 // The cached reply for this lineup, or null. A reply older than the TTL is
 // still returned (so the sparkline does not flash to the placeholder) and a
-// background revalidation is started; the next tick paints the fresh one.
-export function getCachedSpikeCurve(allyIds, enemyIds, mode) {
+// background revalidation is started. S144-U-614: ``onLand`` (optional) is
+// handed to that revalidation, so the fresh reply repaints the moment it
+// lands; it used to pass null and wait for a later render tick, which a
+// quiet stream or the ui_mock page never sends.
+export function getCachedSpikeCurve(allyIds, enemyIds, mode, onLand) {
   if (!Array.isArray(allyIds) || !Array.isArray(enemyIds)) return null;
   const key = _cacheKey(allyIds, enemyIds, mode);
   const hit = _CURVE_CACHE.get(key);
   if (!hit) return null;
-  if (!_isFresh(key)) fetchSpikeCurve(allyIds, enemyIds, mode, null);
+  if (!_isFresh(key)) fetchSpikeCurve(allyIds, enemyIds, mode, onLand);
   return hit.data;
 }
 

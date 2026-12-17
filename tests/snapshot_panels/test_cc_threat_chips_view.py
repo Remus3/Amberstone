@@ -114,12 +114,12 @@ def test_cc_threat_chips_render(mock_server, pw_browser):
         wait_until="domcontentloaded", timeout=15_000,
     )
     # Let the one-shot active-match mock render settle FIRST (same gate as the
-    # spike_markers snapshot): once #am-sub reads InProgress, that pass is done,
+    # spike_markers snapshot): once #am-sub carries data-am-state live, that pass is done,
     # the WS is stubbed (no further ticks), and our render below is the LAST DOM
     # write - nothing clobbers the appended chips.
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
 

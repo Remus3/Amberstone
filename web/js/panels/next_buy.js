@@ -26,14 +26,30 @@ function _esc(s) {
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function _row(key, label, value, state) {
+// S144-U-741: the painted key and value are aria-hidden, and the row speaks
+// ONE sentence (`spoken`) from a visually hidden .nb-sr span, so a screen
+// reader hears "Gold still needed: 2500", never the loose "GOLD", "2500g",
+// and never "-" read as a dash. The painted text is unchanged.
+function _row(key, label, value, state, spoken) {
   return (
     `<div class="nb-row nb-${key}" data-nb-row="${key}"`
     + `${state ? ` data-nb-state="${state}"` : ""}>`
-    + `<span class="nb-k">${_esc(label)}</span>`
-    + `<span class="nb-v">${_esc(value)}</span>`
+    + `<span class="nb-k" aria-hidden="true">${_esc(label)}</span>`
+    + `<span class="nb-v" aria-hidden="true">${_esc(value)}</span>`
+    + `<span class="nb-sr">${_esc(spoken)}</span>`
     + `</div>`
   );
+}
+
+// The spoken GOLD row, from the same model the painted row reads: no next
+// item, an unknown cost (the "-" sentinel), affordable ("BUY NOW") or the
+// whole gold still needed ("<n>g").
+export function goldSpoken(m) {
+  if (!m.item) return "Gold: no next item";
+  const known = m.remaining !== null && m.remaining !== undefined;
+  if (!known) return "Gold still needed: unknown";
+  if (m.remaining <= 0) return "Gold: enough to buy now";
+  return `Gold still needed: ${m.remaining}`;
 }
 
 // A null/undefined remaining is the "-" sentinel (unknown cost), NOT 0g - an
@@ -42,10 +58,13 @@ export function nextBuyHtml(m) {
   const known = m.remaining !== null && m.remaining !== undefined;
   const goldTxt = !known ? "-" : (m.remaining <= 0 ? "BUY NOW" : `${m.remaining}g`);
   return (
-    `<div class="nb-grid">`
-    + _row("item", "NEXT", m.item || "-", "")
-    + _row("gold", "GOLD", goldTxt, known && m.remaining <= 0 ? "ready" : "")
-    + _row("trinket", "TRINKET", m.trinket || "-", m.trinket ? "due" : "")
+    `<div class="nb-grid" role="group" aria-label="Next buy">`
+    + _row("item", "NEXT", m.item || "-", "",
+      `Next item: ${m.item || "none"}`)
+    + _row("gold", "GOLD", goldTxt, known && m.remaining <= 0 ? "ready" : "",
+      goldSpoken(m))
+    + _row("trinket", "TRINKET", m.trinket || "-", m.trinket ? "due" : "",
+      m.trinket ? `Trinket: free upgrade to ${m.trinket}` : "Trinket: no upgrade due")
     + `</div>`
   );
 }
@@ -86,6 +105,10 @@ export function renderNextBuy(env) {
   if (!mount) return;
   if (!document.body || document.body.dataset.shell !== "overlay") {
     mount.hidden = true;
+    // S144-U-626: forget the painted signature, as objective_gauges.js
+    // (S144-U-616) and objective_chips.js (S144-T-1856) do, so a return to
+    // the overlay with an unchanged tick repaints instead of staying hidden.
+    _sig = null;
     return;
   }
   // S144-U-446: on the overlay, where the widget paints, a failed recipe
@@ -118,4 +141,4 @@ export function _resetNextBuy() {
   _lastEnv = null;
 }
 
-export const __test = { nextBuyHtml, nextBuySig };
+export const __test = { nextBuyHtml, nextBuySig, goldSpoken };

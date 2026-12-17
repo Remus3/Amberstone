@@ -126,7 +126,10 @@ def _store_row(fx):
     grade, _notes = pt.calculate_brawl_rating(stats)
     kp = round((stats["kills"] + stats["assists"])
                / max(1, ally_kills) * 100)
+    # S144-U-724: platform + gameId, as every LCU detail carries, so the
+    # producer's rewind key (S144-U-688) is the fixture's "MOCK_<game_id>".
     lcu_detail = {"gameMode": "URF", "queueId": 900, "mapId": 11,
+                  "platformId": "MOCK", "gameId": e["game_id"],
                   "participants": [{"participantId": me["participant_id"]}]}
     raw = {"coach_action": m["coach_action"],
            "game_mode": "URF",
@@ -248,9 +251,15 @@ _READ = """() => {
 }"""
 
 
-def _bench_text(metric):
+def _bench_text(metric, share=False):
     band = metric["band"] if metric["band"] in ("high", "low") else "avg"
-    return f"{band.upper()} - p50 {int(metric['p50'] + 0.5)}"
+    p50 = int(metric["p50"] + 0.5)
+    if share:
+        # S144-U-824: the Damage cell paints raw damage, so its line names
+        # the share of team damage it rates, and the unit.
+        return (f"{band.upper()} - {int(metric['value'] + 0.5)}% share, "
+                f"p50 {p50}%")
+    return f"{band.upper()} - p50 {p50}"
 
 
 @pytest.mark.parametrize("height", [1080, 920])
@@ -279,7 +288,9 @@ def test_the_brawl_mock_shows_the_benchmarks_and_producer_text(
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    assert r["tag"] == "BRAWL", r
+    # S144-U-895: the stored "BRAWL" reads as the game's own name (enriched
+    # game_mode "URF"), never RC's folded word.
+    assert r["tag"] == "URF", r
     assert r["grade"] == m["grade"], r
     assert r["kp"] == f"{int(m['kp_pct'])}%", r
     assert r["cspm"] == f"{m['cs_per_min']:.1f}", r
@@ -288,7 +299,8 @@ def test_the_brawl_mock_shows_the_benchmarks_and_producer_text(
                         ("dmgBench", "dmg_share_pct")):
         assert r[key]["hidden"] is False, (key, r[key])
         assert r[key]["display"] != "none", (key, r[key])
-        assert r[key]["text"] == _bench_text(cn[metric]), (key, r[key])
+        assert r[key]["text"] == _bench_text(
+            cn[metric], share=metric == "dmg_share_pct"), (key, r[key])
     qr = fx["quick_review"]
     assert r["qrRight"] == [i["text"] for i in qr["right"]], r
     assert r["qrWrong"] == [i["text"] for i in qr["wrong_team"]], r

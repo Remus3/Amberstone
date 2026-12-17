@@ -98,6 +98,9 @@ const OG_RING_C = 226.19;
 // Render order matches the mockup: DRAKE, BARON, ELDER.
 const OG_ORDER = ["drake", "baron", "elder"];
 const OG_LABEL = { drake: "DRAKE", baron: "BARON", elder: "ELDER" };
+// The spoken objective name (S144-U-740): the painted label is upper-case
+// text, which a screen reader may spell out letter by letter.
+const OG_SPOKEN = { drake: "Drake", baron: "Baron", elder: "Elder" };
 
 // --- pure helpers -------------------------------------------------------------
 
@@ -304,18 +307,46 @@ function computeGauges(mode, lc) {
 // Baron first spawn; a larger value only comes from a junk take time.
 const OG_MAX_ETA_S = 5999;
 
-// M:SS, floored, never negative (objective_chips.js fmtEta idiom). A
-// non-numeric eta or one past OG_MAX_ETA_S is the approved "-" sentinel,
-// never "NaN:NaN" or exponent text like "1.6666666666666667e+298:00"
-// (S144-T-877).
+// M:SS, never negative. A pending ETA rounds UP to the whole second, the
+// objective_chips.js rule (S144-T-1856): a dial still counting never reads
+// 0:00, it reads what the chip beside it reads, and it shows 0:10 or less
+// exactly when the "imminent" alert is on (S144-U-619; flooring read a
+// second below the chip on every non-whole tick). A non-numeric eta or one
+// past OG_MAX_ETA_S is the approved "-" sentinel, never "NaN:NaN" or
+// exponent text like "1.6666666666666667e+298:00" (S144-T-877).
 function fmtEta(etaS) {
   if (typeof etaS !== "number" || Number.isNaN(etaS) || etaS > OG_MAX_ETA_S) {
     return "-";
   }
-  const s = Math.max(0, Math.floor(etaS));
+  const s = Math.max(0, Math.ceil(etaS));
   const m = Math.floor(s / 60);
   const ss = String(s % 60).padStart(2, "0");
   return `${m}:${ss}`;
+}
+
+// A pending ETA in words, the SAME whole second fmtEta paints (rounded up):
+// "4 minutes", "1 minute 1 second", "9 seconds". null where fmtEta paints
+// the "-" sentinel, so the name never claims a time the ring does not show.
+function spokenEta(etaS) {
+  if (fmtEta(etaS) === "-") return null;
+  const s = Math.max(0, Math.ceil(etaS));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  const part = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  const out = [];
+  if (m) out.push(part(m, "minute"));
+  if (r || !m) out.push(part(r, "second"));
+  return out.join(" ");
+}
+
+// The dial's accessible name (S144-U-740): its objective and its state in
+// words. Painted "UP" -> "<Obj> up"; "M:SS" -> "<Obj> up in <spokenEta>";
+// "-" -> "<Obj> no timer" (a dash read aloud says nothing).
+function dialName(d) {
+  const obj = OG_SPOKEN[d.key] || d.label;
+  if (d.state === "up") return `${obj} up`;
+  const when = d.state === "eta" ? spokenEta(d.etaS) : null;
+  return when ? `${obj} up in ${when}` : `${obj} no timer`;
 }
 
 // Render one dial (pure). No untrusted strings flow in - key/label come
@@ -326,7 +357,7 @@ function dialHtml(d) {
   const eta = d.state === "up" ? "UP" : d.state === "none" ? "-" : fmtEta(d.etaS);
   return (
     `<div class="og-dial og-${d.key}" data-obj="${d.key}" data-og-state="${d.state}"`
-    + ` data-og-alert="${d.alert || ""}">`
+    + ` data-og-alert="${d.alert || ""}" role="img" aria-label="${dialName(d)}">`
     + `<svg viewBox="0 0 88 88" width="88" height="88" aria-hidden="true">`
     + `<circle class="og-track" cx="44" cy="44" r="36"></circle>`
     + `<circle class="og-arc" cx="44" cy="44" r="36"`
@@ -339,15 +370,21 @@ function dialHtml(d) {
 }
 
 function gaugesHtml(dials) {
-  return `<div class="og-grid">${dials.map(dialHtml).join("")}</div>`;
+  // S144-U-740: one named group, so the three dial images read as a set.
+  return (
+    `<div class="og-grid" role="group" aria-label="Objective timers">`
+    + `${dials.map(dialHtml).join("")}</div>`
+  );
 }
 
-// Signature over the rendered dials so an unchanged tick skips the DOM write.
+// Signature for the sig-dedup gate: the rendered dial markup itself
+// (S144-U-616), so an unchanged tick skips the DOM write and any painted
+// change repaints. It used to ROUND etaS and cut frac to 0.01 while the dial
+// painted a FLOORED eta (fmtEta, rounded up since S144-U-619) and the arc at
+// 0.1 of OG_RING_C, so a tick from 45.4 s to 44.6 s left kept the ring
+// reading 0:45.
 function gaugesSig(dials) {
-  return dials
-    .map((d) => `${d.key}:${d.state}:${Math.round(d.etaS)}:${d.frac.toFixed(2)}`
-      + `:${d.alert || ""}`)
-    .join("|");
+  return gaugesHtml(dials);
 }
 
 // --- DOM render (overlay-only) -------------------------------------------------
@@ -360,6 +397,10 @@ export function renderObjectiveGauges(env) {
   if (!mount) return;
   if (!document.body || document.body.dataset.shell !== "overlay") {
     mount.hidden = true;
+    // S144-U-616: forget the painted signature, as objective_chips.js does
+    // (S144-T-1856), so a return to the overlay with an unchanged tick
+    // repaints instead of leaving the dials hidden.
+    _sig = null;
     return;
   }
   const e = env && typeof env === "object" ? env : {};
@@ -375,7 +416,7 @@ export function renderObjectiveGauges(env) {
   const sig = gaugesSig(dials);
   if (sig === _sig) return;
   _sig = sig;
-  mount.innerHTML = gaugesHtml(dials);
+  mount.innerHTML = sig;
   mount.hidden = false;
 }
 
@@ -394,6 +435,8 @@ export const __test = {
   _drakeDial,
   _soulSecuredAt,
   fmtEta,
+  spokenEta,
+  dialName,
   dialHtml,
   gaugesHtml,
   gaugesSig,

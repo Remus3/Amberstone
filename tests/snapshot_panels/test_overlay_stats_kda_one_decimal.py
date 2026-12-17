@@ -120,7 +120,7 @@ def test_premise_a_late_state_envelope_repaints_the_panel_with_the_fixture(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.querySelector('#am-sub') && "
-            "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+            "document.querySelector('#am-sub').dataset.amState === 'live'",
             timeout=10_000)
         assert held, "the page never asked for the state stream"
         read = ("() => Array.from(document.querySelectorAll("

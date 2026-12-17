@@ -98,7 +98,7 @@ test("descriptive TFT state renders as fixed STAGE / LEVEL / HP / GOLD rows", ()
   assert.strictEqual(m.hasData, true);
   assert.deepStrictEqual(m.rows, [["STAGE", "3-2"], ["LEVEL", "6"], ["HP", "64"], ["GOLD", "32"]]);
   assert.deepStrictEqual(m.status, ["TFT LIVE DATA", "Live"]);
-  assert.match(m.sub, /^TFT - stage 3-2 - phase InProgress$/);
+  assert.match(m.sub, /^TFT - stage 3-2$/);
 });
 
 test("stage from separate stage + round numbers", () => {
@@ -277,7 +277,7 @@ test("board + lobby reach the model; placement joins the sub line", () => {
   assert.deepStrictEqual(m.players[1], { place: 2, hp: 84, you: true });
   assert.deepStrictEqual(m.players[7], { place: 8, hp: 0, you: false });
   assert.strictEqual(m.place, 2);
-  assert.strictEqual(m.sub, "TFT - 2nd of 8 - phase InProgress");
+  assert.strictEqual(m.sub, "TFT - 2nd of 8");
   // HP cell stays data-driven from coach.health; STAGE / LEVEL / GOLD stay "-"
   assert.deepStrictEqual(m.rows, [["STAGE", "-"], ["LEVEL", "-"], ["HP", "84"], ["GOLD", "-"]]);
 });
@@ -318,16 +318,21 @@ test("untrusted board / lobby rows are sanitised and bounded", () => {
   assert.deepStrictEqual(m.board[0].items, ["A", "B", "C"]); // strings only, max 3
   assert.ok(m.board.length <= 12);
   assert.ok(m.players.length <= 8);
-  // HP above 100 is kept (an effect can lift it; the bar just caps), sorted
-  // by placement with the unknown placement last
-  assert.deepStrictEqual(m.players[0], { place: 1, hp: 150, you: false });
+  // S144-U-719: HP above the 0..100 pool is unknown (the overlay chip reads
+  // the same row "-"). S144-U-720: an unknown HP at a real placement keeps
+  // its row (hp null, drawn "-"); sorted by placement, unknown placement last
+  assert.ok(!m.players.some((r) => r.hp === 150));
+  assert.deepStrictEqual(m.players[0], { place: 1, hp: null, you: false });
+  assert.deepStrictEqual(m.players[1], { place: 2, hp: null, you: false });
+  assert.deepStrictEqual(m.players[2], { place: 3, hp: 50, you: false });
   assert.deepStrictEqual(m.players[m.players.length - 1], { place: null, hp: 40, you: false });
-  for (const r of m.players) assert.ok(r.hp >= 0 && r.hp <= 999);
+  for (const r of m.players) assert.ok(r.hp === null || (r.hp >= 0 && r.hp <= 100));
 });
 
-test("unknown HP (null - the start-of-game file) is skipped, never drawn as 0", () => {
+test("a row with neither a placement nor an HP (the start-of-game file) is skipped, never drawn as 0", () => {
   const m = amLiveFallbackModel("tft", "InProgress", {
-    tft_players: [{ standing: null, health: null, you: true }, { standing: 2, health: null }],
+    tft_players: [{ standing: null, health: null, you: true }, { standing: 0, health: null },
+      { standing: 9, health: 101 }, { standing: 1.5, health: 0.5 }],
     standing: null, health: null, players_alive: null,
   });
   assert.deepStrictEqual(m.players, []);
@@ -358,6 +363,111 @@ test("as-of provenance: the status line names the round file's game clock", () =
     { ...ROUND_PAYLOAD, tft_as_of: { clock: "<b>9</b>" } });
   assert.strictEqual(bad.asOf, null);
   assert.strictEqual(bad.status[1], "Live");
+});
+
+// S144-U-808: the served coach.tft_live block (dashboard/_state_builder.py
+// stamps it on every TFT envelope from tft/tft_standalone.py tft_live_status)
+// is the status line's provenance. MEASURED on the recorded s136 run
+// (ops/runtime/tft_qa/20261025-162857 rows 1-4, game clock 0:28-1:28): the
+// standalone client, no round file yet, stage / level / HP / gold read from
+// the screen, the server's own line "live data unavailable - vision only" -
+// and the status said "Live". Recorded row 4's coach, identifiers dropped.
+const TFT_GAME_START_SCREEN_READ = {
+  mode: "tft", game_time_s: 83.8, stage: 1, round: 3, level: 1, gold: 0,
+  health: 100, stage_round: "1-3", game_time: "1:28",
+  tft_live: { source: "tft_standalone", live_api: false, eog: false,
+              line: "TFT standalone client: live data unavailable - vision only." },
+};
+
+test("S144-U-808: a screen read with no round file is never called Live", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", TFT_GAME_START_SCREEN_READ);
+  assert.strictEqual(m.hasData, true);
+  assert.deepStrictEqual(m.rows, [["STAGE", "1-3"], ["LEVEL", "1"], ["HP", "100"], ["GOLD", "0"]]);
+  assert.deepStrictEqual(m.status,
+    ["TFT LIVE DATA", "Screen read - board and lobby after the first round"]);
+  assert.doesNotMatch(m.status[1], /\blive\b/i);
+});
+
+test("S144-U-808: the round file's as-of still wins over the screen-read line", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ,
+    tft_as_of: { game_s: 98, clock: "1:38", age_s: 8.1, basis: "combat_start" },
+    tft_live: { ...TFT_GAME_START_SCREEN_READ.tft_live, eog: true },
+  });
+  assert.strictEqual(m.status[1], "Board, HP and placement as of 1:38 (last combat start)");
+  // A round file with no as-of (the pre-RM-953 server: recorded runs
+  // 20261025-085349 / -104400 / -131926 served eog true, no tft_as_of, on
+  // every row after the first) is not a screen read.
+  const noAsOf = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ, standing: 5,
+    tft_live: { ...TFT_GAME_START_SCREEN_READ.tft_live, eog: true },
+  });
+  assert.strictEqual(noAsOf.status[1], "Live");
+});
+
+test("S144-U-808: Live only when the served source is not the vision-only client", () => {
+  const live = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ,
+    tft_live: { source: "live_client", live_api: true, eog: false,
+                line: "TFT: Live Client API connected." },
+  });
+  assert.strictEqual(live.status[1], "Live");
+  // A payload with no provenance block keeps the old line (every served TFT
+  // envelope carries one; only hand-built payloads lack it).
+  const { tft_live: _drop, ...bare } = TFT_GAME_START_SCREEN_READ;
+  assert.strictEqual(amLiveFallbackModel("tft", "InProgress", bare).status[1], "Live");
+  // A malformed block is not provenance either.
+  for (const junk of [null, "tft_standalone", [], { live_api: "false" }]) {
+    const m = amLiveFallbackModel("tft", "InProgress",
+      { ...TFT_GAME_START_SCREEN_READ, tft_live: junk });
+    assert.strictEqual(m.status[1], "Live", JSON.stringify(junk));
+  }
+  // No data at all stays the Unavailable line whatever the block says.
+  const none = amLiveFallbackModel("tft", "InProgress",
+    { mode: "tft", tft_live: TFT_GAME_START_SCREEN_READ.tft_live });
+  assert.strictEqual(none.status[1], "Unavailable - no live feed from the TFT client yet.");
+});
+
+// S144-U-812: the served "none" block (tft/tft_standalone.py tft_live_status
+// when the server sees no in-game TFT phase or no standalone client) beside
+// coach TFT values. Reachable mid-match: the LCU agent drops lcu.phase for a
+// few seconds (dashboard/_liveclient.lcu_summary discards a snapshot older than
+// 5 s), amStickyPhase holds InProgress, the RC app's health.tft_mode keeps
+// mode_key "tft", and dashboard/_state_builder.py serves the RAW TFT coach file
+// (no standalone fill, no as-of) under the "none" block. The status read
+// "Live" while the server's own line said "TFT: no live data source.".
+const TFT_NONE_BLOCK = { source: "none", live_api: false, eog: false,
+                         line: "TFT: no live data source." };
+const NO_SOURCE_LINE = "No live source detected - last saved read";
+
+test("S144-U-812: coach values under a served none block are never called Live", () => {
+  const m = amLiveFallbackModel("tft", "InProgress",
+    { ...TFT_GAME_START_SCREEN_READ, tft_live: TFT_NONE_BLOCK });
+  assert.strictEqual(m.hasData, true);
+  assert.deepStrictEqual(m.rows, [["STAGE", "1-3"], ["LEVEL", "1"], ["HP", "100"], ["GOLD", "0"]]);
+  assert.deepStrictEqual(m.status, ["TFT LIVE DATA", NO_SOURCE_LINE]);
+  assert.notStrictEqual(m.status[1], "Live");
+  // The sub line names no live feed either way; only the status changes.
+  assert.strictEqual(m.sub, "TFT - stage 1-3");
+});
+
+test("S144-U-812: the none line keys on the served block only", () => {
+  // No data stays the Unavailable line (the S144-U-811 ui_mock page).
+  const empty = amLiveFallbackModel("tft", "InProgress", { mode: "tft", tft_live: TFT_NONE_BLOCK });
+  assert.strictEqual(empty.status[1], "Unavailable - no live feed from the TFT client yet.");
+  // An as-of clock still wins (it names its own provenance).
+  const asOf = amLiveFallbackModel("tft", "InProgress", {
+    ...TFT_GAME_START_SCREEN_READ, tft_live: TFT_NONE_BLOCK,
+    tft_as_of: { game_s: 98, clock: "1:38", age_s: 8.1, basis: "combat_start" },
+  });
+  assert.strictEqual(asOf.status[1], "Board, HP and placement as of 1:38 (last combat start)");
+  // A malformed none block is not provenance: live_api must be false.
+  for (const junk of [{ source: "none" }, { source: "none", live_api: true },
+                      { source: "None", live_api: false }, { source: ["none"], live_api: false }]) {
+    const m = amLiveFallbackModel("tft", "InProgress",
+      { ...TFT_GAME_START_SCREEN_READ, tft_live: junk });
+    assert.strictEqual(m.status[1], "Live", JSON.stringify(junk));
+  }
 });
 
 test("amOrdinal", () => {
@@ -438,4 +548,192 @@ test("strip hpBand is empty when the strip reads OUT or '-'", () => {
   assert.strictEqual(amLiveFallbackModel("tft", "InProgress", TFT_COACH_LIVE).hpBand, "");
   assert.strictEqual(amLiveFallbackModel("tft", "InProgress", { hp: 36, standing: 5 }).hpBand, "low");
   assert.strictEqual(amLiveFallbackModel("tft", "InProgress", { hp: 4, standing: 8 }).hpBand, "crit");
+});
+
+// S144-U-717: one stage rule on both screens. A stage is named only when the
+// game has it - the RM-615 gate's structure (core/tft_stage_gate.py
+// ordinal(): stage 1..7, round 1..4 in stage 1 and 1..7 after), the only
+// reads the producer forwards. The dashboard strip used to paint any "N-M"
+// string as given ("0-0", "12-34", "1-9") while its number branch and the
+// overlay each applied a different, looser bound.
+const STAGE_LEGAL = ["1-1", "1-4", "2-1", "2-7", "4-5", "7-1", "7-7"];
+const STAGE_ILLEGAL = ["0-0", "0-3", "3-0", "1-5", "1-7", "1-9", "2-8", "2-9",
+  "8-1", "9-9", "12-34", "10-1", "3-12"];
+
+test("S144-U-717 dashboard strip names only a stage the game has", () => {
+  for (const sr of STAGE_LEGAL) {
+    const m = amLiveFallbackModel("tft", "InProgress", { stage_round: sr, level: 5 });
+    assert.strictEqual(m.rows[0][1], sr, sr);
+    // S144-U-832: the stage may now end the line (no "- phase" tail).
+    assert.match(m.sub, new RegExp(`stage ${sr}( - |$)`), sr);
+  }
+  for (const sr of STAGE_ILLEGAL) {
+    const m = amLiveFallbackModel("tft", "InProgress", { stage_round: sr, level: 5 });
+    assert.deepStrictEqual(m.rows[0], ["STAGE", "-"], sr);
+    assert.doesNotMatch(m.sub, /stage/, sr);
+  }
+});
+
+test("S144-U-717 stage + round numbers obey the same structure, whole numbers only", () => {
+  const cell = (p) => amLiveFallbackModel("tft", "InProgress", { ...p, level: 5 }).rows[0][1];
+  assert.strictEqual(cell({ stage: 2, round: 7 }), "2-7");
+  assert.strictEqual(cell({ stage: 1, round: 4 }), "1-4");
+  assert.strictEqual(cell({ stage: 7, round: 7 }), "7-7");
+  for (const p of [{ stage: 1, round: 5 }, { stage: 8, round: 1 }, { stage: 3, round: 8 },
+    { stage: 9, round: 9 }, { stage: 0, round: 2 }, { stage: 2.5, round: 1 },
+    { stage: 2, round: 1.4 }, { stage: "2", round: "1" }, { stage: true, round: 1 }]) {
+    assert.strictEqual(cell(p), "-", JSON.stringify(p));
+  }
+});
+
+test("S144-U-717 an illegal stage_round falls through to a legal stage, never paints itself", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", { stage_round: "0-0", stage: 3, round: 2 });
+  assert.strictEqual(m.rows[0][1], "3-2");
+  const s = amLiveFallbackModel("tft", "InProgress", { stage_round: "9-9", stage: "4-2" });
+  assert.strictEqual(s.rows[0][1], "4-2");
+});
+
+test("S144-U-717 the dashboard strip and the overlay vitals read the same stage", () => {
+  const payloads = [];
+  for (const sr of [...STAGE_LEGAL, ...STAGE_ILLEGAL, "", " 3 - 2 ", "<b>9-9</b>"]) {
+    payloads.push({ stage_round: sr, level: 5 });
+    payloads.push({ stage: sr, level: 5 });
+  }
+  for (let s = -1; s <= 10; s += 1) {
+    for (let r = -1; r <= 10; r += 1) payloads.push({ stage: s, round: r, level: 5 });
+  }
+  payloads.push({ stage: 2.5, round: 1, level: 5 }, { stage: 2, round: 1.5, level: 5 });
+  for (const coach of payloads) {
+    const strip = amLiveFallbackModel("tft", "InProgress", coach).rows[0][1];
+    const vit = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach })
+      .vitals.find((v) => v.key === "stage").text;
+    assert.strictEqual(strip, vit, JSON.stringify(coach));
+  }
+});
+
+// S144-U-718: a TFT vital, placement or lobby HP is a whole number or no
+// data. tft/tft_placement.py _int (the producer's own reader) turns a
+// non-integer float into None; both screens used to ROUND one instead, so a
+// 0.4 HP lobby row read "out" / "OUT" (a false elimination), 1.6 standing
+// read "2nd", 5.5 level "6" and 99.6 HP "100".
+const OPP = (health, standing) => ({ standing, health, you: false });
+
+test("S144-U-718 a fractional lobby HP or standing is no data, never rounded", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [OPP(0.4, 5), OPP(99.6, 1), OPP(-0.4, 7), OPP(55, 1.6), OPP(40, 3), OPP(0, 8)],
+  });
+  // unknown HP is null, never drawn as 0 / "out" (S144-U-720: its placed row
+  // stays, "-"); the fractional standing is an unknown placement (sorted
+  // last), not "2nd"
+  assert.deepStrictEqual(m.players, [
+    { place: 1, hp: null, you: false },
+    { place: 3, hp: 40, you: false },
+    { place: 5, hp: null, you: false },
+    { place: 7, hp: null, you: false },
+    { place: 8, hp: 0, you: false },
+    { place: null, hp: 55, you: false },
+  ]);
+  const chips = tftOverlayModel({
+    mode_key: "tft", liveclient: {},
+    coach: { tft_players: [OPP(0.4, 5), OPP(99.6, 1), OPP(-0.4, 7), OPP(40, 3), OPP(0, 8)] },
+  }).lobby.map((c) => c.text);
+  assert.deepStrictEqual(chips, ["40", "-", "-", "-", "OUT"]);
+});
+
+test("S144-U-718 a fractional own vital or placement reads no data on both screens", () => {
+  for (const [coach, key, cell] of [
+    [{ level: 5.5, gold: 30 }, "level", 1],
+    [{ level: 5, gold: 12.5 }, "gold", 3],
+    [{ level: 5, hp: 99.6, health: 99.6 }, "hp", 2],
+  ]) {
+    const strip = amLiveFallbackModel("tft", "InProgress", coach).rows[cell];
+    assert.strictEqual(strip[1], "-", JSON.stringify(coach));
+    const vit = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach })
+      .vitals.find((v) => v.key === key).text;
+    assert.strictEqual(vit, "-", JSON.stringify(coach));
+  }
+  // a whole hp beside a fractional one: the fractional read falls through
+  const fb = amLiveFallbackModel("tft", "InProgress", { level: 5, hp: 99.6, health: 72 });
+  assert.strictEqual(fb.rows[2][1], "72");
+  assert.strictEqual(amLiveFallbackModel("tft", "InProgress", { level: 5, standing: 2.5 }).place, null);
+  const place = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach: { standing: 2.5 } })
+    .vitals.find((v) => v.key === "place").text;
+  assert.strictEqual(place, "-");
+  for (const n of [1.6, 2.5, 7.4, 0.6]) assert.strictEqual(amOrdinal(n), "-", String(n));
+  assert.strictEqual(amOrdinal(2), "2nd");
+});
+
+test("S144-U-718 the dashboard lobby and the overlay chips read the same opponent HP", () => {
+  // S144-U-719 adds the values above the 0..100 pool (101, 150, 999, 1000):
+  // the dashboard kept them (0..999) while the overlay chip read "-".
+  for (const h of [-1, -0.4, 0, 0.4, 0.5, 1, 1.5, 20, 20.5, 40, 73, 99.6, 100,
+    101, 150, 999, 1000, "50", true, null]) {
+    const dash = amLiveFallbackModel("tft", "InProgress", { tft_players: [OPP(h, 2)] }).players;
+    const lob = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach: { tft_players: [OPP(h, 2)] } }).lobby;
+    const chip = lob[0].text;
+    // S144-U-720: the placed row is on both screens whatever its HP; an
+    // unknown HP is "-" on both (the dashboard used to drop the row).
+    assert.strictEqual(dash.length, 1, JSON.stringify(h));
+    const hp = dash[0].hp;
+    assert.strictEqual(hp === null ? "-" : hp > 0 ? String(hp) : "OUT", chip, JSON.stringify(h));
+  }
+});
+
+// S144-U-720: the dashboard lobby dropped a row whose HP is unknown (null,
+// fractional, above the pool) while the overlay chip showed it "-", so a real
+// placement left a gap ("2nd..8th", no 1st) and the head counted 7 players.
+test("S144-U-720 an unknown HP at a real placement keeps its row, sorted alive / unknown / out", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [OPP(150, 1), OPP(64, 2), OPP(null, 3), { standing: 4, health: 30, you: true },
+      OPP(0, 8), OPP(null, null)],
+  });
+  assert.deepStrictEqual(m.players, [
+    { place: 1, hp: null, you: false },
+    { place: 2, hp: 64, you: false },
+    { place: 3, hp: null, you: false },
+    { place: 4, hp: 30, you: true },
+    { place: 8, hp: 0, you: false },
+  ]);
+  // a tie in placement (bad data): alive by HP, then unknown, then out - the
+  // overlay chips' own order (overlay_tft.js _lobby)
+  const tie = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [OPP(0, 3), OPP(null, 3), OPP(20, 3), OPP(60, 3)],
+  }).players.map((r) => r.hp);
+  assert.deepStrictEqual(tie, [60, 20, null, 0]);
+});
+
+test("S144-U-720 a local row with a placement but unknown HP gives the placement, never OUT", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [{ standing: 3, health: null, you: true }, OPP(80, 1)],
+  });
+  assert.strictEqual(m.place, 3);
+  // S144-U-721: a two-row lobby is no lobby size for a 3rd place; the
+  // placement stands alone, never "3rd of 2"
+  assert.strictEqual(m.sub, "TFT - 3rd");
+  assert.strictEqual(m.rows[2][1], "-");
+  assert.strictEqual(m.hpBand, "");
+  assert.strictEqual(m.hasData, true);
+});
+
+test("S144-U-721 the sub line names \"of <n>\" only when the lobby rows are an honest lobby size", () => {
+  const lobby = (n, you) => Array.from({ length: n }, (_, i) => (
+    { standing: i + 1, health: 90 - i * 10, you: i + 1 === you }));
+  const sub = (p) => amLiveFallbackModel("tft", "InProgress", p).sub;
+  // a whole lobby, any size 2..8, at or above the placement: "<place> of <n>"
+  assert.strictEqual(sub({ standing: 2, tft_players: lobby(8, 2) }), "TFT - 2nd of 8");
+  assert.strictEqual(sub({ standing: 3, tft_players: lobby(3, 3) }), "TFT - 3rd of 3");
+  assert.strictEqual(sub({ standing: 1, tft_players: lobby(2, 1) }), "TFT - 1st of 2");
+  // a partial lobby smaller than the placement: never "3rd of 2" / "8th of 7"
+  assert.strictEqual(sub({ standing: 3, tft_players: lobby(2, 0) }), "TFT - 3rd");
+  assert.strictEqual(sub({ standing: 8, tft_players: lobby(7, 0) }), "TFT - 8th");
+  // one row is no lobby ("1st of 1")
+  assert.strictEqual(sub({ standing: 1, tft_players: lobby(1, 1) }), "TFT - 1st");
+  // no lobby at all: no guessed "of 8" (the Post Game Review rule, S144-U-450)
+  assert.strictEqual(sub({ standing: 4 }), "TFT - 4th");
+  assert.strictEqual(sub({ standing: 4, tft_players: [] }), "TFT - 4th");
+  // the sub line's n is the LOBBY head's M ("<alive> of <M> alive")
+  for (let n = 2; n <= 8; n += 1) {
+    const m = amLiveFallbackModel("tft", "InProgress", { standing: 2, tft_players: lobby(n, 2) });
+    assert.strictEqual(m.sub, `TFT - 2nd of ${m.players.length}`);
+  }
 });

@@ -17,6 +17,12 @@
  * a real visual defect this Playwright test caught via a genuine click
  * failure, not a test-harness artifact). */
 #home-snapshot-card { flex-shrink: 0; }
+/* S144-U-690: on a wide Home the card is a grid (dial left, minis over
+ * bars, tags over View Profile) instead of one 1778 px column. The rule
+ * lives in the component, web/css/panels/player_snapshot.css
+ * (.ps-wide-host, S144-U-691), so the PGR card shares it; this mount opts
+ * in by carrying that class in web/index.html. Guard:
+ * tests/snapshot_panels/test_home_snapshot_wide_layout_s144u690.py. */
 .home-overlay {
   margin: var(--space-2) var(--space-5) 0; padding: var(--panel-padding-comp) var(--space-5);
   background: var(--surface); border: 1px solid var(--border-soft);
@@ -40,9 +46,13 @@
    * leave, and body { overflow: hidden } turns off page scrolling, so in a
    * short window its content ran under the footer and the wheel scrolled
    * nothing (687 px of content in a 661 px box at 1366x768, 1287 in 200 at
-   * 640x307). It scrolls its own content instead; layout is unchanged, and
-   * at 1920x920 / 923x1280 the content fits, so there is no scroll and no
-   * scrollbar. Guard: tests/snapshot_panels/test_home_wheel_scroll.py.
+   * 640x307). It scrolls its own content instead; layout is unchanged.
+   * On the ALL tab at 1920x920 / 923x1280 the content fits, so there is no
+   * scroll and no scrollbar. On a mode tab the player-snapshot card shows
+   * and Home holds more than one screen at both sizes even with the wide
+   * card grid above (S144-U-690, ruled acceptable): the panel scrolls, the
+   * page does not. Guards: tests/snapshot_panels/test_home_wheel_scroll.py,
+   * tests/snapshot_panels/test_home_snapshot_wide_layout_s144u690.py.
    * The scroll padding keeps a Tab-focused control's :focus-visible ring
    * (2px outline + 2px offset on the launcher tiles) inside the box: without
    * it the browser scrolls the control flush to the edge and the clip cut
@@ -52,6 +62,22 @@
   scroll-padding-block: var(--space-2);
 }
 .home-overlay.hidden { display: none; }
+/* S144-U-761: Home's <h2>, heard by a screen reader, painted nowhere.
+ * Absolute, so it takes no flex slot and no flex gap in the column above;
+ * clipped to nothing, so the panel looks exactly as before. Guard:
+ * tests/snapshot_panels/test_home_view_heading_s144u761.py. */
+.home-overlay .home-sr-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* Round-2 fold fix: home-scoped compaction of the shared hx-card-head
  * primitive (space-2 -> space-1 above/below the rule line, ~8px per head
  * x3 heads) - the hextech.css primitive itself stays untouched for other

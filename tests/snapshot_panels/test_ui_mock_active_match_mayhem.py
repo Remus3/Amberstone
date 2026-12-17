@@ -10,7 +10,8 @@ S144-U-220).
    KIWI, which RC maps to MODE_ARAM, so the page is the ARAM render: the
    header reads ARAM, the per-lane ward strip is hidden, the DS matchup grid
    and the THREATS strip list the five CHAOS champions and never the
-   operator's ORDER side.
+   operator's ORDER side. Its live sub-line names the game "ARAM MAYHEM"
+   from the feed's gameMode (S144-U-892).
 
 2. Map status. With /api/vision-state answering {} (what
    dashboard/routes_diag.py _serve_vision_state sends when no vision state
@@ -21,7 +22,7 @@ S144-U-220).
    not load". A feed that does know the enemies still paints its counts.
 
 Drive path: /?ui_mock=1&mode=mayhem#active-match with an empty /api/state;
-the landed render stamps "phase InProgress" into #am-sub.
+the landed render stamps data-am-state="live" on #am-sub.
 """
 import json
 
@@ -76,8 +77,8 @@ def _open(pw_browser, mock_server, vision):
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     # The first vision poll fires on the map build; wait until it has
@@ -98,7 +99,7 @@ def test_mayhem_ui_mock_renders_the_aram_view_of_the_fixture(
         assert page.locator("#view-active-match").is_visible()
         assert page.evaluate(
             "document.getElementById('am-sub').textContent"
-        ) == "ARAM - Ziggs - 09:47 - phase InProgress"
+        ) == "ARAM MAYHEM - Ziggs - 9:47"  # S144-U-892
         call = page.evaluate(
             "document.getElementById('am-call-body').innerText"
         )

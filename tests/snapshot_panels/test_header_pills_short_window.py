@@ -37,7 +37,9 @@ import pytest
 from tests.snapshot_panels.test_focus_ring_token_sites import _new_page
 
 _URL = "/?ui_mock=1&mode={mode}#active-match"
-_PILLS = ("win-pill", "zone-pill", "game-time", "cs-pill", "vis-pill", "heartbeat")
+# S144-U-760: the CS and vision pills are operator-hidden in every state
+# (header.css), so they hold no slot at any width.
+_PILLS = ("win-pill", "zone-pill", "game-time", "heartbeat")
 
 # Measured after the fix (header height cap, view-room floor). At HEAD the
 # header was 106 / 157 / 157 / 259 and the view 196 / 106 / 29 / 8.
@@ -49,7 +51,7 @@ _SMALL = {
 }
 _DESKTOP = [(721, 346), (923, 1280), (1920, 920)]
 _DESKTOP_W = {"win-pill": 125, "zone-pill": 142, "game-time": 107,
-              "cs-pill": 185, "vis-pill": 72, "heartbeat": 147}
+              "heartbeat": 147}
 
 # Synthetic values (no real game data): placeholder, short, live-shaped and
 # the widest usual value of each pill.
@@ -72,7 +74,7 @@ _FILL = """
   document.getElementById('win-pct-val').textContent = v.win;
   document.getElementById('zone-pill').className = 'zone-pill zone-enemy';
   document.getElementById('zone-label').textContent = v.zone;
-  document.getElementById('game-time').textContent = v.time;
+  document.getElementById('game-time-val').textContent = v.time;
   document.getElementById('cs-val').textContent = v.cs;
   document.getElementById('vis-val').textContent = v.vis;
   const hb = document.getElementById('heartbeat');

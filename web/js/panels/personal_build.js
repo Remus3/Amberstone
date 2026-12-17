@@ -24,31 +24,50 @@
 // Discipline: pure ESM, ASCII only, sig-dedup gate on the render, no DOM
 // writes outside renderPersonalBuild(). Mirrors cc_conditional_pressure.js /
 // ds_relscore.js.
+//
+// S144-U-639: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js). Before, a request that never answered
+// pinned its champion in flight for the page life (the card stayed hidden),
+// a failed answer asked nobody to render again (champ select renders only
+// on an LCU change, so the card stayed hidden until the draft moved, and
+// each unrelated re-render re-asked with no back-off), and a 200 carrying a
+// transient store state (read_error / no_db, which the route itself does
+// not cache) was cached here for 5 min: the card stayed hidden, and a
+// refresh past the TTL swapped a painted build for the empty shell. Now a
+// request settles as failed after 15 s, only a verdict about the data
+// (confidence ok / thin / insufficient, the route's _CACHEABLE_CONFIDENCE)
+// is an answer, a failed champion is held off 15 s and then asks the caller
+// to render once more, at most 3 times in a row, and a failed refresh keeps
+// the answer already cached.
 
 import { champDisplayName } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _PBW_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _PBW_INFLIGHT = Object.create(null);
+const _PBW_GUARD = createGuardedFetch();
 const _PBW_TS = Object.create(null);
 const _PBW_SIG = Object.create(null);
 const _PBW_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 
-// queue_id -> personal-build mode (the route's lowercase vocabulary).
-// Mirrors ds_relscore.js _DSR_MODE_MAP but lowercased for /api/personal-build.
-const _PBW_MODE_MAP = {
-  450: "aram", 920: "aram", 2400: "aram",
-  1750: "arena", 1700: "arena", 1710: "arena",
-  400: "sr", 420: "sr", 430: "sr", 440: "sr",
-  830: "sr", 840: "sr", 850: "sr",
-};
-
-export function pbwModeForQueue(queueId) {
-  return _PBW_MODE_MAP[queueId | 0] || "sr";
-}
+// S144-U-910: the mode is the caller's (champ select passes its layout mode,
+// _csvDetectMode, already the route's sr | aram | arena vocabulary). The
+// hand-kept queue_id -> mode table (_PBW_MODE_MAP) and pbwModeForQueue are
+// gone: the table read ids through `| 0`, so " 450" / "0450" / "450.0" /
+// "0x1c2" asked aram and " 1750" asked arena on a draft champ select lays
+// out as SR, and it was a third copy of the queue families that already
+// disagreed with core/queue_modes.py (no 720, no Mayhem variants).
 
 function _cacheKey(champ, mode) {
   return [champ, mode].join("|");
+}
+
+// confidence values that are a verdict about the operator's data
+// (dashboard/routes_personal_build.py _CACHEABLE_CONFIDENCE). Anything else
+// (read_error, no_db, bad_mode, an unknown token) is transient or a fault.
+const _PBW_VERDICT = new Set(["ok", "thin", "insufficient"]);
+
+function _isAnswer(data) {
+  return Array.isArray(data.items) && _PBW_VERDICT.has(data.confidence);
 }
 
 export function fetchPersonalBuild(champ, mode, onLand) {
@@ -56,20 +75,17 @@ export function fetchPersonalBuild(champ, mode, onLand) {
   const key = _cacheKey(champ, mode);
   const fresh = _PBW_CACHE[key] && _PBW_TS[key]
                 && (Date.now() - _PBW_TS[key]) < _PBW_TTL_MS;
-  if (fresh || _PBW_INFLIGHT[key]) return;
-  _PBW_INFLIGHT[key] = true;
+  if (fresh || _PBW_GUARD.busy(key)) return;
   const qs = new URLSearchParams({ champion: champ, mode });
-  fetch("/api/personal-build?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _PBW_INFLIGHT[key] = false;
-      if (data) {
-        _PBW_CACHE[key] = data;
-        _PBW_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _PBW_INFLIGHT[key] = false; });
+  const land = () => { if (typeof onLand === "function") onLand(); };
+  _PBW_GUARD.get(key, "/api/personal-build?" + qs.toString(),
+    _isAnswer,
+    (data) => {
+      _PBW_CACHE[key] = data;
+      _PBW_TS[key] = Date.now();
+      land();
+    },
+    land);
 }
 
 export function getCachedPersonalBuild(champ, mode) {
@@ -252,7 +268,7 @@ export function renderPersonalBuild(blockEl, payload) {
 // Reset helper for tests (clears in-memory cache + sig stamps).
 export function _resetPersonalBuild() {
   for (const k of Object.keys(_PBW_CACHE))    delete _PBW_CACHE[k];
-  for (const k of Object.keys(_PBW_INFLIGHT)) delete _PBW_INFLIGHT[k];
+  _PBW_GUARD.reset();
   for (const k of Object.keys(_PBW_TS))       delete _PBW_TS[k];
   for (const k of Object.keys(_PBW_SIG))      delete _PBW_SIG[k];
 }
@@ -264,6 +280,6 @@ export const __test = {
   _clampPct,
   _usualSet,
   _usualBuildInsight,
-  pbwModeForQueue,
+  _isAnswer,
   _PBW_TTL_MS,
 };

@@ -19,9 +19,9 @@ import {
   _resolveItemId, _splitItemList, componentProgress,
 } from '../lib/items_index.js';
 import { scorerUnit } from '../lib/scorer_units.js';
-import { installItemTooltip } from '../lib/overlay_tooltip.js';
+import { installItemTooltip, itemTipKey, syncItemTipAnchor } from '../lib/overlay_tooltip.js';
 import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
-import { tftHpBand } from '../lib/overlay_tft.js';
+import { tftHpBand, stageOf as tftStageOf, intIn as tftIntIn } from '../lib/overlay_tft.js';
 import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
@@ -61,6 +61,8 @@ import {
   fetchDsCombo, getCachedDsCombo, parseSeqInput, renderDsCombo,
 } from './ds_combo.js';
 import { renderDsRelscore } from './ds_relscore.js';
+// S144-U-895: the folded-mode words, shared with the Post Game Review.
+import { foldedModeWord, foldedQueueWord } from '../lib/mode_words.js';
 
 const _AM = {
   sub:        () => document.getElementById("am-sub"),
@@ -77,6 +79,11 @@ const _AM = {
 // the spike panels skip any other mode (TFT, KIWI variants, etc.) silently, and
 // _amThreatMode folds it to SR.
 // No prototype: a mode of "constructor" must miss here, not read Object's member.
+// S144-U-681: brawl -> SR, not BRAWL. RC's brawl mode_key is URF / ARURF /
+// ONEFORALL / GAMEMODEX / NEXUSBLITZ on SR items (Riot's own Brawl, DDragon
+// map 35, is MODE_UNSUPPORTED), and coaches/brawl_coach.py _ds_engine_mode
+// scores it as SR. The engine reads BRAWL as map 35, so asking BRAWL scored the
+// game against the wrong item pool (measured: Ahri's spike curve moved).
 const _SPK_MODE_MAP = {
   __proto__: null,
   sr:    "SR",
@@ -84,7 +91,7 @@ const _SPK_MODE_MAP = {
   aram:  "ARAM",
   arena: "ARENA",
   cherry: "ARENA",
-  brawl: "BRAWL",
+  brawl: "SR",
 };
 
 // Item-completion checkpoints. Mirror of dashboard/routes_spike_curve.py
@@ -189,6 +196,47 @@ const _DS_RERANK = {
 };
 const _DS_RERANK_COOLDOWN_MS = 4000;
 
+// S144-U-631: the four build-pane refreshers below (DS rerank, build plan,
+// Meta and Ultimate build order) each hold one in-flight flag that only the
+// answer cleared, so a request that never answered froze its row on the old
+// data for the rest of the game. _amBuildFetch settles a request as failed
+// after _AM_BUILD_FETCH_TIMEOUT_MS and aborts it; the next tick past the
+// row's cooldown asks again. The flag holds a per-request token, so a
+// superseded request never clears a newer one's flag. 30 s sits above the
+// routes' worst case (two full plans at the 2.0 s engine timeout).
+// start(signal) returns the fetch promise; onAnswer(json | null) runs for an
+// HTTP answer (null for a non-2xx), never for a network error or a timeout,
+// so a store keeps its last good data across those.
+const _AM_BUILD_FETCH_TIMEOUT_MS = 30 * 1000;
+
+function _amBuildFetch(store, start, onAnswer) {
+  const req = {};
+  store.inFlight = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (answered, j) => {
+    if (store.inFlight !== req) return;
+    store.inFlight = false;
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (answered) onAnswer(j);
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(false, null);
+    if (ctl) ctl.abort();
+  }, _AM_BUILD_FETCH_TIMEOUT_MS);
+  let p;
+  try {
+    p = Promise.resolve(start(ctl ? ctl.signal : undefined));
+  } catch (_) {
+    p = Promise.reject(_);
+  }
+  p.then((r) => (r && r.ok ? r.json() : releaseBody(r)))  // RM-2174
+    .then((j) => settle(true, j))
+    .catch(() => settle(false, null));
+}
+
 function _dsRerankKey(champion, mode, level, items) {
   return `${champion}|${mode}|${level}|${(items || []).join(",")}`;
 }
@@ -205,10 +253,9 @@ function _maybeRefreshDsPicks(champion, mode, level, items) {
   const stale = (key !== _DS_RERANK.lastKey)
               || ((now - _DS_RERANK.lastFired) > _DS_RERANK_COOLDOWN_MS);
   if (!stale || _DS_RERANK.inFlight) return _DS_RERANK.lastRows;
-  _DS_RERANK.inFlight  = true;
   _DS_RERANK.lastKey   = key;
   _DS_RERANK.lastFired = now;
-  fetch("/api/ds-preview", {
+  _amBuildFetch(_DS_RERANK, (signal) => fetch("/api/ds-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -217,17 +264,15 @@ function _maybeRefreshDsPicks(champion, mode, level, items) {
       level:    level | 0,
       items:    items || [],
     }),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _DS_RERANK.inFlight = false;
-      if (j && j.ok && Array.isArray(j.ranked)) {
-        _DS_RERANK.lastRows = j.ranked;
-        _DS_RERANK.lastTargetStats = j.target_stats || null;
-        _DS_RERANK.lastThreat = j.threat || null;
-        _DS_RERANK.lastDefensive = Array.isArray(j.defensive) ? j.defensive : null;
-      }
-    })
-    .catch(() => { _DS_RERANK.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.ranked)) {
+      _DS_RERANK.lastRows = j.ranked;
+      _DS_RERANK.lastTargetStats = j.target_stats || null;
+      _DS_RERANK.lastThreat = j.threat || null;
+      _DS_RERANK.lastDefensive = Array.isArray(j.defensive) ? j.defensive : null;
+    }
+  });
   return _DS_RERANK.lastRows;
 }
 
@@ -435,26 +480,23 @@ function _maybeRefreshBuildPlan(champion, mode, level, items, enemies, enemyItem
   const stale = (key !== _BUILD_PLAN.lastKey)
               || ((now - _BUILD_PLAN.lastFired) > _BUILD_PLAN_COOLDOWN_MS);
   if (!stale || _BUILD_PLAN.inFlight) return _BUILD_PLAN.stateById;
-  _BUILD_PLAN.inFlight  = true;
   _BUILD_PLAN.lastKey   = key;
   _BUILD_PLAN.lastFired = now;
-  fetch("/api/build-plan", {
+  _amBuildFetch(_BUILD_PLAN, (signal) => fetch("/api/build-plan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_buildPlanPostBody(
       champion, mode, level, items, enemies, enemyItems, allyItems,
       enemyScores, enemyLevels)),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _BUILD_PLAN.inFlight = false;
-      if (j && j.ok && Array.isArray(j.live)) {
-        _BUILD_PLAN.stateById = _buildPlanStateMap(j.live);
-      }
-      // R102: counter_hints is always present ([] when no data). Cache the
-      // array (null when absent / malformed) so the COUNTER row honestly hides.
-      _BUILD_PLAN.counterHints = (j && Array.isArray(j.counter_hints)) ? j.counter_hints : null;
-    })
-    .catch(() => { _BUILD_PLAN.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.live)) {
+      _BUILD_PLAN.stateById = _buildPlanStateMap(j.live);
+    }
+    // R102: counter_hints is always present ([] when no data). Cache the
+    // array (null when absent / malformed) so the COUNTER row honestly hides.
+    _BUILD_PLAN.counterHints = (j && Array.isArray(j.counter_hints)) ? j.counter_hints : null;
+  });
   return _BUILD_PLAN.stateById;
 }
 
@@ -488,7 +530,6 @@ function _maybeRefreshBuildOrder(champion, mode, level, items) {
   const stale = (key !== _BUILD_ORDER.lastKey)
               || ((now - _BUILD_ORDER.lastFired) > _BUILD_ORDER_COOLDOWN_MS);
   if (!stale || _BUILD_ORDER.inFlight) return _BUILD_ORDER.order;
-  _BUILD_ORDER.inFlight  = true;
   _BUILD_ORDER.lastKey   = key;
   _BUILD_ORDER.lastFired = now;
   const _boBody = {
@@ -500,19 +541,17 @@ function _maybeRefreshBuildOrder(champion, mode, level, items) {
   };
   const _inc = _incumbentIds(_BUILD_ORDER, champion);
   if (_inc) _boBody.incumbent = _inc;
-  fetch("/api/build-order", {
+  _amBuildFetch(_BUILD_ORDER, (signal) => fetch("/api/build-order", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_boBody),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _BUILD_ORDER.inFlight = false;
-      if (j && j.ok && Array.isArray(j.order)) {
-        _BUILD_ORDER.order = j.order;
-        _BUILD_ORDER.champion = champion;
-      }
-    })
-    .catch(() => { _BUILD_ORDER.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.order)) {
+      _BUILD_ORDER.order = j.order;
+      _BUILD_ORDER.champion = champion;
+    }
+  });
   return _BUILD_ORDER.order;
 }
 
@@ -536,7 +575,6 @@ function _maybeRefreshUltimateOrder(champion, mode) {
   const stale = (key !== _BUILD_ULT.lastKey)
               || ((now - _BUILD_ULT.lastFired) > _BUILD_ULT_COOLDOWN_MS);
   if (!stale || _BUILD_ULT.inFlight) return _BUILD_ULT.order;
-  _BUILD_ULT.inFlight  = true;
   _BUILD_ULT.lastKey   = key;
   _BUILD_ULT.lastFired = now;
   const _ultBody = {
@@ -548,19 +586,17 @@ function _maybeRefreshUltimateOrder(champion, mode) {
   };
   const _ultInc = _incumbentIds(_BUILD_ULT, champion);
   if (_ultInc) _ultBody.incumbent = _ultInc;
-  fetch("/api/build-order", {
+  _amBuildFetch(_BUILD_ULT, (signal) => fetch("/api/build-order", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_ultBody),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _BUILD_ULT.inFlight = false;
-      if (j && j.ok && Array.isArray(j.order)) {
-        _BUILD_ULT.order = j.order;
-        _BUILD_ULT.champion = champion;
-      }
-    })
-    .catch(() => { _BUILD_ULT.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.order)) {
+      _BUILD_ULT.order = j.order;
+      _BUILD_ULT.champion = champion;
+    }
+  });
   return _BUILD_ULT.order;
 }
 
@@ -626,6 +662,17 @@ function _bmEmptyStrip(msg) {
   return s;
 }
 
+// S144-U-756: the words a screen reader hears for a build row that paints no
+// item and no line ("Meta Build, group, No items"), drawn nowhere: a clipped
+// 1 px box (build_module.css .bm-sr), a sibling of the strip so the blank
+// strip stays :empty and keeps its 46 px reserve.
+function _bmEmptyNote() {
+  const s = document.createElement("span");
+  s.className = "bm-sr";
+  s.textContent = "No items";
+  return s;
+}
+
 // Render the Row3 knob strip: four inputs (armor / MR / budget / fight-length)
 // driving a debounced /api/ds-knobs re-fetch through the reused ds_knobs data
 // layer. Knob state persists in _BM_KNOBS across rebuilds, so a natural
@@ -677,11 +724,16 @@ function _renderBmKnobs(rowEl, champ, mode, items, level) {
 
 // State -> visual descriptor for the Row1 icon badge. ``owned`` keeps the
 // existing OWNED overlay (handled in _dsIcon by ownedSet), so it is omitted
-// here. ``future`` greys the icon; next/swap/partial get a colored pip.
+// here. ``future`` greys the icon; next/swap/partial get a colored band.
+// S144-U-602: ``label`` is the band word (the .bm-state band, --fs-xs, inside
+// the 44px icon); ``name`` is the full word the accessible name carries.
+// "PARTIAL" measures 59px at 16px Lato 700, wider than the 48px cell, so the
+// band reads PART. The band ink lives in build_module.css by data-bm-state;
+// ``color`` stays here for the icon's 2px state border.
 const _BUILD_PLAN_BADGE = {
-  next:    { label: "NEXT",    color: "#6cf" },
-  swap:    { label: "SWAP",    color: "#f59e0b" },
-  partial: { label: "PARTIAL", color: "#9aa0b5" },
+  next:    { label: "NEXT", name: "next",    color: "#6cf" },
+  swap:    { label: "SWAP", name: "swap",    color: "#f59e0b" },
+  partial: { label: "PART", name: "partial", color: "#9aa0b5" },
 };
 
 // s171: opt-OUT (was opt-in). Active Match is the default in-game
@@ -742,6 +794,47 @@ export function _shouldRetainBuild(champion, picksLen, metaLen, hasContent) {
 // finished build at 31:20, dashboard and overlay. Exported for the test.
 export function _amBuildPainted(el) {
   return !!(el && el.innerHTML && el.dataset && el.dataset.amBuildSig !== undefined);
+}
+
+// S144-U-679: the BUILD pane's empty line. Its picks and orders are keyed on the
+// coach row's champion, and a row the server marks coaching_disabled (the mode's
+// live coaching is off by policy, dashboard/_state_builder.py
+// _mark_policy_disabled) is the neutral placeholder with no champion, so nothing
+// will ever land: "waiting for live data..." was false for the whole game. Only
+// the literal true counts. _amBuildEmptyKind names the line a row would get; it
+// is stamped on the pane (data-am-build-empty) so the retain guard can tell the
+// two lines apart.
+export function _amBuildEmptyKind(p) {
+  return (p && p.coaching_disabled === true) ? "off" : "waiting";
+}
+
+// S144-U-679: the line itself, or null when none is drawn. "off" shows whenever
+// the BUILD module is not drawn: owned items alone draw nothing in the pane (no
+// module without a champion), and they resolve only once the items index lands,
+// so keying "off" on them made the line depend on load timing.
+// S144-U-680: the same holds for "waiting". Keyed on the owned names, a row
+// with no champion read "waiting" when painted before the items index landed
+// (and the retain guard kept it) but drew a status-less pane when painted
+// after. "Waiting" is still true once the names resolve - the picks and
+// orders arrive with the coach's champion - so it shows whenever the module
+// is not drawn; with a drawn module it keeps its old condition (no picks and
+// no owned items).
+export function _amBuildEmptyLine(p, drawsModule, hasPicksOrOwned) {
+  if (_amBuildEmptyKind(p) === "off") {
+    return drawsModule ? null : ["BUILD", "off - live coaching is disabled", "off"];
+  }
+  return (drawsModule && hasPicksOrOwned)
+    ? null : ["BUILD", "waiting for live data...", "waiting"];
+}
+
+// S144-U-679: the hasContent the retain guard takes. A paint that is only the
+// empty line is kept only while it is still the right one: a policy flip either
+// way (waiting -> off, off -> waiting) repaints instead of keeping the stale line.
+// Every other paint is retained exactly as _amBuildPainted says.
+export function _amBuildRetainable(el, p) {
+  if (!_amBuildPainted(el)) return false;
+  const shown = el.dataset.amBuildEmpty;
+  return !shown || shown === _amBuildEmptyKind(p);
 }
 
 // S144-U-215: the Daemon Slayer row's text when it has no pick to show. Six
@@ -810,7 +903,41 @@ export function _bmFamilyDedupe(rawOptimal, familyById) {
 // keeps the pane through is not recorded.
 const _AM_BUILD_LATEST = new WeakMap();
 
+// S144-U-607: the recipe table behind the owned-component count (_dsIcon,
+// componentProgress) lands ASYNC (items_index.js rc:recipes-ready), and the
+// signature below holds no recipe input, so a pane painted before it landed
+// kept no count, ring or "components owned" name until some other input
+// moved the sig. Once the table lands, repaint every BUILD pane on the page
+// from its newest inputs (the _bmReRender path; focus is carried by the
+// render itself). Wired once, on the first render.
+// S144-U-608: the items NAME index (rc:items-ready) is the same gap for a
+// name-only inventory: with no liveclient ids, _amOwnedItemIds resolves the
+// coach's display names through ITEMS, so a render before the index landed
+// held no owned ids (no count, and the sig held only the names). On that
+// event the owned ids are re-resolved from the newest inputs before the
+// repaint; the sig now carries the ids too (oi, below).
+let _amRecipesWired = false;
+function _amRepaintBuildPanes(reresolveOwned) {
+  document.querySelectorAll("[data-am-build-sig]").forEach((build) => {
+    const latest = _AM_BUILD_LATEST.get(build);
+    if (!latest) return;
+    const [p, ctx, lc, ownedIds] = latest;
+    build.dataset.amBuildSig = "";
+    _renderAmBuildBody(build, p, ctx, lc,
+      reresolveOwned ? _amOwnedItemIds(p, lc) : ownedIds);
+  });
+}
+function _wireAmRecipesReady() {
+  if (_amRecipesWired || typeof document === "undefined" || !document
+      || typeof document.addEventListener !== "function"
+      || typeof document.querySelectorAll !== "function") return;
+  _amRecipesWired = true;
+  document.addEventListener("rc:recipes-ready", () => _amRepaintBuildPanes(false));
+  document.addEventListener("rc:items-ready", () => _amRepaintBuildPanes(true));
+}
+
 export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
+  _wireAmRecipesReady();
   // s170 step 2: per-tick rerank. Coach-emitted picks (state.daemon_slayer_picks)
   // are the fallback; the live rerank goes through /api/ds-preview every 4s when
   // champion/mode/level/items change. Live rerank wins when available.
@@ -891,7 +1018,7 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // holds a good render, keep it - game-end hides the whole active-match surface
   // upstream, so this never wedges a stale pane after the match.
   if (_shouldRetainBuild(champion, picks.length,
-        metaOrder.length || ultimateOrder.length, _amBuildPainted(build))) {
+        metaOrder.length || ultimateOrder.length, _amBuildRetainable(build, p))) {
     return;
   }
   // S144-U-368: the newest inputs this pane was handed (a signature
@@ -921,6 +1048,10 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     // "All six item slots full" line; a change repaints it even when the
     // display names (o) stay the same.
     lo: liveOwnedCount,
+    // S144-U-608: the owned ids the owned test and the recipe count read
+    // (ownedSet). A name-only inventory resolves them once the items index
+    // lands, with the names (o) unchanged.
+    oi: ownedIds.map(String),
     // WP-B2: Row2 META order ids, so a standard-build change repaints the strip.
     m: metaOrder.slice(0, 7).map((r) => (r && (r.item_id != null ? r.item_id : r.id)) || ""),
     // BATCH A: Row3 ULTIMATE order ids, so the from-scratch build change repaints.
@@ -940,6 +1071,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     ch: Array.isArray(_BUILD_PLAN.counterHints)
       ? _BUILD_PLAN.counterHints.map((h) => `${(h && h.criterion) || ""}:${(h && h.satisfied) ? 1 : 0}`)
       : 0,
+    // S144-U-679: the empty line's kind (off vs waiting), so a policy flip
+    // repaints a pane that otherwise draws from the same empty inputs.
+    cd: _amBuildEmptyKind(p),
   });
   // Short-circuit ONLY when the sig matches AND the DOM still holds content. The
   // innerHTML guard is the R27 reshow fix (test_render_dedup_reshow): if an outer
@@ -959,11 +1093,15 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   const itemFocus = (typeof document !== "undefined") ? radialFocusKey(build, document) : null;
   // S144-U-598: and for a focused DEFENSE tile (a Tab stop since S144-U-598).
   const defFocus = (typeof document !== "undefined") ? _defFocusKey(build, document) : null;
+  // S144-U-751: and the icon a WP-D1 item card is up (or pending) for, so the
+  // card is handed to its rebuilt icon instead of left over a removed one.
+  const tipKey = itemTipKey(build);
   // The SHAPER row of the module built below, if one is; the focus hand-back
   // waits for the end of the rebuild (S144-U-375, at the bottom).
   let shaperHost = null;
 
   build.innerHTML = "";
+  delete build.dataset.amBuildEmpty; // S144-U-679: re-stamped below if empty
 
   // WP-D2: re-render hook for the right-click radial - clears the idempotency
   // sig and repaints so an operator override (shift/defer/keep/silence) shows at
@@ -1005,6 +1143,13 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
       const variant = _BM_ROW_VARIANT[rowDef.label] || "";
       const isLive = variant === "bm-live";
       const rowEl = _bmRow(variant, rowDef.label);
+      // S144-U-750: each build row is one group named by its label's DOM
+      // words ("Daemon Slayer", never the CSS upper case), so a screen reader
+      // hears which row an item button is in; the painted label is that name
+      // and is not read a second time.
+      rowEl.setAttribute("role", "group");
+      rowEl.setAttribute("aria-label", rowDef.label);
+      rowEl.firstChild.setAttribute("aria-hidden", "true");
       if (rowDef.items.length) {
         const strip = _bmStrip();
         // Mark every build strip an interactive zone so the in-game overlay
@@ -1045,6 +1190,10 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
         const emptyText = isLive ? _bmLiveEmptyText(liveOwnedCount) : "";
         rowEl.appendChild(emptyText ? _bmEmptyStrip(emptyText) : _bmStrip());
       }
+      // S144-U-756: a row whose strip holds nothing (an empty source, or a
+      // Daemon Slayer row whose every item is muted) is not an empty named
+      // group: it says "No items". A strip with icons or a line says its own.
+      if (!rowEl.lastChild.childNodes.length) rowEl.appendChild(_bmEmptyNote());
       mod.appendChild(rowEl);
     });
 
@@ -1125,9 +1274,14 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
       build.appendChild(strip);
     }
   }
-  if (!picks.length && !ownedNames.length) {
-    // Empty pane shouldn't be blank - surface that we're waiting.
-    build.appendChild(_line("BUILD", "waiting for live data..."));
+  // Empty pane shouldn't be blank - surface that we're waiting, or, on a
+  // policy-off row, that nothing is coming (S144-U-679).
+  const emptyLine = _amBuildEmptyLine(p,
+    !!(dedupedPicks.length || metaOrder.length || ultimateOrder.length || champion),
+    !!(picks.length || ownedNames.length));
+  if (emptyLine) {
+    build.appendChild(_line(emptyLine[0], emptyLine[1]));
+    build.dataset.amBuildEmpty = emptyLine[2];
   }
   // S144-U-375: hand focus back only now that the whole body is rebuilt.
   // focus() lays the page out; run right after the module (before DEFENSE /
@@ -1144,6 +1298,8 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // S144-U-598: the DEFENSE row is built without the module too, so its
   // hand-back does not wait on shaperHost.
   if (defFocus) _restoreDefFocus(build, defFocus);
+  // S144-U-751: last, after any focus hand-back re-armed its icon.
+  if (tipKey) syncItemTipAnchor(build, tipKey);
 }
 
 // --- S134 T1: live game WITHOUT a :2999 feed (TFT / unresolved mode) ---------
@@ -1169,20 +1325,19 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
 // Modes whose live state arrives through the League :2999 Live Client API -
 // the existing render path owns them.
 const _AM_FEED_MODES = new Set(["sr", "classic", "aram", "arena", "brawl"]);
-const _AM_STAGE_RE = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/;
 
+// S144-U-718: one whole-number law for both screens - the overlay's intIn
+// (overlay_tft.js). A fraction is no data, never rounded: a 0.4 HP lobby row
+// read "out", a 1.6 standing "2nd", a 5.5 level "6".
 function _amIntIn(v, lo, hi) {
-  if (typeof v !== "number" || !Number.isFinite(v)) return null;
-  const n = Math.round(v);
-  return (n >= lo && n <= hi) ? n : null;
+  return tftIntIn(v, lo, hi);
 }
 
+// S144-U-717: the overlay's stage rule (overlay_tft.js stageOf), so both
+// screens name the same stage and only one the game has; this used to paint
+// any "N-M" string as given ("0-0", "12-34", "1-9").
 function _amTftStage(p) {
-  const sr = (typeof p.stage_round === "string") ? _AM_STAGE_RE.exec(p.stage_round) : null;
-  if (sr) return `${+sr[1]}-${+sr[2]}`;
-  const s = _amIntIn(p.stage, 1, 9);
-  const r = _amIntIn(p.round, 1, 9);
-  return (s && r) ? `${s}-${r}` : null;
+  return tftStageOf(p);
 }
 
 // S134: the per-round board + lobby the backend serves for the standalone TFT
@@ -1207,8 +1362,11 @@ function _amTftBoard(p) {
     const name = _amText(u.name, 24);
     if (!name) continue;
     const star = _amIntIn(u.star, 1, 4) || 1;
+    // S144-U-795: the clip is the producer's own cap (clean_item_name, 40),
+    // so a served game name ("Armor and Magic Resist Booster") is never cut;
+    // the items line wraps, unclamped (S144-U-290).
     const items = (Array.isArray(u.items) ? u.items : [])
-      .map((i) => _amText(i, 28)).filter(Boolean).slice(0, 3);
+      .map((i) => _amText(i, 40)).filter(Boolean).slice(0, 3);
     out.push({ name, star, items });
   }
   return out;
@@ -1220,17 +1378,28 @@ function _amTftLobby(p) {
   let seenYou = false;
   for (const r of raw.slice(0, 8)) {
     if (!r || typeof r !== "object" || Array.isArray(r)) continue;
-    // Unknown HP (null) is skipped, never drawn as 0 / "out". The upper bound
-    // is loose on purpose: an effect that lifts HP past 100 must not make the
-    // player vanish from the list (the bar caps at full width instead).
-    const hp = _amIntIn(r.health, 0, 999);
-    if (hp === null) continue;
+    // Unknown HP is null, never drawn as 0 / "out". S144-U-719: the HP pool
+    // is 0..100, the one bound every other TFT HP reader holds (the overlay
+    // chips, overlay_tft.js _lobby; tft/tft_placement.py local_hp;
+    // tft/tft_coach_engine.py; the Post Game Review, S144-U-449). The old
+    // 0..999 kept a 150 here while the overlay chip read the same row "-".
+    const hp = _amIntIn(r.health, 0, 100);
+    const place = _amIntIn(r.standing, 1, 8);
+    // S144-U-720: a row with a placement keeps it whatever its HP ("-" when
+    // unknown, as the overlay chip reads the same row); dropping it left a
+    // placement gap and a lobby one player short. A row with neither (the
+    // start-of-game file) carries no data and is skipped.
+    if (hp === null && place === null) continue;
     const you = r.you === true && !seenYou;
     seenYou = seenYou || you;
-    out.push({ place: _amIntIn(r.standing, 1, 8), hp, you });
+    out.push({ place, hp, you });
   }
-  // By placement (unknown last), HP descending - not trusting the producer's order.
-  out.sort((a, b) => (a.place || 99) - (b.place || 99) || b.hp - a.hp);
+  // By placement (unknown last); within one placement alive by HP, then
+  // unknown HP, then out - the overlay chips' order (overlay_tft.js _lobby).
+  // Not trusting the producer's order.
+  const rank = (r) => (r.hp === null ? 1 : r.hp === 0 ? 2 : 0);
+  out.sort((a, b) => (a.place || 99) - (b.place || 99) || rank(a) - rank(b)
+    || (b.hp || 0) - (a.hp || 0));
   return out;
 }
 
@@ -1243,6 +1412,33 @@ function _amTftAsOf(p) {
   const a = p.tft_as_of;
   if (!a || typeof a !== "object" || Array.isArray(a)) return null;
   return (typeof a.clock === "string" && _AM_CLOCK_RE.test(a.clock)) ? a.clock : null;
+}
+
+// S144-U-808: true when the served provenance block (coach.tft_live, stamped
+// on every TFT envelope by dashboard/_state_builder.py from
+// tft/tft_standalone.py tft_live_status) says the source is the standalone
+// client with no Live Client API AND no per-round file yet (eog false) - its
+// own line then reads "live data unavailable - vision only", so the strip
+// values are screen reads, never "Live". eog true is a round file (board / HP
+// from it), even when an older server sent no tft_as_of. A missing or
+// malformed block is not provenance (false).
+function _amTftVisionOnly(p) {
+  const t = p.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return false;
+  return t.live_api === false && t.eog === false && t.source === "tft_standalone";
+}
+
+// S144-U-812: true when the served block is tft_live_status's "none" branch
+// (no in-game TFT phase or no standalone client seen by the server). Reached
+// mid-match when the LCU agent's phase blinks out (amStickyPhase holds
+// InProgress, health.tft_mode keeps mode_key "tft"): the server then serves the
+// RAW TFT coach file - no standalone fill, no as-of - so its values are the
+// last saved read, never "Live". A missing or malformed block is not
+// provenance (false).
+function _amTftNoSource(p) {
+  const t = p.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return false;
+  return t.live_api === false && t.source === "none";
 }
 
 // 1 -> "1st", 2 -> "2nd" ... 8 -> "8th".
@@ -1320,8 +1516,19 @@ export function amLiveFallbackModel(mode, phase, payload) {
   const dash = (v) => (v === null ? "-" : String(v));
   const parts = ["TFT"];
   if (stage) parts.push(`stage ${stage}`);
-  if (place) parts.push(`${amOrdinal(place)} of ${players.length || 8}`);
-  parts.push("phase InProgress");
+  // S144-U-721: "of <n>" only when the lobby rows are an honest lobby size -
+  // 2..8 rows, no fewer than the placement (the Post Game Review hero's rule,
+  // last_match.js _tftPlacementView, S144-U-450). A partial lobby file read
+  // "3rd of 2"; no lobby read a guessed "of 8". Else the placement stands alone
+  // (as the overlay vitals' "#<place>"). n is the LOBBY head's M.
+  const lobbyN = players.length;
+  if (place) {
+    parts.push(lobbyN >= 2 && lobbyN >= place
+      ? `${amOrdinal(place)} of ${lobbyN}` : amOrdinal(place));
+  }
+  // S144-U-832: no raw LCU enum ("- phase InProgress"). A stage or a
+  // placement already says a game is running; with neither, say it in words.
+  if (!stage && !place) parts.push("Game in progress");
   if (!hasData) parts.push("live data unavailable");
   return {
     kind: "tft",
@@ -1330,6 +1537,10 @@ export function amLiveFallbackModel(mode, phase, payload) {
              !hasData ? "Unavailable - no live feed from the TFT client yet."
                // honest provenance: the round file lags planning-phase changes
                : asOf ? `Board, HP and placement as of ${asOf} (last combat start)`
+               // S144-U-808: no round file yet on the standalone client
+               : _amTftVisionOnly(p) ? "Screen read - board and lobby after the first round"
+               // S144-U-812: the server says no live source; raw coach file
+               : _amTftNoSource(p) ? "No live source detected - last saved read"
                : "Live"],
     rows: [["STAGE", dash(stage)], ["LEVEL", dash(level)], ["HP", out ? "OUT" : dash(hp)], ["GOLD", dash(gold)]],
     build: "Units appear after the TFT client writes its first round.",
@@ -1375,12 +1586,149 @@ export function amStickyPhase(memo, mode, phase) {
 
 const _AM_PHASE_MEMO = {};
 
+// S144-U-830: the #am-sub line between games (any LCU phase but InProgress).
+// It used to print `${MODE} - phase ${phase} - waiting for in-game data`, so a
+// closed client read "CLIENT - phase - - waiting for in-game data" (the
+// internal no-game mode key and the "-" of a phase never read) and a served
+// phase read as the raw LCU enum ("SR - phase ChampSelect - ..."). Now: a mode
+// prefix only for a real game mode, named as the live line and the header pill
+// name it; the phase in words; "waiting for the next game" once a game is
+// over, else "waiting for in-game data". An unread phase ("" or "-") adds no
+// words, and a phase this map does not know reads "Between games", never the
+// enum.
+const _AM_IDLE_MODE = { sr: "SR", aram: "ARAM", arena: "ARENA", brawl: "BRAWL", tft: "TFT" };
+const _AM_IDLE_PHASE = {
+  None: "Not in a game",
+  Lobby: "In the lobby",
+  Matchmaking: "In queue",
+  ReadyCheck: "Match found",
+  CheckedIntoTournament: "Checked in to a tournament",
+  ChampSelect: "Champ select",
+  GameStart: "Game loading",
+  InProgress: "Game in progress",
+  Reconnect: "Reconnecting to the game",
+  WaitingForStats: "Game over, stats loading",
+  PreEndOfGame: "Game over, stats loading",
+  EndOfGame: "Game over",
+  TerminatedInError: "Game ended with an error",
+};
+const _AM_IDLE_AFTER = new Set(["WaitingForStats", "PreEndOfGame", "EndOfGame", "TerminatedInError"]);
+
+// S144-U-899: queueId is the served LCU queue id (lib/mode_words.js
+// lcuQueueId). Before a game RC's mode comes from it and folds (an ARAM
+// Mayhem lobby is "aram", a One for All queue "sr"), so where that queue
+// folds into that mode the line names the game (foldedQueueWord), as the
+// live line does from the feed's gameMode. It never fills a missing mode.
+//
+// S144-U-902: liveGameMode is the Live Client gameMode the game that just
+// ended was played under (amLiveGameModeLatch below); the feed and, once the
+// player leaves the post-game lobby, the queue id are gone by EndOfGame, so
+// a URF game read "BRAWL - Game over" seconds after it read "URF - ...". In
+// the after-game phases only, and only where RC folded that mode
+// (foldedModeWord), it names the game; the game that ended wins over a
+// lobby's queue, since "Game over" speaks of that game.
+export function amIdleSubLine(mode, phase, queueId, liveGameMode) {
+  const m = String(mode == null ? "" : mode).trim().toLowerCase();
+  const ph = String(phase == null ? "" : phase).trim();
+  const parts = [];
+  if (Object.prototype.hasOwnProperty.call(_AM_IDLE_MODE, m)) {
+    const ended = _AM_IDLE_AFTER.has(ph) ? foldedModeWord(m, liveGameMode) : "";
+    parts.push(ended || foldedQueueWord(m, queueId) || _AM_IDLE_MODE[m]);
+  }
+  if (ph && ph !== "-") {
+    parts.push(Object.prototype.hasOwnProperty.call(_AM_IDLE_PHASE, ph)
+      ? _AM_IDLE_PHASE[ph] : "Between games");
+  }
+  const tail = _AM_IDLE_AFTER.has(ph) ? "waiting for the next game" : "waiting for in-game data";
+  parts.push(parts.length ? tail : tail.charAt(0).toUpperCase() + tail.slice(1));
+  return parts.join(" - ");
+}
+
+// S144-U-902: the Live Client gameMode of the game in progress, held into
+// that game's after-game phases for amIdleSubLine. InProgress latches the
+// feed's gameMode for the served mode; a feed blink (no gameMode) keeps the
+// last one for the same mode. Reconnect, a blank LCU phase (the agent's
+// snapshot blink, see amStickyPhase) and the after-game phases keep it, read
+// for the same mode only. Any other phase (lobby, queue, champ select,
+// loading, an unknown one) starts a new game and releases it. Mutates memo;
+// returns the latched gameMode for this mode, or "".
+const _AM_LATCH_KEEP = new Set(["", "-", "Reconnect", ..._AM_IDLE_AFTER]);
+
+export function amLiveGameModeLatch(memo, mode, phase, gameMode) {
+  const m = String(mode == null ? "" : mode).trim().toLowerCase();
+  const ph = String(phase == null ? "" : phase).trim();
+  const gm = typeof gameMode === "string" ? gameMode.trim() : "";
+  if (ph === "InProgress") {
+    if (gm || memo.mode !== m) {
+      memo.mode = m;
+      memo.gameMode = gm;
+    }
+    return memo.gameMode;
+  }
+  if (_AM_LATCH_KEEP.has(ph)) {
+    return memo.mode === m && typeof memo.gameMode === "string" ? memo.gameMode : "";
+  }
+  memo.mode = "";
+  memo.gameMode = "";
+  return "";
+}
+
+const _AM_LIVE_GAME_MODE = {};
+
+// S144-U-832: the #am-sub line while a game is live. It used to end in the
+// raw LCU enum ("SR - Jinx - 31:20 - phase InProgress", and "ARENA - Vayne -
+// - - phase InProgress" before a clock). Now: the mode, the champion and the
+// clock, the parts it has; the clock is the proof the game is running, so
+// without one the line says "Game in progress" in words. A missing champion
+// or clock ("" / "-" / not a string) adds no segment, never a bare "-".
+//
+// S144-U-892: RC folds ARAM Mayhem (Live Client gameMode KIWI, queue 2400)
+// into its ARAM mode, so a Mayhem game read "ARAM - Ziggs - 9:47" while
+// champ select had just called it MAYHEM. gameMode is the feed's own
+// gameData.gameMode (liveclient.game_mode); it only refines the mode word
+// where RC folded the mode, and never replaces a mode RC did not fold.
+//
+// S144-U-894: RC also folds the rotating modes into its own "brawl"
+// (core/game_snapshot.py), and "BRAWL" is the name of a different Riot mode
+// RC never touches, so a URF game read "BRAWL - Smolder - 11:00". The words
+// are the queue names champ select paints (lib/queue_names.js since
+// S144-U-901), upper-cased. GAMEMODEX has no game name RC tracks and keeps
+// "BRAWL".
+//
+// S144-U-895: the map moved to lib/mode_words.js foldedModeWord, so the Post
+// Game Review names the same game with the same words.
+
+export function amLiveSubLine(mode, champion, clock, gameMode) {
+  const word = (v) => {
+    const s = typeof v === "string" ? v.trim() : "";
+    return s && s !== "-" ? s : "";
+  };
+  const m = word(mode);
+  const named = foldedModeWord(m, gameMode);
+  const parts = [named || (m ? m.toUpperCase() : "GAME")];
+  const champ = word(champion);
+  const time = word(clock);
+  if (champ) parts.push(champ);
+  if (time) parts.push(time);
+  else parts.push("Game in progress");
+  return parts.join(" - ");
+}
+
+// S144-U-832: the state the #am-sub line paints, as data-am-state on the
+// line: "live" while a game is running (the feed line or the no-feed
+// fallback), "idle" between games. Tests and tools wait on this attribute,
+// never on the painted words, so the words can change without them.
+function _amStampSubState(sub, st) {
+  if (sub && sub.dataset.amState !== st) sub.dataset.amState = st;
+}
+
 // Paint a fallback model into the three panes. Each pane is rebuilt only when its
 // own text changes (signature on the node), so a 2 s state tick is a no-op - no
 // churn, no focus loss, no layout jump.
 function _amRenderLiveFallback(fb, p, ctx) {
   const sub = _AM.sub();
   if (sub && sub.textContent !== fb.sub) sub.textContent = fb.sub;
+  _amStampSubState(sub, "live");
 
   const call = _AM.callBody();
   if (call) {
@@ -1429,6 +1777,7 @@ function _amRenderLiveFallback(fb, p, ctx) {
         }
         call.appendChild(grid);
       }
+      _amCallSpeak(call);
       call.dataset.amFallbackSig = sig;
     }
   }
@@ -1691,8 +2040,13 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     return _amEmptyIn(wrap, emptyText);
   }
   const alive = players.filter((r) => r.hp > 0).length;
+  // S144-U-720: an unknown-HP row is neither alive nor out; the head names it
+  // so "7 of 8 alive" never implies an elimination nobody had.
+  const unknown = players.filter((r) => r.hp === null).length;
+  const unkTxt = unknown ? `, ${unknown} HP unknown` : "";
   const asOfTxt = asOf ? ` - as of ${asOf}` : "";
-  wrap.appendChild(_amSectionHead(`LOBBY - ${alive} of ${players.length} alive${asOfTxt}`));
+  wrap.appendChild(_amSectionHead(
+    `LOBBY - ${alive} of ${players.length} alive${unkTxt}${asOfTxt}`));
   const list = document.createElement("ol");
   list.className = "am-tft-lobby";
   list.setAttribute("aria-label", "Lobby placements and HP");
@@ -1700,10 +2054,15 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     const li = document.createElement("li");
     li.className = "am-tft-lob-row";
     if (r.you) li.classList.add("is-you");
-    if (r.hp <= 0) li.classList.add("is-out");
+    const unk = r.hp === null;
+    if (!unk && r.hp <= 0) li.classList.add("is-out");
     const who = r.you ? "You" : "Opponent";
-    li.setAttribute("aria-label",
-      `${amOrdinal(r.place)}, ${who}, ${r.hp > 0 ? r.hp + " HP" : "out"}`);
+    // the overlay chip's words for the same row (overlay_tft.js _lobby)
+    const hpWords = unk ? "HP unknown" : r.hp > 0 ? r.hp + " HP" : "out";
+    // S144-U-722: a row with no placement paints "-" in its place cell, but
+    // its name never speaks the dash (the overlay's S144-U-386 rule).
+    const placeWords = r.place === null ? "Place unknown" : amOrdinal(r.place);
+    li.setAttribute("aria-label", `${placeWords}, ${who}, ${hpWords}`);
     const place = document.createElement("span");
     place.className = "am-tft-lob-place";
     place.textContent = amOrdinal(r.place);
@@ -1714,7 +2073,7 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     bar.className = "am-tft-lob-bar";
     const fill = document.createElement("span");
     fill.className = "am-tft-lob-fill";
-    fill.style.width = `${Math.min(r.hp, 100)}%`;
+    fill.style.width = `${unk ? 0 : Math.min(r.hp, 100)}%`;
     // The overlay's HP bands (RM-948): data-band carries low / crit, and the
     // red is-low fill is the crit band only - red is the one emergency colour.
     const band = tftHpBand(r.hp);
@@ -1723,7 +2082,7 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     bar.appendChild(fill);
     const hp = document.createElement("span");
     hp.className = "am-tft-lob-hp";
-    hp.textContent = r.hp > 0 ? String(r.hp) : "out";
+    hp.textContent = unk ? "-" : r.hp > 0 ? String(r.hp) : "out";
     for (const el of [place, name, bar, hp]) el.setAttribute("aria-hidden", "true");
     li.appendChild(place);
     li.appendChild(name);
@@ -1742,6 +2101,12 @@ export function renderActiveMatch(payload, ctx) {
   const p = payload || {};
   const mode = (ctx && ctx.mode) || "-";
   const phase = (ctx && ctx.lcuPhase) || "-";
+  // S144-U-902: hold the live game's gameMode into its after-game phases.
+  // Before the no-feed fallback below returns, so a phase it paints still
+  // releases the latch.
+  const _ctxLc = ctx && ctx.liveclient;
+  const _endedGameMode = amLiveGameModeLatch(_AM_LIVE_GAME_MODE, mode, phase,
+    (_ctxLc && typeof _ctxLc === "object") ? _ctxLc.game_mode : null);
 
   // S134 T1: a live game with no :2999 feed (TFT, or a mode RC has not
   // resolved) gets the honest no-feed panes instead of the League scaffold.
@@ -1793,15 +2158,19 @@ export function renderActiveMatch(payload, ctx) {
   const sub = _AM.sub();
   if (sub) {
     if (isLive) {
-      const champ = p.champion || "-";
-      const time = p.game_time || "-";
-      sub.textContent = `${mode.toUpperCase()} - ${champ} - ${time} - phase ${phase}`;
+      // S144-U-832: mode, champion and clock, never the LCU enum.
+      // S144-U-892: the feed's gameMode names a Mayhem game.
+      const _lc = ctx && ctx.liveclient;
+      const _gm = (_lc && typeof _lc === "object") ? _lc.game_mode : null;
+      sub.textContent = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc), _gm);
     } else {
       // Champ-select / loading / between games: no live coach yet.
-      sub.textContent = phase
-        ? `${mode.toUpperCase()} - phase ${phase} - waiting for in-game data`
-        : `${mode.toUpperCase()} - waiting for in-game data`;
+      // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
+      // S144-U-899: a folded queue names the game ("ARAM MAYHEM").
+      // S144-U-902: after a game, the game that ended names it ("URF").
+      sub.textContent = amIdleSubLine(mode, phase, ctx && ctx.queueId, _endedGameMode);
     }
+    _amStampSubState(sub, isLive ? "live" : "idle");
   }
 
   // Step 1 placeholders - surface a few raw fields so the user can
@@ -1818,6 +2187,7 @@ export function renderActiveMatch(payload, ctx) {
         phase === "ChampSelect" ? "champ select - no in-game prompts yet"
         : phase === "GameStart" ? "loading screen - game starts soon"
         : "no in-game session - waiting for next game"));
+      _amCallSpeak(call);
       return;
     }
     // safe() strips the coach inline bracket-markup tags ([t]1:50s[/t],
@@ -1861,9 +2231,16 @@ export function renderActiveMatch(payload, ctx) {
       // leave the panel blank. Operator's complaint "no coach prompts
       // because it doesn't know I'm in game" was partly this - the
       // panel rendered nothing while coach tick was lagging.
+      // S144-U-662: a coach that HAS ticked but has nothing paintable is
+      // not waiting - _amCallIdleLine names which case this is.
+      // S144-U-670: the ui_mock dispatch passes ctx.gate (the fixture's own
+      // mode / liveclient / phase), so the idle wording describes the game
+      // the page depicts; gp above keeps reading state.latest.
       call.innerHTML = "";
-      call.appendChild(_line("RIGHT NOW", "waiting for coach tick..."));
+      const idle = _amCallIdleLine(p, directivesAllowed(_amIdleGateState(ctx, state.latest)));
+      call.appendChild(_line(idle[0], idle[1]));
     }
+    _amCallSpeak(call);
   }
 
   // Operator fix 2026-06-10: owned items resolved ONCE per render and
@@ -1880,7 +2257,7 @@ export function renderActiveMatch(payload, ctx) {
   // once per (sorted ids + mode) tuple. Cache is module-scope in
   // spike_curve.js, so re-mounts during a single CS session don't
   // refetch. Skips silently in TFT / lobby / pre-game (mode not in
-  // _SPK_MODE_MAP or no liveclient).
+  // _SPK_MODE_MAP or no liveclient) and in Arena (S144-U-665).
   _renderSpikeCurveFromCtx(ctx);
   _renderSpikeMarkersFromCtx(ctx, p, ownedIds);
 
@@ -1942,6 +2319,7 @@ function _amDsSyntheticCs(p, ctx) {
   const modeLow = String((ctx && ctx.mode) || "sr").toLowerCase();
   // Mode -> a representative queue_id the relscore panel's _modeForQueue maps
   // back to the same DS mode (sr->420, aram->450, arena->1750).
+  // S144-U-681: brawl -> 420 (SR) on purpose; see _SPK_MODE_MAP.
   const queueId = (modeLow === "aram") ? 450
                 : (modeLow === "arena") ? 1750
                 : 420;
@@ -1998,7 +2376,23 @@ function _amDsSyntheticCs(p, ctx) {
     their_team: theirTeam,
     my_position: myPosition,
     my_owned_items: owned,
+    live_level: _amLiveLevel(p, lc),
   };
+}
+
+// S144-U-675: the operator's live champion level for the relscore and fight
+// model cards (they asked at a fixed 11, the champ-select stand-in): the
+// coach row's level, else the liveclient summary's, as an integer 1..18;
+// 0 when neither holds one (the cards then keep their 11).
+function _amLiveLevel(p, lc) {
+  for (const raw of [p && p.level, lc && lc.level]) {
+    // A number or a numeric string only: Number(true) and Number([13]) are
+    // numbers too.
+    if (typeof raw !== "number" && typeof raw !== "string") continue;
+    const lv = Number(raw);
+    if (Number.isInteger(lv) && lv >= 1 && lv <= 18) return lv;
+  }
+  return 0;
 }
 
 // Find the active player's own allPlayers entry (for owned-item extraction).
@@ -2166,8 +2560,23 @@ function _amRenderDsCluster(p, ctx, isLive) {
 // Keyed by my-champion + enemy roster + mode so a roster swap re-fetches. The
 // cache stores `false` for a resolved no-gap (or flag-off) response so we do
 // not refetch the same key forever.
+// S144-U-630 (the S144-U-629 sibling): only a real answer resolves a key.
+// Before, a failed answer (the route's 503 "DS engine unavailable", any
+// non-2xx) also stored `false`, so the GAP chip never asked again for that
+// roster; a network error was re-asked by every state tick with no back-off;
+// a request that never answered pinned its key for the page life; and a late
+// answer for a roster the page had moved off painted over the current one.
+// Now a request settles as failed after _AM_CAPGAP_TIMEOUT_MS (15 s, aborted),
+// a failed key is held off for _AM_CAPGAP_FAIL_TTL_MS (15 s) and then asks
+// again by itself, at most _AM_CAPGAP_RETRY_MAX times in a row, and an answer
+// paints only while its key is the one the latest render asked for.
 const _AM_CAPGAP_CACHE = {};
-const _AM_CAPGAP_INFLIGHT = {};
+const _AM_CAPGAP_INFLIGHT = {};  // {key: request token}
+const _AM_CAPGAP_FAIL = {};      // {key: {at, fails}}
+const _AM_CAPGAP_TIMEOUT_MS = 15 * 1000;
+const _AM_CAPGAP_FAIL_TTL_MS = 15 * 1000;
+const _AM_CAPGAP_RETRY_MAX = 3;
+let _amCapgapWant = "";
 
 // Axis -> operator-facing label. The backend axis keys are itemization-direct;
 // the labels name the COUNTER the operator should buy/play toward. Mirrors
@@ -2193,6 +2602,9 @@ const AM_MOCK_FIXTURES = {
   sr:        "/data/ui_mock/active_match_sr.json",
   aram:      "/data/ui_mock/active_match_aram.json",
   arena:     "/data/ui_mock/active_match_arena.json",
+  // S144-U-668: the served-shape Arena twin (the recorded live coach row,
+  // no directive lines, game_time_s only; liveclient_summary() output).
+  arena_live: "/data/ui_mock/active_match_arena_live.json",
   mayhem:    "/data/ui_mock/active_match_aram_mayhem.json",
   complete:  "/data/ui_mock/active_match_complete.json",
   brawl:     "/data/ui_mock/active_match_brawl.json",
@@ -2216,7 +2628,8 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   if (!myChamp || !(enemyNames && enemyNames.length) || !mode) return;
   const key = _amCapgapKey(myChamp, enemyNames, mode);
   if (key in _AM_CAPGAP_CACHE || _AM_CAPGAP_INFLIGHT[key]) return;
-  _AM_CAPGAP_INFLIGHT[key] = true;
+  const failed = _AM_CAPGAP_FAIL[key];
+  if (failed && (Date.now() - failed.at) < _AM_CAPGAP_FAIL_TTL_MS) return;
   // UI mock short-circuit (mirrors the champ-select chip): under ?ui_mock=1
   // the chip seeds from the fixture's capability_gap block so the active-
   // match page renders deterministically for the visual-audit ritual (the
@@ -2224,40 +2637,72 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   // page renders; one with no capability_gap block leaves the chip hidden.
   const isMock = !!(typeof document !== "undefined" && document.body
                     && document.body.dataset.uiMock === "1");
+  let mockUrl = null;
   if (isMock) {
-    const mockUrl = amMockFixtureUrl(
+    mockUrl = amMockFixtureUrl(
       (typeof window !== "undefined" && window.location) ? window.location.search : "");
     if (!mockUrl) {
-      _AM_CAPGAP_INFLIGHT[key] = false;
       _AM_CAPGAP_CACHE[key] = false;
       return;
     }
-    fetch(mockUrl, { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      .then((data) => {
-        _AM_CAPGAP_INFLIGHT[key] = false;
-        _AM_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
-        if (_AM_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-      })
-      .catch(() => { _AM_CAPGAP_INFLIGHT[key] = false; _AM_CAPGAP_CACHE[key] = false; });
-    return;
   }
-  fetch("/api/ds-preview", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
-    }),
-  })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _AM_CAPGAP_INFLIGHT[key] = false;
+  const req = {};
+  _AM_CAPGAP_INFLIGHT[key] = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (data) => {
+    if (_AM_CAPGAP_INFLIGHT[key] !== req) return;
+    delete _AM_CAPGAP_INFLIGHT[key];
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    // A served DS answer carries ok: true; a fixture has no ok field.
+    if (data && typeof data === "object" && (isMock || data.ok === true)) {
+      delete _AM_CAPGAP_FAIL[key];
       // null (flag OFF / no gap) -> store `false` so the `in` guard above
       // treats the key as resolved and we stop refetching it.
-      _AM_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
-      if (_AM_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-    })
-    .catch(() => { _AM_CAPGAP_INFLIGHT[key] = false; });
+      _AM_CAPGAP_CACHE[key] = data.capability_gap || false;
+      if (_AM_CAPGAP_CACHE[key] && key === _amCapgapWant) {
+        try { cb && cb(); } catch (_) {}
+      }
+      return;
+    }
+    const fails = ((_AM_CAPGAP_FAIL[key] && _AM_CAPGAP_FAIL[key].fails) | 0) + 1;
+    _AM_CAPGAP_FAIL[key] = { at: Date.now(), fails: fails };
+    if (fails <= _AM_CAPGAP_RETRY_MAX) {
+      setTimeout(() => {
+        if (key === _amCapgapWant) _amFetchCapabilityGap(myChamp, enemyNames, mode, cb);
+      }, _AM_CAPGAP_FAIL_TTL_MS + 100);
+    }
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(null);
+    if (ctl) ctl.abort();
+  }, _AM_CAPGAP_TIMEOUT_MS);
+  const signal = ctl ? ctl.signal : undefined;
+  const start = isMock
+    ? fetch(mockUrl, { cache: "no-store", signal })
+    : fetch("/api/ds-preview", {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
+        }),
+        signal,
+      });
+  start
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))  // RM-2174
+    .then(settle)
+    .catch(() => settle(null));
+}
+
+// S144-U-753: the chip's accessible name: "Capability gap: <axis label>", or
+// the bare "Capability gap" when the answer names no axis. champ_select.js
+// _csvRenderCapabilityGapBlock builds the same name (pinned by
+// tests/snapshot_panels/test_capgap_chip_spoken_s144u753.py).
+export function capabilityGapName(axisLabel) {
+  const a = String(axisLabel || "").trim();
+  return a ? `Capability gap: ${a}` : "Capability gap";
 }
 
 // Pure render helper (exported for the node test). Sets the block's hidden /
@@ -2272,9 +2717,15 @@ export function renderCapabilityGapChip(block, payload) {
     || (axis ? axis.replace(/_/g, " ") : "Gap");
   const verdict = String(payload.verdict || "");
   block.dataset.capgapAxis = axis || "none";
+  // S144-U-753: the chip is one group named by its axis ("Capability gap:
+  // Anti-zone", the label's DOM words, never the CSS upper case); the painted
+  // head says the same and is not read a second time, so the verdict is the
+  // group's only text.
+  block.setAttribute("role", "group");
+  block.setAttribute("aria-label", capabilityGapName(axis ? axisLabel : ""));
   block.hidden = false;
   block.innerHTML = `
-    <div class="capability-gap-head">
+    <div class="capability-gap-head" aria-hidden="true">
       <span class="capability-gap-badge">GAP</span>
       <span class="capability-gap-axis">${escHtml(axisLabel)}</span>
     </div>
@@ -2303,12 +2754,16 @@ function _amRenderCapabilityGap(p, ctx, isLive) {
   const block = (typeof document !== "undefined")
     ? document.getElementById("am-sugg-capability-gap") : null;
   if (!block) return;
+  // S144-U-630: the key the chip wants now; an answer for any other key
+  // (an earlier roster, or none between games) stores but never paints.
+  _amCapgapWant = "";
   if (!isLive) { block.hidden = true; return; }
   const myChamp = (p && p.champion) || "";
   const lc = (ctx && ctx.liveclient) || null;
   const enemyNames = _amCapgapEnemyNames(lc);
   if (!myChamp || !enemyNames.length) { block.hidden = true; return; }
   const mode = String((ctx && ctx.mode) || "sr").toUpperCase();
+  _amCapgapWant = _amCapgapKey(myChamp, enemyNames, mode);
   _amFetchCapabilityGap(myChamp, enemyNames, mode,
     () => renderCapabilityGapChip(block, _AM_CAPGAP_CACHE[_amCapgapKey(myChamp, enemyNames, mode)]));
   const cached = _AM_CAPGAP_CACHE[_amCapgapKey(myChamp, enemyNames, mode)];
@@ -2323,7 +2778,9 @@ function _amRenderCapabilityGap(p, ctx, isLive) {
 // RM-1330: /api/ds-combo answers 400 to any other mode, and state.mode also
 // holds "classic" / "client" / "tft" / "jade" / "unsupported". The engine already
 // scored those as SR, so folding them here keeps the numbers the card showed.
-const _AM_DS_COMBO_MODES = new Set(["SR", "ARAM", "ARENA", "BRAWL"]);
+// S144-U-681: BRAWL is not passed through either. RC's brawl game is scored
+// as SR by its own coach (see _SPK_MODE_MAP), so the card asks SR for it.
+const _AM_DS_COMBO_MODES = new Set(["SR", "ARAM", "ARENA"]);
 
 function _amDsComboMode(ctx) {
   const m = String((ctx && ctx.mode) || "SR").toUpperCase();
@@ -2637,6 +3094,76 @@ function _amMapDropInflight() {
 function _amClock(t) {
   const s = Math.max(0, Math.floor(+t || 0));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+// S144-U-661: the #am-sub subtitle clock. Every coach serves game_time_s
+// (coaches/_base_coach.py mirror_live_stats maps game_seconds onto it) and
+// the header #game-time pill (main.js) reads it first; only the ARAM and
+// Brawl coaches also write a "M:SS" game_time string. Reading game_time
+// alone left a live Arena row's subtitle at "ARENA - Vayne - - -" while the
+// header showed a clock. Same source order and rule as the header, so the
+// two never disagree; "-" when neither field is usable. S144-U-725: whole
+// elapsed seconds (floor), as the game HUD, the coach strings and _amClock
+// count them, never rounded a second ahead (18:27.7 reads 18:27).
+// S144-U-726: the live feed's clock comes first. The TFT coach file is
+// written only when its advice changes (tft/tft_coach_engine.py) and the
+// server fills only blank coach keys from the live summary, so a served row
+// carried coach game_time_s 1074.7 beside liveclient 1086.8 ("18:06"): the
+// header read 17:54 while the overlay read 18:06. Source order, shared with
+// the header (main.js renderHeader): lc.game_time_s (the /api/state
+// liveclient summary, dashboard/_liveclient.py), then the coach's
+// game_time_s; null when neither is a finite number (the caller then falls
+// back to the coach's "M:SS" string). The raw Live Client envelope the
+// ui_mock fixtures carry (gameData.gameTime) is not read: its coach carries
+// the same clock.
+export function amGameClockSeconds(p, lc) {
+  const ok = (v) => typeof v === "number" && Number.isFinite(v);
+  if (lc && typeof lc === "object" && !Array.isArray(lc) && ok(lc.game_time_s)) {
+    return lc.game_time_s;
+  }
+  return p && ok(p.game_time_s) ? p.game_time_s : null;
+}
+
+function _amSubClock(p, lc) {
+  const s = amGameClockSeconds(p, lc);
+  if (s !== null) {
+    const t = Math.max(0, Math.floor(s));
+    return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+  }
+  const g = p && p.game_time;
+  return (typeof g === "string" && g.trim()) ? g.trim() : "-";
+}
+
+// S144-U-662: the CALL pane line when a live coach payload has nothing to
+// paint (immediate, action, next and objective all empty), as [label, value].
+// The Arena coach never writes objective and the server blanks the other
+// three while a game is live (B4), so every live Arena tick reached the old
+// "waiting for coach tick..." line, which claimed the coach had not ticked
+// while the same row carried its clock, round and record. A coach with a
+// clock (the one _amSubClock reads) has ticked: it reads "live calls are off
+// in game" while the B4 client gate is closed, else "no call this tick". A
+// coach with no clock is still waiting.
+// S144-U-670: the state the idle line's B4 gate question is asked about. The
+// ui_mock dispatch (main.js _amMockDispatch) passes ctx.gate built from the
+// fixture it renders, a state-shaped {mode_key, liveclient, lcu}; the live
+// path passes none and the cached envelope answers, as before. Only a plain
+// object counts; anything else falls back to the envelope.
+function _amIdleGateState(ctx, latest) {
+  const g = ctx && typeof ctx === "object" && Object.hasOwn(ctx, "gate") ? ctx.gate : null;
+  return g && typeof g === "object" && !Array.isArray(g) ? g : latest;
+}
+
+// S144-U-678: a row the server marks coaching_disabled (the mode's live
+// coaching is off by policy, dashboard/_state_builder.py
+// _mark_policy_disabled) has no coach running, so neither "waiting" nor
+// "running" is true. Only the literal true counts.
+function _amCallIdleLine(p, allowed) {
+  if (p && p.coaching_disabled === true) {
+    return ["COACH", "off - live coaching is disabled"];
+  }
+  if (_amSubClock(p) === "-") return ["RIGHT NOW", "waiting for coach tick..."];
+  return ["COACH", allowed ? "running - no call this tick"
+                           : "running - live calls are off in game"];
 }
 
 // S144-U-220: the status line for one /api/vision-state answer. The counts
@@ -3042,15 +3569,45 @@ function _amLiveNowMinute(lc) {
 //
 // Re-fetch policy: spike_curve.js memoizes by (sorted ally + enemy ids,
 // mode). One champ-select lock + same mode = one network call.
+// S144-U-610: this strip and the draft-elo chip need the champion index
+// (CHAMPS.byId, items_index.js rc:champs-ready) and an async answer. Both
+// used to wait for the next CHANGED state envelope (the SSE gate drops an
+// identical one; a quiet stream or the ui_mock page sends none), so a render
+// that beat the index kept the empty shell and a landed answer painted
+// nothing. Each strip keeps its newest ctx and re-runs from it on either
+// landing.
+const _AM_LAND = { curve: null, elo: null, wired: false };
+function _amCurveReplay() {
+  if (_AM_LAND.curve) _renderSpikeCurveFromCtx(_AM_LAND.curve[0]);
+}
+function _amDraftEloReplay() {
+  if (_AM_LAND.elo) _renderDraftEloFromCtx(_AM_LAND.elo[0]);
+}
+function _wireAmChampsReady() {
+  if (_AM_LAND.wired || typeof document === "undefined" || !document
+      || typeof document.addEventListener !== "function") return;
+  _AM_LAND.wired = true;
+  document.addEventListener("rc:champs-ready", () => {
+    _amCurveReplay();
+    _amDraftEloReplay();
+  });
+}
+
 function _renderSpikeCurveFromCtx(ctx) {
+  _AM_LAND.curve = [ctx];
+  _wireAmChampsReady();
   const mount = _AM.spikeCurve();
   if (!mount) return;
   const lc = (ctx && ctx.liveclient) || null;
   const modeLow = String((ctx && ctx.mode) || "").toLowerCase();
   const spkMode = _SPK_MODE_MAP[modeLow];
-  if (!spkMode) {
-    // Unsupported mode (TFT / lobby / unknown). Hide the container so
-    // it doesn't reserve 40px of empty space.
+  // S144-U-665: Arena too. /api/spike-curve answers only a 5 v 5 roster and
+  // an Arena lobby is teams of two, so the strip read "power curve
+  // unavailable" all game. The spike MARKERS strip is per champion and keeps
+  // its ARENA mode (_SPK_MODE_MAP stays whole for it).
+  if (!spkMode || spkMode === "ARENA") {
+    // Unsupported mode (TFT / lobby / unknown / Arena). Hide the container
+    // so it doesn't reserve 40px of empty space.
     if (mount.dataset.spkState !== "hidden") {
       mount.dataset.spkState = "hidden";
       mount.style.display = "none";
@@ -3109,11 +3666,12 @@ function _renderSpikeCurveFromCtx(ctx) {
   // (the sparkline still renders the curves).
   const nowMinute = _amLiveNowMinute(lc);
 
-  // Cache-or-fetch. fetchSpikeCurve memoizes; the next state tick will
-  // see the lookup populated.
-  const cached = getCachedSpikeCurve(allyIds, enemyIds, spkMode);
+  // Cache-or-fetch. fetchSpikeCurve memoizes; a cold fetch and a stale
+  // hit's revalidation both repaint through _amCurveReplay when the answer
+  // lands (S144-U-610 cold, S144-U-614 stale).
+  const cached = getCachedSpikeCurve(allyIds, enemyIds, spkMode, _amCurveReplay);
   if (!cached) {
-    fetchSpikeCurve(allyIds, enemyIds, spkMode, null);
+    fetchSpikeCurve(allyIds, enemyIds, spkMode, _amCurveReplay);
     renderSpikeCurve(mount, null, null, null, nowMinute, {});
     return;
   }
@@ -3137,7 +3695,26 @@ function _renderSpikeCurveFromCtx(ctx) {
 // Operator fix 2026-06-10: items are the resolved owned-item IDS (the
 // old p.items read was empty live) and the item-pip count is the
 // FINISHED-item count from ITEM_COSTS, not raw inventory length.
+// S144-U-609: the finished-item count reads ITEM_COSTS, which lands ASYNC
+// (items_index.js rc:item-costs-ready), and the strip's answer lands async
+// too. Both used to wait for the next CHANGED state envelope (the SSE gate
+// drops an identical one; a quiet stream or the ui_mock page sends none), so
+// a pre-cost render kept a 0 count and a landed answer painted nothing. The
+// strip keeps its newest inputs and re-runs from them on either landing.
+const _AM_SPM = { args: null, wired: false };
+function _amSpikeMarkersReplay() {
+  if (_AM_SPM.args) _renderSpikeMarkersFromCtx(..._AM_SPM.args);
+}
+function _wireAmSpikeCostsReady() {
+  if (_AM_SPM.wired || typeof document === "undefined" || !document
+      || typeof document.addEventListener !== "function") return;
+  _AM_SPM.wired = true;
+  document.addEventListener("rc:item-costs-ready", _amSpikeMarkersReplay);
+}
+
 function _renderSpikeMarkersFromCtx(ctx, p, ownedIds) {
+  _AM_SPM.args = [ctx, p, ownedIds];
+  _wireAmSpikeCostsReady();
   const mount = _AM.spikeMarkers();
   if (!mount) return;
   const modeLow = String((ctx && ctx.mode) || "").toLowerCase();
@@ -3157,9 +3734,9 @@ function _renderSpikeMarkersFromCtx(ctx, p, ownedIds) {
   mount.dataset.smState = "live";
   const items = Array.isArray(ownedIds) ? ownedIds : [];
   const itemCount = _amCompletedItemCount(items);
-  const cached = getCachedSpikeMarkers(champ, level, itemCount, spkMode);
+  const cached = getCachedSpikeMarkers(champ, level, itemCount, spkMode, items);
   if (!cached) {
-    fetchSpikeMarkers(champ, level, items, spkMode, itemCount, null);
+    fetchSpikeMarkers(champ, level, items, spkMode, itemCount, _amSpikeMarkersReplay);
     renderSpikeMarkers(mount, null);
     return;
   }
@@ -3175,9 +3752,13 @@ function _renderWardHeatTick(ctx) {
   // ARAM is the single Howling Abyss bridge, so the strip's per-lane
   // TOP/JG/MID/BOT x2-team breakdown is meaningless (6 of 8 cells are
   // permanent dead space - all action is mid). Hide it in ARAM; the MAP
-  // intel MIA roster already carries ARAM vision. SR/Arena keep the strip.
+  // intel MIA roster already carries ARAM vision.
+  // S144-U-663: Arena too. The producer (core/ward_producer.py) records only
+  // Warding Totem / Farsight / Control Ward, all unavailable on map 30, and
+  // Arena has no lanes, so the strip read "no wards yet" all game and polled
+  // /api/ward-heat for nothing. SR (and Brawl, on SR) keep the strip.
   const modeLow = String((ctx && ctx.mode) || "sr").toLowerCase();
-  if (modeLow === "aram") {
+  if (modeLow === "aram" || modeLow === "arena") {
     if (mount.style.display !== "none") mount.style.display = "none";
     return;
   }
@@ -3199,6 +3780,8 @@ function _renderWardHeatTick(ctx) {
 //     ARAM is still a valid 5v5 prior over the same DB)
 //   - any champion fails to resolve to a numeric key
 function _renderDraftEloFromCtx(ctx) {
+  _AM_LAND.elo = [ctx];
+  _wireAmChampsReady();
   const mount = _AM.draftElo();
   if (!mount) return;
   const lc = (ctx && ctx.liveclient) || null;
@@ -3245,7 +3828,7 @@ function _renderDraftEloFromCtx(ctx) {
   }
   const cached = getCachedDraftElo(allyIds, enemyIds, null);
   if (!cached) {
-    fetchDraftElo(allyIds, enemyIds, null, null);
+    fetchDraftElo(allyIds, enemyIds, null, _amDraftEloReplay);
     renderDraftElo(mount, null);
     return;
   }
@@ -3348,6 +3931,41 @@ function _threatRow(pl, mode, level) {
 
   renderThreatDonut(row, champId, itemIds, { level: level | 0 || 11, mode: _amThreatMode(mode) });
   return row;
+}
+
+// S144-U-744: the band said in words on the overlay ACTION line. The glyph is
+// aria-hidden and the bar is a border, so without a word the band is never
+// said. "fight" is the default band (the single caution hue, overlay.css), so
+// it reads "caution"; "good" is a push / clear / secure play, so "opportunity".
+const _AM_CALL_BAND_SPOKEN = { urgent: "urgent", fight: "caution", good: "opportunity" };
+
+// S144-U-744: the overlay CALL says what each line is. overlay.css drops every
+// eyebrow label for data-ink (display:none, so it leaves the accessibility tree
+// too) and carries the ACTION band only on an aria-hidden glyph and a bar, so
+// a screen reader heard bare lines with no kind and no band. On the overlay
+// shell only (the dashboard paints its labels and keeps its rows as they are):
+// each row gains a visually hidden .am-call-sr prefix, "<Kind>:" or
+// "Action, <band>:", read just before the painted text, which stays the one
+// accessible copy of the line (nothing is said twice, and no painted text is
+// aria-hidden). The prefix is a div between the label and the value, so the
+// `> span:first-child` / `> span:last-child` tier rules keep their spans. A
+// row the overlay hides (NEXT) hides it too. The call body's group name,
+// "Coach call", is static in web/index.html on both surfaces (S144-U-769).
+function _amCallSpeak(call) {
+  if (!call || !(document.body && document.body.dataset.shell === "overlay")) return;
+  call.querySelectorAll(":scope > div[data-call-line]").forEach((row) => {
+    const lbl = row.firstElementChild;
+    if (!lbl || row.querySelector(":scope > .am-call-sr")) return;
+    const raw = String(lbl.textContent || "").trim();
+    if (!raw) return;
+    let kind = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+    const band = _AM_CALL_BAND_SPOKEN[row.dataset.callBand];
+    if (band) kind += `, ${band}`;
+    const sr = document.createElement("div");
+    sr.className = "am-call-sr";
+    sr.textContent = `${kind}:`;
+    lbl.after(sr);
+  });
 }
 
 // Set the CALL band glyph + color bar on a value span (RC Overlay Doctrine
@@ -3520,6 +4138,32 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // position), and the first non-owned icon is flagged as the "next" buy.
   if (opts.bm && owned) wrap.classList.add("bm-owned");
   if (opts.bm && opts.next && !owned) wrap.classList.add("bm-next");
+  // S144-U-606: a future pick's fallback tile dims by its border and its
+  // monogram ink (.bm-future, build_module.css); the icon dims inline below.
+  if (!owned && state === "future") wrap.classList.add("bm-future");
+  // S144-U-606: a banded fallback tile draws the icon's 2px plan-colour
+  // stroke (a 1px --border otherwise), from the one colour source: its 1px
+  // border in the plan colour plus a 1px inset shadow. A 2px border would
+  // shrink the tile's content box and lift the bottom-row monogram 1px into
+  // the band's row (measured).
+  const planTile = (tile) => {
+    if (badge) {
+      tile.style.borderColor = badge.color;
+      tile.style.boxShadow = `inset 0 0 0 1px ${badge.color}`;
+    }
+    return tile;
+  };
+  // S144-U-750: a wired icon (the LIVE row's build-order menu button) is
+  // named by installItemRadial with every channel the cell paints - item,
+  // +delta, owned / next buy, band, later, component count - so its painted
+  // parts are hidden from the accessibility tree; read inside the button they
+  // said each fact twice. A static (Meta / Ultimate) icon has no such name
+  // and keeps its parts readable.
+  const wired = !!opts.onOverride;
+  const quiet = (el) => {
+    if (wired) el.setAttribute("aria-hidden", "true");
+    return el;
+  };
   if (id) {
     const ver = (ITEMS && ITEMS.version) || "latest";
     const img = document.createElement("img");
@@ -3539,42 +4183,56 @@ function _dsIcon(r, ownedSet, planState, opts) {
         img.dataset.cdnRetry = "1";
         img.src = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`;
       } else {
-        img.replaceWith(_dsIconFallback(name, id, delta, unit));
+        // S144-U-604: the cell lays its tile's monogram out round the
+        // band and the count (.bm-fb-cell, build_module.css).
+        wrap.classList.add("bm-fb-cell");
+        img.replaceWith(quiet(planTile(_dsIconFallback(name, id, delta, unit))));
       }
     };
     wrap.appendChild(img);
   } else {
-    wrap.appendChild(_dsIconFallback(name, id, delta, unit));
+    wrap.classList.add("bm-fb-cell");
+    wrap.appendChild(planTile(_dsIconFallback(name, id, delta, unit)));
   }
   if (badge) {
-    const pip = document.createElement("div");
-    pip.textContent = badge.label;
-    pip.style.cssText = `position:absolute;left:0;right:0;bottom:18px;text-align:center;font-size:9px;font-weight:700;letter-spacing:0.06em;background:rgba(0,0,0,0.7);color:${badge.color};padding:1px 0;pointer-events:none;`;
-    wrap.appendChild(pip);
+    // S144-U-604: a banded fallback cell moves the band to the top row.
+    wrap.classList.add("bm-banded");
+    // S144-U-602: the state band is the class .bm-state (build_module.css):
+    // --fs-xs, centred on the icon, ink by data-bm-state. It was an inline
+    // 9px band half on the icon and half on the +Ndps line.
+    const band = document.createElement("div");
+    band.className = "bm-state";
+    band.setAttribute("data-bm-state", state);
+    band.textContent = badge.label;
+    wrap.appendChild(band);
   }
   if (owned) {
-    if (opts.bm) {
-      // WP-B3: greyed rows use a compact check glyph (the redundant owned
-      // channel), not the full OWNED badge. String.fromCharCode keeps the source
-      // 7-bit ASCII while rendering the check (repo no-unicode-literal rule).
-      const ck = document.createElement("div");
-      ck.className = "bm-check";
-      ck.setAttribute("aria-label", "owned");
-      ck.textContent = String.fromCharCode(0x2713);
-      wrap.appendChild(ck);
-    } else {
-      const ow = document.createElement("div");
-      ow.textContent = "OWNED";
-      ow.style.cssText = "position:absolute;left:0;right:0;top:14px;text-align:center;font-size:9px;font-weight:700;letter-spacing:0.08em;background:rgba(0,0,0,0.7);color:#5dd47e;padding:2px 0;pointer-events:none;";
-      wrap.appendChild(ow);
-    }
+    // WP-B3: greyed rows use a compact check glyph (the redundant owned
+    // channel), not the full OWNED badge. String.fromCharCode keeps the source
+    // 7-bit ASCII while rendering the check (repo no-unicode-literal rule).
+    // S144-U-601: the one caller (the build rows) always passes opts.bm, so
+    // the inline 9px OWNED band a non-bm caller drew is gone.
+    // S144-U-605: the check is a band (--fs-xs, build_module.css), so an
+    // owned fallback cell moves it to the top row, clear of the monogram.
+    wrap.classList.add("bm-banded");
+    const ck = document.createElement("div");
+    ck.className = "bm-check";
+    ck.setAttribute("aria-label", "owned");
+    ck.textContent = String.fromCharCode(0x2713);
+    wrap.appendChild(ck);
   }
   // WP-B3: partial-component pip + fractional ring - when an unowned planned item
   // already has some of its recipe components owned (componentProgress reads the
   // DDragon `from`-graph). Build-module rows only (opts.bm).
+  // S144-U-603: a cell with a count lays out in two rows on the 44px icon -
+  // the state band on top, the ring (left) and the --fs-xs count (right)
+  // below (.bm-has-pip, build_module.css); the count joins the accessible name.
+  let pipWords = "";
   if (opts.bm && !owned && id) {
     const prog = componentProgress(id, ownedSet);
     if (prog.total && prog.owned > 0 && prog.owned < prog.total) {
+      wrap.classList.add("bm-has-pip");
+      pipWords = `${prog.owned} of ${prog.total} components owned`;
       const pip = document.createElement("div");
       pip.className = "bm-pip";
       pip.textContent = `${prog.owned}/${prog.total}`;
@@ -3605,12 +4263,22 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // adaptive plan, not the static META reference row.
   // S144-U-361: the wired icon is a keyboard menu button; its name carries
   // what the eye reads off the cell (name, +delta, owned / next buy).
+  if (wired) Array.from(wrap.children).forEach(quiet);
   if (opts.onOverride) {
     const bits = [name];
     if (!opts.noDelta) bits.push(`+${(delta || 0).toFixed(0)} ${unit}`);
+    // S144-U-612: the next buy and its band are two channels, so a next buy
+    // the plan marks swap / partial says both; the band word "next" on the
+    // next buy is the same fact and is not named twice.
+    const nextBuy = !owned && opts.bm && opts.next;
     if (owned) bits.push("owned");
-    else if (opts.bm && opts.next) bits.push("next buy");
-    else if (badge) bits.push(badge.label.toLowerCase());
+    else if (nextBuy) bits.push("next buy");
+    if (badge && !(nextBuy && state === "next")) bits.push(badge.name);
+    // S144-U-613: the future dim (icon opacity, .bm-future tile) is the
+    // eye's "the plan holds this for later" cue, so the name says "later";
+    // an owned pick has no dim and no word.
+    if (!owned && state === "future") bits.push("later");
+    if (pipWords) bits.push(pipWords);
     installItemRadial(wrap, id, opts.onOverride, bits.join(", "), name);
   }
   return wrap;
@@ -3658,9 +4326,11 @@ function _defIcon(rec, ownedSet) {
     wrap.appendChild(fallback());
   }
   if (owned) {
+    // S144-U-601: the band is styled by .bm-own-badge (build_module.css) at
+    // the --fs-xs floor, centred on the icon; it was an inline 9px.
     const ow = document.createElement("div");
+    ow.className = "bm-own-badge";
     ow.textContent = "OWNED";
-    ow.style.cssText = "position:absolute;left:0;right:0;top:14px;text-align:center;font-size:9px;font-weight:700;letter-spacing:0.08em;background:rgba(0,0,0,0.7);color:#5dd47e;padding:2px 0;pointer-events:none;";
     wrap.appendChild(ow);
   }
   // S144-U-597: the category caption is styled by .bm-def-cap
@@ -3734,14 +4404,42 @@ function _counterChip(h) {
   return chip;
 }
 
+// S144-U-604: the monogram a fallback tile shows at --fs-xs - the initials
+// of up to three words, skipping a joining word after the first ("Lord
+// Dominik's Regards" LDR, "Blade of The Ruined King" BRK), or the first three
+// letters of a one-word name ("Bloodthirster" Blo). An 8-character slice of
+// the name (the old 9px label) is wider than the 44px tile at 16px.
+const _FB_JOINERS = new Set(["of", "the", "a", "an", "and"]);
+function _fbMonogram(name) {
+  const words = String(name || "").split(/[\s-]+/)
+    .map((w) => w.replace(/[^A-Za-z0-9]/g, ""))
+    .filter((w, i) => w && (i === 0 || !_FB_JOINERS.has(w.toLowerCase())));
+  if (!words.length) return "?";
+  if (words.length === 1) {
+    const w = words[0];
+    return w.charAt(0).toUpperCase() + w.slice(1, 3).toLowerCase();
+  }
+  return words.slice(0, 3).map((w) => w.charAt(0).toUpperCase()).join("");
+}
+
 // S144-U-594: the tile names the scorer's unit, the one the icon it replaces
 // titles (an "ability" pick reads +Nadps either way); a caller with no
 // scorer (the defensive row, delta 0) keeps "dps".
+// S144-U-604: the tile is the class .bm-fb (build_module.css) and shows the
+// monogram (.bm-fb-name) at --fs-xs in --text; it painted the first 8
+// characters at an inline 9px in --text-faint. The full name is the tile's
+// accessible name (role img), so a cell whose band and count fill both rows
+// (the monogram is hidden there) still names its item.
 function _dsIconFallback(name, id, delta, unit) {
   const tile = document.createElement("div");
-  tile.style.cssText = "width:44px;height:44px;border-radius:6px;border:1px solid var(--border, #303040);background:var(--surface-2, #1d1d28);display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--text-faint);text-align:center;line-height:1.1;padding:2px;box-sizing:border-box;";
+  tile.className = "bm-fb";
+  tile.setAttribute("role", "img");
+  tile.setAttribute("aria-label", String(name));
   tile.title = `${name} (+${(delta || 0).toFixed(0)}${unit || "dps"})`;
-  tile.textContent = String(name).slice(0, 8);
+  const mono = document.createElement("span");
+  mono.className = "bm-fb-name";
+  mono.textContent = _fbMonogram(name);
+  tile.appendChild(mono);
   return tile;
 }
 
@@ -3750,10 +4448,13 @@ function _dsIconFallback(name, id, delta, unit) {
 // (web/js/panels/active_match_dscluster.test.mjs). Not part of the page API.
 export const __test = {
   _defIcon,
+  _dsIconFallback,
+  _fbMonogram,
   _champNumericKey,
   _amLiveChampKey,
   _amLiveChampSlug,
   _amDsSyntheticCs,
+  _amLiveLevel,
   _amDsComboMode,
   _amThreatMode,
   _amThreatEnemies,
@@ -3774,4 +4475,7 @@ export const __test = {
   _renderSpikeMarkersFromCtx,
   _renderSpikeCurveFromCtx,
   _amLiveNowMinute,
+  _amSubClock,
+  _amCallIdleLine,
+  _amIdleGateState,
 };

@@ -260,7 +260,8 @@ class TestQueueNameMap(unittest.TestCase):
         # 2026-05-24 (#89): live Arena queue is 1750 (Arena 3x6 CHERRY).
         # 1700 retired from /lol-game-queues/v1/queues catalog; the agent
         # name-map drops 1700 entirely - legacy alias retained only in
-        # _CSV_QUEUE_NAMES (dashboard JS) for replay/history match data.
+        # web/js/lib/queue_names.js QUEUE_NAMES (dashboard JS, S144-U-901)
+        # for replay/history match data.
         self.assertEqual(agent._LOBBY_QUEUE_NAMES[1750], "Arena")
         self.assertNotIn(1700, agent._LOBBY_QUEUE_NAMES)
         self.assertNotIn(1710, agent._LOBBY_QUEUE_NAMES)

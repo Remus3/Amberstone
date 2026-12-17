@@ -110,8 +110,11 @@ class PanelJsTests(unittest.TestCase):
 
     def test_mode_map(self):
         for pair in ('sr: "SR"', 'classic: "SR"', 'aram: "ARAM"',
-                     'arena: "ARENA"', 'cherry: "ARENA"', 'brawl: "BRAWL"'):
+                     'arena: "ARENA"', 'cherry: "ARENA"', 'brawl: "SR"'):
             self.assertIn(pair, self.js)
+        # S144-U-681: RC's brawl game rides SR items (its coach scores it as
+        # SR); BRAWL would make the engine filter to DDragon map 35.
+        self.assertNotIn('brawl: "BRAWL"', self.js)
 
     def test_friendly_degraded_copy(self):
         # Repo Error Handling rule: never a raw error string in a

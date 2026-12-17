@@ -12,12 +12,17 @@
 import test from "node:test";
 import assert from "node:assert";
 
-import { renderCapabilityGapChip } from "./active_match.js";
+import { capabilityGapName, renderCapabilityGapChip } from "./active_match.js";
 
 // Minimal fake element: a plain object with settable hidden / dataset /
-// innerHTML. No real DOM - the helper only touches those three properties.
+// innerHTML plus a setAttribute that records into `attrs` (S144-U-753: the
+// shown chip is a named group). No real DOM.
 function fakeBlock() {
-  return { hidden: undefined, dataset: {}, innerHTML: "" };
+  const attrs = {};
+  return {
+    hidden: undefined, dataset: {}, innerHTML: "", attrs,
+    setAttribute(k, v) { attrs[k] = String(v); },
+  };
 }
 
 const ZONE_CONTROL_PAYLOAD = {
@@ -82,4 +87,34 @@ test("renderCapabilityGapChip: escapes HTML in the verdict", () => {
   renderCapabilityGapChip(block, { applies: true, top_gap: "poke", verdict: "<script>x</script>" });
   assert.ok(!block.innerHTML.includes("<script>"), "raw script tag must be escaped");
   assert.ok(block.innerHTML.includes("&lt;script&gt;"));
+});
+
+// S144-U-753: the shown chip is one group named by its axis label, and the
+// painted head (badge + axis) is hidden from the accessibility tree.
+test("renderCapabilityGapChip: the shown chip is a group named by its axis", () => {
+  const block = fakeBlock();
+  renderCapabilityGapChip(block, ZONE_CONTROL_PAYLOAD);
+  assert.strictEqual(block.attrs.role, "group");
+  assert.strictEqual(block.attrs["aria-label"], "Capability gap: Anti-zone");
+  assert.ok(
+    /class="capability-gap-head" aria-hidden="true"/.test(block.innerHTML),
+    "the painted head is not read beside the group name",
+  );
+  assert.ok(!/capability-gap-verdict"[^>]*aria-hidden/.test(block.innerHTML),
+    "the verdict stays readable");
+});
+
+test("renderCapabilityGapChip: an unmapped or absent axis still names the group", () => {
+  const block = fakeBlock();
+  renderCapabilityGapChip(block, { applies: true, top_gap: "burst_threat", verdict: "x" });
+  assert.strictEqual(block.attrs["aria-label"], "Capability gap: burst threat");
+  const bare = fakeBlock();
+  renderCapabilityGapChip(bare, { applies: true, verdict: "x" });
+  assert.strictEqual(bare.attrs["aria-label"], "Capability gap");
+});
+
+test("capabilityGapName: label or bare name", () => {
+  assert.strictEqual(capabilityGapName("Anti-heal"), "Capability gap: Anti-heal");
+  assert.strictEqual(capabilityGapName(""), "Capability gap");
+  assert.strictEqual(capabilityGapName(null), "Capability gap");
 });

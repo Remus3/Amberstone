@@ -58,8 +58,9 @@ TRAPS the grader encodes (measured in source 2026-10-30, before any game):
   (The ``_csvComputeSig`` render gate does NOT cause this: ``_csvScheduleRender``
   clears the section signature before every post-fetch re-render.)
 - The strip's ``empty`` state ("no ordered build") is unreachable from the
-  fetch path (``build_order.js`` caches only an ok, non-empty order), so a
-  route that answers no order leaves ``computing...`` up for good. A strip
+  fetch path (``build_order.js`` caches only an ok, non-empty order). Since
+  S144-U-945 a route that fails or answers no order reads ``failed``
+  ("build order unavailable right now"), INCONCLUSIVE like ``empty``. A strip
   still ``loading`` is INCONCLUSIVE, never FAIL: the page's build-order cache
   key needs the archetype, which the snippet cannot read.
 - SR ONLY: ``renderChampSelectView`` calls ``_csvRenderSuggestions`` (which
@@ -95,15 +96,6 @@ SEQ_TAG = "ORDERED SEQUENCE"
 MAX_RE = re.compile(r"^Max: [QWER]( > [QWER])*$")
 ULT_RE = re.compile(r"^Ult: [0-9]+(/[0-9]+)*$")
 CARDS = ("ds_skill_order", "personal_build", "build_seq")
-
-# web/js/panels/personal_build.js _PBW_MODE_MAP (pinned by the tests); any other
-# queue falls back to "sr", as pbwModeForQueue does.
-PBW_MODE_MAP = {
-    450: "aram", 920: "aram", 2400: "aram",
-    1750: "arena", 1700: "arena", 1710: "arena",
-    400: "sr", 420: "sr", 430: "sr", 440: "sr",
-    830: "sr", 840: "sr", 850: "sr",
-}
 
 SNIPPET = r"""async () => {
   const $ = (id) => document.getElementById(id);
@@ -145,9 +137,11 @@ SNIPPET = r"""async () => {
       }
     } catch (_) {}
   }
-  const PBW_MODES = { 450: "aram", 920: "aram", 2400: "aram", 1750: "arena",
-    1700: "arena", 1710: "arena" };
-  const pbwMode = lcu ? (PBW_MODES[lcu.queue_id] || "sr") : null;
+  // S144-U-910: the card asks the layout's own mode (champ_select.js
+  // _csvDetectMode, stamped as the section's data-cs-mode), so read that,
+  // never a second queue table.
+  const csView = $("view-champ-select");
+  const pbwMode = lcu ? ((csView && csView.dataset.csMode) || "sr") : null;
   // the PAGE'S OWN cache: same URL as the page's import, so the same module instance
   let dsso_payload = null, pbw_payload = null, cache_error = null;
   if (slug) {
@@ -240,12 +234,38 @@ def _shown(b) -> bool | None:
     return bool(b.get("visible")) and w > 0 and h > 0
 
 
+# S144-U-905: champ_select.js _csvQueueFamily reads the family from
+# lib/cs_adaptation.js CS_ADAPT_MODE (held equal to core/queue_modes.py); these
+# are that table's aram and arena keys, pinned against core.queue_modes by
+# tests/test_gated_g101_cs_cards.py. This tool runs standalone, so it keeps a
+# copy instead of importing core.
+ARAM_QUEUES = frozenset({450, 720, 920, 2400, 2401, 2403, 2405, 2410, 2450})
+ARENA_QUEUES = frozenset({1700, 1710, 1750})
+_DECIMAL_ID = re.compile(r"[1-9][0-9]{0,8}")
+_MAX_SAFE_INT = 2 ** 53 - 1
+
+
+def _queue_id(v) -> int | None:
+    """lib/queue_names.js queueIdOf: a positive integer or its plain decimal string."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float):
+        if not v.is_integer():
+            return None
+        v = int(v)
+    if isinstance(v, int):
+        return v if 0 < v <= _MAX_SAFE_INT else None
+    if isinstance(v, str) and _DECIMAL_ID.fullmatch(v):
+        return int(v)
+    return None
+
+
 def detect_mode(queue_id, is_aram) -> str:
     """champ_select.js _csvDetectMode: the strip's data-mode."""
-    q = int(queue_id) if _is_num(queue_id) else 0
-    if q in (1700, 1710, 1750):
+    q = _queue_id(queue_id)
+    if q in ARENA_QUEUES:
         return "arena"
-    if is_aram is True or q in (450, 920, 2400):
+    if is_aram is True or q in ARAM_QUEUES:
         return "aram"
     return "sr"
 
@@ -342,9 +362,15 @@ def grade_seq(card: dict, slug, mode, page_age) -> tuple[str, str]:
     state = card.get("state")
     if state == "loading":
         return "INCONCLUSIVE", (f"{name}: still 'computing...' at page age {page_age:.0f} s "
-                                "(the route may have answered no order; see RM-1163)")
+                                "(the request may still be out; a failed one reads "
+                                "'unavailable' since S144-U-945)")
     if state == "empty":
         return "INCONCLUSIVE", f"{name}: 'no ordered build' (data state, not a render fault)"
+    if state == "failed":
+        # S144-U-945: the route failed (refused, non-2xx, no usable row or
+        # hung past the abort): an engine / route state, not a render fault.
+        return "INCONCLUSIVE", (f"{name}: 'build order unavailable right now' "
+                                "(the /api/build-order request failed)")
     shown = _shown(card.get("box"))
     if shown is None:
         return "INCONCLUSIVE", f"{name}: box not captured"

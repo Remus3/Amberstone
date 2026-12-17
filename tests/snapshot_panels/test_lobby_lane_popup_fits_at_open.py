@@ -121,15 +121,18 @@ def test_opening_from_a_view_scrolled_to_its_end_fits(mock_server, pw_browser, v
 def test_a_scroll_that_leaves_the_flipped_popup_whole_keeps_it_open(
         mock_server, pw_browser):
     """Control for the RM-1422 scroll-away close: at 923x1280 the view
-    scrolls 30 px, and the popup below the pair is still whole after it, so
-    it stays open with focus on its cell."""
+    scrolls, and after a 30 px scroll the popup below the pair is still
+    whole, so it stays open with focus on its cell. S144-U-797: the wheel is
+    30 px, not 600; the view used to clamp it at 30, but the ui_mock page now
+    paints four YOUR MAINS rows, so 600 px carries the popup out of view and
+    it closes, as RM-1422 rules."""
     ctx, page, errors, posts = _open_lobby(pw_browser, mock_server, (923, 1280))
     try:
         st = _open(page, "pointer")
         assert st["below"] and st["scroll"] == 0, st
         box = page.locator("#lv-lane-primary").bounding_box()
         page.mouse.move(box["x"] + 5, st["popup"]["bottom"] + 40)
-        page.mouse.wheel(0, 600)
+        page.mouse.wheel(0, 30)
         page.wait_for_function(
             "() => document.getElementById('view-lobby').scrollTop > 0",
             timeout=5_000)

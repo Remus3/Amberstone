@@ -50,7 +50,7 @@ _HIT_FLOOR = 42
 # WHY comment at its source line in champ_select_view.css.
 _FONT_EXCEPTIONS = {
     ".csv-bench-empty": 13,                    # ARAM reroll empty-state copy (item 178)
-    ".csv-build-spell.is-swapped::after": 10,  # 10px corner swap-dot micro-badge
+    ".csv-build-spell-swap::after": 10,        # 10px corner swap-dot micro-badge (S144-U-786: on the wrapper, an img draws no ::after)
     ".csv-build-spell.empty": 11,              # empty-slot placeholder glyph
     ".csv-duo-cell-tag": 11,                    # Arena ME/ALLY badge (item 178, C1)
     ".csv-arena-cell-name": 13,                # Arena dense-column champ name (C1)

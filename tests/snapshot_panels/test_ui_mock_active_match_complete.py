@@ -28,7 +28,7 @@ Contract pinned here:
     the Daemon Slayer row and no full-inventory line.
 
 Drive path: /?ui_mock=1&mode=<m>[&overlay=1]#active-match with an empty
-/api/state; the landed render stamps "phase InProgress" into #am-sub.
+/api/state; the landed render stamps data-am-state="live" on #am-sub.
 """
 import pytest
 
@@ -78,8 +78,8 @@ def _open(pw_browser, mock_server, mode: str, extra: str = ""):
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     page.wait_for_function(
@@ -97,7 +97,7 @@ def test_complete_build_paints_the_module_not_the_scaffold(
                               _SURFACES[surface])
     try:
         assert page.evaluate("document.getElementById('am-sub').textContent") \
-            == "SR - Jinx - 31:20 - phase InProgress"
+            == "SR - Jinx - 31:20"
         r = page.evaluate(_BUILD_JS)
         assert _SCAFFOLD not in r["text"], r["text"][:200]
         assert r["labels"] == _ROW_LABELS, r["labels"]

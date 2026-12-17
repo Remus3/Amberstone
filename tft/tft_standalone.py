@@ -54,6 +54,7 @@ from pathlib import Path
 
 from core.loopback_http import open_local
 from tft import local_player as _lp
+from tft import tft_set as _tft_set
 
 _log = logging.getLogger("rc.tft.standalone")
 
@@ -371,15 +372,142 @@ _SET_SUFFIX = re.compile(r"\d+(?:_[A-Za-z0-9]+)?$")
 
 
 def clean_unit_name(raw) -> str:
-    """``DA_18_Yorick`` -> ``Yorick``; ``DA_Gromp18_AP`` -> ``Gromp``.
+    # DA_18_KhaZix -> "Kha'Zix", DA_18_Sentry -> "Pebbles": the game's name
+    # for the id from the ingested set data (_unit_display_names), else the
+    # split (_split_unit_name). ASCII, at most 40 chars, like clean_item_name
+    # (the name reaches the coach prompt, the coach engine and the dashboard).
+    """Return the board name of a TFT unit id ("" for a non-id)."""
+    if not isinstance(raw, str) or not raw:
+        return ""
+    return (_unit_display_names().get(raw) or _roster_unit_name(raw)
+            or _split_unit_name(raw))
+
+
+def _split_unit_name(raw: object) -> str:
+    """``DA_18_Yorick`` -> ``Yorick``; ``DA_Gromp18_AP`` -> ``Gromp``;
+    ``TFT17_TwistedFate`` -> ``TwistedFate``.
     ASCII, at most 40 chars, like ``clean_item_name`` (the name reaches the
     coach prompt and the dashboard)."""
     if not isinstance(raw, str) or not raw:
         return ""
     raw = raw.encode("ascii", "ignore").decode("ascii")
+    m = _TFT_UNIT_PREFIX.match(raw)
+    if m:
+        # S144-U-796: the set lives in the prefix, so the tail is the unit;
+        # the suffix rule read "17_TwistedFate" as a set suffix -> "TFT".
+        return raw[m.end():][:40]
     s = _DA_PREFIX.sub("", raw)
     s = _SET_SUFFIX.sub("", s)
     return (s or raw)[:40]
+
+
+# S144-U-796: every set before 18 names a unit TFT<n>_<Name> (the
+# CommunityDragon apiName; scripts/team_planner_sync.py _UNIT_ID_RE), and the
+# split served every one as "TFT". Set 17 (still offered, queue 6110) has no
+# cdragon units file, so a TFT<n>_ id reads set n's own roster
+# (tft_set<n>_meta.json champions_set<n>, CommunityDragon's names) by a
+# letters-and-digits key, plus the two short forms the client's ids use for
+# "The Mighty Mech" and "Nunu & Willump". A key two roster names share is
+# dropped; a roster is never lent to another set. Cached per set; never
+# raises.
+_TFT_UNIT_PREFIX = re.compile(r"^TFT(\d{1,3})_(?=.)")
+_ROSTER_NAMES: dict = {}
+_roster_names_lock = threading.Lock()
+
+
+def _roster_key(text: str) -> str:
+    return "".join(c for c in text.lower() if c.isascii() and c.isalnum())
+
+
+def _roster_unit_name(raw: str) -> str:
+    """Return the set roster's name for a ``TFT<n>_`` id, else ""."""
+    m = _TFT_UNIT_PREFIX.match(raw)
+    if not m:
+        return ""
+    key = _roster_key(raw[m.end():])
+    return _roster_names(int(m.group(1))).get(key, "") if key else ""
+
+
+def _roster_names(set_no: int) -> dict:
+    with _roster_names_lock:
+        names = _ROSTER_NAMES.get(set_no)
+        if names is None:
+            names = _ROSTER_NAMES[set_no] = _build_roster_names(set_no)
+        return names
+
+
+def _build_roster_names(set_no: int) -> dict:
+    """Map each roster key of set ``set_no`` to its name ({} if unread)."""
+    try:
+        path = _tft_set.meta_dir() / f"tft_set{set_no}_meta.json"
+        roster = _tft_set.load_json_file(path).get(f"champions_set{set_no}")
+    except (OSError, AttributeError, ValueError):
+        return {}
+    by_key: dict = {}
+    for entry in roster if isinstance(roster, list) else []:
+        name = _display_name(entry)
+        if not name:
+            continue
+        keys = {_roster_key(name)}
+        if name.lower().startswith("the "):
+            keys.add(_roster_key(name[4:]))
+        if " & " in name:
+            keys.add(_roster_key(name.split(" & ", 1)[0]))
+        for k in keys:
+            if k:
+                by_key.setdefault(k, set()).add(name)
+    return {k: next(iter(v)) for k, v in by_key.items() if len(v) == 1}
+
+
+# S144-U-793: the split kept what the id carries and nothing else, so 18 of
+# the 74 Set 18 units reached the live board as "KhaZix", "MasterYi_AD",
+# "Sentry" (the game's "Pebbles") or "Lux_Moonbeam" beside a Post Game Review
+# (EOG names) reading "Kha'Zix" / "Pebbles", and the coach engine
+# (tft/engine/comps.py resolve_unit_api) resolved only 56 of the 74. A unit
+# row is keyed by the id the client sends, and the recorded EOG names match
+# the set data's row 63 of 63, so the id's own row wins whatever it spells
+# (unlike an item, see _ITEM_NAMES). An id with no usable row, or rows that
+# disagree across set files, keeps the split. Built once per process, under
+# a lock; never raises.
+_UNIT_NAMES: dict = {"map": None}
+_unit_names_lock = threading.Lock()
+
+
+def _unit_display_names() -> dict:
+    """Return the unit id -> game unit name map, built on first use."""
+    with _unit_names_lock:
+        if _UNIT_NAMES["map"] is None:
+            _UNIT_NAMES["map"] = _build_unit_display_names()
+        return _UNIT_NAMES["map"]
+
+
+def _build_unit_display_names() -> dict:
+    """Read every ingested CDragon set file's ``units``; never raises."""
+    by_id: dict = {}
+    try:
+        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
+    except OSError:
+        paths = []
+    for path in paths:
+        units = _tft_set.load_json_file(path).get("units")
+        for u in units if isinstance(units, list) else []:
+            if isinstance(u, dict) and isinstance(u.get("apiName"), str):
+                by_id.setdefault(u["apiName"], set()).add(
+                    _display_name(u.get("name")))
+    # an id whose rows do not agree on one usable name keeps its split
+    return {k: next(iter(v)) for k, v in by_id.items()
+            if len(v) == 1 and next(iter(v))}
+
+
+def _display_name(name: object) -> str:
+    # a curly apostrophe made straight, ASCII, single-spaced, at most 40
+    # chars; "" when unusable
+    """Return a set data name as the board shows it."""
+    if not isinstance(name, str):
+        return ""
+    name = name.replace(chr(0x2019), "'").encode("ascii", "ignore").decode("ascii")
+    name = " ".join(name.split())
+    return name if len(name) <= _ITEM_NAME_MAX else ""
 
 
 _ITEM_PREFIX = re.compile(r"^(?:DA_|TFT\d*_Item_|TFT\d*_)(?:\d+_)?")
@@ -395,12 +523,105 @@ _ITEM_SMALL_WORDS = frozenset({"Of", "The", "And"})
 
 
 def clean_item_name(raw) -> str:
+    # DA_GuinsoosRageblade -> "Guinsoo's Rageblade": the game's own item name
+    # from the ingested set data (_item_display_names) where it spells the
+    # id's split or is a DA_ id's own row, else the split (_split_item_name).
+    # ASCII, at most 40 chars.
+    """Return the board name of a TFT item id ("" for a non-id)."""
+    split = _split_item_name(raw)
+    if not split:
+        return ""
+    names = _item_display_names()
+    if raw in names["id"]:
+        return names["id"][raw] or split
+    return names["split"].get(split, split)
+
+
+# S144-U-792: the split cannot know the punctuation or case an id drops, so
+# the live board read "Guinsoos Rageblade" / "BF Sword" beside a Post Game
+# Review (EOG display names) reading "Guinsoo's Rageblade" / "B.F. Sword".
+# The set data's name is taken only when it folds to the split's letters and
+# digits: it restores what the id dropped and never renames an item (an Ornn
+# artifact keeps the split; a DA_ id is the S144-U-795 exception below). The
+# id's own entry wins
+# (DA_Component_TearOfTheGoddess is "Tear Of The Goddess", the recorded EOG
+# string, though TFT_Item_TearOfTheGoddess is "Tear of the Goddess"), and an
+# id the data names otherwise keeps its split (TFT_Item_RapidFireCannon is
+# "Red Buff" there, so never "Rapid Firecannon" off DA_Artifact_'s split); an
+# id the data lacks (DA_KrakensFury_Radiant spelled another way) takes the
+# name of its split only when every id with that split agrees.
+# S144-U-795 ruling: a DA_ id's own row wins even when it does not spell
+# the split (DA_18_EmblemSlayer is "Ravager Emblem", DA_Lucky718 "Lucky 7"):
+# that row equals the recorded EOG string for 77 of 77 recorded DA_ ids.
+# Every other prefix keeps the letters-only rule above. Built once per
+# process, under a lock.
+_ITEM_NAMES: dict = {"map": None}
+_item_names_lock = threading.Lock()
+_FOLD_DROP = re.compile(r"[^0-9a-z]")
+_ITEM_NAME_MAX = 40
+
+
+def _fold_name(s: str) -> str:
+    """Return the letters and digits of ``s``, case-folded."""
+    return _FOLD_DROP.sub("", s.casefold())
+
+
+def _item_display_names() -> dict:
+    """Return the id and split -> game item name maps, built on first use."""
+    with _item_names_lock:
+        if _ITEM_NAMES["map"] is None:
+            _ITEM_NAMES["map"] = _build_item_display_names()
+        return _ITEM_NAMES["map"]
+
+
+def _build_item_display_names() -> dict:
+    """Read every ingested CDragon set file; never raises."""
+    by_id: dict = {}
+    named: dict = {}
+    try:
+        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
+    except OSError:
+        paths = []
+    for path in paths:
+        items = _tft_set.load_json_file(path).get("items")
+        for it in items if isinstance(items, list) else []:
+            if isinstance(it, dict):
+                _add_item_display_name(by_id, named, it.get("apiName"),
+                                       it.get("name"))
+    # an id whose entries do not agree on one name keeps its split ("")
+    return {"id": {k: next(iter(v)) if len(v) == 1 else ""
+                   for k, v in by_id.items()},
+            "split": {k: next(iter(v)) for k, v in named.items() if len(v) == 1}}
+
+
+def _add_item_display_name(by_id: dict, named: dict, api: object,
+                           name: object) -> None:
+    """Record ``name`` for ``api``'s split when it spells the same letters."""
+    split = _split_item_name(api)
+    if not split:
+        return
+    name = name if isinstance(name, str) else ""
+    name = name.replace(chr(0x2019), "'").encode("ascii", "ignore").decode("ascii")
+    name = " ".join(name.split())
+    if len(name) > _ITEM_NAME_MAX:
+        name = ""
+    spelled = bool(name) and _fold_name(name) == _fold_name(split)
+    # S144-U-795: a DA_ id (the client's live form) takes its own row even
+    # when the name is not the split's letters; never lent through the split
+    by_id.setdefault(api, set()).add(
+        name if spelled or api.startswith("DA_") else "")
+    if spelled:
+        named.setdefault(split, set()).add(name)
+
+
+def _split_item_name(raw: object) -> str:
     """``DA_18_EmblemFloraFatalis`` -> ``Flora Fatalis Emblem`` (the repo's
     "<Trait> Emblem" form, tft_placement.display_from_id);
     ``DA_Component_TearOfTheGoddess`` -> ``Tear of the Goddess``;
     ``DA_GiantSlayer_Radiant`` -> ``Radiant Giant Slayer``;
     ``DA_SteadfastHeart`` -> ``Steadfast Heart``. ASCII, at most 40 chars.
-    Apostrophes are not restored (``Guinsoos Rageblade``)."""
+    Apostrophes are not restored here (``Guinsoos Rageblade``); the set
+    data restores them in ``clean_item_name``."""
     if not isinstance(raw, str) or not raw:
         return ""
     s = _ITEM_CATEGORY.sub("", _ITEM_PREFIX.sub("", raw))

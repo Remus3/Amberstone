@@ -147,7 +147,9 @@ def test_schema_documents_why_and_validates_the_payload():
 
 def _refresh_health_src() -> str:
     src = (ROOT / "web" / "js" / "main.js").read_text(encoding="utf-8")
-    i = src.index('fetch("/api/health/all")')
+    # S144-U-650: the fetch now passes an abort signal, so the anchor is
+    # the call head, not the bare one-argument call.
+    i = src.index('fetch("/api/health/all"')
     return src[i:i + 1500]
 
 

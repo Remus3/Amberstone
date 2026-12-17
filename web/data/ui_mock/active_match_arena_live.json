@@ -1,0 +1,1369 @@
+{
+  "mock": true,
+  "note": "Active Match Arena SERVED-SHAPE twin (S144-U-668), activated via ?ui_mock=1&mode=arena_live. coach is the recorded live Arena row verbatim (tests/snapshot_panels/fixtures/arena_served.json: no immediate / next, B4 imperatives null, game_time_s only). liveclient is dashboard/_liveclient.py liveclient_summary() output over a synthetic Live Client envelope that reproduces that row through coaches/arena_coach.py _parse_arena_state. Provenance and pins: tests/snapshot_panels/test_ui_mock_arena_live_twin_s144u668.py. The directive audit fixture is active_match_arena.json.",
+  "mode": "arena",
+  "phase": "InProgress",
+  "coach": {
+    "mode": "arena",
+    "action": null,
+    "round_strategy": null,
+    "fight_rule": null,
+    "augment_advice": "Spectate opponent augments this round. At next camp: prioritize damage amp (Cut Down vs 100% HP enemies) or CC utility (Sudden Impact post-dash). Avoid conditional augments.",
+    "anvil_advice": "N/A - dead. At next camp phase: complete BotRK -> Rageblade -> Wit's End core. If gold tight, buy Negatron Cloak vs [E]Hwei magic burst or Quicksilver Sash vs [E]Seraphine R chain.",
+    "target_priority": null,
+    "risk": null,
+    "teams": [
+      {
+        "name": "Vayne",
+        "hp_pct": 0,
+        "is_you": true,
+        "is_partner": false,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Gluttonous Greaves",
+          "Dragonheart",
+          "Bloodthirster",
+          "Blade of The Ruined King",
+          "Guinsoo's Rageblade",
+          "Phantom Dancer",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Teemo",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Night Harvester",
+          "Wooglet's Witchcap",
+          "Liandry's Anguish",
+          "Malignance",
+          "Morellonomicon",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Caitlyn",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Berserker's Greaves",
+          "Hexbolt Companion",
+          "Infinity Edge",
+          "Kraken Slayer",
+          "Guinsoo's Rageblade",
+          "Blade of The Ruined King",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Viego",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Berserker's Greaves",
+          "Regicide",
+          "The Collector",
+          "Trinity Force",
+          "Reaper's Toll",
+          "Dragonheart",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Syndra",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Innervating Locket",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Kai'Sa",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Berserker's Greaves",
+          "Cryptbloom",
+          "Shadowflame",
+          "Fulmination",
+          "Luden's Echo",
+          "Voltaic Cyclosword",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Hwei",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Gluttonous Greaves",
+          "Pyromancer's Cloak",
+          "Blackfire Torch",
+          "Liandry's Anguish",
+          "Shadowflame",
+          "Rabadon's Deathcap",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Ekko",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Gluttonous Greaves",
+          "Wooglet's Witchcap",
+          "Liandry's Anguish",
+          "Blackfire Torch",
+          "Pyromancer's Cloak",
+          "Lich Bane",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Renekton",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Titanic Hydra",
+          "Heartsteel",
+          "Duskblade of Draktharr",
+          "Mercury's Treads",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Aurora",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Sorcerer's Shoes",
+          "Night Harvester",
+          "Luden's Echo",
+          "Stormsurge",
+          "Rabadon's Deathcap",
+          "Void Staff",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Pantheon",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Mercury's Treads",
+          "Regicide",
+          "The Collector",
+          "Infinity Edge",
+          "Eclipse",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Gragas",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Sorcerer's Shoes",
+          "Runecarver",
+          "Stormsurge",
+          "Lich Bane",
+          "Night Harvester",
+          "Rabadon's Deathcap",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Nautilus",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Locket of the Iron Solari",
+          "Cruelty",
+          "Thornmail",
+          "Mercury's Treads",
+          "Zeke's Convergence",
+          "Force of Nature",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Draven",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Galeforce",
+          "The Collector",
+          "Gambler's Blade",
+          "Infinity Edge",
+          "Hamstringer",
+          "Berserker's Greaves",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Renata Glasc",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Ionian Boots of Lucidity",
+          "Echoes of Helia",
+          "Imperial Mandate",
+          "Knight's Vow",
+          "Mikael's Blessing",
+          "Cloak of Starry Night",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Seraphine",
+        "hp_pct": 100,
+        "is_you": false,
+        "is_partner": false,
+        "is_dead": false,
+        "is_next_opponent": false,
+        "items": [
+          "Ionian Boots of Lucidity",
+          "Wooglet's Witchcap",
+          "Seraph's Embrace",
+          "Runecarver",
+          "Void Staff",
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Jinx",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Arcane Sweeper"
+        ]
+      },
+      {
+        "name": "Leona",
+        "hp_pct": 0,
+        "is_you": false,
+        "is_partner": true,
+        "is_dead": true,
+        "is_next_opponent": false,
+        "items": [
+          "Force Of Entropy",
+          "Arcane Sweeper"
+        ]
+      }
+    ],
+    "round": "~11",
+    "rank": "?",
+    "alive_teams": 6,
+    "hp_pct": 3,
+    "augment_select": true,
+    "aug_take": "Critical Shard",
+    "aug_why": "Vayne with Guinsoo's Rageblade and high attack speed benefits massively from critical strikes to amplify her burst damage and proc True Damage more frequently.",
+    "aug_plan": "Position Vayne to kite and auto-attack targets constantly, letting critical hits trigger Rageblade stacks faster and maximize her True Damage procs from Blade of The Ruined King while maintaining distance with Phantom Dancer's movespeed.",
+    "augment_choices": [
+      "Critical Shard",
+      "Unbreakable Shard",
+      "Attack Damage Shard"
+    ],
+    "augments_picked": [],
+    "augments_source": "haiku_rec",
+    "choices": [],
+    "wins": 5,
+    "losses": 9,
+    "game_time_s": 1107.716796875,
+    "camp_phase": false,
+    "champion": "Vayne",
+    "ally_spells": {},
+    "kda": "5/9/5",
+    "level": 15,
+    "gold": 250,
+    "item_build": "Reaper's Toll, Hamstringer, Kraken Slayer, Hexbolt Companion, Fulmination, Darksteel Talons"
+  },
+  "liveclient": {
+    "game_time_s": 1107,
+    "game_time": "18:27",
+    "level": 15,
+    "ability_ranks": null,
+    "gold": 250,
+    "hp": 57,
+    "hp_max": 1880,
+    "mana": 696,
+    "mana_max": 696,
+    "stats": {
+      "ability_haste": 0,
+      "move_speed": 0,
+      "armor": 0,
+      "magic_resist": 0,
+      "attack_damage": 0,
+      "ability_power": 0,
+      "resource_type": "MANA"
+    },
+    "kda": "5/9/5",
+    "cs": 0,
+    "champion": "Vayne",
+    "players": [
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 0,
+        "is_active": true
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 0,
+        "is_active": false
+      }
+    ],
+    "kill_participation_pct": "33%",
+    "game_mode": "CHERRY",
+    "owned_items": [
+      "Gluttonous Greaves",
+      "Dragonheart",
+      "Bloodthirster",
+      "Blade of The Ruined King",
+      "Guinsoo's Rageblade",
+      "Phantom Dancer",
+      "Arcane Sweeper"
+    ],
+    "owned_item_ids": [
+      "223008",
+      "447106",
+      "223072",
+      "223153",
+      "223124",
+      "223046"
+    ],
+    "ward_cue": {
+      "trinket_ready": false,
+      "trinket_id": null,
+      "control_ward": false,
+      "control_ward_count": 0
+    },
+    "enemy_team": [
+      "Teemo",
+      "Caitlyn",
+      "Viego",
+      "Kai'Sa",
+      "Hwei",
+      "Ekko",
+      "Aurora",
+      "Pantheon",
+      "Gragas",
+      "Draven",
+      "Renata Glasc",
+      "Seraphine"
+    ],
+    "ally_team": [
+      "Vayne",
+      "Syndra",
+      "Renekton",
+      "Nautilus",
+      "Jinx",
+      "Leona"
+    ],
+    "enemy_item_ids": [
+      "444636",
+      "228002",
+      "226653",
+      "223118",
+      "223165",
+      "3348",
+      "223006",
+      "443081",
+      "223031",
+      "226672",
+      "223124",
+      "223153",
+      "3348",
+      "223006",
+      "447115",
+      "226676",
+      "223078",
+      "443090",
+      "447106",
+      "3348",
+      "223006",
+      "223137",
+      "224645",
+      "443055",
+      "226655",
+      "226699",
+      "3348",
+      "223008",
+      "447118",
+      "222503",
+      "226653",
+      "224645",
+      "223089",
+      "3348",
+      "223008",
+      "228002",
+      "226653",
+      "222503",
+      "447118",
+      "223100",
+      "3348",
+      "223020",
+      "444636",
+      "226655",
+      "224646",
+      "223089",
+      "223135",
+      "3348",
+      "223111",
+      "447115",
+      "226676",
+      "223031",
+      "226692",
+      "3348",
+      "223020",
+      "447108",
+      "224646",
+      "223100",
+      "444636",
+      "223089",
+      "3348",
+      "446671",
+      "226676",
+      "447101",
+      "223031",
+      "443069",
+      "223006",
+      "3348",
+      "223158",
+      "226620",
+      "224005",
+      "223109",
+      "223222",
+      "443059",
+      "3348",
+      "223158",
+      "228002",
+      "223040",
+      "447108",
+      "223135",
+      "3348"
+    ],
+    "ally_item_ids": [
+      "223008",
+      "447106",
+      "223072",
+      "223153",
+      "223124",
+      "223046",
+      "3348",
+      "447104",
+      "3348",
+      "223748",
+      "223084",
+      "446691",
+      "223111",
+      "3348",
+      "223190",
+      "447109",
+      "223075",
+      "223111",
+      "223050",
+      "224401",
+      "3348",
+      "3348",
+      "443061",
+      "3348"
+    ],
+    "allPlayers": [
+      {
+        "summonerName": "SamplePlayer",
+        "riotIdGameName": "SamplePlayer",
+        "championName": "Vayne",
+        "rawChampionName": "game_character_displayname_Vayne",
+        "team": "ORDER",
+        "level": 15,
+        "items": [
+          {
+            "itemID": 223008,
+            "slot": 0
+          },
+          {
+            "itemID": 447106,
+            "slot": 1
+          },
+          {
+            "itemID": 223072,
+            "slot": 2
+          },
+          {
+            "itemID": 223153,
+            "slot": 3
+          },
+          {
+            "itemID": 223124,
+            "slot": 4
+          },
+          {
+            "itemID": 223046,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 5,
+          "deaths": 9,
+          "assists": 5
+        }
+      },
+      {
+        "summonerName": "SampleArena02",
+        "riotIdGameName": "SampleArena02",
+        "championName": "Teemo",
+        "rawChampionName": "game_character_displayname_Teemo",
+        "team": "CHAOS",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 444636,
+            "slot": 0
+          },
+          {
+            "itemID": 228002,
+            "slot": 1
+          },
+          {
+            "itemID": 226653,
+            "slot": 2
+          },
+          {
+            "itemID": 223118,
+            "slot": 3
+          },
+          {
+            "itemID": 223165,
+            "slot": 4
+          },
+          {
+            "itemID": 3348,
+            "slot": 5
+          }
+        ],
+        "scores": {
+          "kills": 8,
+          "deaths": 6,
+          "assists": 6
+        }
+      },
+      {
+        "summonerName": "SampleArena03",
+        "riotIdGameName": "SampleArena03",
+        "championName": "Caitlyn",
+        "rawChampionName": "game_character_displayname_Caitlyn",
+        "team": "CHAOS",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 223006,
+            "slot": 0
+          },
+          {
+            "itemID": 443081,
+            "slot": 1
+          },
+          {
+            "itemID": 223031,
+            "slot": 2
+          },
+          {
+            "itemID": 226672,
+            "slot": 3
+          },
+          {
+            "itemID": 223124,
+            "slot": 4
+          },
+          {
+            "itemID": 223153,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 5,
+          "deaths": 4,
+          "assists": 9
+        }
+      },
+      {
+        "summonerName": "SampleArena04",
+        "riotIdGameName": "SampleArena04",
+        "championName": "Viego",
+        "rawChampionName": "game_character_displayname_Viego",
+        "team": "CHAOS",
+        "level": 16,
+        "items": [
+          {
+            "itemID": 223006,
+            "slot": 0
+          },
+          {
+            "itemID": 447115,
+            "slot": 1
+          },
+          {
+            "itemID": 226676,
+            "slot": 2
+          },
+          {
+            "itemID": 223078,
+            "slot": 3
+          },
+          {
+            "itemID": 443090,
+            "slot": 4
+          },
+          {
+            "itemID": 447106,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 7,
+          "deaths": 11,
+          "assists": 7
+        }
+      },
+      {
+        "summonerName": "SampleArena05",
+        "riotIdGameName": "SampleArena05",
+        "championName": "Syndra",
+        "rawChampionName": "game_character_displayname_Syndra",
+        "team": "ORDER",
+        "level": 16,
+        "items": [
+          {
+            "itemID": 447104,
+            "slot": 0
+          },
+          {
+            "itemID": 3348,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 7,
+          "deaths": 7,
+          "assists": 7
+        }
+      },
+      {
+        "summonerName": "SampleArena06",
+        "riotIdGameName": "SampleArena06",
+        "championName": "Kai'Sa",
+        "rawChampionName": "game_character_displayname_Kaisa",
+        "team": "CHAOS",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 223006,
+            "slot": 0
+          },
+          {
+            "itemID": 223137,
+            "slot": 1
+          },
+          {
+            "itemID": 224645,
+            "slot": 2
+          },
+          {
+            "itemID": 443055,
+            "slot": 3
+          },
+          {
+            "itemID": 226655,
+            "slot": 4
+          },
+          {
+            "itemID": 226699,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 6,
+          "deaths": 5,
+          "assists": 10
+        }
+      },
+      {
+        "summonerName": "SampleArena07",
+        "riotIdGameName": "SampleArena07",
+        "championName": "Hwei",
+        "rawChampionName": "game_character_displayname_Hwei",
+        "team": "CHAOS",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 223008,
+            "slot": 0
+          },
+          {
+            "itemID": 447118,
+            "slot": 1
+          },
+          {
+            "itemID": 222503,
+            "slot": 2
+          },
+          {
+            "itemID": 226653,
+            "slot": 3
+          },
+          {
+            "itemID": 224645,
+            "slot": 4
+          },
+          {
+            "itemID": 223089,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 10,
+          "deaths": 10,
+          "assists": 6
+        }
+      },
+      {
+        "summonerName": "SampleArena08",
+        "riotIdGameName": "SampleArena08",
+        "championName": "Ekko",
+        "rawChampionName": "game_character_displayname_Ekko",
+        "team": "CHAOS",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 223008,
+            "slot": 0
+          },
+          {
+            "itemID": 228002,
+            "slot": 1
+          },
+          {
+            "itemID": 226653,
+            "slot": 2
+          },
+          {
+            "itemID": 222503,
+            "slot": 3
+          },
+          {
+            "itemID": 447118,
+            "slot": 4
+          },
+          {
+            "itemID": 223100,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 11,
+          "deaths": 3,
+          "assists": 10
+        }
+      },
+      {
+        "summonerName": "SampleArena09",
+        "riotIdGameName": "SampleArena09",
+        "championName": "Renekton",
+        "rawChampionName": "game_character_displayname_Renekton",
+        "team": "ORDER",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 223748,
+            "slot": 0
+          },
+          {
+            "itemID": 223084,
+            "slot": 1
+          },
+          {
+            "itemID": 446691,
+            "slot": 2
+          },
+          {
+            "itemID": 223111,
+            "slot": 3
+          },
+          {
+            "itemID": 3348,
+            "slot": 4
+          }
+        ],
+        "scores": {
+          "kills": 11,
+          "deaths": 5,
+          "assists": 10
+        }
+      },
+      {
+        "summonerName": "SampleArena10",
+        "riotIdGameName": "SampleArena10",
+        "championName": "Aurora",
+        "rawChampionName": "game_character_displayname_Aurora",
+        "team": "CHAOS",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 223020,
+            "slot": 0
+          },
+          {
+            "itemID": 444636,
+            "slot": 1
+          },
+          {
+            "itemID": 226655,
+            "slot": 2
+          },
+          {
+            "itemID": 224646,
+            "slot": 3
+          },
+          {
+            "itemID": 223089,
+            "slot": 4
+          },
+          {
+            "itemID": 223135,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 6,
+          "assists": 6
+        }
+      },
+      {
+        "summonerName": "SampleArena11",
+        "riotIdGameName": "SampleArena11",
+        "championName": "Pantheon",
+        "rawChampionName": "game_character_displayname_Pantheon",
+        "team": "CHAOS",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 223111,
+            "slot": 0
+          },
+          {
+            "itemID": 447115,
+            "slot": 1
+          },
+          {
+            "itemID": 226676,
+            "slot": 2
+          },
+          {
+            "itemID": 223031,
+            "slot": 3
+          },
+          {
+            "itemID": 226692,
+            "slot": 4
+          },
+          {
+            "itemID": 3348,
+            "slot": 5
+          }
+        ],
+        "scores": {
+          "kills": 8,
+          "deaths": 7,
+          "assists": 12
+        }
+      },
+      {
+        "summonerName": "SampleArena12",
+        "riotIdGameName": "SampleArena12",
+        "championName": "Gragas",
+        "rawChampionName": "game_character_displayname_Gragas",
+        "team": "CHAOS",
+        "level": 17,
+        "items": [
+          {
+            "itemID": 223020,
+            "slot": 0
+          },
+          {
+            "itemID": 447108,
+            "slot": 1
+          },
+          {
+            "itemID": 224646,
+            "slot": 2
+          },
+          {
+            "itemID": 223100,
+            "slot": 3
+          },
+          {
+            "itemID": 444636,
+            "slot": 4
+          },
+          {
+            "itemID": 223089,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 12,
+          "deaths": 4,
+          "assists": 8
+        }
+      },
+      {
+        "summonerName": "SampleArena13",
+        "riotIdGameName": "SampleArena13",
+        "championName": "Nautilus",
+        "rawChampionName": "game_character_displayname_Nautilus",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 223190,
+            "slot": 0
+          },
+          {
+            "itemID": 447109,
+            "slot": 1
+          },
+          {
+            "itemID": 223075,
+            "slot": 2
+          },
+          {
+            "itemID": 223111,
+            "slot": 3
+          },
+          {
+            "itemID": 223050,
+            "slot": 4
+          },
+          {
+            "itemID": 224401,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 7,
+          "assists": 2
+        }
+      },
+      {
+        "summonerName": "SampleArena14",
+        "riotIdGameName": "SampleArena14",
+        "championName": "Draven",
+        "rawChampionName": "game_character_displayname_Draven",
+        "team": "CHAOS",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 446671,
+            "slot": 0
+          },
+          {
+            "itemID": 226676,
+            "slot": 1
+          },
+          {
+            "itemID": 447101,
+            "slot": 2
+          },
+          {
+            "itemID": 223031,
+            "slot": 3
+          },
+          {
+            "itemID": 443069,
+            "slot": 4
+          },
+          {
+            "itemID": 223006,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 2,
+          "deaths": 6,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "SampleArena15",
+        "riotIdGameName": "SampleArena15",
+        "championName": "Renata Glasc",
+        "rawChampionName": "game_character_displayname_Renata",
+        "team": "CHAOS",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 223158,
+            "slot": 0
+          },
+          {
+            "itemID": 226620,
+            "slot": 1
+          },
+          {
+            "itemID": 224005,
+            "slot": 2
+          },
+          {
+            "itemID": 223109,
+            "slot": 3
+          },
+          {
+            "itemID": 223222,
+            "slot": 4
+          },
+          {
+            "itemID": 443059,
+            "slot": 5
+          },
+          {
+            "itemID": 3348,
+            "slot": 6
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 7,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "SampleArena16",
+        "riotIdGameName": "SampleArena16",
+        "championName": "Seraphine",
+        "rawChampionName": "game_character_displayname_Seraphine",
+        "team": "CHAOS",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 223158,
+            "slot": 0
+          },
+          {
+            "itemID": 228002,
+            "slot": 1
+          },
+          {
+            "itemID": 223040,
+            "slot": 2
+          },
+          {
+            "itemID": 447108,
+            "slot": 3
+          },
+          {
+            "itemID": 223135,
+            "slot": 4
+          },
+          {
+            "itemID": 3348,
+            "slot": 5
+          }
+        ],
+        "scores": {
+          "kills": 0,
+          "deaths": 6,
+          "assists": 2
+        }
+      },
+      {
+        "summonerName": "SampleArena17",
+        "riotIdGameName": "SampleArena17",
+        "championName": "Jinx",
+        "rawChampionName": "game_character_displayname_Jinx",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 3348,
+            "slot": 0
+          }
+        ],
+        "scores": {
+          "kills": 6,
+          "deaths": 5,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "SampleArena18",
+        "riotIdGameName": "SampleArena18",
+        "championName": "Leona",
+        "rawChampionName": "game_character_displayname_Leona",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 443061,
+            "slot": 0
+          },
+          {
+            "itemID": 3348,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 0,
+          "deaths": 5,
+          "assists": 5
+        }
+      }
+    ],
+    "activePlayer": {
+      "summonerName": "SamplePlayer",
+      "riotIdGameName": "SamplePlayer"
+    },
+    "inhib_events": [],
+    "minion_events": [],
+    "turret_events": [],
+    "objective_events": [],
+    "minion_spawn_events": [],
+    "game_id": "",
+    "sr_items": [
+      {
+        "name": "Gluttonous Greaves",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Dragonheart",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Bloodthirster",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Blade of The Ruined King",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Guinsoo's Rageblade",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Phantom Dancer",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Arcane Sweeper",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Berserker's Greaves",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Infinity Edge",
+        "owned": false,
+        "next": true
+      }
+    ],
+    "sr_boots_phase": "ok"
+  },
+  "summoner_cooldowns": []
+}

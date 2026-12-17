@@ -13,7 +13,8 @@ Doctrine (master plan WP-D1 + overlay_layout body-zoom caveat):
     highlight; hide grace ~0.5s; pointer-events:none so it never traps the
     cursor / never shows with nothing under it.
   - Anchors toward the screen edge, expanding away from the play area.
-  - Name 16px bold; stats / passive body 13px.
+  - Name 16px bold; stats / passive body 13px on the overlay (--fs-ov-chip),
+    the 16px --fs-xs floor on the dashboard (S144-U-599).
 
 Grep-style contract test (no jsdom/node harness for page code), mirroring
 tests/test_overlay_b3_row_item_semantics.py. The live render is proven by the
@@ -106,7 +107,10 @@ class TooltipAnchoring(unittest.TestCase):
 
     def test_font_sizes(self):
         self.assertIn("16px", self.js)  # name, bold
-        self.assertIn("13px", self.js)  # stats / passive body
+        # stats / passive body: the overlay chip token, falling back to the
+        # dashboard floor token, never to a literal sub-floor size (S144-U-599).
+        self.assertIn("var(--fs-ov-chip,var(--fs-xs,16px))", self.js)
+        self.assertNotIn("var(--fs-ov-chip,13px)", self.js)
 
 
 class TooltipContentFromDict(unittest.TestCase):

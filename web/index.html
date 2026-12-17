@@ -94,24 +94,40 @@
       <!-- WIN pill moved to row 1 (2026-04-25), occupying the slot
            where the summoner-spells used to live. Anchors the win-prob
            reading near the champion identity. -->
-      <span class="win-pill" id="win-pill" title="live win probability for this game"><b id="win-pct-val">-</b><span class="win-pct-label">WIN</span></span>
-      <span class="zone-pill" id="zone-pill" title="your position relative to team ZOI" aria-live="polite" aria-atomic="true"><b id="zone-label">-</b></span>
-      <span class="game-time" id="game-time">-</span>
+      <!-- S144-U-759: each row-1 pill holds a visually hidden .pill-sr line
+           that names it and says its value in words ("Win chance 58
+           percent", "Game clock, no data"); the painted parts are
+           aria-hidden. web/js/lib/header_pill_say.js writes the line. -->
+      <span class="win-pill" id="win-pill" title="live win probability for this game"><span class="pill-sr">Win chance, no data</span><b id="win-pct-val" aria-hidden="true">-</b><span class="win-pct-label" aria-hidden="true">WIN</span></span>
+      <span class="zone-pill" id="zone-pill" title="your position relative to team ZOI" aria-live="polite" aria-atomic="true"><span class="pill-sr">Map zone, no data</span><b id="zone-label" aria-hidden="true">-</b></span>
+      <span class="game-time" id="game-time"><span class="pill-sr">Game clock, no data</span><span id="game-time-val" aria-hidden="true">-</span></span>
       <!-- KDA pill (2026-04-25) hidden via .kda { display: none }. JS still
            updates this element so the value stays available for tooltips,
            cross-checks, and a quick CSS un-hide if the user changes their
            mind. -->
       <span class="kda" id="kda">-</span>
-      <span class="cs-pill" id="cs-pill" title="creep score">CS <b id="cs-val">-</b></span>
+      <span class="cs-pill" id="cs-pill" title="creep score"><span class="pill-sr">Creep score, no data</span><span class="cs-label" aria-hidden="true">CS</span> <b id="cs-val" aria-hidden="true">-</b></span>
       <!-- vis-pill moved here from row 2 (2026-04-25): user wants it to
            sit right of CS where the eye already lands during gameplay. -->
-      <span class="vis-pill" id="vis-pill" title="vision score"><svg class="obj-ico"><use href="#obj-herald"/></svg><b id="vis-val">-</b></span>
+      <span class="vis-pill" id="vis-pill" title="vision score"><span class="pill-sr">Vision score, no data</span><svg class="obj-ico" aria-hidden="true"><use href="#obj-herald"/></svg><b id="vis-val" aria-hidden="true">-</b></span>
       <!-- heartbeat moved up to row 1 (2026-04-25), pinned to right via
            .hb's margin-left:auto so the connection-state heartbeat sits
            at a fixed position regardless of which row-1 pills populate. -->
-      <span id="heartbeat" class="hb hb-offline">♥ -</span>
+      <!-- S144-U-758: the painted pill is the heart and the clock; the
+           .hb-sr line names the live link and its state for a screen
+           reader (colour was its only carrier). main.js _hbSpeak writes it. -->
+      <span id="heartbeat" class="hb hb-offline"><span class="hb-glyph" aria-hidden="true">&#9829;</span> <span class="hb-sr">Live link offline, no update yet</span><span class="hb-time" aria-hidden="true">-</span></span>
     </div>
   </header>
+
+  <!-- S144-U-785 (b): the document's ONE <main>. It holds every view the
+       router shows (the Home overlay, the coach decisions, the coaching
+       grid and the view sections below), so landmark navigation lands on
+       the visible view in every VIEW_ID; before, the only <main> was the
+       coaching grid, which no view renders. display:contents
+       (header.css .view-content), so the box tree is unchanged: each child
+       is still a flex item of <body>. -->
+  <main id="view-content" class="view-content">
 
   <!-- Home overlay V1 redesign (2026-04-29). Hero banner + 2-col body
        (recent matches as visual cards / this week list) + thin services
@@ -120,6 +136,11 @@
        Hidden IDs (#home-today-count etc.) retained as historical pegs
        for any tooling that grepped for them; new IDs are #home-hero-*. -->
   <div id="home-overlay" class="home-overlay hidden" aria-hidden="true">
+    <!-- S144-U-761: Home's heading, as every view section opens with its
+         <h2> title. Visually hidden (home.css .home-sr-title): Home has no
+         title bar, so the painted panel is unchanged. Guard:
+         tests/snapshot_panels/test_home_view_heading_s144u761.py. -->
+    <h2 id="home-title" class="home-sr-title">Home</h2>
     <!-- Player-snapshot card (Task 6, spec 7.1): mounted ABOVE the hero so
          it is the first identity/rating surface on Home. main.js
          _renderHomeSnapshot fetches /api/player-snapshot?mode=<tab>&hours=24
@@ -128,7 +149,7 @@
          `rank` dict already in hand. Absorbs #home-hero-rank-tier,
          the KDA hero chip, and #home-hero-headline below (visual-only
          hide - their JS setters keep running, feedback_field_remove_visual_only). -->
-    <div id="home-snapshot-card"></div>
+    <div id="home-snapshot-card" class="ps-wide-host"></div>
     <!-- Task 8 (spec 7.1), per-context fix (critfix): 8-axis GPI radar
          reveal target for the Home card (#home-snapshot-card above). The
          PGR card (#pgr-snapshot-card on the last-match view) has its OWN
@@ -416,10 +437,10 @@
     <ol id="coach-decisions-list" class="coach-decisions-list"></ol>
   </section>
 
-  <main aria-label="Coaching panels">
+  <div class="coaching-grid" role="region" aria-label="Coaching panels">
     <!-- S144-U-264: the Map State panel shell (MAP STATE title, staleness
-         tag, empty body) is retired. It sat here in <main>, which renders
-         in no view and not in the overlay shell (S144-U-246), and every
+         tag, empty body) is retired. It sat here in the coaching grid (a
+         <main> until S144-U-785), which renders in no view and not in the overlay shell (S144-U-246), and every
          part it held had been retired by S144-U-254..U-262: the item-value
          bar moved to the Active Match MAP pane (U-255), the header zone
          pill keeps the ZOI read, the overlay objective chips keep the
@@ -498,8 +519,8 @@
 
     <!-- S144-U-265: the NEXT panel (title, staleness tag, headline and
          its Objective / Positioning / Waves rows) is retired with the
-         module that painted it. It sat here in <main>, which renders in
-         no view and not in the overlay shell, so it had 0 client rects
+         module that painted it. It sat here in the coaching grid, which
+         renders in no view and not in the overlay shell, so it had 0 client rects
          while every state envelope still repainted it. Guard:
          tests/snapshot_panels/test_next_panel_retired.py. -->
 
@@ -728,22 +749,23 @@
         </div>
       </div>
     </section>
-  </main>
+  </div>
 
   <!-- View-router content sections (2026-04-26). Each is hidden unless
-       body[data-view] matches its id. The 5 main panels above are the
-       implicit "Last Match" view in client mode + in-game view. When
-       these view sections are active, the main panels are hidden. -->
-  <div id="view-content" class="view-content">
+       body[data-view] matches its id. The coaching grid above is hidden in
+       every view (S144-U-246) and renders only in the overlay shell.
+       S144-U-785 (b): these sit in main#view-content, opened above the
+       Home overlay. -->
     <!-- Lobby view (2026-04-26 v2): replaces the post-match-duped
          5-panel grid with a lobby-themed layout. The inline #lobby-
          overlay is hidden when this view is active (its content lives
          here instead). -->
-    <section id="view-lobby" class="view-section" hidden>
+    <section id="view-lobby" class="view-section" hidden
+             aria-labelledby="lv-view-title">
       <!-- s162 v5: NORMAL DRAFT + PARTY titles relocated back into
            their respective panels (anchored centering - no JS math). -->
       <div class="view-section-head">
-        <h2>Pre-Game Lobby</h2>
+        <h2 id="lv-view-title">Pre-Game Lobby</h2>
         <span class="view-section-sub" id="lv-window">awaiting LCU lobby data...</span>
       </div>
       <div class="view-section-body">
@@ -877,16 +899,26 @@
                  member (designed in next dev fixture; placeholder cards
                  here). Default tab = solo->YOUR / party->PARTY. -->
             <div class="lv-mainchamps-block">
-              <div class="lv-mainchamps-tabs" role="tablist">
+              <!-- S144-U-775: a named tablist (the S144-U-771 pattern,
+                   manual activation). Both tabs control ONE panel,
+                   #lv-mc-panel (the same rows re-render per tab), which
+                   main.js _renderMains labels by the selected tab; the
+                   tabindex roves and the Left / Right / Home / End keys
+                   move focus. The panel wrapper is display: contents
+                   (.lv-mc-panel), so the block's flex gap is unchanged. -->
+              <div class="lv-mainchamps-tabs" role="tablist" aria-label="Mains">
                 <button type="button" class="lv-mc-tab is-selected"
-                        id="lv-mc-tab-you" role="tab" data-tab="you" aria-selected="true">
+                        id="lv-mc-tab-you" role="tab" data-tab="you" aria-selected="true"
+                        aria-controls="lv-mc-panel" tabindex="0">
                   YOUR MAINS
                 </button>
                 <button type="button" class="lv-mc-tab is-deselected"
-                        id="lv-mc-tab-party" role="tab" data-tab="party" aria-selected="false">
+                        id="lv-mc-tab-party" role="tab" data-tab="party" aria-selected="false"
+                        aria-controls="lv-mc-panel" tabindex="-1">
                   PARTY MAINS
                 </button>
               </div>
+              <div class="lv-mc-panel" id="lv-mc-panel" role="tabpanel" aria-labelledby="lv-mc-tab-you">
               <!-- E11: tab-aware category headers. The first column is the
                    champion icon (self-evident under the tab title) - left
                    unlabeled. Both header sets render; CSS shows the set
@@ -908,6 +940,7 @@
               <ul class="lv-mainchamps-list" id="lv-mainchamps-list">
                 <li class="home-empty">main champions populate when LCU mastery data is wired</li>
               </ul>
+              </div>
             </div>
           </div>
           <div class="lobby-view-card lobby-view-card-friends">
@@ -928,6 +961,7 @@
             <div class="lv-top8-search" id="lv-top8-search">
               <input type="text" class="lv-top8-search-input"
                      id="lv-top8-search-input" placeholder="Search summoner profile..."
+                     aria-label="Search a summoner to add to My Top 8"
                      autocomplete="off" />
               <!-- s162 v10: online/offline dot removed from the search row
                    (it never represented a real signal - search has no
@@ -947,9 +981,10 @@
     <!-- Champ Select view (s164 - Phase 3 step 3 scaffold).
          Top-level page rendered while lcu.phase === "ChampSelect".
          Layout: 3-col grid - ALLIES | MY PICK + BUILDS | ENEMIES. -->
-    <section id="view-champ-select" class="view-section" hidden>
+    <section id="view-champ-select" class="view-section" hidden
+             aria-labelledby="csv-view-title">
       <div class="view-section-head">
-        <h2>Champ Select</h2>
+        <h2 id="csv-view-title">Champ Select</h2>
         <span class="view-section-sub" id="csv-sub">scaffold · waiting for champ-select data</span>
       </div>
       <div class="view-section-body">
@@ -1138,9 +1173,10 @@
       </div>
     </section>
 
-    <section id="view-session" class="view-section" hidden>
+    <section id="view-session" class="view-section" hidden
+             aria-labelledby="session-view-title">
       <div class="view-section-head">
-        <h2>SESSION</h2>
+        <h2 id="session-view-title">SESSION</h2>
         <span class="view-section-sub" id="session-window">-</span>
       </div>
       <div class="view-section-body" id="session-body">
@@ -1192,12 +1228,15 @@
                Matches list below); the card hides when there are no repeats
                (anti-redundancy). _sessionFetchAndRender filters + toggles. -->
           <div class="session-card session-card-wide" id="session-champs-card">
-            <div class="session-card-head">REPLAYED CHAMPIONS</div>
-            <ul class="session-champ-list" id="session-champs"><li class="home-empty">-</li></ul>
+            <!-- S144-U-777: each Session list is named by its own head. -->
+            <div class="session-card-head" id="session-champs-h">REPLAYED CHAMPIONS</div>
+            <ul class="session-champ-list" id="session-champs"
+                aria-labelledby="session-champs-h"><li class="home-empty">-</li></ul>
           </div>
           <div class="session-card session-card-wide">
-            <div class="session-card-head">MATCHES</div>
-            <ul class="session-match-list" id="session-matches"><li class="home-empty">-</li></ul>
+            <div class="session-card-head" id="session-matches-h">MATCHES</div>
+            <ul class="session-match-list" id="session-matches"
+                aria-labelledby="session-matches-h"><li class="home-empty">-</li></ul>
           </div>
           <!-- Haiku-to-ZERO 2026-07-23: per-champion playstyle fingerprint
                over the operator's OWN rewind corpus (core.playstyle_labels).
@@ -1225,23 +1264,34 @@
       </div>
     </section>
 
-    <section id="view-history" class="view-section" hidden>
+    <section id="view-history" class="view-section" hidden
+             aria-labelledby="history-view-title">
       <div class="view-section-head">
-        <h2>HISTORY</h2>
+        <h2 id="history-view-title">HISTORY</h2>
         <div class="view-section-tabs" id="history-scope-tabs">
-          <button type="button" class="view-tab active" data-scope="14d">14 Days</button>
-          <button type="button" class="view-tab" data-scope="season">Whole Season</button>
-          <button type="button" class="view-tab" data-scope="prior_season">Prior Season</button>
-          <button type="button" class="view-tab" data-scope="all">Whole DB</button>
+          <button type="button" class="view-tab active" aria-pressed="true" data-scope="14d">14 Days</button>
+          <button type="button" class="view-tab" aria-pressed="false" data-scope="season">Whole Season</button>
+          <button type="button" class="view-tab" aria-pressed="false" data-scope="prior_season">Prior Season</button>
+          <button type="button" class="view-tab" aria-pressed="false" data-scope="all">Whole DB</button>
         </div>
       </div>
       <div class="view-section-body" id="history-body">
         <div class="history-grid">
-          <div class="history-card history-card-sessions">
-            <div class="history-card-head">SESSIONS <span class="history-count" id="history-session-count">-</span></div>
-            <ul class="history-session-list" id="history-session-list"><li class="home-empty">loading...</li></ul>
-          </div>
-          <div class="history-card history-card-detail">
+          <!-- S144-U-817: each card's content scrolls in its own
+               .history-card-body, never in the card, so the card's corner
+               brackets are neither clipped nor scrolled and an ALL GAMES
+               card with no control is never an unnamed Tab stop. Guard:
+               tests/snapshot_panels/test_history_cards_scroll_body_s144u817.py -->
+          <div class="history-card history-card-sessions"><div class="history-card-body">
+            <!-- S144-U-777: each History list is named by its own head; the
+                 word SESSIONS has its own span so the count chip stays out
+                 of the list's name, and the MATCHES list follows
+                 #history-detail-head as the pick retitles it. -->
+            <div class="history-card-head"><span id="history-sessions-h">SESSIONS</span> <span class="history-count" id="history-session-count">-</span></div>
+            <ul class="history-session-list" id="history-session-list"
+                aria-labelledby="history-sessions-h"><li class="home-empty">loading...</li></ul>
+          </div></div>
+          <div class="history-card history-card-detail"><div class="history-card-body">
             <div class="history-card-head" id="history-detail-head">SELECT A SESSION</div>
             <div class="history-filter-bar" id="history-filter-bar">
               <select class="history-filter-select" id="history-filter-champion" aria-label="Filter by champion">
@@ -1265,9 +1315,10 @@
               </div>
               <span class="history-filter-count" id="history-filter-count"></span>
             </div>
-            <ul class="history-match-list" id="history-match-list"><li class="home-empty">click a session to see its matches</li></ul>
-          </div>
-          <div class="history-card history-card-season">
+            <ul class="history-match-list" id="history-match-list"
+                aria-labelledby="history-detail-head"><li class="home-empty">click a session to see its matches</li></ul>
+          </div></div>
+          <div class="history-card history-card-season"><div class="history-card-body">
             <!-- R30 page-5: head retitles to the filtered view (e.g. "JINX
                  STATS") while a filter is active; restores "ALL GAMES"
                  when filters clear. _historySetSeasonStats toggles it.
@@ -1278,7 +1329,7 @@
             <div class="session-row"><span>Avg KDA</span><span id="history-season-kda">-</span></div>
             <div class="session-row"><span>Most-played</span><span id="history-season-fav">-</span></div>
             <div class="session-row"><span>Win-rate</span><span id="history-season-wr">-</span></div>
-          </div>
+          </div></div>
         </div>
       </div>
     </section>
@@ -1288,15 +1339,17 @@
          coaches/sr_user_builds.py, dashboard/routes_sr_user_builds.py).
          Builds saved here APPEND to the 3 engine-generated profiles in the
          SR-draft chooser. They are never auto-edited by the engine. -->
-    <section id="view-user-builds" class="view-section" hidden>
+    <section id="view-user-builds" class="view-section" hidden
+             aria-labelledby="ub-view-title">
       <div class="view-section-head">
-        <h2>USER BUILDS</h2>
-        <span class="view-section-sub">SR Draft Theatre - operator-curated additive builds (data/daemon_slayer/user_builds.json)</span>
+        <h2 id="ub-view-title">USER BUILDS</h2>
+        <span class="view-section-sub">Your saved builds, offered in the Champ Select build chooser below its own builds</span>
       </div>
       <div class="view-section-body" id="user-builds-body">
         <div class="ub-toolbar">
           <input type="text" id="ub-champion-input" list="ub-champion-datalist"
-                 placeholder="Champion (e.g. Tristana)" autocomplete="off" />
+                 placeholder="Champion (e.g. Tristana)"
+                 aria-label="Champion to show saved builds for" autocomplete="off" />
           <datalist id="ub-champion-datalist"></datalist>
           <button type="button" id="ub-add-btn" class="ub-btn ub-btn-primary">+ Add build</button>
           <span class="ub-hint" id="ub-hint">Pick a champion to view their saved builds.</span>
@@ -1327,13 +1380,16 @@
               </label>
               <label class="ub-field">
                 <span>Role</span>
+                <!-- S144-U-826: the options read lane words, the values stay
+                     the stored Riot enums (UTILITY is Support). Pinned by
+                     tests/snapshot_panels/test_user_builds_role_words_s144u826.py -->
                 <select id="ub-f-role">
                   <option value="">(none)</option>
-                  <option value="TOP">TOP</option>
-                  <option value="JUNGLE">JUNGLE</option>
-                  <option value="MIDDLE">MIDDLE</option>
-                  <option value="BOTTOM">BOTTOM</option>
-                  <option value="UTILITY">UTILITY</option>
+                  <option value="TOP">Top</option>
+                  <option value="JUNGLE">Jungle</option>
+                  <option value="MIDDLE">Middle</option>
+                  <option value="BOTTOM">Bottom</option>
+                  <option value="UTILITY">Support</option>
                 </select>
               </label>
               <label class="ub-field">
@@ -1411,10 +1467,11 @@
          competitor-WPA lift). Two tabs: Items consumes GET /api/item-wpa
          (#bi-table-mount), Skills consumes GET /api/skill-wpa
          (#bi-skill-table-mount). build_insights.js fills both. -->
-    <section id="view-build-insights" class="view-section" hidden>
+    <section id="view-build-insights" class="view-section" hidden
+             aria-labelledby="bi-view-title">
       <div class="view-section-head">
-        <h2>BUILD INSIGHTS</h2>
-        <span class="view-section-sub">Selection-bias-corrected item + skill + rune + spell performance over your match history</span>
+        <h2 id="bi-view-title">BUILD INSIGHTS</h2>
+        <span class="view-section-sub">How items, skills, runes and spells did in your games, against the win chance expected at the time</span>
       </div>
       <div class="view-section-body">
         <!-- S144-U-403: tab <key> is #bi-tab-<key> and controls the
@@ -1481,9 +1538,10 @@
       </div>
     </section>
 
-    <section id="view-settings" class="view-section" hidden>
+    <section id="view-settings" class="view-section" hidden
+             aria-labelledby="settings-view-title">
       <div class="view-section-head">
-        <h2>SETTINGS</h2>
+        <h2 id="settings-view-title">SETTINGS</h2>
       </div>
       <div class="view-section-body settings-body" id="settings-body">
         <!-- R30 page-9 design review: settings quick-filter. Type to show only
@@ -1504,10 +1562,6 @@
           <div class="settings-card-head">CLIENT SETTINGS</div>
           <div class="settings-subgroup">
             <div class="settings-subhead">Champ Select</div>
-            <label class="settings-row">
-              <input type="checkbox" id="set-force-flash-snowball" />
-              <span>Force Flash + Snowball in ARAM (default for new champ-selects)</span>
-            </label>
             <label class="settings-row" data-tt="Auto-push your selected rune page to the League client when you pick a build in champ select. Default ON; uncheck to stop pushing runes. Last write wins over the automatic recommended-rune page.">
               <input type="checkbox" id="set-push-runes" />
               <span>Auto-push runes on build select (default ON)</span>
@@ -1584,7 +1638,7 @@
               <option value="arcane">Arcane</option>
             </select>
           </label>
-          <label class="settings-row" data-tt="Render deterministic mock data on panels that have no live game data. Useful during UI work; default OFF for normal operation. Each panel decides per-render whether to honor body[data-ui-mock] - empty live data + mock toggle ON renders the panel's mock fixture instead of the empty state.">
+          <label class="settings-row" data-tt="Render deterministic mock data on panels that have no live game data. Useful during UI work; default OFF for normal operation. Each panel decides per-render whether to honor body[data-ui-mock] - empty live data + mock toggle ON renders the panel's mock fixture instead of the empty state. A ?ui_mock=1 URL param turns it on for that session only and does not change the saved choice.">
             <input type="checkbox" id="set-ui-mock" />
             <span>Dev UI mock data (panels render fixtures when no live game)</span>
           </label>
@@ -1617,25 +1671,36 @@
          data/rewind_history.db (2846 matches as of writing) via
          /api/replay/matches and /api/replay/match/<id>. Slider scrubs
          per-minute snapshots; player grid reflects the selected minute. -->
-    <section id="view-replay" class="view-section" hidden>
+    <section id="view-replay" class="view-section" hidden
+             aria-labelledby="replay-view-title">
       <div class="view-section-head">
-        <h2>REPLAY</h2>
-        <span class="view-section-sub">Scrub through past matches (rewind_history.db)</span>
+        <h2 id="replay-view-title">REPLAY</h2>
+        <span class="view-section-sub">Scrub through past matches</span>
       </div>
       <div class="view-section-body replay-body" id="replay-body">
         <aside class="replay-list-pane">
-          <div class="replay-list-head">RECENT MATCHES</div>
-          <ul class="replay-match-list" id="replay-match-list">
+          <!-- S144-U-776: each Replay list is named by its own head, the
+               scoreboard by aria-label (it has no head), and the "T"
+               column speaks "Team"; replay_events.js aria-hides an
+               emptied timeline list. -->
+          <div class="replay-list-head" id="replay-list-h">RECENT MATCHES</div>
+          <ul class="replay-match-list" id="replay-match-list"
+              aria-labelledby="replay-list-h">
             <li class="home-empty">loading...</li>
           </ul>
         </aside>
-        <main class="replay-main-pane">
+        <!-- S144-U-780: the detail pane is a named region, not a second
+             <main> (a <main> may not sit inside a <section>, and the page
+             already has its top-level one). -->
+        <div class="replay-main-pane" role="region" aria-label="Selected match">
           <div class="replay-meta-row">
             <div class="replay-meta" id="replay-meta">Select a match from the list &lt;-</div>
             <div class="replay-clock" id="replay-clock">-</div>
           </div>
+          <!-- S144-U-730: named; dev.js sets aria-valuetext to the frame's
+               minute, so the scrubber never speaks a bare frame index. -->
           <input type="range" id="replay-slider"
-                 class="replay-slider"
+                 class="replay-slider" aria-label="Match timeline"
                  min="0" max="0" value="0" step="1"
                  disabled />
           <!-- RM-641 (X-41, ADR-016): local recording of this match with a
@@ -1672,19 +1737,24 @@
                interpolated: last-known badge + an age halo, hidden while
                dead. Hidden for modes with no timeline (queue 2400). -->
           <div class="replay-map-row">
-          <figure class="replay-map-figure" id="replay-map-figure" hidden>
+          <!-- S144-U-781: Chromium names no figure from its figcaption, so
+               the figure carries a static name and is described by its
+               caption parts (the clock follows the scrubber). -->
+          <figure class="replay-map-figure" id="replay-map-figure" hidden
+                  aria-label="Minimap"
+                  aria-describedby="replay-map-clock replay-map-note replay-map-flags">
             <canvas id="replay-map-canvas" class="replay-map-canvas"
                     width="480" height="480" role="img"
                     aria-label="Champion positions at the selected time"></canvas>
             <figcaption class="replay-map-caption">
               <span class="replay-map-clock" id="replay-map-clock">-</span>
-              <span class="replay-map-note">Positions sampled every 60 s; the halo grows with time since the last sample</span>
+              <span id="replay-map-note" class="replay-map-note">Positions sampled every 60 s; the halo grows with time since the last sample</span>
               <span class="replay-map-flags" id="replay-map-flags"></span>
             </figcaption>
           </figure>
           <section class="replay-events-section" id="replay-events-section" hidden>
             <header class="replay-events-head">
-              <span class="replay-events-title">Timeline</span>
+              <span class="replay-events-title" id="replay-events-h">Timeline</span>
               <div class="replay-events-filters">
                 <label class="replay-events-filter">
                   <input type="checkbox" id="replay-evt-items">items
@@ -1699,17 +1769,21 @@
               </div>
             </header>
             <p class="replay-events-hint" id="replay-events-hint" hidden></p>
-            <ol class="replay-events-list" id="replay-events-list"></ol>
+            <ol class="replay-events-list" id="replay-events-list"
+                aria-labelledby="replay-events-h" aria-hidden="true"></ol>
             <div class="replay-events-empty" id="replay-events-empty" hidden>
               No timeline events for this match.
             </div>
           </section>
           </div>
-          <div class="replay-grid-wrap">
-            <table class="replay-grid">
+          <!-- S144-U-880: where the table runs wider than the box, the box
+               scrolls sideways and Chromium makes it a Tab stop; it is a
+               group named by its table, so the stop says what it holds. -->
+          <div class="replay-grid-wrap" role="group" aria-labelledby="replay-grid">
+            <table class="replay-grid" id="replay-grid" aria-label="Scoreboard at the selected time">
               <thead>
                 <tr>
-                  <th class="replay-col-team">T</th>
+                  <th class="replay-col-team" aria-label="Team">T</th>
                   <th class="replay-col-champ">Champion</th>
                   <th class="replay-col-name">Player</th>
                   <th class="replay-col-num">Lvl</th>
@@ -1723,7 +1797,7 @@
               </tbody>
             </table>
           </div>
-        </main>
+        </div>
       </div>
     </section>
 
@@ -1746,9 +1820,10 @@
          Replay view (s220 S5); the match id is stashed in
          sessionStorage.rc-replay-focus-match so that page auto-selects
          this match on load. -->
-    <section id="view-last-match" class="view-section" hidden>
+    <section id="view-last-match" class="view-section" hidden
+             aria-labelledby="lm-view-title">
       <div class="view-section-head">
-        <h2>POST GAME REVIEW</h2>
+        <h2 id="lm-view-title">POST GAME REVIEW</h2>
         <span class="view-section-sub" id="lm-meta">loading...</span>
       </div>
       <!-- RM-616 / s134 QA D4: TFT Post Game Review mount. Filled by
@@ -1764,7 +1839,7 @@
              the standalone #lm-hero-role-grade display, and the 5-bar
              #lm-rubric-components block (those stay in the DOM for their
              other consumers/fetches but are visually suppressed below). -->
-        <div id="pgr-snapshot-card"></div>
+        <div id="pgr-snapshot-card" class="ps-wide-host"></div>
         <!-- critfix: per-context GPI radar reveal target for the PGR card's
              View Profile button (see #home-gpi-radar's comment in
              #home-overlay for the full cross-view bug context). Lives as a
@@ -1889,7 +1964,10 @@
                  col2 = Vision/Damage; col3 = CS/CS-min;
                  col4 = Tanked/Sustain. Areas defined in CSS. -->
             <div class="lm-rank-compare-head" style="grid-area: selector;">
+              <!-- S144-U-730: aria-label names the picker; data-tt is the
+                   app tooltip, which a screen reader never reads. -->
               <select class="lm-rank-select" id="lm-rank-select"
+                      aria-label="Rank tier to compare this match against"
                       data-tt="Pick a rank tier to compare this match against the typical expected values at that tier (Mode + Tier-averaged stats).">
                 <option value="">- off -</option>
                 <option value="iron">Iron</option>
@@ -1976,9 +2054,19 @@
                    roster scoreboard (gemini's named trap). Build recedes to
                    3rd as supporting context. Returning operators keep their
                    last tab (localStorage rc-pgr-tab). -->
-              <button type="button" class="lm-tab is-active" data-tab="ai-analysis">AI Analysis</button>
-              <button type="button" class="lm-tab"          data-tab="graph">Graph</button>
-              <button type="button" class="lm-tab"          data-tab="build">Build</button>
+              <!-- S144-U-771: the three panel tabs are a named tablist
+                   that owns its tabpanels (the S144-U-403 Build Insights
+                   pattern): aria-selected says which tab is picked, the
+                   tabindex roves, last_match.js _onTabKeydown runs the
+                   arrow keys. Review is NOT a tab (it opens Replay), so it
+                   stays outside the tablist. The wrapper is display:
+                   contents (.lm-tabs-list), so every tab keeps its flex box
+                   in .lm-tabs-strip and the RM-1782 wrap is unchanged. -->
+              <div class="lm-tabs-list" id="lm-tabs-list" role="tablist" aria-label="Post Game Review">
+                <button type="button" class="lm-tab is-active" data-tab="ai-analysis" id="lm-tab-ai-analysis" role="tab" aria-selected="true" aria-controls="lm-panel-ai-analysis" tabindex="0">AI Analysis</button>
+                <button type="button" class="lm-tab" data-tab="graph" id="lm-tab-graph" role="tab" aria-selected="false" aria-controls="lm-panel-graph" tabindex="-1">Graph</button>
+                <button type="button" class="lm-tab" data-tab="build" id="lm-tab-build" role="tab" aria-selected="false" aria-controls="lm-panel-build" tabindex="-1">Build</button>
+              </div>
               <button type="button" class="lm-tab lm-tab-nav" id="lm-go-to-review"
                       data-tt="Open the deeper step-by-step Review page for this match">Review →</button>
             </div>
@@ -1986,11 +2074,11 @@
 
           <!-- BUILD tab - ally + enemy rosters side-by-side (full items
                + summoners + augments per row). Was "Comp" in S3. -->
-          <div class="lm-tab-panel" data-tab-panel="build" hidden>
+          <div class="lm-tab-panel" data-tab-panel="build" id="lm-panel-build" role="tabpanel" aria-labelledby="lm-tab-build" hidden>
             <div class="lm-tc-table lm-row-half" id="lm-tc-table" hidden>
-              <div class="lm-tc-group lm-tc-ally" data-side="ally">
+              <div class="lm-tc-group lm-tc-ally" data-side="ally" role="group" aria-labelledby="lm-tc-ally-label">
                 <div class="lm-tc-group-head">
-                  <span class="lm-tc-group-label">ALLY</span>
+                  <span class="lm-tc-group-label" id="lm-tc-ally-label">ALLY</span>
                   <span class="lm-tc-group-result" id="lm-tc-ally-result">-</span>
                 </div>
                 <!-- s220 PGR S3: per-side MVP / SVP card (aggregator G style).
@@ -2001,9 +2089,9 @@
                 <div class="lm-tc-mvp" id="lm-tc-ally-mvp" data-kind="" hidden></div>
                 <ul class="lm-tc-list" id="lm-tc-ally-list"></ul>
               </div>
-              <div class="lm-tc-group lm-tc-enemy" data-side="enemy">
+              <div class="lm-tc-group lm-tc-enemy" data-side="enemy" role="group" aria-labelledby="lm-tc-enemy-label">
                 <div class="lm-tc-group-head">
-                  <span class="lm-tc-group-label">ENEMY</span>
+                  <span class="lm-tc-group-label" id="lm-tc-enemy-label">ENEMY</span>
                   <span class="lm-tc-group-result" id="lm-tc-enemy-result">-</span>
                 </div>
                 <div class="lm-tc-mvp" id="lm-tc-enemy-mvp" data-kind="" hidden></div>
@@ -2024,13 +2112,13 @@
           <!-- GRAPH tab - team-aggregate bars + per-minute differential
                sparklines + objective ribbon. Merges the s219 Chart tab +
                the visuals half of the s220 Timeline tab. -->
-          <div class="lm-tab-panel" data-tab-panel="graph" hidden>
+          <div class="lm-tab-panel" data-tab-panel="graph" id="lm-panel-graph" role="tabpanel" aria-labelledby="lm-tab-graph" hidden>
             <div class="lm-chart-wrap" id="lm-chart-wrap" hidden>
               <ul class="lm-chart-list" id="lm-chart-list"></ul>
             </div>
             <div class="lm-tl-wrap" id="lm-tl-wrap" hidden>
               <div class="lm-tl-charts" id="lm-tl-charts"></div>
-              <div class="lm-tl-ribbon-head">Objectives</div>
+              <h3 class="lm-tl-ribbon-head">Objectives</h3>
               <ul class="lm-tl-ribbon" id="lm-tl-ribbon"></ul>
             </div>
             <!-- s220 PGR S4: single shared placeholder for the merged
@@ -2050,11 +2138,11 @@
                decomposition of the rewind_history.db timeline) + the
                3-column Quick Review. Merges the analysis half of the
                s220 Timeline tab + the s219 Insights tab. -->
-          <div class="lm-tab-panel is-active" data-tab-panel="ai-analysis">
+          <div class="lm-tab-panel is-active" data-tab-panel="ai-analysis" id="lm-panel-ai-analysis" role="tabpanel" aria-labelledby="lm-tab-ai-analysis">
             <!-- s220 PGR S2: phases-that-mattered. WPA decomposition. -->
             <div class="lm-wpa-wrap" id="lm-wpa-wrap" hidden>
-              <div class="lm-wpa-head">Phases that mattered</div>
-              <ol class="lm-wpa-list" id="lm-wpa-list"></ol>
+              <h3 class="lm-wpa-head" id="lm-wpa-h">Phases that mattered</h3>
+              <ol class="lm-wpa-list" id="lm-wpa-list" aria-labelledby="lm-wpa-h"></ol>
               <div class="lm-wpa-foot" id="lm-wpa-foot"></div>
             </div>
             <!-- PGR reframe S3 (docs/PGR_REFRAME_S2.md): win-prob "phases
@@ -2067,20 +2155,20 @@
             <div class="lm-tab-panel-hint">hover any row for the data behind it</div>
             <div class="lm-qr-cols">
               <div class="lm-qr-col lm-qr-col-right">
-                <div class="lm-qr-col-head">What went right</div>
-                <ul class="lm-qr-list" id="lm-qr-right">
+                <h3 class="lm-qr-col-head" id="lm-qr-h-right">What went right</h3>
+                <ul class="lm-qr-list" id="lm-qr-right" aria-labelledby="lm-qr-h-right">
                   <li class="lm-qr-empty">loading...</li>
                 </ul>
               </div>
               <div class="lm-qr-col lm-qr-col-wrong">
-                <div class="lm-qr-col-head">What went wrong as a team</div>
-                <ul class="lm-qr-list" id="lm-qr-wrong">
+                <h3 class="lm-qr-col-head" id="lm-qr-h-wrong">What went wrong as a team</h3>
+                <ul class="lm-qr-list" id="lm-qr-wrong" aria-labelledby="lm-qr-h-wrong">
                   <li class="lm-qr-empty">loading...</li>
                 </ul>
               </div>
               <div class="lm-qr-col lm-qr-col-chronic">
-                <div class="lm-qr-col-head">What you fail most at</div>
-                <ul class="lm-qr-list" id="lm-qr-chronic">
+                <h3 class="lm-qr-col-head" id="lm-qr-h-chronic">What you fail most at</h3>
+                <ul class="lm-qr-list" id="lm-qr-chronic" aria-labelledby="lm-qr-h-chronic">
                   <li class="lm-qr-empty">loading...</li>
                 </ul>
               </div>
@@ -2097,13 +2185,13 @@
              the ?overlay=1 shell - see docs/OVERLAY_B4_DESIGN.md. -->
         <div class="lm-br-wrap" id="lm-branch-review" hidden>
           <div class="lm-br-head">
-            <span class="lm-br-title">Decision branches</span>
+            <h3 class="lm-br-title" id="lm-br-h">Decision branches</h3>
             <span class="lm-br-meta" id="lm-br-meta">-</span>
           </div>
           <!-- Non-blocking data caveats (tail-clipped series, RM-158 Arena
                precompute exclusion). Hidden when neither applies. -->
           <div class="lm-br-note" id="lm-br-note" hidden></div>
-          <ol class="lm-br-list" id="lm-br-list"></ol>
+          <ol class="lm-br-list" id="lm-br-list" aria-labelledby="lm-br-h" hidden></ol>
           <div class="lm-br-empty" id="lm-br-empty" hidden>
             No branch capture for this match.
           </div>
@@ -2120,9 +2208,10 @@
          It reuses the lm-* CSS classes for visual identity but renders a
          focused core PGR (hero + stats + ally/enemy rosters) from
          /api/last-match?match_ts=. The BACK button returns to History. -->
-    <section id="view-historical-pgr" class="view-section" hidden>
+    <section id="view-historical-pgr" class="view-section" hidden
+             aria-labelledby="hpgr-view-title">
       <div class="view-section-head">
-        <h2>POST GAME REVIEW <span class="hpgr-tag" id="hpgr-archive-tag">ARCHIVE</span></h2>
+        <h2 id="hpgr-view-title">POST GAME REVIEW <span class="hpgr-tag" id="hpgr-archive-tag">ARCHIVE</span></h2>
         <span class="view-section-sub" id="hpgr-meta">loading...</span>
         <button type="button" class="hpgr-back" id="hpgr-back"
                 data-tt="Return to History">&#8592; Back</button>
@@ -2185,16 +2274,16 @@
 
         <div class="lm-section">
           <div class="lm-tc-table lm-row-half" id="hpgr-tc-table" hidden>
-            <div class="lm-tc-group lm-tc-ally" data-side="ally">
+            <div class="lm-tc-group lm-tc-ally" data-side="ally" role="group" aria-labelledby="hpgr-tc-ally-label">
               <div class="lm-tc-group-head">
-                <span class="lm-tc-group-label">ALLY</span>
+                <span class="lm-tc-group-label" id="hpgr-tc-ally-label">ALLY</span>
                 <span class="lm-tc-group-result" id="hpgr-tc-ally-result">-</span>
               </div>
               <ul class="lm-tc-list" id="hpgr-tc-ally-list"></ul>
             </div>
-            <div class="lm-tc-group lm-tc-enemy" data-side="enemy">
+            <div class="lm-tc-group lm-tc-enemy" data-side="enemy" role="group" aria-labelledby="hpgr-tc-enemy-label">
               <div class="lm-tc-group-head">
-                <span class="lm-tc-group-label">ENEMY</span>
+                <span class="lm-tc-group-label" id="hpgr-tc-enemy-label">ENEMY</span>
                 <span class="lm-tc-group-result" id="hpgr-tc-enemy-result">-</span>
               </div>
               <ul class="lm-tc-list" id="hpgr-tc-enemy-list"></ul>
@@ -2207,10 +2296,11 @@
       </div>
     </section>
 
-    <section id="view-active-match" class="view-section" hidden>
+    <section id="view-active-match" class="view-section" hidden
+             aria-labelledby="am-view-title">
       <div class="view-section-head">
-        <h2>ACTIVE MATCH</h2>
-        <span class="view-section-sub" id="am-sub">scaffold · waiting for in-game data</span>
+        <h2 id="am-view-title">ACTIVE MATCH</h2>
+        <span class="view-section-sub" id="am-sub">Waiting for in-game data</span>
       </div>
       <div class="view-section-body am-grid">
         <!-- RC Overlay Doctrine w-trinket: movable position-fixed cue widget.
@@ -2269,11 +2359,14 @@
                herald). Overlay-only (objective_chips.js); hidden until an
                objective has been taken and a respawn is pending. -->
           <div class="obj-chips" id="am-obj-chips" hidden></div>
-          <div class="am-pane-body" id="am-call-body">
+          <!-- S144-U-769: the call body is one group "Coach call" on both
+               surfaces (no hidden pane heading: WP-A6 removed the CALL head
+               on purpose, so the outline stays at the view title). -->
+          <div class="am-pane-body" id="am-call-body" role="group" aria-label="Coach call">
             <div class="am-empty">Awaiting coach. Folded RIGHT NOW + NEXT will render here mid-game.</div>
           </div>
         </div>
-        <div class="am-pane am-pane-build">
+        <div class="am-pane am-pane-build" role="group" aria-label="Build">
           <!-- B-OVL-4 (2026-09-01): the "BUILD" label stays in the pane head -
                the dashboard renders it, and overlay.css hides that head for the
                w-build widget by design (data-ink doctrine: the overlay strips
@@ -2287,7 +2380,10 @@
                active_match.js wipes with innerHTML = "" on every build-signature
                change. Styling: .am-pane-chips in panels/active_match.css plus
                the overlay override in overlay.css. -->
-          <div class="am-pane-head">BUILD</div>
+          <!-- S144-U-750: the pane is a group named "Build", the head's own
+               word, so the painted head is not read a second time (the
+               overlay strips it; its name still says what the widget is). -->
+          <div class="am-pane-head" aria-hidden="true">BUILD</div>
           <div class="am-pane-chips"><span class="draft-elo-chip" id="am-draft-elo" data-de-state="init"></span></div>
           <div class="spike-curve-container" id="am-spike-curve" data-spk-state="init"></div>
           <!-- 2026-05-30 competitor lift #4: live power-spike markers
@@ -2349,7 +2445,9 @@
         <div class="am-pane am-pane-ovds" id="am-pane-ovds" hidden>
           <div class="am-pane-body" id="ovds-body"></div>
         </div>
-        <div class="am-pane am-pane-map">
+        <!-- S144-U-769: the map pane is one group "Map", the WP-A6 head word,
+             so it says what it is without painting a head. -->
+        <div class="am-pane am-pane-map" role="group" aria-label="Map">
           <!-- s189-S4: the ARAM Mayhem / Arena augment recommendation
                (CLAUDE #88, augment_reco.js). It lived in #item-build inside
                the top-level <main>, which every view and the overlay shell
@@ -2415,7 +2513,7 @@
       </div>
     </section>
 
-  </div>
+  </main>
 
   <div id="activity-strip" class="activity-strip">
     <span class="activity-label">QUEUE</span>
@@ -2426,7 +2524,7 @@
   <div id="input-bar" class="input-bar">
     <form id="input-form" autocomplete="off">
       <span class="input-prompt">&gt;</span>
-      <input id="input-text" type="text" placeholder="Ask Agent 7 - audit, note, status, or chitchat (Enter to send)" />
+      <input id="input-text" type="text" aria-label="Ask Agent 7" placeholder="Ask Agent 7 - audit, note, status, or chitchat (Enter to send)" />
       <button id="input-clear" type="button" class="input-clear hidden" title="clear" aria-label="clear input">×</button>
       <button id="input-send" type="submit">SEND</button>
       <span class="warm-indicator" id="warm-indicator" title="warm Agent 7 session">·</span>
@@ -2476,7 +2574,7 @@
          advisory signal now). The hidden spans remain so JS that updates
          #advisory-count / #digest-label keeps writing to defined
          elements without errors; no visual footprint. -->
-    <span id="advisory-badge" class="advisory-badge" hidden role="button" aria-label="Open latest advisory"><b id="advisory-count">0</b></span>
+    <span id="advisory-badge" class="advisory-badge" hidden role="button" tabindex="0" aria-label="Open latest advisory"><b id="advisory-count">0</b></span>
     <span id="digest-icon" class="digest-icon" hidden><b id="digest-label">-</b></span>
     <span id="input-latency-footer" class="latency-stat">latency -</span>
     <span id="analyze-footer" class="analyze-stat">analyze idle</span>

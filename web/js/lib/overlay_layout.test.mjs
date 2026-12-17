@@ -145,3 +145,108 @@ test("_giveBackOrder tries the drop-first keys a later drop made room for", () =
   assert.deepStrictEqual(_giveBackOrder(["capgap", "threats"], null), []);
   assert.deepStrictEqual(_giveBackOrder([], first), []);
 });
+
+// S144-U-819: a DEFAULT place on a field smaller than the 1920x1080 design
+// field keeps its gap to the far edge when the box sits in the far half.
+test("_fitDefault keeps a far-half default's gap to the far edge on a small field", () => {
+  const { _fitDefault } = _internals;
+  // TFT board (x 1476, w 428) on a 1366x768 screen at ovscale 0.8 (W 1707.5).
+  assert.strictEqual(_fitDefault(1476, 428, 1920, 1707.5), 1264);
+  // Its 16 px gap to the right edge is kept (to within the 0.5 px rounding).
+  assert.ok(_fitDefault(1476, 428, 1920, 1707.5) + 428 <= 1707.5 - 15.5);
+  // Bottom half on H 960: 864 -> 744.
+  assert.strictEqual(_fitDefault(864, 0, 1080, 960), 744);
+  // Near half (left / top) is never moved.
+  assert.strictEqual(_fitDefault(70, 296, 1920, 1707.5), 70);
+  assert.strictEqual(_fitDefault(10, 0, 1080, 960), 10);
+  // A field at or above design is never touched (2560x1440 at 1.333, 16:10).
+  assert.strictEqual(_fitDefault(1476, 428, 1920, 1920.48), 1476);
+  assert.strictEqual(_fitDefault(864, 0, 1080, 1200), 864);
+  // Garbage in: the value is returned as is; the result never goes negative.
+  assert.strictEqual(_fitDefault(1476, 428, 1920, NaN), 1476);
+  assert.strictEqual(_fitDefault(1900, 0, 1920, 100), 80);
+  assert.strictEqual(_fitDefault(1500, 0, 1920, 10), 0);
+});
+
+// S144-U-820: the field is cut into thirds by the box centre. A middle-third
+// box keeps its offset from the field's centre (half the shift), so a row of
+// middle cues moves together and keeps its gaps exactly.
+test("_fitDefault keeps a middle-third default's offset from the centre on a small field", () => {
+  const { _fitDefault } = _internals;
+  // w-nextbuy (x 1010, w 330, centre 1175) on W 1707.5: 1010 - 106.25 -> 904.
+  assert.strictEqual(_fitDefault(1010, 330, 1920, 1707.5), 904);
+  // w-choices (x 760, w 210, centre 865) -> 654; it ends at 864, the design
+  // gap of 40 to next buy kept.
+  assert.strictEqual(_fitDefault(760, 210, 1920, 1707.5), 654);
+  // w-callouts (x 1486, w 210, centre 1591) is far-third: keeps its right gap.
+  assert.strictEqual(_fitDefault(1486, 210, 1920, 1707.5), 1274);
+  // w-arambalance (x 1050, w 620, centre 1360) is far-third too, so it moves
+  // with w-stats (x 1670), which it abuts at design.
+  assert.strictEqual(_fitDefault(1050, 620, 1920, 1707.5), 838);
+  assert.strictEqual(_fitDefault(1670, 240, 1920, 1707.5), 1458);
+  // The third boundaries: centre 640 is near, centre 1280 is far.
+  assert.strictEqual(_fitDefault(535, 210, 1920, 1600), 535);
+  assert.strictEqual(_fitDefault(1175, 210, 1920, 1600), 855);
+  // Never negative in the middle zone either.
+  assert.strictEqual(_fitDefault(700, 400, 1920, 10), 0);
+});
+
+// S144-U-821: an entry with a registry `h` is classed on the y axis by its
+// box centre. The ARAM grid (y 290, h 320, centre 450) is middle third, so on
+// a short field it keeps its offset from the centre; classed by its top it
+// was near third and never moved.
+test("_fitDefault classes the ARAM grid's y by its centre on a short field", () => {
+  const { _fitDefault, WIDGETS } = _internals;
+  const grid = WIDGETS.find((w) => w.id === "w-arambalance");
+  assert.strictEqual(grid.h, 320);
+  // 1280x720 at ovscale 0.8 (H 900): 290 - 90 -> 200; it ends at 520, above
+  // w-callouts (780 -> 600) and w-nextbuy (790 -> 610).
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 900), 200);
+  assert.ok(_fitDefault(grid.y, grid.h, 1080, 900) + grid.h <= _fitDefault(780, 0, 1080, 900));
+  // 1366x768 at 0.8 (H 960): 290 -> 230. 1920x920: 290 -> 210.
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 960), 230);
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 920), 210);
+  // At or above design it stays at 290; with no height it was never moved.
+  assert.strictEqual(_fitDefault(grid.y, grid.h, 1080, 1080), 290);
+  assert.strictEqual(_fitDefault(grid.y, 0, 1080, 900), 290);
+  // Only the grid carries `h`: every other League y keeps the top-edge class.
+  assert.deepStrictEqual(WIDGETS.filter((w) => w.h !== undefined).map((w) => w.id), ["w-arambalance"]);
+});
+
+// S144-U-820: _posFor fits every registry default (League and TFT alike) by
+// its registry width, so every League entry carries one.
+test("League registry entries carry the width _fitDefault reads", () => {
+  for (const w of _internals.WIDGETS) {
+    assert.ok(Number.isFinite(w.w) && w.w > 0, `${w.id} has no registry width`);
+  }
+});
+
+// S144-U-822: the overlay room cap of a registry entry with an `h`.
+test("_roomBelow is the gap-less distance to the nearest box below in the column", () => {
+  const { _roomBelow, TALL_FLOOR_GAP } = _internals;
+  // The ARAM grid at design: x 1050..1670 from y 290; callouts 1486..1696 at
+  // 780, next buy 1010..1340 at 790, choices 760..970 at 815 (outside).
+  const boxes = [
+    { left: 1486, right: 1696, top: 780 },
+    { left: 1010, right: 1340, top: 790 },
+    { left: 760, right: 970, top: 815 },
+  ];
+  assert.strictEqual(_roomBelow(1050, 1670, 290, boxes), 780 - TALL_FLOOR_GAP - 290);
+  // Next buy alone (callouts hidden): 790.
+  assert.strictEqual(_roomBelow(1050, 1670, 290, boxes.slice(1)), 790 - TALL_FLOOR_GAP - 290);
+});
+
+test("_roomBelow ignores boxes outside the column, edge-touching, or at or above the top", () => {
+  const { _roomBelow } = _internals;
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 760, right: 970, top: 815 }]), null);
+  // w-stats at x 1670 only touches the grid's right edge.
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 1670, right: 1910, top: 500 }]), null);
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 1100, right: 1300, top: 290 }]), null);
+  assert.strictEqual(_roomBelow(1050, 1670, 290, [{ left: 1100, right: 1300, top: 100 }]), null);
+  assert.strictEqual(_roomBelow(1050, 1670, 290, []), null);
+});
+
+test("only the ARAM grid is a room-capped widget", () => {
+  const { ROOM_IDS } = _internals;
+  assert.deepStrictEqual([...ROOM_IDS], ["w-arambalance"]);
+});

@@ -17,7 +17,7 @@
 //   PURE CORE (no DOM, node:testable - panel_visibility.test.mjs imports it):
 //     PANELS / CONTEXTS / TABS / contextForMode / normalizeTab /
 //     defaultVisibility / readVisibility / serializeVisibility /
-//     setPanelVisible / isPanelVisible.
+//     setPanelVisible / isPanelVisible / panelOfferedIn / panelsForContext.
 //
 //   DOM WRAPPER (browser glue, DOM touched only at call time):
 //     applyPanelVisibility()           - read body[data-mode] -> context, then
@@ -66,10 +66,38 @@ const PANELS = Object.freeze([
   // active-match view blocks (dashboard-rendered; overlay-only widgets like
   // am-obj-gauges / am-ward-cue are EXCLUDED - the overlay shell is exempt
   // from this gate entirely, so listing them would be dead checkboxes)
-  Object.freeze({ id: "am-spike-curve", label: "Spike Curve" }),
-  Object.freeze({ id: "am-spike-markers", label: "Spike Markers" }),
-  Object.freeze({ id: "am-ward-heat", label: "Ward Heatmap" }),
-  Object.freeze({ id: "aram-balance-panel", label: "ARAM Balance Grid" }),
+  // S144-U-664: `contexts` (optional) names the tabs where the panel's own
+  // renderer can draw it; the card offers its row only there, and the gate
+  // never hides it anywhere else (see panelOfferedIn). An entry without
+  // `contexts` is offered on every tab. Measured renderer gates:
+  //   spike curve / markers - no _SPK_MODE_MAP entry for tft
+  //     (active_match.js), so hidden in TFT; the curve is hidden in Arena
+  //     too (S144-U-665: its route takes a 5 v 5 roster only);
+  //   ward heat - _renderWardHeatTick hides it in ARAM and Arena (R30,
+  //     S144-U-663), the TFT fallback path hides it in TFT;
+  //   ARAM balance - aram_balance.js draws it in ARAM only.
+  // Out of game the Active Match view still lays out the ward strip and the
+  // spike curve, so out-game keeps those rows.
+  Object.freeze({
+    id: "am-spike-curve",
+    label: "Spike Curve",
+    contexts: Object.freeze(["in-game-sr", "in-game-aram", "out-game"]),
+  }),
+  Object.freeze({
+    id: "am-spike-markers",
+    label: "Spike Markers",
+    contexts: Object.freeze(["in-game-sr", "in-game-aram", "in-game-arena", "out-game"]),
+  }),
+  Object.freeze({
+    id: "am-ward-heat",
+    label: "Ward Heatmap",
+    contexts: Object.freeze(["in-game-sr", "out-game"]),
+  }),
+  Object.freeze({
+    id: "aram-balance-panel",
+    label: "ARAM Balance Grid",
+    contexts: Object.freeze(["in-game-aram"]),
+  }),
 ]);
 
 // Back-compat alias (pre-QA-B name; same frozen array).
@@ -244,13 +272,34 @@ function setPanelVisible(prevBlobStr, context, panelId, visible) {
   return serializeVisibility(map);
 }
 
+// S144-U-664: is a panel's row offered on a context's tab? True when the
+// registry entry carries no `contexts`, or lists this one. Unknown context
+// or panel id -> false (no row, never hidden).
+function panelOfferedIn(context, panelId) {
+  if (!CONTEXTS.includes(context)) {
+    return false;
+  }
+  const panel = PANELS.find((p) => p.id === panelId);
+  if (!panel) {
+    return false;
+  }
+  return !panel.contexts || panel.contexts.includes(context);
+}
+
+// The registry entries whose rows a context's tab offers, in registry order.
+function panelsForContext(context) {
+  return PANELS.filter((p) => panelOfferedIn(context, p.id));
+}
+
 // Resolve a single panel's visibility for a context out of a blob. Fail-open:
-// an unknown context / panel id resolves to true (visible).
+// an unknown context / panel id resolves to true (visible), and so does a
+// panel whose row that context's tab does not offer (S144-U-664: a stored
+// false with no row to undo it must never strand the panel hidden).
 function isPanelVisible(blobStr, context, panelId) {
-  const map = readVisibility(blobStr);
-  if (!CONTEXTS.includes(context) || !PANEL_IDS.includes(panelId)) {
+  if (!panelOfferedIn(context, panelId)) {
     return true;
   }
+  const map = readVisibility(blobStr);
   return map[context][panelId] !== false;
 }
 
@@ -316,7 +365,8 @@ function _saveTab(context) {
 
 // Apply the persisted visibility for the CURRENT context to every registered
 // panel. Hidden -> data-pv-hidden="1" (CSS sets display:none); visible ->
-// attribute removed. The overlay shell (?overlay=1) is left entirely alone -
+// attribute removed. A stored false for a panel the context's tab does not
+// offer is ignored (S144-U-664). The overlay shell (?overlay=1) is left entirely alone -
 // overlay.css owns that surface's panel set, and the operator's
 // full-dashboard prefs must not blank the compact HUD.
 function applyPanelVisibility() {
@@ -332,7 +382,7 @@ function applyPanelVisibility() {
     if (!elPanel) {
       continue;
     }
-    if (ctxMap[panel.id] === false) {
+    if (ctxMap[panel.id] === false && panelOfferedIn(ctx, panel.id)) {
       elPanel.dataset.pvHidden = "1";
     } else if (elPanel.dataset.pvHidden) {
       delete elPanel.dataset.pvHidden;
@@ -358,7 +408,7 @@ function _renderRows(host, context) {
   host.appendChild(headRow);
 
   const map = readVisibility(_loadBlob());
-  for (const panel of PANELS) {
+  for (const panel of panelsForContext(context)) {
     const row = document.createElement("div");
     row.className = "pv-row";
 
@@ -542,6 +592,8 @@ export {
   serializeVisibility,
   setPanelVisible,
   isPanelVisible,
+  panelOfferedIn,
+  panelsForContext,
   // dom wrapper
   applyPanelVisibility,
   buildPanelVisibilitySettings,

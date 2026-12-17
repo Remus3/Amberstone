@@ -106,7 +106,6 @@ _CENSUS = {
     "dashboard/_screen_read.py": 1,
     "dashboard/_state_builder.py": 6,
     "dashboard/_vision_watchdog.py": 1,
-    "dashboard/builders_last_match.py": 1,
     "dashboard/routes_bench_rank_tier.py": 1,
     "dashboard/routes_build_plan.py": 1,
     "dashboard/routes_damage_mix.py": 1,
@@ -229,8 +228,8 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # S144-T-2625 (cycle 642): coaches/experimental_builder.py now logs its spend-gate catch (-1).
-    assert sum(_CENSUS.values()) == 250
-    assert len(_CENSUS) == 120
+    assert sum(_CENSUS.values()) == 249
+    assert len(_CENSUS) == 119
 
 
 def test_every_site_is_except_exception_pass():
@@ -244,7 +243,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 250
+    assert checked == 249
 
 
 def test_probe_is_live():

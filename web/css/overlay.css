@@ -142,8 +142,8 @@ body[data-shell="overlay"] .view-section:not(#view-active-match) {
 /* 3. The wrappers collapse to nothing - they only HOLD the widget mounts, which
  * section 4 lifts to position:fixed. No backing, no flow, no chrome. */
 body[data-shell="overlay"] #view-active-match,
-body[data-shell="overlay"] main,
-body[data-shell="overlay"] main > #right-now,
+body[data-shell="overlay"] .coaching-grid,
+body[data-shell="overlay"] .coaching-grid > #right-now,
 body[data-shell="overlay"] #right-now .panel-body,
 body[data-shell="overlay"] #view-active-match .am-grid {
   display: block !important;
@@ -163,7 +163,7 @@ body[data-shell="overlay"] #right-now > .panel-head {
   display: none !important;
 }
 /* Non-widget children of the right-now body + the dashboard panels stay hidden. */
-body[data-shell="overlay"] main > .panel {
+body[data-shell="overlay"] .coaching-grid > .panel {
   display: none !important;
 }
 body[data-shell="overlay"] #right-now .panel-body > *:not(#rn-lead):not(#rn-choices):not(#rn-callouts) {
@@ -441,6 +441,29 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div > span:first-child {
   display: none !important;
 }
+/* S144-U-744: each CALL row's spoken kind (active_match.js _amCallSpeak),
+ * "<Kind>:" / "Action, <band>:", read before the painted line, because the
+ * label above drops and the band is a glyph + bar. Painted nowhere: a 1px
+ * clipped box, the .nb-sr / .sp-sr pattern, absolute so the flex column keeps
+ * its geometry. A div, not a span, so the span:first-child / span:last-child
+ * tier rules still find the label and the value. It still takes the chip size
+ * and the full ink, so the text sweeps that read every overlay line
+ * (test_overlay_league_text_contrast.py) grade it as the small AA text it is,
+ * not as the row's inherited 22px --fs-md. */
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body .am-call-sr {
+  font-size: var(--fs-ov-chip);
+  color: rgb(var(--ovx-text));
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 /* RIGHT NOW (immediate): the cyan imminent cue. */
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-call-line="right-now"] > span:last-child {
   font-size: var(--fs-ov-chip) !important;
@@ -507,8 +530,14 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div
  * idle recede (widget opacity 0.85). 0.62 reads 6.74 - 7.47 live, 4.84 - 5.58
  * idle, over any game pixel, and stays under the full-white 14px / 700 ACTION
  * verb on alpha, size and weight.
- * Guard: tests/snapshot_panels/test_overlay_call_objective_contrast.py. */
-body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-call-line="objective"] > span:last-child {
+ * Guard: tests/snapshot_panels/test_overlay_call_objective_contrast.py.
+ * S144-U-662: the COACH status line (active_match.js _amCallIdleLine, "running -
+ * live calls are off in game" on a live tick with nothing to paint) is a status,
+ * not a call, so it takes this quiet tier too; without it it painted 22px full
+ * white, louder than the ACTION verb. Guard:
+ * tests/snapshot_panels/test_arena_served_call_pane_s144u662.py. */
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-call-line="objective"] > span:last-child,
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-call-line="coach"] > span:last-child {
   font-size: var(--fs-ov-sigil) !important;
   font-weight: 400;
   color: rgba(var(--ovx-text), 0.62) !important;
@@ -607,7 +636,9 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-objgauges"] {
  * dashboard render measures ~615px at the widest (Annie: dealt + taken +
  * shielding). Below that .ab-row / .ab-deltas flex-wrap fold the chips onto a
  * second line and DOUBLE the height of every row - 11 rows becomes 22. 620px
- * fits the widest measured row on one line. Tunable live via the SZ slider. */
+ * fits the widest measured row on one line. Tunable live via the SZ slider.
+ * S144-U-755: stale for 16.23.1 - 4- and 5-chip rows wrap at 620, and the
+ * buff / nerf triangle wraps 3 of 132 rows one more line (a look call). */
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-arambalance"] {
   --ovx-w: 620px;
 }
@@ -619,8 +650,29 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-arambalance"] {
  * line to "Farsight Alte..." (measured 2026-07-23). 260px gives ~244px
  * interior: label + gap + ~172px of value. The rows are nowrap + ellipsis, so
  * an even longer name degrades by truncating - never by wrapping, which would
- * change the widget height mid-game. Tunable live via the SZ slider. */
+ * change the widget height mid-game. Tunable live via the SZ slider.
+ * S144-U-698: 260px still cut the NEXT row's real item names - the ARAM
+ * fixture's "Blade of The Ruined King" painted "Blade of The Rui..." (206px
+ * in a 170px value box), and 18 - 19 of the names a Rift or ARAM shop sells
+ * were cut (Ionian Boots of Lucidity, Locket of the Iron Solari, Rylai's
+ * Crystal Scepter ...; the widest, ARAM's "Sword of Blossoming Dawn", is
+ * 226px in Segoe UI Bold; measured headless 2026-12-04). 330px gives a 240px
+ * value box; the box x 1010..1340 stays clear of every default. Pinned by
+ * tests/snapshot_panels/test_overlay_next_buy_names_fit_s144u698.py. */
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-nextbuy"] {
+  --ovx-w: 330px;
+}
+/* w-ovds (S144-U-697): same widen-to-fit law. The DS controls pane was laid
+ * out for the 460px dock; the default 210px frame leaves 164px of interior,
+ * where the Coach / Build / Threat buttons got 38px of content for 40 - 49px
+ * bold 16px labels, the "Show dashboard" half-row got 61px for the 82px word
+ * "dashboard", and the knob inputs cut a resolved "auto 245" placeholder at
+ * "auto 2" (measured headless 2026-12-04). 260px gives 214px of interior:
+ * each label then fits with about 4px to spare, at the --fs-xs floor, with
+ * no change to the button chrome. The box x 490..750 stays left of w-choices
+ * (x 760). Pinned by tests/snapshot_panels/
+ * test_overlay_ds_controls_labels_fit_s144u697.py. */
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-ovds"] {
   --ovx-w: 260px;
 }
 /* The panel's dashboard chrome (a top hairline + pane padding that separated it
@@ -630,6 +682,14 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-nextbuy"] {
 body[data-shell="overlay"] #aram-balance-panel {
   border-top: none;
   padding: 0;
+}
+/* S144-U-822: the overlay grid's cap is the room above the bottom-row cues
+ * (overlay_layout.js _applyRoom writes --ovx-roomh, never under the 320 px
+ * dashboard cap), not the fixed 320 px of active_match.css: the field is
+ * click-through outside ACTIVE, so a row scrolled past the cap is never seen.
+ * Pin: tests/snapshot_panels/test_overlay_aram_grid_room_s144u822.py. */
+body[data-shell="overlay"] #view-active-match #aram-balance-panel {
+  max-height: var(--ovx-roomh, 320px);
 }
 /* s159 landing: the panel's head (the caption, or the loading / unavailable
  * title) and its one-line empty / failure text painted the dashboard's
@@ -656,7 +716,7 @@ body[data-shell="overlay"] #aram-balance-panel .ab-empty {
  * "inset rows / chips inside a widget at 0.9 alpha"); the chips drop their
  * wash, their hairline is the chip. A nerf reads --ovx-warn ("ambient bad
  * news, never red"); ENEMY takes the neutral 0.70 ink (the B-OVL-4 re-map).
- * The signed +/- text still carries the direction (WCAG 1.4.1). The head and
+ * The triangle says buff or nerf by shape (S144-U-755). The head and
  * the empty / loading / failure line keep the s159 treatment above.
  * Pin: tests/snapshot_panels/test_overlay_aram_balance_contrast.py. */
 body[data-shell="overlay"] #aram-balance-panel .ab-row,
@@ -690,6 +750,14 @@ body[data-shell="overlay"] #aram-balance-panel .ab-neutral {
 body[data-shell="overlay"] #aram-balance-panel .ab-chip-val {
   color: rgb(var(--ovx-text));
 }
+/* S144-U-748: the chip's spoken buff / nerf suffix (panels/aram_balance.css
+ * .ab-sr, a 1px clipped box that paints nothing). It would inherit the
+ * theme's --text through the chip, so it takes the full --ovx-text ink here:
+ * the overlay text sweeps read every text line, this one included, and the
+ * palette law allows no theme ink on the widget. */
+body[data-shell="overlay"] #aram-balance-panel .ab-sr {
+  color: rgb(var(--ovx-text));
+}
 body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good .ab-chip-val {
   color: rgb(var(--ovx-good));
 }
@@ -701,6 +769,13 @@ body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good {
 }
 body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-bad {
   border-color: rgba(var(--ovx-warn), 0.45);
+}
+/* S144-U-755: the buff / nerf triangle takes the value's overlay ink. */
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good::before {
+  border-bottom-color: rgb(var(--ovx-good));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-bad::before {
+  border-top-color: rgb(var(--ovx-warn));
 }
 
 /* BATCH A (2026-07-06): drop the "BUILD" pane-head title bar in-game (operator:
@@ -1053,6 +1128,21 @@ body[data-shell="overlay"] .ovx-widget .cd-chip-sigil {
 body[data-shell="overlay"] .ov-pulse {
   animation: ov-pulse-edge 1.2s ease-out 1;
 }
+/* 5a. Reduced motion (S144-U-933): REPLACE the glow, do not kill it
+ * (web/css/tokens.css RC2 D2). The input_activity.css catch-all runs every
+ * keyframe in 0.01ms under reduce, so the EMERGENCY / lethal / URGENT-cross
+ * glow - the overlay's one motion cue - simply never showed. Instead the pane
+ * holds the keyframe's own 25% peak ring, static, for as long as
+ * overlay_pulse.js keeps .ov-pulse on (PULSE_MS). !important: the pane's own
+ * chrome box-shadow comes from a more specific selector, and the keyframe
+ * replaced it for the same window anyway.
+ * Pin: tests/snapshot_panels/test_overlay_pulse_reduced_motion_s144u933.py. */
+@media (prefers-reduced-motion: reduce) {
+  body[data-shell="overlay"] .ov-pulse {
+    animation: none !important;
+    box-shadow: 0 0 14px 2px rgba(var(--ovx-cyan), 0.55) !important;
+  }
+}
 
 /* 6. Idle recede (overlay_idle.js stamps data-rc-idle="1" after ~8s quiet). The
  * field recedes so a quiet HUD stops competing with the game; opacity only.
@@ -1170,12 +1260,22 @@ body[data-shell="overlay"] .ovx-launcher .ovx-launcher-icon {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: center;
   gap: 3px;
-  width: 16px;
+  width: 100%; /* S144-U-764: the menu's keyboard button fills the square */
+  height: 100%;
+  border-radius: inherit;
   pointer-events: none; /* taps land on the square, not the bars */
+}
+/* The square's 0.58 field put the ring at 1.5:1 over a bright game pixel. */
+body[data-shell="overlay"] .ovx-launcher .ovx-launcher-icon:focus-visible {
+  outline: none;
+  background: rgba(var(--ovx-bg), 0.96);
+  box-shadow: inset var(--focus-ring);
 }
 body[data-shell="overlay"] .ovx-launcher .ovx-launcher-icon span {
   display: block;
+  width: 16px;
   height: 2px;
   border-radius: 1px;
   background: rgba(var(--ovx-gold), 0.92);
@@ -1229,6 +1329,13 @@ body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-row {
 }
 body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-row:hover {
   border-color: rgba(var(--ovx-gold), 0.55);
+}
+/* S144-U-763: the system ring, inset (the menu scroll edge and the next row
+ * cut an outer one); the UA ring read 1.15:1 here. */
+body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-row:focus-visible,
+body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-slider input[type="range"]:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
 }
 body[data-shell="overlay"] .ovx-launcher-menu .ovx-menu-reset {
   color: rgba(var(--ovx-warn), 0.95);
@@ -1373,4 +1480,19 @@ body[data-shell="overlay"] .ovx-statspanel .sp-bench-cell {
   font-size: var(--fs-ov-chip);
   color: rgba(var(--ovx-text), 0.62);
   text-align: right;
+}
+/* S144-U-742: the visually hidden table a screen reader walks (the painted grid
+ * above is aria-hidden). Out of flow and clipped to 1x1, so it never moves a
+ * painted row; the .nb-sr / .dsm-sr pattern. */
+body[data-shell="overlay"] .ovx-statspanel .sp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

@@ -24,6 +24,7 @@ WEB = REPO / "web"
 CS_JS = WEB / "js" / "panels" / "champ_select.js"
 DSSO_JS = WEB / "js" / "panels" / "ds_skill_order.js"
 PBW_JS = WEB / "js" / "panels" / "personal_build.js"
+GUARDED_JS = WEB / "js" / "lib" / "guarded_fetch.js"
 BO_JS = WEB / "js" / "panels" / "build_order.js"
 
 BOX = {"w": 540.0, "h": 92.0, "visible": True, "in_viewport": True}
@@ -230,6 +231,7 @@ def test_pbw_below_threshold_names_the_confidence():
     ({"seq.present": False}, "FAIL"),
     ({"seq.state": "loading"}, "INCONCLUSIVE"),
     ({"seq.state": "empty"}, "INCONCLUSIVE"),
+    ({"seq.state": "failed"}, "INCONCLUSIVE"),  # S144-U-945
     ({"seq.state": "bogus"}, "FAIL"),
     ({"seq.chips": 0}, "FAIL"),
     ({"seq.chips": 8}, "FAIL"),
@@ -311,21 +313,43 @@ def test_mounts_and_markup_the_grader_reads_exist():
     assert "const BO_SLOTS = 7;" in _src(BO_JS)
 
 
-def test_pbw_mode_map_matches_the_page():
-    m = re.search(r"const _PBW_MODE_MAP = \{(.*?)\};", _src(PBW_JS), re.S)
-    pairs = {int(k): v for k, v in re.findall(r"(\d+):\s*\"(\w+)\"", m.group(1))}
-    assert pairs == g.PBW_MODE_MAP
-    # the snippet's own non-sr subset agrees with the page map
-    snip = {int(k): v for k, v in re.findall(r"(\d+): \"(\w+)\"", g.SNIPPET)}
-    assert snip == {k: v for k, v in pairs.items() if v != "sr"}
+def test_pbw_mode_is_the_layout_mode():
+    # S144-U-910: the card asks champ select's layout mode, and the snippet
+    # reads that same mode off the section, never a queue table of its own.
+    body = re.search(r"function _csvRenderPersonalBuild\(cs\) \{(.*?)\n\}",
+                     _src(CS_JS), re.S).group(1)
+    assert "const mode = _csvDetectMode(cs);" in body
+    assert "fetchPersonalBuild(champ, mode," in body
+    assert "section.dataset.csMode = mode;" in _src(CS_JS)
+    assert "const _PBW_MODE_MAP" not in _src(PBW_JS)
+    assert "function pbwModeForQueue" not in _src(PBW_JS)
+    assert "pbwModeForQueue" not in _src(CS_JS)
+    assert "csView.dataset.csMode" in g.SNIPPET
+    assert "PBW_MODES" not in g.SNIPPET
+    assert not hasattr(g, "PBW_MODE_MAP")
 
 
 def test_detect_mode_mirrors_csv_detect_mode():
     body = re.search(r"function _csvDetectMode\(cs\) \{(.*?)\n\}", _src(CS_JS), re.S).group(1)
-    assert 'q === 1700 || q === 1710 || q === 1750) return "arena"' in body
-    assert 'cs.is_aram || q === 450 || q === 920 || q === 2400) return "aram"' in body
+    assert 'const fam = _csvQueueFamily(cs);' in body
+    assert 'if (fam === "arena") return "arena";' in body
+    assert 'if (cs.is_aram || fam === "aram") return "aram";' in body
+    fam = re.search(r"function _csvQueueFamily\(cs\) \{(.*?)\n\}", _src(CS_JS), re.S).group(1)
+    assert "queueIdOf(cs && cs.queue_id)" in fam and "CS_ADAPT_MODE[q]" in fam
     assert list(starmap(g.detect_mode, ((420, False), (450, False), (1750, True), (400, True), (None, None)))) == \
         ["sr", "aram", "arena", "aram", "sr"]
+    # S144-U-905: 720 and the Mayhem variants are ARAM by the queue id alone; a
+    # digit string reads as its number; a non-integer is no queue.
+    assert [g.detect_mode(q, None) for q in (720, 2401, 2403, 2405, 2410, 2450, "2401", "1750")] == \
+        ["aram"] * 7 + ["arena"]
+    assert [g.detect_mode(q, None) for q in (450.5, "450.5", [450], True, 900, 1900)] == ["sr"] * 6
+
+
+def test_detect_mode_families_match_core_queue_modes():
+    # S144-U-905: the tool's copy of the family sets is core's aram / arena keys.
+    from core.queue_modes import QUEUE_ID_TO_MODE_KEY
+    assert g.ARAM_QUEUES == {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "aram"}
+    assert g.ARENA_QUEUES == {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "arena"}
 
 
 def test_cards_render_only_on_the_sr_path():
@@ -359,7 +383,8 @@ def test_render_gate_is_not_the_cause_scheduled_renders_clear_the_sig():
 
 def test_strip_empty_state_unreachable_trap_still_exists():
     # RM-1163: build_order.js caches ONLY an ok, non-empty order, so the strip's
-    # "no ordered build" branch never draws; a no-order route leaves "computing...".
+    # "no ordered build" branch never draws; a no-order route reads "failed"
+    # ("build order unavailable right now", S144-U-945).
     # When this goes red the strip can reach "empty": revisit grade_seq.
     bo = _src(BO_JS)
     assert bo.count("_BO_CACHE[key] = data") == 1
@@ -447,14 +472,24 @@ def _node_run(tmp_path, mode):
     names_stub = "const champDisplayName = (id) => (id == null ? '' : String(id));"
     pbw_src = _src(PBW_JS)
     assert names in src and names in pbw_src
-    # RM-2174 C56: both fetch paths release an unread body through helpers.js.
+    # RM-2174 C56: ds_skill_order.js releases an unread body through
+    # helpers.js. personal_build.js no longer imports releaseBody (S144-U-936:
+    # its only GET is the guarded one, which releases a non-2xx body itself);
+    # S144-U-946 pins that instead of the import S144-U-936 removed.
     rel = "import { releaseBody } from '../lib/helpers.js';"
     rel_stub = "const releaseBody = () => null;"
-    assert rel in src and rel in pbw_src
+    assert rel in src and rel not in pbw_src
+    # personal_build.js asks through the shared guarded GET (S144-U-639);
+    # standalone, the real module sits beside pbw.mjs (it imports nothing).
+    guarded = "import { createGuardedFetch } from '../lib/guarded_fetch.js';"
+    assert guarded in pbw_src
+    (tmp_path / "guarded_fetch.mjs").write_text(_src(GUARDED_JS), encoding="utf-8")
     (tmp_path / "dsso.mjs").write_text(
         src.replace(imp, stub).replace(names, names_stub).replace(rel, rel_stub), encoding="utf-8")
     (tmp_path / "pbw.mjs").write_text(
-        pbw_src.replace(names, names_stub).replace(rel, rel_stub), encoding="utf-8")
+        pbw_src.replace(names, names_stub).replace(rel, rel_stub).replace(
+            guarded, "import { createGuardedFetch } from './guarded_fetch.mjs';"),
+        encoding="utf-8")
     (tmp_path / "run.mjs").write_text(
         NODE_HARNESS % (json.dumps(DSSO_PAYLOAD), json.dumps(PBW_PAYLOAD)), encoding="utf-8")
     r = subprocess.run([node, str(tmp_path / "run.mjs"), mode], capture_output=True,

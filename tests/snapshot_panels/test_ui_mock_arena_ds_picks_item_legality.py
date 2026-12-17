@@ -52,6 +52,7 @@ from pathlib import Path
 import pytest
 
 from tests.snapshot_panels.test_active_match_view import _open_active_match
+from tests.snapshot_panels.test_ui_mock_active_match_ds_pick_keys import _drawn
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 FIXTURE = ROOT / "web" / "data" / "ui_mock" / "active_match_arena.json"
@@ -133,19 +134,25 @@ def test_the_picks_carry_the_recorded_values():
     assert {p["scorer"] for p in _picks()} == {"dps"}
     # S144-U-595: the producer's key shape (pinned whole in
     # test_ui_mock_active_match_ds_pick_keys.py).
+    # S144-U-669: plus the engine family under both names.
     assert all(set(p) == {"id", "name", "delta_dps", "gold", "delta",
-                          "scorer"}
+                          "scorer", "unique_passive_key", "family"}
                for p in _picks())
 
 
 @pytest.mark.parametrize("height", [1080, 920])
 def test_the_arena_page_draws_the_recorded_picks(height, mock_server, pw_browser):
+    # S144-U-669: one tile per engine family - Mortal Reminder shares
+    # last_whisper with Lord Dominik's Regards, ranked first, so it is not
+    # drawn.
+    drawn = [r for r in RECORDED if r[0] in _drawn(RECORDED)]
     ctx, page, errors = _open_active_match(pw_browser, mock_server, "arena")
     try:
         page.set_viewport_size({"width": 1920, "height": height})
         page.wait_for_function(
             "document.querySelectorAll("
-            "'#view-active-match .bm-row.bm-live img').length >= 5",
+            "'#view-active-match .bm-row.bm-live img').length"
+            f" >= {len(drawn)}",
             timeout=10_000)
         got = page.evaluate(_ROW)
     finally:
@@ -156,8 +163,9 @@ def test_the_arena_page_draws_the_recorded_picks(height, mock_server, pw_browser
     assert got["over"] <= 0 and got["stripOver"] <= 0, got
     ids = [int(re.search(r"/img/item/(\d+)\.png$", ic["src"]).group(1))
            for ic in got["icons"]]
-    assert ids == [i for i, _, _ in RECORDED]
-    for ic, (_, name, delta) in zip(got["icons"], RECORDED):
+    assert len(drawn) == len(RECORDED) - 1
+    assert ids == [i for i, _, _ in drawn]
+    for ic, (_, name, delta) in zip(got["icons"], drawn):
         assert ic["alt"] == name
         assert ic["title"] == f"{name} (+{delta}dps)"
         assert ic["inside"], ic

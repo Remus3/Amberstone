@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import {
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
   compBookViewModel, mountTftCompBook, unmountTftCompBook,
-  INFERRED_TEXT, COMPUTED_MARK,
+  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_ITEM_WORD, SOURCE_LABELS,
 } from "./tft_comps.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -98,11 +98,36 @@ function payload(over) {
 
 // ----- minimal DOM shim -----------------------------------------------------
 
+// S144-U-839: a text node, so a part-per-span sample line reads back whole.
+class FakeText {
+  constructor(doc, data) {
+    this.ownerDocument = doc;
+    this.data = String(data);
+    this.className = "";
+    this.parentNode = null;
+    this._attrs = {};
+  }
+  get textContent() { return this.data; }
+  contains(node) { return node === this; }
+  all() { return [this]; }
+}
+
 class FakeEl {
+  // S144-U-839: like the DOM, textContent reads the children when there are
+  // any, and setting it replaces them with the plain text.
+  get textContent() {
+    return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text;
+  }
+  set textContent(v) {
+    for (const c of this.children) c.parentNode = null;
+    this.children = [];
+    this._text = String(v);
+  }
   constructor(doc, tag) {
     this.ownerDocument = doc;
     this.tagName = String(tag).toUpperCase();
     this.className = "";
+    this.children = [];
     this.textContent = "";
     this.hidden = false;
     this.type = "";
@@ -156,6 +181,7 @@ function makeDoc(mock) {
     activeElement: null, hidden: false,
     body: { dataset: mock ? { uiMock: "1" } : {} },
     createElement(tag) { return new FakeEl(doc, tag); },
+    createTextNode(data) { return new FakeText(doc, data); },
   };
   return doc;
 }
@@ -211,9 +237,38 @@ test("view model: every row carries a source label and a sample string", () => {
   for (const r of vm.rows) {
     assert.ok(r.source_label && r.sample_text, r.comp_id);
   }
-  assert.strictEqual(vm.rows[1].sample_text, "6g avg 3.2");
-  assert.strictEqual(vm.rows[1].top4_text, "top4 83%");
+  assert.strictEqual(vm.rows[1].sample_text, "6 games, average place 3.2");
+  assert.strictEqual(vm.rows[1].top4_text, "top 4 rate 83%");
   assert.strictEqual(vm.status_text, "");
+});
+
+test("view model: S144-U-834 games and cost read in words, never a 'g' shorthand", () => {
+  const p = payload();
+  const s = p.book.comps[1].sample;
+  const row = () => compBookViewModel(p, "lobby").rows[1];
+  assert.strictEqual(row().sample_text, "6 games, average place 3.2");
+  // one game is singular
+  s.games = 1;
+  assert.strictEqual(row().sample_text, "1 game, average place 3.2");
+  // a missing average adds no segment, never "average place -"
+  s.avg_placement = null;
+  assert.strictEqual(row().sample_text, "1 game");
+  // a missing rate adds no "-" segment to the painted line
+  s.top4_rate = null;
+  assert.strictEqual(row().top4_text, "");
+  for (const r of compBookViewModel(payload(), "lobby").rows) {
+    assert.ok(!/\b\d+g\b/.test(r.sample_text + " " + r.carry_text), r.comp_id);
+    assert.ok(!/avg|top4/.test(r.sample_text + " " + r.top4_text), r.comp_id);
+  }
+});
+
+test("mount: S144-U-834 a missing top-4 rate paints no bare '-' segment", async () => {
+  const p = payload();
+  p.book.comps[1].sample.top4_rate = null;
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: p } }), "match");
+  await flush();
+  const row = m.sec.byClass("tcb-row")[1];
+  assert.strictEqual(row.byClass("tcb-sample")[0].textContent, "6 games, average place 3.2");
 });
 
 test("view model: a comp with no sample reads UNTESTED and never shows a number", () => {
@@ -252,7 +307,7 @@ test("view model: stages, traits, carry and three-star targets", () => {
   assert.deepStrictEqual(r.stages.early, ["Leona", "Caitlyn"]);
   assert.deepStrictEqual(r.stages.late, ["Leona", "Caitlyn", "Elise", "Azir"]);
   assert.deepStrictEqual(r.traits, ["Coven 4", "Vanguard 2"]);
-  assert.strictEqual(r.carry_text, "Elise (2g)");
+  assert.strictEqual(r.carry_text, "Elise (2-cost)");
   assert.deepStrictEqual(r.three_star, ["Leona"]);
   const empty = compBookViewModel(payload(), "lobby").rows[3];
   assert.deepStrictEqual(empty.traits, []);
@@ -261,9 +316,57 @@ test("view model: stages, traits, carry and three-star targets", () => {
   assert.deepStrictEqual(compBookViewModel(p, "lobby").rows[0].stages.early, ["-"]);
 });
 
-test("view model: merged origins read as labels", () => {
+// S144-U-846: the sources folded into a comp read as words, never as the
+// badge codes (which are filter-chip names and would read as "shows under
+// that filter"); book order kept, an unknown origin left out.
+test("view model: merged origins read as words, never badge codes", () => {
   const r = compBookViewModel(payload(), "lobby").rows[1];
-  assert.strictEqual(r.merged_text, "Also matches: CLUSTER");
+  assert.strictEqual(r.merged_text, "Also found in: past lobbies");
+  const p = payload();
+  p.book.comps[0].merged = ["own", "lobby", "solver"];
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text,
+    "Also found in: your own games, past lobbies, untested set-data comps");
+  p.book.comps[0].merged = ["operator", "bogus"];
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text,
+    "Also found in: your pinned comps");
+  p.book.comps[0].merged = ["bogus", "constructor", "__proto__", 7, null];
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text, "");
+  p.book.comps[0].merged = "own";
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].merged_text, "");
+  for (const code of Object.values(SOURCE_LABELS)) {
+    assert.ok(!r.merged_text.includes(code), code);
+  }
+});
+
+test("view model: S144-U-847 each source code says what it means in words", () => {
+  const vm = compBookViewModel(payload(), "lobby");
+  const byLabel = Object.fromEntries(vm.rows.map((r) => [r.source_label, r.source_title]));
+  assert.deepStrictEqual(byLabel, {
+    PINNED: "Pinned by you",
+    "OWN-HISTORY": "From your own games",
+    CLUSTER: "From past lobbies",
+    UNTESTED: "From set data, not played yet",
+  });
+  assert.strictEqual(vm.filters.all_title, "Show every comp");
+  // a row of an unknown source has no code, so nothing to explain
+  const p = payload();
+  p.book.comps[0].origin = "bogus";
+  p.book.comps[0].source_label = "";
+  const odd = compBookViewModel(p, "lobby").rows.find((r) => r.source_label === "-");
+  assert.ok(odd);
+  assert.strictEqual(odd.source_title, "");
+  // an empty source: the chip says there is nothing to show, never "Show only"
+  const solo = payload();
+  solo.book.comps = solo.book.comps.filter((c) => c.origin === "own");
+  const origins = compBookViewModel(solo, "lobby").filters.origins;
+  assert.deepStrictEqual(origins.map((o) => o.title), [
+    "No comps pinned by you", "Show only comps from your own games",
+    "No comps from past lobbies", "No comps from set data, not played yet",
+  ]);
+  // words only: no title repeats a code
+  for (const t of [...Object.values(byLabel), ...origins.map((o) => o.title)]) {
+    for (const code of Object.values(SOURCE_LABELS)) assert.ok(!t.includes(code), t);
+  }
 });
 
 test("view model: selection marks exactly one row and leads with it (S5)", () => {
@@ -294,8 +397,10 @@ test("view model: show_fit is post-game only, even when the payload carries a fi
 test("view model: filters count rows per label; chips are off while a game is live", () => {
   const vm = compBookViewModel(payload(), "lobby");
   assert.deepStrictEqual(vm.filters.origins, [
-    { label: "PINNED", count: 1 }, { label: "OWN-HISTORY", count: 1 },
-    { label: "CLUSTER", count: 1 }, { label: "UNTESTED", count: 1 },
+    { label: "PINNED", count: 1, title: "Show only comps pinned by you" },
+    { label: "OWN-HISTORY", count: 1, title: "Show only comps from your own games" },
+    { label: "CLUSTER", count: 1, title: "Show only comps from past lobbies" },
+    { label: "UNTESTED", count: 1, title: "Show only comps from set data, not played yet" },
   ]);
   assert.strictEqual(vm.show_filters, true);
   assert.strictEqual(compBookViewModel(payload(), "match").show_filters, false);
@@ -305,7 +410,7 @@ test("view model: filters count rows per label; chips are off while a game is li
 test("view model: status texts (warming, set_not_ingested, empty, null)", () => {
   assert.strictEqual(compBookViewModel({ status: "warming", book: null }, "match").status_text, "Comp Book loading");
   const miss = compBookViewModel({ status: "set_not_ingested", live_set: 19, book: null }, "match");
-  assert.strictEqual(miss.status_text, "Set data missing for this set (set 19)");
+  assert.strictEqual(miss.status_text, "Set 19 data missing");
   assert.deepStrictEqual(miss.rows, []);
   assert.strictEqual(compBookViewModel({ status: "empty", book: { comps: [] } }, "lobby").status_text, "No comps yet");
   assert.strictEqual(compBookViewModel(null, "match").status_text, "Comp Book unavailable - will retry");
@@ -317,7 +422,7 @@ test("view model: set_not_ingested never shows another set's comps", () => {
   const vm = compBookViewModel(p, "match");
   assert.strictEqual(vm.rows.length, 0);
   assert.strictEqual(vm.selected_comp_id, null);
-  assert.strictEqual(vm.status_text, "Set data missing for this set (set 19)");
+  assert.strictEqual(vm.status_text, "Set 19 data missing");
 });
 
 test("view model: junk rows and fields degrade to '-', never throw", () => {
@@ -358,7 +463,7 @@ test("mount: constants and first paint (loading state, then the list)", async ()
   const rows = m.sec.byClass("tcb-row");
   assert.strictEqual(rows.length, 4);
   assert.strictEqual(m.sec.byClass("tcb-empty")[0].hidden, true);
-  assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "4 comps - set 18");
+  assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "4 comps - Set 18");
   assert.strictEqual(m.timers.handlers.length, 1);
   assert.strictEqual(m.timers.handlers[0].ms, COMPBOOK_REFRESH_MS);
 });
@@ -369,10 +474,10 @@ test("mount: rows show badge, sample, carry, items, stages, traits", async () =>
   const row = m.sec.byClass("tcb-row")[1];
   assert.strictEqual(row.byClass("tcb-badge")[0].textContent, "OWN-HISTORY");
   assert.strictEqual(row.byClass("tcb-badge")[0].getAttribute("data-src"), "OWN-HISTORY");
-  assert.strictEqual(row.byClass("tcb-sample")[0].textContent, "6g avg 3.2 - top4 83%");
+  assert.strictEqual(row.byClass("tcb-sample")[0].textContent, "6 games, average place 3.2 - top 4 rate 83%");
   assert.strictEqual(row.byClass("tcb-label")[0].textContent, "Hecarim line");
   const vals = row.byClass("tcb-v").map((e) => e.textContent);
-  assert.ok(vals.includes("Elise (2g)"));
+  assert.ok(vals.includes("Elise (2-cost)"));
   assert.ok(vals.includes("Rabadon's Deathcap, Blue Buff, Jeweled Gauntlet (most seen on this carry)"));
   assert.ok(vals.includes("Leona, Caitlyn"));
   assert.ok(vals.includes("Coven 4, Vanguard 2"));
@@ -380,6 +485,31 @@ test("mount: rows show badge, sample, carry, items, stages, traits", async () =>
   assert.strictEqual(untested.byClass("tcb-badge")[0].getAttribute("data-src"), "UNTESTED");
   assert.strictEqual(untested.byClass("tcb-sample")[0].textContent, "UNTESTED");
   assert.strictEqual(untested.byClass("tcb-sample")[0].getAttribute("data-untested"), "1");
+});
+
+test("mount: a sample line paints one span per part, the dash ending the part before it (S144-U-839)", async () => {
+  const p1 = payload();
+  const p2 = payload();
+  p2.book.version = "ffff000022";
+  p2.book.comps[1].sample.games = 7;
+  let which = p1;
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: () => ({ body: which }) }), "match");
+  await flush();
+  const segs = (i) => m.sec.byClass("tcb-row")[i].byClass("tcb-sample")[0].byClass("tcb-seg")
+    .map((e) => e.textContent);
+  assert.deepStrictEqual(segs(2),
+    ["2 games, average place 4.5 -", "top 4 rate 50% -", "insufficient sample"]);
+  assert.strictEqual(m.sec.byClass("tcb-row")[2].byClass("tcb-sample")[0].textContent,
+    "2 games, average place 4.5 - top 4 rate 50% - insufficient sample");
+  assert.deepStrictEqual(segs(1), ["6 games, average place 3.2 -", "top 4 rate 83%"]);
+  assert.deepStrictEqual(segs(3), ["UNTESTED"]);
+  // A changed book repaints row 1's line; row 2's unchanged line keeps its nodes.
+  const first = m.sec.byClass("tcb-row")[2].byClass("tcb-seg")[0];
+  which = p2;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.deepStrictEqual(segs(1), ["7 games, average place 3.2 -", "top 4 rate 83%"]);
+  assert.strictEqual(m.sec.byClass("tcb-row")[2].byClass("tcb-seg")[0], first);
 });
 
 test("mount: every select control is a native button with a name and pressed state", async () => {
@@ -434,7 +564,7 @@ test("a changed book updates text in place and keeps the focused select node", a
   assert.strictEqual(m.sec.byClass("tcb-row")[1], rowNode);
   assert.strictEqual(m.sec.byClass("tcb-pick")[1], btn);
   assert.strictEqual(m.doc.activeElement, btn);
-  assert.ok(rowNode.byClass("tcb-sample")[0].textContent.startsWith("7g avg"));
+  assert.ok(rowNode.byClass("tcb-sample")[0].textContent.startsWith("7 games, average place"));
 });
 
 test("selecting posts the choice, refetches, and marks the picked row", async () => {
@@ -510,6 +640,56 @@ test("s182 C5 S5: rows collapse by default, the toggle expands a row, the picked
   assert.strictEqual(after[0].dataset.compId, "c-own1");
   assert.strictEqual(after[0].getAttribute("data-open"), "1");
   assert.strictEqual(after[0].getAttribute("data-selected"), "1");
+});
+
+test("S144-U-861: Hide on the picked row hides it, and a hidden pick stays hidden once the pick moves on", async () => {
+  let selected = "c-own1";
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true } };
+    },
+  });
+  const m = mount(f, "lobby");
+  await flush();
+  const rowOf = (id) => m.sec.byClass("tcb-row").find((r) => r.dataset.compId === id);
+  const toggleOf = (id) => rowOf(id).byClass("tcb-toggle")[0];
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
+  toggleOf("c-own1").click(); // Hide
+  await flush();
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-selected"), "1");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "0");
+  assert.strictEqual(rowOf("c-own1").byClass("tcb-detail")[0].hidden, true);
+  assert.strictEqual(toggleOf("c-own1").textContent, "Details");
+  assert.strictEqual(toggleOf("c-own1").getAttribute("aria-expanded"), "false");
+  toggleOf("c-own1").click(); // Details
+  await flush();
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
+  // Details only undid the Hide: the row is not hand-expanded, so it
+  // collapses when the pick moves on (as a fresh paint of the new pick)
+  m.sec.byClass("tcb-pick").find((b) => b.dataset.compId === "op-coven").click();
+  await flush();
+  assert.strictEqual(selected, "op-coven");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "0");
+  m.sec.byClass("tcb-pick").find((b) => b.dataset.compId === "c-own1").click();
+  await flush();
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
+  toggleOf("c-own1").click(); // Hide again, then clear the pick
+  await flush();
+  m.sec.byClass("tcb-clear")[0].click();
+  await flush();
+  assert.strictEqual(selected, null);
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "0");
+  // picked again later, the comp opens again
+  m.sec.byClass("tcb-pick").find((b) => b.dataset.compId === "c-own1").click();
+  await flush();
+  assert.strictEqual(selected, "c-own1");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-open"), "1");
 });
 
 test("clear control and a second press on the selected row clear the selection", async () => {
@@ -612,7 +792,7 @@ test("a later fetch error keeps the last good list and says so", async () => {
 
 test("set_not_ingested, empty and warming draw their text inside the reserved list region", async () => {
   const cases = [
-    [{ status: "set_not_ingested", live_set: 19, set_id: null, book: null }, "Set data missing for this set (set 19)"],
+    [{ status: "set_not_ingested", live_set: 19, set_id: null, book: null }, "Set 19 data missing"],
     [{ status: "empty", set_id: 18, book: { version: "v", selected_comp_id: null, comps: [] } }, "No comps yet"],
     [{ status: "warming", set_id: null, book: null }, "Comp Book loading"],
   ];
@@ -672,6 +852,138 @@ test("a source chip with zero comps does nothing when pressed", async () => {
   chips[3].click();
   assert.deepStrictEqual(m.sec.byClass("tcb-row").map((r) => r.hidden), [false, false, false]);
   assert.strictEqual(chips[0].getAttribute("aria-pressed"), "true");
+});
+
+test("S144-U-847: badges and chips carry a title naming the source in words", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.origin !== "lobby");
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "lobby");
+  await flush();
+  assert.deepStrictEqual(m.sec.byClass("tcb-chip").map((c) => c.getAttribute("title")), [
+    "Show every comp", "Show only comps pinned by you",
+    "Show only comps from your own games", "No comps from past lobbies",
+    "Show only comps from set data, not played yet",
+  ]);
+  assert.deepStrictEqual(m.sec.byClass("tcb-badge").map((b) => b.getAttribute("title")),
+    ["Pinned by you", "From your own games", "From set data, not played yet"]);
+  // the visible chip and badge text is unchanged: the code stays the label
+  assert.deepStrictEqual(m.sec.byClass("tcb-badge").map((b) => b.textContent),
+    ["PINNED", "OWN-HISTORY", "UNTESTED"]);
+  // a hover moved the title to data-tt (web/js/main.js initTooltips); the
+  // source then turns unknown: the "-" badge keeps neither copy
+  const b0 = m.sec.byClass("tcb-badge")[0];
+  b0.setAttribute("data-tt", b0.getAttribute("title"));
+  b0.removeAttribute("title");
+  body.book.comps[0].origin = "bogus";
+  body.book.comps[0].source_label = "";
+  mountTftCompBook(m.host, { tft_context: { phase: "post" } }, { doc: m.doc });
+  await flush();
+  const odd = m.sec.byClass("tcb-badge")[0];
+  assert.strictEqual(odd.textContent, "-");
+  assert.strictEqual(odd.getAttribute("title"), null);
+  assert.strictEqual(odd.getAttribute("data-tt"), null);
+});
+
+test("S144-U-848: each row speaks its source words to a screen reader and to its buttons", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.origin !== "lobby");
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  assert.strictEqual(rows.length, 3);
+  const ids = new Set();
+  for (const li of rows) {
+    const [badge] = li.byClass("tcb-badge");
+    const [sr] = li.byClass("tcb-src-sr");
+    assert.ok(sr, "row has no screen-reader source words");
+    // the words sit right after the badge, so a reader hears "CLUSTER, From past lobbies"
+    const top = badge.parentNode;
+    assert.strictEqual(top.children[top.children.indexOf(badge) + 1], sr);
+    assert.strictEqual(sr.hidden, false);
+    assert.strictEqual(sr.textContent, badge.getAttribute("title"));
+    const id = sr.getAttribute("id");
+    assert.match(id, /^tcb-src-\d+$/);
+    ids.add(id);
+    for (const cls of ["tcb-pick", "tcb-toggle"]) {
+      assert.strictEqual(li.byClass(cls)[0].getAttribute("aria-describedby"), id, cls);
+    }
+  }
+  assert.strictEqual(ids.size, 3, "source-word ids repeat");
+  assert.deepStrictEqual(m.sec.byClass("tcb-src-sr").map((s) => s.textContent),
+    ["Pinned by you", "From your own games", "From set data, not played yet"]);
+  // a hover strips the badge title (initTooltips); the words a reader hears stay
+  const b0 = rows[0].byClass("tcb-badge")[0];
+  b0.setAttribute("data-tt", b0.getAttribute("title"));
+  b0.removeAttribute("title");
+  mountTftCompBook(m.host, { tft_context: { phase: "lobby" } }, { doc: m.doc });
+  await flush();
+  assert.strictEqual(rows[0].byClass("tcb-src-sr")[0].textContent, "Pinned by you");
+  // the source turns unknown: no words, no description, nothing stale
+  body.book.comps[0].origin = "bogus";
+  body.book.comps[0].source_label = "";
+  mountTftCompBook(m.host, { tft_context: { phase: "post" } }, { doc: m.doc });
+  await flush();
+  const odd = m.sec.byClass("tcb-row").find((li) => li.dataset.compId === body.book.comps[0].comp_id);
+  const oddSr = odd.byClass("tcb-src-sr")[0];
+  assert.strictEqual(oddSr.textContent, "");
+  assert.strictEqual(oddSr.hidden, true);
+  for (const cls of ["tcb-pick", "tcb-toggle"]) {
+    assert.strictEqual(odd.byClass(cls)[0].getAttribute("aria-describedby"), null, cls);
+  }
+  // and back: a known source restores both
+  body.book.comps[0].origin = "operator";
+  body.book.comps[0].source_label = "PINNED";
+  mountTftCompBook(m.host, { tft_context: { phase: "lobby" } }, { doc: m.doc });
+  await flush();
+  assert.strictEqual(oddSr.textContent, "Pinned by you");
+  assert.strictEqual(oddSr.hidden, false);
+  assert.strictEqual(odd.byClass("tcb-pick")[0].getAttribute("aria-describedby"), oddSr.getAttribute("id"));
+});
+
+test("S144-U-850: each row button carries its source words as the app tooltip, never a title", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.origin !== "lobby");
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  assert.strictEqual(rows.length, 3);
+  const want = ["Pinned by you", "From your own games", "From set data, not played yet"];
+  rows.forEach((li, i) => {
+    for (const cls of ["tcb-pick", "tcb-toggle"]) {
+      const b = li.byClass(cls)[0];
+      assert.strictEqual(b.getAttribute("data-tt"), want[i], cls);
+      assert.strictEqual(b.getAttribute("title"), null, cls);
+    }
+  });
+  // the source turns unknown: no tooltip words left behind
+  body.book.comps[0].origin = "bogus";
+  body.book.comps[0].source_label = "";
+  mountTftCompBook(m.host, { tft_context: { phase: "post" } }, { doc: m.doc });
+  await flush();
+  const odd = m.sec.byClass("tcb-row").find((li) => li.dataset.compId === body.book.comps[0].comp_id);
+  for (const cls of ["tcb-pick", "tcb-toggle"]) {
+    assert.strictEqual(odd.byClass(cls)[0].getAttribute("data-tt"), null, cls);
+  }
+  // and back: a known source restores them
+  body.book.comps[0].origin = "operator";
+  body.book.comps[0].source_label = "PINNED";
+  mountTftCompBook(m.host, { tft_context: { phase: "lobby" } }, { doc: m.doc });
+  await flush();
+  for (const cls of ["tcb-pick", "tcb-toggle"]) {
+    assert.strictEqual(odd.byClass(cls)[0].getAttribute("data-tt"), "Pinned by you", cls);
+  }
+});
+
+test("css: S144-U-848 the source words are visually hidden, out of flow", () => {
+  // S144-U-889: the rule's selector list also names .tcb-sr (the computed
+  // item words share the box)
+  const m = CSS.match(/\.tft-compbook \.tcb-src-sr,\s*\.tft-compbook \.tcb-sr\s*\{([^}]*)\}/);
+  assert.ok(m, "no .tcb-src-sr / .tcb-sr rule");
+  for (const decl of ["position: absolute", "width: 1px", "height: 1px", "overflow: hidden",
+    "clip-path: inset(50%)", "white-space: nowrap"]) {
+    assert.ok(m[1].includes(decl), decl);
+  }
+  assert.ok(!/display\s*:/.test(m[1]), "a display value would beat [hidden]");
 });
 
 test("a phase change refetches; the same phase does not", async () => {
@@ -911,8 +1223,98 @@ test("mount: the INFERRED tag shows only on inferred rows, and the foot names th
   // the sample line is still its own node (S5 tests read it)
   assert.strictEqual(rows[1].byClass("tcb-sample")[0].textContent, "UNTESTED");
   const items = rows[1].byClass("tcb-v").map((e) => e.textContent).find((t) => t.includes("Blue Buff"));
-  assert.ok(items.includes("Rabadon's Deathcap*, Blue Buff*, -"), items);
+  // S144-U-889: textContent also holds the clipped " computed" words
+  assert.ok(items.includes("Rabadon's Deathcap* computed, Blue Buff* computed, -"), items);
   assert.ok(items.includes("computed from component data"), items);
+});
+
+// S144-U-889: the eye's text of a value - text outside .tcb-sr and [hidden].
+function eyeText(el) {
+  if (el.hidden || String(el.className || "").split(/\s+/).includes("tcb-sr")) return "";
+  if (!el.children || !el.children.length) return el.textContent;
+  return el.children.map(eyeText).join("");
+}
+
+test("mount: S144-U-889 a computed item's star is aria-hidden and the item says 'computed'; observed items are bare", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: c4cPayload() } }), "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  const value = (row) => row.byClass("tcb-carry")[0].byClass("tcb-v")[1];
+  // the eye reads exactly what it read before
+  assert.strictEqual(eyeText(value(rows[1])),
+    "Rabadon's Deathcap*, Blue Buff*, - (* computed from component data, not seen yet)");
+  const marks = value(rows[1]).byClass("tcb-item-mark");
+  const words = value(rows[1]).byClass("tcb-item-words");
+  assert.deepStrictEqual(marks.map((e) => [e.textContent, e.getAttribute("aria-hidden"), e.hidden]),
+    [["*", "true", false], ["*", "true", false], ["", "true", true]]);
+  assert.deepStrictEqual(words.map((e) => [e.textContent, e.hidden]),
+    [[" " + COMPUTED_ITEM_WORD, false], [" " + COMPUTED_ITEM_WORD, false], ["", true]]);
+  const noteMark = value(rows[1]).byClass("tcb-items-note-mark")[0];
+  assert.deepStrictEqual([noteMark.textContent, noteMark.getAttribute("aria-hidden"), noteMark.hidden],
+    [COMPUTED_MARK, "true", false]);
+  // an observed / borrowed-recipe row: no star, no words, text as before
+  for (const i of [0, 2]) {
+    const v = value(rows[i]);
+    assert.ok(v.byClass("tcb-item-mark").every((e) => e.hidden && e.textContent === ""), i);
+    assert.ok(v.byClass("tcb-item-words").every((e) => e.hidden && e.textContent === ""), i);
+    assert.strictEqual(v.textContent, eyeText(v), i);
+    assert.ok(!v.textContent.includes(COMPUTED_MARK), v.textContent);
+  }
+  assert.strictEqual(COMPUTED_ITEM_WORD, "computed");
+});
+
+// S144-U-891: the S144-U-889 slots are painted in place, so ONE row node must
+// lose every star, "computed" word and note key when the same comp's carry
+// turns observed on a refresh, and gain them back when it turns computed.
+// The S144-U-889 test reads each state on a fresh row only.
+test("mount: S144-U-891 one row repaints computed -> observed -> computed in place, stars and words follow", async () => {
+  const computed = c4cPayload();
+  const observed = c4cPayload();
+  observed.book.version = "c4c0000002";
+  observed.book.comps[1].carry = {
+    unit_api: "DA_18_Elise", name: "Elise", cost: 2,
+    items: ["DA_RabadonsDeathcap", "DA_BlueBuff", "DA_JeweledGauntlet"],
+    item_names: ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"],
+    items_source: "unit", item_sources: ["observed", "observed", "observed"], items_basis: null,
+  };
+  let which = computed;
+  const f = fakeFetch({ [COMPBOOK_URL]: () => ({ body: which }) });
+  const m = mount(f, "lobby");
+  await flush();
+  const rowNode = m.sec.byClass("tcb-row")[1];
+  const value = () => rowNode.byClass("tcb-carry")[0].byClass("tcb-v")[1];
+  const nodes = () => value().all();
+  const before = nodes();
+  const calcText = "Rabadon's Deathcap*, Blue Buff*, - (* computed from component data, not seen yet)";
+  assert.strictEqual(eyeText(value()), calcText);
+  assert.strictEqual(value().byClass("tcb-item-mark").filter((e) => !e.hidden).length, 2);
+
+  which = observed;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(f.calls.length, 2, "the refresh read the second book");
+  assert.strictEqual(m.sec.byClass("tcb-row")[1], rowNode, "the row node is kept");
+  const mid = nodes();
+  assert.strictEqual(mid.length, before.length, "no item node was added or dropped");
+  mid.forEach((n, i) => assert.strictEqual(n, before[i], "item node " + i + " was replaced"));
+  const seenText = "Rabadon's Deathcap, Blue Buff, Jeweled Gauntlet (most seen on this carry)";
+  assert.strictEqual(eyeText(value()), seenText);
+  // nothing clipped or hidden is left holding a star or a word
+  assert.strictEqual(value().textContent, seenText);
+  assert.ok(value().byClass("tcb-item-mark").every((e) => e.hidden && e.textContent === ""));
+  assert.ok(value().byClass("tcb-item-words").every((e) => e.hidden && e.textContent === ""));
+  const noteMark = value().byClass("tcb-items-note-mark")[0];
+  assert.deepStrictEqual([noteMark.textContent, noteMark.hidden], ["", true]);
+
+  which = computed;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(m.sec.byClass("tcb-row")[1], rowNode);
+  nodes().forEach((n, i) => assert.strictEqual(n, before[i], "item node " + i + " was replaced"));
+  assert.strictEqual(eyeText(value()), calcText);
+  assert.deepStrictEqual(value().byClass("tcb-item-words").map((e) => [e.textContent, e.hidden]),
+    [[" " + COMPUTED_ITEM_WORD, false], [" " + COMPUTED_ITEM_WORD, false], ["", true]]);
+  assert.deepStrictEqual([noteMark.textContent, noteMark.hidden], [COMPUTED_MARK, false]);
 });
 
 test("css: the INFERRED tag is styled and is not colour alone (the word carries it)", () => {
@@ -1113,4 +1515,123 @@ test("s189 S3: a collapsed row gives its label its own line (no mid-word wrap be
   assert.ok(rule, "no container rule for the narrow row head");
   assert.ok(/"label\s+label\s+label"/.test(rule[1]), rule[1]);
   assert.ok(/\.tft-compbook \.tcb-row\s*\{[^}]*container-type:\s*inline-size/.test(CSS));
+});
+
+// S144-U-844: the head meta names the count in a word that agrees with it
+// ("1 comp", as the overlay twin's "Comp Book - 1 comp") and the set as the
+// game and the Post Game Review name it ("Set 19", never "set 19"); an empty
+// book with a known set reads "Set 18", never "- - Set 18". The missing-set
+// notice names the set once: "Set 19 data missing", never "Set data missing
+// for this set (set 19)"; with no live set it keeps the overlay twin's words.
+test("S144-U-844: head meta and missing-set notice read as words", () => {
+  const one = payload();
+  one.book.comps = one.book.comps.slice(0, 1);
+  assert.strictEqual(compBookViewModel(payload(), "match").meta_text, "4 comps - Set 18");
+  assert.strictEqual(compBookViewModel(one, "match").meta_text, "1 comp - Set 18");
+  assert.strictEqual(compBookViewModel(payload({ set_id: null }), "match").meta_text, "4 comps");
+  const empty = payload({ status: "empty" });
+  empty.book.comps = [];
+  assert.strictEqual(compBookViewModel(empty, "match").meta_text, "Set 18");
+  assert.strictEqual(compBookViewModel(null, "match").meta_text, "-");
+  assert.strictEqual(compBookViewModel({ status: "set_not_ingested", live_set: 19, set_id: null, book: null }, "match").meta_text, "-");
+  assert.strictEqual(compBookViewModel({ status: "set_not_ingested", live_set: 19, book: null }, "match").status_text, "Set 19 data missing");
+  assert.strictEqual(compBookViewModel({ status: "set_not_ingested", live_set: null, book: null }, "match").status_text, "Set data missing for this set");
+  for (const vm of [compBookViewModel(payload(), "match"), compBookViewModel(one, "lobby"), compBookViewModel(empty, "post")]) {
+    assert.ok(!/\bset \d/.test(vm.meta_text), vm.meta_text);
+    assert.ok(!/\b1 comps\b/.test(vm.meta_text), vm.meta_text);
+    assert.ok(!/^- -/.test(vm.meta_text), vm.meta_text);
+  }
+});
+
+test("S144-U-844: the painted head reads 1 comp - Set 18 for a one-comp book", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.slice(0, 1);
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "match");
+  await flush();
+  assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "1 comp - Set 18");
+});
+
+// S144-U-862: the read after a pick never trusts a book fetch that was already
+// on the wire when the POST landed. The 60 s refresh (or a phase change) can
+// start a GET just before the pick; the post-pick refresh used to JOIN that
+// in-flight GET, whose reply was read before the server stored the pick, so
+// the card snapped back to the old pick (Selected on the wrong row, Clear
+// selection disabled) until the next 60 s refresh.
+test("S144-U-862: a pick that lands while a refresh is in flight reads a fresh book, not the stale one", async () => {
+  let selected = null;
+  const held = [];
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      // the server reads its state when the request arrives
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      if (held.length === 0 && f.holdNext) {
+        f.holdNext = false;
+        return new Promise((resolve) => held.push(() => resolve({ body: p })));
+      }
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true, set_id: 18, selected_comp_id: selected, version: "x" } };
+    },
+  });
+  const m = mount(f, "match");
+  await flush();
+  const rowOf = (id) => m.sec.byClass("tcb-row").find((r) => r.dataset.compId === id);
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-selected"), "0");
+  // the 60 s refresh starts a GET that the server answers with the pre-pick book
+  f.holdNext = true;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(held.length, 1, "the refresh GET is on the wire");
+  const getsBefore = f.calls.filter((c) => c.url === COMPBOOK_URL).length;
+  rowOf("c-own1").byClass("tcb-pick")[0].click();
+  await flush();
+  assert.ok(f.calls.some((c) => c.url === COMPBOOK_SELECT_URL), "no select POST");
+  held[0](); // the stale reply (read before the POST) lands now
+  await flush();
+  const getsAfter = f.calls.filter((c) => c.url === COMPBOOK_URL).length;
+  assert.ok(getsAfter > getsBefore, "the post-pick read must be a fresh GET, not the in-flight one");
+  assert.strictEqual(rowOf("c-own1").getAttribute("data-selected"), "1", "the picked row must read Selected");
+  assert.strictEqual(rowOf("c-own1").byClass("tcb-pick")[0].textContent, "Selected");
+  assert.strictEqual(m.sec.byClass("tcb-clear")[0].getAttribute("aria-disabled"), "false");
+  assert.strictEqual(m.sec.getAttribute("aria-busy"), "false");
+  assert.notStrictEqual(m.sec.byClass("tcb-status")[0].textContent, "Could not save the selection");
+});
+
+test("S144-U-862: after a pick has landed, two refreshes in a row still share one book read", async () => {
+  let selected = null;
+  const held = [];
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      if (f.holdNext) {
+        f.holdNext = false;
+        return new Promise((resolve) => held.push(() => resolve({ body: p })));
+      }
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true, set_id: 18, selected_comp_id: selected, version: "x" } };
+    },
+  });
+  const m = mount(f, "match");
+  await flush();
+  m.sec.byClass("tcb-row").find((r) => r.dataset.compId === "c-own1").byClass("tcb-pick")[0].click();
+  await flush();
+  const gets = () => f.calls.filter((c) => c.url === COMPBOOK_URL).length;
+  const before = gets();
+  f.holdNext = true;
+  m.timers.handlers[0].fn();
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(held.length, 1);
+  assert.strictEqual(gets(), before + 1, "a read started after the pick is shared, not repeated");
+  held[0]();
+  await flush();
+  assert.strictEqual(gets(), before + 1);
+  assert.strictEqual(m.sec.byClass("tcb-row")[0].getAttribute("data-selected"), "1");
 });

@@ -5,7 +5,7 @@
   "phase": "InProgress",
   "coach": {
     "champion": "Jinx",
-    "game_time": "31:20",
+    "game_time_s": 1880,
     "level": 16,
     "items": [
       "Berserker's Greaves",

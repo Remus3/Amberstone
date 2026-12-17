@@ -177,7 +177,7 @@ _CENSUS = {
     'dashboard/_deterministic_coaching.py': 7,
     'dashboard/_liveclient.py': 1,
     'dashboard/_state_builder.py': 1,
-    'dashboard/builders.py': 1,
+    'dashboard/builders.py': 2,
     'dashboard/builders_home.py': 1,
     'dashboard/builders_last_match.py': 3,
     'dashboard/builders_lcu_enrich.py': 1,
@@ -358,9 +358,9 @@ _CENSUS = {
 # s144 S144-Q-473: the group reading moved _has_bypass_walk 23 -> 27 and
 # _placed_reading 36 -> 43 (tools/stop_claim_gate.py), on purpose.
 _SIZES = {
-    26: 12, 17: 34, 20: 29, 16: 63, 27: 18, 19: 29, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 15, 114: 1, 110: 1,
-    57: 1, 34: 7, 18: 27, 37: 3, 29: 6, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 3, 58: 2, 21: 18, 30: 4, 35: 3, 49: 2,
-    24: 12, 53: 1, 54: 2, 23: 18, 38: 2, 32: 5, 36: 3, 39: 2, 44: 1, 51: 1, 48: 3, 95: 1, 42: 1, 45: 2, 64: 1, 73: 1,
+    26: 13, 17: 33, 20: 29, 16: 64, 27: 18, 19: 29, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 15, 114: 1, 110: 1,
+    57: 1, 34: 7, 18: 27, 37: 3, 29: 5, 25: 9, 41: 2, 33: 6, 52: 1, 55: 1, 43: 3, 58: 2, 21: 18, 30: 5, 35: 4, 49: 2,
+    24: 12, 53: 1, 54: 2, 23: 19, 38: 2, 32: 5, 36: 2, 39: 2, 44: 1, 51: 1, 48: 3, 95: 1, 42: 1, 45: 2, 64: 1, 73: 1,
     50: 1,
 }
 
@@ -458,9 +458,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 373
+    assert sum(_CENSUS.values()) == 374
     assert len(_CENSUS) == 284
-    assert sum(_SIZES.values()) == 373
+    assert sum(_SIZES.values()) == 374
 
 
 def test_every_finding_is_a_def_with_assigned_names_in_bound():
@@ -484,7 +484,7 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 343, "method": 29, "async method": 1}
+    assert kinds == {"function": 344, "method": 29, "async method": 1}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128

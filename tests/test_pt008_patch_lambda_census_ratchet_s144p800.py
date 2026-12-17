@@ -63,7 +63,9 @@ _CENSUS = {
     "tests/test_cherry_augments_patch_stamp.py": 1,
     "tests/test_comp_coverage.py": 1,
     "tests/test_comp_coverage_hardening_s144t693.py": 2,
+    "tests/test_health_all_rc_fatal_s144u843.py": 1,
     "tests/test_health_all_unknown_y13.py": 1,
+    "tests/test_health_all_vision_key_s144u842.py": 1,
     "tests/test_http_client_response_size_cap.py": 1,
     "tests/test_item_wpa_audit_s144.py": 1,
     "tests/test_lcu_rune_writer_backoff_rm297c.py": 5,
@@ -155,8 +157,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 119
-    assert len(_CENSUS) == 53
+    assert sum(_CENSUS.values()) == 121
+    assert len(_CENSUS) == 55
 
 
 def test_every_site_is_a_call_with_a_lambda_argument():

@@ -24,8 +24,9 @@ hides anything.
 Pinned here, in headless Chromium against the fixture-driven mock server:
 - the premise: each of the nine ids sits inside the top-level <main> and
   has no layout box in any VIEW_ID under any mode tag;
-- the card: every context tab lists exactly the eight kept panels, in
-  registry order, and none of the nine;
+- the card: every context tab lists only kept panels, in registry order,
+  every kept panel on at least one tab, and none of the nine (S144-U-664
+  scopes four kept rows to the tabs where their panel can draw);
 - positive control: unticking a kept row still hides its panel and
   persists, and re-ticking shows it again;
 - an old blob that hid a retired id loads without a page error and its
@@ -111,7 +112,7 @@ def test_premise_the_retired_ids_render_in_no_view(settings_page):
                     nextNode: !!document.getElementById('next') };
       for (const id of ids) {
         const n = document.getElementById(id);
-        out.inMain[id] = !!n && !!n.closest('body > main');
+        out.inMain[id] = !!n && !!n.closest('.coaching-grid');
         out.boxes[id] = 0;
       }
       for (const mode of ['sr', 'aram', 'arena', 'tft', 'client']) {
@@ -152,10 +153,18 @@ def test_every_tab_lists_only_the_panels_a_view_can_show(settings_page):
     }""", CONTEXTS)
     assert not errors, errors[:3]
     assert list(rows) == CONTEXTS
+    # S144-U-664: a tab lists only the kept panels that can draw in its
+    # context (per-tab lists pinned in
+    # test_panel_visibility_mode_rows_s144u664.py); each tab's rows keep
+    # registry order, and every kept panel is still offered somewhere.
+    offered = set()
     for c, pairs in rows.items():
-        assert [p for _ctx, p in pairs] == KEPT, (c, pairs)
+        ids = [p for _ctx, p in pairs]
+        assert ids == [k for k in KEPT if k in ids], (c, pairs)
         assert {ctx for ctx, _p in pairs} == {c}, (c, pairs)
-        assert not set(RETIRED) & {p for _c, p in pairs}, (c, pairs)
+        assert not set(RETIRED) & set(ids), (c, pairs)
+        offered |= set(ids)
+    assert offered == set(KEPT), offered
 
 
 def test_a_kept_row_still_hides_and_shows_its_panel(settings_page):

@@ -167,6 +167,19 @@
   color: var(--text);
   font-weight: 600;
 }
+/* S144-U-816: one column ran rows 7-8 under the footer at 1920x920. Two
+ * columns from 1440 px, 1-4 left and 5-8 right; DOM order stays 1st..8th. */
+@media (min-width: 1440px) {
+  .lm-tft-lobby {
+    display: grid;
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    column-gap: var(--space-4);
+    row-gap: 2px;
+    align-items: start;
+  }
+}
 .lm-tft-note {
   margin: 0;
   font-size: var(--fs-xs);
@@ -629,6 +642,9 @@
 /* S144-U-207: bare --signal-bad was 4.44:1 arcane, 4.48 moonlit on
  * --surface; LOW takes the RM-1550 red-text lift. */
 .lm-bench-low  { color: color-mix(in oklab, var(--signal-bad) 70%, var(--text)); }
+/* S144-U-824: the Damage line "HIGH - 28% share, p50 23%" is two groups;
+ * a narrow stats column breaks it once between them, never mid-phrase. */
+.lm-bench-part { white-space: nowrap; }
 
 /* s219 v6: rank-tier comparison panel on the right end of the hero row.
  * 2 rows x 4 columns mirror section 2's stats grid:
@@ -971,6 +987,14 @@
  * tests/snapshot_panels/test_last_match_tabs_narrow.py. */
 .lm-tabs-strip {
   display: flex; flex-wrap: wrap; gap: 6px;
+}
+/* S144-U-771: the role="tablist" wrapper around the three panel tabs
+ * draws no box, so each tab stays a flex item of .lm-tabs-strip and the
+ * RM-1782 wrap (Review ending the last line) is unchanged. Guard:
+ * tests/snapshot_panels/test_pgr_tablist_s144u771.py (roles) and
+ * test_last_match_tabs_narrow.py (geometry). */
+.lm-tabs-list {
+  display: contents;
 }
 .lm-tab {
   font-size: var(--fs-sm);   /* item 182 v2.1: 19 -> 18 (tab nav) */

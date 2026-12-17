@@ -173,7 +173,13 @@ function _sanitizeReply(raw) {
 // a non-string archetype is no archetype.
 // QA 2026-07-03 slice A (B6+B7): exported so champ_select.js can drive the
 // merged build section's ordered-sequence strip off the same data path.
-export function fetchBuildOrder(champion, dsMode, archetype, onLand, enemies) {
+// S144-U-945: `onFail` (optional) fires once when THIS request fails (the
+// same cases that stamp the backoff: network error, non-2xx, unparsable body,
+// ok !== true, no valid row, the BO_FETCH_TIMEOUT_MS abort); never on a good
+// answer, never for a request dropped by _resetBuildOrder. Before, a failed
+// request told nobody, so the strip that asked read "computing..." for good.
+// A throwing onFail is logged; the key still backs off.
+export function fetchBuildOrder(champion, dsMode, archetype, onLand, enemies, onFail) {
   if (!_isStr(champion) || !_isStr(dsMode)) return;
   const arch = _archOf(archetype);
   const key = _boKey(champion, dsMode, arch, enemies);
@@ -215,6 +221,11 @@ export function fetchBuildOrder(champion, dsMode, archetype, onLand, enemies) {
     if (finish()) {
       _BO_FAILED[key] = Date.now();
       _trim(_BO_FAILED);
+      if (typeof onFail === "function") {
+        try { onFail(); } catch (e) {
+          try { console.warn("[build-order] onFail threw:", e); } catch (_e) {}
+        }
+      }
     }
   };
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
@@ -260,6 +271,16 @@ export function fetchBuildOrder(champion, dsMode, archetype, onLand, enemies) {
 export function getCachedBuildOrder(champion, dsMode, archetype, enemies) {
   if (!_isStr(champion) || !_isStr(dsMode)) return null;
   return _BO_CACHE[_boKey(champion, dsMode, archetype, enemies)] || null;
+}
+
+// S144-U-945: true when the key's last request failed and no answer is cached
+// and no retry is in flight - the renderer's "unavailable" state. False for a
+// key never asked, one in flight, or one with a cached answer.
+export function buildOrderFailed(champion, dsMode, archetype, enemies) {
+  if (!_isStr(champion) || !_isStr(dsMode)) return false;
+  const key = _boKey(champion, dsMode, archetype, enemies);
+  if (_BO_CACHE[key] || _BO_INFLIGHT[key]) return false;
+  return _BO_FAILED[key] !== undefined;
 }
 
 // Test/diagnostic helper - the number of cached replies.

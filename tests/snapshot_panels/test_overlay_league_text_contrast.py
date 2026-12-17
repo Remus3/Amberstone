@@ -39,7 +39,10 @@ asserts it is the only exempt line, so no text can hide behind the
 exemption. Since S144-U-390 the threat donut sigil is aria-hidden too (its
 wrap is a named image), but it is held at 4.5:1 as before: aria-hidden alone
 never lowers a floor. No line is 18.66 px or larger, so 4.5:1 binds every
-other one.
+other one. Since S144-U-750 the BUILD row labels, the Daemon Slayer deltas
+and the shaper captions are aria-hidden too (each is said by its group or
+button name); they paint, so they are held at 4.5:1 like the sigil
+(S144-U-756 repaired this set, red at the lane tip since S144-U-750).
 S144-U-301 (s144 uiux cycle 293) extends the sweep to the w-call objective
 respawn chips, which ?ui_mock=1 never paints: a synthetic live SR envelope
 (every chip pending, then every chip up), six themes, live and idle. The chips
@@ -208,10 +211,14 @@ def test_every_league_overlay_line_reaches_aa_live_and_idle(
                 if ratio < floor:
                     low.append((state, wid, ln["cls"], ln["text"],
                                 round(ratio, 2), ln["color"]))
-        # The 3:1 exemption covers the call band glyph and nothing else; the
-        # donut sigil is the only other aria-hidden line, held at 4.5:1 above.
+        # The 3:1 exemption covers the call band glyph and nothing else; every
+        # other aria-hidden line (the donut sigil; the S144-U-750 build row
+        # labels, deltas and shaper captions) is held at 4.5:1 above.
         assert aria <= {("w-call", "am-call-glyph"),
-                        ("w-build", "threat-donut-sigil")}, (state, aria)
+                        ("w-build", "threat-donut-sigil"),
+                        ("w-build", "bm-row-label"),
+                        ("w-build", "bm-delta"),
+                        ("w-build", "bm-shaper-label")}, (state, aria)
     assert not low, f"{theme} {mode}: {low}"
 
 

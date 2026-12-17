@@ -1,12 +1,12 @@
 // overlay_idle.js - RC2 Phase 4.2 overlay auto-hide (idle recede).
 //
 // The non-intrusive overlay should stop competing with the game when nothing
-// is happening. After no coach-content change AND no pointer activity over the
-// HUD for ~IDLE_DELAY_MS the renderer stamps data-rc-idle="1" on the body and
-// overlay.css eases the widgets to a gentle 0.85 opacity (s136-T12: was 0.12,
-// which left a quiet TFT HUD near-invisible); the next coach change or a mouse
-// move over a widget snaps it back to full. This is an OPACITY recede, not
-// display:none - a hard hide mid-game would remove coaching the operator may
+// is happening. After no coach-content change AND no pointer or key activity
+// on the HUD for ~IDLE_DELAY_MS the renderer stamps data-rc-idle="1" on the
+// body and overlay.css eases the widgets to a gentle 0.85 opacity (s136-T12:
+// was 0.12, which left a quiet TFT HUD near-invisible); the next coach change,
+// a mouse move over a widget or a key press snaps it back to full. This is an
+// OPACITY recede, not display:none - a hard hide mid-game would remove coaching the operator may
 // need at a glance.
 //
 // What counts as "something happening" (S144-T-1901..1905, true-audit s144):
@@ -23,6 +23,15 @@
 //     over the game reached this page and woke the HUD. A pointerdown still
 //     wakes it anywhere (it only reaches the page while the overlay is
 //     interactive, which is overlay activity by definition).
+//   - any keydown (S144-U-934). The overlay window takes keyboard focus only
+//     on the operator's explicit ACTIVE intent (rc-shell effectiveFocusable),
+//     so a key press reaching the page is overlay activity by the same rule
+//     as a pointerdown. The launcher menu is keyboard operable (Enter / Space
+//     on its icon, Tab through its rows, Escape out); without this a
+//     keyboard-driven session receded to 0.85 mid-interaction. Capture
+//     phase, so no target handler can swallow it. A programmatic focus (the
+//     menu's own focus restore across a repaint) is not a key press and
+//     does not wake it.
 //
 // The quiet window is timed on a MONOTONIC clock (performance.now) so a wall-
 // clock step neither freezes nor fires the recede; a clock that does step back
@@ -243,8 +252,12 @@ function initOverlayIdle(opts) {
   function onPointerDown() {
     bump();
   }
+  function onKeyDown() {
+    bump();
+  }
   doc.addEventListener("pointermove", onPointerMove, true);
   doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("keydown", onKeyDown, true);
 
   function tick() {
     if (stopped) return;
@@ -271,6 +284,7 @@ function initOverlayIdle(opts) {
     for (const obs of observers) obs.disconnect();
     doc.removeEventListener("pointermove", onPointerMove, true);
     doc.removeEventListener("pointerdown", onPointerDown, true);
+    doc.removeEventListener("keydown", onKeyDown, true);
     clearI(timer);
     st.idle = false;
     applyIdleAttr(body, false);

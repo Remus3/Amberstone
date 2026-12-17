@@ -14,7 +14,7 @@
 //   Item Build:      event-driven                 -> 90s / 5min.
 
 import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk } from './lib/helpers.js';
-import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW } from './lib/state.js';
+import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW, VIEW_NAV_EVENT } from './lib/state.js';
 import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell } from './lib/items_index.js';
 import { makeStreamGate } from './lib/idempotent_render.js';
 import { applyTheme, resolveBootTheme } from './lib/theme.js';
@@ -38,11 +38,14 @@ import { renderMinimap, _fmtMMSS } from './panels/map_state.js';
 // Guard: tests/test_web_js_unimported_calls_s144q43.py.
 import { _spellKey } from './panels/map_state.js';
 import { renderAugmentReco } from './panels/augment_reco.js';
+import { healthDotView } from './lib/health_dot_text.js';
+import { wrapTooltipText } from './lib/tooltip_wrap.js';
 import { handleChampSelect, renderChampSelectView, csMockFixtureUrl } from './panels/champ_select.js';
 import { csAdaptationRequest } from './lib/cs_adaptation.js';
 import { renderTeamContext } from './panels/team_context.js';
 import { renderScreenRead } from './panels/screen_read.js';
-import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl } from './panels/active_match.js';
+import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl, amGameClockSeconds } from './panels/active_match.js';
+import { wirePillSpeech } from './lib/header_pill_say.js';
 import { renderAramBalance } from './panels/aram_balance.js';
 // HZ-D1 Phase 4: overlay-only DS fight-model pane. Piggybacks every
 // active-match dispatch below; self-gates on body[data-shell="overlay"]
@@ -74,6 +77,9 @@ import { createLobbyDuoSynergy, lobbyDuoSynergyHtml } from './panels/lobby_duo_s
 import './panels/coach_decisions.js';
 import { _settingsRefresh, renderSpendGates, _replayViewWireOnce, _replayViewRefresh } from './panels/dev.js';
 import { renderBuildInsights } from './panels/build_insights.js';
+// S144-U-896: the folded-mode words (S144-U-895), for the match-row names.
+import { foldedModeWord, lcuQueueId } from './lib/mode_words.js';
+import { queueName } from './lib/queue_names.js';
 // HZ-D1: overlay-shell change-pulse hook (inert unless ?overlay=1).
 import { initOverlayPulse } from './overlay_pulse.js';
 // Task 6 (spec 7.1): Home player-snapshot adapter over the Task-5
@@ -93,6 +99,8 @@ import { showPlayerGpi } from './panels/player_gpi.js';
 // RC2 4.2: overlay auto-hide (idle recede). Inert unless ?overlay=1.
 import { initOverlayIdle } from './lib/overlay_idle.js';
 import { initOverlayLayout } from './lib/overlay_layout.js';
+// S144-U-932: the stored global overlay opacity is painted at the shell stamp.
+import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
@@ -100,6 +108,8 @@ import { renderTftOverlay } from './lib/overlay_tft.js';
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
 import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibility.js';
+// S144-U-645: the ADAPTATION panel and streak-row fetches share the guarded GET.
+import { createGuardedFetch } from './lib/guarded_fetch.js';
 
   // Overlay shell flag (HZ-D1, docs/ELECTRON_OVERLAY.md sec 6+7).
   // Stamped FIRST - before the view router boots and before any state
@@ -131,6 +141,11 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         document.body.style.setProperty("--rc-overlay-scale", String(s));
       }
     }
+    // S144-U-932: paint the stored global opacity from the first frame, the
+    // value the #ovset-opacity slider shows. Before this only a slider write set
+    // the var, so a reloaded plain-browser overlay painted at 1 under a slider
+    // reading less. No-op inside the rc-shell (its window opacity is the authority).
+    applyOverlayPageOpacity();
   }
 
   // DS2 theme swap. Precedence (web/js/lib/theme.js resolveBootTheme):
@@ -264,9 +279,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // el() imported from lib/helpers.js; _to12 likewise.
   const statusPill = el("status-pill");
   const modePill = el("mode-pill");
-  const gameTime = el("game-time");
+  // S144-U-759: the clock paints into #game-time-val; #game-time also holds
+  // the visually hidden spoken line ("Game clock 18:06") that
+  // wirePillSpeech keeps in step with every row-1 pill value.
+  const gameTime = el("game-time-val");
   const kdaEl = el("kda");
   const hbEl = el("heartbeat");
+  wirePillSpeech(document);
   const frameCountEl = el("frame-count");
   el("ws-url").textContent = WS_URL;
   // RM-1432: the footer connection label ellipsizes in a narrow window
@@ -296,12 +315,41 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // -- Activity ticker (queue events) ----------------------------------
   // Pulls /api/activity every 10s + after each /api/input response, so
   // the autonomous framework's work stays visible to the operator.
+  // S144-U-651: the ask below is bounded and latched. It used to be a bare
+  // fetch whose failure was swallowed, so a hung ask stayed pending for
+  // good while every 10 s tick started another behind it, a failed or hung
+  // ask left the last good rows and count on screen as if current, and an
+  // `events` value that is not a list painted junk rows. Now the ask (and
+  // its body read) is aborted after ACTIVITY_POLL_TIMEOUT_MS, one ask is
+  // out at a time (a call while one is out is skipped; the next tick
+  // catches up), and a failed, hung or malformed answer paints
+  // paintActivityUnavailable until the next answer repaints the ticker.
+  // Its own constant, not STATE_POLL_TIMEOUT_MS: that one is declared far
+  // below and the first call here runs before it is initialised.
+  const ACTIVITY_POLL_TIMEOUT_MS = 8000;
+  let askingActivity = false;
+  function paintActivityUnavailable() {
+    if (ACT.line) {
+      ACT.line.textContent = "(activity unavailable - retrying)";
+    }
+    if (ACT.count) ACT.count.textContent = "?";
+  }
   async function refreshActivity() {
+    if (askingActivity) return;
+    askingActivity = true;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), ACTIVITY_POLL_TIMEOUT_MS)
+                      : null;
     try {
-      const resp = await fetch("/api/activity?limit=6").then(releaseUnlessOk);  // RM-2174
-      if (!resp.ok) return;
+      const resp = await fetch("/api/activity?limit=6",
+                               ctl ? { signal: ctl.signal } : undefined)
+        .then(releaseUnlessOk);  // RM-2174
+      if (!resp.ok) { paintActivityUnavailable(); return; }
       const data = await resp.json();
-      const events = data.events || [];
+      const events = (data && typeof data === "object")
+                   ? (data.events == null ? [] : data.events) : null;
+      if (!Array.isArray(events)) { paintActivityUnavailable(); return; }
       if (ACT.line) {
         ACT.line.innerHTML = "";
         const top = events.slice(0, 3);
@@ -345,7 +393,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         const done = (snap.by_status && snap.by_status.completed) || 0;
         ACT.count.textContent = `${done}/${total}`;
       }
-    } catch (_e) { /* non-fatal; next tick will retry */ }
+    } catch (_e) {
+      /* failed, timed out or malformed; next tick will retry */
+      paintActivityUnavailable();
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      askingActivity = false;
+    }
   }
   // _opGlyph imported from lib/helpers.js
   refreshActivity();
@@ -542,6 +596,33 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // -- Helpers ---------------------------------------------------------
   // The visible connection state now lives in the heartbeat pill's color:
   // green when connected, muted gray when offline/pending.
+  // S144-U-758: colour was the state's only carrier and the pill read as
+  // one loose "<heart> -" text node. The painted pill is unchanged (heart +
+  // clock); a visually hidden .hb-sr line before the clock names the link
+  // and its state, and the "-" placeholder is aria-hidden until a beat.
+  const _HB_SAY = {
+    connecting: "Live link connecting",
+    connected: "Live link connected",
+    closed: "Live link lost, reconnecting",
+    error: "Live link error, reconnecting",
+  };
+  let _hbLink = "offline";
+  let _hbClock = "";
+  function _hbSpeak() {
+    if (!hbEl) return;
+    const sr = hbEl.querySelector(".hb-sr");
+    const tm = hbEl.querySelector(".hb-time");
+    if (!sr || !tm) return;
+    const head = _HB_SAY[_hbLink] || "Live link offline";
+    sr.textContent = _hbClock ? `${head}, last update ` : `${head}, no update yet`;
+    tm.textContent = _hbClock || "-";
+    if (_hbClock) tm.removeAttribute("aria-hidden");
+    else tm.setAttribute("aria-hidden", "true");
+  }
+  function _hbBeat(clock) {
+    _hbClock = typeof clock === "string" ? clock.trim() : "";
+    _hbSpeak();
+  }
   function setStatus(label, cls) {
     if (statusPill) {
       statusPill.title = label;
@@ -551,6 +632,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       hbEl.classList.toggle("hb-connected", cls === "connected");
       hbEl.classList.toggle("hb-offline", cls !== "connected");
       hbEl.title = label;
+      _hbLink = label;
+      _hbSpeak();
     }
   }
   function _pulseStatus() {
@@ -932,7 +1015,19 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             .then((d) => {
               const first = d && d.builds && d.builds[0];
               if (!first) return;
+              // S144-U-716: this is the newest pick, so a remembered-champion
+              // restore still in flight is dropped (it closed this editor),
+              // and the input names the champion the editor edits (it kept
+              // the remembered one, or stayed empty). The remembered
+              // champion itself is left as it was. The editor's own list
+              // repaint re-keys the list. Guard:
+              // tests/snapshot_panels/test_user_builds_mock_form_beats_restore_s144u716.py.
+              ++_UB.pickSeq;
               _UB.champion = d.champion || "Tristana";
+              _UB.champName = _UB.champion;
+              _UB.unknown = null;
+              const ubInp = _ubEl("ub-champion-input");
+              if (ubInp) ubInp.value = _UB.champName;
               setTimeout(() => _userBuildsOpenForm(first), 100);
             }).catch(() => {});
         }
@@ -1176,6 +1271,14 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
      // (clear manual)" item already triggers the same path through the
     // view-menu-item click handler above (data-view="auto" branch).
     window.addEventListener("hashchange", _viewResolveAndApply);
+    // S144-U-622: a panel's requestView (lib/state.js) is a manual pick,
+    // saved like a view-menu pick so the next no-hash launch keeps it.
+    document.addEventListener(VIEW_NAV_EVENT, (e) => {
+      const v = e && e.detail && e.detail.view;
+      if (!VIEW_IDS.includes(v)) return;
+      _viewSaveManual(v);
+      _viewResolveAndApply();
+    });
     // Initial manual state from localStorage
     _VIEW.manual = _viewFromStorage();
     // Banner buttons
@@ -1347,10 +1450,17 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (gameTime) gameTime.textContent = "";
       return;
     }
-    if (typeof p.game_time_s === "number") {
-      gameTime.textContent = _fmtMMSS(p.game_time_s);
+    // S144-U-726: the live feed's clock first (the overlay's source), the
+    // coach's seconds second - a TFT coach row's game_time_s is its last
+    // advice write and read 17:54 beside the game's 18:06. One order with
+    // the Active Match subtitle (active_match.js amGameClockSeconds).
+    const _gts = amGameClockSeconds(p, state.latest && state.latest.liveclient);
+    if (_gts !== null) {
+      gameTime.textContent = _fmtMMSS(_gts);
     } else if (p.game_time != null) {
       gameTime.textContent = safe(p.game_time);
+    } else if (typeof p.game_time_s === "number") {
+      gameTime.textContent = _fmtMMSS(p.game_time_s);  // non-finite: "-"
     }
     const lvlPill = el("lvl-pill"), lvlVal = el("lvl-val");
     const visPill = el("vis-pill"), visVal = el("vis-val");
@@ -1434,11 +1544,17 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (kdaRatioClass) kdaEl.classList.add(kdaRatioClass);
     }
     // Live win probability pill - hidden if state doesn't provide it.
+    // S144-U-702: only a finite 0..100 value is a win probability (the
+    // producer, calc_win_pct, clamps to 5..95); anything else - absent,
+    // null, a string, 9999, -42 - puts the pill back to its boot
+    // placeholder ("-", no band). The static-pill rule keeps a .hidden pill
+    // on screen, so the old else-branch left a stale "58%" and its band.
     const winPill = el("win-pill");
     const winVal = el("win-pct-val");
     if (winPill && winVal) {
-      if (typeof p.win_pct === "number") {
-        const v = Math.round(p.win_pct);
+      const wp = p.win_pct;
+      if (typeof wp === "number" && Number.isFinite(wp) && wp >= 0 && wp <= 100) {
+        const v = Math.round(wp);
         winVal.textContent = v + "%";
         winPill.classList.remove("hidden");
         // AUDIT 2026-04-28 (proposal 3.5): 5-band gradient instead of 4
@@ -1451,7 +1567,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
                     "losing"      // red
         );
       } else {
-        winPill.classList.add("hidden");
+        winVal.textContent = "-";
+        winPill.className = "win-pill hidden";
       }
     }
 
@@ -1530,6 +1647,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (!name) {
       champPill.textContent = "-";
       champPill.className = "champion-pill stale";
+      champPill.title = "champion - none identified";
       championPillState = { name: null, source: null };
       return;
     }
@@ -1559,21 +1677,76 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       .trim();
     champPill.appendChild(label);
     champPill.className = "champion-pill" + (source === "live" ? "" : " fallback");
-    champPill.title = `champion \u00b7 via ${source}`;
+    champPill.title = `champion - via ${source}`;
     championPillState = { name, source };
+  }
+  // S144-U-653: the ask below is bounded and latched. It used to be a bare
+  // fetch whose failure was swallowed, so a hung ask stayed pending for
+  // good while every 15 s tick started another behind it; a failed, hung
+  // or unparseable answer left the "via <source>" title as if just
+  // confirmed; a non-string champion was painted as text ("42",
+  // "[object Object]"); an answered "no champion" kept the last fallback
+  // name; and an answer landing after a live read replaced the live pill.
+  // Now the ask (and its body read) is aborted after
+  // CHAMPION_FALLBACK_TIMEOUT_MS, one ask is out at a time, a failed, hung
+  // or malformed answer keeps the last known name (already styled as a
+  // fallback) and says so in the title, an answered no-champion clears a
+  // fallback pill, and a live pill is never touched by this poller.
+  // Its own constant, not STATE_POLL_TIMEOUT_MS: that one is declared far
+  // below and the first call here runs before it is initialised.
+  const CHAMPION_FALLBACK_TIMEOUT_MS = 8000;
+  let askingChampionFallback = false;
+  function _championPillIsLive() {
+    return championPillState.source === "live" && !!championPillState.name;
+  }
+  function markChampionFallbackUnavailable() {
+    if (!champPill || _championPillIsLive()) return;
+    champPill.title = championPillState.name
+      ? `champion - via ${championPillState.source} - last known, ` +
+        "fallback unavailable - retrying"
+      : "champion fallback unavailable - retrying";
   }
   async function refreshChampionFallback() {
     // Only fetch if we don't already have a live-driven champion name,
     // OR the current pill is empty.
-    if (championPillState.source === "live" && championPillState.name) return;
+    if (_championPillIsLive()) return;
+    if (askingChampionFallback) return;
+    askingChampionFallback = true;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl
+                ? setTimeout(() => ctl.abort(), CHAMPION_FALLBACK_TIMEOUT_MS)
+                : null;
     try {
-      const resp = await fetch("/api/locked-champion").then(releaseUnlessOk);  // RM-2174
-      if (!resp.ok) return;
+      const resp = await fetch("/api/locked-champion",
+                               ctl ? { signal: ctl.signal } : undefined)
+        .then(releaseUnlessOk);  // RM-2174
+      if (!resp.ok) { markChampionFallbackUnavailable(); return; }
       const data = await resp.json();
-      if (data.champion) {
-        setChampionPill(data.champion, data.source || "fallback");
+      // A live read that landed while this ask was out wins.
+      if (_championPillIsLive()) return;
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        markChampionFallbackUnavailable();
+        return;
       }
-    } catch { /* silent - we'll retry */ }
+      const champ = data.champion;
+      if (champ === null || champ === undefined || champ === "") {
+        setChampionPill(null);
+        return;
+      }
+      if (typeof champ !== "string" || !champ.trim()) {
+        markChampionFallbackUnavailable();
+        return;
+      }
+      const src = (typeof data.source === "string" && data.source.trim())
+                ? data.source.trim() : "fallback";
+      setChampionPill(champ.trim(), src);
+    } catch (_) {
+      markChampionFallbackUnavailable();
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      askingChampionFallback = false;
+    }
   }
   setInterval(refreshChampionFallback, 15000);
   refreshChampionFallback();     // kick one immediately
@@ -1648,6 +1821,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       renderActiveMatch(p, {
         mode: state.mode,
         lcuPhase: (state.latest && state.latest.lcu && state.latest.lcu.phase) || "",
+        // S144-U-899: the queue id names a folded game between games.
+        queueId: lcuQueueId(state.latest && state.latest.lcu),
         // UX-2 (2026-05-20): thread the raw liveclient block so the
         // active_match build pane can render per-enemy threat donuts
         // sourced from /api/damage-mix. Null-safe; renderActiveMatch
@@ -1782,16 +1957,36 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   setInterval(applyStaleness, 500);
 
   // -- Adaptation panel (fetches /api/adaptation on state change) ------
+  //
+  // S144-U-645: both fetches run through web/js/lib/guarded_fetch.js. Both
+  // routes are proxied to the agents supervisor (:8890), so a supervisor
+  // that is down answers 502 on every ask. Before, each fetch held ONE
+  // module-wide in-flight flag, cleared only when the request answered, and
+  // the only asker is the state handler (one call per state tick):
+  //   - a request that never answered pinned the flag for the page life
+  //     ("fetching..." and "-" for good, champion changes included);
+  //   - a failed answer asked nobody again on a quiet page, and a busy page
+  //     re-asked it on every 2 s tick with no back-off;
+  //   - a champion change while a request was in flight was dropped, and the
+  //     old champion's answer painted when it landed.
+  // Now each key (champion|mode|enemies; the trending mode) is guarded on
+  // its own: a hung request fails after 15 s, a failed key is held off for
+  // 15 s and then asked again by the fetch itself (at most 3 in a row), and
+  // an answer for a key the page no longer wants is dropped (want*).
   const ADAPT = {
     lastKey: "",             // dedupe requests when the same (champ, mode) repeats
-    inflight: false,
     fetchedAt: 0,
+    wantKey: "",             // the key the page asked for last
+    wantArgs: null,          // its [champion, modeTag, enemies], for a retry
   };
   const TRENDS = {
     lastMode: "",
-    inflight: false,
     fetchedAt: 0,
+    wantMode: "",
+    wantTag: "",
   };
+  const _adaptGuard = createGuardedFetch();
+  const _trendsGuard = createGuardedFetch();
 
   function renderTrendEntry(e) {
     const sign = e.delta >= 0 ? "+" : "";
@@ -1817,22 +2012,24 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       brawl: "brawl", tft: "aram", client: "aram",
     };
     const mode = modeMap[modeTag] || "aram";
+    TRENDS.wantMode = mode;
+    TRENDS.wantTag = modeTag;
     // Only refetch when mode changes or more than 30s old.
     if (mode === TRENDS.lastMode && Date.now() - TRENDS.fetchedAt < 30000) return;
-    if (TRENDS.inflight) return;
-    TRENDS.inflight = true;
-    try {
-      const resp = await fetch(`/api/trending?mode=${mode}&n=3`).then(releaseUnlessOk);  // RM-2174
-      if (!resp.ok) { TRENDS.lastMode = mode; TRENDS.fetchedAt = Date.now(); return; }  // a 502 waits the 30s too
-      const data = await resp.json();
-      TRENDS.lastMode = mode;
-      TRENDS.fetchedAt = Date.now();
-      renderStreaks(data);
-    } catch (e) {
-      /* network err - leave prior render in place */
-    } finally {
-      TRENDS.inflight = false;
-    }
+    // S144-U-645: a failed answer leaves the prior render in place; the
+    // guard asks again after its back-off (see ADAPT above).
+    _trendsGuard.get(
+      mode,
+      `/api/trending?mode=${mode}&n=3`,
+      () => true,
+      (data) => {
+        if (mode !== TRENDS.wantMode) return;   // a left mode's late answer
+        TRENDS.lastMode = mode;
+        TRENDS.fetchedAt = Date.now();
+        renderStreaks(data);
+      },
+      () => fetchTrending(TRENDS.wantTag),
+    );
   }
 
   function formatCounterLine(c) {
@@ -1935,6 +2132,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // Trending is mode-dependent only - fire regardless of champion.
     fetchTrending(modeTag);
     if (!champion || champion === "Unknown") {
+      ADAPT.wantKey = "";       // no champion: drop any late answer
+      ADAPT.wantArgs = null;
       renderAdaptation({ present: false });
       return;
     }
@@ -1949,39 +2148,68 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       ? `&enemies=${encodeURIComponent(enemies.join(","))}`
       : "";
     const key = `${champion}|${mode}|${enemies ? enemies.join(",") : ""}`;
+    ADAPT.wantKey = key;
+    ADAPT.wantArgs = [champion, modeTag, enemies];
 
     // Skip if same key within the last 8s - no need to hammer the endpoint.
     if (key === ADAPT.lastKey && (Date.now() - ADAPT.fetchedAt) < 8000) return;
-    if (ADAPT.inflight) return;
-    ADAPT.inflight = true;
+    // S144-U-645: a key in flight or backing off is not asked again here.
+    if (_adaptGuard.busy(key)) return;
     AD.status.textContent = "fetching...";
-    try {
-      const resp = await fetch(
-        `/api/adaptation?champion=${encodeURIComponent(champion)}&mode=${mode}${enemyParam}`
-      );
-      if (!resp.ok) { releaseBody(resp);
-        AD.status.textContent = `http ${resp.status}`;
-        return;
-      }
-      const data = await resp.json();
-      ADAPT.lastKey = key;
-      ADAPT.fetchedAt = Date.now();
-      renderAdaptation(data);
-    } catch (e) {
-      AD.status.textContent = "fetch err";
-    } finally {
-      ADAPT.inflight = false;
-    }
+    _adaptGuard.get(
+      key,
+      `/api/adaptation?champion=${encodeURIComponent(champion)}&mode=${mode}${enemyParam}`,
+      () => true,
+      (data) => {
+        if (key !== ADAPT.wantKey) return;      // a left champion's late answer
+        ADAPT.lastKey = key;
+        ADAPT.fetchedAt = Date.now();
+        renderAdaptation(data);
+      },
+      () => { if (ADAPT.wantArgs) fetchAdaptation(...ADAPT.wantArgs); },
+      // A friendly degraded word, never an http code or a fetch error
+      // (CLAUDE.md error handling).
+      () => { if (key === ADAPT.wantKey) AD.status.textContent = "unavailable"; },
+    );
+  }
+
+  // Different coaching-JSON shapes use different keys; try a few.
+  function _adaptChamp(src) {
+    return (src && (src.champion || src.champ || src.my_champion
+                    || src.my_champ)) || "";
+  }
+  function _adaptEnemies(src) {
+    const raw = (src && (src.enemy_comp || src.enemies || src.enemy_team
+                         || src.enemy_champions)) || [];
+    return Array.isArray(raw) ? raw.filter(Boolean) : [];
   }
 
   function maybeRefreshAdaptation(payload) {
-    // Different coaching-JSON shapes use different keys; try a few.
-    const champ = payload.champion || payload.champ || payload.my_champion
-               || payload.my_champ || "";
-    const enemiesRaw = payload.enemy_comp || payload.enemies
-                    || payload.enemy_team || payload.enemy_champions || [];
-    const enemies = Array.isArray(enemiesRaw) ? enemiesRaw.filter(Boolean) : [];
-    fetchAdaptation(champ, state.mode, enemies);
+    let champ = _adaptChamp(payload);
+    let enemies = _adaptEnemies(payload);
+    // S144-U-684: the Active Match ui_mock page has no game behind it, so
+    // state.mode stays "client" for every League fixture (RM-897 holds the
+    // fixture mode for TFT only) and fetchTrending mapped that to ARAM: a
+    // brawl / sr / arena audit render painted ARAM streaks. On the fixture
+    // path ask the landed fixture's mode, and nothing before it lands.
+    let modeTag = state.mode;
+    if (_amIsMock() && _amMockUrl()) {
+      const fx = _amMockData && typeof _amMockData.mode === "string"
+        ? _amMockData.mode : "";
+      if (!fx) return;
+      modeTag = fx;
+      // S144-U-685: the champion and enemy team come from the fixture too.
+      // The empty /api/state payload named nobody, so every League audit
+      // render painted "no data"; a stray live payload must not mix into
+      // the game the fixture depicts. The coach block first (the shape the
+      // live payload has), its liveclient block as the fallback.
+      const coach = _amMockData.coach || {};
+      const lc = _amMockData.liveclient || {};
+      champ = _adaptChamp(coach) || _adaptChamp(lc);
+      enemies = _adaptEnemies(coach);
+      if (!enemies.length) enemies = _adaptEnemies(lc);
+    }
+    fetchAdaptation(champ, modeTag, enemies);
   }
 
 
@@ -2073,18 +2301,19 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         if (matchUl) {
           matchUl.innerHTML = "";
           (d.matches || []).forEach((m) => {
-            const li = document.createElement("li");
+            // S144-U-779: a wired row is the control inside a bare <li>.
+            const { item, row: li } = _matchRowShell(_textOf(m.timestamp));
             li.className = "history-match-row";
             const grade = _gradeKey(m.grade);
             li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
-              `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_textOf(m.mode) || "?")}</span>` +
+              `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
               `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
               `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
             // HIST1: clicking a Session match row opens its detached
             // historical PGR (keyed on the row timestamp; S144-U-462: only
             // an honest-text timestamp arms the link).
             _wireMatchRowToHistoricalPgr(li, _textOf(m.timestamp));
-            matchUl.appendChild(li);
+            matchUl.appendChild(item);
           });
           if (!matchUl.children.length) matchUl.innerHTML = '<li class="home-empty">no matches in session</li>';
         }
@@ -2304,12 +2533,22 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           // stable key - the session date, else the position - and re-focus
           // the rebuilt row; focus outside the list is never taken.
           const ae = document.activeElement;
-          const refocus = (ae && ae.parentElement === ul && ae.classList.contains("history-session-row"))
+          const refocus = (ae && ae.parentElement && ae.parentElement.parentElement === ul
+            && ae.classList.contains("history-session-row"))
             ? { date: ae.dataset.sessionDate || "", idx: ae.dataset.sessionIdx }
             : null;
           ul.innerHTML = "";
           (d.sessions || []).forEach((s, idx) => {
-            const li = document.createElement("li");
+            // S144-U-778: the <li> stays a plain list item and holds the
+            // control. role=button on the <li> itself replaced its listitem
+            // role, so the SESSIONS list owned no item (Chromium AX: 5
+            // buttons, 0 listitems; axe `list`). The row class, data-*,
+            // .active, role, tabindex, aria-pressed and the name all live on
+            // the inner div, so every .history-session-row rule paints the
+            // same box. Guard:
+            // tests/snapshot_panels/test_history_session_rows_listitems_s144u778.py.
+            const item = document.createElement("li");
+            const li = document.createElement("div");
             li.className = "history-session-row";
             li.dataset.sessionIdx = idx;
             li.dataset.sessionDate = String(s.date || "");
@@ -2348,7 +2587,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             li.addEventListener("keydown", (e) => {
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
             });
-            ul.appendChild(li);
+            item.appendChild(li);
+            ul.appendChild(item);
           });
           if (!ul.children.length) ul.innerHTML = '<li class="home-empty">no sessions in scope</li>';
           // The session the MATCHES card goes on showing (_historyApplyFilters
@@ -2458,13 +2698,44 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       })
       .catch(() => {});
   }
+  // S144-U-896: the mode word a Session / History match row paints after the
+  // champion. The store files an ARAM Mayhem game under "ARAM" and a URF /
+  // One for All / ... game under "BRAWL"; the row's game_mode (the stored LCU
+  // gameMode, dashboard/builders.py _load_match_rows) names that game
+  // ("ARAM MAYHEM", "URF"). The stored mode stays the authority and the
+  // filter key: a game_mode never renames a mode RC did not fold.
+  // Guard: tests/snapshot_panels/test_match_row_mode_words_s144u896.py.
+  function _matchRowModeWord(m) {
+    const stored = _textOf(m.mode);
+    return foldedModeWord(stored, m.game_mode) || stored;
+  }
+  // S144-U-779: the list item of a Session / History MATCHES row. A row
+  // with an honest-text timestamp opens its match (HIST1,
+  // _wireMatchRowToHistoricalPgr gives it role=button), and an explicit
+  // role on the <li> itself replaced its listitem role, so both MATCHES
+  // lists owned no item (Chromium AX: Session 6 buttons, 0 listitems; axe
+  // `list`). Such a row is an inner <div> that fills a bare <li>, and the
+  // row class, data-*, result classes, role, tabindex and listeners all go
+  // on the div, so every .history-match-row rule paints the same box (the
+  // S144-U-778 session-row shape). A row with no timestamp opens nothing,
+  // is no control, and stays the plain <li> row it was. Returns the <li>
+  // to append (item) and the element to fill and wire (row). Guard:
+  // tests/snapshot_panels/test_match_rows_listitems_s144u779.py.
+  function _matchRowShell(ts) {
+    const item = document.createElement("li");
+    if (!ts) return { item, row: item };
+    const row = document.createElement("div");
+    item.appendChild(row);
+    return { item, row };
+  }
   // LIFT 4: single source of truth for a History match <li>. Both the
   // session-click path (_historyRenderMatches) and the global filtered
   // path (_historyApplyFilters) build rows through here so they are
   // byte-identical. Stamps data-result (win/loss) PLUS data-champion /
   // .mode / .grade so the client-side filter can match on the dataset.
+  // S144-U-779: returns the <li>; a wired row is the <div> inside it.
   function _historyMatchRowEl(m) {
-    const li = document.createElement("li");
+    const { item, row: li } = _matchRowShell(_textOf(m.timestamp));
     li.className = "history-match-row";
     // s218 v6: stamp timestamp on the row so the Recent-5 deep-link
     // (sessionStorage "rc-history-focus-ts") can scroll + highlight
@@ -2496,7 +2767,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     li.dataset.mode = modeT;
     li.dataset.grade = grade;
     li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
-      `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(modeT || "?")}</span>` +
+      `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
       badge +
       `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
       `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
@@ -2504,7 +2775,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // PGR (keyed on the row timestamp; S144-U-462: only an honest-text
     // timestamp arms the link).
     _wireMatchRowToHistoricalPgr(li, _textOf(m.timestamp));
-    return li;
+    return item;
   }
   function _historyRenderMatches(session) {
     const ul = document.getElementById("history-match-list");
@@ -2678,11 +2949,16 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   function _historyWireOnce() {
     if (_HISTORY._wired) return;
     _HISTORY._wired = true;
+    // S144-U-815: aria-pressed moves with .active, so the scope in force
+    // reaches assistive tech as a state, not four identical buttons (the
+    // S144-U-346 pattern of the filter toggles below).
     document.querySelectorAll("#history-scope-tabs .view-tab").forEach((b) => {
       b.addEventListener("click", () => {
         document.querySelectorAll("#history-scope-tabs .view-tab")
-          .forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
+          .forEach((x) => {
+            x.classList.toggle("active", x === b);
+            x.setAttribute("aria-pressed", x === b ? "true" : "false");
+          });
         _HISTORY.scope = b.dataset.scope;
         _historyFetchAndRender();
       });
@@ -2724,10 +3000,16 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // Builds saved here APPEND to the engine-generated SR-draft profiles
   // in the champ-select chooser; engine never reads or writes them.
   const _UB = {
-    champion:  null,    // current picker value
+    champion:  null,    // DDragon id the store keys on (S144-U-711)
+    champName: null,    // its display name, for every painted text
+    unknown:   null,    // committed text that names no champion
+    pickSeq:   0,       // newest pick; an older resolution is dropped
+    pickPending: null,  // the newest pick's promise until it settles (S144-U-752)
+    renderSeq: 0,       // newest list render; an older answer is dropped
     builds:    [],      // builds for the current champion (raw shape)
     editingId: null,    // build.id when editing, null when adding
     saving:    false,
+    listChamp: null,    // champion whose answered rows are painted (S144-U-951)
   };
   // Summoner-spell chooser state (rendered inside the form pane).
   // Canonical 11-spell catalog covers Cleanse / Exhaust / Flash / Ghost
@@ -2761,27 +3043,61 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   };
   const _SP = { active: "d" };  // which slot the spell-grid click writes to
   function _ubEl(id) { return document.getElementById(id); }
+  // S144-U-711: a build is stored under the champion's DDragon ID ("LeeSin",
+  // "MonkeyKing"), the key champ select asks /api/loadout/list for
+  // (champ_select.js _csChampName); the page shows the DISPLAY name ("Lee
+  // Sin", "Wukong"). The list is [{name, slug}] from /api/champions
+  // (dashboard/routes_champions.py), sorted by name, cached once it has
+  // rows (an empty answer is retried on the next ask). Before, the typed
+  // text was the key, so a build saved for any of the 21 champions whose id
+  // is not their name, or typed in another case, never reached the chooser.
+  // Guard: tests/snapshot_panels/test_user_builds_champion_key_s144u711.py.
   function _ubChampionsList() {
-    // Cache a flat list of {name} for the datalist; populated lazily
-    // from /api/champions on first wire.
     if (window.__ubChampionsCache) return Promise.resolve(window.__ubChampionsCache);
     return fetch("/api/champions", { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((d) => {
-        const names = d ? Object.values(d).map((c) => c.name).filter(Boolean).sort() : [];
-        window.__ubChampionsCache = names;
-        return names;
+        const rows = [];
+        if (d && typeof d === "object") {
+          for (const c of Object.values(d)) {
+            if (!c || typeof c !== "object") continue;
+            const slug = typeof c.slug === "string" ? c.slug.trim() : "";
+            const nm = typeof c.name === "string" ? c.name.trim() : "";
+            if (slug) rows.push({ name: nm || slug, slug });
+          }
+        }
+        rows.sort((a, b) => a.name.localeCompare(b.name));
+        if (rows.length) window.__ubChampionsCache = rows;
+        return rows;
       })
       .catch(() => []);
+  }
+  // Letters and digits only, lower case: "Lee Sin", "lee sin" and "LeeSin"
+  // meet at "leesin", "Kai'Sa" and "Kaisa" at "kaisa".
+  function _ubChampFold(s) {
+    return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  // {slug, name} for typed text: a display name first, then a DDragon id.
+  // An empty text is null. A text no champion matches is null, unless the
+  // list is empty (no /api/champions answer): then there is nothing to
+  // resolve against and the text itself is used, as before.
+  function _ubResolveChamp(text, rows) {
+    const t = String(text == null ? "" : text).trim();
+    if (!t) return null;
+    if (!rows || !rows.length) return { slug: t, name: t };
+    const k = _ubChampFold(t);
+    if (!k) return null;
+    return rows.find((c) => _ubChampFold(c.name) === k)
+      || rows.find((c) => _ubChampFold(c.slug) === k) || null;
   }
   function _ubPopulateDatalist() {
     const dl = _ubEl("ub-champion-datalist");
     if (!dl) return;
-    _ubChampionsList().then((names) => {
+    _ubChampionsList().then((rows) => {
       dl.innerHTML = "";
-      for (const n of names) {
+      for (const c of rows) {
         const opt = document.createElement("option");
-        opt.value = n;
+        opt.value = c.name;
         dl.appendChild(opt);
       }
     });
@@ -2797,9 +3113,18 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const b = NAMES[pair[1]] || pair[1];
     return `${a}/${b}`;
   }
+  // S144-U-826: the row names a role in the Lobby lane picker's words
+  // (LANE_NAMES, RM-1556), never the stored Riot enum ("UTILITY" is the
+  // client's name for Support). The store keeps the enum; a role outside
+  // the five is shown as stored. Pinned by
+  // tests/snapshot_panels/test_user_builds_role_words_s144u826.py.
+  const _UB_ROLE_WORDS = {
+    TOP: "Top", JUNGLE: "Jungle", MIDDLE: "Middle",
+    BOTTOM: "Bottom", UTILITY: "Support",
+  };
   function _ubFormatSubLine(b) {
     const parts = [];
-    if (b.role)                  parts.push(b.role);
+    if (b.role) parts.push(_UB_ROLE_WORDS[b.role] || b.role);
     if (b.runes && b.runes.keystone) parts.push(b.runes.keystone);
     parts.push(_ubFormatSpells(b.summoner_spells));
     parts.push(`${(b.items || []).length} item${(b.items || []).length === 1 ? "" : "s"}`);
@@ -2827,7 +3152,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     }
     img.alt = name;
     if (name) img.title = name;
-    else img.removeAttribute("title");
+    // S144-U-852: clear the app tooltip's copy with the title.
+    else { img.removeAttribute("title"); img.removeAttribute("data-tt"); }
   }
   // R30 page-7: item icons - read the build's items at a glance, not just
   // the "N items" count. Names resolve to ids via _resolveItemId
@@ -2887,27 +3213,58 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const cnt   = _ubEl("ub-count");
     const hint  = _ubEl("ub-hint");
     if (!list) return;
+    const seq = ++_UB.renderSeq;
     const uiMockOn = (document.body && document.body.dataset.uiMock === "1");
+    // S144-U-711: a committed name that is no champion asks nothing (it
+    // would key a store row no champ select ever reads) and says so.
+    if (!champ && _UB.unknown) {
+      const shown = _UB.unknown.length > 32
+        ? _UB.unknown.slice(0, 31) + "..." : _UB.unknown;
+      list.innerHTML = "";
+      const li = document.createElement("li");
+      li.className = "home-empty";
+      li.textContent = "pick a champion from the list above.";
+      list.appendChild(li);
+      if (lbl) lbl.textContent = "No champion selected";
+      if (cnt) cnt.textContent = "-";
+      if (hint) hint.textContent = `No champion is named "${shown}". Pick one from the list.`;
+      _UB.builds = [];
+      _UB.listChamp = null;
+      return;
+    }
     if (!champ && !uiMockOn) {
       list.innerHTML = '<li class="home-empty">pick a champion above \u2191</li>';
       if (lbl) lbl.textContent = "No champion selected";
       if (cnt) cnt.textContent = "-";
       if (hint) hint.textContent = "Pick a champion to view their saved builds.";
       _UB.builds = [];
+      _UB.listChamp = null;
       return;
     }
     const renderChamp = champ || "Tristana";
-    if (lbl) lbl.textContent = champ ? champ.toUpperCase() : "TRISTANA (MOCK)";
+    const champName = _UB.champName || champ;
+    if (lbl) lbl.textContent = champ ? champName.toUpperCase() : "TRISTANA (MOCK)";
     if (hint) hint.textContent = champ
-      ? `Builds here append to the engine's 3 SR-draft profiles for ${champ}.`
+      ? `Builds here append to the engine's 3 SR-draft profiles for ${champName}.`
       : "Dev UI mock fixture - toggle off in Settings to see live data.";
+    // S144-U-951: a champion switch clears the previous champion's rows at
+    // once (their Edit / Delete belong to that champion) and says the new
+    // list is loading; a re-render of the painted champion (after a save,
+    // a delete or an edit toggle) keeps its rows until the answer lands.
+    // Under ?ui_mock=1 the fixture rows stand for any champion (the
+    // ?ub_form=mock audit hook keys a champion over them), so they stay.
+    if (!uiMockOn && champ !== _UB.listChamp) {
+      _UB.builds = [];
+      _UB.listChamp = null;
+      list.innerHTML = '<li class="home-empty">loading builds...</li>';
+      if (cnt) cnt.textContent = "...";
+    }
     const liveFetch = champ
-      ? fetch(`/api/sr-draft/user-builds?champion=${encodeURIComponent(champ)}`,
-              { cache: "no-store" }).then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      : Promise.resolve(null);
+      ? _ubGetBuilds(champ)
+      : Promise.resolve({ ok: true, builds: [] });
     liveFetch
-      .then(async (d) => {
-        let builds = (d && Array.isArray(d.builds)) ? d.builds : [];
+      .then(async (got) => {
+        let builds = got.builds;
         let mockUsed = false;
         if (!builds.length && uiMockOn) {
           try {
@@ -2918,7 +3275,18 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             mockUsed = builds.length > 0;
           } catch (_) {}
         }
+        // A newer render (another pick) owns the list now.
+        if (seq !== _UB.renderSeq) return;
+        // S144-U-951: a failed answer is never painted as "no builds yet".
+        if (!got.ok && !mockUsed) {
+          _UB.builds = [];
+          _UB.listChamp = null;
+          if (cnt) cnt.textContent = "?";
+          list.innerHTML = '<li class="home-empty">builds unavailable right now.</li>';
+          return;
+        }
         _UB.builds = builds;
+        _UB.listChamp = champ;
         if (cnt) cnt.textContent = `${builds.length} build${builds.length === 1 ? "" : "s"}${mockUsed ? " (mock)" : ""}`;
         list.innerHTML = "";
         if (!builds.length) {
@@ -2963,8 +3331,40 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         });
       })
       .catch(() => {
+        if (seq !== _UB.renderSeq) return;
+        _UB.builds = [];
+        _UB.listChamp = null;
+        if (cnt) cnt.textContent = "?";
         list.innerHTML = '<li class="home-empty">failed to load builds.</li>';
       });
+  }
+  // S144-U-951: the list GET. A non-2xx answer, a body that is not an
+  // object holding a builds array, a network error and a request that has
+  // not answered after UB_FETCH_TIMEOUT_MS (aborted; the guarded_fetch.js
+  // figure) all settle as {ok: false}, so the list says it is unavailable
+  // instead of "no builds yet" or the previous champion's rows for good.
+  async function _ubGetBuilds(champ) {
+    const UB_FETCH_TIMEOUT_MS = 15 * 1000;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), UB_FETCH_TIMEOUT_MS)
+                      : null;
+    try {
+      const init = { cache: "no-store" };
+      if (ctl) init.signal = ctl.signal;
+      const r = await fetch(
+        `/api/sr-draft/user-builds?champion=${encodeURIComponent(champ)}`, init);
+      if (!r || !r.ok) { releaseBody(r); return { ok: false, builds: [] }; }
+      const d = await r.json();
+      if (!d || typeof d !== "object" || !Array.isArray(d.builds)) {
+        return { ok: false, builds: [] };
+      }
+      return { ok: true, builds: d.builds };
+    } catch (_) {
+      return { ok: false, builds: [] };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
   // -- Summoner-spell chooser (icon grid) -----------------------------
   function _spellById(id) {
@@ -3488,7 +3888,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   }
   function _userBuildsDelete(build) {
     if (!build || !build.id) return;
-    if (!confirm(`Delete build "${build.label}" for ${_UB.champion}?`)) return;
+    if (!confirm(`Delete build "${build.label}" for ${_UB.champName || _UB.champion}?`)) return;
     fetch("/api/sr-draft/user-builds", {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
@@ -3509,17 +3909,68 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       })
       .catch((e) => alert(`Delete failed: ${e}`));
   }
-  function _ubChampionPicked(name) {
-    _UB.champion = (name || "").trim() || null;
-    if (_UB.champion) {
-      try { localStorage.setItem("rc-ub-last-champ", _UB.champion); } catch (_) {}
-    }
-    // Close any open form when the champion changes - editingId is
-    // scoped to the previous champion's builds.
-    const pane = _ubEl("ub-form-pane");
-    if (pane) pane.hidden = true;
-    _UB.editingId = null;
-    _userBuildsFetchAndRender();
+  // S144-U-711: resolve typed text to a champion, then key the page on its
+  // DDragon id. `how` is "commit" (a change: Enter, blur), "type" (a pause
+  // in typing, or a datalist pick) or "restore" (the remembered champion).
+  // A commit or restore shows the display name in the input; typing never
+  // respells what is being typed ("Nunu" on the way to "Nunu & Willump").
+  // Text that names no champion is reported on a commit, waited out while
+  // typing, and dropped on a restore. The id is what is remembered; a
+  // display name remembered before this change still resolves.
+  function _ubChampionPicked(text, how) {
+    const seq = ++_UB.pickSeq;
+    const p = _ubChampionPickResolve(text, how, seq);
+    _UB.pickPending = p;
+    const settled = () => { if (_UB.pickPending === p) _UB.pickPending = null; };
+    p.then(settled, settled);
+    return p;
+  }
+  // S144-U-752: resolves once no champion pick is pending; a pick started
+  // while waiting is waited out too. Never rejects.
+  function _ubPickSettled() {
+    const p = _UB.pickPending;
+    if (!p) return Promise.resolve();
+    const next = () => _ubPickSettled();
+    return p.then(next, next);
+  }
+  // S144-U-752: "+ Add build" opens the editor for the champion the pick
+  // SETTLES on. A pick waits on /api/champions until that list is cached (and
+  // always when it does not answer), and opening at once read the champion
+  // before the pick set it: "Pick a champion first." under a typed champion,
+  // or the editor opened for the previous one and shut when the pick landed.
+  // With no pick pending it opens in the click's own task, as before.
+  // Guard: tests/snapshot_panels/test_user_builds_add_waits_for_pick_s144u752.py.
+  function _ubAddClicked() {
+    if (!_UB.pickPending) { _userBuildsOpenForm(null); return; }
+    _ubPickSettled().then(() => _userBuildsOpenForm(null));
+  }
+  function _ubChampionPickResolve(text, how, seq) {
+    return _ubChampionsList().then((rows) => {
+      if (seq !== _UB.pickSeq) return;
+      const t = String(text == null ? "" : text).trim();
+      const hit = _ubResolveChamp(t, rows);
+      if (!hit && t && how !== "commit") return;   // mid-word, or a stale memory
+      if (!hit && !t && how === "restore") return;
+      if (hit && how !== "type") {
+        const inp = _ubEl("ub-champion-input");
+        if (inp && inp.value !== hit.name) inp.value = hit.name;
+      }
+      const unknown = hit ? null : (t || null);
+      const slug = hit ? hit.slug : null;
+      _UB.champName = hit ? hit.name : null;
+      if (slug === _UB.champion && unknown === _UB.unknown) return;
+      _UB.champion = slug;
+      _UB.unknown = unknown;
+      if (slug) {
+        try { localStorage.setItem("rc-ub-last-champ", slug); } catch (_) {}
+      }
+      // Close any open form when the champion changes - editingId is
+      // scoped to the previous champion's builds.
+      const pane = _ubEl("ub-form-pane");
+      if (pane) pane.hidden = true;
+      _UB.editingId = null;
+      _userBuildsFetchAndRender();
+    });
   }
   function _userBuildsWireOnce() {
     if (window.__userBuildsWired) return;
@@ -3527,22 +3978,24 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     _ubPopulateDatalist();
     const inp = _ubEl("ub-champion-input");
     if (inp) {
-      try {
-        const last = localStorage.getItem("rc-ub-last-champ");
-        if (last) { inp.value = last; _UB.champion = last; }
-      } catch (_) {}
-      inp.addEventListener("change", () => _ubChampionPicked(inp.value));
+      let last = null;
+      try { last = localStorage.getItem("rc-ub-last-champ"); } catch (_) {}
+      if (last) _ubChampionPicked(last, "restore");
+      inp.addEventListener("change", () => {
+        clearTimeout(window.__ubChampDebounce);
+        _ubChampionPicked(inp.value, "commit");
+      });
       inp.addEventListener("input",  () => {
         // Datalist selections fire 'input' once chosen; debounce a bit
         // so we don't flood the API while typing.
         clearTimeout(window.__ubChampDebounce);
         window.__ubChampDebounce = setTimeout(() => {
-          if (inp.value !== _UB.champion) _ubChampionPicked(inp.value);
+          _ubChampionPicked(inp.value, "type");
         }, 300);
       });
     }
     const addBtn = _ubEl("ub-add-btn");
-    if (addBtn) addBtn.addEventListener("click", () => _userBuildsOpenForm(null));
+    if (addBtn) addBtn.addEventListener("click", _ubAddClicked);
     const closeBtn = _ubEl("ub-form-close");
     if (closeBtn) closeBtn.addEventListener("click", _userBuildsCloseForm);
     const cancelBtn = _ubEl("ub-form-cancel");
@@ -3594,9 +4047,33 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       "#home-recent-list .home-recent-item-icon[data-item-id]")
       .forEach(_homeNameItemIcon);
   });
+  // S144-U-734: the 20 s summary tick rebuilds #home-recent-list, which
+  // destroyed a focused card and threw keyboard focus to <body>. Snapshot
+  // the focused ARMED card's key (data-match-ts) and position before the
+  // rebuild; restore onto the card with that key, else the armed card at the
+  // same position. Null when focus was not on a card, so a refresh never
+  // steals focus. Pattern: web/js/lib/overlay_layout.js _captureMenuFocus.
+  // Guard: tests/snapshot_panels/test_home_recent_card_focus_across_refresh_s144u734.py.
+  const _HOME_ARMED_CARD = '.home-recent-card[role="button"]';
+  function _homeRecentFocusSnap(ul) {
+    const a = document.activeElement;
+    if (!a || a === document.body || !ul.contains(a)) return null;
+    if (!a.matches || !a.matches(_HOME_ARMED_CARD)) return null;
+    const pos = Array.from(ul.querySelectorAll(_HOME_ARMED_CARD)).indexOf(a);
+    return { ts: a.dataset.matchTs || "", pos };
+  }
+  function _homeRecentFocusRestore(ul, snap) {
+    if (!snap) return;
+    const cards = Array.from(ul.querySelectorAll(_HOME_ARMED_CARD));
+    if (!cards.length) return;
+    const el = cards.find((c) => snap.ts && c.dataset.matchTs === snap.ts)
+            || cards[Math.min(Math.max(snap.pos, 0), cards.length - 1)];
+    try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  }
   function _homeRenderRecent(rows) {
     const ul = document.getElementById("home-recent-list");
     if (!ul) return;
+    const focusSnap = _homeRecentFocusSnap(ul);
     ul.innerHTML = "";
     if (!rows || !rows.length) {
       ul.innerHTML = '<div class="home-empty">no matches yet</div>';
@@ -3751,6 +4228,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (ts) {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
+        card.dataset.matchTs = ts;  // S144-U-734 focus key
         const open = () => {
           try { sessionStorage.setItem("rc-history-focus-ts", ts); } catch (_) {}
           if (typeof _viewSaveManual === "function") _viewSaveManual("history");
@@ -3765,6 +4243,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       }
       ul.appendChild(card);
     }
+    _homeRecentFocusRestore(ul, focusSnap);
   }
   function _homeRenderWeek(rows) {
     // V2 redesign 2026-04-29: replace bullet list with horizontal bar
@@ -4701,6 +5180,18 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   function _lvKdaHtml(kda) {
     return escapeHtml(kda || "-").replace(/\//g, "/<wbr>");
   }
+  // S144-U-814: the RECENT result word. A row with no last match (every
+  // served PARTY MAINS card - dashboard/_party_mains.py sends none - and a
+  // YOUR MAINS champion with no stored game, last_match {}) reads "-"
+  // under .is-empty, which header.css paints --text-dim like the "-" KDA
+  // beside it. Before, the class was "lv-mc-result-" with an empty suffix,
+  // no rule matched, and the "-" was the brightest text in its row.
+  function _lvResultHtml(result) {
+    const word = String(result || "").trim();
+    if (!word) return '<span class="lv-mc-result is-empty">-</span>';
+    return '<span class="lv-mc-result lv-mc-result-' +
+      escapeHtml(word.toLowerCase()) + '">' + escapeHtml(word) + '</span>';
+  }
   // s162 v2: full uppercase per operator spec ("TOP | JUNGLE | MIDDLE
   // | BOTTOM | SUPPORT | FILL"). UTILITY is the LCU's enum value for
   // the support role; "SUPPORT" is the operator-facing label.
@@ -4737,6 +5228,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // without an actively forwarding LCU agent during the audit pass.
   let _lobbyMockPromise = null;
   let _lobbyMockData = null;
+  // S144-U-797: true once the fixture fetch has answered or failed, so
+  // _renderMains can tell "still loading" from "no fixture rows".
+  let _lobbyMockSettled = false;
   function _lobbyIsMock() {
     return !!(document.body && document.body.dataset.uiMock === "1");
   }
@@ -4746,6 +5240,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
         _lobbyMockData = data || null;
+        _lobbyMockSettled = true;
         // Once the mock lands, re-fire the lobby refresh so the placeholder
         // render that fired before the fetch resolved gets replaced.
         if (_VIEW && _VIEW.current === "lobby") {
@@ -4753,7 +5248,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         }
         return _lobbyMockData;
       })
-      .catch(() => { _lobbyMockData = null; return null; });
+      .catch(() => { _lobbyMockData = null; _lobbyMockSettled = true; return null; });
     return _lobbyMockPromise;
   }
   function _lobbyResolveLcu() {
@@ -4763,6 +5258,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           phase: _lobbyMockData.phase || "Lobby",
           lobby: _lobbyMockData.lobby || null,
           config: _lobbyMockData.config || {},
+          // S144-U-798: the PARTY MAINS cards, in the lcu.party_mains card
+          // shape dashboard/_party_mains.py serves.
+          party_mains: Array.isArray(_lobbyMockData.party_mains)
+            ? _lobbyMockData.party_mains : [],
         };
       }
       // Fire the load on first call; the .then re-fires refresh on landing.
@@ -4870,10 +5369,14 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const coach = d.coach || {};
     const mode = d.mode || "sr";
     const lc = d.liveclient || null;
+    const phase = d.phase || "InProgress";
     renderActiveMatch(coach, {
       mode: mode,
-      lcuPhase: d.phase || "InProgress",
+      lcuPhase: phase,
       liveclient: lc,
+      // S144-U-670: the CALL pane's idle line asks the B4 gate about the
+      // game this fixture depicts, not the page's own /api/state.
+      gate: { mode_key: mode, liveclient: lc || {}, lcu: { phase: phase } },
     });
     // HZ-D1 Phase 4: overlay-only DS fight-model pane (self-gated on
     // body[data-shell="overlay"]).
@@ -4949,7 +5452,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   }
   function _mainsTabState() {
     // Default tab driven by party composition. Solo -> YOUR. Party -> PARTY.
-    const lcu = (state.latest && state.latest.lcu) || {};
+    // S144-U-798: through _lobbyResolveLcu, so the ?ui_mock=1 page takes the
+    // party size from lobby.json, as the party panel beside it does.
+    const lcu = _lobbyResolveLcu();
     const lobby = lcu.lobby || null;
     const partySize = (lobby && lobby.party_size) | 0;
     if (_LV.mainsTab) return _LV.mainsTab;          // operator-toggled wins
@@ -4960,8 +5465,27 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // Legion, joined with live LCU mastery. /api/mains is the resolver.
   // Cache TTL 60s; per-puuid keyed so party-tab queries can be added
   // later without invalidating the operator's own cache.
+  //
+  // S144-U-646: the fetch runs through web/js/lib/guarded_fetch.js, keyed
+  // per puuid. Before, the key was marked in flight and cleared only when
+  // the request answered, and every answer was read as `r.ok ? json : null`:
+  //   - a request that never answered pinned the key for the page life
+  //     (the card kept its placeholder and nobody asked again);
+  //   - a failed answer (a 500, a 2xx body with no main_champs list) was
+  //     CACHED as an empty list for the TTL, so the card read "no mains"
+  //     for a minute;
+  //   - a network error asked nobody to render again (a quiet page never
+  //     asked again) and a busy page re-asked it on every lobby render.
+  // Now only a body carrying a main_champs list is an answer; a failed key
+  // is held off for 15 s, then the card asks again on its own (at most 3
+  // in a row); a failure keeps the last list, or, with none, marks the slot
+  // `failed` so _renderMains paints the degraded line.
   const _MAINS = { byPuuid: Object.create(null) };
   const _MAINS_TTL_MS = 60 * 1000;
+  const _mainsGuard = createGuardedFetch();
+  function _mainsRerender() {
+    if (_VIEW.current === "lobby" && _mainsTabState() === "you") _renderMains();
+  }
   function _mainsFetch(puuid, onLand) {
     const key = puuid || "";
     const slot = _MAINS.byPuuid[key];
@@ -4970,19 +5494,24 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       onLand && onLand(slot.cache);
       return;
     }
-    if (slot && slot.inflight) { return; }
-    _MAINS.byPuuid[key] = { ...(slot || {}), inflight: true };
     const url = "/api/mains" + (puuid ? `?puuid=${encodeURIComponent(puuid)}` : "");
-    fetch(url, { cache: "no-store" })
-      .then((r) => r.ok ? r.json() : releaseBody(r))
-      .then((data) => {
-        const champs = (data && Array.isArray(data.main_champs)) ? data.main_champs : [];
-        _MAINS.byPuuid[key] = { cache: { champions: champs }, fetchedAt: Date.now(), inflight: false };
+    _mainsGuard.get(
+      key,
+      url,
+      (data) => Array.isArray(data.main_champs),
+      (data) => {
+        _MAINS.byPuuid[key] = { cache: { champions: data.main_champs },
+                                fetchedAt: Date.now(), failed: false };
         try { onLand && onLand(_MAINS.byPuuid[key].cache); } catch (_) {}
-      })
-      .catch(() => {
-        _MAINS.byPuuid[key] = { cache: null, fetchedAt: now, inflight: false };
-      });
+      },
+      _mainsRerender,
+      () => {
+        const cur = _MAINS.byPuuid[key];
+        if (cur && cur.cache) return;   // a failed refresh keeps the last list
+        _MAINS.byPuuid[key] = { cache: null, fetchedAt: 0, failed: true };
+        _mainsRerender();
+      },
+    );
   }
   function _renderMains() {
     // s209: bail until the champion-name index has loaded - otherwise
@@ -4994,16 +5523,25 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (!CHAMPS.ready) return;
     const lcu = (state.latest && state.latest.lcu) || {};
     const tab = _mainsTabState();
-    // Tab visual state
+    // Tab visual state. S144-U-775: the selected tab is also the one Tab
+    // stop of the tablist (roving tabindex), and the shared panel
+    // (#lv-mc-panel) is labelled by it.
     const tabYou   = document.getElementById("lv-mc-tab-you");
     const tabParty = document.getElementById("lv-mc-tab-party");
     if (tabYou && tabParty) {
       tabYou.classList.toggle("is-selected",   tab === "you");
       tabYou.classList.toggle("is-deselected", tab !== "you");
       tabYou.setAttribute("aria-selected",     tab === "you" ? "true" : "false");
+      tabYou.tabIndex = tab === "you" ? 0 : -1;
       tabParty.classList.toggle("is-selected",   tab === "party");
       tabParty.classList.toggle("is-deselected", tab !== "party");
       tabParty.setAttribute("aria-selected",     tab === "party" ? "true" : "false");
+      tabParty.tabIndex = tab === "party" ? 0 : -1;
+      const mcPanel = document.getElementById("lv-mc-panel");
+      if (mcPanel) {
+        mcPanel.setAttribute("aria-labelledby",
+          tab === "party" ? "lv-mc-tab-party" : "lv-mc-tab-you");
+      }
     }
     // E11: drive the tab-aware column layout from a data-tab attribute on
     // the list + category-header containers. The CSS switches
@@ -5022,11 +5560,31 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         _renderMainChamps(mc);
         return;
       }
-      const cached = _MAINS.byPuuid[""] && _MAINS.byPuuid[""].cache;
+      // S144-U-797: the ui_mock page paints the lobby fixture's own
+      // main_champs (the /api/mains row shape), as every other Lobby card
+      // reads lobby.json through _lobbyResolveLcu. It never asks
+      // /api/mains: on the live dashboard that answer is the operator's
+      // real mains, painted into a mock page. Until the fixture settles the
+      // card keeps its placeholder; the fixture's landing re-fires
+      // _lobbyViewRefresh. A fixture with no main_champs falls through.
+      if (_lobbyIsMock()) {
+        if (_lobbyMockData && Array.isArray(_lobbyMockData.main_champs)) {
+          _renderMainChamps({ champions: _lobbyMockData.main_champs });
+          return;
+        }
+        if (!_lobbyMockSettled) {
+          _lobbyMockLoad();
+          _renderMainChamps(null);
+          return;
+        }
+      }
+      const slot = _MAINS.byPuuid[""];
+      const cached = slot && slot.cache;
       if (cached) {
         _renderMainChamps(cached);
       } else {
-        _renderMainChamps(null);  // shows placeholder
+        // S144-U-646: a failed answer paints the degraded line.
+        _renderMainChamps(null, !!(slot && slot.failed));
       }
       // Always fire a hydrate - re-renders on land. RM-2045: the reply can land
       // AFTER a state envelope carrying lcu.main_champs drew its own rows (state
@@ -5040,7 +5598,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         _renderMainChamps(data);
       });
     } else {
-      _renderPartyMains(lcu.lobby || null);
+      _renderPartyMains(_lobbyResolveLcu().lobby || null);
     }
   }
   // s162 v9: shared helpers for the YOUR MAINS + PARTY MAINS rows so
@@ -5168,15 +5726,26 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       '</span>'
     );
   }
-  function _renderMainChamps(mc) {
+  function _renderMainChamps(mc, failed) {
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
     if (!mc || !Array.isArray(mc.champions) || !mc.champions.length) {
-      list.innerHTML = '<li class="home-empty">main champions populate when LCU mastery data is wired</li>';
+      delete list.dataset.mcSig;
+      list.innerHTML = failed
+        ? '<li class="home-empty">Main champions unavailable.</li>'
+        : '<li class="home-empty">main champions populate when LCU mastery data is wired</li>';
       return;
     }
     const champs = mc.champions.slice(0, 4);
     const selfName = _selfShortName() || "";
+    // S144-U-797: every state poll re-runs this; an unchanged list is left
+    // alone, so a focused Copy button keeps keyboard focus (the
+    // innerHTML-repaint trap, S144-U-735). _renderPartyMains writes its
+    // own "party"-tagged sig (S144-U-798), which never matches this one.
+    let sig = "";
+    try { sig = JSON.stringify([selfName, champs]); } catch (_) { sig = ""; }
+    if (sig && list.dataset.mcSig === sig) return;
+    if (sig) list.dataset.mcSig = sig; else delete list.dataset.mcSig;
     list.innerHTML = "";
     champs.forEach((c, i) => {
       const rank = i + 1;
@@ -5184,7 +5753,6 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const iconUrl = c.icon || ("/icons/champions/" + champKey + ".png");
       const lm = c.last_match || {};
       const result = (lm.result || "").trim();
-      const resultLow = result.toLowerCase();
       const ov = c.overall || {};
       const av = c.averaged || {};
       const overallHtml = _mcOverallHtml(ov);
@@ -5206,7 +5774,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
                   'title="Copy summary for League chat" aria-label="Copy">' + _LV_ICON_COPY + '</button>' +
         '</span>' +
         '<span class="lv-mc-recent">' +
-          '<span class="lv-mc-result lv-mc-result-' + resultLow + '">' + escapeHtml(result || "-") + '</span>' +
+          _lvResultHtml(result) +
           '<span class="lv-mc-kda">' + _lvKdaHtml(lm.kda) + '</span>' +
         '</span>' +
         overallHtml +
@@ -5263,7 +5831,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     return _fullPartyMember(m).split("#")[0];
   }
   function _selfShortName() {
-    const lcu = (state.latest && state.latest.lcu) || {};
+    const lcu = _lobbyResolveLcu();   // S144-U-798: the mock page's members
     const members = (lcu.lobby && lcu.lobby.members) || [];
     const self = members.find((m) => m.is_self);
     if (!self) return "";
@@ -5271,7 +5839,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   }
   function _partyOtherShortName(idx) {
     // idx 0 = first non-self member, etc.
-    const lcu = (state.latest && state.latest.lcu) || {};
+    const lcu = _lobbyResolveLcu();   // S144-U-798: the mock page's members
     const members = (lcu.lobby && lcu.lobby.members) || [];
     const others = members.filter((m) => !m.is_self);
     const m = others[idx];
@@ -5524,13 +6092,17 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // resolved Primary == another's Primary AND it's not FILL/UNSELECTED,
     // mark BOTH as conflicting. Self-involvement -> 'self' (red); two
     // other members conflicting (no self) -> 'other' (orange).
+    // S144-U-831: keyed by the member's index in lobby.members, never by
+    // its name key - two teammates can share riot_id || summoner_name
+    // (a game name with no tag line), and a name key then lent one
+    // twin's conflict to the other.
     const conflictMap = new Map();
     let selfHasConflict = false;
     {
       // Build a list of {key, primary, isSelf} for every party member.
       const probe = [];
-      members.forEach((m) => {
-        const key = m.riot_id || m.summoner_name || ("idx-" + probe.length);
+      members.forEach((m, idx) => {
+        const key = idx;
         const primary = m.is_self
           ? _LV.prefPrimary
           : _lvMemberLanes(m).first;
@@ -5628,21 +6200,23 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         pSecondary = lanes.second;
       }
       // s162 v15: conflict check populated by the outer-loop pre-pass
-      // (computed once per render, not per row). conflictMap keys are
-      // member-keys (riot_id || summoner_name); values are 'self' (red)
-      // or 'other' (orange) or null.
-      const memberKeyForConflict = m.riot_id || m.summoner_name || ("idx-" + slot);
-      const conflictKind = (typeof conflictMap !== "undefined") ? conflictMap.get(memberKeyForConflict) : null;
+      // (computed once per render, not per row). S144-U-831: conflictMap
+      // keys are member indexes, and slot IS this member's index; values
+      // are 'self' (red) or 'other' (orange), absent = no conflict.
+      const conflictKind = conflictMap.get(slot) || null;
       const prefIcon = (slot, lane, isPrimary) => {
         const conflictCls = (isPrimary && conflictKind)
           ? (conflictKind === "self" ? " is-conflict-self" : " is-conflict-other")
           : "";
+        // S144-U-827: one name for alt / aria-label, title and data-tt.
+        const name = escapeHtml(_lvPrefName(slot, lane, isPrimary ? conflictKind : null, !!m.is_self));
         if (!lane || lane === "UNSELECTED") {
-          return `<span class="lv-party-pref-empty${conflictCls}" title="${slot} pref - none set" data-tt="${slot} pref - none set">-</span>`;
+          // role="img" so the "-" span may carry its name (aria-label is
+          // prohibited on a role-less span, S144-U-353).
+          return `<span class="lv-party-pref-empty${conflictCls}" role="img" aria-label="${name}" title="${name}" data-tt="${name}">-</span>`;
         }
         const url  = LANE_ICONS[lane] || "";
-        const lbl  = LANE_LABELS[lane] || lane;
-        return `<img class="lv-party-pref-icon${conflictCls}" src="${url}" alt="${lbl}" title="${slot}: ${lbl}" data-tt="${slot}: ${lbl}" />`;
+        return `<img class="lv-party-pref-icon${conflictCls}" src="${url}" alt="${name}" title="${name}" data-tt="${name}" />`;
       };
       const section1 =
         '<span class="lv-party-section-name">' +
@@ -5779,15 +6353,36 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   function _renderPartyMains(lobby) {
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
-    list.innerHTML = "";
     // s162 v4: PARTY MAINS shows up to 4 party-member cards (NOT
     // including self). When solo (party_size === 1) all 4 render as
     // 50%-opacity dashed placeholders. Phase B wires real data from
     // each member's top-1 mastery via lcu.party_mains.
-    const lcu = (state.latest && state.latest.lcu) || {};
-    const partyMains = Array.isArray(lcu.party_mains) ? lcu.party_mains : [];
+    // S144-U-798: read through _lobbyResolveLcu, so the ?ui_mock=1 page
+    // paints lobby.json's party_mains (the live path is unchanged). An
+    // envelope lcu.party_mains list still wins there, as an envelope
+    // lcu.main_champs does on YOUR MAINS (S144-U-797): the sim-fixture path.
+    const env = (state.latest && state.latest.lcu) || {};
+    const lcu = _lobbyResolveLcu();
+    const partyMains = (Array.isArray(env.party_mains) && env.party_mains.length)
+      ? env.party_mains
+      : (Array.isArray(lcu.party_mains) ? lcu.party_mains : []);
     const partySize = (lobby && lobby.party_size) | 0;
     const useData = partySize > 1;
+    // S144-U-798 (c): every state poll re-runs this; an unchanged list is
+    // left alone, so a focused Copy button keeps keyboard focus and a
+    // selected card keeps its highlight (the innerHTML-repaint trap,
+    // S144-U-735). The "party" tag keeps this signature from ever matching
+    // a YOUR MAINS one, so a tab switch always rebuilds.
+    const shown = [];
+    for (let i = 0; i < 4; i++) {
+      const c = useData ? partyMains[i] : null;
+      shown.push(c ? [c, _partyOtherShortName(i)] : null);
+    }
+    let sig = "";
+    try { sig = JSON.stringify(["party", shown]); } catch (_) { sig = ""; }
+    if (sig && list.dataset.mcSig === sig) return;
+    if (sig) list.dataset.mcSig = sig; else delete list.dataset.mcSig;
+    list.innerHTML = "";
     for (let i = 0; i < 4; i++) {
       const c = useData ? partyMains[i] : null;
       const rank = i + 1;
@@ -5797,7 +6392,6 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         const iconUrl = c.icon || ("/icons/champions/" + champKey + ".png");
         const lm = c.last_match || {};
         const result = (lm.result || "").trim();
-        const resultLow = result.toLowerCase();
         li.className = "lv-mc-row";
         li.dataset.rank = String(rank);
         li.dataset.memberIdx = String(i);  // for click-to-select sync with party panel
@@ -5823,7 +6417,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             `<span class="lv-mc-mastery-points">${_fmtMasteryPoints(c.mastery_points)}</span>` +
           '</span>' +
           '<span class="lv-mc-recent">' +
-            `<span class="lv-mc-result lv-mc-result-${resultLow}">${escapeHtml(result || "-")}</span>` +
+            _lvResultHtml(result) +
             `<span class="lv-mc-kda">${_lvKdaHtml(lm.kda)}</span>` +
           '</span>'
         );
@@ -5895,6 +6489,23 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       ? ", conflicts with a party member" : "";
     return head + (LANE_NAMES[pref] || "not set") + conflict;
   }
+  // S144-U-827: a party row's lane cell is named with the trigger's
+  // words ("Primary lane: Jungle"), never "Primary: JUNGLE" from the
+  // uppercase LANE_LABELS, and its conflict outline (s162 v15) is named
+  // too. conflictKind is the _renderPartyMembers conflictMap value:
+  // "self" = the operator's primary is involved, "other" = two
+  // teammates share one. Only a primary carries a conflict.
+  function _lvPrefName(slot, lane, conflictKind, isSelf) {
+    const head = slot + " lane: ";
+    const word = (lane && lane !== "UNSELECTED") ? (LANE_NAMES[lane] || lane) : "not set";
+    let conflict = "";
+    if (slot === "Primary" && conflictKind) {
+      if (isSelf) conflict = ", conflicts with a party member";
+      else if (conflictKind === "self") conflict = ", same as your primary lane";
+      else conflict = ", conflicts with another party member";
+    }
+    return head + word + conflict;
+  }
   function _renderLanePref(slot, pref, noLcuData) {
     const btn = document.getElementById(slot === "primary" ? "lv-lane-primary" : "lv-lane-secondary");
     if (!btn) return;
@@ -5952,6 +6563,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     popup.querySelectorAll(".lobby-lane-popup-cell").forEach((c) => {
       const isCur = c.dataset.pref === cur;
       c.classList.toggle("is-current", isCur);
+      // S144-U-815: the lane in force is a state, not only a colour.
+      if (isCur) c.setAttribute("aria-current", "true");
+      else c.removeAttribute("aria-current");
       if (isCur) curCell = c;
     });
     const lbl = document.getElementById("lv-lane-popup-label");
@@ -6072,23 +6686,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const _lcu = (state.latest && state.latest.lcu) || {};
     if (_lcu.lobby) _renderPartyMembers(_lcu.lobby);
   }
-  // Static queue-tip table - per queue_id, a list of short tips.
-  // Hardcoded since they don't change per-game; feel free to extend.
-  const LV_QUEUE_TIPS = {
-    450:  ["Bench-swap is instant via the LCU API (5s client cooldown bypassed).",
-           "Snowball + Flash is the standard summoner combo.",
-           "ARAM Mayhem? Coach treats KIWI mode as ARAM - same loadouts apply."],
-    2400: ["ARAM Mayhem rolls 2-3 champions per slot - pick from the champ-select view.",
-           "Augments roll mid-game; the panel surfaces them in the header pill.",
-           "Score 1-100 for a win, not 0 deaths - fight more often."],
-    400:  ["Normal Draft - 6 bans per side, hover before lock.",
-           "Counterpick last-pick role if possible."],
-    420:  ["Ranked Solo - match decides LP. Don't dodge unless griefed.",
-           "Ban on what enemy team comp / role threats."],
-    440:  ["Ranked Flex - premade up to 5; matchmaking pools differ from solo."],
-    1750: ["Arena - 6 teams of 3. Pick a synergy trio.",
-           "Anvil decisions matter more than build path. Read the augment."],
-  };
+  // S144-U-916: the per-queue lobby tip table lost its only
+  // reader, the #lv-tips block, in the s162 lobby redesign and is gone; a
+  // tip surface, if wanted back, reads lib/queue_names.js and the
+  // lib/cs_adaptation.js family table, never a second hand-kept list.
   // s162 v2: status text removed from the lobby card per operator. Stub
   // s209: re-render mains when CHAMPS index loads (first-paint fix for
   // names with spaces - see _renderMains CHAMPS.ready bail). Idempotent
@@ -6298,8 +6899,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           const lcu = _lobbyResolveLcu();
           const lobby = lcu.lobby || null;
           const curQid = (lobby && lobby.queue_id) | 0;
+          // S144-U-815: aria-current moves with .is-current, so the queue
+          // in force is a state, not only a colour.
           modeMenu.querySelectorAll(".lq-mode-item").forEach((it) => {
-            it.classList.toggle("is-current", parseInt(it.dataset.qid, 10) === curQid);
+            const isCur = parseInt(it.dataset.qid, 10) === curQid;
+            it.classList.toggle("is-current", isCur);
+            if (isCur) it.setAttribute("aria-current", "true");
+            else it.removeAttribute("aria-current");
           });
           modeMenu.classList.remove("hidden");
           modeMenu.setAttribute("aria-hidden", "false");
@@ -6370,6 +6976,25 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       _LV.mainsTab = "party";
       _renderMains();
     });
+    // S144-U-775: the arrow-key half of the roving tabindex (WAI-ARIA APG
+    // tabs, horizontal, MANUAL activation, as the Post Game Review and
+    // Build Insights strips): Left / Right move focus with wrap, Home / End
+    // jump to the ends, Enter or Space (the native button click) selects.
+    // Modified keys and Up / Down are left to the browser.
+    const mcTabList = document.querySelector(".lv-mainchamps-tabs");
+    if (mcTabList) mcTabList.addEventListener("keydown", (e) => {
+      const tabs = Array.from(mcTabList.querySelectorAll(".lv-mc-tab"));
+      const at = tabs.indexOf(e.target);
+      if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+      let next = -1;
+      if (e.key === "ArrowRight") next = (at + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") next = (at - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      tabs[next].focus();
+    });
     // ---- Document click closes any open popup/dropdown ----
     // RM-1555: a click inside the mode menu (a section heading) is not an
     // outside click; the menu stays open, as the view menu and the lane popup
@@ -6403,9 +7028,16 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       }
     }
 
+    // S144-U-909: the queue's name comes from the one table champ select,
+    // the Replay list and the Active Match idle line read
+    // (lib/queue_names.js), so 900 reads ARURF, 720 ARAM Clash and every
+    // ARAM Mayhem variant ARAM Mayhem here too. The envelope's own
+    // queue_name (lcu/snapshot_shape.py) is the fallback for an id the
+    // table does not name (the TFT / Swarm queues).
     const qName = document.getElementById("lv-queue-name");
     if (qName) qName.textContent = lobby
-      ? (lobby.queue_name || ("queue " + (lobby.queue_id || "?"))).toUpperCase()
+      ? (queueName(lobby.queue_id) || lobby.queue_name
+        || ("queue " + (lobby.queue_id || "?"))).toUpperCase()
       : "-";
 
     // s162 controls strip - populate from LCU when forwarded; fall back
@@ -6548,6 +7180,26 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // In-memory cache hydrated from /api/top8. Starts uninitialized so
   // the first _top8Load() triggers a fetch + re-render once landed.
   const _TOP8 = { cache: null, hydrating: false, hydrateP: null };
+  // S144-U-798 (b): the ?ui_mock=1 page's Top 8 is lobby.json "top8", in
+  // the row shape /api/top8 serves. A page-local copy: reorder / tag / add /
+  // remove edit it in place, and _top8Save never sends it to /api/top8 or
+  // localStorage, so mock rows cannot reach the operator's real list.
+  const _TOP8_MOCK = { list: null };
+  function _top8MockList() {
+    if (!_lobbyIsMock()) return null;
+    if (_TOP8_MOCK.list) return _TOP8_MOCK.list;
+    _lobbyResolveLcu();   // fires the lobby.json load on first call
+    if (_lobbyMockData && Array.isArray(_lobbyMockData.top8)) {
+      _TOP8_MOCK.list = JSON.parse(JSON.stringify(_lobbyMockData.top8));
+      return _TOP8_MOCK.list;
+    }
+    // Still loading: paint the empty slots, ask nothing (the lobby.json
+    // load re-fires the lobby refresh). Settled with no top8: the live path.
+    return _lobbyMockSettled ? null : [];
+  }
+  function _top8IsMockList(list) {
+    return _lobbyIsMock() && (list === _TOP8_MOCK.list || !_lobbyMockSettled);
+  }
   function _top8Hydrate(onReady) {
     if (_TOP8.cache != null) { onReady && onReady(_TOP8.cache); return; }
     if (_TOP8.hydrating) {
@@ -6606,6 +7258,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // wins so dev preview renders without polluting persisted state.
     const lcu = (state.latest && state.latest.lcu) || {};
     if (Array.isArray(lcu.top8)) return lcu.top8;
+    const mockList = _top8MockList();
+    if (mockList) return mockList;
     // s171: cache-first; hydrate async on cache miss and let the next
     // _renderTop8 tick land the real list (caller fires render again
     // when the promise resolves).
@@ -6616,6 +7270,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     return _TOP8.cache;
   }
   function _top8Save(list) {
+    // S144-U-798 (b): the mock list was edited in place; it goes nowhere.
+    if (_top8IsMockList(list)) return;
     _TOP8.cache = Array.isArray(list) ? list : [];
     _top8Persist(_TOP8.cache);
     // s171 backup: also write the localStorage copy so a temporarily
@@ -6680,7 +7336,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const ul = document.getElementById("lv-top8-list");
     if (!ul) return;
     // s162 v5: which Top 8 entries are currently in the party?
-    const lcuOuter = (state.latest && state.latest.lcu) || {};
+    // S144-U-798 (b): through _lobbyResolveLcu, so the ?ui_mock=1 page
+    // matches the Top 8 against the party it paints (lobby.json).
+    const lcuOuter = _lobbyResolveLcu();
     const partyMembers = (lcuOuter.lobby && Array.isArray(lcuOuter.lobby.members))
       ? lcuOuter.lobby.members : [];
     const partyKeys = new Set();
@@ -6833,6 +7491,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           const target = list[idx];
           if (!target) return;
           const label = target.riot_id || target.summoner_name;
+          // S144-U-798 (b): a mock row is a synthetic player; never send
+          // the live client an invite for one (an alert, as the add row's
+          // duplicate check uses).
+          if (_top8IsMockList(list)) {
+            window.alert(`Mock data: invite to ${label} not sent.`);
+            return;
+          }
           if (!window.confirm(`Invite ${label} to lobby?`)) return;
           // s171: actually push the invite. Falls back to summoner_id
           // when the entry was added with a numeric id rather than
@@ -7072,84 +7737,143 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // the sole lobby view now. Party-size shape lives on lcu.lobby.
   // Pull /api/env periodically so the adaptation flag, warm indicator,
   // and latency footer stay in sync. Refresh every 15s in the background.
-  function refreshEnv() {
-    return fetch("/api/env").then(releaseUnlessOk)  // RM-2174
-      .then((r) => r.ok ? r.json() : {})
-      .then((env) => {
-        const v = env.RC_COACH_ADAPTATION || "";
-        AD.flagVal.textContent = v === "1" ? "1 (coaches using hints)" : "0 (hints NOT wired)";
-        AD.flagVal.className = v === "1" ? "on" : "";
-        const warmInfo = env.warm_agent7 || {};
-        const warmEl = document.getElementById("warm-indicator");
-        if (warmEl) {
-          warmEl.classList.remove("warm", "pending");
-          if (warmInfo.warm) warmEl.classList.add("warm");
-          const turns = warmInfo.turns || 0;
-          const idle = warmInfo.idle_sec;
-          warmEl.title = warmInfo.warm
-            ? `warm - ${turns} turn(s), idle ${idle}s`
-            : "cold (first send will warm)";
+  // S144-U-652: this fired a bare fetch with no timeout and no latch, so a
+  // hung ask stayed pending for good while every 15 s tick started another
+  // behind it; a non-200 answer was read as an empty env and painted
+  // "0 (hints NOT wired)", a cold dot, "latency -" and "analyze idle" as if
+  // current; and a hung or unparseable answer only repainted the flag, so
+  // the footers and the "refreshing" notice kept the last good values. Now
+  // the ask (and its body read) is aborted after ENV_POLL_TIMEOUT_MS, one
+  // ask is out at a time (a call while one is out is skipped; the next tick
+  // catches up), and a failed, hung or non-object answer paints
+  // paintEnvUnavailable until the next answer repaints every field. Its own
+  // constant: STATE_POLL_TIMEOUT_MS is declared below this first call.
+  // The latency / analyze / notice separators are " - " (were U+00B7; the
+  // precommit gate refuses the glyph on the re-indented lines).
+  const ENV_POLL_TIMEOUT_MS = 8000;
+  let askingEnv = false;
+  function paintEnvUnavailable() {
+    AD.flagVal.textContent = "?";
+    AD.flagVal.className = "";
+    const warmEl = document.getElementById("warm-indicator");
+    if (warmEl) {
+      warmEl.classList.remove("warm", "pending");
+      warmEl.title = "status unavailable - retrying";
+    }
+    if (LAT.footer) {
+      LAT.footer.textContent = "latency ?";
+      LAT.footer.classList.remove("slow", "severe");
+    }
+    if (ANLZ.footer) {
+      ANLZ.footer.textContent = "analyze ?";
+      ANLZ.footer.classList.remove("pending", "running");
+    }
+    const adaptNotice = document.getElementById("adapt-notice");
+    if (adaptNotice) {
+      adaptNotice.classList.remove("pending", "running");
+      adaptNotice.classList.add("hidden");
+    }
+  }
+  async function refreshEnv() {
+    if (askingEnv) return;
+    askingEnv = true;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), ENV_POLL_TIMEOUT_MS)
+                      : null;
+    let env;
+    try {
+      const resp = await fetch("/api/env", ctl ? { signal: ctl.signal } : undefined)
+        .then(releaseUnlessOk);  // RM-2174
+      if (!resp.ok) { paintEnvUnavailable(); return; }
+      env = await resp.json();
+    } catch (_e) {
+      paintEnvUnavailable();
+      return;
+    } finally {
+      if (timer) clearTimeout(timer);
+      askingEnv = false;
+    }
+    if (!env || typeof env !== "object" || Array.isArray(env)) {
+      paintEnvUnavailable();
+      return;
+    }
+    try {
+      const v = env.RC_COACH_ADAPTATION || "";
+      AD.flagVal.textContent = v === "1" ? "1 (coaches using hints)" : "0 (hints NOT wired)";
+      AD.flagVal.className = v === "1" ? "on" : "";
+      const warmInfo = env.warm_agent7 || {};
+      const warmEl = document.getElementById("warm-indicator");
+      if (warmEl) {
+        warmEl.classList.remove("warm", "pending");
+        if (warmInfo.warm) warmEl.classList.add("warm");
+        const turns = warmInfo.turns || 0;
+        const idle = warmInfo.idle_sec;
+        warmEl.title = warmInfo.warm
+          ? `warm - ${turns} turn(s), idle ${idle}s`
+          : "cold (first send will warm)";
+      }
+      // Latency footer
+      const lat = env.input_latency || {};
+      if (LAT.footer) {
+        if (lat.n && lat.avg_ms != null) {
+          LAT.footer.textContent = `latency avg ${Math.round(lat.avg_ms)}ms - p95 ${Math.round(lat.p95_ms)}ms - n=${lat.n}`;
+          LAT.footer.classList.remove("slow", "severe");
+          if (lat.avg_ms >= 2500) LAT.footer.classList.add("severe");
+          else if (lat.avg_ms >= 1500) LAT.footer.classList.add("slow");
+        } else {
+          LAT.footer.textContent = "latency -";
+          LAT.footer.classList.remove("slow", "severe");
         }
-        // Latency footer
-        const lat = env.input_latency || {};
-        if (LAT.footer) {
-          if (lat.n && lat.avg_ms != null) {
-            LAT.footer.textContent = `latency avg ${Math.round(lat.avg_ms)}ms \u00b7 p95 ${Math.round(lat.p95_ms)}ms \u00b7 n=${lat.n}`;
-            LAT.footer.classList.remove("slow", "severe");
-            if (lat.avg_ms >= 2500) LAT.footer.classList.add("severe");
-            else if (lat.avg_ms >= 1500) LAT.footer.classList.add("slow");
+      }
+      // Auto-analyze status footer + adaptation panel notice
+      const az = env.auto_analyze || {};
+      const adaptNotice = document.getElementById("adapt-notice");
+      if (ANLZ.footer) {
+        ANLZ.footer.classList.remove("pending", "running");
+        if (az.state === "running") {
+          ANLZ.footer.classList.add("running");
+          const s = Math.round(az.running_sec || 0);
+          ANLZ.footer.textContent = `analyze running (${s}s)`;
+        } else if (az.state === "pending") {
+          ANLZ.footer.classList.add("pending");
+          const r = Math.max(0, Math.round(az.fires_in_sec || 0));
+          const mm = Math.floor(r / 60);
+          const ss = String(r % 60).padStart(2, "0");
+          ANLZ.footer.textContent = `analyze in ${mm}:${ss}`;
+        } else {
+          const ago = az.last_run_ago_sec;
+          if (ago != null) {
+            const mm = Math.floor(ago / 60);
+            const ss = String(Math.round(ago % 60)).padStart(2, "0");
+            const summ = az.last_summary || {};
+            const champs = summ.champion_buckets;
+            ANLZ.footer.textContent = champs != null
+              ? `analyze idle - last ${mm}:${ss} ago - ${champs} buckets`
+              : `analyze idle - last ${mm}:${ss} ago`;
           } else {
-            LAT.footer.textContent = "latency -";
-            LAT.footer.classList.remove("slow", "severe");
+            ANLZ.footer.textContent = "analyze idle";
           }
         }
-        // Auto-analyze status footer + adaptation panel notice
-        const az = env.auto_analyze || {};
-        const adaptNotice = document.getElementById("adapt-notice");
-        if (ANLZ.footer) {
-          ANLZ.footer.classList.remove("pending", "running");
-          if (az.state === "running") {
-            ANLZ.footer.classList.add("running");
-            const s = Math.round(az.running_sec || 0);
-            ANLZ.footer.textContent = `analyze running (${s}s)`;
-          } else if (az.state === "pending") {
-            ANLZ.footer.classList.add("pending");
-            const r = Math.max(0, Math.round(az.fires_in_sec || 0));
-            const mm = Math.floor(r / 60);
-            const ss = String(r % 60).padStart(2, "0");
-            ANLZ.footer.textContent = `analyze in ${mm}:${ss}`;
-          } else {
-            const ago = az.last_run_ago_sec;
-            if (ago != null) {
-              const mm = Math.floor(ago / 60);
-              const ss = String(Math.round(ago % 60)).padStart(2, "0");
-              const summ = az.last_summary || {};
-              const champs = summ.champion_buckets;
-              ANLZ.footer.textContent = champs != null
-                ? `analyze idle \u00b7 last ${mm}:${ss} ago \u00b7 ${champs} buckets`
-                : `analyze idle \u00b7 last ${mm}:${ss} ago`;
-            } else {
-              ANLZ.footer.textContent = "analyze idle";
-            }
-          }
+      }
+      if (adaptNotice) {
+        adaptNotice.classList.remove("pending", "running", "hidden");
+        if (az.state === "running") {
+          adaptNotice.classList.add("running");
+          adaptNotice.textContent = "refreshing historic data - new match being incorporated";
+        } else if (az.state === "pending") {
+          const r = Math.max(0, Math.round(az.fires_in_sec || 0));
+          const mm = Math.floor(r / 60);
+          const ss = String(r % 60).padStart(2, "0");
+          adaptNotice.classList.add("pending");
+          adaptNotice.textContent = `stats 1 match stale - refreshing in ${mm}:${ss}`;
+        } else {
+          adaptNotice.classList.add("hidden");
         }
-        if (adaptNotice) {
-          adaptNotice.classList.remove("pending", "running", "hidden");
-          if (az.state === "running") {
-            adaptNotice.classList.add("running");
-            adaptNotice.textContent = "refreshing historic data - new match being incorporated";
-          } else if (az.state === "pending") {
-            const r = Math.max(0, Math.round(az.fires_in_sec || 0));
-            const mm = Math.floor(r / 60);
-            const ss = String(r % 60).padStart(2, "0");
-            adaptNotice.classList.add("pending");
-            adaptNotice.textContent = `stats 1 match stale \u00b7 refreshing in ${mm}:${ss}`;
-          } else {
-            adaptNotice.classList.add("hidden");
-          }
-        }
-      })
-      .catch(() => { AD.flagVal.textContent = "?"; });
+      }
+    } catch (_e) {
+      paintEnvUnavailable();
+    }
   }
   refreshEnv();
   setInterval(refreshEnv, 15000);
@@ -7377,8 +8101,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (env.type === "heartbeat") {
         // 12hr AM/PM clock (user 2026-04-29). Wider than 24h compact
         // but matches the rest of the wall-clock displays in the app.
+        // S144-U-758: only the clock is written; the heart stays in the
+        // markup and _hbSpeak names the link for a screen reader.
         const hbT = new Date((env.t || Date.now()/1000) * 1000);
-        hbEl.textContent = `\u2665 ${_to12(hbT)}`;
+        _hbBeat(_to12(hbT));
         hbEl.classList.remove("hb-pulse");
         void hbEl.offsetWidth;
         hbEl.classList.add("hb-pulse");
@@ -7400,20 +8126,48 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // Polls /api/advisories every 20s. When there are ready (un-completed)
   // advisories the badge lights with a count + pulses. Tap to cycle
   // through messages as a dismissible toast.
+  // S144-U-654: the badge ships with the `hidden` attribute (web/index.html;
+  // its visible pill was retired 2026-04-29 and the footer health dot
+  // carries the advisory signal) and no code removes it - refresh() toggles
+  // a CLASS - so while the attribute is on the poll does not ask: a 20 s
+  // /api/advisories ask for a box that is never drawn was pure load.
+  // Removing the attribute revives the poll with no JS change. When it asks,
+  // the ask and its body read are aborted after ADVISORY_POLL_TIMEOUT_MS,
+  // one ask is out at a time (inflight latch cleared in finally), and a
+  // failed, hung or malformed answer (no "advisories" list) keeps the last
+  // count but says so in the title. Non-object entries are skipped.
+  const ADVISORY_POLL_TIMEOUT_MS = 8000;
   (function setupAdvisoryBadge() {
     const badge = el("advisory-badge");
     const countEl = el("advisory-count");
     if (!badge || !countEl) return;
     let latest = [];
     let seenIds = new Set();
+    let inflight = false;
+    function _markStale() {
+      badge.title = "advisories - last check failed, showing the last answer"
+        + " - retrying";
+    }
     async function refresh() {
+      if (badge.hidden || inflight) return;
+      inflight = true;
+      const ctl = typeof AbortController === "function"
+        ? new AbortController() : null;
+      const timer = ctl
+        ? setTimeout(() => ctl.abort(), ADVISORY_POLL_TIMEOUT_MS) : null;
       try {
-        const r = await fetch("/api/advisories", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (!r.ok) return;
+        const r = await fetch("/api/advisories", ctl
+          ? { cache: "no-store", signal: ctl.signal }
+          : { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
+        if (!r.ok) { _markStale(); return; }
         const j = await r.json();
-        const ads = (j && j.advisories) || [];
-        const fresh = ads.filter(a => a && a.status === "ready");
+        const ads = (j && typeof j === "object") ? j.advisories : undefined;
+        if (!Array.isArray(ads)) { _markStale(); return; }
+        const fresh = ads.filter(
+          a => a && typeof a === "object" && a.status === "ready");
         latest = fresh;
+        badge.removeAttribute("title");
+        badge.removeAttribute("data-tt");  // S144-U-852: the tooltip's copy
         countEl.textContent = fresh.length;
         if (fresh.length > 0) {
           badge.classList.remove("hidden");
@@ -7424,7 +8178,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           badge.classList.add("hidden");
           badge.classList.remove("pulse");
         }
-      } catch (_) { /* silent */ }
+      } catch (_) {
+        _markStale();   // failed, aborted (hung) or unparseable
+      } finally {
+        if (timer) clearTimeout(timer);
+        inflight = false;
+      }
     }
     function openLatest() {
       for (const a of latest) seenIds.add(a.id);
@@ -7537,6 +8296,20 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     } catch (_) {}
   })();
 
+  // "Reset saved prefs": the footer chip click and the Shift+R key (both
+  // labelled so) run this one reset. S144-U-938: it also clears rc-ui-mock,
+  // the one flag the chip shows; without it the reload painted the chip
+  // straight back. S144-U-940: Shift+R now clears the same set (it left
+  // rc-ui-mock, so the chip came back after a Shift+R reset).
+  function _resetSavedPrefs() {
+    try {
+      localStorage.removeItem("rc-zen");
+      localStorage.removeItem("rc-header-lock");
+      localStorage.removeItem("rc-ui-mock");
+    } catch (_) {}
+    window.location.reload();
+  }
+
   // Footer prefs chip - shows the dev mock-data flag when the operator
   // is running with it ON. Recomputed from live state on each call so
   // a toggle updates the chip immediately rather than reflecting the
@@ -7562,19 +8335,34 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const anchor = document.getElementById("mode-pill")
                   || document.querySelector("footer .spacer");
       if (!anchor) return;
-      chip = document.createElement("span");
+      // S144-U-939: a native button, so Tab reaches it and Enter / Space run
+      // the reset (it was a <span> with a click listener: mouse-only). The
+      // box, cursor, --hit-min click band and focus ring live in
+      // web/css/panels/input_activity.css `footer .prefs-chip`.
+      chip = document.createElement("button");
+      chip.type = "button";
       chip.className = "prefs-chip";
       chip.title = "click to reset saved prefs";
-      chip.style.cursor = "pointer";
-      chip.addEventListener("click", () => {
-        localStorage.removeItem("rc-zen");
-        localStorage.removeItem("rc-header-lock");
-        window.location.reload();
-      });
+      chip.addEventListener("click", _resetSavedPrefs);
       anchor.parentNode.insertBefore(chip, anchor);
     }
     chip.textContent = flags.join(" \u00b7 ");
   }
+  // S144-U-938: the chip follows the flag when it changes after boot - the
+  // Settings mock toggle (panels/dev.js) fires rc:prefs-changed, and a
+  // toggle in another window of the origin (rc-shell keeps the companion
+  // and the overlay open together) arrives as a native storage event (key
+  // null = localStorage.clear()). Before this the chip refreshed only at
+  // boot and on a Z press.
+  function _refreshPrefsChipSafe() {
+    try { _refreshPrefsChip(); } catch (_) {}
+  }
+  document.addEventListener("rc:prefs-changed", _refreshPrefsChipSafe);
+  window.addEventListener("storage", (e) => {
+    if (e && e.storageArea && e.storageArea !== window.localStorage) return;
+    if (e && e.key !== null && e.key !== "rc-ui-mock") return;
+    _refreshPrefsChipSafe();
+  });
 
   // Post-auto-reload banner - lets user know the rebuild landed.
   try {
@@ -7705,17 +8493,18 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // branches that call preventDefault still call it. The autorepeat Escape
     // never gets here unconsumed (escape_layers.js); Ctrl+K and the keybind
     // toast are safe to repeat.
-    // Shift+R resets saved preferences (zen) + reloads. The zoom key
+    // Shift+R resets saved preferences (_resetSavedPrefs: zen, header
+    // lock, dev mock-data flag) + reloads. The zoom key
     // was retired in UI scale v2 (2026-05-23); body { zoom } is gone
     // from base.css and no code path writes rc-zoom anymore.
-    if (e.shiftKey && (e.key === "R" || e.key === "r")) {
+    // S144-U-940: the bare chord only, as for A / F / Z / H / ? below.
+    // Ctrl+Shift+R is the browser's hard reload and Alt+Shift+R the
+    // overlay's reset-layout binding; neither may wipe the saved prefs.
+    if (e.shiftKey && (e.key === "R" || e.key === "r")
+        && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (_letterShortcutsYield(e.target)) return;
       if (e.repeat) return;
-      try {
-        localStorage.removeItem("rc-zen");
-        localStorage.removeItem("rc-header-lock");
-      } catch (_) {}
-      window.location.reload();
+      _resetSavedPrefs();
       return;
     }
     // A triggers the ANALYZE NOW footer button - quick kickoff.
@@ -7876,9 +8665,23 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // (which IS the raw health.json). Now we read /api/state for the
   // mode_key + coach payload, and /api/health for the mode flags;
   // both go through their respective handlers correctly.
+  // S144-U-647 / S144-U-648: the bound on every background /api/state poll
+  // below (the HTTP fallback pair, pollLcu, pollMinimap). Declared ahead of
+  // the first poller so no tick can read it before it is initialised.
+  const STATE_POLL_TIMEOUT_MS = 8000;
+
   (function setupHttpFallback() {
     let lastFrameTs = Date.now();
     let lastFrames = 0;
+    // S144-U-648: one pair at a time, bounded. The pair used two bare
+    // fetches with no latch and no timeout, so against a wedged server (the
+    // case this fallback exists for) a pair that never answered stayed
+    // pending for good and every 2 s tick started another one. Now both
+    // requests and both body reads share one AbortController aborted after
+    // STATE_POLL_TIMEOUT_MS, the abort rejects into the silent catch below,
+    // and the `inflight` latch (cleared in the finally) keeps a second pair
+    // from starting while one is pending.
+    let inflight = false;
     async function pollIfStale() {
       if (state.frames !== lastFrames) {
         lastFrames = state.frames;
@@ -7890,10 +8693,18 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (Date.now() - state.lastSseTs < 4000) return;
       const ageMs = Date.now() - lastFrameTs;
       if (ageMs < 4000) return;
+      if (inflight) return;
+      inflight = true;
+      const ctl = (typeof AbortController === "function")
+                ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                        : null;
+      const init = ctl ? { cache: "no-store", signal: ctl.signal }
+                       : { cache: "no-store" };
       try {
         const [stResp, hlResp] = await Promise.all([
-          fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk),  // RM-2174
-          fetch("/api/health", { cache: "no-store" }).then(releaseUnlessOk),
+          fetch("/api/state", init).then(releaseUnlessOk),  // RM-2174
+          fetch("/api/health", init).then(releaseUnlessOk),
         ]);
         if (hlResp.ok) {
           const hp = await hlResp.json();
@@ -7946,6 +8757,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           renderScreenRead(st);
         }
       } catch (_) { /* ignore - WS may come back */ }
+      finally {
+        if (timer !== null) clearTimeout(timer);
+        inflight = false;
+      }
     }
     setInterval(pollIfStale, 2000);
   })();
@@ -8011,6 +8826,30 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     connectSse();
   })();
 
+  // S144-U-647: one bounded /api/state read for the two latched pollers
+  // below (pollLcu, pollMinimap). Each holds an `inflight` latch that
+  // clears only in its `finally`; with a bare fetch a request that never
+  // answered pinned the poller for the page life (a frozen Lobby view, or
+  // a dark minimap / lead / callouts overlay). Now the request and its
+  // body read are aborted after STATE_POLL_TIMEOUT_MS, the abort rejects
+  // into the poller's own silent catch, and the next 2 s tick asks again.
+  // Resolves to the parsed body, or null on a non-2xx answer.
+  // STATE_POLL_TIMEOUT_MS is declared above setupHttpFallback.
+  async function _fetchStatePoll() {
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                      : null;
+    try {
+      const init = ctl ? { cache: "no-store", signal: ctl.signal }
+                       : { cache: "no-store" };
+      const r = await fetch("/api/state", init).then(releaseUnlessOk);  // RM-2174
+      return r.ok ? await r.json() : null;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
   // -- Independent LCU / champ-select poller (2026-04-26) ------------
   // Fallback path: SSE (above) normally pushes /api/state including
   // `lcu`, so this polling loop short-circuits while SSE is fresh.
@@ -8025,9 +8864,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (Date.now() - state.lastSseTs < 4000) return;
       inflight = true;
       try {
-        const r = await fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (r.ok) {
-          const st = await r.json();
+        const st = await _fetchStatePoll();
+        if (st) {
           if (st && st.lcu) handleLcuEnvelope(st.lcu);
           // 2026-05-25 item 201 fix: stamp siblings here too so the
           // independent LCU poller path also keeps state.latest fresh.
@@ -8099,9 +8937,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (document.hidden || inflight) return;
       inflight = true;
       try {
-        const r = await fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (r.ok) {
-          const st = await r.json();
+        const st = await _fetchStatePoll();
+        if (st) {
           // S7 split (2026-07-17): the minimap surfaces (rect / dots / ZOI) are
           // legitimately SR/ARAM/brawl-only - arena + tft have no minimap ZOI, so
           // their stamping + renderers stay behind the NARROW gate below. The four
@@ -8172,6 +9009,15 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   (function setupVoiceToggle() {
     const btn = document.getElementById("voice-toggle");
     const picker = document.getElementById("voice-picker");
+    // S144-U-877: the Settings view's Voice group (web/index.html) is the
+    // same voice. Its picker was an empty select no script filled, and its
+    // box only wrote rc-voice-on, which nothing reads back (voice starts
+    // off on every load), so ticking it did nothing. Both are driven here:
+    // the Settings picker carries the footer picker's options and choice,
+    // and the Settings box shows and toggles the live on / off state.
+    const setOn = document.getElementById("set-voice-on");
+    const setPicker = document.getElementById("set-voice-name");
+    const pickers = [picker, setPicker].filter(Boolean);
     if (!btn) return;
     const synth = window.speechSynthesis || null;
     const supported = !!(synth && typeof synth.speak === "function");
@@ -8197,7 +9043,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       return u;
     }
     function populatePicker() {
-      if (!picker || !synth) return;
+      if (!pickers.length || !synth) return;
       _voices = synth.getVoices() || [];
       // Sort: en-* voices first, then alpha by name.
       _voices.sort((a, b) => {
@@ -8206,27 +9052,33 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         if (ae !== be) return ae - be;
         return (a.name || "").localeCompare(b.name || "");
       });
-      picker.innerHTML = "";
-      const def = document.createElement("option");
-      def.value = ""; def.textContent = "(default)";
-      picker.appendChild(def);
-      _voices.forEach(v => {
-        const opt = document.createElement("option");
-        opt.value = v.name;
-        opt.textContent = `${v.name} \u00b7 ${v.lang}${v.default ? " \u2605" : ""}`;
-        if (v.name === chosenName) opt.selected = true;
-        picker.appendChild(opt);
-      });
-      if (!_voices.length) {
-        def.textContent = "(no voices loaded yet)";
+      for (const p of pickers) {
+        p.innerHTML = "";
+        const def = document.createElement("option");
+        def.value = ""; def.textContent = "(default)";
+        p.appendChild(def);
+        _voices.forEach(v => {
+          const opt = document.createElement("option");
+          opt.value = v.name;
+          opt.textContent = `${v.name} \u00b7 ${v.lang}${v.default ? " \u2605" : ""}`;
+          if (v.name === chosenName) opt.selected = true;
+          p.appendChild(opt);
+        });
+        if (!_voices.length) {
+          def.textContent = "(no voices loaded yet)";
+        }
       }
     }
-    if (picker && synth) {
+    if (pickers.length && synth) {
       populatePicker();
       // Voice list often loads asynchronously; refire when it changes.
       synth.onvoiceschanged = populatePicker;
-      picker.addEventListener("change", () => {
-        chosenName = picker.value || "";
+      const onPick = (e) => {
+        chosenName = e.target.value || "";
+        // S144-U-877: a pick in either picker shows in the other.
+        for (const p of pickers) {
+          if (p !== e.target && p.value !== chosenName) p.value = chosenName;
+        }
         try { localStorage.setItem("rc-voice-name", chosenName); } catch (_) {}
         if (on) {
           // Speak a sample with the new voice immediately.
@@ -8237,7 +9089,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             synth.speak(makeUtterance(sample));
           } catch (_) {}
         }
-      });
+      };
+      for (const p of pickers) p.addEventListener("change", onPick);
     }
     function paint() {
       if (!supported) {
@@ -8245,12 +9098,32 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         btn.title = "Voice unsupported in this browser";
         btn.disabled = true;
         if (picker) picker.style.display = "none";
+        // S144-U-877: the Settings controls are off too, and the picker
+        // says why instead of being an empty list.
+        if (setOn) { setOn.checked = false; setOn.disabled = true; }
+        if (setPicker) {
+          setPicker.disabled = true;
+          if (!setPicker.options.length) {
+            const o = document.createElement("option");
+            o.value = ""; o.textContent = "(voice not supported in this browser)";
+            setPicker.appendChild(o);
+          }
+        }
         return;
       }
       btn.textContent = on ? "\ud83d\udd0a VOICE" : "\ud83d\udd07 VOICE";
       btn.title = on ? "Voice on - speaks Right Now headline changes" : "Voice off";
       btn.classList.toggle("active", on);
       if (picker) picker.style.display = on ? "" : "none";
+      if (setOn && setOn.checked !== on) setOn.checked = on;
+    }
+    // S144-U-877: the Settings box turns voice on or off as the footer
+    // button does (its change carries the new state; the click toggles).
+    if (setOn) {
+      setOn.addEventListener("change", () => {
+        if (supported && setOn.checked !== on) btn.click();
+        else paint();
+      });
     }
     btn.addEventListener("click", () => {
       if (!supported) return;
@@ -8475,20 +9348,56 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // the title keeps the full stamp readable on hover.
       host.title = host.textContent;
     }
-    async function fetchRcVersion() {
+    // S144-U-649: both asks below are bounded and latched. check() used to
+    // AWAIT a bare /api/health fetch before it asked /api/ui-version, so a
+    // hung /api/health held the stamp and the auto-reload for good while
+    // every 4 s tick started another pending ask; a hung /api/ui-version
+    // piled up the same way; and a version that landed after the first
+    // stamp (a failed first /api/health) never reached the footer. Now
+    // each ask is aborted after STATE_POLL_TIMEOUT_MS (declared above
+    // setupHttpFallback; it covers the body read), each holds an inflight
+    // latch cleared in its finally, the version ask runs beside the
+    // ui-version poll instead of in front of it, and a late version
+    // repaints the stamp. Resolves to the parsed body, or null on a
+    // non-2xx answer.
+    let askingVer = false;
+    let checking = false;
+    async function _getJsonBounded(url) {
+      const ctl = (typeof AbortController === "function")
+                ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                        : null;
       try {
-        const r = await fetch("/api/health", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (!r.ok) return;
-        const h = await r.json();
-        rcVer = h.rc_version || null;
-      } catch (_) {}
+        const init = ctl ? { cache: "no-store", signal: ctl.signal }
+                         : { cache: "no-store" };
+        const r = await fetch(url, init).then(releaseUnlessOk);  // RM-2174
+        return r.ok ? await r.json() : null;
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+    async function fetchRcVersion() {
+      if (askingVer) return;
+      askingVer = true;
+      try {
+        const h = await _getJsonBounded("/api/health");
+        if (h && h.rc_version) {
+          rcVer = h.rc_version;
+          if (known !== null) stampFooter(known);
+        }
+      } catch (_) {
+        /* a failed or aborted ask: the next tick asks again */
+      } finally {
+        askingVer = false;
+      }
     }
     async function check() {
+      if (rcVer === null) fetchRcVersion();
+      if (checking) return;
+      checking = true;
       try {
-        if (rcVer === null) await fetchRcVersion();
-        const r = await fetch("/api/ui-version", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (!r.ok) return;
-        const j = await r.json();
+        const j = await _getJsonBounded("/api/ui-version");
+        if (!j) return;
         if (known === null) {
           known = j.v;
           stampFooter(j.v);
@@ -8498,7 +9407,11 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           try { sessionStorage.setItem("rc-just-reloaded", "1"); } catch (_) {}
           window.location.reload();
         }
-      } catch (_) { /* ignore */ }
+      } catch (_) {
+        /* ignore */
+      } finally {
+        checking = false;
+      }
     }
     setInterval(check, 4000);
     check();
@@ -8516,42 +9429,204 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   //     `title` is cleared so Chromium's delayed popup never shadows ours.
   // Event delegation on document.body - catches dynamically-rendered
   // elements too (champion-pill, item tiles, etc.) without re-init.
+  // S144-U-849: a keyboard focus (:focus-visible) shows the same tooltip,
+  // anchored under the focused control instead of at the cursor; focusout,
+  // Escape or a click hides it. The focus path reads a native title and
+  // never strips it, so a screen-reader user keeps the control's name.
   (function initTooltips() {
     const tip = document.createElement("div");
     tip.className = "app-tooltip";
     document.body.appendChild(tip);
     let activeEl = null;
+    let byFocus = false;     // S144-U-849: shown for keyboard focus
     let hideTimer = null;
     const MARGIN = 6;        // viewport-edge breathing room
     const OFFSET = 6;        // gap between cursor and tip (small -> "just beneath cursor")
     let cursorX = 0, cursorY = 0;
+    const TT_SEL = "[title], [data-tt], [data-tt-html]";
 
+    // S144-U-851: a hover lifts the native title (so the browser's own
+    // tooltip never doubles the app tip) only while the pointer is inside
+    // the control, and puts it back when the pointer leaves. A title is a
+    // control's accessible description (or its name), so stripping it for
+    // good took the words from a screen reader after one mouse pass. While
+    // lifted, the words ride on aria-description (only when the control
+    // has no description of its own).
+    const lifted = new Set();          // controls whose title is lifted now
+    const restoredAs = new WeakMap();  // control -> the title we put back
+    const AD_MARK = "data-tt-ad";      // aria-description set by this code
+    // S144-U-852: the data-tt this code COPIED from a title. When a panel
+    // later clears that title (a pick with no "why") and data-tt still
+    // holds the copy, the copy is stale: drop it, so the next hover or
+    // focus never shows words that are no longer on screen. A data-tt the
+    // panel wrote itself is never in this map, so it is never dropped.
+    const copied = new WeakMap();
+    function dropStaleCopy(el) {
+      // S144-U-858: an empty title is no title (a panel writes "" to clear).
+      if (el.getAttribute("title") || lifted.has(el) || !copied.has(el)) {
+        return;
+      }
+      const c = copied.get(el);
+      copied.delete(el);
+      restoredAs.delete(el);
+      if (el.getAttribute("data-tt") === c) el.removeAttribute("data-tt");
+    }
     function capture(el) {
+      dropStaleCopy(el);
       if (el.hasAttribute("title")) {
         const t = el.getAttribute("title");
-        if (t) el.setAttribute("data-tt", t);
-        el.removeAttribute("title");
+        // A title we put back that nobody has changed since is not newer
+        // than data-tt: keep data-tt (a panel may have updated it).
+        const ours = restoredAs.get(el);
+        if (t && !(ours !== undefined && ours === t &&
+                   el.hasAttribute("data-tt"))) {
+          if (el.getAttribute("data-tt") !== t) copied.set(el, t);
+          el.setAttribute("data-tt", t);
+        }
+        restoredAs.delete(el);
+        if (t) el.removeAttribute("title");  // S144-U-875: "" stays
+        // S144-U-856: a re-lift (the panel retitled a lifted control)
+        // rewrites the aria-description this code set; a panel's own
+        // description is still never touched.
+        if (t && (el.hasAttribute(AD_MARK) ||
+                  (!el.hasAttribute("aria-description") &&
+                   !el.hasAttribute("aria-describedby")))) {
+          el.setAttribute("aria-description", t);
+          el.setAttribute(AD_MARK, "");
+        }
+        if (t) {
+          lifted.add(el);
+          watchTitle(el);
+        }
       }
       return el.getAttribute("data-tt") || "";
     }
-    // Word-wrap content at 6 words per line. Keeps the tooltip visually
-    // narrow + predictable instead of relying on CSS max-width which
-    // produced awkward wrap points near screen edges.
-    function wrapSixWords(text) {
-      // s218: preserve explicit "\n" boundaries so multi-section
-      // tooltips (e.g. the health-dot's RC / supervisor / vision /
-      // DS / cost lines) render each section on its own row
-      // instead of running them all together. Each source line wraps
-      // independently at 6 words.
-      const out = [];
-      for (const line of String(text).split("\n")) {
-        const words = line.split(/\s+/).filter(Boolean);
-        if (!words.length) { out.push(""); continue; }
-        for (let i = 0; i < words.length; i += 6) {
-          out.push(words.slice(i, i + 6).join(" "));
+    // S144-U-856: a panel that writes a NEW title while the control's title
+    // is lifted (pointer inside) or while its tip is shown by focus. The
+    // tooltip never saw it: the tip and the aria-description kept the old
+    // words, and the new title brought the browser's own tooltip up beside
+    // the app tip. Watch the title of each control lifted or shown: lift a
+    // new one again, and let the shown tip re-read its words.
+    const retitled = (typeof MutationObserver === "function")
+      ? new MutationObserver((recs) => {
+          const seen = new Set();
+          for (const r of recs) {
+            const el = r.target;
+            if (seen.has(el)) continue;
+            const nt = el.getAttribute("title");
+            if (nt === "") {
+              seen.add(el);
+              titleEmptied(el);
+              continue;
+            }
+            if (!nt) continue;
+            seen.add(el);
+            if (lifted.has(el)) capture(el);
+            if (el === activeEl && tip.classList.contains("show") &&
+                !el.hasAttribute("data-tt-html")) {
+              const t = el.getAttribute("title") ||
+                        el.getAttribute("data-tt") || "";
+              if (t) {
+                tip.textContent = wrapSixWords(t);
+                requestAnimationFrame(place);
+              }
+            }
+          }
+        })
+      : null;
+    // S144-U-858: a panel that EMPTIES the title (title = "", the TFT board
+    // cue when no unit is below) cleared its words. The observer skipped
+    // it: a shown tip kept the old words, and title="" counted as a live
+    // title, so the data-tt copy came back on the next hover. Drop the
+    // lift and this code's aria-description, drop the copy, and hide a
+    // shown tip with no words left (a data-tt the panel wrote is kept).
+    function titleEmptied(el) {
+      if (lifted.has(el)) {
+        lifted.delete(el);
+        if (el.hasAttribute(AD_MARK)) {
+          el.removeAttribute(AD_MARK);
+          el.removeAttribute("aria-description");
         }
       }
-      return out.join("\n");
+      dropStaleCopy(el);
+      if (el === activeEl && tip.classList.contains("show") &&
+          !el.hasAttribute("data-tt-html")) {
+        const t = el.getAttribute("data-tt") || "";
+        if (t) {
+          tip.textContent = wrapSixWords(t);
+          requestAnimationFrame(place);
+        } else {
+          hide();
+        }
+      }
+    }
+    function watchTitle(el) {
+      if (retitled) {
+        retitled.observe(el, { attributes: true, attributeFilter: ["title"] });
+      }
+    }
+    function restoreTitle(el) {
+      lifted.delete(el);
+      if (el.hasAttribute(AD_MARK)) {
+        el.removeAttribute(AD_MARK);
+        el.removeAttribute("aria-description");
+      }
+      if (el.hasAttribute("title")) return;  // a panel set a fresh one
+      const t = el.getAttribute("data-tt");
+      if (!t) return;
+      el.setAttribute("title", t);
+      restoredAs.set(el, t);
+    }
+    // S144-U-872: a titled control inside a titled control (a Home match
+    // card's item icon). A pointer that lands straight on the inner one
+    // lifted only its title; with it gone, the nearest titled ancestor's
+    // words became the browser's own tooltip beside the app tip. Lift
+    // every titled ancestor too, as crossing its own area first does, up
+    // to a title="" (no advisory text, so nothing above it can show).
+    // restoreLeft puts each back once the pointer is out of it.
+    function liftAncestors(el) {
+      for (let a = el.parentElement; a; a = a.parentElement) {
+        if (!a.hasAttribute("title")) continue;
+        if (!a.getAttribute("title")) return;
+        capture(a);
+      }
+    }
+    // S144-U-874: the control a hover or focus on `node` belongs to. A
+    // node with no words (data-tt="", data-tt-html="") is no tooltip node,
+    // the same as an untitled one: walk on up to the nearest node with
+    // words, so its tip shows (and its title is lifted) instead of the
+    // browser's own tooltip. A title="" node stops the walk: the HTML "no
+    // advisory text", so show() finds no words there, as the browser does.
+    // S144-U-875: and a hover keeps that title="" (capture never strips
+    // an empty title), so a titled ancestor's words never reach the
+    // browser's own tooltip over it, and the panel's "" is not lost.
+    function tipTarget(node) {
+      let el = node && node.closest ? node.closest(TT_SEL) : null;
+      while (el) {
+        dropStaleCopy(el);
+        if (el.hasAttribute("title") || el.getAttribute("data-tt") ||
+            el.getAttribute("data-tt-html")) {
+          return el;
+        }
+        const up = el.parentElement;
+        el = up ? up.closest(TT_SEL) : null;
+      }
+      return null;
+    }
+    // Put back every lifted title the pointer is no longer inside.
+    function restoreLeft(into) {
+      for (const el of Array.from(lifted)) {
+        if (!(into && el.isConnected && el.contains(into))) restoreTitle(el);
+      }
+    }
+    // Word-wrap content at 6 words per line. Keeps the tooltip visually
+    // narrow + predictable instead of relying on CSS max-width which
+    // produced awkward wrap points near screen edges. s218: explicit
+    // "\n" boundaries stay rows. S144-U-833: the wrap lives in
+    // lib/tooltip_wrap.js and never splits a parenthetical group, so a
+    // "(455 player games)." count stays with its words.
+    function wrapSixWords(text) {
+      return wrapTooltipText(text);
     }
     // Placement (2026-04-24 rewrite): tooltip always sits immediately
     // below-right of the cursor, with viewport-edge clamping that pulls
@@ -8564,6 +9639,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // sat in this function is gone - all coords are now in plain
     // viewport CSS pixels.
     function place() {
+      if (byFocus && !(activeEl && activeEl.isConnected)) { hide(); return; }
       tip.style.left = "-9999px"; tip.style.top = "-9999px";
       const tr = tip.getBoundingClientRect();
       const trW = tr.width;
@@ -8573,6 +9649,16 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // Default: just below-right of the cursor.
       let left = cursorX + OFFSET;
       let top  = cursorY + OFFSET;
+      if (byFocus) {
+        // S144-U-849: under the focused control's left edge; above it
+        // when the viewport has no room below.
+        const ar = activeEl.getBoundingClientRect();
+        left = ar.left;
+        top  = ar.bottom + OFFSET;
+        if (top + trH > vh - MARGIN && ar.top - OFFSET - trH >= MARGIN) {
+          top = ar.top - OFFSET - trH;
+        }
+      }
       // Edge clamp: if the natural position runs off the right or bottom,
       // pull back inside the viewport. Reading order is preserved (still
       // grows down + right whenever there's room) without flipping above
@@ -8584,16 +9670,22 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       tip.style.left = left + "px";
       tip.style.top  = top  + "px";
     }
-    function show(el) {
+    function show(el, focus) {
       // s162 v9: rich tooltips. If `data-tt-html` is set, render it as
       // rich markup - rebuilt from an allowlist (div / span / b / i / br
       // + class) by lib/helpers.renderTooltipHtml, never via innerHTML, so
       // attribute text cannot execute (CodeQL js/xss-through-dom). Falls
       // back to plain `data-tt`/`title` text-only path otherwise.
+      // S144-U-849: the focus path reads the title without stripping it.
       const html = el.getAttribute("data-tt-html");
-      const text = capture(el);
-      if (!html && !text) return;
+      if (focus) dropStaleCopy(el);  // S144-U-852
+      const text = focus
+        ? (el.getAttribute("title") || el.getAttribute("data-tt") || "")
+        : capture(el);
+      if (!html && !text) return false;
       activeEl = el;
+      byFocus = !!focus;
+      watchTitle(el);  // S144-U-856: a new title re-reads the shown tip
       if (html) {
         renderTooltipHtml(tip, html);
       } else {
@@ -8601,32 +9693,91 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       }
       tip.classList.add("show");
       requestAnimationFrame(place);
+      return true;
     }
     function hide() {
       activeEl = null;
+      byFocus = false;
       tip.classList.remove("show");
     }
     // Track cursor continuously - mousemove fires during hover so the tip
     // follows the pointer if the user drags the cursor inside the anchor.
+    // A focus-shown tip stays on its control.
     document.body.addEventListener("mousemove", e => {
       cursorX = e.clientX; cursorY = e.clientY;
-      if (activeEl) place();
+      if (activeEl && !byFocus) place();
     });
     document.body.addEventListener("mouseover", e => {
       cursorX = e.clientX; cursorY = e.clientY;
-      const el = e.target.closest && e.target.closest("[title], [data-tt], [data-tt-html]");
-      if (!el || el === activeEl) return;
-      clearTimeout(hideTimer);
-      show(el);
+      // S144-U-860: a re-render that REMOVES the hovered control fires no
+      // mouseout on it; Chrome only fires mouseover on whatever is under
+      // the resting pointer now. An untitled node there returned early
+      // below, so the tip stayed up naming a control that is gone (and
+      // followed the pointer). Hide a tip whose control left the page
+      // first, and put back the titles the pointer has left (the removed
+      // node's included).
+      if (activeEl && !activeEl.isConnected) {
+        if (lifted.size) restoreLeft(e.target);
+        hide();
+      }
+      const el = tipTarget(e.target);
+      if (!el) return;
+      if (el === activeEl) {
+        // S144-U-873: a move inside the shown control (from its label
+        // span onto its own padding, or back in within the 80 ms) fires
+        // a mouseout that armed the hide; keep the tip up.
+        if (!byFocus) clearTimeout(hideTimer);
+        // Back inside the shown control: lift a title put back on the
+        // way out, so the browser's tooltip does not double the app tip.
+        if (el.hasAttribute("title")) capture(el);
+        liftAncestors(el);
+        return;
+      }
+      // S144-U-876: a control with no words (title="") cancelled the
+      // hide its neighbour's mouseout armed, so the neighbour's tip stayed
+      // up over it. Only a tip that shows takes the pending hide away.
+      if (show(el)) {
+        clearTimeout(hideTimer);
+        liftAncestors(el);
+      }
     });
     document.body.addEventListener("mouseout", e => {
-      const el = e.target.closest && e.target.closest("[title], [data-tt], [data-tt-html]");
+      if (lifted.size) restoreLeft(e.relatedTarget);
+      const el = e.target.closest && e.target.closest(TT_SEL);
       if (!el) return;
+      if (byFocus) return;  // the pointer does not own a focus-shown tip
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, 80);
     });
+    // S144-U-849: keyboard focus. Only a :focus-visible focus shows the
+    // tip, so a mouse click that focuses a control adds no second one.
+    document.addEventListener("focusin", e => {
+      const t = e.target;
+      if (!t || !t.matches || !t.matches(":focus-visible")) return;
+      const el = tipTarget(t);
+      if (!el) return;
+      // S144-U-876: a Tab onto a control with no words lets the last
+      // focus tip go (the focusout hide stays armed).
+      if (show(el, true)) clearTimeout(hideTimer);
+    });
+    document.addEventListener("focusout", () => {
+      if (!byFocus) return;
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => { if (byFocus) hide(); }, 0);
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && activeEl) hide();
+    }, true);
     // Kill any stuck tip when the anchor scrolls / resizes / user clicks.
-    window.addEventListener("scroll", hide, true);
+    // A focus-shown tip follows its control through a scroll (a Tab stop
+    // scrolled into view must not lose its tip).
+    window.addEventListener("scroll", () => {
+      if (byFocus && activeEl && activeEl.contains(document.activeElement)) {
+        place();
+      } else {
+        hide();
+      }
+    }, true);
     window.addEventListener("resize", hide);
     document.body.addEventListener("click", hide, true);
   })();
@@ -8669,40 +9820,59 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             header.appendChild(dot);
           }
         }
+        // S144-U-650: the ask below is bounded and latched. It used to be a
+        // bare fetch whose failure was swallowed, so a hung ask stayed
+        // pending for good while every 15 s tick started another, and a
+        // failed or hung ask left the dot as it was - "Loading..." before
+        // the first answer, or a confident green with the last good
+        // tooltip while the health route was down. Now the ask (and its
+        // body read) is aborted after STATE_POLL_TIMEOUT_MS (declared above
+        // setupHttpFallback), one ask is out at a time, and a failed,
+        // malformed or timed-out ask paints the Y-13 "unknown" ring until
+        // the next answer repaints the dot.
+        // S144-U-829: the dot is a named image; its tooltip lines are its
+        // accessible name too, so the verdict is never colour only.
+        dot.setAttribute("role", "img");
+        const setDotWords = (lines) => {
+          dot.title = lines.join("\n");
+          dot.setAttribute("data-tt", dot.title);
+          dot.setAttribute("aria-label", lines.join(". "));
+        };
+        if (!dot.hasAttribute("aria-label")) {
+          dot.setAttribute("aria-label", "Health: checking");
+        }
+        let askingHealth = false;
+        const paintHealthUnknown = () => {
+          dot.classList.remove("green","yellow","red","unknown");
+          dot.classList.add("unknown");
+          setDotWords(["Health: unknown",
+                       "The last check failed or timed out"]);
+        };
         const refreshHealth = () => {
-          fetch("/api/health/all").then(releaseUnlessOk)  // RM-2174
-            .then(r => r.ok ? r.json() : null)
+          if (askingHealth) return;
+          askingHealth = true;
+          const ctl = (typeof AbortController === "function")
+                    ? new AbortController() : null;
+          const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                            : null;
+          fetch("/api/health/all", ctl ? { signal: ctl.signal } : undefined)
+            .then(r => r.ok ? r.json() : releaseBody(r))  // RM-2174
             .then(j => {
-              if (!j) return;
+              if (!j || typeof j !== "object") { paintHealthUnknown(); return; }
+              // S144-U-829: the verdict and every sub-probe in words
+              // (lib/health_dot_text.js). A block it cannot read says
+              // "not read", never a "?", a raw key or a default value.
+              const view = healthDotView(j);
               // Y-13: "unknown" is a real status; drop it like the others.
               dot.classList.remove("green","yellow","red","unknown");
-              dot.classList.add(j.status || "yellow");
-              const cost = j.cost || {};
-              const sup = j.supervisor || {};
-              const banner = cost.banner || "ok";
-              const rcVer = j.rc_version || "?";
-              const runId = (sup.run_id || "").slice(0, 8) || "?";
-              const oslock = sup.oslock_present ? "lock" : "no-lock";
-              const ds = j.daemon_slayer || {};
-              const dsLine = ds.alive
-                ? `DS engine up \u00b7 v${ds.engine_version || "?"} \u00b7 ${ds.items ?? "?"}i/${ds.champions ?? "?"}c`
-                : "DS engine DOWN";
-              const lines = [
-                `RC ${rcVer} (pid ${j.rc?.pid ?? "?"})`,
-                `supervisor pid ${sup.pid ?? "?"} \u00b7 run_id ${runId} \u00b7 ${oslock}`,
-                `vision ${j.vision?.alive ? "up" : "down"}` +
-                  (j.vision?.uptime_s ? ` \u00b7 uptime ${Math.round(j.vision.uptime_s/60)}m` : ""),
-                dsLine,
-                `cost $${(cost.today_usd || 0).toFixed(2)} \u00b7 ${banner}`,
-              ];
-              // Y-13: name the sub-probes that went unmeasured (status capped).
-              if (Array.isArray(j.why) && j.why.length) {
-                lines.push(`unmeasured: ${j.why.join(", ")}`);
-              }
-              dot.title = lines.join("\n");
-              dot.setAttribute("data-tt", dot.title);
+              dot.classList.add(view.cls);
+              setDotWords(view.lines);
             })
-            .catch(()=>{});
+            .catch(() => { paintHealthUnknown(); })
+            .finally(() => {
+              if (timer !== null) clearTimeout(timer);
+              askingHealth = false;
+            });
         };
         refreshHealth();
         setInterval(refreshHealth, 15000);
@@ -8718,10 +9888,22 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         if (localStorage.getItem("rc_hot_reload") === "0") return;
       } catch (_) {}
       let baseline = null;
+      // S144-U-650: one bounded ask at a time. A hung /api/asset-stamp ask
+      // used to stay pending for good while every 3 s tick started another
+      // behind it; now the ask and its body read are aborted after
+      // STATE_POLL_TIMEOUT_MS and the latch is cleared in the finally.
+      let asking = false;
       const tick = async () => {
-        if (document.hidden) return;
+        if (document.hidden || asking) return;
+        asking = true;
+        const ctl = (typeof AbortController === "function")
+                  ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                          : null;
         try {
-          const r = await fetch("/api/asset-stamp", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
+          const r = await fetch("/api/asset-stamp", ctl
+            ? { cache: "no-store", signal: ctl.signal } : { cache: "no-store" })
+            .then(releaseUnlessOk);  // RM-2174
           if (!r.ok) return;
           const j = await r.json();
           const m = +j.mtime || 0;
@@ -8730,7 +9912,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             // Avoid reload storms while the file is mid-write.
             setTimeout(() => location.reload(), 250);
           }
-        } catch (_) { /* network blip; try again next tick */ }
+        } catch (_) {
+          /* network blip or timeout; try again next tick */
+        } finally {
+          if (timer !== null) clearTimeout(timer);
+          asking = false;
+        }
       };
       tick();
       setInterval(tick, 3000);

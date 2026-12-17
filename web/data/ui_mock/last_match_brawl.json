@@ -97,12 +97,13 @@
       "kp_pct": {"value": 60.0, "p25": 33.3, "p50": 43.7, "p75": 54.4, "n": 260, "band": "high"},
       "gold_share_pct": {"value": 17.1, "p25": 18.0, "p50": 19.7, "p75": 22.1, "n": 260, "band": "low"},
       "dmg_share_pct": {"value": 16.9, "p25": 13.9, "p50": 19.6, "p75": 24.6, "n": 260, "band": "avg"}
-    }
+    },
+    "match_id": "MOCK_9005"
   },
   "history_count": 20,
   "quick_review": {
     "right": [
-      {"text": "No standout positives this match", "why": "None of the v1 thresholds tripped (S/A grade, KDA>=3, CS/min>=8, KP>=70%, or 10+ kills with <=5 deaths)."}
+      {"text": "No standout positives this match", "why": "None of the v1 thresholds tripped (S/A grade, KDA>=3, KP>=70%, or 10+ kills with <=5 deaths)."}
     ],
     "wrong_team": [
       {"text": "Lost first blood", "why": "Enemy team took first blood - early gold + tempo advantage. Worth reviewing the lane / fight that opened the match in the deep Review page."},

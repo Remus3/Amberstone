@@ -130,7 +130,10 @@
   color: var(--text-faint, #9ca3af);
   line-height: 1.5;
 }
-#bi-flow-mount .pf-empty {
+/* S144-U-694: the loading line a key paints while its answer is out
+ * reads as the empty / unavailable lines do. */
+#bi-flow-mount .pf-empty,
+#bi-flow-mount .pf-loading {
   font-size: var(--fs-sm, 18px);
   color: var(--text-faint, #9ca3af);
   padding: var(--space-5, 24px) 0;

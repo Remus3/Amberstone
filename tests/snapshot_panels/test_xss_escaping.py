@@ -132,7 +132,7 @@ def test_state_payload_never_executes_or_injects(mock_server, pw_browser):
         page.goto(mock_server.url + "/#last-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.add_style_tag(content=(
-            'body[data-view="last-match"] main{display:block!important}'
+            'body[data-view="last-match"] .coaching-grid{display:block!important}'
             'body[data-view="last-match"] #view-last-match{display:none!important}'
         ))
         page.wait_for_function(

@@ -296,8 +296,10 @@ class ItemsIndexDocContract(unittest.TestCase):
 
     def test_resolver_still_reads_by_name(self):
         # Behavior must NOT change - every other caller builds a DDragon
-        # icon URL from the returned NAME.
-        self.assertIn("CHAMPS.byName[n]", self.src)
+        # icon URL from the returned NAME. S144-U-625: the read is an
+        # own-key read of the same map (`_ownVal(CHAMPS.byName, n, ...)`),
+        # so a prototype member such as "constructor" no longer resolves.
+        self.assertIn("_ownVal(CHAMPS.byName, n, _isText)", self.src)
 
     def _doc_block(self) -> str:
         """The contiguous `//` comment block directly above the resolver."""

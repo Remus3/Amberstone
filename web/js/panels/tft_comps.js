@@ -49,8 +49,40 @@ export const SOURCE_LABELS = Object.freeze({
   lobby: "CLUSTER",
   solver: "UNTESTED",
 });
+// S144-U-846: the sources folded into a comp (the engine's `merged` list) in
+// words for the comp's foot ("Also found in: your own games"), never the
+// badge codes: a code there is a filter-chip name and read as "this comp
+// shows under that filter", which it does not (a row filters on its own
+// source only). "past lobbies" is the overlay twin's own gloss of CLUSTER.
+const MERGED_WORDS = Object.freeze({
+  operator: "your pinned comps",
+  own: "your own games",
+  lobby: "past lobbies",
+  solver: "untested set-data comps",
+});
 // Display order of the badges / filter chips (precedence, R2).
 const LABEL_ORDER = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", "UNTESTED"]);
+// S144-U-847: what each badge / filter-chip code means, in words, for their
+// hover titles (the app tooltip shows a `title`). The badge and chip text
+// stay the codes; nothing else on the card said what CLUSTER or UNTESTED
+// meant. Badge: "From past lobbies"; chip: "Show only comps from past
+// lobbies", or "No comps from past lobbies" when it has none.
+const SOURCE_GLOSS = Object.freeze({
+  PINNED: "pinned by you",
+  "OWN-HISTORY": "from your own games",
+  CLUSTER: "from past lobbies",
+  UNTESTED: "from set data, not played yet",
+});
+const ALL_CHIP_TITLE = "Show every comp";
+
+function _sourceTitle(label) {
+  const g = Object.hasOwn(SOURCE_GLOSS, label) ? SOURCE_GLOSS[label] : "";
+  return g ? g.charAt(0).toUpperCase() + g.slice(1) : "";
+}
+
+function _chipTitle(label, count) {
+  return (count > 0 ? "Show only comps " : "No comps ") + SOURCE_GLOSS[label];
+}
 const ITEMS_NOTE = Object.freeze({
   unit: "most seen on this carry",
   trait: "seen on units sharing its trait",
@@ -61,6 +93,11 @@ const ITEMS_NOTE = Object.freeze({
 });
 export const INFERRED_TEXT = "INFERRED";
 export const COMPUTED_MARK = "*";
+// S144-U-889: what each starred item's "*" means, for a screen reader. The
+// star is an aria-hidden span; this word rides a clipped .tcb-sr span right
+// after the item, so the tree reads "Gargoyle Stoneplate computed" (the
+// overlay twin's COMPUTED_ITEM_WORD, S144-U-888).
+export const COMPUTED_ITEM_WORD = "computed";
 const BASIS_TEXT = Object.freeze({
   "riot-patch-notes": "Riot patch notes",
   "inferred-own-matches": "inferred from your matches",
@@ -120,31 +157,42 @@ function _sampleText(sample) {
   if (games === null) return { text: "UNTESTED", note: "" };
   const avg = _num(sample.avg_placement);
   const top4 = _num(sample.top4_rate);
-  const text = games + "g avg " + (avg === null ? DASH : avg.toFixed(1));
+  // S144-U-834: games, place and rate in words. "6g avg 3.2 - top4 83%" put
+  // a "g" for GAMES one line above the carry's "(4g)" for GOLD, and a missing
+  // rate painted a bare "-" segment. A missing average or rate adds nothing.
+  let text = games + (games === 1 ? " game" : " games");
+  if (avg !== null) text += ", average place " + avg.toFixed(1);
   return {
     text,
-    top4: top4 === null ? DASH : "top4 " + Math.round(top4 * 100) + "%",
+    top4: top4 === null ? "" : "top 4 rate " + Math.round(top4 * 100) + "%",
     // Risk 9: the MIN_GAMES floor is shown plainly, never hidden.
     note: sample.insufficient ? "insufficient sample" : "",
   };
 }
 
+// S144-U-889: items keeps the eye's "<name>*" text; item_names holds the bare
+// names and item_calc which slot is computed, so the row paints the star as
+// its own aria-hidden span and says "computed" in words.
 function _carryItems(carry) {
   const c = _isObj(carry) ? carry : {};
   const ids = Array.isArray(c.items) ? c.items : [];
   const names = Array.isArray(c.item_names) ? c.item_names : [];
   const srcs = Array.isArray(c.item_sources) ? c.item_sources : [];
   const allComputed = srcs.length === 0 && _str(c.items_source) === "computed";
-  const out = [];
+  const items = [];
+  const bare = [];
+  const calc = [];
   for (let i = 0; i < 3; i += 1) {
     const n = _str(names[i]);
     let text = DASH;
     if (n) text = n;
     else if (ids[i]) text = _cleanApi(ids[i]);
-    if (text !== DASH && (srcs[i] === "computed" || allComputed)) text += COMPUTED_MARK;
-    out.push(text);
+    const isCalc = text !== DASH && (srcs[i] === "computed" || allComputed);
+    items.push(isCalc ? text + COMPUTED_MARK : text);
+    bare.push(text);
+    calc.push(isCalc);
   }
-  return out;
+  return { items, item_names: bare, item_calc: calc };
 }
 
 function _basisText(comp) {
@@ -165,18 +213,24 @@ function _rowModel(comp, selectedId) {
   const three = (Array.isArray(comp.three_star) ? comp.three_star : [])
     .map((a) => _unitName(comp, a));
   const merged = (Array.isArray(comp.merged) ? comp.merged : [])
-    .map((o) => SOURCE_LABELS[o] || "")
+    .map((o) => (typeof o === "string" && Object.hasOwn(MERGED_WORDS, o) ? MERGED_WORDS[o] : ""))
     .filter(Boolean);
   const id = _str(comp.comp_id);
+  const carried = _carryItems(carry);
   return {
     comp_id: id,
     label: _str(comp.label) || DASH,
     source_label: _labelFor(comp),
+    source_title: _sourceTitle(_labelFor(comp)),
     sample_text: sample.text,
     top4_text: sample.top4 || "",
     sample_note: sample.note,
-    carry_text: carryName ? (cost === null ? carryName : carryName + " (" + cost + "g)") : DASH,
-    items: _carryItems(carry),
+    // S144-U-834: the shop cost as TFT names it ("4-cost", the overlay twin's
+    // word), never "(4g)", which read as the sample line's "g" for games.
+    carry_text: carryName ? (cost === null ? carryName : carryName + " (" + cost + "-cost)") : DASH,
+    items: carried.items,
+    item_names: carried.item_names,
+    item_calc: carried.item_calc,
     items_note: ITEMS_NOTE[_str(carry.items_source)] || "",
     stages: {
       early: _stageNames(comp, "early"),
@@ -187,10 +241,22 @@ function _rowModel(comp, selectedId) {
     three_star: three,
     inferred: comp.inferred === true,
     basis_text: comp.inferred === true ? _basisText(comp) : "",
-    merged_text: merged.length ? "Also matches: " + merged.join(", ") : "",
+    merged_text: merged.length ? "Also found in: " + merged.join(", ") : "",
     notes: _str(comp.notes),
     is_selected: id !== "" && id === selectedId,
   };
+}
+
+// S144-U-844: the head meta. The count in a word that agrees with it ("1
+// comp", as the overlay twin's "Comp Book - 1 comp"), then the set as the
+// game and the Post Game Review name it ("Set 19"), joined by " - ". An empty
+// book of a known set reads "Set 18" alone, never the no-data dash plus the
+// separator ("- - set 18"); "-" only when neither is known.
+function _metaText(count, setId) {
+  const parts = [];
+  if (count > 0) parts.push(count + (count === 1 ? " comp" : " comps"));
+  if (setId !== null) parts.push("Set " + setId);
+  return parts.length ? parts.join(" - ") : DASH;
 }
 
 function _statusText(payload) {
@@ -198,8 +264,11 @@ function _statusText(payload) {
   const status = _str(payload.status);
   if (status === "warming") return "Comp Book loading";
   if (status === "set_not_ingested") {
+    // S144-U-844: name the set once, as the game does ("Set 19 data
+    // missing"), never "Set data missing for this set (set 19)"; with no
+    // live set served, the overlay twin's words.
     const live = _num(payload.live_set);
-    return "Set data missing for this set" + (live === null ? "" : " (set " + live + ")");
+    return live === null ? "Set data missing for this set" : "Set " + live + " data missing";
   }
   if (status === "empty") return "No comps yet";
   return "";
@@ -239,19 +308,24 @@ export function compBookViewModel(payload, phase) {
 
   const counts = {};
   for (const r of rows) counts[r.source_label] = (counts[r.source_label] || 0) + 1;
-  const origins = LABEL_ORDER.map((label) => ({ label, count: counts[label] || 0 }));
+  const origins = LABEL_ORDER.map((label) => {
+    const count = counts[label] || 0;
+    return { label, count, title: _chipTitle(label, count) };
+  });
 
+  const setId = p ? _num(p.set_id) : null;
   return {
     status_text: statusText,
+    meta_text: _metaText(rows.length, setId),
     show_fit: showFit,
     fit_text: fitText,
     selected_comp_id: selectedId,
-    set_id: p ? _num(p.set_id) : null,
+    set_id: setId,
     version: usable ? _str(book.version) : "",
     // Source filter chips: lobby / post only (R1: nothing to re-slice live).
     show_filters: phase !== "match" && rows.length > 0,
     rows,
-    filters: { origins },
+    filters: { origins, all_title: ALL_CHIP_TITLE },
   };
 }
 
@@ -272,6 +346,22 @@ function _setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
+// S144-U-839: a line of parts joined by " - " paints one .tcb-seg span per
+// part (the dash ends the part before it), joined by plain spaces, so the
+// text reads exactly as the joined string while the line breaks only between
+// parts: "... - insufficient sample" never loses "sample" to the next line.
+// Rebuilt only when the text changes, like _setText.
+function _setSegments(el, bits) {
+  const text = bits.join(" - ");
+  if (el.textContent === text) return;
+  const doc = el.ownerDocument;
+  el.textContent = "";
+  bits.forEach((bit, i) => {
+    if (i) el.appendChild(doc.createTextNode(" "));
+    el.appendChild(_el(doc, "span", "tcb-seg", i < bits.length - 1 ? bit + " -" : bit));
+  });
+}
+
 function _setHidden(el, hidden) {
   if (Boolean(el.hidden) !== hidden) el.hidden = hidden;
 }
@@ -280,6 +370,22 @@ function _setAttr(el, name, value) {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
+// A badge with no known source has nothing to explain: no title, and no
+// copy the app tooltip stashed in data-tt on an earlier hover.
+function _clearTitle(el) {
+  for (const name of ["title", "data-tt"]) {
+    if (el.getAttribute(name) !== null) el.removeAttribute(name);
+  }
+}
+
+function _dropAttr(el, name) {
+  if (el.getAttribute(name) !== null) el.removeAttribute(name);
+}
+
+// S144-U-848: one id per row's source words, unique in the document (a row is
+// built once per comp and painted in place; the counter never repeats).
+let _srcSeq = 0;
+
 // ------------------------------------------------------------ row skeleton
 
 function _buildRow(doc, comp_id) {
@@ -287,6 +393,14 @@ function _buildRow(doc, comp_id) {
   li.dataset.compId = comp_id;
   const top = _el(doc, "div", "tcb-top");
   const badge = _el(doc, "span", "tcb-badge");
+  // S144-U-848: the badge's words for a screen reader, right after the code
+  // and drawn nowhere (out of flow, so the header grid is unchanged). The
+  // badge title is mouse-only and the app tooltip deletes it on the first
+  // hover; this span is also the description of the row's two buttons, the
+  // only keyboard stops, so focus says "From past lobbies" too.
+  const srcSr = _el(doc, "span", "tcb-src-sr");
+  _srcSeq += 1;
+  srcSr.setAttribute("id", "tcb-src-" + _srcSeq);
   const label = _el(doc, "span", "tcb-label");
   const sub = _el(doc, "div", "tcb-sub");
   const inf = _el(doc, "span", "tcb-inf", INFERRED_TEXT);
@@ -309,7 +423,7 @@ function _buildRow(doc, comp_id) {
     b.setAttribute("tabindex", "-1");
     b.setAttribute("aria-keyshortcuts", ROW_KEYS);
   }
-  top.append(badge, label, sub, toggle, pick);
+  top.append(badge, srcSr, label, sub, toggle, pick);
 
   // the carry snippet rides the header so a collapsed row still names the carry
   const snip = _el(doc, "div", "tcb-snip");
@@ -320,6 +434,36 @@ function _buildRow(doc, comp_id) {
   const carryVal = _el(doc, "span", "tcb-v");
   const itemsLab = _el(doc, "span", "tcb-k", "Items");
   const itemsVal = _el(doc, "span", "tcb-v");
+  // S144-U-889: the star was part of each item's text, so a screen reader
+  // read "Gargoyle Stoneplate*" (the symbol name, or nothing). Each item is a
+  // name span plus an aria-hidden star span - the eye's text is unchanged -
+  // and a clipped words span after the item says " computed". Built once per
+  // row and painted in place; mark and words are empty and hidden on an
+  // observed item, so its text reads as before.
+  const itemSlots = [];
+  for (let i = 0; i < 3; i += 1) {
+    if (i) itemsVal.appendChild(doc.createTextNode(", "));
+    const it = _el(doc, "span", "tcb-item");
+    const name = _el(doc, "span", "tcb-item-name", DASH);
+    const mark = _el(doc, "span", "tcb-item-mark", "");
+    mark.setAttribute("aria-hidden", "true");
+    mark.hidden = true;
+    it.append(name, mark);
+    const words = _el(doc, "span", "tcb-sr tcb-item-words", "");
+    words.hidden = true;
+    itemsVal.append(it, words);
+    itemSlots.push({ name, mark, words });
+  }
+  // the items note, " (<note>)": its leading star (the key) is aria-hidden too
+  const itemsNote = _el(doc, "span", "tcb-items-note");
+  itemsNote.hidden = true;
+  const noteMark = _el(doc, "span", "tcb-items-note-mark", "");
+  noteMark.setAttribute("aria-hidden", "true");
+  noteMark.hidden = true;
+  const noteText = _el(doc, "span", "tcb-items-note-text", "");
+  const noteOpen = _el(doc, "span", "tcb-items-note-open", "");
+  itemsNote.append(noteOpen, noteMark, noteText);
+  itemsVal.appendChild(itemsNote);
   carryLine.append(carryLab, carryVal, itemsLab, itemsVal);
 
   const stages = _el(doc, "dl", "tcb-stages");
@@ -339,8 +483,9 @@ function _buildRow(doc, comp_id) {
   detail.append(carryLine, stages, traitsLine, foot);
   li.append(top, snip, detail);
   return {
-    li, badge, label, inf, sample, toggle, pick, snip, detail,
-    carryVal, itemsVal, stageVals, traitsVal, foot,
+    li, badge, srcSr, label, inf, sample, toggle, pick, snip, detail,
+    carryVal, itemsVal, itemSlots, itemsNote, noteOpen, noteMark, noteText,
+    stageVals, traitsVal, foot,
   };
 }
 
@@ -348,13 +493,31 @@ function _paintRow(parts, r, filter, open) {
   const { li } = parts;
   _setText(parts.badge, r.source_label);
   _setAttr(parts.badge, "data-src", r.source_label);
+  if (r.source_title) _setAttr(parts.badge, "title", r.source_title);
+  else _clearTitle(parts.badge);
+  _setText(parts.srcSr, r.source_title);
+  _setHidden(parts.srcSr, !r.source_title);
+  // S144-U-850: the same words are the buttons' app tooltip (data-tt, never a
+  // native title: no second browser popup, no change to the accessible name),
+  // so a keyboard focus on Details or Select paints "From past lobbies"
+  // through the focus path of web/js/main.js initTooltips (S144-U-849). The
+  // badge is not their ancestor, so before this a focus painted nothing.
+  for (const b of [parts.pick, parts.toggle]) {
+    if (r.source_title) {
+      _setAttr(b, "aria-describedby", parts.srcSr.getAttribute("id"));
+      _setAttr(b, "data-tt", r.source_title);
+    } else {
+      _dropAttr(b, "aria-describedby");
+      _dropAttr(b, "data-tt");
+    }
+  }
   _setText(parts.label, r.label);
   _setHidden(parts.inf, !r.inferred);
   _setAttr(parts.inf, "title", r.basis_text || "inferred trait data");
   const sampleBits = [r.sample_text];
   if (r.top4_text) sampleBits.push(r.top4_text);
   if (r.sample_note) sampleBits.push(r.sample_note);
-  _setText(parts.sample, sampleBits.join(" - "));
+  _setSegments(parts.sample, sampleBits);
   _setAttr(parts.sample, "data-untested", r.sample_text === "UNTESTED" ? "1" : "0");
   _setText(parts.pick, r.is_selected ? "Selected" : "Select");
   _setAttr(parts.pick, "aria-pressed", r.is_selected ? "true" : "false");
@@ -364,8 +527,26 @@ function _paintRow(parts, r, filter, open) {
   // the carry snippet is the one detail a collapsed row keeps on screen
   _setText(parts.snip, r.carry_text === DASH ? DASH : "Carry: " + r.carry_text);
   _setText(parts.carryVal, r.carry_text);
-  _setText(parts.itemsVal, r.items.join(", ")
-    + (r.items_note ? " (" + r.items_note + ")" : ""));
+  for (let i = 0; i < parts.itemSlots.length; i += 1) {
+    const slot = parts.itemSlots[i];
+    const calc = r.item_calc[i] === true;
+    _setText(slot.name, r.item_names[i]);
+    // empty as well as hidden, so an observed item's text stays "<name>"
+    _setText(slot.mark, calc ? COMPUTED_MARK : "");
+    _setHidden(slot.mark, !calc);
+    _setText(slot.words, calc ? " " + COMPUTED_ITEM_WORD : "");
+    _setHidden(slot.words, !calc);
+  }
+  // the note reads " (<note>)"; a leading "*" key is its own aria-hidden span
+  const note = r.items_note;
+  const keyed = note.startsWith(COMPUTED_MARK);
+  // every part is empty as well as hidden when there is no note, so the
+  // value's text is the items alone, as before
+  _setText(parts.noteOpen, note ? " (" : "");
+  _setText(parts.noteMark, keyed ? COMPUTED_MARK : "");
+  _setHidden(parts.noteMark, !keyed);
+  _setText(parts.noteText, note ? (keyed ? note.slice(COMPUTED_MARK.length) : note) + ")" : "");
+  _setHidden(parts.itemsNote, !note);
   for (const [key] of STAGES) _setText(parts.stageVals[key], r.stages[key].join(", "));
   _setText(parts.traitsVal, r.traits.length ? r.traits.join(", ") : DASH);
   const foot = [];
@@ -553,7 +734,14 @@ function _render(ctl) {
   // prune open ids that left the book, so the set cannot grow without bound
   const present = new Set(vm.rows.map((r) => r.comp_id));
   for (const id of [...ctl.open]) if (!present.has(id)) ctl.open.delete(id);
-  const openOf = (r) => r.is_selected || ctl.open.has(r.comp_id);
+  // S144-U-861: the pick opens its row unless the player hid it (ctl.shut).
+  // A hide lasts only while that comp is the pick: picked again later, it
+  // opens again.
+  const picked = vm.rows.find((r) => r.is_selected);
+  ctl.pickedId = picked ? picked.comp_id : null;
+  for (const id of [...ctl.shut]) if (id !== ctl.pickedId) ctl.shut.delete(id);
+  const openOf = (r) => (r.is_selected
+    ? !ctl.shut.has(r.comp_id) : ctl.open.has(r.comp_id));
   const sig = JSON.stringify([vm, ctl.filter, msg, ctl.busy,
     vm.rows.filter(openOf).map((r) => r.comp_id)]);
   if (sig === ctl.sig) return; // unchanged: touch nothing
@@ -562,8 +750,7 @@ function _render(ctl) {
   const sh = ctl.shell;
 
   const count = vm.rows.length;
-  _setText(sh.meta, (count ? count + " comps" : DASH)
-    + (vm.set_id === null ? "" : " - set " + vm.set_id));
+  _setText(sh.meta, vm.meta_text);
   const selectedRow = vm.rows.find((r) => r.is_selected);
   _setAttr(sh.clear, "aria-disabled", selectedRow ? "false" : "true");
   _setAttr(sh.clear, "data-active", selectedRow ? "1" : "0");
@@ -586,11 +773,13 @@ function _render(ctl) {
   const all = _chipFor(ctl, "ALL");
   _setText(all, "All " + count);
   _setAttr(all, "aria-pressed", ctl.filter === "ALL" ? "true" : "false");
+  _setAttr(all, "title", vm.filters.all_title);
   for (const o of vm.filters.origins) {
     const chip = _chipFor(ctl, o.label);
     _setText(chip, o.label + " " + o.count);
     _setAttr(chip, "aria-pressed", ctl.filter === o.label ? "true" : "false");
     _setAttr(chip, "aria-disabled", o.count === 0 ? "true" : "false");
+    _setAttr(chip, "title", o.title);
   }
 
   // Rows: keyed by comp_id, built once, painted in place.
@@ -643,11 +832,20 @@ function _fetchJson(ctl, url, init) {
     .finally(() => { if (timer !== null) clearTimeout(timer); });
 }
 
+// S144-U-862: ctl.wrote counts the picks the server has stored. A book read
+// that went on the wire before the latest one landed may answer with the book
+// from before it, so a caller that needs the book after the pick waits for
+// that read to settle and reads again; it never joins it. (The early reply
+// still paints: it is no older than what is on screen, and the card stays
+// busy until the fresh read lands.)
 function _refresh(ctl) {
   if (ctl.destroyed) return Promise.resolve();
-  if (ctl.inflight) return ctl.inflight;
+  if (ctl.inflight) {
+    if (ctl.inflight.gen === ctl.wrote) return ctl.inflight;
+    return ctl.inflight.then(() => _refresh(ctl));
+  }
   const url = ctl.mock ? COMPBOOK_MOCK_URL : COMPBOOK_URL;
-  ctl.inflight = _fetchJson(ctl, url)
+  const req = _fetchJson(ctl, url)
     .then((data) => {
       if (ctl.destroyed) return;
       if (!_isObj(data)) throw new Error("bad payload");
@@ -669,7 +867,9 @@ function _refresh(ctl) {
       ctl.inflight = null;
       if (!ctl.destroyed) _render(ctl);
     });
-  return ctl.inflight;
+  req.gen = ctl.wrote;
+  ctl.inflight = req;
+  return req;
 }
 
 const PICK_FAILED = "Could not save the selection";
@@ -699,7 +899,10 @@ function _pick(ctl, compId) {
     if (_num(p.set_id) !== null) body.set = p.set_id;
     done = _fetchJson(ctl, COMPBOOK_SELECT_URL, {
       method: "POST", headers, body: JSON.stringify(body),
-    }).then(() => _refresh(ctl));
+    }).then(() => {
+      ctl.wrote += 1; // any book read already on the wire predates this pick
+      return _refresh(ctl);
+    });
   }
   return done
     .catch((e) => {
@@ -738,14 +941,23 @@ export function mountTftCompBook(containerEl, state, opts) {
     ctl = {
       el: containerEl, doc, shell, phase, payload: { status: "warming" }, filter: "ALL",
       pickFailed: false, stale: false, busy: false, sig: "", inflight: null, destroyed: false,
-      rows: new Map(), chips: new Map(), open: new Set(), timers, timer: null, activeId: null,
+      rows: new Map(), chips: new Map(), open: new Set(), shut: new Set(), pickedId: null, wrote: 0,
+      timers, timer: null, activeId: null,
       mock: opts && opts.mock !== undefined ? Boolean(opts.mock) : _isMockPage(doc),
       fetchImpl: (opts && opts.fetchImpl) || ((u, i) => fetch(u, i)),
       onPick: null, onToggle: null,
     };
     ctl.onPick = (id) => { _pick(ctl, id); };
+    // S144-U-861: "Hide" on the picked row hides it. It used to add the
+    // row to the hand-expanded set, so the row stayed open (the pick keeps
+    // it open) and then stayed open after the pick moved on or was cleared.
     ctl.onToggle = (id) => {
-      if (ctl.open.has(id)) ctl.open.delete(id);
+      const picked = id === ctl.pickedId;
+      const isOpen = picked ? !ctl.shut.has(id) : ctl.open.has(id);
+      if (isOpen) {
+        ctl.open.delete(id);
+        if (picked) ctl.shut.add(id);
+      } else if (picked) ctl.shut.delete(id);
       else ctl.open.add(id);
       _render(ctl);
     };

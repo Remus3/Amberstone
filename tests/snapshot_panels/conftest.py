@@ -94,6 +94,47 @@ _ARCHETYPE_PICK_FIXTURE = {
 # before this existed. A test that wants a populated chip calls
 # mock_server.set_draft_elo(DRAFT_ELO_BAD_BAND) and resets it afterwards, so
 # every other snapshot page keeps rendering the empty chip it always did.
+# S144-U-840: deterministic /api/health/all answer. Shape mirrors
+# dashboard/routes_state.py _serve_health_all: one key per block it writes
+# (test_health_dot_real_rollup_s144u840.py pins the key set against that
+# source), each block in the shape its own probe answers - rc = a trimmed
+# ops/runtime/health.json, vision = vision /health, daemon_slayer = DS /health
+# plus the route's "alive", the informational counters at zero. A healthy
+# green, so an unrouted page paints the footer dot as a real answer would,
+# never the Y-13 "not measured" ring. Before this the route answered the
+# /api/health shape. A test that wants another verdict routes the path
+# itself. Values are synthetic (RM-906).
+HEALTH_ALL_ROLLUP = {
+    "rc": {"alive": True, "pid": 9999, "mode": "client", "has_game": False,
+           "last_reload_ok": True, "booting": False,
+           "updated_at": "2026-01-01T00:00:00+00:00"},
+    "vision": {"alive": True, "model": "vision-model", "api_key_ok": True,
+               "uptime_s": 1800, "workers": 4},
+    "daemon_slayer": {"status": "ok", "engine_version": "1.2.3",
+                      "patch": "16.1.1", "champions": 172, "items": 1234,
+                      "alive": True},
+    "supervisor": {"pid": 9998, "run_id": "abcdef0123456",
+                   "locked_at": "2026-01-01T00:00:00+00:00",
+                   "oslock_present": True},
+    "rc_version": "9.8.7",
+    "cost": {"banner": "ok", "today_usd": 0.42},
+    "agent6": {"last_outcomes": [], "status": "green"},
+    "rc_fatal": {"count": 0, "last_at": None, "recent": []},
+    "rc_fatal_recent": False,
+    "rc_fatal_age_s": None,
+    "coaching_data_lock": {"file_lock_failures": 0,
+                           "file_lock_release_failures": 0,
+                           "thread_lock_timeouts": 0,
+                           "degradation_episodes": 0},
+    "liveclient_subresource_failures": {},
+    "obs_keep_warm_grab_failures": {"no_reply": 0, "source_missing": 0,
+                                    "request_failed": 0, "bad_payload": 0},
+    "rc_heartbeat_age_s": 1.0,
+    "rc_stale": False,
+    "why": [],
+    "status": "green",
+}
+
 DRAFT_ELO_BAD_BAND = {
     "ok": True,
     "ally": {"champs": [24, 64, 103, 22, 412], "total": -21.0},
@@ -240,7 +281,10 @@ def _make_handler(store: dict, closing: threading.Event) -> type:
                 self._send_sse()
             elif p == "/api/state":
                 self._send_json(store["data"])
-            elif p in ("/api/health", "/api/health/all"):
+            elif p == "/api/health/all":
+                # S144-U-840: the rollup shape, not the /api/health one.
+                self._send_json(HEALTH_ALL_ROLLUP)
+            elif p == "/api/health":
                 mode = store["data"].get("mode_key", "client")
                 self._send_json({
                     "alive": True, "pid": 9999, "mode": mode,

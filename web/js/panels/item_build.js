@@ -414,6 +414,12 @@ function _renderDsPicks(raw) {
 
 function renderItemBuild(p) {
   if (!_isObj(p)) p = {};
+  // S144-U-660: TFT has no League item build. A TFT coach's `items` is an
+  // advice sentence ("BF Sword+Guinsoos on Yunara (AP carry), Bramble on
+  // Diana (tank), ..."), which the owned strip split into League tiles - a
+  // live-game imperative (B4) in the DOM, one tile captioned as Bramble
+  // Vest 800g. A TFT payload is read as empty, so every strip clears.
+  if (p.mode === "tft") p = {};
   _lastItemBuildState = p;
   // Update header label with champion + active variant.
   _updateItemBuildHeader(p.champion, state.mode);

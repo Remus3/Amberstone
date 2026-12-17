@@ -187,8 +187,11 @@ def test_teams_scores_and_the_coach_block_agree():
     assert kills["ORDER"] == deaths["CHAOS"] == 36
     assert kills["CHAOS"] == deaths["ORDER"] == 34
     # The coach block's own values (dashboard/_state_builder.py keeps them,
-    # the merge only fills blanks) agree with the liveclient block.
-    assert coach["game_time"] == lc["game_time"]
+    # the merge only fills blanks) agree with the liveclient block. The SR
+    # coach serves its clock as game_time_s only, no "M:SS" string
+    # (S144-U-723, fixtures/sr.json).
+    assert coach["game_time_s"] == lc["game_time_s"]
+    assert "game_time" not in coach
     assert coach["champion"] == lc["champion"]
     assert coach["level"] == lc["level"]
     assert coach["items"] == lc["owned_items"]
@@ -230,8 +233,8 @@ def test_overlay_stats_panel_reads_the_producer_values(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.body.dataset.shell === 'overlay'"
-            " && (document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0", timeout=10_000)
+            " && (document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'", timeout=10_000)
         page.wait_for_function(
             "(() => { const m = document.getElementById('am-statspanel');"
             " return !!m && !m.hidden; })()", timeout=10_000)

@@ -35,6 +35,9 @@ ADV_FIXTURES = [
 # S144-U-265: so is the never-rendered NEXT panel
 # (test_next_panel_retired.py).
 GAME_PANELS = ["right-now", "item-build"]
+# S144-U-660: fixtures that are a live game with no :2999 feed (the real
+# standalone TFT row), where B4 forbids a coach imperative on the page.
+_B4_LIVE = {"tft"}
 
 
 @pytest.mark.parametrize("fixture_name", FIXTURES)
@@ -67,15 +70,31 @@ def test_panels(fixture_name, mock_server, pw_browser):
         # a separate test if needed.
         url = mock_server.url + "/#last-match"
         page.goto(url, wait_until="domcontentloaded", timeout=15_000)
+        # S144-U-660: a live-game fixture (the real TFT row) moves the router
+        # to active-match, so the same override covers that view too.
         page.add_style_tag(content="""
-          body[data-view="last-match"] main { display: block !important; }
+          body[data-view="last-match"] .coaching-grid { display: block !important; }
           body[data-view="last-match"] #view-last-match { display: none !important; }
+          body[data-view="active-match"] .coaching-grid { display: block !important; }
+          body[data-view="active-match"] #view-active-match { display: none !important; }
         """)
 
         # For game fixtures, wait until #rn-action shows coaching text (not "-").
         # SSE delivers health+state immediately; typical latency < 200 ms.
         # For lobby the action stays "-"; just let the event loop settle.
-        if fixture_name != "lobby":
+        # S144-U-660: tft.json is the served standalone-client row (LCU
+        # InProgress, no :2999 feed), a LIVE game, so B4 keeps #rn-action at
+        # "-" (its action is null as served, and the client gate blanks it
+        # anyway). Wait for the envelope to land instead: body[data-mode]
+        # and the Item Build strip's first render.
+        if fixture_name in _B4_LIVE:
+            page.wait_for_function(
+                f"document.body.dataset.mode === '{fixture_name}'"
+                " && document.getElementById('ib-owned')?.dataset.tilesSig"
+                " !== undefined",
+                timeout=8_000,
+            )
+        elif fixture_name != "lobby":
             page.wait_for_function(
                 "(document.querySelector('#rn-action')?.textContent?.trim() || '') !== '-'",
                 timeout=8_000,
@@ -91,8 +110,15 @@ def test_panels(fixture_name, mock_server, pw_browser):
             )
             el.screenshot(path=str(SCREENSHOTS / f"{panel_id}_{fixture_name}.png"))
 
-        # Game fixtures: verify meaningful coaching content rendered.
-        if fixture_name != "lobby":
+        # Game fixtures: verify meaningful coaching content rendered; a
+        # live no-feed fixture shows no coach imperative (B4).
+        if fixture_name in _B4_LIVE:
+            action = page.locator("#rn-action").inner_text()
+            assert action.strip() == "-", (
+                f"live-game imperative painted (fixture={fixture_name}): "
+                f"{action!r}"
+            )
+        elif fixture_name != "lobby":
             action = page.locator("#rn-action").inner_text()
             assert action.strip() and action.strip() != "-", (
                 f"#rn-action placeholder not replaced (fixture={fixture_name})"
@@ -137,7 +163,7 @@ def test_adversarial(fixture_name, mock_server, pw_browser):
         # Game Review; the legacy "show main panels" contract this test
         # relies on requires nullifying the s219 hide rules.
         page.add_style_tag(content="""
-          body[data-view="last-match"] main { display: block !important; }
+          body[data-view="last-match"] .coaching-grid { display: block !important; }
           body[data-view="last-match"] #view-last-match { display: none !important; }
         """)
         # Give SSE + initial render a moment to settle. No content guarantee.

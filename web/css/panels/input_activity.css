@@ -546,7 +546,25 @@ footer .prefs-chip {
   letter-spacing: 0.08em;
   font-weight: 700;
   text-transform: uppercase;
+  /* S144-U-939: the chip is a <button> (main.js _refreshPrefsChip), so it
+   * takes the footer's face and line box, not the UA button's (RM-1010
+   * parity), plus the RM-1009 --hit-min click band and 2px --accent ring
+   * of header.css `footer .footer-btn`. */
+  font-family: inherit;
+  line-height: 1;
+  margin: 0;
+  position: relative;
+  cursor: pointer;
 }
+footer .prefs-chip::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  top: 50%;
+  height: var(--hit-min);
+  transform: translateY(-50%);
+}
+footer .prefs-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 footer .prefs-chip:hover { background: var(--bad-soft); color: var(--bad); }
 
 /* ----- Reduced motion - respect OS preference ------------------- */
@@ -565,7 +583,7 @@ footer .prefs-chip:hover { background: var(--bad-soft); color: var(--bad); }
   /* The top bar only (S144-U-176); `body > header` so it still beats
    * header.css's `body > header` rule, which loads before this file. */
   body > header { gap: 10px; padding: 6px 16px; }
-  main         { gap: 14px; padding: 4px 14px 12px 14px; }
+  .coaching-grid { gap: 14px; padding: 4px 14px 12px 14px; }
   .panel       { border-radius: 12px; }
   .panel-head  { padding: 8px 14px 4px 14px; }
   .panel-body  { padding: 4px 14px 10px 14px; }
@@ -577,7 +595,7 @@ footer .prefs-chip:hover { background: var(--bad-soft); color: var(--bad); }
 
 /* Very narrow (half-screen window) - drop the 3-col main grid to 2. */
 @media (max-width: 1280px) {
-  main {
+  .coaching-grid {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr 1fr 1fr;
   }

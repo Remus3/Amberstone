@@ -139,7 +139,7 @@ body[data-view="home"] header .vis-pill.hidden {
  * stays pinned at viewport bottom because body is `height: 100%` with
  * footer as the last flex child - its Y position doesn't move when
  * its predecessors disappear. */
-body[data-zen="1"] main {
+body[data-zen="1"] .coaching-grid {
   grid-template-columns: 1fr 1.2fr;
 }
 body[data-zen="1"] .panel-adaptation,

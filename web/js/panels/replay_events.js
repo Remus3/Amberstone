@@ -23,17 +23,35 @@
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
+import { _resolveChampId, champDisplayName } from '../lib/items_index.js';
 
 const _LS_INCLUDE_KEY = "rc-replay-events-include";
 
-// Resolve DDragon champion portrait URL. Mirrors the
-// alphanumeric-strip normalisation of web/js/lib/items_index.js
-// (a deleted panel carried the original) - load-bearing for punctuation in display
-// names (Kai'Sa -> KaiSa, Cho'Gath -> Chogath). CHAMPS.version is
-// async-hydrated from /data/champions_index.json; default 16.10.1.
+// S144-U-623: the route's actor_champion / victim_champion is the
+// participants.champion_name the rewind store holds, which is the Match-V5
+// championName: an id-like token ("MonkeyKing", "Kaisa", "FiddleSticks",
+// "Renata"), not the name a person reads. The chip resolves it through the
+// champion index (_resolveChampId: "FiddleSticks" -> "Fiddlesticks", the
+// DDragon file) and paints the index's display name ("Wukong", "Kai'Sa",
+// "Renata Glasc"). A token the index does not hold yet (it loads async)
+// keeps the alphanumeric-strip normalisation of web/js/lib/items_index.js
+// for the file and the raw token for the text, and the ribbon repaints
+// when the index lands (wireReplayEventsOnce).
+function _champFileId(champName) {
+  return _resolveChampId(champName)
+    || String(champName || "").replace(/[^a-zA-Z0-9]/g, "");
+}
+
+function _champText(champName) {
+  const cid = _resolveChampId(champName);
+  return cid ? champDisplayName(cid) : String(champName || "");
+}
+
+// Resolve DDragon champion portrait URL. CHAMPS.version is
+// async-hydrated from /data/champions_index.json.
 function _portraitUrl(champName) {
   const ver = (CHAMPS && CHAMPS.version) || DDRAGON_FALLBACK_VERSION;
-  const clean = String(champName || "").replace(/[^a-zA-Z0-9]/g, "");
+  const clean = _champFileId(champName);
   if (!clean) return "";
   return `/data/ddragon/${ver}/img/champion/${clean}.png`;
 }
@@ -61,12 +79,23 @@ const _RE = {
   // that match is the ribbon's and it has frames to seek.
   scrubMatchId: null,
   scrubFrames:  0,
+  // S144-U-623: the rows markup last written to the list ("" when empty).
+  rowsHtml: "",
 };
 
 const FLAG_LABEL = "you flagged";
 const NOTE_PLAIN  = "No timeline events for this match.";
 const NOTE_FAILED = "No timeline events - the match did not load.";
 const NOTE_LOADING = "Loading timeline events...";
+// S144-U-947: the events request failed (a non-2xx other than the route's
+// 404 "match_id not found", a refused or timed-out request, or a body that
+// is not {ok: true, events: [...]}). It used to read NOTE_PLAIN with a
+// count of 0, a false "this match has no events" for a stored timeline,
+// and a request that never answered held NOTE_LOADING for good.
+// Guard: tests/snapshot_panels/test_replay_events_unavailable_s144u947.py.
+const NOTE_UNAVAILABLE = "Timeline events unavailable right now.";
+// The guarded_fetch.js GUARDED_TIMEOUT_MS figure.
+const EVENTS_TIMEOUT_MS = 15 * 1000;
 // S144-U-188: shown over rows that cannot seek (their buttons disabled).
 const HINT_PENDING  = "These rows jump the scrubber once the match loads.";
 const HINT_NOFRAMES = "No timeline frames are stored for this match, so these rows cannot jump the scrubber.";
@@ -174,7 +203,7 @@ function _chipHtml(pid, champ, name, prefix) {
     const img = src
       ? `<img class="replay-events-portrait" src="${_escHtml(src)}" alt="" onerror="this.style.display='none'">`
       : "";
-    const html = `${img}<span class="replay-events-chip-text">${_escHtml(safePrefix + champ)}</span>`;
+    const html = `${img}<span class="replay-events-chip-text">${_escHtml(safePrefix + _champText(champ))}</span>`;
     const title = name ? `${name} (P${pid})` : `P${pid}`;
     return { html, title };
   }
@@ -262,7 +291,9 @@ function _renderEvents() {
   const flags  = _RE.flags || [];
   const loading = _RE.note === NOTE_LOADING;
   // S144-U-187: "-" (no data yet) while loading, never a count of 0.
-  count.textContent = loading ? "-" : String(events.length);
+  // S144-U-947: and "-" (no data) when the request failed.
+  count.textContent = (loading || _RE.note === NOTE_UNAVAILABLE)
+    ? "-" : String(events.length);
   empty.textContent = _RE.note || NOTE_PLAIN;
   if (loading) list.setAttribute("aria-busy", "true");
   else {
@@ -271,14 +302,25 @@ function _renderEvents() {
     const section = document.getElementById("replay-events-section");
     if (section) section.style.minHeight = "";
   }
+  // S144-U-776: an emptied list is aria-hidden, so the empty line is the
+  // one thing the section says (not "Timeline, list, 0 items" beside it);
+  // not [hidden], which would drop the section's flex gap and move the
+  // empty line. Guard:
+  // tests/snapshot_panels/test_replay_list_table_names_s144u776.py.
   if (!events.length && !flags.length) {
+    _RE.rowsHtml = "";
     list.innerHTML = "";
+    list.setAttribute("aria-hidden", "true");
     empty.hidden = false;
   } else {
+    list.removeAttribute("aria-hidden");
     empty.hidden = true;
     // Rebuilt only on a fetch resolve (never on a timer), matching the
     // pre-RM-638 render; the delegated seek listeners survive the rebuild.
-    list.innerHTML = _rowsHtml(events, flags);
+    // S144-U-623: and on a champion-index landing that changes a chip
+    // (_repaintForChampIndex), which compares against this string.
+    _RE.rowsHtml = _rowsHtml(events, flags);
+    list.innerHTML = _RE.rowsHtml;
   }
   // S144-U-188: on both branches, so an emptied ribbon drops the hint too.
   _applySeekable();
@@ -432,24 +474,44 @@ export function loadReplayEvents(matchId) {
   const includeParam = [..._RE.include].sort().join(",");
   const url = `/api/replay/events?match_id=${encodeURIComponent(matchId)}` +
               (includeParam ? `&include=${encodeURIComponent(includeParam)}` : "");
-  fetch(url, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
-    .then((d) => {
-      if (!fresh()) return;
-      _RE.note = null;
-      if (!d || !d.ok) {
-        _RE.events = [];
-        _RE.flags = [];
-      } else {
-        _RE.events = d.events || [];
-        _RE.flags = Array.isArray(d.you_flagged) ? d.you_flagged : [];
+  // S144-U-947: aborted after EVENTS_TIMEOUT_MS, so a request that never
+  // answers settles as failed instead of holding NOTE_LOADING for good.
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), EVENTS_TIMEOUT_MS) : null;
+  const opts = { headers: { "Accept": "application/json" } };
+  if (ctl) opts.signal = ctl.signal;
+  fetch(url, opts)
+    .then((r) => {
+      // The route's 404 is "match_id not found": the store holds no
+      // timeline for this match, which is the plain note, not a failure.
+      if (r && r.status === 404) {
+        releaseBody(r);
+        return { ok: true, events: [] };
       }
+      if (!r || !r.ok) {
+        releaseBody(r);
+        throw new Error("http " + (r ? r.status : "?"));
+      }
+      return r.json();
+    })
+    .then((d) => {
+      if (timer) clearTimeout(timer);
+      if (!fresh()) return;
+      if (!d || typeof d !== "object" || d.ok !== true
+          || !Array.isArray(d.events)) {
+        throw new Error("unusable events body");
+      }
+      _RE.note = null;
+      _RE.events = d.events;
+      _RE.flags = Array.isArray(d.you_flagged) ? d.you_flagged : [];
       _renderEvents();
     })
     .catch((err) => {
+      if (timer) clearTimeout(timer);
       if (!fresh()) return;
       try { console.warn("[replay-events] fetch failed:", err); } catch (_) {}
-      _RE.note = null;
+      _RE.note = NOTE_UNAVAILABLE;
       _RE.events = [];
       _RE.flags = [];
       _renderEvents();
@@ -504,10 +566,30 @@ function _seekFromRow(target) {
  * (delegated, so it survives every _renderEvents innerHTML rebuild).
  * Idempotent - safe to call from _replayViewWireOnce on every activation.
  */
+// S144-U-623: the chips' file ids and display names read the champion index,
+// which loads async, so a ribbon listed before it landed showed the raw
+// Match-V5 token ("MonkeyKing") until the next pick. On either index event
+// the rows are rebuilt only when their markup changes, and a keyboard user's
+// focused row (the rows are fresh nodes) is focused again at the same index.
+function _repaintForChampIndex() {
+  const list = document.getElementById("replay-events-list");
+  if (!list || !_RE.rowsHtml) return;
+  if (_rowsHtml(_RE.events || [], _RE.flags || []) === _RE.rowsHtml) return;
+  const rows = Array.from(list.querySelectorAll(".replay-events-row"));
+  const at = rows.indexOf(document.activeElement);
+  _renderEvents();
+  if (at >= 0) {
+    const again = list.querySelectorAll(".replay-events-row")[at];
+    if (again) again.focus();
+  }
+}
+
 export function wireReplayEventsOnce() {
   if (_wired) return;
   _wired = true;
   _RE.include = _loadInclude();
+  document.addEventListener("rc:champs-ready", _repaintForChampIndex);
+  document.addEventListener("rc:champ-aliases-ready", _repaintForChampIndex);
   const list = document.getElementById("replay-events-list");
   if (list) {
     list.addEventListener("click", (e) => _seekFromRow(e.target));

@@ -64,6 +64,10 @@
   flex-direction: column;
   gap: 10px;
 }
+/* S144-U-774: an empty series hides the list (branch_review.js), so the card
+ * never exposes "list, 0 items" beside its own empty line. The display:flex
+ * above would otherwise beat the user-agent [hidden] rule. */
+.lm-br-list[hidden] { display: none; }
 
 /* One decision moment. The clock column is fixed-width so the timeline reads
  * as a column at a glance instead of ragging with the label lengths. */

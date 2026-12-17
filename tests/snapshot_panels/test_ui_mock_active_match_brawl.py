@@ -24,7 +24,7 @@ uiux, RM-969).
    leaves the chip hidden, as the live default-OFF path does.
 
 Drive path: /?ui_mock=1&mode=<m>#active-match with an empty /api/state; the
-landed render stamps "phase InProgress" into #am-sub.
+landed render stamps data-am-state="live" on #am-sub.
 """
 import json
 from pathlib import Path
@@ -63,8 +63,8 @@ def _open(pw_browser, mock_server, mode: str):
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     return ctx, page, errors
@@ -91,7 +91,7 @@ def test_brawl_ui_mock_renders_the_served_brawl_state(mock_server, pw_browser):
         # The clock is the merged liveclient game_time, never a dash.
         assert page.evaluate(
             "document.getElementById('am-sub').textContent"
-        ) == "BRAWL - Smolder - 11:00 - phase InProgress"
+        ) == "URF - Smolder - 11:00"  # S144-U-894: the feed names its game
         call = page.evaluate(
             "document.getElementById('am-call-body').innerText"
         )

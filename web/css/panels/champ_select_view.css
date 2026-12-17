@@ -242,6 +242,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* S144-U-705: one empty-slot tone for every "?"; each box sizes it on the
+ * v2.1 scale. Guard: s144u705 pin. */
+.csv-mypick-icon, .csv-pb168-icon, .csv-bench-cell-icon, .csv-duo-cell-icon,
+.csv-arena-cell-icon { color: var(--text-dim); line-height: 1; }
 .csv-mypick-icon {
   width: 88px;
   height: 88px;
@@ -254,9 +258,9 @@
   margin: 0;
   flex: 0 0 auto;
   overflow: hidden;
+  font-size: var(--fs-display);
 }
 .csv-mypick-icon img { width: 100%; height: 100%; object-fit: cover; }
-.csv-mypick-icon.empty { color: var(--text-faint); font-size: 49px; }
 .csv-mypick-icon.locked { border-color: var(--good); }
 .csv-mypick-icon.hovering { border-color: var(--warn); }
 
@@ -1068,6 +1072,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: var(--fs-md);
 }
 .csv-pb168-icon img { width: 100%; height: 100%; object-fit: cover; }
 /* S144-U-318 (d): the PICK / BAN cell names the DDragon display name now
@@ -1726,6 +1731,7 @@
   box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good), 0 2px 10px rgba(74, 222, 128, 0.35);
 }
 .csv-bench-cell.is-pending:focus-visible { box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good); }
+/* S144-U-703: the "?" centred and whole. Guard: s144u703 pin. */
 .csv-bench-cell-icon {
   width: 48px;
   height: 48px;
@@ -1733,6 +1739,10 @@
   background: var(--surface-3);
   overflow: hidden;
   border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-md);
 }
 .csv-bench-cell-icon img { width: 100%; height: 100%; object-fit: cover; }
 .csv-bench-empty {
@@ -1764,15 +1774,6 @@
  * stayed a 0-height flex item that added a phantom gap.
  * Guard: tests/snapshot_panels/test_hidden_display_contract.py. */
 .csv-sugg-section[hidden] { display: none; }
-.csv-sugg-row-label {
-  /* UI scale v2.1 (audit MUST FIX): 11 -> --fs-xs (16). */
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-  padding: 0 2px;
-}
 .csv-sugg-empty {
   /* UI scale v2.1 (audit MUST FIX): 12 -> --fs-xs (16). */
   font-size: var(--fs-xs);
@@ -1795,11 +1796,6 @@
   text-transform: uppercase;
   color: var(--good);
   padding: 0 2px 2px;
-}
-.csv-counter-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 .csv-counter-pick {
   display: grid;
@@ -2225,6 +2221,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* S144-U-878: on a build row 200 px is the pill's minimum. The fixed
+ * pill cut "Lethal Tempo (On-Hit)" (212 / 198 px); it now grows to one
+ * line while the meta holds it, else wraps inside (never elides). */
+.csv-build-meta > .csv-build-badge {
+  width: max-content;
+  min-width: min(var(--csv-badge-w), 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .csv-build-badge-onhit       { color: #67e8f9; background: #082f3a; border-color: #1e6b80; }
 .csv-build-badge-crit        { color: #fca5a5; background: #2a1010; border-color: #b8410c; }
 .csv-build-badge-ap          { color: #c4b5fd; background: #1f1a30; border-color: #6d4ed1; }
@@ -2321,6 +2328,12 @@
   overflow: hidden;
   height: 2.3em;
   min-width: 0;
+  /* S144-U-878: a hidden (failed) icon never moves the name into the
+   * 30 px disc column. */
+  grid-column: 2;
+}
+.csv-build-rune-main > .csv-build-rune-keystone {
+  grid-column: 1;
 }
 /* s209 v2: stack summoners vertically - D (slot 0) on top of F (slot 1)
  * - matches the in-client layout the operator sees alongside the build.
@@ -2342,14 +2355,20 @@
  * swapped the second summoner (Heal -> Cleanse vs CC, Heal -> Barrier vs
  * burst), the swapped icon gets a colored ring + a small lightning
  * dot in the corner so the operator notices at a glance. Title attr
- * carries the swap reason. */
+ * carries the swap reason.
+ * S144-U-786: an img draws no ::after, so the badge lives on the
+ * span.csv-build-spell-swap wrapper; its "!" has an empty alt text. */
 .csv-build-spell.is-swapped {
   border-color: var(--warn);
   box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.4);
   position: relative;
 }
-.csv-build-spell.is-swapped::after {
-  content: "!";
+.csv-build-spell-swap {
+  position: relative;
+  display: flex; /* no line box: the wrapper stays the 20px slot */
+}
+.csv-build-spell-swap::after {
+  content: "!" / "";
   position: absolute;
   top: -4px;
   right: -4px;
@@ -2370,6 +2389,20 @@
    * spell slot - a micro-affordance, not readable copy; --fs-xs floor N/A. */
   font-size: 11px;
   color: var(--text-faint);
+}
+/* S144-U-784: the no-icon slot names its spell with this visually hidden
+ * word (its "?" glyph is aria-hidden), so the 20px slot keeps its size. */
+.csv-build-spell-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 .csv-build-runes {
   /* UI scale v2.1 (item 202 audit MUST FIX): 12 -> --fs-xs (16) floor. */
@@ -2701,8 +2734,7 @@
   border: 1px solid var(--border);
   overflow: hidden;
   display: flex; align-items: center; justify-content: center;
-  color: var(--text-faint);
-  font-size: 29px;
+  font-size: var(--fs-lg);
 }
 .csv-duo-cell-icon img { width: 100%; height: 100%; object-fit: cover; }
 .csv-duo-cell-tag {
@@ -2898,6 +2930,7 @@
  * --text-dim ("?" inherits it; the "-" name override sits after the name
  * block below), no fade. Opacity 0.55 put "-" at 4.42:1 on arcane. */
 .csv-arena-cell.is-empty { border-style: dashed; color: var(--text-dim); }
+/* S144-U-700: the "?" centred and whole. Guard: s144u700 pin. */
 .csv-arena-cell-icon {
   width: 32px;
   height: 32px;
@@ -2905,6 +2938,10 @@
   background: var(--surface-3);
   border: 1px solid var(--border);
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-sm);
 }
 .csv-arena-cell-icon img { width: 100%; height: 100%; object-fit: cover; }
 .csv-arena-cell-name {
@@ -2941,21 +2978,7 @@
   line-height: 1.2;
 }
 .csv-arena-cell-lock { color: var(--good); font-size: var(--fs-xs); font-weight: 800; }
-.csv-arena-cell-timer {
-  /* s214: per-cell timer removed; .csv-arena-cell-timer rule retained
-   * for ABI continuity with the SR caller signature (timerEndMs arg).
-   * If a future redesign re-introduces a per-cell countdown here, the
-   * font-size should bump to var(--fs-xs) per v2.1 floors. */
-  color: #22d3ee;
-  font-size: var(--fs-xs);
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  text-shadow:
-    -1px -1px 0 #000,
-     1px -1px 0 #000,
-    -1px  1px 0 #000,
-     1px  1px 0 #000;
-}
+/* S144-U-700: .csv-arena-cell-timer dropped; nothing has drawn it since s214. */
 
 /* QA 2026-07-03 slice A (B15): the Ally-Picks-by-Role mirror rules were
  * removed with the panel (it duplicated the ALLIES card). */

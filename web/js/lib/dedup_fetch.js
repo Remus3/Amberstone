@@ -29,6 +29,13 @@
 //     threw "Body has already been consumed".)
 //   - Errors propagate to all waiters; eviction is immediate on reject so the
 //     next fetch retries fresh (no stuck negative cache).
+//   - A request still pending DEDUP_MAX_JOIN_MS after it started is not
+//     joined: the next caller starts a fresh request, which takes over the
+//     key (the old one's waiters keep waiting on it, and its late settle
+//     never evicts the newer entry). Before (S144-U-632), a request that
+//     never answered was handed to every later caller for the page life,
+//     so a caller's own timeout-and-retry (champ_select's user variants,
+//     item_build's list) waited on the same hang forever.
 //   - Coalescing a non-GET is only right for a read-only endpoint (the wired
 //     POSTs /api/loadout/list and /api/loadout/rune-pages are reads). Never
 //     route a mutating request through this helper.
@@ -45,6 +52,12 @@ const _inflight = new Map();
 // a huge one is capped (setTimeout overflows past 2^31-1 ms and fires at once).
 const _DEFAULT_TTL_MS = 100;
 export const DEDUP_MAX_TTL_MS = 10000;
+
+// A pending request older than this is not joined (see the contract above).
+// 5 s is 30x the typical 50-150 ms answer, far past the render-storm window
+// the coalescing exists for, and below every caller's own timeout (item_build
+// 8 s, champ_select 15 s), so a caller's retry always reaches the network.
+export const DEDUP_MAX_JOIN_MS = 5000;
 
 // Grace TTL for one call. Test-visible.
 export function _dedupTtlFor(init) {
@@ -134,13 +147,15 @@ export function dedupFetch(url, init) {
     return fetch(url, _fetchInit(init));
   }
   const existing = _inflight.get(key);
-  if (existing) {
+  if (existing && (existing.settled
+      || Date.now() - existing.startedAt < DEDUP_MAX_JOIN_MS)) {
     return existing.promise.then(_cloneOf);
   }
   const ttlMs = _dedupTtlFor(init);
-  const entry = { promise: null };
+  const entry = { promise: null, startedAt: Date.now(), settled: false };
   entry.promise = fetch(url, _fetchInit(init)).then(
     (resp) => {
+      entry.settled = true;
       // Evict after TTL so back-to-back identical fetches within the grace
       // window still coalesce. The resp held here is the master; it is never
       // returned or read - every caller receives a clone.

@@ -43,10 +43,10 @@ TIMES = chr(0xD7)  # the grade-count separator, U+00D7
 DOT = chr(0xB7)  # the mode-count separator, U+00B7
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 
-# dashboard/builders.py `_load_match_rows` row keys.
+# dashboard/builders.py `_load_match_rows` row keys (game_mode: S144-U-896).
 ROW_KEYS = {
     "timestamp", "mode", "champion", "grade", "kda", "duration_s",
-    "kills", "deaths", "assists", "label", "win", "result",
+    "kills", "deaths", "assists", "label", "win", "result", "game_mode",
 }
 SUMMARY_KEYS = (
     "games", "started_at", "last_at", "time_played_s", "total_kda",
@@ -110,14 +110,14 @@ def test_session_fixture_rows_render_armed_with_the_stored_time(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.querySelectorAll('#session-matches li"
-            ".history-match-row').length > 0", timeout=10_000)
+            " > .history-match-row').length > 0", timeout=10_000)
         got = page.evaluate("""() => {
           const t = (id) => (document.getElementById(id) || {}).textContent;
           return {
             window: t('session-window'), games: t('session-games'),
             grades: t('session-grades'), modes: t('session-modes'),
             rows: [...document.querySelectorAll(
-              '#session-matches li.history-match-row')].map((li) => ({
+              '#session-matches li > .history-match-row')].map((li) => ({
                 role: li.getAttribute('role'),
                 time: (li.querySelector('.hmr-time') || {}).textContent,
               })),

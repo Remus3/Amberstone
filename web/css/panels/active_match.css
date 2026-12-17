@@ -240,6 +240,15 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   overflow-y: auto;
   padding: 14px;
 }
+/* S144-U-885: a pane body that scrolls with no control inside (the Coach
+ * call at 1280 wide, Mayhem at 1600) is a Tab stop; it draws the system
+ * ring, not the UA one (near-black here). Inset: .am-pane clips an outer
+ * ring, and the call lines carry no background to paint over it.
+ * Pin: test_implicit_scroll_stops_ring_s144u885.py. */
+#view-active-match .am-pane-body:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
 
 /* S144-U-245: the ?debug=1 zone-pressure readout (map_state.js), moved here
  * from grid.css with its node: the #minimap panel it sat in is inside the

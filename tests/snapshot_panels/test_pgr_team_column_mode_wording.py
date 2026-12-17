@@ -109,17 +109,25 @@ def test_an_arena_enrichment_without_teams_is_arena_whatever_the_row_mode():
         assert qr["wrong_team"] == [ARENA_TEAM_ROW], (enriched, qr)
 
 
-@pytest.mark.parametrize("mode", ["SR", "ARAM", "BRAWL"])
-def test_unenriched_non_arena_rows_keep_the_unavailable_line(mode):
+@pytest.mark.parametrize("mode,deaths_line", [
+    ("SR", True), ("BRAWL", True),
+    # 12 deaths is under the 15-death ARAM line (S144-U-923).
+    ("ARAM", False),
+])
+def test_unenriched_non_arena_rows_keep_the_unavailable_line(mode,
+                                                             deaths_line):
     """Positive control: the same 2/12/3 line on a non-Arena row keeps the
-    "Team data unavailable" line and both operator-side proxies."""
+    "Team data unavailable" line and the operator-side proxies its mode's
+    death line allows."""
     from dashboard.builders_last_match import _compute_quick_review
 
     qr = _compute_quick_review(_row(mode), [])
     texts = [r["text"] for r in qr["wrong_team"]]
-    assert texts == ["Team data unavailable",
-                     "Death count cost the team (12 deaths)",
-                     "Sub-1 KDA (0.42)"], texts
+    expected = ["Team data unavailable"]
+    if deaths_line:
+        expected.append("Death count cost the team (12 deaths)")
+    expected.append("Sub-1 KDA (0.42)")
+    assert texts == expected, texts
 
 
 # -- S144-U-498: the no-red-flags why names only checks the mode ran -------

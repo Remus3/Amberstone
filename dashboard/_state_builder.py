@@ -1085,7 +1085,9 @@ def build_state() -> dict:
             "ui_pulse_age_s": health.get("ui_pulse_age_s"),
             "game_poll_age_s": health.get("game_poll_worker_age_s"),
         },
-        "coach": coach,
+        # S144-U-678: after B4, on the served copy only - say when the
+        # mode's live coaching is switched off by policy.
+        "coach": _mark_policy_disabled(coach, mode_key),
         "liveclient": lc,
         "lcu": lcu_snapshot,
         "cs_archetype_pick": cs_archetype_pick,
@@ -1098,3 +1100,34 @@ def build_state() -> dict:
         "minimap_dots": minimap_dots,
         "zoi": zoi,
     })
+
+
+# S144-U-678: the policy key each coach-bearing mode_key is gated on. jade
+# (RM-141) and the legacy "game" key reuse the SR coach, which
+# core/sr_aram_worker.py gates on is_allowed("sr", "live_coaching"). A mode
+# with no coach (client, lobby, none) is absent and never marked.
+_POLICY_MODE = {"sr": "sr", "jade": "sr", "game": "sr", "aram": "aram",
+                "arena": "arena", "brawl": "brawl", "tft": "tft"}
+
+
+# Mark the SERVED coach row when its mode's live coaching is off. While
+# live_coaching is "disable" (config/feature_flags.json) the coach writes the
+# neutral placeholder and stops ticking, and B4 blanks the placeholder's
+# action / immediate while a game is live, so nothing on the row said
+# coaching was off. Asked per build of the policy authority
+# (core.feature_policy.is_allowed: hot-reloaded, never raises, defaults to
+# allow), never written into the artifact, so a coach that resumes inherits
+# no stale flag. Copy-not-mutate. Lazy import, as every other
+# feature_policy caller does.
+def _mark_policy_disabled(coach: object, mode_key: str | None) -> object:
+    if not isinstance(coach, dict):
+        return coach
+    policy_mode = _POLICY_MODE.get(str(mode_key or "").lower().strip())
+    if policy_mode is None:
+        return coach
+    from core import feature_policy
+    if feature_policy.is_allowed(policy_mode, "live_coaching"):
+        return coach
+    out = dict(coach)
+    out["coaching_disabled"] = True
+    return out

@@ -23,10 +23,22 @@ Rule pinned here, by COMPUTED value and real hit testing:
 - the edit-tag control is focusable, draws a solid >= 2px --accent ring
   under :focus-visible, and Enter on it opens the tag prompt;
 - its effective hit target (elementFromPoint walked out from its own
-  centre) is at least the resolved --hit-min tall, and it still owns its
-  own centre (the RM-338 sweep in test_lobby_hit_targets.py covers the
-  neighbours);
-- the rows do not grow and the page gains no horizontal overflow.
+  centre) is at least the resolved --hit-min WIDE and the full row pitch
+  (less 1 px) tall, and it still owns its own centre (the RM-338 sweep in
+  test_lobby_hit_targets.py covers the neighbours);
+- the rows do not grow past the 30 px empty slot and the page gains no
+  horizontal overflow.
+
+S144-U-801 re-seated the height half. This pin asked for a band at least
+--hit-min TALL while the rows sat at a 43 px pitch. A full Top 8 at that
+pitch scrolled the Lobby 70 px at 1920x920, so the rows came back to the
+30 px slot (34 px pitch). A 42 px tall band at a 34 px pitch would cover
+the next row's tag, so a click on one tag's bottom edge would edit
+another member's tag. Ruling (docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md): in
+a stacked list a row control's band is the pitch tall and --hit-min wide.
+MEASURED after: the tag band is 126x34 on this 3-entry seed at 1920x1080.
+test_lobby_top8_full_fits_baseline_s144u801.py pins the same
+band, with no overlap, on all eight rows.
 """
 from tests.snapshot_panels.test_lobby_hit_targets import (
     _EFFECTIVE_EXTENT_JS,
@@ -134,16 +146,21 @@ def test_top8_tag_control_is_a_hit_min_target(mock_server, pw_browser):
         assert tok["hitMin"] >= 42, tok
         ext = page.evaluate(_EFFECTIVE_EXTENT_JS, _TAG)
         assert ext and ext.get("ownsCentre"), ext
-        assert ext["height"] >= tok["hitMin"], (ext, tok)
+        assert ext["width"] >= tok["hitMin"], (ext, tok)
         geo = page.evaluate(r"""
         () => ({
           rows: Array.from(document.querySelectorAll(
             '#lv-top8-list .lv-top8-row')).map(
               (r) => Math.round(r.getBoundingClientRect().height)),
+          tops: Array.from(document.querySelectorAll(
+            '#lv-top8-list .lv-top8-row')).map(
+              (r) => r.getBoundingClientRect().top),
           overflowX: document.documentElement.scrollWidth > innerWidth,
         })
         """)
-        assert max(geo["rows"]) <= 39, geo
+        pitch = min(b - a for a, b in zip(geo["tops"], geo["tops"][1:]))
+        assert ext["height"] >= pitch - 1, (ext, pitch)
+        assert max(geo["rows"]) <= 30, geo
         assert geo["overflowX"] is False, geo
     finally:
         page.close()

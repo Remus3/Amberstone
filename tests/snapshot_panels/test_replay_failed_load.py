@@ -39,6 +39,15 @@ import pytest
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOCK = Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock" / "replay.json"
+# S144-U-655: the grid paints the display name of the store token.
+_NAMES = json.loads((Path(__file__).resolve().parents[2] / "web" / "data"
+                     / "champions_index.json").read_text(encoding="utf-8"))["nameById"]
+
+
+def _shown(token):
+    return _NAMES.get(token, token)
+
+
 _ROWS = "#replay-match-list .replay-match-row"
 _A = "MOCK_NORMAL_DRAFT_WIN"
 _B = "MOCK_RANKED_SOLO_WIN_ZERO_KDA"
@@ -149,7 +158,7 @@ def _load_a(page, by_id):
     page.wait_for_function(_LOADED, arg=_A, timeout=10_000)
     page.evaluate(_SETTLE)
     state = page.evaluate(_READ)
-    want = sorted(p["champion_name"] for p in by_id[_A]["participants"])
+    want = sorted(_shown(p["champion_name"]) for p in by_id[_A]["participants"])
     assert sorted(state["champs"]) == want, f"A did not load: {state}"
     return state
 
@@ -164,7 +173,7 @@ def _assert_note_spans_the_grid(state, where):
 
 
 def _assert_nothing_of_a(state, by_id, where):
-    a_champs = {p["champion_name"] for p in by_id[_A]["participants"]}
+    a_champs = {_shown(p["champion_name"]) for p in by_id[_A]["participants"]}
     assert not a_champs & set(state["champs"]), (
         f"{where}: the grid still shows A: {state['champs']}")
     assert state["clock"] == "-", f"{where}: A's clock stayed: {state}"
@@ -199,7 +208,7 @@ def test_a_failed_pick_says_so_and_drops_the_previous_match(
         f"the failed pick's grid: {failed['gridRows']}")
     _assert_nothing_of_a(failed, by_id, f"B failed ({failure})")
     _assert_note_spans_the_grid(failed, f"B failed ({failure})")
-    want = sorted(p["champion_name"] for p in by_id[_B]["participants"])
+    want = sorted(_shown(p["champion_name"]) for p in by_id[_B]["participants"])
     assert sorted(retried["champs"]) == want, (
         f"picking B again did not load B: {retried}")
     assert retried["clock"].startswith("t = "), f"B's clock: {retried}"

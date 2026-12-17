@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Mock fixture for the History view, activated by ?ui_mock=1 or Settings > Display > Dev UI mock data. Keyed by scope (14d / season / prior_season / all); each scope slice is what dashboard/builders.py _build_history(scope) returns for one synthetic store (25 rows, newest 2026-05-22) read at 2026-05-23 00:00:00: sessions are _agg_session over _group_sessions of the scope's _load_match_rows rows plus date / duration_label, and season_stats / last20 are the same whole-store block in every scope, as the builder sends them. Values are synthetic (S144-U-467; pinned by tests/snapshot_panels/test_history_mock_fixture_builder_shape.py).",
+  "note": "Mock fixture for the History view, activated by ?ui_mock=1 or Settings > Display > Dev UI mock data. Keyed by scope (14d / season / prior_season / all); each scope slice is what dashboard/builders.py _build_history(scope) returns for one synthetic store (25 rows, newest 2026-05-22) read at 2026-05-23 00:00:00: sessions are _agg_session over _group_sessions of the scope's _load_match_rows rows plus date / duration_label, and season_stats / last20 are the same whole-store block in every scope, as the builder sends them. S144-U-896: each row carries game_mode, the stored lcu_match_detail gameMode token _load_match_rows sends (SR CLASSIC, ARENA CHERRY, ARAM KIWI for an ARAM Mayhem game or ARAM for a plain one). Values are synthetic (S144-U-467; pinned by tests/snapshot_panels/test_history_mock_fixture_builder_shape.py).",
   "now": "2026-05-23 00:00:00",
   "scopes": {
     "14d": {
@@ -48,6 +48,7 @@
             {
               "timestamp": "2026-05-22 22:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "S",
               "kda": "8/3/12",
@@ -62,6 +63,7 @@
             {
               "timestamp": "2026-05-22 21:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "C",
               "kda": "5/7/4",
@@ -76,6 +78,7 @@
             {
               "timestamp": "2026-05-22 20:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "11/2/9",
@@ -90,6 +93,7 @@
             {
               "timestamp": "2026-05-22 19:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Caitlyn",
               "grade": "B",
               "kda": "6/8/3",
@@ -141,6 +145,7 @@
             {
               "timestamp": "2026-05-20 21:30:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "A",
               "kda": "9/4/7",
@@ -155,6 +160,7 @@
             {
               "timestamp": "2026-05-20 20:30:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Yuumi",
               "grade": "A",
               "kda": "0/2/22",
@@ -169,6 +175,7 @@
             {
               "timestamp": "2026-05-20 19:30:00",
               "mode": "ARENA",
+              "game_mode": "CHERRY",
               "champion": "Renata Glasc",
               "grade": "C",
               "kda": "3/5/8",
@@ -227,6 +234,7 @@
             {
               "timestamp": "2026-05-18 23:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "S",
               "kda": "12/1/8",
@@ -241,6 +249,7 @@
             {
               "timestamp": "2026-05-18 22:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "A",
               "kda": "9/4/11",
@@ -255,6 +264,7 @@
             {
               "timestamp": "2026-05-18 21:48:00",
               "mode": "ARAM",
+              "game_mode": "KIWI",
               "champion": "Jinx",
               "grade": "B",
               "kda": "14/6/8",
@@ -269,6 +279,7 @@
             {
               "timestamp": "2026-05-18 20:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Cho'Gath",
               "grade": "A",
               "kda": "7/3/14",
@@ -283,6 +294,7 @@
             {
               "timestamp": "2026-05-18 19:48:00",
               "mode": "ARAM",
+              "game_mode": "ARAM",
               "champion": "Miss Fortune",
               "grade": "C",
               "kda": "11/9/6",
@@ -322,6 +334,7 @@
             {
               "timestamp": "2026-05-15 22:11:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "10/2/8",
@@ -361,6 +374,7 @@
             {
               "timestamp": "2026-05-12 18:08:00",
               "mode": "ARENA",
+              "game_mode": "CHERRY",
               "champion": "Yuumi",
               "grade": "D",
               "kda": "0/4/3",
@@ -459,6 +473,7 @@
             {
               "timestamp": "2026-05-22 22:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "S",
               "kda": "8/3/12",
@@ -473,6 +488,7 @@
             {
               "timestamp": "2026-05-22 21:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "C",
               "kda": "5/7/4",
@@ -487,6 +503,7 @@
             {
               "timestamp": "2026-05-22 20:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "11/2/9",
@@ -501,6 +518,7 @@
             {
               "timestamp": "2026-05-22 19:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Caitlyn",
               "grade": "B",
               "kda": "6/8/3",
@@ -552,6 +570,7 @@
             {
               "timestamp": "2026-05-20 21:30:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "A",
               "kda": "9/4/7",
@@ -566,6 +585,7 @@
             {
               "timestamp": "2026-05-20 20:30:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Yuumi",
               "grade": "A",
               "kda": "0/2/22",
@@ -580,6 +600,7 @@
             {
               "timestamp": "2026-05-20 19:30:00",
               "mode": "ARENA",
+              "game_mode": "CHERRY",
               "champion": "Renata Glasc",
               "grade": "C",
               "kda": "3/5/8",
@@ -638,6 +659,7 @@
             {
               "timestamp": "2026-05-18 23:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "S",
               "kda": "12/1/8",
@@ -652,6 +674,7 @@
             {
               "timestamp": "2026-05-18 22:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "A",
               "kda": "9/4/11",
@@ -666,6 +689,7 @@
             {
               "timestamp": "2026-05-18 21:48:00",
               "mode": "ARAM",
+              "game_mode": "KIWI",
               "champion": "Jinx",
               "grade": "B",
               "kda": "14/6/8",
@@ -680,6 +704,7 @@
             {
               "timestamp": "2026-05-18 20:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Cho'Gath",
               "grade": "A",
               "kda": "7/3/14",
@@ -694,6 +719,7 @@
             {
               "timestamp": "2026-05-18 19:48:00",
               "mode": "ARAM",
+              "game_mode": "ARAM",
               "champion": "Miss Fortune",
               "grade": "C",
               "kda": "11/9/6",
@@ -733,6 +759,7 @@
             {
               "timestamp": "2026-05-15 22:11:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "10/2/8",
@@ -772,6 +799,7 @@
             {
               "timestamp": "2026-05-12 18:08:00",
               "mode": "ARENA",
+              "game_mode": "CHERRY",
               "champion": "Yuumi",
               "grade": "D",
               "kda": "0/4/3",
@@ -835,6 +863,7 @@
             {
               "timestamp": "2026-05-08 23:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "A",
               "kda": "9/3/8",
@@ -849,6 +878,7 @@
             {
               "timestamp": "2026-05-08 22:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "S",
               "kda": "13/4/6",
@@ -863,6 +893,7 @@
             {
               "timestamp": "2026-05-08 21:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "C",
               "kda": "4/9/3",
@@ -877,6 +908,7 @@
             {
               "timestamp": "2026-05-08 20:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "10/3/10",
@@ -891,6 +923,7 @@
             {
               "timestamp": "2026-05-08 19:20:00",
               "mode": "ARAM",
+              "game_mode": "KIWI",
               "champion": "Miss Fortune",
               "grade": "B",
               "kda": "8/8/4",
@@ -905,6 +938,7 @@
             {
               "timestamp": "2026-05-08 18:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Cho'Gath",
               "grade": "A",
               "kda": "6/2/15",
@@ -950,6 +984,7 @@
             {
               "timestamp": "2026-04-28 20:18:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "A",
               "kda": "8/2/9",
@@ -964,6 +999,7 @@
             {
               "timestamp": "2026-04-28 19:18:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "C",
               "kda": "6/5/4",
@@ -1056,6 +1092,7 @@
             {
               "timestamp": "2026-02-14 21:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Miss Fortune",
               "grade": "A",
               "kda": "7/4/8",
@@ -1070,6 +1107,7 @@
             {
               "timestamp": "2026-02-14 20:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Caitlyn",
               "grade": "S",
               "kda": "9/2/5",
@@ -1084,6 +1122,7 @@
             {
               "timestamp": "2026-02-14 19:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "C",
               "kda": "5/8/6",
@@ -1182,6 +1221,7 @@
             {
               "timestamp": "2026-05-22 22:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "S",
               "kda": "8/3/12",
@@ -1196,6 +1236,7 @@
             {
               "timestamp": "2026-05-22 21:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "C",
               "kda": "5/7/4",
@@ -1210,6 +1251,7 @@
             {
               "timestamp": "2026-05-22 20:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "11/2/9",
@@ -1224,6 +1266,7 @@
             {
               "timestamp": "2026-05-22 19:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Caitlyn",
               "grade": "B",
               "kda": "6/8/3",
@@ -1275,6 +1318,7 @@
             {
               "timestamp": "2026-05-20 21:30:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "A",
               "kda": "9/4/7",
@@ -1289,6 +1333,7 @@
             {
               "timestamp": "2026-05-20 20:30:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Yuumi",
               "grade": "A",
               "kda": "0/2/22",
@@ -1303,6 +1348,7 @@
             {
               "timestamp": "2026-05-20 19:30:00",
               "mode": "ARENA",
+              "game_mode": "CHERRY",
               "champion": "Renata Glasc",
               "grade": "C",
               "kda": "3/5/8",
@@ -1361,6 +1407,7 @@
             {
               "timestamp": "2026-05-18 23:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "S",
               "kda": "12/1/8",
@@ -1375,6 +1422,7 @@
             {
               "timestamp": "2026-05-18 22:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "A",
               "kda": "9/4/11",
@@ -1389,6 +1437,7 @@
             {
               "timestamp": "2026-05-18 21:48:00",
               "mode": "ARAM",
+              "game_mode": "KIWI",
               "champion": "Jinx",
               "grade": "B",
               "kda": "14/6/8",
@@ -1403,6 +1452,7 @@
             {
               "timestamp": "2026-05-18 20:48:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Cho'Gath",
               "grade": "A",
               "kda": "7/3/14",
@@ -1417,6 +1467,7 @@
             {
               "timestamp": "2026-05-18 19:48:00",
               "mode": "ARAM",
+              "game_mode": "ARAM",
               "champion": "Miss Fortune",
               "grade": "C",
               "kda": "11/9/6",
@@ -1456,6 +1507,7 @@
             {
               "timestamp": "2026-05-15 22:11:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "10/2/8",
@@ -1495,6 +1547,7 @@
             {
               "timestamp": "2026-05-12 18:08:00",
               "mode": "ARENA",
+              "game_mode": "CHERRY",
               "champion": "Yuumi",
               "grade": "D",
               "kda": "0/4/3",
@@ -1558,6 +1611,7 @@
             {
               "timestamp": "2026-05-08 23:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "A",
               "kda": "9/3/8",
@@ -1572,6 +1626,7 @@
             {
               "timestamp": "2026-05-08 22:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "S",
               "kda": "13/4/6",
@@ -1586,6 +1641,7 @@
             {
               "timestamp": "2026-05-08 21:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "C",
               "kda": "4/9/3",
@@ -1600,6 +1656,7 @@
             {
               "timestamp": "2026-05-08 20:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Tristana",
               "grade": "A",
               "kda": "10/3/10",
@@ -1614,6 +1671,7 @@
             {
               "timestamp": "2026-05-08 19:20:00",
               "mode": "ARAM",
+              "game_mode": "KIWI",
               "champion": "Miss Fortune",
               "grade": "B",
               "kda": "8/8/4",
@@ -1628,6 +1686,7 @@
             {
               "timestamp": "2026-05-08 18:20:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Cho'Gath",
               "grade": "A",
               "kda": "6/2/15",
@@ -1673,6 +1732,7 @@
             {
               "timestamp": "2026-04-28 20:18:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Kai'Sa",
               "grade": "A",
               "kda": "8/2/9",
@@ -1687,6 +1747,7 @@
             {
               "timestamp": "2026-04-28 19:18:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "C",
               "kda": "6/5/4",
@@ -1738,6 +1799,7 @@
             {
               "timestamp": "2026-02-14 21:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Miss Fortune",
               "grade": "A",
               "kda": "7/4/8",
@@ -1752,6 +1814,7 @@
             {
               "timestamp": "2026-02-14 20:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Caitlyn",
               "grade": "S",
               "kda": "9/2/5",
@@ -1766,6 +1829,7 @@
             {
               "timestamp": "2026-02-14 19:14:00",
               "mode": "SR",
+              "game_mode": "CLASSIC",
               "champion": "Jinx",
               "grade": "C",
               "kda": "5/8/6",

@@ -28,11 +28,32 @@
 }
 
 /* ----- Empty / reserved-height state -------------------------------------
- * Same min-height as the populated card so mounting/unmounting data never
- * reflows the surrounding layout (feedback_no_reflow_on_data_absence). */
+ * Same height as the populated card so mounting/unmounting data never
+ * reflows the surrounding layout (feedback_no_reflow_on_data_absence).
+ * S144-U-689: the message (.ps-empty) and an invisible copy of the graded
+ * layout (.ps-reserve, player_snapshot.js _reserveHtml) share one grid
+ * cell, so the card is as tall as the copy - the graded card's height by
+ * construction - and the message is centred in it. A bare min-height
+ * left the empty card 118 px against a 520 px graded card. */
 .player-snapshot.ps-is-empty {
+  display: grid;
   align-items: center;
-  justify-content: center;
+}
+
+.player-snapshot.ps-is-empty > .ps-empty,
+.player-snapshot.ps-is-empty > .ps-reserve {
+  grid-area: 1 / 1;
+}
+
+/* Mirrors .player-snapshot's own column + gap, so its rows stack exactly
+ * as a graded card's direct children do. */
+.ps-reserve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .ps-empty {
@@ -59,11 +80,15 @@
 }
 
 /* ----- Header: name / rank / level, streak or match result --------------- */
+/* S144-U-689: the row always holds one name line (.ps-name's fixed
+ * line-height below), so a card with a name, one with only a rank or a
+ * result (Home, PGR) and the empty card's reserve are one height. */
 .ps-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-height: calc(var(--fs-md) * 1.25);
 }
 
 .ps-header-id {
@@ -75,6 +100,7 @@
 
 .ps-name {
   font-size: var(--fs-md);
+  line-height: 1.25;
   font-weight: 700;
   color: var(--text);
   overflow: hidden;
@@ -219,7 +245,13 @@
   gap: var(--space-2);
 }
 
+/* S144-U-731: the em tracks are the label's own em. Without a font-size
+ * here they resolved against the inherited 27 px body font (175.5 px +
+ * 67.5 px of fixed track for 16 px text), so the bar track was 0 px at a
+ * 360 px window and the value ran past the card at 320. Guard:
+ * tests/snapshot_panels/test_player_snapshot_bar_tracks_s144u731.py. */
 .ps-bar {
+  font-size: var(--fs-xs);
   display: grid;
   grid-template-columns: 6.5em 1fr 2.5em;
   align-items: center;
@@ -262,14 +294,29 @@
   color: var(--text);
 }
 
-/* ----- Behavioral tag chips: exactly 3, [strong, neutral, weak] ---------- */
+/* ----- Behavioral tag chips: exactly 3, [strong, neutral, weak] ----------
+ * S144-U-732: a grid of fixed 11em columns (in the chips' own --fs-xs em,
+ * not the 27 px body em), as many as the row holds, one chip per cell on
+ * one line. The row count follows the width alone, never the words, so
+ * the empty card's "-" reserve (S144-U-689) and a graded card are one
+ * height at every width; a wrapping flex row put "Objective Absent" on a
+ * second line at 320-400 px of window (graded 565.8 px vs empty 528.6).
+ * 11em clears the widest chip any tag word draws ("Objective Focused",
+ * 164.7 px). The wide layout below keeps its wrapping side column.
+ * Guard: tests/snapshot_panels/test_player_snapshot_tag_rows_s144u732.py. */
 .ps-tags {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 11em);
   gap: var(--space-2);
+  font-size: var(--fs-xs);
 }
 
 .ps-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
   padding: var(--space-1) var(--space-3);
   font-size: var(--fs-xs);
   font-weight: 700;
@@ -308,4 +355,61 @@
 .ps-viewprofile:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+
+/* ----- Wide host layout (opt-in) -----------------------------------------
+ * S144-U-690 (Home) and S144-U-691 (PGR): in a wide mount the column above
+ * is about 1800 px wide at 1920 (a 162 px dial alone in its row, 1766 px
+ * bars, a 1766 px View Profile button) and about 529 px tall; it pushed
+ * the rest of Home 401 px past its panel and the PGR hero row and build /
+ * WPA strip to the fold at 1920x920. A host whose mount spans the page
+ * opts in with class="ps-wide-host" on the mount (web/index.html:
+ * #home-snapshot-card, #pgr-snapshot-card). From 1200 px of window up
+ * (card about 1100 px and wider) it is a grid: header across the top, the
+ * dial on the left over two rows, minis over bars in the middle, tags
+ * over View Profile on the right (about 260 px tall). The empty card's
+ * invisible reserve (S144-U-689) takes the same grid, so empty and graded
+ * stay one height. The right column is a fixed 13em, not max-content: the
+ * reserve's "-" tags are narrower than real ones, and a content-sized
+ * column moved every row 184 px between the empty and graded card. Three
+ * of the longest tag words wrap to a second line inside it, so the tags
+ * and View Profile share one area ("side") spanning both stat rows - tags
+ * at its top, the button at its bottom - and only the dial, minis and
+ * bars size the rows: a graded PGR card's two-line tags (66.4 px against
+ * 65.2 px of minis) grew its row 1.2 px past the empty card's reserve.
+ * A media query, not a container query: #home-overlay holds the
+ * position:fixed Find Match picker, and a size container there could
+ * re-anchor it. Narrower windows (the 923x1280 companion) keep the one
+ * column. Guards: tests/snapshot_panels/test_home_snapshot_wide_layout_s144u690.py,
+ * tests/snapshot_panels/test_pgr_snapshot_wide_layout_s144u691.py. */
+@media (min-width: 1200px) {
+  .player-snapshot.ps-wide-host:not(.ps-is-empty),
+  .ps-wide-host > .ps-reserve {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 13em);
+    grid-template-areas:
+      "head head  head"
+      "dial minis side"
+      "dial bars  side";
+    column-gap: var(--space-5);
+    row-gap: var(--space-3);
+    align-items: start;
+  }
+  .ps-wide-host .ps-header { grid-area: head; }
+  .ps-wide-host .ps-dial { grid-area: dial; align-self: start; }
+  .ps-wide-host .ps-minis { grid-area: minis; }
+  .ps-wide-host .ps-bars { grid-area: bars; }
+  .ps-wide-host .ps-tags {
+    grid-area: side;
+    align-self: start;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ps-wide-host .ps-tag {
+    min-width: auto;
+    overflow: visible;
+    white-space: normal;
+    text-align: start;
+  }
+  .ps-wide-host .ps-viewprofile { grid-area: side; align-self: end; }
 }

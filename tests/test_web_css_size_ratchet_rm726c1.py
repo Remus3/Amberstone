@@ -28,6 +28,84 @@ job (RM-726 (c2), (c3)); when a slice lands and a file drops under the cap its
 row is removed here.
 
 Baselines are bytes, measured 2026-12-03 with `git ls-files` + `stat`; raised at the lane/repo landing (s180) to the merged-tree sizes because the uiux lane had grown all four before the ratchet existed on main.
+S144-U-700 and S144-U-703 lowered champ_select_view.css (dead rules dropped);
+S144-U-705 lowered it again (four "?" tone / line-height rules folded into one). S144-U-701
+raised overlay.css to the lane/uiux size: S144-U-662 / -697 / -698 grew it
+on that branch before the ratchet reached it (the s180 case again).
+S144-U-755 raised it again: S144-U-742 / -744 / -748 had grown it on
+lane/uiux past the S144-U-701 row without raising it (70381 at the lane
+tip), and the U-755 buff / nerf triangle ink adds 452 bytes.
+S144-U-760 raised header.css: S144-U-758 / -759 had grown it on lane/uiux
+past its row without raising it (185466 at the lane tip), and the U-760
+operator-hidden-pill rule adds 522 bytes.
+S144-U-763 raised overlay.css (70833 at the lane tip): the launcher menu
+rows and sliders draw the inset system focus ring, 364 bytes.
+S144-U-764 raised it again: the launcher icon becomes the menu's keyboard
+button (it fills the square, and draws an opaque field and the inset system
+ring when focused), 395 bytes.
+S144-U-783 raised header.css and last_match.css to the lane tip, the s180
+case again: S144-U-775 grew header.css 326 bytes (the display: contents
+rule for the Lobby Mains tabpanel wrapper) and S144-U-780 took 229 back
+(the Replay main un-hide retired), 186085 net; S144-U-771 grew
+last_match.css 364 bytes (the display: contents rule for the Post Game
+Review tablist wrapper). None of the three raised its row.
+S144-U-784 raised champ_select_view.css 361 bytes (117303): the visually
+hidden word that names a no-icon summoner spell slot in the build row.
+S144-U-786 raised champ_select_view.css 250 bytes (117553): the
+span.csv-build-spell-swap wrapper rule that carries the adaptive-summoner
+swap badge, since the img it used to sit on draws no ::after.
+S144-U-785 (a) raised overlay.css 30 bytes (71622) and header.css 120
+bytes (186205): the top-level coaching grid is keyed on its
+.coaching-grid class instead of the `main` type selector (3 overlay
+selectors, 12 per-view hide selectors), so it can stop being a <main>.
+S144-U-816 raised last_match.css 405 bytes (70535): the two-column TFT
+Post Game Review Lobby from 1440 px wide, so rows 7-8 no longer sit under
+the footer at the 1920x920 baseline.
+S144-U-797 raised header.css 400 bytes (186605): two YOUR MAINS rules
+(row padding-block 2px, OVERALL gap 0) so four real rows fit #view-lobby
+at 1920x920 instead of scrolling it 21 px, and a .lv-mc-copy
+:focus-visible ring (the UA ring read 1.46:1 on the arcane row).
+S144-U-801 raised header.css 1863 bytes (188468): an above-840px block
+that brings a filled My Top 8 row from 39 to 30 px (chevrons side by
+side, 20 px row buttons) so eight filled rows stop scrolling #view-lobby
+70 px at 1920x920, with full-pitch, 42 px wide, non-overlapping hit bands.
+S144-U-802 raised header.css 71 bytes (188539): the Lobby row action
+glyphs (promote, kick, invite, remove, search add) read at the 16 px
+floor (font-size var(--fs-xs), was 14px) in the same boxes.
+S144-U-803 raised header.css 296 bytes (188835): a MY TOP 8 name reads
+at weight 800 (was 400, the lightest text in its row), the same weight
+as a PARTY name.
+S144-U-804 raised header.css 1397 bytes (190232): MY TOP 8 games, role
+and rank tracks never shrink under their content, and the row takes the
+two-line layout when the list itself is under 640 px (a container query:
+two Lobby columns at 1440x900 and under clipped ranks, games and names).
+S144-U-806 raised header.css 1109 bytes (191341): at 840 px and under a
+MY TOP 8 row's invite, up, down and remove bands tile the line (26 px box
+plus half the 8 px gap) and the chevrons sit 2 px apart, so no band or
+glyph takes a pixel of a neighbour's visible box.
+S144-U-814 raised header.css 127 bytes (191468): a Lobby MAINS row with no
+last match (every served PARTY MAINS card) reads its "-" RECENT result in
+--text-dim, like the "-" KDA beside it, not the inherited --text.
+S144-U-817 raised header.css 618 bytes (192086): a History card's content
+scrolls in a .history-card-body, so the card never clips or scrolls its
+corner brackets and the ALL GAMES card is no unnamed Tab stop.
+S144-U-878 raised champ_select_view.css 597 bytes (118150): a build row
+badge grows to its label (never cut) and the keystone name keeps its
+column when the icon fails to load.
+S144-U-881 raised header.css 624 bytes (192710): the MY TOP 8 up / down
+chevrons draw the row's 2 px --accent focus ring (the UA ring read
+1.46-1.67:1 on the arcane row), inset at 840 px and under where the
+stacked chevrons sit 2 px apart.
+S144-U-884 raised overlay.css and last_match.css to the lane tip, the
+s180 case again: S144-U-822 grew overlay.css 488 bytes (72110; the overlay
+ARAM grid's max-height reads var(--ovx-roomh, 320px), the room above the
+bottom-row cues, instead of a 320 px scroll box) and S144-U-824 grew
+last_match.css 189 bytes (70724; .lm-bench-part nowrap, so the Damage
+benchmark line breaks between its two groups, never mid-phrase). Neither
+raised its row.
+S144-U-933 raised overlay.css 833 bytes (72943): under
+prefers-reduced-motion the overlay change-pulse holds the keyframe's peak
+cyan ring instead of running in 0.01 ms (the RC2 D2 replace-not-kill rule).
 """
 import re
 import subprocess
@@ -41,10 +119,10 @@ CAP_BYTES = 60 * 1024
 # Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
-    "web/css/overlay.css": 66616,
-    "web/css/panels/champ_select_view.css": 117120,
-    "web/css/panels/header.css": 184436,
-    "web/css/panels/last_match.css": 69766,
+    "web/css/overlay.css": 72943,
+    "web/css/panels/champ_select_view.css": 118150,
+    "web/css/panels/header.css": 192710,
+    "web/css/panels/last_match.css": 70724,
 }
 
 MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass

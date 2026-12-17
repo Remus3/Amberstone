@@ -97,7 +97,8 @@
       "kp_pct": {"value": 85.0, "p25": 60.5, "p50": 68.8, "p75": 77.1, "n": 12274, "band": "high"},
       "gold_share_pct": {"value": 23.7, "p25": 18.4, "p50": 19.8, "p75": 21.3, "n": 12274, "band": "high"},
       "dmg_share_pct": {"value": 31.4, "p25": 15.7, "p50": 19.7, "p75": 24.1, "n": 12274, "band": "high"}
-    }
+    },
+    "match_id": "MOCK_9001"
   },
   "history_count": 20,
   "quick_review": {

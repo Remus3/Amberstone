@@ -196,12 +196,15 @@ def test_focus_survives_the_home_tick_and_follows_the_new_pick(mock_server, pw_b
 # move anything: 1920x920 and 923x1280 card heights are also pinned by
 # tests/snapshot_panels/test_home_pick_tips_narrow.py _AUTHORED; without the
 # negative block margin the column grew 63 -> 70 and the card at 640x307
-# 225 -> 232, at 320x256 390 -> 397.
+# 225 -> 232, at 320x256 390 -> 397. S144-U-658: the fixture's pick modes
+# are the store's ("ARAM/SR", was "ARAM/Ranked Solo"), so the reason line
+# wraps once less at 640x307 and 320x256 (metaH 85 -> 63 and 107 -> 85, the
+# card 225 -> 212 and 390 -> 368, Windows readings).
 _LAYOUT = {
     _DESKTOP: {"cardH": 132, "metaH": 63, "reasonTop": 86.5},
     _COMPANION: {"cardH": 212, "metaH": 63, "reasonTop": 86.5},
-    (640, 307): {"cardH": 225, "metaH": 85, "reasonTop": 82.0},
-    (320, 256): {"cardH": 390, "metaH": 107, "reasonTop": 168.0},
+    (640, 307): {"cardH": 212, "metaH": 63, "reasonTop": 86.5},
+    (320, 256): {"cardH": 368, "metaH": 85, "reasonTop": 168.0},
 }
 
 # RM-1657: the reason line joins "<reason>", "<modes>" and "best <grade>" with a

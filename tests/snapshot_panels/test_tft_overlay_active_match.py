@@ -122,8 +122,8 @@ def _open(pw_browser, mock_server, mode: str, scale: str = "1080p",
         timeout=15_000,
     )
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0",
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'",
         timeout=10_000,
     )
     page.wait_for_function(_WAIT_TFT_FIELD, timeout=10_000)
@@ -503,8 +503,28 @@ _FIT_JS = (
 )
 
 
+# S144-U-837: the worst case has TWO badge rows. PINNED + INFERRED keeps the
+# sample beside its badges; OWN-HISTORY + INFERRED on a thin sample ("only 2
+# games") has no room there, so .ovc-id wraps the sample WHOLE to its own line
+# (S144-U-835) and that line is the card's tallest form.
+_WORST_SOURCES = {
+    "pinned": {"origin": "operator", "source_label": "PINNED",
+               "sample": {"games": 7, "avg_placement": 3.2, "insufficient": False}},
+    "own_thin": {"origin": "own", "source_label": "OWN-HISTORY",
+                 "sample": {"games": 2, "avg_placement": 4.5, "insufficient": True}},
+}
+assert len(_WORST_SOURCES) == 2
+
+
+def _worst_book(src: str) -> dict:
+    book = json.loads(json.dumps(_WORST_BOOK))
+    book["book"]["comps"][0].update(json.loads(json.dumps(_WORST_SOURCES[src])))
+    return book
+
+
+@pytest.mark.parametrize("src", sorted(_WORST_SOURCES))
 @pytest.mark.parametrize("active", [False, True])
-def test_overlay_comp_card_fits_the_slot_and_reads_at_13px(active, mock_server, pw_browser):
+def test_overlay_comp_card_fits_the_slot_and_reads_at_13px(active, src, mock_server, pw_browser):
     """M1 + M2 measured: the planner widget never clips (scrollHeight <=
     clientHeight) and every unit name / item / trait target reads at >= 13px,
     PASSIVE and ACTIVE, on the worst case the model allows."""
@@ -517,7 +537,7 @@ def test_overlay_comp_card_fits_the_slot_and_reads_at_13px(active, mock_server, 
     page.route(
         "**/data/ui_mock/tft_compbook.json",
         lambda route: route.fulfill(status=200, content_type="application/json",
-                                    body=json.dumps(_WORST_BOOK)),
+                                    body=json.dumps(_worst_book(src))),
     )
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=tft&overlay=1",

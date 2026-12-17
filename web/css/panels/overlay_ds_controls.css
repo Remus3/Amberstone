@@ -38,9 +38,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* S144-U-706: pack each column to its end, so a caption that wraps does
+ * not push only its own input below its neighbour's. */
 .ovds-knob {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 2px;
   min-width: 0;
 }
@@ -65,9 +68,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* S144-U-763: the system ring (tokens.css --focus-ring, per theme), as the
+ * dashboard twin of these knobs draws it (RM-1141); a 1px border tint alone
+ * was the only focus cue. Every overlay control below draws the same ring.
+ * Guard: tests/snapshot_panels/test_overlay_focus_ring_every_control_s144u763.py */
 .ovds-knob > input:focus {
   outline: none;
   border-color: var(--signal-info, #8a8cf0);
+  box-shadow: var(--focus-ring);
 }
 
 .ovds-knob > input::placeholder {
@@ -198,6 +206,12 @@
   cursor: pointer;
 }
 
+/* S144-U-763: the system ring, not the UA ring (near-black on this field). */
+.ovset-toggle > input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .ovset-num {
   justify-content: space-between;
 }
@@ -219,6 +233,7 @@
 .ovset-num > input[type="number"]:focus {
   outline: none;
   border-color: var(--signal-info, #8a8cf0);
+  box-shadow: var(--focus-ring);
 }
 
 /* Overlay item 8: the stats-panel benchmark selects (rank tier + compare role).
@@ -226,12 +241,31 @@
  * game-distance floor and shows the spec --focus-ring on keyboard focus (the
  * relocated home of the retired in-panel .sp-role select's hit-target + focus
  * guard, tests/test_overlay_stats_role_hit_target.py). */
+/* S144-U-696: the caption sits ABOVE its select. Side by side, the 164 px row
+ * of the 210 px w-ovds widget held caption + gap + a select that may not
+ * shrink below its widest option ("Grandmaster", 144 px), so both selects ran
+ * 43 - 70 px past the frame and overflow-x:hidden cut off their right edge
+ * and arrow. Stacked, each select spans the row and still clears its widest
+ * option. The caption's line-height is 1 so the two rows add 2 x 16 px, which
+ * keeps the pane inside its --ovx-maxh cap with the fight model empty.
+ * S144-U-697 widened w-ovds to 260 px (214 px of interior, overlay.css); side
+ * by side would still need 234.5 px, so the stack stays.
+ * Pinned by tests/snapshot_panels/
+ * test_overlay_widget_content_inside_frame_s144u696.py. */
 .ovset-sel {
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-height: 0;
+}
+
+.ovset-sel > span {
+  line-height: 1;
 }
 
 .ovset-sel > select {
   flex: 0 0 auto;
+  width: 100%;
   min-width: 132px;
   box-sizing: border-box;
   min-height: var(--hit-min, 42px);
@@ -269,6 +303,11 @@
   outline: none;
 }
 
+/* S144-U-763: outline none above left a keyboard-focused slider no cue. */
+.ovset-range > input[type="range"]:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
 /* RC2 4.4: no-hotkey overlay actions. Panel-set segmented selector (the on-
  * screen twin of the Alt+Shift+C cycle) + an "Interact now" button (the twin of
  * Alt+Shift+A). Reuse the ds_knobs alpha chrome + the token scale - no new hex
@@ -300,6 +339,7 @@
 .ovset-seg-btn:focus-visible {
   outline: none;
   border-color: var(--signal-info, #8a8cf0);
+  box-shadow: var(--focus-ring);
 }
 
 .ovset-seg-btn.is-active {
@@ -328,13 +368,20 @@
 .ovset-act:focus-visible {
   outline: none;
   border-color: var(--signal-info, #8a8cf0);
+  box-shadow: var(--focus-ring);
 }
 
 /* RC2 4.5: overlay + dashboard coexistence actions. Two .ovset-act buttons
  * (Re-arrange + Show dashboard) share one row side-by-side on the 460px dock;
- * each keeps the --hit-min game-distance floor inherited from .ovset-act. */
+ * each keeps the --hit-min game-distance floor inherited from .ovset-act.
+ * S144-U-699: stretch, not the .ovset-row centre. In the 260px w-ovds pane
+ * "Show dashboard" wraps to two lines (48.38px) and "Re-arrange" does not
+ * (42px); centred, the pair stood at two heights and two tops. Stretched,
+ * both take the row's height, as the Coach / Build / Threat row does.
+ * Guard: tests/snapshot_panels/test_overlay_ds_controls_actpair_even_s144u699.py */
 .ovset-actpair {
   gap: 6px;
+  align-items: stretch;
 }
 
 .ovset-actpair > .ovset-act {

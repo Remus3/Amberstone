@@ -75,7 +75,10 @@ async (args) => {
     return c;
   };
   const chips = [];
-  for (const row of document.querySelectorAll(listSel + ' > li')) {
+  // S144-U-779: a wired row is the control inside its <li>; an inert row
+  // is the <li> itself.
+  for (const row of document.querySelectorAll(
+      listSel + ' > li > .history-match-row, ' + listSel + ' > li.history-match-row')) {
     const chip = row.querySelector(':scope > .home-recent-grade');
     if (!chip || !chip.getClientRects().length) continue;
     // A box is not a painted letter: visibility or a zero opacity anywhere

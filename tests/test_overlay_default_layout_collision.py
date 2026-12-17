@@ -67,7 +67,15 @@ NATURAL_H = {
     # MEASURED, same probe: scrollHeight 925 / painted 927 (settings strip +
     # fight-model knobs). The leaner live-SSE envelope renders it at 713, so 927
     # is the tall end and therefore the conservative one.
-    "w-ovds": 927,
+    # Re-measured S144-U-696 (same probe, sr, empty fight model): painted
+    # 982.25 after the benchmark selects moved under their captions (it was
+    # 950.25 at the parent), inside the 984 px cap at y 80. Rounded up.
+    # Re-measured S144-U-697 after w-ovds widened 210 -> 260 px (same probe,
+    # sr / aram / arena / complete / mayhem alike): 928.3 with the fight model
+    # empty, 971.1 with 2 ranked rows, scrollHeight 1119 with the full 5 rows
+    # (the route's _OVDS_ROW_CAP), which still runs past the 984 px cap. The
+    # 5-row height is the tallest the pane gets, so it is the budget.
+    "w-ovds": 1119,
     # MEASURED, same probe: 175 with the populated CALL fixture (104 on the
     # leaner live-SSE envelope). Rounded up. Re-measured S144-U-282 (same probe,
     # 1920x1080): sr 190, aram 175 - the sr call grew, so 190 is the budget.
@@ -291,7 +299,8 @@ class DefaultLayoutCollision(unittest.TestCase):
     def test_widths_resolved_from_css(self):
         # The two widths the reported defect turns on, read from overlay.css.
         self.assertEqual(self.boxes["w-build"][2] - self.boxes["w-build"][0], 412)
-        self.assertEqual(self.boxes["w-ovds"][2] - self.boxes["w-ovds"][0], 210)
+        # S144-U-697: w-ovds widened 210 -> 260 (overlay.css widen-to-fit).
+        self.assertEqual(self.boxes["w-ovds"][2] - self.boxes["w-ovds"][0], 260)
 
     def test_every_default_box_fits_on_screen(self):
         bad = []

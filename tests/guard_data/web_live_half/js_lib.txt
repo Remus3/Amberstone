@@ -1,6 +1,8 @@
 # Live-half digests for web/js/lib/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
+6cc31499b099a7a78bff5477981ce076dbb64b033e05d5c3d9df63c4c96e182c  web/js/lib/bench_cohort.js
+
 fdcb1d787a85f99617ba8c67f53ff050aedee3c8970caa4d253fd20fd0b2f350  web/js/lib/champion_tags.js
 
 7565dc8ca50f7cbfdf822eb074de9113c8fd72aee28dc9833cfdc66db3bc9d51  web/js/lib/combat_mode.js
@@ -9,11 +11,19 @@ f4d14263a30bbd26ebf2ddfb88f4e46f02f5d81286238154dadb3d0f42a9bb78  web/js/lib/con
 
 7f611c02300cab0e6cc1747bfb68a970314fc8de56587a27fdac250870ff317b  web/js/lib/cs_adaptation.js
 
-f0d9986a667148cd4d3ff1b54c89bea4679237950af82becb5d8df5ad2b3488b  web/js/lib/dedup_fetch.js
+a5975910e67c012a14063898070544e4204eb2d223c8a535ef147d718b7ef60f  web/js/lib/dedup_fetch.js
 
 70ccf151dcf547803757e08db29281770610d2822d6f2a0be492224f47a6e4c6  web/js/lib/distribution.js
 
+aafe77c3c44d51d6d517bce6b3291f4cd422c0f2344bdb2f246e7cde12ac8d6d  web/js/lib/ds_queue_mode.js
+
 3dbd17f0c4665a465246edf648de99d2c64c637bd26ce8b4dff6c5ba1ffeccc8  web/js/lib/escape_layers.js
+
+d3e1672b5ced1abd8a887d6d87f19dadb7b44534f9da50a48c6fc9616052ea27  web/js/lib/guarded_fetch.js
+
+0f1f6985ce7a72567c504f3968bc1c34e6a48c9bd17286248e11b6ea0bb751f6  web/js/lib/header_pill_say.js
+
+5b073321743ab3d49415d3221c4eb2e92cc2e95336b1494ab59c3bba3c00d85c  web/js/lib/health_dot_text.js
 
 898d8b42d836609c33a7baab7695bb00cac19790ba3fb13e758600613f932792  web/js/lib/helpers.js
 
@@ -23,7 +33,7 @@ f0d9986a667148cd4d3ff1b54c89bea4679237950af82becb5d8df5ad2b3488b  web/js/lib/ded
 
 30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
-af83011a2a76b9dbcae26919b6aced75fac8c2a4806cb77667a6e483f86a4485  web/js/lib/items_index.js
+6810355e366dc576303d381e605a8f0bbd526c15d9d0c2b61a72a6ae27b9a5f0  web/js/lib/items_index.js
 
 cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
 
@@ -31,31 +41,37 @@ ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/loc
 
 77a3612f5d8c0dfe84f8a9f11c9a592a3f2fe570be84ed3799bcefb09dd26d22  web/js/lib/lol_descriptions.js
 
+a6c48b3fdf399e1de9dc6a3b820810638f0cfc32c76918666db39967acc521ef  web/js/lib/match_family.js
+
+18e29432f9b45a704bd72bf1fc36aa217eb0bb7c722d0dd68d62929e7b6ec350  web/js/lib/mode_words.js
+
 0bf6b850e377b08dd9d1835a190abe74262b5d4b3f03155e807df29dddbceb27  web/js/lib/next_buy_model.js
 
 ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/overlay_hotkeys.js
 
-3918861b9d9723fc1a45d4371c72e9cc15c981284f645b8de7c602776182ff1a  web/js/lib/overlay_idle.js
+24e08528561b1a65a8b7e94929f4078c188749002e8c1dee8c8660f006529742  web/js/lib/overlay_idle.js
 
-390da55d504b7b8b98d4a16aec60573bd39549edaf60d11fad7fa7e3cc01e708  web/js/lib/overlay_item_radial.js
+31b02487b0a6687724d32dbafb46a20f64f1d90d6ad1eabf680dda8c5f6b9df2  web/js/lib/overlay_item_radial.js
 
-a08abf67aba9d747e1f4f9f19ef5fc1fa1d53e736581913a479e32c46baf1281  web/js/lib/overlay_layout.js
+02a9291779559c5d70c162bf76a83ed1a16a9f67a487dae4acaaa7bc267b30a4  web/js/lib/overlay_layout.js
 
 086bb9496d63c89d75089706c9b4960dc1b53a14a7f2b1ffc9db10711fae07d2  web/js/lib/overlay_phase.js
 
 b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/overlay_priority.js
 
-98befc8fca582cc6bcd506e23ee8d7d58db2c06dfaf997872bc5047baf5125fa  web/js/lib/overlay_settings.js
+37fd8f2cb2b98585b623b20aa2f3b9c065cb3430b0d5ab0f6be9804263e37d50  web/js/lib/overlay_settings.js
 
-6a5ba457a0bd743edbd42abcc8e6093224d8e88cc998c8093b802056a97e3f3a  web/js/lib/overlay_tft.js
+9c993417e68d47698a236399383e42838c7b089140c57fbdb59c35357848d57a  web/js/lib/overlay_tft.js
 
-5a94d4e5e2cc0a011fff82062a0790cd6aa8c2d38da78ae8e35056dac7ab2ae9  web/js/lib/overlay_tft_comps.js
+acc09b9738d2f108082f13742b7ae129221a9c44d57674ee393306dd4e236f69  web/js/lib/overlay_tft_comps.js
 
-634a7d8d163fb414231a841f71b2ab2d845ab3858ecccdb2837411d357e90a46  web/js/lib/overlay_tooltip.js
+7aaccad7203994d1bd42d679cf4f86b6a473215fcb5f44fd13b95ab8d5161317  web/js/lib/overlay_tooltip.js
+
+b1e30c295421c0aa5a881c7d0582c53e3d1d14eff77825beb3bea686b4b30396  web/js/lib/queue_names.js
 
 861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
 
-7f50aa4d2b046a02f506028d6342ba82f50214130cef95d5ed1b223650bd0501  web/js/lib/state.js
+bd8debb378116acebdc6bb0036370d07d0103e447340449fc96f6435a36f0142  web/js/lib/state.js
 
 374fa046fc2abced5a4861713abfdd1ab53ab0591a38fdb743953505e8bf5b8f  web/js/lib/state_schema.js
 
@@ -64,4 +80,6 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 30bba0d0fe12a02d17dec9ae4aa69d0bb288ccb210b67bf34c2f2b4129911690  web/js/lib/summoner_spells.js
 
 5eaa4ed6713f0e46a1daf5a11fdd4f0386649a66773a41a10850730656b21358  web/js/lib/theme.js
+
+db1e73a359534a76dfb82bd0c4bb27e9edf9b83d2a4767a42a449e15d263fe90  web/js/lib/tooltip_wrap.js
 

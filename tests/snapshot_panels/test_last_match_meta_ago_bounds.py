@@ -155,7 +155,10 @@ def test_the_stored_games_keep_their_time(mock_server, pw_browser, mode):
     body = json.loads((_MOCK / f"last_match_{mode}.json").read_text(encoding="utf-8"))
     m = body["match"]
     out = _render_live(mock_server, pw_browser, body, mode)
-    want = _DOT.join([m["mode"], _ago_days(m["timestamp"]),
+    # S144-U-895: the brawl fixture is a URF game (enriched game_mode "URF"),
+    # so its stored "BRAWL" reads as the game's own name.
+    word = "URF" if mode == "brawl" else m["mode"]
+    want = _DOT.join([word, _ago_days(m["timestamp"]),
                       f"baseline - {body['history_count']} prior games"])
     assert out["meta"] == want, out
 

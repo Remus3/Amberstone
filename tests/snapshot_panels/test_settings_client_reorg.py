@@ -30,7 +30,7 @@ SCREENSHOTS = Path(__file__).parent / "screenshots"
 # main.js wire these by id; a rename/move that dropped one silently breaks a
 # control). Grouped by the sub-section they move into.
 _MOVED_CONTROL_IDS = [
-    "set-force-flash-snowball", "set-push-runes", "set-push-spells", "set-push-build",
+    "set-push-runes", "set-push-spells", "set-push-build",
     "set-lobby-auto-accept", "set-lobby-party-default",
     "set-pgr-rank-tier", "set-pgr-baseline", "set-pgr-baseline-val",
     "set-voice-on", "set-voice-name",

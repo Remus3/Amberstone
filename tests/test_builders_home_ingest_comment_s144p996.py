@@ -50,8 +50,11 @@ def test_recent_row_still_reads_the_ingest_blob():
     defs = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
     assert {"_lcu_build_items", "_lcu_queue_subtype"} <= defs
     assert {"_lcu_build_items", "_lcu_queue_subtype"} <= names
-    assert '"mode_subtype": _lcu_queue_subtype(raw_data)' in _text()
-    assert '"items": _lcu_build_items(raw_data)' in _text()
+    # S144-U-930: the row reads its blob through _own_game_raw, which
+    # withholds only a later game's detail (the pre-item-211 ingest race).
+    assert "own = _own_game_raw(raw_data, ts, dur)" in _text()
+    assert '"mode_subtype": _lcu_queue_subtype(own)' in _text()
+    assert '"items": _lcu_build_items(own)' in _text()
 
 
 def test_recent_limit_is_three():

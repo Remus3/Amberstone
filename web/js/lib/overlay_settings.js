@@ -238,20 +238,34 @@ export function writeOverlaySettings(patch) {
   } catch (_e) {
     // no bridge (plain browser) - localStorage already holds the value.
   }
-  // A1: apply the global overlay opacity page-side as a CSS var so a plain
-  // browser (preview / headless) actually dims - #ovset-opacity had no page-side
-  // consumer and was a no-op outside Electron. INSIDE the rc-shell the Electron
-  // window opacity is the authority (main.js applyOverlayOpacity), so gate on the
-  // bridge being ABSENT or the two would double-dim. overlay.css consumes the var
-  // on body[data-shell="overlay"]; per-panel inline opacity composes over it.
-  try {
-    if (!window.rcShell && document.body) {
-      document.body.style.setProperty("--rc-overlay-opacity", String(next.overlayOpacity));
-    }
-  } catch (_e) {
-    // no document (node / test) - the CSS var is a browser-only convenience.
-  }
+  applyOverlayPageOpacity(next);
   return next;
+}
+
+// A1: apply the global overlay opacity page-side as a CSS var so a plain
+// browser (preview / headless) actually dims - #ovset-opacity had no page-side
+// consumer and was a no-op outside Electron. INSIDE the rc-shell the Electron
+// window opacity is the authority (main.js applyOverlayOpacity), so gate on the
+// bridge being ABSENT or the two would double-dim. overlay.css consumes the var
+// on body[data-shell="overlay"]; per-panel inline opacity composes over it.
+//
+// writeOverlaySettings calls it on every write, and web/js/main.js calls it once
+// when it stamps the overlay shell (S144-U-932): before that boot call a reload
+// showed the stored value on the slider while the page painted at full opacity
+// until the slider was touched again. With no argument it reads the mirror.
+// Returns the opacity applied, or null when nothing was applied (shell bridge
+// present, no document). Never throws.
+export function applyOverlayPageOpacity(settings) {
+  try {
+    const plainBrowser = typeof window !== "undefined" && !window.rcShell;
+    if (!plainBrowser || typeof document === "undefined" || !document.body) return null;
+    const s = _isPlainObject(settings) ? settings : readOverlaySettings();
+    const v = _orDefault(_clampOpacity(s.overlayOpacity), OVERLAY_SETTINGS_DEFAULTS.overlayOpacity);
+    document.body.style.setProperty("--rc-overlay-opacity", String(v));
+    return v;
+  } catch (_e) {
+    return null; // the CSS var is a browser-only convenience.
+  }
 }
 
 // RC2 4.4: fire a no-hotkey overlay ACTION (panel-set pick / interact-now) at

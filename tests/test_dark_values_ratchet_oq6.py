@@ -53,7 +53,9 @@ PINS = {
     # three raw dark fills removed).
     # S144-U-331: 35 -> 34 (the active build path label chip took a --good
     # tint over --surface-3; one raw dark-green chip fill removed).
-    "web/css/panels/champ_select_view.css": 34,
+    # S144-U-700: 34 -> 29 (the dead .csv-arena-cell-timer rule dropped:
+    # its #22d3ee colour and four #000 text-shadow stops went with it).
+    "web/css/panels/champ_select_view.css": 29,
     "web/css/panels/coach_choices.css": 2,
     "web/css/panels/coach_decisions.css": 1,
     "web/css/panels/ds_statcheck.css": 0,

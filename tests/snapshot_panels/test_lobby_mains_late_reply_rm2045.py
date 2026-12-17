@@ -15,6 +15,13 @@ Held-route harness: the test owns the order of arrival. /api/state is held
 until the hydrate request is in flight, released, and only after its rows are
 drawn is the /api/mains reply answered. Later state polls are held too, so the
 only thing that can repaint the list is the late reply under test.
+
+S144-U-882: both tests load the LIVE page (/#lobby), not ?ui_mock=1. Since
+S144-U-797 the mock page paints lobby.json main_champs and never asks
+/api/mains (pinned in test_lobby_mains_ui_mock_fixture_s144u797.py), so under
+?ui_mock=1 the race test found no hydrate to hold and failed, and the live-path
+test passed on the fixture's own four rows without reading its reply. The
+live-path test now also asserts its reply was asked for.
 """
 import json
 
@@ -58,7 +65,7 @@ def test_late_empty_reply_does_not_overwrite_state_rows(mock_server, pw_browser)
     page.route("**/api/state*", on_state)
     page.route("**/api/mains*", lambda route: held_mains.append(route))
     try:
-        page.goto(mock_server.url + "/?ui_mock=1#lobby",
+        page.goto(mock_server.url + "/#lobby",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function("document.body.dataset.view === 'lobby'",
                                timeout=10_000)
@@ -97,14 +104,21 @@ def test_live_path_still_renders_from_the_hydrate(mock_server, pw_browser):
     """The server answers /api/mains only (no lcu.main_champs): rows render."""
     mock_server._store["data"] = {}
     ctx, page, errors = _page(pw_browser)
-    page.route("**/api/mains*", lambda route: route.fulfill(
-        status=200, body=_LIVE_REPLY, content_type="application/json"))
+    asked: list[str] = []
+
+    def on_mains(route):
+        asked.append(route.request.url)
+        route.fulfill(status=200, body=_LIVE_REPLY,
+                      content_type="application/json")
+
+    page.route("**/api/mains*", on_mains)
     try:
-        page.goto(mock_server.url + "/?ui_mock=1#lobby",
+        page.goto(mock_server.url + "/#lobby",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             f"document.querySelectorAll({_ROWS!r}).length === 4",
             timeout=15_000)
+        assert asked, "the rows did not come from the /api/mains hydrate"
         assert not errors, f"page errors: {errors[:3]}"
     finally:
         ctx.close()

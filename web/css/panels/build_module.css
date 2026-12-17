@@ -69,6 +69,25 @@
   align-items: center;
 }
 
+/* S144-U-756: "No items", the words a screen reader hears for a row with an
+   empty strip (active_match.js _bmEmptyNote), drawn nowhere: a 1 px clipped
+   box out of flow beside the strip, so the strip stays :empty and holds its
+   46 px. Size and ink are the .bm-empty line's, for the text sweeps. */
+.bm-row > .bm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  font-size: var(--fs-xs, 16px);
+  color: var(--text-dim, #9ab0cc);
+}
+
 /* BATCH A: the Daemon Slayer (live) row is the headline - its label reads in the
    #6cf overlay cyan; Meta / Ultimate keep the dim eyebrow above. */
 .bm-live > .bm-row-label {
@@ -100,6 +119,67 @@
   text-transform: uppercase;
   letter-spacing: 0.4px;
   white-space: nowrap;
+}
+
+/* S144-U-601: the OWNED band across a DEFENSE tile whose pick you already own
+ * (the window between a purchase and the next /api/ds-preview answer; the
+ * producer skips owned items). It was an inline 9px under the --fs-xs floor.
+ * The band spans the tile (at least 62px, S144-U-597), so "OWNED" at 16px
+ * fits on one line; it is centred on the 44px icon (top = (44 - 24) / 2:
+ * line 20px + 2px padding each side). The 0.7 black backing holds the green
+ * ink at 4.5:1 or better over any icon pixel. */
+.bm-own-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.7);
+  color: #5dd47e;
+  padding: 2px 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* S144-U-602: the WP-C5 build-plan state band across a Daemon Slayer item
+ * (active_match.js _dsIcon, data-bm-state = next / swap / partial). It was an
+ * inline 9px band half on the icon and half on the +Ndps line. At 16px Lato
+ * 700 / 0.04em (headless) NEXT, SWAP and PART each measure 33.9px, inside
+ * the 44px icon; PARTIAL (59.4px) is wider than the 48px cell, so the band
+ * reads PART and the accessible name keeps "partial". Centred on the icon
+ * like the OWNED band (top = (44 - 24) / 2). Over a white icon pixel the 0.8
+ * black backing holds next 7.01, swap 5.88, partial 4.86 to 1; the old 0.7
+ * left swap at 3.97 and partial at 3.27. */
+.bm-state {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.8);
+  padding: 2px 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.bm-state[data-bm-state="next"] {
+  color: #6cf;
+}
+
+.bm-state[data-bm-state="swap"] {
+  color: #f59e0b;
+}
+
+.bm-state[data-bm-state="partial"] {
+  color: #9aa0b5;
 }
 
 /* S144-U-598: a DEFENSE tile is a Tab stop (its reason shows in the item
@@ -154,16 +234,25 @@
   filter: grayscale(1);
 }
 
+/* S144-U-605: the check was 11px at top 14px on a 0.6 backing, under
+   --fs-xs with no documented exception (the green ink under 4.5:1 over a
+   white icon pixel). It is now an --fs-xs band centred on the 44px icon
+   (top = (44 - 24) / 2, as .bm-state and .bm-own-badge) on a 0.8 backing.
+   An owned cell is banded (active_match.js _dsIcon), so on a fallback tile
+   the check takes the top row and the monogram the bottom row. */
 .bm-check {
   position: absolute;
   left: 0;
   right: 0;
-  top: 14px;
+  top: 10px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
+  line-height: 20px;
+  padding: 2px 0;
   color: var(--good, #5dd47e);
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -200,31 +289,130 @@
 }
 
 /* WP-B3 - partial-component progress: a count pip + a conic fractional ring when
-   an unowned planned item already has some recipe components owned. */
+   an unowned planned item already has some recipe components owned.
+   S144-U-603: the count was 9px in the icon's top-right corner, under --fs-xs
+   with no documented exception, in --text-faint on a 0.75 backing (under
+   4.5:1 over a white icon pixel). A counted cell (.bm-has-pip, active_match.js
+   _dsIcon) now lays out in two rows on the 44px icon: the state band on top
+   (y 0-24) and the progress row below (y 24-44) - the 14px ring at the left,
+   the --fs-xs count at the right in the ring's cyan on a 0.8 backing (7.01:1
+   over white). A 16px count in the corner would cover the right end of the
+   centred band word, and the ring at the icon's bottom centre sat on the
+   band's lower edge; a cell with no count keeps the centred band
+   (S144-U-602). The count also joins the icon's accessible name. */
+.bm-has-pip .bm-state {
+  top: 0;
+}
+
 .bm-pip {
   position: absolute;
   right: 0;
-  top: 0;
-  font-size: 9px;
+  top: 24px;
+  font-size: var(--fs-xs);
   font-weight: 700;
-  background: rgba(0, 0, 0, 0.75);
-  color: var(--text-faint, #9aa0b5);
-  padding: 0 3px;
+  line-height: 20px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #6cf;
+  padding: 0 2px;
   border-radius: 4px;
+  white-space: nowrap;
   pointer-events: none;
 }
 
 .bm-ring {
   position: absolute;
-  left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%);
+  left: 3px;
+  top: 27px;
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: conic-gradient(#6cf var(--ring-pct, 0%),
                              rgba(255, 255, 255, 0.12) 0);
   pointer-events: none;
+}
+
+/* S144-U-604: the fallback tile a Daemon Slayer pick draws when it has no
+   item id or both icon paths 404 (active_match.js _dsIconFallback). It
+   painted the first 8 characters of the name at an inline 9px in
+   --text-faint, under --fs-xs with no documented exception; at 16px an
+   8-character slice is wider than the 44px tile. It now shows a monogram
+   (initials, or the first three letters of a one-word name) at --fs-xs in
+   --text, in the row the cell leaves free: centred alone, the bottom row
+   under a state band (the band moves to the top row, as on a counted cell),
+   the top row over a recipe count. A cell with both has no free row, so the
+   monogram is hidden there; the tile's accessible name (role img) and title
+   carry the full name. The 18px line keeps the bottom-row monogram (y 25-43)
+   clear of the band's 24px top row. */
+.bm-fb {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  border-radius: 6px;
+  border: 1px solid var(--border, #303040);
+  background: var(--surface-2);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bm-fb-name {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--text, #e8e8ef);
+  white-space: nowrap;
+}
+
+.bm-fb-cell.bm-banded .bm-state,
+.bm-fb-cell.bm-banded .bm-check {
+  top: 0;
+}
+
+/* S144-U-605: the owned and next-buy channels reach the fallback tile;
+   .bm-owned img and .bm-next img never matched it. The next buy draws the
+   icon's 2px #6cf outline. An owned tile's monogram drops to --text-dim
+   (dimmer than --text, still 4.5:1 or better on the tile in every theme);
+   the check band and the sorted-left place stay the other owned channels.
+   The icon's 0.4 opacity is not copied: it would take the monogram, the
+   tile's only visible name, under 4.5:1. */
+.bm-next .bm-fb {
+  outline: 2px solid #6cf;
+  outline-offset: 1px;
+}
+
+.bm-owned .bm-fb-name {
+  color: var(--text-dim);
+}
+
+/* S144-U-606: a future pick dims its icon to 0.45 opacity (active_match.js
+   _dsIcon); its fallback tile was not dimmed. The tile dims by a dashed
+   border and a --text-dim monogram (AA on --surface-2 in every theme, as
+   the owned monogram); 0.45 opacity would take the tile's only visible
+   name under 4.5:1. A banded tile (next / swap / partial) draws the icon's
+   2px plan-colour stroke inline (_dsIcon planTile): its 1px border in the
+   plan colour plus a 1px inset shadow, so the content box and the
+   monogram's row do not move. */
+.bm-future .bm-fb {
+  border-style: dashed;
+}
+
+.bm-future .bm-fb-name {
+  color: var(--text-dim);
+}
+
+.bm-fb-cell.bm-banded .bm-fb {
+  align-items: flex-end;
+}
+
+.bm-fb-cell.bm-has-pip .bm-fb {
+  align-items: flex-start;
+  padding-top: 2px;
+}
+
+.bm-fb-cell.bm-banded.bm-has-pip .bm-fb-name {
+  visibility: hidden;
 }
 
 /* R102 - COUNTER row: situational counter-build hints (active_match.js

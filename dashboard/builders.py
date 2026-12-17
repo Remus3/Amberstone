@@ -42,7 +42,13 @@ from dashboard._context import (
     read_json as _read_json,
     ro_conn as _ro_conn,
 )
-from dashboard.builders_home import _lcu_win, _num, _text  # imports only _context: no cycle
+from dashboard.builders_home import (  # its imports never reach this module: no cycle
+    _lcu_game_mode,
+    _lcu_win,
+    _num,
+    _own_game_raw,
+    _text,
+)
 
 
 # -- Session / History / Loadouts / Diagnostics endpoints (2026-04-26) --
@@ -134,6 +140,8 @@ def _load_match_rows(limit: int | None = None) -> list[dict]:
     # which the per-match win/loss is resolved (item 77 WIN-CAPTURE
     # keystone) - match_history.db has no win column. Pre-ingest rows
     # resolve to win=None (no result tint, not a guessed outcome).
+    # S144-U-930: a row holding a LATER game's detail (the pre-item-211
+    # ingest race) reads as a pre-ingest row (_own_game_raw).
     sql = ("SELECT timestamp, mode, champion, grade, kda_str, "
            "       game_time_s, kills, deaths, assists, label, raw_data "
            "FROM matches WHERE mode != 'TFT' "
@@ -162,6 +170,7 @@ def _match_row(cells: tuple) -> dict:
     """
     ts, mode, champ, grade, kda, dur, k, d, a, label, raw_data = cells
     kills, deaths, assists = _count(k), _count(d), _count(a)
+    own = _own_game_raw(raw_data, ts, dur)
     row = {
         "timestamp": _text(ts, ""), "mode": _text(mode, "?"),
         "champion": _text(champ, "?"), "grade": _text(grade, "-"),
@@ -169,7 +178,11 @@ def _match_row(cells: tuple) -> dict:
         "duration_s": _count(dur),
         "kills": kills, "deaths": deaths, "assists": assists,
         "label": _text(label, ""),
-        "win": _lcu_win(raw_data),
+        "win": _lcu_win(own),
+        # S144-U-896: the stored gameMode token (KIWI, URF, ...) or None, so
+        # the History / Session match rows can name a game RC folded into
+        # "ARAM" / "BRAWL" by its own name.
+        "game_mode": _lcu_game_mode(own),
     }
     # RM-610: the History view tallies W-L / win rate and badges rows off
     # this one resolved-result stamp (remake = game_time_s under

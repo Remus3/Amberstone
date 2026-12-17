@@ -661,6 +661,7 @@ def _serve_health_all(h) -> None:
         # the 2026-08-09 outage was a frozen health.json that still read
         # alive=true from a live pid.
         rc_fatal_recent = False
+        rc_fatal_age_s = None
         try:
             from ops.rc_dev_runtime import fatal_stats as _fatal_stats
             rollup["rc_fatal"] = _fatal_stats()
@@ -669,9 +670,16 @@ def _serve_health_all(h) -> None:
                 _age = (datetime.now(timezone.utc)
                         - datetime.fromisoformat(_last)).total_seconds()
                 rc_fatal_recent = _age <= _RC_FATAL_RECENT_S
+                rc_fatal_age_s = round(_age, 1)
         except Exception as e:  # noqa: BLE001
             log.warning("health/all rc fatal probe: %s: %s", type(e).__name__, e)
             rollup["rc_fatal"] = {"error": GENERIC_ERROR}
+        # S144-U-843: serve the flag the verdict below reads, and the fault's
+        # age, so the dot can name WHY it is yellow (web/js/lib/
+        # health_dot_text.js). The window and the clock are the server's; the
+        # client never rebuilds them. None = no fault recorded or unreadable.
+        rollup["rc_fatal_recent"] = rc_fatal_recent
+        rollup["rc_fatal_age_s"] = rc_fatal_age_s
         # RM-282: the coaching-data lock's degradation counters, read
         # IN-PROCESS. Before this they reached a human only as a rate-floored
         # WARNING in logs/, which nothing scrapes; this is the polled channel.
@@ -722,6 +730,13 @@ def _serve_health_all(h) -> None:
         rollup["rc_stale"] = rc_stale
         rc_ok = bool(rollup.get("rc", {}).get("alive")) and not rc_stale
         vis_ok = bool(rollup.get("vision", {}).get("alive"))
+        # S144-U-842: vision up WITHOUT its API key skips every screen read
+        # (core/moon_proxy.py MoonProxy._ping needs alive AND api_key_ok) while
+        # its frame and live-client relays still serve, so it caps the rollup
+        # at yellow, not red. Only an explicit False counts; a vision block
+        # that does not carry the key is unchanged.
+        vis_key_missing = (vis_ok
+                           and rollup.get("vision", {}).get("api_key_ok") is False)
         ds_ok = bool(rollup.get("daemon_slayer", {}).get("alive"))
         # RM-245(d): fail CLOSED. When the cost probe itself errors the block
         # has no `banner`, and `None != "over"` used to read as healthy.
@@ -741,6 +756,7 @@ def _serve_health_all(h) -> None:
             rollup["status"] = "red"
         elif (not cost_ok
               or not ds_ok
+              or vis_key_missing
               or rollup.get("cost", {}).get("banner") == "warn"
               or agent6_degraded
               or rc_fatal_recent

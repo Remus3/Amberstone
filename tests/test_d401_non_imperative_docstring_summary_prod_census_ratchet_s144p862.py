@@ -365,6 +365,7 @@ _CENSUS = {
     "dashboard/_vision_watchdog.py": 4,
     "dashboard/_wave_timing.py": 1,
     "dashboard/builders.py": 1,
+    "dashboard/builders_home.py": 1,
     "dashboard/builders_last_match.py": 1,
     "dashboard/builders_lcu_enrich.py": 5,
     "dashboard/routes_adaptive_summoners.py": 3,
@@ -694,14 +695,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1969
-_FILES = 628
+_TOTAL = 1970
+_FILES = 629
 _TOP_DIRS = {
-    "core": 599, "tools": 527, "dashboard": 214, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 599, "tools": 527, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1969, "function": 1968, "async_function": 1, "module_level": 1888,
-    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1204, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1970, "function": 1969, "async_function": 1, "module_level": 1889,
+    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1205, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

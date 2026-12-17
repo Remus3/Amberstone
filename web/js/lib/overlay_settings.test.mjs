@@ -17,6 +17,7 @@ import {
   readRoleOverride,
   writeRoleOverride,
   readBenchmarkRankTier,
+  applyOverlayPageOpacity,
 } from "./overlay_settings.js";
 
 const LS_KEY = "rc_overlay_settings";
@@ -279,4 +280,62 @@ test("a non-object patch is a no-op that still returns the settings", () => {
   for (const junk of [undefined, null, "x", 5, []]) {
     assert.strictEqual(writeOverlaySettings(junk).activeRevertSec, 33);
   }
+});
+
+// ---- S144-U-932: the page-side opacity applies at boot, not only on a write --
+
+function fakeBody() {
+  const props = new Map();
+  return {
+    props,
+    style: {
+      setProperty: (k, v) => {
+        props.set(k, v);
+      },
+    },
+  };
+}
+
+test("applyOverlayPageOpacity paints the stored mirror value with no argument", () => {
+  const store = install();
+  store.set(LS_KEY, JSON.stringify({ overlayOpacity: 0.5 }));
+  const body = fakeBody();
+  globalThis.document = { body };
+  assert.strictEqual(applyOverlayPageOpacity(), 0.5);
+  assert.strictEqual(body.props.get("--rc-overlay-opacity"), "0.5");
+});
+
+test("applyOverlayPageOpacity clamps a stored value like the slider", () => {
+  for (const [raw, want] of [[0.1, 0.3], [2, 1], ["abc", 1], [null, 1], ["", 1]]) {
+    const store = install();
+    store.set(LS_KEY, JSON.stringify({ overlayOpacity: raw }));
+    const body = fakeBody();
+    globalThis.document = { body };
+    assert.strictEqual(applyOverlayPageOpacity(), want, `stored ${JSON.stringify(raw)}`);
+    assert.strictEqual(body.props.get("--rc-overlay-opacity"), String(want));
+  }
+});
+
+test("applyOverlayPageOpacity never dims under the rc-shell bridge", () => {
+  const store = install({ rcShell: {} });
+  store.set(LS_KEY, JSON.stringify({ overlayOpacity: 0.5 }));
+  const body = fakeBody();
+  globalThis.document = { body };
+  assert.strictEqual(applyOverlayPageOpacity(), null);
+  assert.strictEqual(body.props.size, 0);
+});
+
+test("applyOverlayPageOpacity without a document returns null and never throws", () => {
+  install();
+  assert.strictEqual(applyOverlayPageOpacity({ overlayOpacity: 0.5 }), null);
+  globalThis.document = {};
+  assert.strictEqual(applyOverlayPageOpacity({ overlayOpacity: 0.5 }), null);
+});
+
+test("a write still paints the resolved opacity page-side", () => {
+  install();
+  const body = fakeBody();
+  globalThis.document = { body };
+  assert.strictEqual(writeOverlaySettings({ overlayOpacity: 0.65 }).overlayOpacity, 0.65);
+  assert.strictEqual(body.props.get("--rc-overlay-opacity"), "0.65");
 });

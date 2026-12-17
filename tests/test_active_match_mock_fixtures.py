@@ -281,10 +281,14 @@ class AsciiHygieneTests(unittest.TestCase):
 class TftFixtureTests(unittest.TestCase):
     """RM-895: the ?ui_mock=1&mode=tft / tft_live Active Match fixtures.
 
-    Real TFT shape: the standalone TFT client has nothing on :2999, so the
-    liveclient block is empty, and the no-feed fallback (active_match.js
-    amLiveFallbackModel) reads stage / level / health / gold off the coach
-    payload. The rendered page is pinned by
+    Real TFT shape: the standalone TFT client has nothing on :2999, and the
+    no-feed fallback (active_match.js amLiveFallbackModel) reads stage /
+    level / health / gold off the coach payload. The Unavailable fixture is
+    the pre-S134-P0 row as served (liveclient {}) plus the "none"
+    coach.tft_live block the current server stamps (S144-U-811); the
+    populated one carries
+    the standalone summary the current server serves beside its vision-only
+    coach.tft_live block (S144-U-810). The rendered page is pinned by
     tests/snapshot_panels/test_tft_ui_mock_active_match.py.
     """
 
@@ -301,8 +305,31 @@ class TftFixtureTests(unittest.TestCase):
             data = _load_fixture(name)
             self.assertEqual(data.get("mode"), "tft", name)
             self.assertEqual(data.get("phase"), "InProgress", name)
-            self.assertEqual(data.get("liveclient"), {}, name)
             self.assertEqual((data.get("coach") or {}).get("mode"), "tft", name)
+        self.assertEqual(_load_fixture("active_match_tft.json").get("liveclient"), {})
+
+    def test_live_fixture_liveclient_is_the_served_standalone_summary(self) -> None:
+        # S144-U-810: dashboard/_state_builder.py serves the standalone
+        # summary (tft/tft_standalone.py standalone_liveclient_summary) on
+        # every envelope whose coach.tft_live is the standalone block; all
+        # 7 recorded s136 runs carry it on each such row, never {}. With no
+        # round file yet it is the bare clock summary. The expected value is
+        # the producer's own output for this fixture's clock (1189 s, the
+        # coach game_time_s), minus game_id: a match id no surface reads,
+        # dropped as active_match_tft_round.json drops it (RM-906).
+        from tft import tft_standalone
+
+        data = _load_fixture("active_match_tft_live.json")
+        coach = data.get("coach") or {}
+        want = tft_standalone._summary_from_raw({
+            "rc_standalone": {},
+            "gameData": {"gameTime": float(coach.get("game_time_s"))},
+        })
+        self.assertEqual(want.pop("game_id"), "")
+        self.assertEqual(data.get("liveclient"), want)
+        self.assertEqual(want["game_time"], "19:49")
+        self.assertEqual((coach.get("tft_live") or {}).get("source"),
+                         want["source"])
 
     def test_no_coach_imperative_in_either_fixture(self) -> None:
         # Real shape: the served TFT payload carried every advice field empty.
@@ -320,6 +347,24 @@ class TftFixtureTests(unittest.TestCase):
                     "gold"):
             self.assertNotIn(key, coach, key)
 
+    def test_unavailable_fixture_carries_the_served_none_block(self) -> None:
+        # S144-U-811: the current server stamps coach.tft_live on every TFT
+        # envelope (dashboard/_state_builder.py); a TFT game whose standalone
+        # client RC does not detect gets the "none" block beside liveclient
+        # {}. The expected value is the producer's own output for an
+        # in-game TFT-queue LCU snapshot with no client process. The rest of
+        # the row stays the recorded pre-P0 payload; the render equivalence
+        # (block vs no block) is tests/snapshot_panels/
+        # test_tft_unavailable_mock_none_block_s144u811.py.
+        from tft import tft_standalone
+
+        want = tft_standalone.tft_live_status(
+            {"phase": "InProgress", "game_queue_mode": "TFT"}, running=False)
+        self.assertEqual(want["source"], "none")
+        data = _load_fixture("active_match_tft.json")
+        self.assertEqual((data.get("coach") or {}).get("tft_live"), want)
+        self.assertEqual(data.get("liveclient"), {})
+
     def test_live_fixture_uses_the_tft_coach_file_key_set(self) -> None:
         coach = _load_fixture("active_match_tft_live.json").get("coach") or {}
         # tft/tft_coach_engine.py writes health (not hp) and stage_round.
@@ -329,6 +374,21 @@ class TftFixtureTests(unittest.TestCase):
         self.assertEqual(coach.get("health"), 100)
         self.assertEqual(coach.get("gold"), 57)
         self.assertNotIn("hp", coach)
+
+    def test_live_fixture_carries_the_served_vision_only_provenance(self) -> None:
+        # S144-U-808: every served TFT envelope carries coach.tft_live
+        # (dashboard/_state_builder.py, tft/tft_standalone.py
+        # tft_live_status). A no-round-file standalone game is the
+        # vision-only block, verbatim from the recorded s136 rows; without
+        # it the status line had no provenance to read and said "Live".
+        coach = _load_fixture("active_match_tft_live.json").get("coach") or {}
+        self.assertEqual(coach.get("tft_live"), {
+            "source": "tft_standalone",
+            "live_api": False,
+            "eog": False,
+            "line": "TFT standalone client: live data unavailable - vision only.",
+        })
+        self.assertNotIn("tft_as_of", coach)
 
 
 class TftRoundFixtureTests(unittest.TestCase):
@@ -381,12 +441,13 @@ class TftRoundFixtureTests(unittest.TestCase):
     def test_item_names_are_the_current_producer_form(self) -> None:
         # RM-946: the row was recorded before tft_standalone.clean_item_name
         # dropped the client's category token, so its one component item was
-        # re-derived (DA_Component_BFSword -> "BF Sword"). A fixture carrying
+        # re-derived (DA_Component_BFSword -> "B.F. Sword", the set data's
+        # name since S144-U-792). A fixture carrying
         # the old served form would pin a string the backend no longer emits.
         data = _load_fixture(self._NAME)
         names = [i for u in data["coach"]["tft_board"] + data["liveclient"]["board"]
                  for i in u["items"]]
-        self.assertIn("BF Sword", names)
+        self.assertIn("B.F. Sword", names)
         for n in names:
             self.assertFalse(n.startswith(("Component ", "Artifact ", "Emblem ")), n)
 
@@ -472,6 +533,63 @@ class BrawlFixtureTests(unittest.TestCase):
 
     def test_ascii_clean(self) -> None:
         raw = (_FIXTURE_DIR / "active_match_brawl.json").read_bytes()
+        self.assertTrue(all(b < 0x80 for b in raw))
+        self.assertNotIn(b"\r", raw)
+
+
+class ArenaLiveFixtureTests(unittest.TestCase):
+    """S144-U-668: the ?ui_mock=1&mode=arena_live served-shape Arena twin.
+
+    The coach is the recorded live Arena row; its producer provenance and
+    rendered page are pinned by
+    tests/snapshot_panels/test_ui_mock_arena_live_twin_s144u668.py.
+    """
+
+    def setUp(self) -> None:
+        self.data = _load_fixture("active_match_arena_live.json")
+        self.coach = self.data["coach"]
+        self.lc = self.data["liveclient"]
+
+    def test_routed_from_the_fixture_map(self) -> None:
+        self.assertIn(
+            'arena_live: "/data/ui_mock/active_match_arena_live.json"',
+            _read(_ACTIVE_MATCH_JS),
+        )
+
+    def test_live_arena_game_envelope(self) -> None:
+        self.assertEqual(self.data["mode"], "arena")
+        self.assertEqual(self.data["phase"], "InProgress")
+        self.assertTrue(self.data.get("mock"))
+        self.assertEqual(self.coach["mode"], "arena")
+        self.assertEqual(self.lc["game_mode"], "CHERRY")
+
+    def test_served_shape_not_the_directive_shape(self) -> None:
+        # The Arena coach writes no immediate / next and no M:SS clock; the
+        # B4 imperatives it does write are served null.
+        for key in ("immediate", "next", "game_time"):
+            self.assertNotIn(key, self.coach, key)
+        for key in ("action", "fight_rule", "risk", "target_priority",
+                    "round_strategy"):
+            self.assertIsNone(self.coach[key], key)
+
+    def test_coach_and_liveclient_agree(self) -> None:
+        me = self.lc["activePlayer"]["summonerName"]
+        rows = [p for p in self.lc["allPlayers"] if p["summonerName"] == me]
+        self.assertEqual(len(rows), 1)
+        s = rows[0]["scores"]
+        self.assertEqual(
+            self.coach["kda"], f'{s["kills"]}/{s["deaths"]}/{s["assists"]}')
+        self.assertEqual(self.coach["kda"], self.lc["kda"])
+        self.assertEqual(self.coach["champion"], rows[0]["championName"])
+        self.assertEqual(self.coach["level"], self.lc["level"])
+        self.assertEqual(self.coach["gold"], self.lc["gold"])
+        self.assertEqual(int(self.coach["game_time_s"]),
+                         self.lc["game_time_s"])
+        self.assertEqual([p["championName"] for p in self.lc["allPlayers"]],
+                         [t["name"] for t in self.coach["teams"]])
+
+    def test_ascii_clean(self) -> None:
+        raw = (_FIXTURE_DIR / "active_match_arena_live.json").read_bytes()
         self.assertTrue(all(b < 0x80 for b in raw))
         self.assertNotIn(b"\r", raw)
 

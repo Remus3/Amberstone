@@ -20,7 +20,8 @@
 // (the route's champion= param is the DDragon name/slug string).
 //
 // True-audit S144-T-930 (each pinned in ds_statcheck.test.mjs):
-// - the queue map mirrors ds_knobs / ds_relscore, so the live Arena queue
+// - the queue map is the shared ../lib/ds_queue_mode.js table (S144-U-682;
+//   it was a copy of the ds_knobs / ds_relscore one), so the live Arena queue
 //   1750 and ARAM Mayhem 2400 / 920 reach the engine as ARENA / ARAM, not SR;
 // - a reply for a superseded request (champion or knobs changed, card
 //   cleared) never paints; a hung fetch is aborted after _FETCH_TIMEOUT_MS; a
@@ -37,15 +38,11 @@
 
 import { resolveChampNames } from "./cc_conditional_pressure.js";
 import { escHtml, releaseBody } from "../lib/helpers.js";
+import { dsModeForQueue } from "../lib/ds_queue_mode.js";
 
-// queue_id -> DS mode (mirrors ds_knobs.js / ds_relscore.js; anything else,
-// ARURF 900 and URF 1900 on the Rift included, is SR).
-const _DSS_MODE_MAP = {
-  450: "ARAM", 920: "ARAM", 2400: "ARAM",
-  1750: "ARENA", 1700: "ARENA", 1710: "ARENA",
-  400: "SR", 420: "SR", 430: "SR", 440: "SR",
-  830: "SR", 840: "SR", 850: "SR",
-};
+// queue_id -> DS mode: dsModeForQueue, the one table every DS card reads
+// (S144-U-682; anything else, ARURF 900 and URF 1900 on the Rift included,
+// is SR).
 
 const _CACHE_TTL_MS = 300000;
 const _FAIL_BACKOFF_MS = 30000;
@@ -76,11 +73,6 @@ const _STAT_ROWS = [
   ["raw_attack_dps", "Raw Atk DPS", "n1"],
   ["per_attack_on_hit_damage", "On-Hit / AA", "n1"],
 ];
-
-function _modeFromQueue(qid) {
-  const q = typeof qid === "number" || typeof qid === "string" ? Number(qid) : NaN;
-  return (Number.isInteger(q) && _DSS_MODE_MAP[q]) || "SR";
-}
 
 // A reply figure: a finite JSON number, else null (a bool, string, list or
 // object never reads as 1.0 / 0.0 / NaN).
@@ -323,7 +315,7 @@ export function renderDsStatcheck(blockEl, cs) {
     return;
   }
   blockEl.hidden = false;
-  const mode = _modeFromQueue(cs.queue_id);
+  const mode = dsModeForQueue(cs.queue_id);
   const knobs = _KNOBS.get(champId) || {};
 
   let host = blockEl.querySelector(".dss-host");
@@ -367,7 +359,7 @@ export function renderDsStatcheck(blockEl, cs) {
 export { getDsStatcheckCacheCount, _resetDsStatcheck, setDsStatcheckScheduler };
 
 export const __test = {
-  _modeFromQueue,
+  _modeFromQueue: dsModeForQueue,
   _stripHtml,
   _readoutHtml,
   _fmt,
@@ -375,5 +367,4 @@ export const __test = {
   _champId,
   _knobValue,
   _STAT_ROWS,
-  _DSS_MODE_MAP,
 };

@@ -209,9 +209,11 @@ def test_teams_scores_roster_and_the_coach_block_agree():
     assert [i for i, r in enumerate(players) if r["is_active"]] == [0]
     assert lc["kda"] == "1/4/0" and lc["cs"] == 0 and lc["gold"] == 250
     # The coach block's own values (dashboard/_state_builder.py keeps them,
-    # the merge only fills blanks) agree with the liveclient block; the coach
-    # clock keeps its zero-padded "07:24" form.
-    assert coach["game_time"].lstrip("0") == lc["game_time"] == "7:24"
+    # the merge only fills blanks) agree with the liveclient block. The coach
+    # clock is game_time_s only, as the Arena coach serves it (S144-U-723:
+    # it writes no "M:SS" game_time string, fixtures/arena_served.json).
+    assert coach["game_time_s"] == lc["game_time_s"] == 444
+    assert "game_time" not in coach and lc["game_time"] == "7:24"
     assert coach["champion"] == lc["champion"] == "Jinx"
     assert coach["level"] == lc["level"] == 9
     assert coach["items"] == lc["owned_items"] == _MY_NAMES
@@ -247,8 +249,8 @@ def test_overlay_stats_panel_reads_the_producer_values(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "document.body.dataset.shell === 'overlay'"
-            " && (document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0", timeout=10_000)
+            " && (document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'", timeout=10_000)
         page.wait_for_function(
             "(() => { const m = document.getElementById('am-statspanel');"
             " return !!m && !m.hidden; })()", timeout=10_000)

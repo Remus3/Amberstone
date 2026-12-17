@@ -102,8 +102,8 @@ def _open(mock_server, pw_browser, mode="tft", patch=None, width=1920,
     page.goto(mock_server.url + f"/?ui_mock=1&mode={mode}#active-match",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
-        "(document.getElementById('am-sub')?.textContent || '')"
-        ".indexOf('InProgress') >= 0"
+        "(document.getElementById('am-sub')?.dataset.amState || '')"
+        " === 'live'"
         " && document.querySelectorAll("
         "'#am-call-body .am-tft-stats .am-tft-stat').length === 4",
         timeout=10_000,
@@ -279,8 +279,8 @@ def test_the_overlay_shell_keeps_the_strip_rules(mock_server, pw_browser):
                   "&ovscale=1.333", wait_until="domcontentloaded",
                   timeout=15_000)
         page.wait_for_function(
-            "(document.getElementById('am-sub')?.textContent || '')"
-            ".indexOf('InProgress') >= 0"
+            "(document.getElementById('am-sub')?.dataset.amState || '')"
+            " === 'live'"
             " && document.querySelectorAll("
             "'#am-call-body .am-tft-stats .am-tft-stat').length === 4",
             timeout=10_000,

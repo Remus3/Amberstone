@@ -10,14 +10,22 @@ rule. The pick path already forces "[no data]"; the ban path did not.
 Fix: the placeholder counter-ban fallback forces pct:0, so
 _csvBanReasonLabel returns "" and the cell renders name-only.
 
+S144-U-713 (s144 lane uiux): the placeholder table itself is retired. A
+padded counter ban is now the EMPTY slot (champId 0, "-", pct 0) - no
+borrowed BOT-lane champion for any role, and no "Ban Draven" control
+behind a slot the backend could not fill. The rendered contract (inert
+"-" cells, no placeholder name in the BAN section) is pinned by
+tests/snapshot_panels/test_champ_select_ban_pad_s144u713.py; this file
+keeps the source and label layers.
+
 Two layers:
-- StaticSourceGuards: the placeholder fallback block must not wire
-  fbBan.pct into the row (grep-style, matches the repo's panel-DOM test
-  convention). Red before the fix (source read fbBan.pct), green after.
-- BanLabelBehaviorTests: extract the real _PB_PLACEHOLDERS +
-  _csvBanReasonLabel + counterBans fragments from the source and run them in
-  node - a <3-liveBans render must produce NO "beats you N%" on placeholder
-  rows, while a real liveBan still renders its label (proves the fix only
+- StaticSourceGuards: the counter-ban block reads no placeholder table
+  (no _PB_PLACEHOLDERS, no fbBan) and its pad is champId 0 / "-" / pct 0
+  (grep-style, matches the repo's panel-DOM test convention).
+- BanLabelBehaviorTests: extract the real _csvBanReasonLabel + counterBans
+  fragments from the source and run them in node - a <3-liveBans render
+  must produce NO "beats you N%" on padded rows and pads with the empty
+  slot, while a real liveBan still renders its label (proves the fix only
   killed the fabricated path). Skipped when node is unavailable.
 """
 from __future__ import annotations
@@ -94,13 +102,16 @@ class StaticSourceGuards(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.src = _read_source()
 
-    def test_placeholder_fallback_does_not_wire_fbban_pct(self) -> None:
+    def test_padded_counter_ban_borrows_no_placeholder(self) -> None:
         block = _counter_ban_fallback_block(self.src)
-        self.assertIn("fbBan", block, "extracted the wrong block")
-        self.assertNotIn(
-            "fbBan.pct", block,
-            "placeholder counter-ban must force pct:0, not carry fbBan.pct",
-        )
+        self.assertIn("liveBans[i]", block, "extracted the wrong block")
+        # S144-U-713: no placeholder table anywhere in the file, and the
+        # pad is the empty slot.
+        self.assertNotIn("_PB_PLACEHOLDERS =", self.src)
+        self.assertNotIn("fbBan", block)
+        self.assertIn("champId:    0,", block)
+        self.assertIn('name:       "-",', block)
+        self.assertIn("pct:        0,", block)
 
     def test_ban_label_guards_nonpositive_pct(self) -> None:
         label_fn = _balanced_span(
@@ -115,28 +126,31 @@ class BanLabelBehaviorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         src = _read_source()
-        pb = _balanced_span(src, "const _PB_PLACEHOLDERS =", "{", "}")
         label_fn = _balanced_span(
             src, "function _csvBanReasonLabel", "{", "}")
         counter = _counter_ban_fallback_block(src)
         harness = (
-            pb + ";\n"
-            + label_fn + "\n"
+            label_fn + "\n"
             # S144-U-318 (d): the block names each row through _csvPbName,
             # which reads the champions index (absent here). Names are not
             # under test in this file, so an identity stand-in keeps the
             # served name; the display-name contract is pinned by
             # tests/snapshot_panels/test_champ_select_pickban_display_names.py.
             + "function _csvPbName(cid, served) { return served; }\n"
-            + "function _mkRows(liveBans, ph) {\n"
+            + "function _mkRows(liveBans) {\n"
             + counter + ";\n"
-            + "  return counterBans.map(_csvBanReasonLabel);\n"
+            + "  return counterBans;\n"
             + "}\n"
-            + "const placeholder = _mkRows([], _PB_PLACEHOLDERS.BOT);\n"
-            + "const real = _mkRows("
-            + "[{champId: 200, name: 'X', pct: 60, encounters: 10, losses: 6}],"
-            + " _PB_PLACEHOLDERS.BOT);\n"
-            + "process.stdout.write(JSON.stringify({placeholder, real}));\n"
+            + "const padRows = _mkRows([]);\n"
+            + "const realRows = _mkRows("
+            + "[{champId: 200, name: 'X', pct: 60, encounters: 10, losses: 6}]"
+            + ");\n"
+            + "const placeholder = padRows.map(_csvBanReasonLabel);\n"
+            + "const real = realRows.map(_csvBanReasonLabel);\n"
+            + "const pads = padRows.concat(realRows.slice(1))"
+            + ".map((r) => [r.champId, r.name]);\n"
+            + "process.stdout.write("
+            + "JSON.stringify({placeholder, real, pads}));\n"
         )
         cls._td = tempfile.mkdtemp()
         cls._harness = Path(cls._td) / "ban_label_harness.mjs"
@@ -160,12 +174,17 @@ class BanLabelBehaviorTests(unittest.TestCase):
             )
         self.assertNotIn("beats you", "".join(rows))
 
+    def test_padded_rows_are_the_empty_slot(self) -> None:
+        # S144-U-713: every padded row (three with no live ban, two after
+        # one live ban) is champId 0 / "-", never a borrowed champion.
+        self.assertEqual(self.result["pads"], [[0, "-"]] * 5)
+
     def test_real_liveban_still_renders_label(self) -> None:
         # The fix only kills the fabricated placeholder path; a real backend
         # ban row with a sample still shows its provenance label.
         rows = self.result["real"]
         self.assertEqual(rows[0], "beats you 60% (6/10)")
-        # Rows 1 and 2 fall back to placeholders (name-only).
+        # Rows 1 and 2 are the empty pad (no label).
         self.assertEqual(rows[1], "")
         self.assertEqual(rows[2], "")
 

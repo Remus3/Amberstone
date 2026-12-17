@@ -141,7 +141,7 @@ def test_every_hidden_overlay_element_computes_display_none(mock_server, pw_brow
             else:
                 page.wait_for_function(
                     "document.querySelector('#am-sub') && document.querySelector"
-                    "('#am-sub').textContent.indexOf('InProgress') >= 0",
+                    "('#am-sub').dataset.amState === 'live'",
                     timeout=10_000)
             page.wait_for_timeout(500)
             res, forced = _sweep(page, static_ids)

@@ -218,8 +218,10 @@ def test_player_snapshot_empty_state_reserved_height(mock_server, pw_browser):
         )
         assert "No SR games" in msg, f"empty-state label wrong: {msg!r}"
 
+        # S144-U-689: the only bars are the invisible, inert height reserve
+        # (.ps-reserve); none is drawn as data.
         n_bars = page.eval_on_selector_all(
-            "#ps-fixture .ps-bar", "els => els.length"
+            "#ps-fixture .ps-bar:not(.ps-reserve .ps-bar)", "els => els.length"
         )
         assert n_bars == 0, "no bars should render in the empty state"
 

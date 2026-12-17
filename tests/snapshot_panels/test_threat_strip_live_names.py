@@ -119,7 +119,7 @@ def _open(pw_browser, mock_server):
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
-        "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+        "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
     # Every donut settles: no row still shows the loading wrap.
