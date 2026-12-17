@@ -120,6 +120,10 @@ S144-U-958 raised champ_select_view.css 896 bytes (119046): the build row
 keystone strip takes the badge's 200 px (it had stayed 130 px, so "Grasp
 of the Undying" lost its third line and "Stormraider's" was cut sideways)
 and the name's 2-line clip box reaches 0.15em under its second line.
+S144-U-966 raised champ_select_view.css 25 bytes (119071), header.css 50
+bytes (193101) and last_match.css 25 bytes (71213): each empty-state
+sigil rule adds `content: "\\2756" / "";` (CSS alt text) after its plain
+content, so the sigil is drawn but a screen reader never reads it.
 """
 import re
 import subprocess
@@ -134,9 +138,9 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 72943,
-    "web/css/panels/champ_select_view.css": 119046,
-    "web/css/panels/header.css": 193051,
-    "web/css/panels/last_match.css": 71188,
+    "web/css/panels/champ_select_view.css": 119071,
+    "web/css/panels/header.css": 193101,
+    "web/css/panels/last_match.css": 71213,
 }
 
 MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass

@@ -621,6 +621,7 @@ body > header { transition: height 180ms ease; }
 .replay-match-list .home-empty::before,
 .replay-grid .home-empty::before {
   content: "\2756"; font-size: var(--fs-xl); line-height: 1;
+  content: "\2756" / "";
   color: var(--accent); opacity: 0.35;
 }
 /* S144-U-184: display:flex took the grid placeholder <td> out of table
@@ -666,6 +667,7 @@ body > header { transition: height 180ms ease; }
 }
 .replay-grid-note::before {
   content: "\2756"; font-size: var(--fs-xl); line-height: 1;
+  content: "\2756" / "";
   color: var(--accent); opacity: 0.35;
 }
 

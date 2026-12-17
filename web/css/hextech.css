@@ -148,6 +148,7 @@
 }
 .hx-empty::before {
   content: "\2756";
+  content: "\2756" / "";
   font-size: var(--fs-xl);
   line-height: 1;
   color: var(--accent);

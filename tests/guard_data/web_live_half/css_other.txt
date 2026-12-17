@@ -3,7 +3,7 @@
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
 a694cc47360670509760eb33909a373f4b323e61cd6606e85039e484d46d2564  web/css/dashboard.css
 
-2a7c4c0e5636d75854b76ba6ab1a00a6402c083a562c3d1153be834107399fba  web/css/hextech.css
+9f0e833e401aa7675a63ee054595589661569d5f2632ab2e897c015786f789a2  web/css/hextech.css
 
 26a9bf989ace4f40f1ad66c456ad4633c5dedfd66766be088a62fcaebf81da5f  web/css/overlay.css
 

@@ -11,7 +11,7 @@ b09b711216d0896ef78e9174717e3fd0dcdf469b396c0badda5ecf6b3bb99be3  web/css/panels
 
 ae1e53e8629ead33558245353bc72c2dc43739c9dd04bc6a07e381301cd7c29e  web/css/panels/branch_review.css
 
-e752469ae20b14847318f9bf70e92d4044fa54a5f7b2852099b130ef80971b20  web/css/panels/build_insights.css
+4cb5b7ac6b30753c645abfa04621a656126d1c4cbd306f884e6856ff9fc8bc84  web/css/panels/build_insights.css
 
 19f07f63159c27e14e465e2b5eb742b94d93feac6247e09ebd09c9d4314d3b8f  web/css/panels/build_module.css
 
@@ -57,13 +57,13 @@ c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels
 
 965894a0896bfd9d54bbf59657a9598a3bc6f13491b8e8909ef1a115ac574e4d  web/css/panels/grid.css
 
-7d8de1b00b0ba4715a4a3e8825a782cc3f796bd393b27ee02ed907b7423b8ebf  web/css/panels/home.css
+6b419919083caf68e8d5bed8fe0a6f0acabe73d92c41bc8f1d791e40a35803e3  web/css/panels/home.css
 
 51cf9d8233f82493f2f6dd78fbd449335f2ebd68bd2029c0d3c7f018f68a727b  web/css/panels/input_activity.css
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 
-f049d72839f645fe0f071fa8e89946e323a7f17693304a778cd135dc7e9c768f  web/css/panels/last_match.css
+96befc0ac7aa7c59c176f29905fa5e48ec0128af367d2c3db6c2adda19f8bb26  web/css/panels/last_match.css
 
 740749e7e97e133829885355f82c3f2f59d3307c8d97ce7917f4fbc57160adf8  web/css/panels/map_state.css
 
@@ -105,9 +105,9 @@ c2300909f54b4394e5ba2c61d94042b8eb0833b70e11d533482abf675355cb2d  web/css/panels
 
 ef16d5e1d85d05da4f8d056b34b17cc2f8d161767f168921c5a685475c0eaae0  web/css/panels/playstyle_labels.css
 
-11f31005803ec5dbb960fe2d21ea28988cee88e97d35e366b872e6ef9c3fa404  web/css/panels/primitives.css
+d08d4364044aa2943ee4cebe3ab4005233a94b8836b35886072615acf09bb760  web/css/panels/primitives.css
 
-ece991bae676f1905ec0d60796217afbd24a97d2507a54766a188cd737561a58  web/css/panels/replay_events.css
+09199fedb335b6f2b4a847b020afff9044c1db9acb27dcedee6288912f9f1187  web/css/panels/replay_events.css
 
 665fa34e49038e5cb1650046ed1061ba7b7bd2680f979ba5a99f0c8ed56153b4  web/css/panels/review_player.css
 

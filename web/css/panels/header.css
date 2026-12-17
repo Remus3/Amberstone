@@ -2714,6 +2714,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .session-champ-list .home-empty::before,
 .session-match-list .home-empty::before {
   content: "\2756"; font-size: var(--fs-xl); line-height: 1;
+  content: "\2756" / "";
   color: var(--accent); opacity: 0.35;
 }
 
@@ -3036,6 +3037,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .history-session-list .home-empty::before,
 .history-match-list .home-empty::before {
   content: "\2756"; font-size: var(--fs-xl); line-height: 1;
+  content: "\2756" / "";
   color: var(--accent); opacity: 0.35;
 }
 
