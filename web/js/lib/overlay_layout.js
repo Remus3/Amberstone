@@ -1177,6 +1177,17 @@ function _markFieldReady() {
   }
 }
 
+// S144-U-977: does a childList record add or remove an element? A record whose
+// nodes are all text or comment nodes cannot drop a handle or add a mount.
+function _recordMovesElements(r) {
+  const has = (list) => {
+    if (!list) return false;
+    for (const n of list) if (n && n.nodeType === 1) return true;
+    return false;
+  };
+  return has(r && r.addedNodes) || has(r && r.removedNodes);
+}
+
 function _placeAll() {
   for (const w of _registry()) {
     const el = document.querySelector(w.sel);
@@ -1828,9 +1839,15 @@ export function initOverlayLayout() {
   // observer re-runs the idempotent _placeAll to re-attach them. The
   // observer disconnects around its own DOM writes so handle-appends do not
   // re-trigger it (no feedback loop).
+  // S144-U-977: only an ELEMENT added or removed can drop a handle or bring a
+  // late mount, so a text-only record (a staleness "3s" -> "4s" label, the
+  // heartbeat line) schedules no pass. Measured: those ticks re-ran the whole
+  // pass about twice a second, re-stamping every widget with the same values
+  // and reading layout back. A size change from new words on a tall widget is
+  // refit by its own _watchTall observers.
   let reTimer = 0;
-  const mo = new MutationObserver(() => {
-    if (reTimer) return;
+  const mo = new MutationObserver((recs) => {
+    if (reTimer || !recs.some(_recordMovesElements)) return;
     reTimer = setTimeout(() => {
       reTimer = 0;
       mo.disconnect();
@@ -1910,6 +1927,7 @@ export const _internals = {
   _makeHotkeyHint,
   _persist,
   _applyPos,
+  _recordMovesElements,
   _getLayout: () => _layout,
   _setLayout: (o) => {
     _layout = o && typeof o === "object" ? o : {};

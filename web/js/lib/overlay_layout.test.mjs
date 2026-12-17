@@ -250,3 +250,20 @@ test("only the ARAM grid is a room-capped widget", () => {
   const { ROOM_IDS } = _internals;
   assert.deepStrictEqual([...ROOM_IDS], ["w-arambalance"]);
 });
+
+test("S144-U-977: only a record that adds or removes an element schedules a re-place", () => {
+  const { _recordMovesElements } = _internals;
+  const text = { nodeType: 3 };
+  const comment = { nodeType: 8 };
+  const el = { nodeType: 1 };
+  // A staleness label tick: one text node out, one in.
+  assert.strictEqual(_recordMovesElements({ addedNodes: [text], removedNodes: [text] }), false);
+  assert.strictEqual(_recordMovesElements({ addedNodes: [comment], removedNodes: [] }), false);
+  assert.strictEqual(_recordMovesElements({ addedNodes: [], removedNodes: [] }), false);
+  // A rebuild drops element children (a handle); a late mount adds one.
+  assert.strictEqual(_recordMovesElements({ addedNodes: [text], removedNodes: [el] }), true);
+  assert.strictEqual(_recordMovesElements({ addedNodes: [el], removedNodes: [] }), true);
+  // Defensive: a malformed record schedules nothing and never throws.
+  assert.strictEqual(_recordMovesElements(null), false);
+  assert.strictEqual(_recordMovesElements({}), false);
+});
