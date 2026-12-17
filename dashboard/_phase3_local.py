@@ -32,10 +32,14 @@ Then nothing is forwarded and :func:`local_answer` replies in-process:
 
 The dev profile does not set the variable, so a dead ``:8890`` there is still
 the 502 a real outage should be. A helper failure is a fixed 500 JSON line,
-never the exception text (the RM-838 reply-scrub rule).
+never the exception text (the RM-838 reply-scrub rule); so is a helper answer
+that is not a strict JSON object (a NaN, an unencodable value, a non-dict),
+because the handler serialises the answer outside this module's guard.
+A path that is not a str or does not parse is the 503 (S144-T-2692).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections.abc import Mapping
@@ -113,13 +117,30 @@ _ROUTES = {
 
 def local_answer(path: str) -> tuple[int, dict[str, Any]]:
     """``(status, json_object)`` for a proxy-path GET when Phase 3 is absent."""
-    parts = urlsplit(path)
+    # S144-T-2692: the answer is a status for EVERY input. A non-str path
+    # names no route; urlsplit raises ValueError on a bracketed netloc
+    # ("//[x/...", "Invalid IPv6 URL"), which escaped this function before.
+    if not isinstance(path, str):
+        return 503, dict(NOT_IN_PROFILE)
+    try:
+        parts = urlsplit(path)
+    except ValueError:
+        return 503, dict(NOT_IN_PROFILE)
     route = _ROUTES.get(parts.path)
     if route is None:
         return 503, dict(NOT_IN_PROFILE)
     try:
-        return 200, route(parse_qs(parts.query))
+        obj = route(parse_qs(parts.query))
+        # The handler runs json.dumps on this OUTSIDE the guard, and a
+        # browser JSON.parse refuses NaN / Infinity, so a 200 must already
+        # be a strict JSON object (S144-T-2692).
+        json.dumps(obj, allow_nan=False)
     except Exception:
         # A helper failure is a fixed 500, never its text; the traceback is logged.
         log.warning("phase3-local %s failed", parts.path, exc_info=True)
         return 500, dict(INTERNAL_ERROR)
+    if not isinstance(obj, dict):
+        log.warning("phase3-local %s answered a %s, not an object",
+                    parts.path, type(obj).__name__)
+        return 500, dict(INTERNAL_ERROR)
+    return 200, obj
