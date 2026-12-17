@@ -120,6 +120,50 @@ def _clipped_repr(raw: object) -> str:
     return text if len(text) <= _LOG_VALUE_CHARS else text[:_LOG_VALUE_CHARS] + "..."
 
 
+# S144-P-1267: a per-cycle cost above this is junk, not a receipt. The same
+# ceiling as loop_controller's _METER_MAX_RECORD_USD (a parity test pins it).
+_RECEIPT_MAX_USD = 1e12
+
+
+def receipt_usd(raw: object) -> float:
+    """Return the CLI receipt's cost as a finite float in 0..1e12, else 0.0."""
+    # 0.0 is the controller's "no receipt", so a junk value records nothing.
+    # A bool or a string is junk: the CLI writes a JSON number.
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return 0.0
+    try:
+        value = float(raw)
+    except OverflowError:
+        return 0.0
+    ok = math.isfinite(value) and 0.0 <= value <= _RECEIPT_MAX_USD
+    return value if ok else 0.0
+
+
+def receipt_session_id(raw: object) -> str | None:
+    """Return the CLI receipt's session_id as a non-blank stripped str, else None."""
+    if not isinstance(raw, str):
+        return None
+    return raw.strip() or None
+
+
+def _cycle_cost(cycle: int, raw: object, log: Callable[[str], object]) -> float:
+    """Return receipt_usd(raw), logging a present value it refuses."""
+    cost = receipt_usd(raw)
+    # No set-membership test here: a list or object cost is unhashable.
+    if not cost and raw is not None and raw != 0:
+        log(f"cycle {cycle}: sdk total_cost_usd {_clipped_repr(raw)} "
+            "is not a finite cost in 0..1e12; no receipt")
+    return cost
+
+
+def _object_text(out: str) -> str:
+    """Return stdout text that can only parse to a JSON object, else ""."""
+    # "" makes json.loads raise, so a list, string, number or null record takes
+    # the caller's unparseable-result path; empty stdout is still "{}".
+    text = out.strip() or "{}"
+    return text if text.startswith("{") else ""
+
+
 def cycle_deadline_sec(cfg: dict | None, log: Callable[[str], object] | None = None) -> float:
     """Return the cycle deadline in seconds: a positive finite value, else the default."""
     cfg = cfg or {}
@@ -1523,7 +1567,9 @@ class SdkExecutor:
             except Exception:  # noqa: BLE001 - a missing loader falls back to stdout
                 res = None
             if res is None:
-                res = _json.loads(out.strip() or "{}")
+                # S144-P-1267: a list, string, number or null here raised
+                # AttributeError on res.get, out of run() and the controller.
+                res = _json.loads(_object_text(out))
         except ValueError:
             head = (out or err or "").strip().replace("\n", " ")[:200]
             self.log(f"cycle {cycle}: sdk returned unparseable stdout: {head}")
@@ -1531,8 +1577,12 @@ class SdkExecutor:
             return DoneRecord(cycle=cycle, error=f"unparseable result: {head}",
                               summary=stamped, raw=deviation_only_raw(stamped))
 
-        cost = float(res.get("total_cost_usd") or 0.0)
-        sid = res.get("session_id")
+        # S144-P-1267: float() raised on a string, a huge int or a list (out of
+        # run() and the controller), and kept NaN / Infinity / a negative / true,
+        # which the controller wrote into budget.json as executor_usd.
+        cost = _cycle_cost(cycle, res.get("total_cost_usd"), self.log)
+        # A non-str or blank id was stored and became the next cycle's --resume.
+        sid = receipt_session_id(res.get("session_id"))
         if sid:
             self.session_id = sid
 
