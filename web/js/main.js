@@ -4741,9 +4741,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // from the LCU envelope) - they stay null; the card's own "-" sentinel
   // covers that with no reflow (feedback_no_reflow_on_data_absence).
   // ALL has no single mode to request - the card hides entirely there.
+  // S144-U-998: each call stamps a generation and only the newest call's
+  // reply (or failure) paints. A tab pick and the 20 s poll each fire one
+  // request, so an SR reply landing after an ARAM pick's reply used to
+  // paint SR's model (or its "coaching paused" failure card) under the
+  // ARAM tab. The ALL tab bumps the generation too, so a reply still in
+  // flight never writes into the hidden card that the next mode tab shows.
+  // Guard: tests/snapshot_panels/test_home_snapshot_stale_reply_s144u998.py.
   function _renderHomeSnapshot(mode, rank) {
     const el = document.getElementById("home-snapshot-card");
     if (!el) return;
+    const gen = (_HOME.snapGen = (_HOME.snapGen || 0) + 1);
     if (mode === "ALL") {
       el.hidden = true;
       return;
@@ -4754,6 +4762,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           + "&hours=24", { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((model) => {
+        if (gen !== _HOME.snapGen) return;
         if (!model) {
           model = { empty: true, dial: { label: "coaching paused - retrying" },
                     confidence: "insufficient", sample_n: 0 };
@@ -4765,6 +4774,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         renderPlayerSnapshot(el, model);
       })
       .catch(() => {
+        if (gen !== _HOME.snapGen) return;
         renderPlayerSnapshot(el, {
           empty: true, dial: { label: "coaching paused - retrying" },
           confidence: "insufficient", sample_n: 0,

@@ -27,6 +27,15 @@
   border-radius: var(--radius);
 }
 
+/* S144-U-998: the Home card hides on the ALL tab (main.js
+ * _renderHomeSnapshot sets el.hidden), but every display rule in this file
+ * (the flex column, the empty grid, the wide-host grid) outranks the
+ * user-agent [hidden] rule, so once a mode tab had painted the card,
+ * picking ALL left that mode's card on screen under the ALL tab.
+ * !important because the wide-host rule below is three classes deep.
+ * Guard: tests/snapshot_panels/test_home_snapshot_stale_reply_s144u998.py. */
+.player-snapshot[hidden] { display: none !important; }
+
 /* ----- Empty / reserved-height state -------------------------------------
  * Same height as the populated card so mounting/unmounting data never
  * reflows the surrounding layout (feedback_no_reflow_on_data_absence).
