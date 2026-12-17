@@ -26,7 +26,9 @@ THE RULING:
   - The slot's own text stays exactly the painted percent (every other
     slot guard reads textContent), and the S144-U-968 band word
     ("Favoured " / "Unfavoured ") still reads before it.
-  - The title is unchanged (mouse users keep the hover).
+  - The title is unchanged (mouse users keep the hover), except that
+    S144-U-970 made a failed fetch with nothing kept say "your record vs
+    Thresh unavailable - fetch failed" instead of the no-games title.
 
 Routing (synthetic numbers, RM-906). First answer, then every refetch:
   122 -> 62% 5W 3L (is-good), then 503   -> 62% kept, stale
@@ -243,6 +245,25 @@ def test_dash_dash_reads_words_not_dash_dash(measured, cid, head, tail):
     ax = measured["fresh_ax"][cid]
     assert "--" not in ax, ax
     assert head.strip() in ax, ax
+
+
+# S144-U-970: the hover title says the same thing the spoken sibling does.
+# A failed first fetch with nothing kept (412, 503) used to carry the
+# no-games title, which is untrue: the record is unavailable, not empty.
+# It does not say "refresh failed" (that marks a KEPT, last-known rate).
+@pytest.mark.parametrize(("cid", "who", "title"), [
+    ("145", "Kai'Sa", "no games vs Kai'Sa in last 30d"),
+    ("412", "Thresh", "your record vs Thresh unavailable - fetch failed"),
+])
+def test_dash_dash_title_matches_what_is_spoken(measured, cid, who, title):
+    s = measured["fresh"][cid]
+    assert s["text"] == "--", s
+    # Anchor: the spoken sibling names the same champion the title does.
+    assert s["sr"] is not None and who in s["sr"], s
+    assert s["title"] == title, s
+    if cid == "412":
+        assert "no games" not in s["title"], s
+        assert "refresh failed" not in s["title"], s
 
 
 @pytest.mark.parametrize(("cid", "pct"), [("122", "62%"), ("157", "38%"),

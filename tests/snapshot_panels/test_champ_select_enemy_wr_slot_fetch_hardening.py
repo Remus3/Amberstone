@@ -199,7 +199,11 @@ def test_failed_refetch_keeps_last_good_win_rate(refetch_fails):
 
 def test_a_never_good_failure_still_reads_dashes(hung):
     # The keep-last-good path must not invent a value: a champion whose
-    # only answer was a failure still reads "--" with the no-games title.
+    # only answer was a failure still reads "--". S144-U-970: its title
+    # says the record is unavailable (the fetch failed), not "no games",
+    # and not "refresh failed" (that marks a kept, last-known rate).
     slot = hung["timed_out"]["412"]
-    assert "no games" in slot["title"], slot
+    assert slot["text"] == "--", slot
+    assert "unavailable - fetch failed" in slot["title"], slot
+    assert "no games" not in slot["title"], slot
     assert "refresh failed" not in slot["title"], slot

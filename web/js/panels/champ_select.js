@@ -574,9 +574,13 @@ function _csvWrSlotApply(el, payload, champNm, stale) {
     el.textContent = "--";
     el.className = "csv-enemy-wr-slot is-new";
     el.setAttribute("aria-hidden", "true");
-    el.title = "no games vs " + who + " in last " + _CSV_WR_DAYS + "d";
     // A failed fetch with nothing kept settles a null payload: that
-    // record is unavailable, not empty, so it is not spoken as "no games".
+    // record is unavailable, not empty, so neither the title nor the
+    // spoken sibling says "no games" (S144-U-970 for the title). It says
+    // "fetch failed", never "refresh failed": that marks a kept rate.
+    el.title = payload
+      ? "no games vs " + who + " in last " + _CSV_WR_DAYS + "d"
+      : "your record vs " + who + " unavailable - fetch failed";
     if (sr) {
       sr.textContent = payload
         ? "No games against " + who + " in the last " + _CSV_WR_DAYS + " days"

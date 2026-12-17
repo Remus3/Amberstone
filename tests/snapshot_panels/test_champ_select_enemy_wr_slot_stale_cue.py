@@ -222,8 +222,13 @@ def test_real_no_games_answer_still_reads_dashes(theme, measured,
         assert "is-new" in slot["cls"], slot
         assert "is-stale" not in slot["cls"], slot
         assert slot["fontStyle"] == "normal", slot
-        assert "no games" in slot["title"], slot
         assert "refresh failed" not in slot["title"], slot
+    # S144-U-970: only the real no-games answer (145) carries the
+    # no-games title; 412 never answered (503 every time), so its record
+    # is unavailable, not empty.
+    assert "no games" in later["145"]["title"], later["145"]
+    assert "unavailable - fetch failed" in later["412"]["title"], later["412"]
+    assert "no games" not in later["412"]["title"], later["412"]
 
 
 @pytest.mark.parametrize("theme", _THEMES)
