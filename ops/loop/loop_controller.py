@@ -396,6 +396,48 @@ def max_concurrent_lanes(raw: object, log_fn: Callable[[str], object]) -> int:
     return DEFAULT_MAX_CONCURRENT_LANES
 
 
+# S144-P-1263: the handshake poll read from config. A raw CFG["poll_sec"] let an
+# absent key raise KeyError, null / "abc" TypeError and NaN or a negative
+# ValueError out of wait_for / wait_gone, and Infinity slept forever, so STOP and
+# DISARMED were never polled again. Junk reads as the default with one log line
+# per wait; an absent key is the default silently. The ceiling keeps STOP polled
+# well inside the 120 s typed-handshake wait.
+DEFAULT_POLL_SEC = 5.0
+POLL_SEC_CEILING = 60.0
+
+
+def poll_interval(cfg: dict, log_fn: Callable[[str], object]) -> float:
+    """Return the wait-loop poll in seconds: a finite number 0..ceiling, else the default."""
+    if "poll_sec" not in cfg:
+        return DEFAULT_POLL_SEC
+    raw = cfg["poll_sec"]
+    if (isinstance(raw, (int, float)) and not isinstance(raw, bool)
+            and math.isfinite(raw) and 0 <= raw <= POLL_SEC_CEILING):
+        return float(raw)
+    shown = repr(raw)
+    if len(shown) > _LOG_REPR_MAX:
+        shown = shown[:_LOG_REPR_MAX - 3] + "..."
+    log_fn(f"poll_sec {shown} is not a number 0..{POLL_SEC_CEILING:g}; "
+           f"using the default {DEFAULT_POLL_SEC:g}")
+    return DEFAULT_POLL_SEC
+
+
+def require_max_cycles(cfg: dict, stop_fn: Callable[[str], object]) -> int:
+    """Return the run ceiling, an int of 1 or more; refuse anything else through stop_fn."""
+    # S144-P-1263: range(start, CFG["max_cycles"] + 1) raised KeyError / TypeError
+    # on an absent, null, string or float ceiling after the repo was claimed, and
+    # true ran one cycle. A run ceiling is never guessed for an unattended loop,
+    # so junk is a loud refusal (stop() writes STOP and exits), not a default.
+    raw = cfg.get("max_cycles")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
+        return raw
+    shown = repr(raw) if "max_cycles" in cfg else "absent"
+    if len(shown) > _LOG_REPR_MAX:
+        shown = shown[:_LOG_REPR_MAX - 3] + "..."
+    stop_fn(f"max_cycles {shown} is not an integer of 1 or more; refusing to run")
+    return 0  # only reached if stop_fn returns: an empty range runs no cycle
+
+
 def halt_if_disarmed(where):
     if disarm_path() is not None:
         log(f"durable DISARMED sentinel present ({where}) - not running")
@@ -1031,6 +1073,7 @@ def wait_for(path, deadline_ts, watch_bridge=False):
     # deadline_ts is a time.monotonic() value (executor.py builds it): a wall-clock step
     # must not cut a 90-minute cycle wait short or stretch the 120 s typed-handshake one.
     warned = False
+    poll = poll_interval(CFG, log)
     while time.monotonic() < deadline_ts:
         if (CTL / "STOP").exists():
             log("external STOP seen"); sys.exit(0)
@@ -1042,18 +1085,19 @@ def wait_for(path, deadline_ts, watch_bridge=False):
             if msg:
                 log(msg)
                 warned = True
-        time.sleep(CFG["poll_sec"])
+        time.sleep(poll)
     return False
 
 def wait_gone(path, deadline_ts):
     # same monotonic deadline seam as wait_for
+    poll = poll_interval(CFG, log)
     while time.monotonic() < deadline_ts:
         if (CTL / "STOP").exists():
             log("external STOP seen"); sys.exit(0)
         halt_if_disarmed("wait_gone")
         if not Path(path).exists():
             return True
-        time.sleep(CFG["poll_sec"])
+        time.sleep(poll)
     return False
 
 def stall_action(breach_n):
@@ -1416,7 +1460,7 @@ def main():
 
     FIXED = CFG.get("fixed_directive")  # fixed-message mode: skip director+auditor entirely
     CYCLE_CMD = CFG.get("cycle_command")  # self-directing slash command typed verbatim; director SKIPPED, auditor KEPT
-    for cycle in range(start_cycle, CFG["max_cycles"] + 1):
+    for cycle in range(start_cycle, require_max_cycles(CFG, stop) + 1):
         # STOP is otherwise only polled inside wait_for/wait_gone, which never
         # run while the director is erroring - a 2026-07-03 outage spun 20+
         # directive-less cycles where an operator STOP would have been ignored.
