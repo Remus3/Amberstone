@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -125,8 +126,26 @@ _EZREAL_MIN_N = 15
 _EZREAL_BAND = 2.0   # include staple identity items within this wr band of base
 
 
+# A patch directory name: core.ds_patch_resolver's _PATCH_RE, restated here so
+# this script needs no second sys.path import (a test pins the two equal).
+_PART = r"(?:0|[1-9][0-9]{0,2})"
+_PATCH_RE = re.compile(rf"{_PART}\.{_PART}(?:\.{_PART})?")
+
+
+class _PointerError(ValueError):
+    pass
+
+
 def _ds_patch() -> str:
-    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+    # S144-Q-491: utf-8-sig, because a BOM'd pointer kept U+FEFF through strip()
+    # and the catalog join missed (exit 3 on a good patch); and only one patch
+    # name is joined, so an empty or path-shaped pointer can neither read a
+    # catalog outside the DS data dir nor be stamped as the table's ds_patch.
+    text = (_DS_DIR / "current.txt").read_text(encoding="utf-8-sig").strip()
+    if _PATCH_RE.fullmatch(text) is None:
+        msg = f"current.txt does not name one DS patch: {text!r}"
+        raise _PointerError(msg)
+    return text
 
 
 def _items_index() -> dict:
@@ -336,8 +355,9 @@ def main() -> int:
     args = ap.parse_args()
     try:
         built = build()
-    except (FileNotFoundError, sqlite3.Error) as exc:
+    except (FileNotFoundError, sqlite3.Error, _PointerError) as exc:
         # S144-D-237: no rewind DB (or not a rewind DB) - one line, exit 3.
+        # S144-Q-491: so does a pointer that is not one patch name.
         print(f"cannot build kit_axis_item_credit.json: {exc}", file=sys.stderr)
         return 3
     if args.check:
