@@ -276,8 +276,10 @@ _FROZEN_ROWS = {
 # s144 S144-Q-430: +1 `from` line in the tools/stop_claim_gate.py top import
 # block (rows 55-70), on purpose.
 # s197 token fix: +4 ImportFrom / +4 rows - already-unsorted blocks gained the core.loopback_http import.
-_STATEMENTS = {"ImportFrom": 967, "Import": 455, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2562
+# s144 S144-Q-236 (queue cycle 538): +1 ImportFrom / +1 row - core/archetype_picks.py's
+# already-unsorted module block gained the core.ds_snapshot_cache import.
+_STATEMENTS = {"ImportFrom": 968, "Import": 455, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2563
 _MODULE_LEVEL = 176
 _NESTED = 99
 

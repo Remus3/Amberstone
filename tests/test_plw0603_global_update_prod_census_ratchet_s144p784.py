@@ -31,6 +31,9 @@ S144-Q-236 (queue cycle 536) added two more the same way in dashboard/routes_cc_
 S144-Q-236 (queue cycle 537) added four in core/arena_augment_playline.py: ``_ROWS_BUILT`` and
 ``_INDEX_BUILT`` join the existing ``global`` statements of reset_cache, _rows and _load_index
 (553 findings, 498 positions, 320 statements).
+S144-Q-236 (queue cycle 538) added two in core/archetype_picks.py: ``_AXIS_BUILT`` joins the existing
+``global`` statements of _load_damage_axes and _invalidate_axis_cache (555 findings, 500 positions,
+320 statements).
 """
 from __future__ import annotations
 
@@ -84,7 +87,7 @@ _CENSUS = {
     "core/aram_item_interaction.py": 2,
     "core/aram_item_interaction_context.py": 1,
     "core/aram_tenacity_context.py": 2,
-    "core/archetype_picks.py": 12,
+    "core/archetype_picks.py": 14,
     "core/arena_augment_playline.py": 10,
     "core/augment_external_source.py": 7,
     "core/auto_accept_pref.py": 7,
@@ -271,7 +274,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 553
+    assert sum(_CENSUS.values()) == 555
     assert len(_CENSUS) == 147
 
 
@@ -291,8 +294,8 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 550, "method": 3}
-    assert len(positions) == 498
+    assert scope == {"function": 552, "method": 3}
+    assert len(positions) == 500
     assert len(statements) == 320
 
 

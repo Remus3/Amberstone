@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Optional
 
 from core.ds_onhit_ap_roster import load_onhit_ap_roster
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 from core.polled_json import atomic_write_text
 from core.ds_support_route_overrides import load_support_route_overrides
@@ -216,8 +217,11 @@ _AP_ASSASSIN_IDS: frozenset[str] = frozenset({
 
 _DS_DIR = _DATA_DIR / "daemon_slayer"
 # champion-key (+ stripped variants) -> "ad" | "ap"; built from the active
-# patch's champions.json, cached per process. None until first load.
+# patch's champions.json. None until first load. Rebuilt when current.txt
+# names another patch than the one it was built from (S144-Q-236).
 _DAMAGE_AXIS_CACHE: Optional[dict[str, str]] = None
+# (patch, map) the axis cache was built from; set with it under _AXIS_LOCK.
+_AXIS_BUILT: Built = None
 _AXIS_LOCK = threading.Lock()
 
 # DSP3 Cluster-A ARAM archetype-override table (built by
@@ -257,13 +261,19 @@ def _load_damage_axes() -> dict[str, str]:
     Keys mirror ``_load_champion_tags`` (display name, DDragon id, apostrophe /
     space stripped variants) so a caller passing either form resolves.
     Fail-soft to ``{}`` (no correction) on any read/parse error.
+
+    A map built from another patch than current.txt names now is rebuilt
+    with no reset call; while that rebuild fails or backs off, and while the
+    pointer is unreadable, the map already loaded is served (S144-Q-236).
     """
-    global _DAMAGE_AXIS_CACHE
+    global _DAMAGE_AXIS_CACHE, _AXIS_BUILT
     with _AXIS_LOCK:
-        if _DAMAGE_AXIS_CACHE is not None:
-            return _DAMAGE_AXIS_CACHE
+        loaded = _DAMAGE_AXIS_CACHE
+        if still_current(loaded, _AXIS_BUILT, _resolve_ds_patch):
+            return loaded
+        fallback = loaded if loaded is not None else {}
         if not _AXIS_GATE.should_attempt():
-            return {}
+            return fallback
         out: dict[str, str] = {}
         patch = _resolve_ds_patch()
         if not patch:
@@ -272,7 +282,7 @@ def _load_damage_axes() -> dict[str, str]:
                     "archetype_picks: %s unreadable - no axis correction",
                     _DS_DIR / "current.txt",
                 )
-            return {}
+            return fallback
         path = _DS_DIR / patch / "champions.json"
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
@@ -294,13 +304,14 @@ def _load_damage_axes() -> dict[str, str]:
         except FileNotFoundError:
             if _AXIS_GATE.record_failure():
                 _log.warning("archetype_picks: %s missing - no axis correction", path)
-            return {}
+            return fallback
         except Exception as exc:  # noqa: BLE001 - fail-soft, defaults stay tag-based
             if _AXIS_GATE.record_failure():
                 _log.warning("archetype_picks: damage-axis load failed: %s", exc)
-            return {}
+            return fallback
         _AXIS_GATE.record_success()
         _DAMAGE_AXIS_CACHE = out
+        _AXIS_BUILT = (patch, out)
         return out
 
 
@@ -313,10 +324,11 @@ def kit_damage_axis(champion: str) -> Optional[str]:
 
 
 def _invalidate_axis_cache() -> None:
-    """Drop the axis cache so the next read re-pulls (patch refresh / tests)."""
-    global _DAMAGE_AXIS_CACHE
+    """Drop the axis cache so the next read re-pulls (test seam; a flip needs no call)."""
+    global _DAMAGE_AXIS_CACHE, _AXIS_BUILT
     with _AXIS_LOCK:
         _DAMAGE_AXIS_CACHE = None
+        _AXIS_BUILT = None
         _AXIS_GATE.reset()
 
 
