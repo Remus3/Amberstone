@@ -1774,7 +1774,10 @@
             <p class="replay-events-hint" id="replay-events-hint" hidden></p>
             <ol class="replay-events-list" id="replay-events-list"
                 aria-labelledby="replay-events-h" aria-hidden="true"></ol>
-            <div class="replay-events-empty" id="replay-events-empty" hidden>
+            <!-- S144-U-962: a polite status line, so a screen reader hears
+                 the note change in place (loading, unavailable, none). -->
+            <div class="replay-events-empty" id="replay-events-empty"
+                 role="status" aria-atomic="true" hidden>
               No timeline events for this match.
             </div>
           </section>

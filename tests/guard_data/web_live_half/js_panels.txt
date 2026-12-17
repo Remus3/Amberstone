@@ -105,7 +105,7 @@ e6eb866242e9907e0c94eeda90c0419e079dad6ef27ce3deffd4b3468629ef45  web/js/panels/
 
 0242c1566fe7d83976c37fe526a76c2dcce018e0621a375cab92d38cd2b3c996  web/js/panels/post_game_phases.js
 
-766fed5859810fb797a2029a6483b54d2f5becae52d53b7d608af2182d9eaf98  web/js/panels/replay_events.js
+ed562c1e615b733405417feb2a77d2b176b85349599709d3b0ecb770eb9da193  web/js/panels/replay_events.js
 
 b1b54bd1aad79f870e68563bd0bd453e67b8c4e4e79e8fe59ff09ececfb76e03  web/js/panels/replay_minimap.js
 
