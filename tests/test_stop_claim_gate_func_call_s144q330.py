@@ -30,7 +30,8 @@ DECISIONS (recorded in the commit):
   replayed body replays its own body (at most _FUNC_CALL_DEPTH deep).
   The body's commands are not walked again at the call: they are read
   where the body is defined (S144-Q-318), and a held command read with
-  the call-time values is S144-Q-341's shape. Alternative: inline the
+  the call-time values is S144-Q-342's shape (the call-time body walk,
+  _func_body_placed). Alternative: inline the
   whole body text at the call and walk it. Rejected for this row: the
   walk splits statements before it knows the body, and a text rewrite
   re-reads every other layer.
