@@ -251,7 +251,7 @@ _CENSUS = {
     'core/archetype_mismatch.py': 16,
     'core/archetype_picks.py': 22,
     'core/arena_action_rule.py': 3,
-    'core/arena_augment_playline.py': 5,
+    'core/arena_augment_playline.py': 6,
     'core/arena_coach_shadow.py': 10,
     'core/arena_deterministic_coach.py': 10,
     'core/arena_target_rule.py': 2,
@@ -1098,9 +1098,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 933, 'FunctionDef': 6447, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7652, 'r"""': 86}
-_COLUMNS = {0: 933, 4: 6369, 8: 436}
+_OWNERS = {'Module': 933, 'FunctionDef': 6448, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7653, 'r"""': 86}
+_COLUMNS = {0: 933, 4: 6370, 8: 436}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1226,7 +1226,9 @@ def test_census_totals():
     # _unbind; repo style D212), on purpose.
     # s144 S144-Q-479: +1 tools/ratchet_rules_union.py (_patch_call; repo
     # style D212), on purpose.
-    assert sum(_CENSUS.values()) == 7738
+    # s144 S144-Q-236 (queue cycle 537): +1 core/arena_augment_playline.py
+    # (_rows; repo style D212), on purpose.
+    assert sum(_CENSUS.values()) == 7739
     assert len(_CENSUS) == 1033
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 522
@@ -1234,7 +1236,7 @@ def test_census_totals():
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 273
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2088
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 254
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2110
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2111
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1290,7 +1292,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7738
+    assert total == 7739
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

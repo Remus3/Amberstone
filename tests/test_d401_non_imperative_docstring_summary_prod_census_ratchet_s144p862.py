@@ -701,7 +701,7 @@ _TOP_DIRS = {
 }
 _SPLITS = {
     "docstring_node": 1959, "function": 1958, "async_function": 1, "module_level": 1878,
-    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1202, "opens_on_own_line": 6, "raw_prefix": 10,
+    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1203, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.
