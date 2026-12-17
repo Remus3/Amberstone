@@ -2159,19 +2159,27 @@ export function renderActiveMatch(payload, ctx) {
 
   const sub = _AM.sub();
   if (sub) {
+    let _subWords;
     if (isLive) {
       // S144-U-832: mode, champion and clock, never the LCU enum.
       // S144-U-892: the feed's gameMode names a Mayhem game.
       const _lc = ctx && ctx.liveclient;
       const _gm = (_lc && typeof _lc === "object") ? _lc.game_mode : null;
-      sub.textContent = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc), _gm);
+      _subWords = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc), _gm);
     } else {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
       // S144-U-899: a folded queue names the game ("ARAM MAYHEM").
       // S144-U-902: after a game, the game that ended names it ("URF").
-      sub.textContent = amIdleSubLine(mode, phase, ctx && ctx.queueId, _endedGameMode);
+      _subWords = amIdleSubLine(mode, phase, ctx && ctx.queueId, _endedGameMode);
     }
+    // S144-U-976: write only when the words change, as the no-feed
+    // fallback already does. A textContent write with the same words still
+    // swaps the text node (a childList mutation), so on every 2 s tick a
+    // text selection in the line was dropped and an accessibility read of
+    // the old node resolved nothing; the view renders even while another
+    // view shows, so this ran on every route.
+    if (sub.textContent !== _subWords) sub.textContent = _subWords;
     _amStampSubState(sub, isLive ? "live" : "idle");
   }
 
