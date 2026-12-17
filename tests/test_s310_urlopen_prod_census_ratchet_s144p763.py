@@ -19,7 +19,8 @@ the rule at all, and the shared client ``lib/http/client.py`` refuses a non-http
 Test code is not pinned. Each census row is exact: a count that moves, a file that stops being tracked, or a file that
 goes clean fails the test, so the table never carries a dead or stale row. The run uses NO config (``--isolated``).
 
-Re-pinned at the s197 true-audit landing to the merged tree: 126 findings in 74 files (counts quoted above are
+Re-pinned at the s197 true-audit landing to the merged tree, then when the RC
+token senders moved to ``core/loopback_http.py`` ``open_local``: 102 findings in 65 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
@@ -46,13 +47,11 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_http.py": 2,
     "coaches/_base_coach.py": 1,
     "coaches/sr_draft_profile.py": 3,
     "core/augment_external_source.py": 1,
     "core/daemon_slayer_client.py": 1,
-    "core/live_session_recorder.py": 1,
-    "core/liveclient_cache.py": 1,
+    "core/loopback_http.py": 1,
     "core/moon_proxy.py": 8,
     "core/rank_tier_source.py": 1,
     "core/replay_camera.py": 2,
@@ -61,17 +60,13 @@ _CENSUS = {
     "core/sgp_client.py": 1,
     "core/synergy_external_source.py": 1,
     "dashboard/_handler.py": 2,
-    "dashboard/_liveclient.py": 1,
-    "dashboard/routes_diag.py": 1,
-    "dashboard/routes_loadout.py": 1,
-    "dashboard/routes_sr_draft.py": 1,
     "dashboard/routes_state.py": 1,
-    "game_reader/poller.py": 5,
+    "game_reader/poller.py": 3,
     "lcu/lcu_client.py": 1,
     "lcu/lcu_postgame_collector.py": 2,
     "lcu/lcu_pregame.py": 2,
     "lib/http/client.py": 1,
-    "modes/shared_vision.py": 2,
+    "modes/shared_vision.py": 1,
     "ops/launcher/updater.py": 1,
     "scripts/audit_ddragon_items.py": 1,
     "scripts/cache_ddragon_assets.py": 1,
@@ -83,9 +78,7 @@ _CENSUS = {
     "scripts/rewind_scraper.py": 1,
     "scripts/team_planner_sync.py": 1,
     "tft/assets/icon_cache.py": 1,
-    "tft/tft_standalone.py": 1,
     "tft/tft_state_reader.py": 1,
-    "tools/calibrate_vision.py": 1,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 1,
     "tools/daemon_slayer_cdragon_spell_extract.py": 1,
@@ -99,30 +92,29 @@ _CENSUS = {
     "tools/ds_windup_offset_compare.py": 1,
     "tools/gated_frame_readback.py": 1,
     "tools/gated_g238_top_pick_flip.py": 1,
-    "tools/gated_g313_mayhem_aug.py": 2,
-    "tools/gated_g314_tower_input.py": 2,
+    "tools/gated_g313_mayhem_aug.py": 1,
+    "tools/gated_g314_tower_input.py": 1,
     "tools/gated_g506_debounce_lag.py": 1,
     "tools/gated_g704_st_census.py": 1,
-    "tools/gated_live_probe.py": 2,
+    "tools/gated_live_probe.py": 1,
     "tools/gated_lx01_draft_check.py": 1,
     "tools/gated_tls_2999_probe.py": 2,
     "tools/gated_vision_pillow.py": 1,
-    "tools/hotkey_listener.py": 5,
-    "tools/keybind_listener.py": 1,
-    "tools/lcu_agent.py": 9,
+    "tools/hotkey_listener.py": 2,
+    "tools/lcu_agent.py": 7,
     "tools/liveclient_relay.py": 2,
-    "tools/match_monitor.py": 2,
-    "tools/phase_watcher.py": 2,
+    "tools/match_monitor.py": 1,
+    "tools/phase_watcher.py": 1,
     "tools/rc_facts.py": 2,
     "tools/recover_match_via_match_v5.py": 2,
     "tools/rofl_archiver.py": 2,
-    "tools/screen_agent.py": 2,
+    "tools/screen_agent.py": 1,
     "tools/shadow_archive_split.py": 1,
     "tools/upstream_drift_check.py": 1,
     "vision_server/_relay.py": 1,
 }
 
-_CALLEES = {"urlopen": 63, "Request": 63}
+_CALLEES = {"urlopen": 38, "Request": 64}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -211,9 +203,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 126
-    assert len(_CENSUS) == 74
-    assert sum(_CALLEES.values()) == 126
+    assert sum(_CENSUS.values()) == 102
+    assert len(_CENSUS) == 65
+    assert sum(_CALLEES.values()) == 102
 
 
 def test_callee_vocabulary_is_closed():
@@ -236,7 +228,7 @@ def test_no_site_names_a_non_http_scheme_literal():
                 f"{rel}:{row} the literal URL prefix {prefix[:12]!r} is not http / https"
             )
         checked += 1
-    assert checked == 126
+    assert checked == 102
 
 
 def test_probe_is_live():

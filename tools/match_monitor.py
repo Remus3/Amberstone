@@ -13,6 +13,7 @@ import json
 import time
 import urllib.request
 
+from core.loopback_http import open_local
 from core.tls_policy import client_context_noverify
 
 _NOVERIFY = client_context_noverify()   # RM-752: the shared TLS floor
@@ -32,7 +33,7 @@ def fetch(url: str, headers: dict | None = None) -> dict | list | None:
     req = urllib.request.Request(url, headers=headers or {})
     ctx = _NOVERIFY if url.startswith("https:") else None
     try:
-        with urllib.request.urlopen(req, timeout=2, context=ctx) as r:
+        with open_local(req, timeout=2, context=ctx) as r:
             return json.loads(r.read())
     except Exception:  # noqa: BLE001
         return None

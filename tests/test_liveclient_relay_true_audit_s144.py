@@ -349,19 +349,28 @@ class TestUploadTarget:
     @pytest.mark.parametrize("url", [
         "file:///srv/x", "ftp://127.0.0.1/x", "http://", "127.0.0.1:8889",
         "http://[::1/x",
+        # s197: a bad port failed on every tick instead of once at start.
+        "http://127.0.0.1:abc/x", "http://127.0.0.1:99999/x", "http://127.0.0.1:0/x",
+        # s197: the upload carries the vision token, so loopback only.
+        "http://192.0.2.5:8889/x", "https://rc-host:8889/x",
+        "http://u@127.0.0.1:8889/x",
     ])
     def test_junk_target_is_a_problem(self, url):
         assert relay._upload_url_problem(url)
 
     @pytest.mark.parametrize("url", [
-        "http://127.0.0.1:8889/upload-liveclient", "https://rc-host:8889/x",
+        "http://127.0.0.1:8889/upload-liveclient", "https://localhost:8889/x",
+        "http://[::1]:8889/x", "http://127.0.0.1/x",
     ])
     def test_good_target_is_fine(self, url):
         assert relay._upload_url_problem(url) is None
 
-    def test_main_refuses_junk_target(self, monkeypatch):
+    @pytest.mark.parametrize("url", [
+        "file:///srv/x", "http://127.0.0.1:abc/x", "http://192.0.2.5:8889/x",
+    ])
+    def test_main_refuses_junk_target(self, monkeypatch, url):
         monkeypatch.setattr(relay, "_token", relay._Token("tok"))
-        monkeypatch.setenv("RC_VISION_UPLOAD_URL", "file:///srv/x")
+        monkeypatch.setenv("RC_VISION_UPLOAD_URL", url)
         monkeypatch.setattr(relay, "loop", lambda: pytest.fail("loop started"))
         with pytest.raises(SystemExit) as exc:
             relay.main()
@@ -373,14 +382,6 @@ class TestUploadTarget:
         with pytest.raises(SystemExit) as exc:
             relay.main()
         assert exc.value.code == 2
-
-    def test_main_warns_on_cleartext_remote_target(self, monkeypatch, caplog):
-        monkeypatch.setattr(relay, "_token", relay._Token("tok"))
-        monkeypatch.setenv("RC_VISION_UPLOAD_URL", "http://192.0.2.5:8889/x")
-        monkeypatch.setattr(relay, "loop", lambda: None)
-        with caplog.at_level(logging.WARNING, logger="liveclient_relay"):
-            assert relay.main() == 0
-        assert "cleartext" in caplog.text
 
 
 def test_module_reply_json_contract_matches_server():

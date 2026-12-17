@@ -74,6 +74,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from core.loopback_http import open_local
+
 _log = logging.getLogger("rc.live_session_recorder")
 
 SCHEMA_VERSION = 1
@@ -193,10 +195,10 @@ def default_header_fields(snapshot: Any) -> Dict[str, Any]:
 def default_game_id_provider() -> str:
     """Return the gameId from the LCU relay on the vision server, '' when unknown."""
     try:
-        from urllib.request import Request, urlopen
+        from urllib.request import Request
         from core.vision_token import get_vision_token
         req = Request(_LCU_RELAY_URL, headers={"X-RC-Token": get_vision_token()})
-        with urlopen(req, timeout=1.0) as r:
+        with open_local(req, timeout=1.0) as r:
             wrap = json.loads(r.read())
         return str(((wrap or {}).get("data") or {}).get("game_id") or "")
     except Exception:  # noqa: BLE001

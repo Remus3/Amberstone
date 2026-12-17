@@ -82,6 +82,7 @@ from core.log_rotation import (  # noqa: E402
 )
 from core.dashboard_origin import dashboard_origin
 from core.log_scrub import install_root_redaction
+from core.loopback_http import open_local
 from core.polled_json import atomic_write_text  # noqa: E402
 from core.runtime_paths import state_path
 from core.tls_policy import client_context_noverify  # noqa: E402
@@ -1353,14 +1354,14 @@ def post(path: str, data: dict) -> dict:
         method="POST",
         headers={"X-RC-Token": TOKEN, "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=3) as r:
+    with open_local(req, timeout=3) as r:
         return json.loads(r.read())
 
 
 def get(path: str) -> dict:
     req = urllib.request.Request(f"{LEGION}{path}",
                                   headers={"X-RC-Token": TOKEN})
-    with urllib.request.urlopen(req, timeout=3) as r:
+    with open_local(req, timeout=3) as r:
         return json.loads(r.read())
 
 

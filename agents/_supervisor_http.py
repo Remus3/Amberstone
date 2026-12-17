@@ -34,6 +34,7 @@ from dashboard._handler import HostAllowlistMixin
 
 # RM-749: the shared RM-744 request-head deadline (stdlib-only, no cycle).
 from core.http_head_deadline import HeadDeadlineMixin
+from core.loopback_http import open_local
 
 from agents.agent7_context.warm_session import WarmSessionError, warm_spawn_factory
 
@@ -655,7 +656,7 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
                 "http://127.0.0.1:8889/latest-frame?source=minimap",
                 headers={"X-RC-Token": tok},
             )
-            with urllib.request.urlopen(req, timeout=1.5) as r:
+            with open_local(req, timeout=1.5) as r:
                 fast = json.loads(r.read())
             fast_b64 = fast.get("b64") if isinstance(fast, dict) else None
             fast_ts = float(fast.get("ts", 0) or 0)
@@ -682,7 +683,7 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
                 "http://127.0.0.1:8889/latest-frame",
                 headers={"X-RC-Token": tok},
             )
-            with urllib.request.urlopen(req, timeout=2.0) as r:
+            with open_local(req, timeout=2.0) as r:
                 frame = json.loads(r.read())
         except Exception as e:              # noqa: BLE001
             self._send_error(502, "vision server unreachable", e)

@@ -50,6 +50,7 @@ import urllib.request
 from core import next_buy_fallback as _next_buy_fallback
 from core.liveclient_coerce import as_bool, as_list
 from core.live_event_deriver import OBJECTIVE_EVENT_NAMES
+from core.loopback_http import open_local
 from core.vision_token import get_vision_token
 from core.ward_cue import compute_ward_cue
 from item_advisor import (
@@ -248,7 +249,7 @@ def lcu_summary() -> dict:
             "http://127.0.0.1:8889/latest-lcu",
             headers={"X-RC-Token": _VISION_TOKEN},
         )
-        with urllib.request.urlopen(req, timeout=1) as r:
+        with open_local(req, timeout=1) as r:
             wrap = json.loads(r.read())
         if not isinstance(wrap, dict) or "error" in wrap:
             return {}

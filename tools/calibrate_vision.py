@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw, ImageFont
 # the 2026-04-28 audit, so every request this tool made returned 401 - the
 # CLAUDE.md OCR-coverage workflow ("calibrate data/vision_regions.json to
 # expand OCR coverage") ran through a tool that could not authenticate.
+from core.loopback_http import open_local
 from core.vision_token import get_vision_token as _get_vision_token
 
 TOKEN = _get_vision_token()
@@ -35,7 +36,7 @@ def fetch_frame() -> bytes:
     req = urllib.request.Request(
         "http://127.0.0.1:8889/latest-frame", headers={"X-RC-Token": TOKEN}
     )
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with open_local(req, timeout=5) as resp:
         data = json.loads(resp.read())
     age = time.time() - data.get("ts", 0)
     print(f"frame age={age:.1f}s {data['width']}x{data['height']} {data['format']}")

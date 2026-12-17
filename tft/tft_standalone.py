@@ -52,6 +52,7 @@ import threading
 import time
 from pathlib import Path
 
+from core.loopback_http import open_local
 from tft import local_player as _lp
 
 _log = logging.getLogger("rc.tft.standalone")
@@ -542,7 +543,7 @@ def relay_lcu_snapshot():
         from core.vision_token import get_vision_token
         req = urllib.request.Request(
             LCU_RELAY_URL, headers={"X-RC-Token": get_vision_token()})
-        with urllib.request.urlopen(req, timeout=1.0) as r:
+        with open_local(req, timeout=1.0) as r:
             wrap = json.loads(r.read())
         if is_stale(wrap.get("ts", 0), LCU_RELAY_MAX_AGE_S):
             return None

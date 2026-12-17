@@ -62,7 +62,8 @@ a control endpoint (RM-240), so once the dashboard runs with RC_DASH_TOKEN
 set every POST needs a matching X-RC-Token. Set the same RC_DASH_TOKEN in
 this listener's environment. It is sent only to a loopback host: the TLS
 context below does not verify the certificate, so a remote host could be
-anyone. The token is never logged.
+anyone. Nor does it reach a proxy or a redirect target (s197,
+core/loopback_http.py). The token is never logged.
 
 RC_LEGION_HOST (S144-T-818) must be a bare host name, an IPv4 address or
 an IPv6 address (bracketed or not); anything else - a port, a path, user
@@ -86,6 +87,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+# Run as ``python tools/keybind_listener.py``: sys.path[0] is tools/.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.loopback_http import is_loopback_host as _is_loopback_host
+from core.loopback_http import open_local
 
 _log = logging.getLogger("rc.keybind")
 
@@ -129,19 +137,6 @@ def _legion_host_from_env(raw=None):
 def _url_host(host: str) -> str:
     """HOST as it goes into a URL: an IPv6 address is bracketed."""
     return f"[{host}]" if ":" in host else host
-
-
-def _is_loopback_host(host: str) -> bool:
-    """True for localhost, 127.0.0.0/8 and ::1 (bracketed or not)."""
-    h = str(host or "").strip()
-    if h.startswith("[") and h.endswith("]"):
-        h = h[1:-1]
-    if h.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(h).is_loopback
-    except ValueError:
-        return False
 
 
 LEGION_HOST = _legion_host_from_env()
@@ -278,7 +273,7 @@ def _post_respond(*, choice_index: int | None = None,
         headers=headers,
     )
     try:
-        with urllib.request.urlopen(req, context=_SSL_CTX, timeout=3) as r:
+        with open_local(req, context=_SSL_CTX, timeout=3) as r:
             payload = r.read(_MAX_REPLY_BYTES)
         _log.info("posted choice (idx=%s dismiss=%s) -> %s",
                   choice_index, dismiss, _snippet(payload))

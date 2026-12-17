@@ -48,8 +48,13 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import http.client
 
 # Vision-relay base. LOOPBACK by default (RM-150) - same reasoning as
 # tools/lcu_agent.py and the tools/liveclient_relay._upload_url precedent:
@@ -90,6 +95,36 @@ def _resolve_auth_token() -> str:
 
 
 AUTH_TOKEN = _resolve_auth_token()
+
+
+# The token goes to a loopback host only, through no proxy and no redirect
+# (s197). Own copy of core/loopback_http.py open_local: this file also runs
+# with no repo above it.
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Return None: the 30x raises, nothing follows it."""
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def _open_local(req: urllib.request.Request,
+                timeout: float) -> http.client.HTTPResponse:
+    """Open ``req`` on this machine only.
+
+    Returns:
+        The open response.
+
+    Raises:
+        urllib.error.URLError: the host is not loopback (nothing is sent).
+
+    """
+    parts = urllib.parse.urlsplit(req.full_url)
+    if "@" in parts.netloc or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        msg = "refused: the vision token is sent to a loopback host only"
+        raise urllib.error.URLError(msg)
+    return _OPENER.open(req, timeout=timeout)
+
 
 LOCKFILE_PATHS = [
     Path(r"C:\Riot Games\League of Legends\lockfile"),
@@ -570,7 +605,7 @@ def upload_event_frame(payload: dict, *,
         headers={"Content-Type": "application/json",
                  "X-RC-Token": AUTH_TOKEN},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _open_local(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 

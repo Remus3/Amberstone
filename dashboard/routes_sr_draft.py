@@ -69,6 +69,7 @@ import logging
 import urllib.request
 
 from core.log_scrub import scrub_log
+from core.loopback_http import open_local
 from dashboard._dispatch import equals
 from dashboard._json_flags import (
     bad_flag_body,
@@ -317,7 +318,7 @@ def _enqueue(cmd_obj: dict, token: str) -> bool:
         headers={"X-RC-Token": token, "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=2) as r:
+        with open_local(req, timeout=2) as r:
             r.read()
     except _ENQUEUE_ERRORS as exc:
         log.warning("sr-draft enqueue %s: %s: %s", cmd_obj["cmd"],

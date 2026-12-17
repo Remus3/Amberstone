@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from core.game_host import GAME_HOST
+from core.loopback_http import open_local
 from core.relay_age import is_stale as _relay_is_stale
 
 LIVE_API = f"https://{GAME_HOST}:2999/liveclientdata"
@@ -140,7 +141,7 @@ class _PollerMixin:
             req = urllib.request.Request(
                 RELAY_URL, headers={"X-RC-Token": RELAY_TOKEN}
             )
-            with urllib.request.urlopen(req, timeout=2) as r:
+            with open_local(req, timeout=2) as r:
                 wrap = json.loads(r.read())
             if not isinstance(wrap, dict) or "error" in wrap:
                 return None
@@ -181,7 +182,7 @@ class _PollerMixin:
             req = urllib.request.Request(
                 LCU_RELAY_URL, headers={"X-RC-Token": RELAY_TOKEN}
             )
-            with urllib.request.urlopen(req, timeout=1.0) as r:
+            with open_local(req, timeout=1.0) as r:
                 wrap = json.loads(r.read())
             if not isinstance(wrap, dict):
                 return ""

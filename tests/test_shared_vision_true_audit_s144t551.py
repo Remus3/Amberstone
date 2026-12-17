@@ -1,7 +1,7 @@
 """s144 true-audit cycle 551 - modes/shared_vision.py (live vision base reader).
 
 Each test drives the real module function with only its I/O edge replaced
-(the :8889 urlopen, the Anthropic client, the liveclient cache snapshot).
+(the :8889 open_local, the Anthropic client, the liveclient cache snapshot).
 
 - S144-T-2179: an Infinity currentGold / creepScore in the :2999 body raised
   OverflowError out of _liveclient_flat_fields, losing the whole fusion shadow
@@ -31,14 +31,12 @@ import io
 import json
 import math
 import time
-import urllib.request
 from types import SimpleNamespace
 
 import pytest
 
 import core.liveclient_cache as lcc
 import modes.shared_vision as sv
-from tests._module_view import this_thread_only
 
 
 def _ap(**kw):
@@ -274,8 +272,7 @@ def _serve(monkeypatch, body):
         assert timeout == sv._FRAME_TIMEOUT
         return _Resp(raw)
 
-    monkeypatch.setattr(urllib.request, "urlopen",
-                        this_thread_only(_open, urllib.request.urlopen))
+    monkeypatch.setattr(sv, "open_local", _open)
     monkeypatch.setattr(sv, "_fail_streak", 0)
 
 

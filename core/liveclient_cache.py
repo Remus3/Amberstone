@@ -31,8 +31,9 @@ import types
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
+from core.loopback_http import open_local as urlopen  # tests fake this name
 from core.math_core import freshness, observation_age
 
 _log = logging.getLogger("rc.liveclient_cache")

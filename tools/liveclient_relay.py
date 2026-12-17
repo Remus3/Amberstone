@@ -159,10 +159,10 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 # S144-T-2352: the override was never checked, so a file:// or ftp:// value
-# failed on every tick instead of once at start. Only http(s) with a host is
-# a target; plain http to a non-loopback host is allowed (the host is
-# config) but warned about at start, because the token then crosses a
-# network in cleartext.
+# failed on every tick instead of once at start. Only http(s) with a host and
+# a usable port is a target. s197: the host must be loopback. A remote one was
+# allowed with a warning, and the upload carries the vision token; RC listens
+# on loopback only (operator order 2026-12-08), so nothing valid is lost.
 def _upload_url_problem(url: str) -> str | None:
     """Why ``url`` cannot be the upload target, or None when it can."""
     try:
@@ -170,10 +170,18 @@ def _upload_url_problem(url: str) -> str | None:
         host = parts.hostname
     except ValueError:
         return "not a parseable URL"
+    try:
+        port_ok = parts.port != 0
+    except ValueError:
+        port_ok = False
     if parts.scheme not in {"http", "https"}:
         return "scheme must be http or https"
     if not host:
         return "no host"
+    if not port_ok:
+        return "port must be a number from 1 to 65535"
+    if "@" in parts.netloc or host not in _LOOPBACK_HOSTS:
+        return "host must be loopback: the vision token is sent nowhere else"
     return None
 
 
@@ -181,10 +189,16 @@ def _upload_url_problem(url: str) -> str | None:
 # the Windows Internet Settings proxy with no loopback exception (measured: a
 # set HTTP_PROXY received "POST http://127.0.0.1:.../upload-liveclient" with
 # the X-RC-Token header). The upload carries the token, so it never goes
-# through a proxy.
+# through a proxy. s197: nor after a redirect, where urllib copies the header
+# onto the next host. Own copy of core/loopback_http.py (see _load_sibling).
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Return None: the 30x raises, nothing follows it."""
+
+
 def _build_direct_opener() -> urllib.request.OpenerDirector:
-    """Return an opener that never sends a request through a proxy."""
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    """Return an opener that uses no proxy and follows no redirect."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 _DIRECT = _build_direct_opener()
@@ -409,10 +423,15 @@ def upload(data: bytes) -> None:
 
     Raises:
         _UploadRejectedError: the reply is not an ``ok`` acknowledgement.
+        urllib.error.URLError: the target is refused, or the request failed.
 
     """
+    target = _upload_url()
+    problem = _upload_url_problem(target)
+    if problem:
+        raise urllib.error.URLError(problem)
     req = urllib.request.Request(
-        _upload_url(), data=data, method="POST",
+        target, data=data, method="POST",
         headers={"X-RC-Token": _token.value,
                  "Content-Type": "application/json"},
     )
@@ -510,15 +529,10 @@ def main() -> int:
         log.error("no vision token: set RC_VISION_TOKEN or create %s",
                   _token_candidates()[0])
         sys.exit(2)
-    target = _upload_url()
-    problem = _upload_url_problem(target)
+    problem = _upload_url_problem(_upload_url())
     if problem:
         log.error("RC_VISION_UPLOAD_URL refused: %s", problem)
         sys.exit(2)
-    parts = urllib.parse.urlsplit(target)
-    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
-        log.warning("upload target is plain http to a non-loopback host: "
-                    "the vision token crosses the network in cleartext")
     try:
         loop()
     except KeyboardInterrupt:

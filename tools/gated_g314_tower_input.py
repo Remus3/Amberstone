@@ -91,6 +91,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core.loopback_http import open_local
 from tools.gated_frame_readback import main_checkout, resolve_token  # noqa: E402
 
 DASH_BASE = "https://127.0.0.1:8888"
@@ -132,7 +133,7 @@ def _http_json(url: str, token: str | None) -> dict | None:
     headers = {"X-RC-Token": token} if token else {}
     try:
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S, context=_SSL) as r:
+        with open_local(req, timeout=TIMEOUT_S, context=_SSL) as r:
             body = json.loads(r.read().decode("utf-8"))
         return body if isinstance(body, dict) else None
     except Exception:  # noqa: BLE001 - fail-soft probe

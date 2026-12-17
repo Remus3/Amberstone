@@ -26,7 +26,7 @@ purpose.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so no ruff.toml ignore can hide a finding.
 
-Re-pinned at the s197 true-audit landing to the merged tree: 7486 findings in 1031 files (counts quoted above are
+Re-pinned at the s197 true-audit landing to the merged tree: 7492 findings in 1032 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
@@ -374,6 +374,7 @@ _CENSUS = {
     'core/log_rotation.py': 13,
     'core/log_scrub.py': 7,
     'core/log_setup.py': 2,
+    'core/loopback_http.py': 4,
     'core/macro_context.py': 9,
     'core/macro_decision_tree.py': 11,
     'core/macro_response.py': 7,
@@ -1019,7 +1020,7 @@ _CENSUS = {
     'tools/perseus_recall.py': 3,
     'tools/perseus_sync.py': 1,
     'tools/pgr_event_report.py': 1,
-    'tools/phase_watcher.py': 15,
+    'tools/phase_watcher.py': 16,
     'tools/precommit_gate.py': 20,
     'tools/probe_101qq_hero_rank_double.py': 11,
     'tools/progress_watch.py': 18,
@@ -1049,7 +1050,7 @@ _CENSUS = {
     'tools/run_packaged_smoke.py': 7,
     'tools/sanitize_agent6_reports.py': 2,
     'tools/scheduled_boot_verify.py': 2,
-    'tools/screen_agent.py': 8,
+    'tools/screen_agent.py': 9,
     'tools/session_checklist.py': 8,
     'tools/session_intent.py': 1,
     'tools/session_steer.py': 2,
@@ -1096,9 +1097,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 931, 'FunctionDef': 6197, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7402, 'r"""': 84}
-_COLUMNS = {0: 931, 4: 6116, 8: 439}
+_OWNERS = {'Module': 932, 'FunctionDef': 6202, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7408, 'r"""': 84}
+_COLUMNS = {0: 932, 4: 6121, 8: 439}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1174,15 +1175,15 @@ def test_census_totals():
     # C45a +10 (WA9); C47 2c +1 tools/build_portable.py backend_pin; re-derived on the merged tree.
     # s185 C55 merge: C56 +3 (two new module docstrings, one hotkey_listener function).
     # s194 merge: W50-RC-1 +1 scripts/data_commit_prefix.py (new module docstring, re-derived).
-    assert sum(_CENSUS.values()) == 7486
-    assert len(_CENSUS) == 1031
+    assert sum(_CENSUS.values()) == 7492
+    assert len(_CENSUS) == 1032
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 272
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1837
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 253
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2109
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1839
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 254
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2113
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1238,7 +1239,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7486
+    assert total == 7492
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

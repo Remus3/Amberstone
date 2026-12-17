@@ -20,11 +20,9 @@ from __future__ import annotations
 import json
 import time
 import unittest
-import urllib.request
 from unittest import mock
 
 import modes.shared_vision as sv
-from tests._module_view import this_thread_only
 
 
 class _FakeResp:
@@ -43,12 +41,8 @@ class _FakeResp:
 
 def _capture_with(payload: dict):
     sv._fail_streak = 0
-    # _capture_screen imports urllib.request INSIDE the function
-    # (modes/shared_vision.py:68), so no module-local name exists: this
-    # thread only, every thread already alive keeps the real (RM-801).
-    with mock.patch("urllib.request.urlopen",
-                    this_thread_only(lambda req, timeout=None: _FakeResp(payload),
-                                     urllib.request.urlopen)):
+    # _capture_screen opens the relay through its module's own open_local (s197).
+    with mock.patch.object(sv, "open_local", return_value=_FakeResp(payload)):
         return sv._capture_screen()
 
 

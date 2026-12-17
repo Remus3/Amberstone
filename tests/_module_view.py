@@ -187,8 +187,20 @@ def bind_subprocess(monkeypatch, module, **overrides) -> int:
 
 
 def bind_urlopen(monkeypatch, module, fake) -> int:
-    """MODULE's own `urllib.request.urlopen` only; see bind_stdlib."""
-    return bind_stdlib(monkeypatch, module, urllib.request, urlopen=fake)
+    """MODULE's own `urllib.request.urlopen` only; see bind_stdlib.
+
+    A module that sends an RC token opens it through core/loopback_http.py
+    `open_local` (s197): that name in MODULE becomes the fake too.
+    """
+    from core.loopback_http import open_local
+    own = [name for name, value in vars(module).items() if value is open_local]
+    for name in own:
+        monkeypatch.setattr(module, name, fake)
+    if own and not any(_root(value) in (urllib, urllib.request)
+                       for value in vars(module).values()
+                       if isinstance(value, types.ModuleType)):
+        return len(own)
+    return len(own) + bind_stdlib(monkeypatch, module, urllib.request, urlopen=fake)
 
 
 def bind_which(monkeypatch, module, fake) -> int:

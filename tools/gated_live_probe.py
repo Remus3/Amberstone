@@ -57,6 +57,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.loopback_http import open_local
+
 _DASH_BASE = "https://127.0.0.1:8888"
 # The vision server on :8889 is plain HTTP and token-gated - NOT https.
 # This was `https://` and sent no token, so every vision probe failed at the
@@ -143,8 +147,7 @@ class _BodyTooLargeError(ValueError):
 
 def _read_capped(url: str, token: str | None) -> bytes:
     """GET ``url`` and return its body, refusing one over ``_MAX_BYTES``."""
-    with urllib.request.urlopen(_request(url, token), timeout=_TIMEOUT,
-                                context=_SSL) as r:
+    with open_local(_request(url, token), timeout=_TIMEOUT, context=_SSL) as r:
         body = r.read(_MAX_BYTES + 1)
     if len(body) > _MAX_BYTES:
         raise _BodyTooLargeError(f"body over {_MAX_BYTES} bytes")

@@ -76,6 +76,7 @@ Pinned by tests/test_scheduled_task_docstring_commands.py.
 import argparse
 import base64
 import ctypes
+import http.client
 import io
 import json
 import logging
@@ -83,6 +84,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from ctypes import wintypes
 
@@ -132,6 +134,36 @@ def _resolve_auth_token() -> str:
     return ""
 
 AUTH_TOKEN = _resolve_auth_token()
+
+
+# The token goes to a loopback host only, through no proxy and no redirect
+# (s197). Own copy of core/loopback_http.py open_local: this file also runs
+# with no repo above it.
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Return None: the 30x raises, nothing follows it."""
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def _open_local(req: urllib.request.Request,
+                timeout: float) -> http.client.HTTPResponse:
+    """Open ``req`` on this machine only.
+
+    Returns:
+        The open response.
+
+    Raises:
+        urllib.error.URLError: the host is not loopback (nothing is sent).
+
+    """
+    parts = urllib.parse.urlsplit(req.full_url)
+    if "@" in parts.netloc or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        msg = "refused: the vision token is sent to a loopback host only"
+        raise urllib.error.URLError(msg)
+    return _OPENER.open(req, timeout=timeout)
+
 
 # Capture cadence + format
 INTERVAL_S     = 2.0          # base interval between captures
@@ -475,7 +507,7 @@ def upload(b64: str, fmt: str, w: int, h: int,
         LEGION_URL, data=body, method="POST",
         headers={"Content-Type": "application/json", "X-RC-Token": AUTH_TOKEN},
     )
-    with urllib.request.urlopen(req, timeout=8) as r:
+    with _open_local(req, timeout=8) as r:
         return json.loads(r.read())
 
 

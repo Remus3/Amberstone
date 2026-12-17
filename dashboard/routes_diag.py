@@ -52,6 +52,7 @@ import logging
 import math
 from urllib.parse import parse_qs, unquote, urlparse
 
+from core.loopback_http import open_local
 from dashboard._context import APP_DIR, read_json
 from dashboard._diagnostics import diagnostics_cached
 from dashboard._dispatch import equals, prefix
@@ -268,7 +269,7 @@ def _serve_ocr(h) -> None:
         _AUTH = {"X-RC-Token": _VISION_TOKEN}
         drop = set()
         try:
-            with _ur.urlopen(
+            with open_local(
                 _ur.Request("http://127.0.0.1:8889/latest-liveclient",
                             headers=_AUTH), timeout=1
             ) as r:
@@ -295,7 +296,7 @@ def _serve_ocr(h) -> None:
         # read_fast_fields reads EVERY region for an empty `fields`.
         from core import vision_tesseract as _vt
         req = _ur.Request("http://127.0.0.1:8889/latest-frame", headers=_AUTH)
-        with _ur.urlopen(req, timeout=4) as r:
+        with open_local(req, timeout=4) as r:
             frame = json.loads(r.read())
         regions_used = list(_vt._regions().keys())
         targets = [name for name in regions_used if name not in drop]

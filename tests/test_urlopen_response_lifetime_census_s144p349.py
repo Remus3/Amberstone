@@ -19,7 +19,7 @@ row, and the rest is the SEAM, now the row in ``_SEAMS`` (dashboard/routes_loado
 ``_urlopen``). ``ops/fleet_kit/`` (vendored, byte-pinned), ``tests/``,
 ``agents/agent3_testing/suite/`` and ``docs/_archive/`` are out of scope.
 
-Stated limits: the match is on the callee NAME ``urlopen`` (module attribute, ``from ... import``
+Stated limits: the match is on a callee NAME in ``_OPENERS`` (module attribute, ``from ... import``
 or a local alias of that name), so ``opener.open(...)`` on a ``build_opener`` object is not seen
 (lib/wiki_consent.py returns one to its caller, ops/launcher/updater.py is PKG-owned), and a
 renamed alias (``fetch = urlopen``) is not seen. A response used as WITH is closed on a normal
@@ -38,14 +38,19 @@ _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "do
 # (file, function) -> why a bare returned urlopen is acceptable.
 _SEAMS = {
     ("dashboard/routes_loadout.py", "_urlopen"):
-        "test seam over urllib.request.urlopen; its caller wraps the result in `with`",
+        "test seam over core.loopback_http.open_local; its caller wraps the result in `with`",
 }
+
+
+# s197: the RC-token senders open through core/loopback_http.py ``open_local`` (the repo-less tools
+# through their own ``_open_local``), which returns the same live response as ``urlopen``.
+_OPENERS = frozenset({"urlopen", "open_local", "_open_local"})
 
 
 def _is_urlopen(call: ast.Call) -> bool:
     f = call.func
-    return (isinstance(f, ast.Attribute) and f.attr == "urlopen") or (
-        isinstance(f, ast.Name) and f.id == "urlopen")
+    return (isinstance(f, ast.Attribute) and f.attr in _OPENERS) or (
+        isinstance(f, ast.Name) and f.id in _OPENERS)
 
 
 def _parents(tree: ast.AST) -> dict[ast.AST, ast.AST]:
@@ -141,6 +146,8 @@ def test_detector_flags_a_bare_response_as_unsafe():
     assert [s for _l, s, _f in _shapes(assigned)] == ["BARE"]
     stmt = "from urllib.request import urlopen\nurlopen('http://h')\n"
     assert [s for _l, s, _f in _shapes(stmt)] == ["BARE"]
+    local = "from core.loopback_http import open_local\ndef f(r):\n    return open_local(r, timeout=1).read()\n"
+    assert [s for _l, s, _f in _shapes(local)] == ["BARE"]
     # an unrelated callee is not a urlopen
     assert _shapes("import webbrowser\nwebbrowser.open('u')\n") == []
 

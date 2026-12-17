@@ -168,7 +168,7 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
     positions = sorted(set(findings))
     chained = sorted(p for p in positions if findings.count(p) > 1)
     assert (len(findings), len(positions)) == (87, 85)
-    assert chained == [("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 31, 52)]
+    assert chained == [("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 32, 52)]
 
     trees: dict[str, ast.Module] = {}
     split: Counter[str] = Counter()

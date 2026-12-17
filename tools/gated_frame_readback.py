@@ -26,8 +26,9 @@ USAGE
     python tools/gated_frame_readback.py           # text to stdout
     python tools/gated_frame_readback.py --json    # machine-readable
 
-Exit 0 = a frame decoded; 1 = the request failed; 2 = no token; 3 = a reply that
-did not decode to an image.
+Exit 0 = a frame decoded; 1 = the request failed; 2 = no token,
+or a --url that is not this machine (nothing is sent); 3 = a reply that did
+not decode to an image.
 """
 from __future__ import annotations
 
@@ -46,6 +47,11 @@ _RELAY_URL = "http://127.0.0.1:8889/latest-frame"
 _TIMEOUT = 5.0
 _ROOT = Path(__file__).resolve().parent.parent
 _TOKEN_REL = Path("config") / "vision_token.txt"
+
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from core.loopback_http import is_loopback_url
 
 
 def main_checkout(root: Path = _ROOT) -> Path | None:
@@ -156,8 +162,11 @@ def read_back(url: str = _RELAY_URL, root: Path = _ROOT,
     """Do the ONE GET and return ``(exit_code, report)``."""
     token, source = resolve_token(root, environ)
     report: dict = {"url": url, "token_source": source}
-    if not token:
-        report["error"] = "no vision token (env, config or main-config)"
+    remote = not is_loopback_url(url)  # s197: --url can name any host
+    if remote or not token:
+        report["error"] = (
+            "refused: the vision token is sent to a loopback host only" if remote
+            else "no vision token (env, config or main-config)")
         return 2, report
     req = urllib.request.Request(url, headers={"X-RC-Token": token})
     report["wall"] = now()

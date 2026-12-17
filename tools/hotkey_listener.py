@@ -77,6 +77,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.dashboard_origin import dashboard_origin
 from core.log_rotation import LFRotatingFileHandler  # noqa: E402
 from core.log_scrub import install_handler_redaction
+from core.loopback_http import is_loopback_url, open_local
 from core.polled_json import atomic_write_text  # noqa: E402
 from core.runtime_paths import state_path
 
@@ -107,15 +108,16 @@ def dashboard_base(now: Callable[[], float] = time.monotonic) -> str:
     return origin
 
 
-def _dash_headers() -> dict[str, str]:
-    """``X-RC-Token`` when the service host exported RC_DASH_TOKEN, else nothing.
+def _dash_headers(url: str) -> dict[str, str]:
+    """``X-RC-Token`` for ``url`` when RC_DASH_TOKEN is exported, else nothing.
 
     REL-3 (ADR-021 D4): the packaged profile gates control POSTs on that token,
     and ``POST /api/decisions/<id>`` is a control endpoint
     (dashboard/_handler.py ``_CONTROL_PREFIXES``). The dev profile sets no token
     and runs no gate, so the listener sends none there and starts either way.
-    The value is stripped the way the gate strips it, and the origin is
-    loopback, so the token never leaves the box. A token holding a control or
+    The value is stripped the way the gate strips it. RC_DASHBOARD_BASE can name
+    any host, so a token is withheld from one that is not loopback (s197), and
+    open_local keeps it off a proxy and a redirect. A token holding a control or
     non-ASCII character is withheld (S144-T-2538): http.client refuses such a
     header with an error that QUOTES the value, and the gate could never match it.
     """
@@ -125,6 +127,10 @@ def _dash_headers() -> dict[str, str]:
     if not (tok.isascii() and tok.isprintable()):
         log.warning("RC_DASH_TOKEN holds a control or non-ASCII character; "
                     "not sent")
+        return {}
+    if not is_loopback_url(url):
+        log.warning("RC_DASH_TOKEN is set but NOT sent: the dashboard base is "
+                    "not a loopback host")
         return {}
     return {"X-RC-Token": tok}
 
@@ -244,7 +250,7 @@ class DecisionCache:
     def refresh(self) -> None:
         try:
             req = urllib.request.Request(dashboard_base() + DECISIONS_PATH)
-            with urllib.request.urlopen(
+            with open_local(
                 req, timeout=HTTP_TIMEOUT, context=_SSL_CTX
             ) as r:
                 payload = json.loads(r.read())
@@ -278,13 +284,13 @@ def post_choice(decision_id: str, choice: str) -> bool:
     # reaches the route intact (it unquotes the segment, S144-T-2208).
     url = f"{dashboard_base()}{DECISIONS_PATH}/{quote(decision_id, safe='')}"
     body = json.dumps({"choice": choice, "note": "via hotkey"}).encode()
-    dash = _dash_headers()
+    dash = _dash_headers(url)
     req = urllib.request.Request(
         url, data=body, method="POST",
         headers={"Content-Type": "application/json", **dash},
     )
     try:
-        with urllib.request.urlopen(
+        with open_local(
             req, timeout=HTTP_TIMEOUT, context=_SSL_CTX
         ) as r:
             ok = (200 <= r.status < 300)
@@ -386,7 +392,7 @@ def handle_moment_mark(*, base_url: str | None = None, game_id_provider=None,
         wall_ts = now()
         url = (base_url or _liveclient_base_url()) + _GAMESTATS_PATH
         try:
-            with urllib.request.urlopen(
+            with open_local(
                 url, timeout=MARK_HTTP_TIMEOUT, context=_SSL_CTX
             ) as r:
                 stats = json.loads(r.read())

@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from core.loopback_http import open_local
+
 logger = logging.getLogger("rc.vision")
 
 # League window dimensions (Legion native). Used by region-aware vision only;
@@ -71,7 +73,7 @@ def _capture_screen() -> Optional[str]:
             f"{_VISION_SERVER}/latest-frame",
             headers={"X-RC-Token": _AUTH_TOKEN},
         )
-        with urllib.request.urlopen(req, timeout=_FRAME_TIMEOUT) as r:
+        with open_local(req, timeout=_FRAME_TIMEOUT) as r:
             data = _j.loads(r.read())
         # S144-T-2185: only a non-empty str is a frame. A non-dict payload or
         # a non-str b64 (int, list) used to be served as a frame (or counted

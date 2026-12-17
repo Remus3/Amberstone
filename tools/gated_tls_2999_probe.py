@@ -113,7 +113,10 @@ _TLS_ATTRS = frozenset({"urlopen", "build_opener", "install_opener", "HTTPSHandl
 # are unchanged, so relay_context() holds.
 # Re-pinned at the s197 true-audit landing: only docstrings and one scheme
 # membership literal (tuple to set) changed, so relay_context() holds.
-_RELAY_TLS_SHA256 = "0a941d4806846325bd9902e5baf6d9aaf185304474c2ff7564c0765439efced9"
+# Re-pinned s197 token fix: the upload opener refuses redirects and upload()
+# checks its target first; _ssl_ctx, _try_one, fetch_live and LIVE_URLS are
+# unchanged, so relay_context() holds.
+_RELAY_TLS_SHA256 = "6f2689effd750e0531220714214c6cce425af28eb4a16b4b035738665a0ffde8"
 # :2999 exists only for a League game; TFT's standalone client serves none.
 _LEAGUE_MODES = {"sr", "aram", "arena", "brawl", "jade"}
 _LEAGUE_EXE = "League of Legends.exe"

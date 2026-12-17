@@ -40,6 +40,7 @@ from collections.abc import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
 from core.distribution import is_distribution
+from core.loopback_http import open_local
 from dashboard._dispatch import equals
 from dashboard._errors import forward_upstream_error
 from dashboard._json_flags import coerce_json_flag
@@ -352,9 +353,9 @@ def _post_lcu_cmd(cmd_obj: dict) -> bytes:
 
 
 def _urlopen(req, timeout=None):
-    """Indirection seam over urllib.request.urlopen so tests can inject
+    """Indirection seam over core.loopback_http.open_local so tests can inject
     transport failures without monkeypatching the stdlib globally."""
-    return urllib.request.urlopen(req, timeout=timeout)
+    return open_local(req, timeout=timeout)
 
 
 def _serve_loadout_list_post(h, payload) -> None:

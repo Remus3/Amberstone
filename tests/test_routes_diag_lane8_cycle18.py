@@ -31,7 +31,6 @@ import json
 import logging
 import sys
 import unittest
-import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -43,18 +42,15 @@ if str(ROOT) not in sys.path:
 
 from dashboard import _errors  # noqa: E402
 import dashboard.routes_diag as rd  # noqa: E402
-from tests._module_view import this_thread_only  # noqa: E402
+from tests._module_view import bind_urlopen  # noqa: E402
 
 
 @contextlib.contextmanager
 def _ocr_urlopen(fake):
-    """`_serve_ocr` imports urllib.request INSIDE the function
-    (dashboard/routes_diag.py:199), so no module-global name exists to scope
-    through: the patch stays process-wide but this thread only, never a
-    leftover thread of another test (tests/_module_view.py, RM-801)."""
+    """`_serve_ocr` opens the relay through its module's own `open_local`
+    (s197), so only routes_diag sees the fake."""
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(urllib.request, "urlopen",
-                   this_thread_only(fake, urllib.request.urlopen))
+        bind_urlopen(mp, rd, fake)
         yield fake
 
 # One raw exception string carrying every shape the envelope must not leak: an
