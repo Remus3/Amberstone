@@ -204,6 +204,9 @@ body[data-shell="overlay"] .tft-compbook-host {
   min-width: 0;
   /* s189 S3: the row head lays out by the row's own width (container query below) */
   container-type: inline-size;
+  /* s197: the clipped .tcb-src-sr / .tcb-sr words are absolute; anchored to the
+     page they stretched the document past the 920 px window */
+  position: relative;
   padding: var(--space-3);
   background: var(--surface-2);
   border: 1px solid var(--border-soft);

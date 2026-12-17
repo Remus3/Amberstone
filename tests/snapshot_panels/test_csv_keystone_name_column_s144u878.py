@@ -169,9 +169,15 @@ def test_failed_keystone_icon_keeps_name_in_second_column(mock_server, pw_browse
     for size in ((1920, 920), (923, 1280)):
         ctx, page, errors = _open(mock_server, pw_browser, _fixture(variants), 3, size=size, fail_runes=True)
         try:
+            # Hidden and settled: a repaint after the first paint draws new
+            # icons that show for some ms until they 404 too.
             page.wait_for_function(
-                f"[...document.querySelectorAll('{_ROW} .csv-build-rune-keystone')]"
-                ".every((i) => i.style.display === 'none')",
+                "(sel) => { const i = [...document.querySelectorAll(sel)];"
+                " const off = i.length === 3 && i.every((e) => e.style.display === 'none');"
+                " if (!off) { window.__ksOff = 0; return false; }"
+                " window.__ksOff = window.__ksOff || performance.now();"
+                " return performance.now() - window.__ksOff > 600; }",
+                arg=f"{_ROW} .csv-build-rune-keystone",
                 timeout=10_000,
             )
             got = page.evaluate(_READ_GEOM, _ROW)

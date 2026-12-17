@@ -140,7 +140,7 @@ def test_c2_eta_never_raises_in_the_kit_item(executor, raw):
 
 def test_c2_eta_positive_control(executor):
     """The raw shape the controller used to pass raises in the kit item()."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="abc"):
         fleet_checklist.item("C2", "t", "running", "abc")
     with pytest.raises(OverflowError):
         fleet_checklist.item("C2", "t", "running", float("inf"))

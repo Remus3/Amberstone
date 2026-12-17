@@ -218,9 +218,11 @@ def test_ticks_inside_the_back_off_do_not_re_ask_a_failed_key(
         mock_server, pw_browser):
     pg = _Page(mock_server, pw_browser, ("fail", "fail"))
     try:
-        for _ in range(5):           # five live ticks inside 15 s
+        # Five live ticks inside 15 s. The page clock also runs in real time
+        # (a tick and a step wait about 0.9 s), so 2 s steps came to 14.7 s.
+        for _ in range(5):
             pg.tick()
-            pg.step(2_000)
+            pg.step(1_000)
         reads = [pg.read()]
         assert not pg.errors, pg.errors[:3]
     finally:

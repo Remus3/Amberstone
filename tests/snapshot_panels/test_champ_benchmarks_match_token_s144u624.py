@@ -55,10 +55,13 @@ def _payload():
 _READ = """() => [...document.querySelectorAll(
     '#bi-bench-mount tbody tr')].map((tr) => {
   const img = tr.querySelector('img');
+  const src = img ? img.getAttribute('src') : null;
+  // s185 C31a: the mount's 'error' listener swaps a failed icon to the CDN.
+  if (img && !img.dataset.cdn) img.dispatchEvent(new Event('error'));
   return {
     name: tr.querySelector('.cb-champ-name').textContent,
-    img: img ? img.getAttribute('src') : null,
-    onerr: img ? img.getAttribute('onerror') : null,
+    img: src,
+    onerr: img ? img.getAttribute('src') : null,
   };
 })"""
 
@@ -80,6 +83,8 @@ def _render(mock_server, pw_browser, extra=()):
         data["rows"].append(row)
     data["n"] = len(data["rows"])
     body = json.dumps(data)
+    page.route("https://ddragon.leagueoflegends.com/**",
+               lambda r: r.abort())
     page.route("**/data/ui_mock/champ_benchmarks.json*",
                lambda r: r.fulfill(status=200, body=body,
                                    content_type="application/json"))
@@ -118,7 +123,8 @@ def test_the_match_token_row_reads_the_display_name_and_ddragon_file(
     got = rows[-1]
     assert got["name"] == "Fiddlesticks", got
     assert got["img"].endswith(f"/img/champion/{_ID}.png"), got
-    assert f"/img/champion/{_ID}.png" in got["onerr"], got
+    assert got["onerr"].startswith("https://ddragon.leagueoflegends.com/"), got
+    assert got["onerr"].endswith(f"/img/champion/{_ID}.png"), got
     assert _TOKEN not in got["img"] and _TOKEN not in got["onerr"], got
 
 

@@ -236,6 +236,15 @@ def _popup_sweep(page, reopen):
         if page.evaluate(_FOCUS, [k, 0]) is None:
             bad.append({"kind": k, "why": "trigger not focusable"})
             continue
+        if page.evaluate(_OPEN_STATE, k)["open"]:
+            # Open on arrival (the picked Comp Book row, whose Hide works
+            # since S144-U-861): close it first, so Enter opens it.
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(150)
+            if page.evaluate(_OPEN_STATE, k)["open"]:
+                bad.append({"kind": k, "why": "Enter did not close it"})
+                continue
+            page.evaluate(_FOCUS, [k, 0])
         page.keyboard.press("Enter")
         page.wait_for_timeout(150)
         before = page.evaluate(_OPEN_STATE, k)

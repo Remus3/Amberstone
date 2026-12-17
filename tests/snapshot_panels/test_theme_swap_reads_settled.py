@@ -548,7 +548,18 @@ lane/uiux with no row here (the inventory test below was red from cycle
     (all 30 theme x family loads), so there it is belt and braces.
   Neither module is in the contrast map: their reads focus inside the
   evaluate, which only the focus sweep sees.
-This module pins all ninety-three verdicts at runtime with each test's own opener,
+Audit (2026-12-16, s197 landing, the _RUNNING detector over the elements each
+module reads, focus and blur included, with and without the sheet), the two
+s144 uiux focus-ring modules of S144-U-880 and S144-U-881, landed with no row
+here:
+  - test_lobby_top8_reorder_focus_ring_s144u881: flips data-theme in-page and
+    reads each MY TOP 8 chevron's ring. Its opener adds the transitions- and
+    animations-off sheet; with it dropped nothing runs, so it is belt and
+    braces.
+  - test_replay_grid_scroll_stop_named_s144u880: flips data-theme in-page,
+    then adds the same sheet before it reads the scoreboard box's ring. The
+    box runs nothing on swap, focus or blur without it: belt and braces.
+This module pins all ninety-five verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -637,7 +648,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The ninety-three modules audited above, keyed by file name.
+# The ninety-five modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -687,6 +698,7 @@ _COVERED = {
     "test_lobby_queue_fill_text_contrast.py",
     "test_lobby_roster_row_dimming_contrast.py",
     "test_lobby_text_contrast.py",
+    "test_lobby_top8_reorder_focus_ring_s144u881.py",
     "test_match_row_focus_ring.py",
     "test_match_row_grade_chip_contrast.py",
     "test_ops_page_state_text_contrast.py",
@@ -708,6 +720,7 @@ _COVERED = {
     "test_panel_visibility_tab_selected_state.py",
     "test_pgr_hero_champ_focus_ring.py",
     "test_pgr_text_contrast.py",
+    "test_replay_grid_scroll_stop_named_s144u880.py",
     "test_replay_match_row_text_contrast.py",
     "test_session_hygiene_inert_contrast.py",
     "test_session_text_contrast.py",
@@ -851,7 +864,8 @@ def test_settings_reads_are_settled(mock_server, pw_browser):
         # card to the eight panels a view can show, which left the view
         # with 18 checkboxes; the old ">= 20" predated that cut. S144-U-664
         # offers 7 rows on the OUT-OF-GAME tab this page opens on: 17.
-        assert n >= 17, f"only {n} settings checkboxes"
+        # S144-U-942 dropped the dead "Force Flash + Snowball in ARAM" box: 16.
+        assert n >= 16, f"only {n} settings checkboxes"
     finally:
         _close(ctx, page)
 
@@ -2738,3 +2752,31 @@ def test_focus_ring_modules_hold_their_sheet():
         assert src.count("page.add_style_tag(content=_NO_MOTION)") == 1, name
         assert src.index("add_style_tag(content=_NO_MOTION)") < src.index(
             "def _measure("), name
+
+
+def test_top8_chevron_ring_reads_are_settled(mock_server, pw_browser):
+    # S144-U-881: one page, data-theme flipped in-page, each chevron focused.
+    from tests.snapshot_panels import (
+        test_lobby_top8_reorder_focus_ring_s144u881 as m881,
+    )
+
+    ctx, page, _errors = m881._open(pw_browser, mock_server, (1920, 920))
+    try:
+        _check(page, m881._SEL, True, "top 8 chevrons")
+    finally:
+        _close(ctx, page)
+
+
+def test_replay_scoreboard_ring_reads_are_settled(mock_server, pw_browser):
+    # S144-U-880: data-theme flipped in-page, then the box is tabbed to. The
+    # module adds its sheet after the flip; nothing runs even without it.
+    from tests.snapshot_panels import (
+        test_replay_grid_scroll_stop_named_s144u880 as m880,
+    )
+
+    ctx, page, _errors = m880._new_page(pw_browser, mock_server, (923, 1280))
+    try:
+        m880._load_first_match(page, mock_server)
+        _check(page, ".replay-grid-wrap", True, "replay scoreboard box")
+    finally:
+        _close(ctx, page)
