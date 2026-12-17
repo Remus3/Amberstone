@@ -25,7 +25,8 @@ no behaviour, so the sites are counted, not rewritten. The census includes packa
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 146 findings in 106 files (counts quoted above are
-earlier measurements; the pinned constants below are authoritative).
+earlier measurements; the pinned constants below are authoritative). S144-P-1271 cleared one bare
+comprehension site in ops/loop/loop_controller.py (``_format_directive_chain``): 145 findings in 106 files.
 """
 from __future__ import annotations
 
@@ -91,7 +92,7 @@ _CENSUS = {
     "ops/loop/executor.py": 1,
     "ops/loop/inbox_tick.py": 1,
     "ops/loop/interrupt.py": 1,
-    "ops/loop/loop_controller.py": 2,
+    "ops/loop/loop_controller.py": 1,
     "ops/loop/repo_review.py": 2,
     "scripts/patch_champion.py": 1,
     "scripts/rewind_catchup.py": 1,
@@ -231,7 +232,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 146
+    assert sum(_CENSUS.values()) == 145
     assert len(_CENSUS) == 106
 
 
@@ -246,8 +247,8 @@ def test_every_site_is_a_loop_append_and_shape_split_holds():
         assert in_loop, f"{rel}:{row}:{col} is not a bare .append statement in a for body"
         assert message in (_EXTEND, _COMPREHENSION), message
         split[(message == _EXTEND, guarded)] += 1
-    assert sum(split.values()) == 146
-    assert split == {(True, False): 97, (True, True): 24, (False, False): 10, (False, True): 15}
+    assert sum(split.values()) == 145
+    assert split == {(True, False): 97, (True, True): 24, (False, False): 9, (False, True): 15}
 
 
 def test_probe_is_live():

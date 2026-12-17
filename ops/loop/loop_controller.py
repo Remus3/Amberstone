@@ -828,11 +828,22 @@ def record_directive_outcome(cycle, body, sha_before, sha_after, done, verdict, 
     directive chain persists across the frequent mid-run controller restarts."""
     base = Path(ctl) if ctl is not None else CTL
     d = done or {}
+    lines = [s.strip() for s in (verdict or "").splitlines() if s.strip()]
+    # S144-P-1271. The controller's own verdicts (no commit id, no new commit,
+    # auditor error, fixed-directive mode) are "VERDICT: CLEAN" plus ONE
+    # parenthesised line saying the cycle was not audited. Keeping only line
+    # one showed the director an unaudited cycle as a clean audit, so that
+    # line rides along as `note`. An adjudicator's free-text reason is not one.
+    head, *rest = lines or [""]
+    note = ""
+    if (len(rest) == 1 and rest[0].startswith("(") and rest[0].endswith(")")
+            and rest[0].strip("()")):
+        note = rest[0][:160]
     rec = {"cycle": cycle, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
            "title": directive_title(body),
            "sha_before": (sha_before or "")[:8], "sha_after": (sha_after or "")[:8],
            "tests": d.get("tests_pass"), "regress": bool(d.get("regressions")),
-           "verdict": ((verdict or "").strip().splitlines() or [""])[0]}
+           "verdict": head, "note": note}
     try:
         with (base / "directive_history.jsonl").open("a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(rec) + "\n")
@@ -861,8 +872,15 @@ def _format_directive_chain(recs):
         return "(none issued yet this run)"
     out = []
     for r in reversed(recs):  # newest first
+        # S144-P-1271: an id-less cycle (S144-P-1270) says so instead of
+        # leaving a blank, and the controller's "not audited" note shows.
+        sha = r.get("sha_after", "") or "(no commit id)"
+        note = r.get("note")
+        verdict = r.get("verdict", "")
+        if isinstance(note, str) and note:
+            verdict = f"{verdict} {note}"
         out.append(f"- cycle {r.get('cycle')}: {r.get('title', '')} "
-                   f"-> {r.get('sha_after', '')} [{r.get('verdict', '')}]")
+                   f"-> {sha} [{verdict}]")
     return "\n".join(out)
 
 # ---- external brain (the adjudicator lives in ops/loop/adjudicator.py) ----
