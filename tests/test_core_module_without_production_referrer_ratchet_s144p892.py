@@ -36,7 +36,8 @@ ROWS: dict[str, str] = {
     "core/highlight_reel.py": "tests/test_highlight_reel_rm639.py",
     "core/lcu_mastery.py": "tests/test_lcu_mastery.py",
     "core/mayhem_augment_source.py": "tests/test_mayhem_augment_source_rm866.py",
-    "core/meta_crawl.py": "tests/test_meta_crawl.py",
+    # core/meta_crawl.py left 2026-12-16 (S144-P-1262): the core/queue_modes.py docstring importer list (S144-P-1210)
+    # names it, and the loose token match reads that as a referrer. It still has no production importer.
     "core/pro_match_index.py": "tests/test_pro_match_index.py",
     "core/provider_cascade.py": "tests/test_provider_cascade.py",
     "core/replay_seek.py": "tests/test_replay_seek.py",

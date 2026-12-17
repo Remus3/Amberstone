@@ -258,7 +258,7 @@ def test_live_file_is_gitignored_and_template_is_not():
 
 # --- scanner mutants ----------------------------------------------------------------------
 
-_BASE = '''
+_BASE = """
 def load_roster(path=None):
     blob = json.loads(src.read_text())
     if not isinstance(blob, dict):
@@ -270,7 +270,7 @@ def load_roster(path=None):
         role = row.get("role", "")
         name = row.get("riot_id", "")
         note = row.get("note")
-'''
+"""
 
 
 def _mut(old: str, new: str) -> str:

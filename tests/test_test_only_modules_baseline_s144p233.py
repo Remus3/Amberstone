@@ -232,7 +232,7 @@ def test_a_launcher_comment_line_is_not_a_consumer():
     # in .ps1, REM / @REM / :: in .bat / .cmd). A trailing comment after code stays
     # in the scan, so a `#` inside a quoted string can never drop a real launch.
     ps1 = ("# runs h_mod\n<# help: h_mod\n   still h_mod #> $x = 1\n"
-           "python -m core.i_mod  # i_mod tail\n$s = \"a #b core.j_mod\"\n")
+           'python -m core.i_mod  # i_mod tail\n$s = "a #b core.j_mod"\n')
     bat = "REM h_mod\n@rem h_mod\n:: h_mod\npython -m core.k_mod\n"
     yml = "  # h_mod\nrun: python -m core.l_mod\n"
     words = _launcher_words("ops/run.ps1", ps1)
