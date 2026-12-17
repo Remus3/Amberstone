@@ -51,6 +51,13 @@ const mk = (id) => {
   return {id, className: "", textContent: "", title: "", dataset: {}, style: {},
     classList: {add: (...c) => c.forEach((x) => cl.add(x)),
                 remove: (...c) => c.forEach((x) => cl.delete(x)),
+                // S144-U-984: map_state.js hides / shows #zoi-debug with
+                // toggle(name, force), the DOM semantics stubbed here.
+                toggle: (c, f) => {
+                  const on = f === undefined ? !cl.has(c) : Boolean(f);
+                  if (on) cl.add(c); else cl.delete(c);
+                  return on;
+                },
                 contains: (c) => cl.has(c)},
     querySelector: () => null};
 };

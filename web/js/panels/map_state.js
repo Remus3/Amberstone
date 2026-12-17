@@ -134,6 +134,13 @@ function _bubbleKernel(d2) {
 // (a same-value write is still a mutation every tick in an aria-live pill).
 const _putText = (n, w) => { if (n.textContent !== w) n.textContent = w; };
 const _putClass = (n, c) => { if (n.className !== c) n.className = c; };
+// S144-U-984: body[data-zone] / [data-myteam] and the ?debug=1 readout too
+// (a same-value dataset write and DOMTokenList.add / remove each rewrite
+// the attribute; toggle(name, force) writes only on a real change).
+// Guard: tests/snapshot_panels/test_zone_body_attrs_write_once_s144u984.py.
+const _putData = (k, v) => {
+  if (document.body.dataset[k] !== v) document.body.dataset[k] = v;
+};
 function _clearZone() {
   delete document.body.dataset.zone;
   const zonePill = el("zone-pill"), zoneLabel = el("zone-label");
@@ -142,8 +149,8 @@ function _clearZone() {
   // S144-U-245: the ?debug=1 readout explains the pill, so it goes with it.
   const dbg = el("zoi-debug");
   if (dbg) {
-    dbg.classList.add("hidden");
-    dbg.textContent = "";
+    dbg.classList.toggle("hidden", true);
+    _putText(dbg, "");
   }
 }
 
@@ -191,7 +198,7 @@ function renderZonePill(p) {
     return;
   }
   const myTeam = _teamSide(p.my_team);
-  document.body.dataset.myteam = myTeam;
+  _putData("myteam", myTeam);
 
   // Drop positions for dead champions - they're not exerting pressure.
   // *_respawns keys -> remaining seconds; >0 = dead, skip contribution.
@@ -237,10 +244,10 @@ function _updateZone(p, allies, enemies, myTeam, selfKey, selfPos) {
   if (/[?&]debug=1/.test(location.search)) {
     const dbg = el("zoi-debug");
     if (dbg) {
-      dbg.classList.remove("hidden");
-      dbg.textContent =
+      dbg.classList.toggle("hidden", false);
+      _putText(dbg,
         `R=${_zoiRadius(p.game_time_s).toFixed(2)} \u00B7 baseline ${ZOI.baselineStrength}` +
-        ` \u00B7 deadband ${ZOI.deadband} \u00B7 self-pressure ${netAtSelf.toFixed(2)}`;
+        ` \u00B7 deadband ${ZOI.deadband} \u00B7 self-pressure ${netAtSelf.toFixed(2)}`);
     }
   }
   const zonePill = el("zone-pill"), zoneLabel = el("zone-label");
@@ -254,15 +261,15 @@ function _updateZone(p, allies, enemies, myTeam, selfKey, selfPos) {
       const deep = netAtSelf < -ZOI.deadband * 3;
       _putText(zoneLabel, deep ? "\u26D4 DEEP ENEMY" : "\u26A0 ENEMY ZONE");
       _putClass(zonePill, "zone-pill zone-enemy" + (deep ? " zone-deep" : ""));
-      document.body.dataset.zone = deep ? "deep" : "enemy";
+      _putData("zone", deep ? "deep" : "enemy");
     } else if (netAtSelf > ZOI.deadband) {
       _putText(zoneLabel, "\u2713 SAFE");
       _putClass(zonePill, "zone-pill zone-safe");
-      document.body.dataset.zone = "safe";
+      _putData("zone", "safe");
     } else {
       _putText(zoneLabel, "- DMZ");
       _putClass(zonePill, "zone-pill zone-dmz");
-      document.body.dataset.zone = "dmz";
+      _putData("zone", "dmz");
     }
   }
 }
