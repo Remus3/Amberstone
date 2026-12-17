@@ -773,12 +773,18 @@ def _is_logger_expr(expr, tainted=frozenset()) -> bool:
     is a chain through an attribute a class body bound to a logger object
     (`self.lg` after `class C: lg = logging.getLogger()`). S144-Q-78: so
     is a boolean operation any operand of which is one (`log or
-    logging.getLogger()`), since either operand may be its value."""
+    logging.getLogger()`), since either operand may be its value.
+    S144-Q-495: so is a container display or comprehension any value of
+    which is one (`_held_views`): the name it is bound to then carries the
+    mark, and an element of it is read through the chain (`xs[0].info`)."""
     if isinstance(expr, ast.IfExp):
         return (_is_logger_expr(expr.body, tainted)
                 or _is_logger_expr(expr.orelse, tainted))
     if isinstance(expr, ast.BoolOp):
         return any(_is_logger_expr(v, tainted) for v in expr.values)
+    held = _held_views(expr, tainted)
+    if held is not None:
+        return any(starmap(_is_logger_expr, held))
     names, root = _chain_names(expr)
     if isinstance(root, ast.Name):
         if _LOGOBJ + root.id in tainted:
@@ -895,6 +901,19 @@ _LOGOBJ = "logobj:"
 # (`'{}'.p(m)`, `_builtin_receiver`), whose attribute is the builtin's own.
 _LOGATTR = "logattr:"
 _LOGOBJATTR = "logobjattr:"
+# S144-Q-495: a name bound to a CONTAINER holding a logging function
+# (`xs = [log.info]`, `d = {'a': log.info}`, a comprehension of one, a
+# starred unpack target, a default) is held as `_LOGELT + name`; an
+# attribute stored one (`self.fns = [log.info]`, or a class body's own
+# name) as `_LOGELTATTR + name`. The mark has no index: an element of it
+# (`xs[0]`, `self.fns[0]`) is read as a logging function, and a `for` over
+# it binds its target as one (`_holds_log_callable`). It is not `_LOGFN`:
+# the container itself is no logging function (`rest(m)` is clean). A
+# container holding a logger OBJECT needs no mark of its own: `_LOGOBJ`
+# reads `xs[0].info` through the chain, and no container has a level method.
+_LOGELT = "logelt:"
+_LOGELTATTR = "logeltattr:"
+_ELT = "elt"
 # RM-1786: a WRAPPER (`_SINKFN`) the class body binds at its own level - a
 # def, a lambda, or a staticmethod / classmethod over one - is a method, held
 # as `_SINKATTR + name + " " + kind + " " + spec` (`_class_attr_marks`), and a
@@ -1126,6 +1145,8 @@ def _attr_store_marks(attr, recv, value, tainted, late=frozenset()):
     marks = set()
     if _is_log_callable(value, tainted):
         marks.add(_LOGATTR + attr)
+    elif _holds_log_callable(value, tainted):    # S144-Q-495
+        marks.add(_LOGELTATTR + attr)
     if _is_logger_expr(value, tainted):
         marks.add(_LOGOBJATTR + attr)
     for attr_mark, specs in ((_SINKATTR, _value_wrapper_specs(value, tainted, late)),
@@ -1221,6 +1242,7 @@ def _bind_names(target, found, tainted, *, clear=True) -> None:
             # `_bind_log_alias` re-adds it.
             tainted.discard(_LOGFN + target.id)
             tainted.discard(_LOGOBJ + target.id)
+            tainted.discard(_LOGELT + target.id)    # S144-Q-495
             _drop_wrapper(target.id, tainted)
             _drop_aliases(target.id, tainted)
         return
@@ -1839,7 +1861,7 @@ def _bind_walrus(sub, seen, tainted, late=frozenset(), *, drop=True,
     of the later walruses too, so a rotation
     (`g((t := a), (a := b), (b := t))`) made every name reach every
     source."""
-    is_alias = _is_log_callable(sub.value, seen)
+    is_alias = _log_alias_kind(sub.value, seen)    # S144-Q-495
     is_obj = _is_logger_expr(sub.value, seen)
     wrapper = _value_wrapper_specs(sub.value, seen, late)
     muts = _value_mut_specs(sub.value, seen, late)    # S144-Q-96
@@ -2053,9 +2075,16 @@ def _is_log_callable(expr, tainted=frozenset()) -> bool:
     (`lg.info` after `lg = logging.getLogger()`). RM-1563: an attribute a
     class body bound to a logging function (`_LOGATTR`: `self.p` after
     `class C: p = log.info`), and a `staticmethod` over one, the class-body
-    spelling that keeps a plain function from binding `self`."""
+    spelling that keeps a plain function from binding `self`.
+    S144-Q-495: an element of a container holding one
+    (`_holds_log_callable`: `xs[0]` after `xs = [log.info]`, `self.fns[0]`
+    after `self.fns = [log.info]`); the container's mark has no index, so
+    every element of it is read as one, the safe side. The container
+    itself is not one (`[log.info](m)` is clean)."""
     if isinstance(expr, ast.Name) and _LOGFN + expr.id in tainted:
         return True
+    if isinstance(expr, ast.Subscript):
+        return _holds_log_callable(expr.value, tainted)
     if (isinstance(expr, ast.Attribute) and _LOGATTR + expr.attr in tainted
             and not _builtin_receiver(expr.value)):    # S144-Q-91
         return True
@@ -2068,6 +2097,44 @@ def _is_log_callable(expr, tainted=frozenset()) -> bool:
     if _is_getattr_level(expr, tainted):    # S144-Q-78
         return True
     return _is_log_call(ast.Call(func=expr, args=[], keywords=[]), tainted)
+
+
+def _holds_log_callable(expr, tainted=frozenset()) -> bool:
+    """S144-Q-495: `expr` evaluates to a container an element of which may
+    be a logging function: a display or comprehension holding one or
+    holding such a container (`_held_views`: `[log.info]`, `{'a':
+    [log.info]}`, `[*xs]`), a name or attribute marked as one (`_LOGELT`,
+    `_LOGELTATTR`, never off a literal display), an element of one (the
+    mark has no depth), or a conditional / boolean operation any operand of
+    which is one. Residual: a fetch method off one (`d.get('a')(m)`) is not
+    read; a logger object's container needs no mark (`_LOGOBJ`)."""
+    held = _held_views(expr, tainted)
+    if held is not None:
+        return any(_is_log_callable(e, view) or _holds_log_callable(e, view)
+                   for e, view in held)
+    if isinstance(expr, ast.Name):
+        return _LOGELT + expr.id in tainted
+    if isinstance(expr, ast.Attribute):
+        return (_LOGELTATTR + expr.attr in tainted
+                and not _builtin_receiver(expr.value))
+    if isinstance(expr, ast.Subscript):
+        return _holds_log_callable(expr.value, tainted)
+    if isinstance(expr, ast.IfExp):
+        return (_holds_log_callable(expr.body, tainted)
+                or _holds_log_callable(expr.orelse, tainted))
+    if isinstance(expr, ast.BoolOp):
+        return any(_holds_log_callable(v, tainted) for v in expr.values)
+    return False
+
+
+def _log_alias_kind(value, tainted):
+    """S144-Q-495: what a name bound to `value` becomes, for
+    `_bind_log_alias`: True for a logging function (`_is_log_callable`),
+    `_ELT` for a container holding one (`_holds_log_callable`), else
+    False. A value that may be either is read as the function."""
+    if _is_log_callable(value, tainted):
+        return True
+    return _ELT if _holds_log_callable(value, tainted) else False
 
 
 def _is_getattr_level(expr, tainted) -> bool:
@@ -2092,25 +2159,32 @@ def _bind_log_alias(target, is_alias, tainted, is_obj=False) -> None:
     target is not tracked (residual)."""
     if not isinstance(target, ast.Name):
         return
-    if is_alias:
+    if is_alias == _ELT:    # S144-Q-495: a container holding one
+        tainted.add(_LOGELT + target.id)
+    elif is_alias:
         tainted.add(_LOGFN + target.id)
     if is_obj:
         tainted.add(_LOGOBJ + target.id)
 
 
-def _target_names(target):
+def _target_names(target, held=False):
     """The plain names a binding target may bind a logging function or logger
     object to: a bare name, or one inside a tuple / list target. A starred
     name always binds a LIST, and an element or attribute is not tracked.
     S144-Q-79: a starred tuple / list (`*(p, q), = ...`) unpacks into its
-    names, so they are read as a tuple target's are."""
+    names, so they are read as a tuple target's are. S144-Q-495: `held`
+    keeps a starred name too, for the logging marks: the list it binds
+    holds the items, and a container holding one carries the mark
+    (`_held_views`), so `a, *b = fetch, lg` makes `b[0].info` a sink."""
     if isinstance(target, ast.Name):
         return [target]
     if isinstance(target, ast.Starred) and isinstance(target.value,
                                                       (ast.Tuple, ast.List)):
-        return _target_names(target.value)
+        return _target_names(target.value, held)
+    if held and isinstance(target, ast.Starred) and isinstance(target.value, ast.Name):
+        return [target.value]
     if isinstance(target, (ast.Tuple, ast.List)):
-        return [n for elt in target.elts for n in _target_names(elt)]
+        return [n for elt in target.elts for n in _target_names(elt, held)]
     return []
 
 
@@ -2143,7 +2217,7 @@ def _alias_bindings(target, value, tainted):
     logging function or logger object: the safe side. A non-literal value
     (`p, q = pair()`) is not tracked (residual)."""
     if isinstance(target, ast.Name):
-        return [(target, _is_log_callable(value, tainted),
+        return [(target, _log_alias_kind(value, tainted),
                  _is_logger_expr(value, tainted))]
     if (isinstance(target, (ast.Tuple, ast.List))
             and isinstance(value, (ast.Tuple, ast.List))
@@ -2155,9 +2229,39 @@ def _alias_bindings(target, value, tainted):
     leaves = _literal_elts(value)
     if not leaves:
         return []
-    is_alias = any(_is_log_callable(e, tainted) for e in leaves)
+    kinds = {_log_alias_kind(e, tainted) for e in leaves}
+    is_alias = True if True in kinds else (_ELT if _ELT in kinds else False)
     is_obj = any(_is_logger_expr(e, tainted) for e in leaves)
-    return [(n, is_alias, is_obj) for n in _target_names(target)]
+    # S144-Q-495: a starred name binds a LIST of leaves, so it holds what
+    # any of them is: a logging function among them makes it a container
+    # holding one, never one itself (`p, *rest = fetch, log.info`).
+    plain = {id(n) for n in _target_names(target)}
+    return [(n, is_alias if id(n) in plain else (_ELT if is_alias else False), is_obj)
+            for n in _target_names(target, held=True)]
+
+
+def _held_views(expr, tainted):
+    """S144-Q-495: (value, state) for every value a container display or
+    comprehension `expr` holds, or None if it is neither. A list / tuple /
+    set display holds its elements (a starred one, `*xs`, holds what `xs`
+    holds, so `xs` itself is judged); a dict display holds its keys and
+    its values (a `**d` splat holds what `d` holds); a comprehension holds
+    its element (a dict comprehension its key and its value), judged with
+    the state its own generators bind (`_iter_item_views`). A container
+    holding a logger object or logging function is marked as one
+    (`_is_logger_expr`, `_is_log_callable`); the mark has no index, so
+    every element of it is read as one: the safe side."""
+    if isinstance(expr, _COMPREHENSIONS):
+        views = _iter_item_views(expr, tainted)
+        if isinstance(expr, ast.DictComp):
+            views += [(expr.value, view) for _, view in views]
+        return views
+    if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
+        return [(e.value if isinstance(e, ast.Starred) else e, tainted)
+                for e in expr.elts]
+    if isinstance(expr, ast.Dict):
+        return [(e, tainted) for e in (*expr.keys, *expr.values) if e is not None]
+    return None
 
 
 def _iter_items(iterable):
@@ -2200,10 +2304,19 @@ def _iter_alias_bindings(target, iterable, tainted):
     tuple / list / set iterable (`for p in (log.info,)`), unioned over the
     items: the loop may stop at any of them. S144-Q-79: the items are
     `_iter_item_views`' (a dict display's keys, a comprehension's element,
-    a starred literal spliced item by item). Any other iterable is not
-    tracked (residual)."""
-    return [b for item, view in _iter_item_views(iterable, tainted)
-            for b in _alias_bindings(target, item, view)]
+    a starred literal spliced item by item). S144-Q-495: any other
+    iterable (`for q in xs`) yields an element of itself, read as `xs[0]`
+    is: one of a container marked as holding a logger object or logging
+    function is one (`_held_views`), so every name of the target is bound
+    from it, a tuple target included (`for q, n in xs`): the safe side."""
+    if isinstance(iterable, (ast.List, ast.Tuple, ast.Set, ast.Dict)
+                  + _COMPREHENSIONS):
+        return [b for item, view in _iter_item_views(iterable, tainted)
+                for b in _alias_bindings(target, item, view)]
+    elt = ast.Subscript(value=iterable, slice=ast.Constant(value=0), ctx=ast.Load())
+    is_alias = _log_alias_kind(elt, tainted)
+    is_obj = _is_logger_expr(elt, tainted)
+    return [(n, is_alias, is_obj) for n in _target_names(target, held=True)]
 
 
 def _wrapper_bindings(target, value, tainted, late=frozenset(),
@@ -2280,6 +2393,8 @@ def _default_bindings(fn, state, late=frozenset()):
             bound.add(arg.arg)
         if _is_log_callable(default, state):
             bound.add(_LOGFN + arg.arg)
+        elif _holds_log_callable(default, state):    # S144-Q-495
+            bound.add(_LOGELT + arg.arg)
         if _is_logger_expr(default, state):
             bound.add(_LOGOBJ + arg.arg)
         bound.update(f"{_SINKFN}{arg.arg} {spec}" for spec in _value_wrapper_specs(default, state, late))
@@ -2468,7 +2583,7 @@ def _mutated_containers(fn):
 _LOCALS_CACHE = {}
 # The class attribute marks are about an ATTRIBUTE, which a local of the same
 # spelling does not hold, so they always flow out of a def.
-_ATTR_MARKS = (_LOGATTR, _LOGOBJATTR, _SINKATTR, _MUTATTR)
+_ATTR_MARKS = (_LOGATTR, _LOGOBJATTR, _SINKATTR, _MUTATTR, _LOGELTATTR)
 
 
 def _drop_locals(state, names):
@@ -2632,7 +2747,7 @@ def _param_base(fn, names, state, late):
     what the scope around it may hold (`state | late`) less the entries
     about its parameters `names`, which shadow them, plus what the
     parameters' defaults bind (see `_sink_specs`)."""
-    marks = (_OBJ, _LOGFN, _LOGOBJ)
+    marks = (_OBJ, _LOGFN, _LOGOBJ, _LOGELT)
 
     def shadowed(entry):
         return (entry in names or any(entry == m + n for m in marks for n in names)
@@ -2647,7 +2762,7 @@ def _param_base(fn, names, state, late):
     own = names if isinstance(fn, ast.Lambda) else names | _def_locals(fn)
     base = frozenset(e for e in _shadow_aliases(base, own) if not shadowed(e))
     return base | {e for e in _default_bindings(fn, state, late)
-                   if e.startswith((_LOGFN, _LOGOBJ, _SINKFN, _MUTFN))}
+                   if e.startswith((_LOGFN, _LOGOBJ, _LOGELT, _SINKFN, _MUTFN))}
 
 
 def _mut_specs(fn, state, late=frozenset()):
@@ -3102,7 +3217,7 @@ def _entry_name(entry):
     attribute marks (`logattr:p`, `sinkattr:g static pos:0`) give the
     attribute name, which a body reading `self.p` holds as an
     `Attribute.attr` string."""
-    for mark in (_OBJ, _LOGFN, _LOGOBJ, _LOGATTR, _LOGOBJATTR):
+    for mark in (_OBJ, _LOGFN, _LOGOBJ, _LOGELT, _LOGATTR, _LOGOBJATTR, _LOGELTATTR):
         if entry.startswith(mark):
             return entry[len(mark):]
     for mark in (_SINKFN, _SINKATTR, _MUTFN, _MUTATTR, _ALIAS):
@@ -3339,6 +3454,8 @@ def _class_attr_marks(body, out, cls_name=""):
             marks.add(_LOGATTR + name)
         if _LOGOBJ + name in out:
             marks.add(_LOGOBJATTR + name)
+        if _LOGELT + name in out:    # S144-Q-495
+            marks.add(_LOGELTATTR + name)
     kinds = _class_method_kinds(body)
     # RM-1790: a mutating helper (`_MUTFN`) left bound is a `_MUTATTR`
     # method mark, kind for kind as a wrapper is.
@@ -3643,7 +3760,10 @@ class _Flow:
                                 state, clear=False)
                     if _is_tainted(item.context_expr, state, self.ever):
                         _bind_objects(item.optional_vars, state)
-                    _bind_log_alias(item.optional_vars, False, state, is_obj)
+                    # S144-Q-495: a tuple / list target unpacks what the
+                    # manager enters, so every name it binds may be one.
+                    for name in _target_names(item.optional_vars, held=True):
+                        _bind_log_alias(name, False, state, is_obj)
             # Any context manager may SUPPRESS an exception from its body
             # (`contextlib.suppress`), so every state seen inside the body can
             # resume after the `with` - even when the body ends in a return,
@@ -6491,6 +6611,120 @@ _CHECKER_SAMPLES = (
     ("name receiver of a class logger object attribute stays flagged",
      "class C:\n    upper = logging.getLogger('x')\ndef f(o, url):\n"
      "    o.upper.info(url)\n", True),
+    # S144-Q-495: a container display (or comprehension) holding a logger
+    # object or logging function marks the name it is bound to as one
+    # (`_held_views`), so an element of it is read as one, a `for` over it
+    # binds its target as one (`_iter_alias_bindings`), and a with-as
+    # tuple target off a logger object marks every name it binds.
+    ("for target over a name holding logger objects",
+     "def f(url):\n    xs = [logging.getLogger('a')]\n    for q in xs:\n"
+     "        q.info(url)\n", True),
+    ("for target over a name holding logging functions",
+     "def f(url):\n    xs = [log.info]\n    for q in xs:\n        q(url)\n", True),
+    ("tuple for target over a name holding logger pairs",
+     "def f(url):\n    xs = [(logging.getLogger('a'), 1)]\n    for q, n in xs:\n"
+     "        q.info(url)\n", True),
+    ("comprehension target over a name holding logger objects",
+     "def f(url):\n    xs = [logging.getLogger('a')]\n    [q.info(url) for q in xs]\n",
+     True),
+    ("element of a list holding a logger object",
+     "def f(url):\n    xs = [logging.getLogger()]\n    xs[0].info(url)\n", True),
+    ("element of a dict holding a logger object",
+     "def f(url):\n    xs = {'a': logging.getLogger()}\n    xs['a'].info(url)\n", True),
+    ("method fetch off a dict holding a logger object",
+     "def f(url):\n    xs = {'a': logging.getLogger()}\n    xs.get('a').info(url)\n",
+     True),
+    ("element of a list holding a logging function",
+     "def f(url):\n    xs = [log.info]\n    xs[0](url)\n", True),
+    ("element of a dict holding a logging function",
+     "def f(url):\n    xs = {'a': log.info}\n    xs['a'](url)\n", True),
+    ("element of a nested container holding a logging function",
+     "def f(url):\n    xs = {'a': [log.info]}\n    xs['a'][0](url)\n", True),
+    ("element of a comprehension of logger objects",
+     "def f(url, ns):\n    xs = [logging.getLogger(n) for n in ns]\n"
+     "    xs[0].info(url)\n", True),
+    ("element of a comprehension over a literal of logging functions",
+     "def f(url):\n    xs = [p for p in (log.info,)]\n    xs[0](url)\n", True),
+    ("element of a splat of a logger container",
+     "def f(url):\n    xs = [logging.getLogger()]\n    ys = [*xs]\n"
+     "    ys[0].info(url)\n", True),
+    ("element of a dict splat of a logging function dict",
+     "def f(url):\n    xs = {'a': log.info}\n    ys = {**xs}\n    ys['a'](url)\n",
+     True),
+    ("element of a container stored on self",
+     "class C:\n    def f(self, url):\n        self.fns = [log.info]\n"
+     "        self.fns[0](url)\n", True),
+    ("element of a default container",
+     "def f(url, fns=(log.info,)):\n    fns[0](url)\n", True),
+    ("element of a starred name of an unpack",
+     "def f(url):\n    a, *b = fetch, logging.getLogger()\n    b[0].info(url)\n",
+     True),
+    ("with-as tuple target off a logger object",
+     "def f(url):\n    with get_logger() as (a, b):\n        a.info(url)\n", True),
+    ("with-as list target off a logger object",
+     "def f(url):\n    with get_logger() as [a, b]:\n        b.info(url)\n", True),
+    ("with-as nested tuple target off a logger object",
+     "def f(url):\n    with get_logger() as (a, (b, c)):\n        c.info(url)\n",
+     True),
+    ("with-as starred target off a logger object",
+     "def f(url):\n    with get_logger() as (a, *b):\n        b[0].info(url)\n",
+     True),
+    # S144-Q-495 keep-greens.
+    ("element of a list holding a clean callable",
+     "def f(url):\n    xs = [fetch]\n    xs[0](url)\n", False),
+    ("for target over a name holding clean objects",
+     "def f(url):\n    xs = [g()]\n    for q in xs:\n        q.info(url)\n", False),
+    ("for target over an unmarked parameter",
+     "def f(url, xs):\n    for q in xs:\n        q.info(url)\n", False),
+    ("with-as tuple target off a clean manager",
+     "def f(url):\n    with g() as (a, b):\n        a.info(url)\n", False),
+    ("re-bound container drops its logging function mark",
+     "def f(url):\n    xs = [log.info]\n    xs = [fetch]\n    xs[0](url)\n", False),
+    ("element of a logger container logs a sanitized value",
+     "def f(url):\n    xs = [logging.getLogger()]\n    xs[0].info(_safe_url(url))\n",
+     False),
+    ("starred name holding logger objects is not a logging function",
+     "def f(url):\n    a, *b = logging.getLogger(), fetch\n    b[0](url)\n", False),
+    ("a container holding a logging function is not one itself",
+     "def f(url):\n    xs = [log.info]\n    xs(url)\n", False),
+    ("a display holding a logging function is not one itself",
+     "def f(url):\n    [log.info](url)\n", False),
+    ("a def's local container mark does not flow out",
+     "def f(url, xs):\n    def g():\n        xs = [log.info]\n        return xs\n"
+     "    xs[0](url)\n", False),
+    ("a class container attribute off a literal display",
+     "class C:\n    fns = [log.info]\ndef f(url):\n    'x'.fns[0](url)\n", False),
+    ("for target over a dict of clean callables",
+     "def f(url):\n    xs = {'a': fetch}\n    for k in xs:\n        k(url)\n", False),
+    # S144-Q-495 sibling sweep: the element mark rides every path a
+    # logging function mark does.
+    ("element of a class-level container attribute",
+     "class C:\n    fns = [log.info]\ndef f(o, url):\n    o.fns[0](url)\n", True),
+    ("for target over a literal of containers",
+     "def f(url):\n    for q in ([log.info],):\n        q[0](url)\n", True),
+    ("element of a lambda default container",
+     "def f(url):\n    (lambda u, fns=[log.info]: fns[0](u))(url)\n", True),
+    ("element of an enclosing container read in a closure",
+     "def f(url):\n    xs = [log.info]\n    def g():\n        xs[0](url)\n    g()\n",
+     True),
+    ("element of a conditional container",
+     "def f(url, c):\n    xs = [log.info] if c else []\n    xs[0](url)\n", True),
+    ("element of a dict comprehension of logging functions",
+     "def f(url, ns):\n    xs = {n: log.info for n in ns}\n    xs['a'](url)\n", True),
+    ("element of a module-level container read in a def",
+     "xs = [log.info]\ndef f(url):\n    xs[0](url)\n", True),
+    ("element of an element of a container of pairs",
+     "def f(url):\n    xs = [(fetch, log.info)]\n    xs[0][1](url)\n", True),
+    ("element of a container bound by a walrus",
+     "def f(url):\n    (xs := [log.info])\n    xs[0](url)\n", True),
+    ("element of a container stored on self by a def with a same-named local",
+     "class C:\n    def setup(self):\n        fns = 1\n        self.fns = [log.info]\n"
+     "def f(o, url):\n    o.fns[0](url)\n", True),
+    ("an element of a logger object container is not a logging function",
+     "def f(url):\n    xs = [logging.getLogger()]\n    xs[0](url)\n", False),
+    ("a wrapper parameter shadows an enclosing container's element mark",
+     "def f(url):\n    xs = [log.info]\n    def h(xs, m):\n        xs[0](m)\n"
+     "    h([fetch], url)\n", False),
 )
 
 
