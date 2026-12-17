@@ -114,7 +114,7 @@ def _open(pw_browser, mock_server, surface, status=200):
 
 def _click(page, key):
     page.evaluate(
-        "(k) => document.querySelector(`#rn-choices .rc-chip[data-key=\"${k}\"]`)"
+        '(k) => document.querySelector(`#rn-choices .rc-chip[data-key="${k}"]`)'
         ".click()", key)
 
 

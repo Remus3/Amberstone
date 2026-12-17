@@ -235,14 +235,14 @@ def test_the_chip_skips_an_identical_repaint(page_state):
 def test_source_reads_the_imported_champion_index():
     js = _JS.read_text(encoding="utf-8")
     assert "window.CHAMPS" not in js
-    assert "CHAMPS" in js.split("from \"../lib/items_index.js\"")[0]
+    assert "CHAMPS" in js.split('from "../lib/items_index.js"')[0]
 
 
 def test_the_hover_box_stays_on_screen_one_line_per_row(page_state):
     # STRUCTURE: portraits fit the row (no wrap, no overflow) and the box
     # stays inside the 1920x920 baseline viewport.
     box = page_state["box"]
-    assert 0 <= box["left"] and box["right"] <= box["vw"], box
-    assert 0 <= box["top"] and box["bottom"] <= box["vh"], box
+    assert box["left"] >= 0 and box["right"] <= box["vw"], box
+    assert box["top"] >= 0 and box["bottom"] <= box["vh"], box
     assert box["scrollW"] <= box["clientW"], box
     assert len(box["rows"]) == 3 and max(box["rows"]) <= 30, box

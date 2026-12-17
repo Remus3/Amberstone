@@ -107,7 +107,7 @@ def test_operator_hidden_pills_are_absent(open_page, name):
 
 
 def test_the_slot_map_does_not_move_when_a_value_arrives(open_page):
-    """sr carries a CS value, aram does not: the shown pills sit in the
+    """Sr carries a CS value, aram does not: the shown pills sit in the
     same slots on both, and the row has only the shown pills."""
     sr_pg, aram_pg = open_page("sr"), open_page("aram")
     sr = _state(sr_pg, _ROW + _HIDDEN)

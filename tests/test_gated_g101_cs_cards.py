@@ -348,8 +348,8 @@ def test_detect_mode_mirrors_csv_detect_mode():
 def test_detect_mode_families_match_core_queue_modes():
     # S144-U-905: the tool's copy of the family sets is core's aram / arena keys.
     from core.queue_modes import QUEUE_ID_TO_MODE_KEY
-    assert g.ARAM_QUEUES == {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "aram"}
-    assert g.ARENA_QUEUES == {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "arena"}
+    assert {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "aram"} == g.ARAM_QUEUES
+    assert {q for q, m in QUEUE_ID_TO_MODE_KEY.items() if m == "arena"} == g.ARENA_QUEUES
 
 
 def test_cards_render_only_on_the_sr_path():

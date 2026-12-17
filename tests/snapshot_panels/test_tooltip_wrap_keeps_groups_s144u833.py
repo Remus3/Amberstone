@@ -1,4 +1,4 @@
-"""
+r"""
 tests/snapshot_panels/test_tooltip_wrap_keeps_groups_s144u833.py
 The app tooltip never splits a parenthetical group across rows
 (session 144, lane uiux, S144-U-833).
@@ -16,7 +16,7 @@ ARAM / Arena / Brawl cohort lines are shorter and happened to wrap whole;
 the SR line, and any "of 20 to 30 min" line, split.)
 
 Ruling: the wrap moves to web/js/lib/tooltip_wrap.js wrapTooltipText. It
-still makes rows of at most six words and still honours explicit "\\n"
+still makes rows of at most six words and still honours explicit "\n"
 rows, but a parenthetical group that fits in a row is never split: the row
 breaks before the group instead. A group longer than a row starts a fresh
 row and wraps at six words. Text with no parenthetical wraps exactly as

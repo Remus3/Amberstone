@@ -10,7 +10,7 @@ A census / ratchet file is a ``test_*.py`` under ``tests/`` or
 It is selected when:
 
 - NAMED: it carries a touched path as a whole quoted literal
-  (``"tools/foo.py"``), the row that moves when that file's count moves;
+  (``"tools/build_shell.py"``), the row that moves when that file's count moves;
 - RULE: the touched path is Python and a ruff code's count in it moved
   against the merge base (``ruff check --isolated --preview --select ALL``,
   plus a ``D203,D213`` pass for the rules ALL drops as incompatible),
@@ -47,6 +47,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PIN_ROOTS = ("tests", "agents/daemon_slayer/tests")
 _PIN_TOKENS = frozenset({"census", "ratchet"})
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# One git or ruff call; the longest (ruff over every touched file) takes seconds.
+_RUN_TIMEOUT_S = 600
 _GIT = shutil.which("git") or "git"
 _RUFF_ARGS = (
     "check", "--isolated", "--preview", "--target-version", "py39",
@@ -125,11 +127,13 @@ def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> str:
 
     Raises:
         RuntimeError: the command exited non-zero.
+        subprocess.TimeoutExpired: it ran past _RUN_TIMEOUT_S.
 
     """
     proc = subprocess.run(
         argv, cwd=cwd, input=stdin, capture_output=True, text=True,
         encoding="utf-8", check=False, creationflags=_NO_WINDOW,
+        timeout=_RUN_TIMEOUT_S,
     )
     if proc.returncode != 0:
         detail = proc.stderr.strip()[:300]

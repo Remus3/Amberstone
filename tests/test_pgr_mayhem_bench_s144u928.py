@@ -99,7 +99,7 @@ def test_no_other_mode_borrows_the_aram_corpus(game_mode):
     cn = _cn(_row(1033), game_mode)
     key = cn["bench_key"]
     assert key is None or key.split("|")[0] in (game_mode, "CLASSIC"), cn
-    if game_mode not in ("CLASSIC",):
+    if game_mode != "CLASSIC":
         assert key is None or not key.startswith("ARAM|"), cn
 
 

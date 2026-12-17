@@ -145,7 +145,7 @@ def test_screen_reader_hears_words_not_the_code(pick, painted):
     got = painted[pick]
     ax = got["ax"]
     assert not _CODE.search(ax), ax
-    for label, src, inf in _shown_comps(got):
+    for label, src, _inf in _shown_comps(got):
         assert label in ax, (label, ax)
         assert _WORDS[src] in ax, (src, ax)
     infs = [inf for _, _, inf in _shown_comps(got)]

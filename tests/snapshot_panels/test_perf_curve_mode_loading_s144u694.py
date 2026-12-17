@@ -94,7 +94,7 @@ class _Tab:
 
     def __init__(self, mock_server, pw_browser, verdicts, wait_first=True):
         self.verdicts = verdicts
-        self.hits = {key: 0 for key in _KEYS}
+        self.hits = dict.fromkeys(_KEYS, 0)
         self.parked = []
         self.errors: list[str] = []
         mock_server._store["data"] = {}

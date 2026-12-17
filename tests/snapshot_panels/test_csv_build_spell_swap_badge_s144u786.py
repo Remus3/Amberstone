@@ -117,7 +117,7 @@ def _after_boxes(ctx, page) -> list:
                 try:
                     q = cdp.send("DOM.getBoxModel",
                                  {"nodeId": pe["nodeId"]})["model"]["content"]
-                except Exception as exc:  # noqa: BLE001 - CDP says "no box"
+                except Exception as exc:  # CDP says "no box"
                     if "box model" not in str(exc):
                         raise
                     found.append({"host": cls, "box": False})

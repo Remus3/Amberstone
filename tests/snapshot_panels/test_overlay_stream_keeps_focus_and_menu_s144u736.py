@@ -142,15 +142,15 @@ def _close(ctx, page, errors):
 
 # The page is live: League names the champion in the sub line with phase
 # InProgress; TFT shows its HUD.
-_LIVE = {f: "() => { const s = document.getElementById('am-sub');"
-            " return !!s && s.dataset.amState === 'live'; }"
-         for f in LEAGUE}
+_LIVE = dict.fromkeys(
+    LEAGUE,
+    "() => { const s = document.getElementById('am-sub');"
+    " return !!s && s.dataset.amState === 'live'; }")
 _LIVE["tft"] = ("() => { const h = document.getElementById('ovt-hud');"
                 " return !!h && !h.hidden; }")
 # What moves with the stream: the League sub line carries the clock; the TFT
 # HUD carries its clock cell.
-_MOVING = {f: "() => document.getElementById('am-sub').textContent"
-           for f in LEAGUE}
+_MOVING = dict.fromkeys(LEAGUE, "() => document.getElementById('am-sub').textContent")
 _MOVING["tft"] = "() => document.getElementById('ovt-hud').textContent"
 
 _LIB = """

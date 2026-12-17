@@ -50,7 +50,7 @@ def test_week_rows_carry_builder_keys_and_own_average():
     week = _body()["this_week"]
     assert week, "fixture has no THIS WEEK rows"
     for r in week:
-        assert WEEK_KEYS <= set(r), (r.get("champion"), WEEK_KEYS - set(r))
+        assert set(r) >= WEEK_KEYS, (r.get("champion"), WEEK_KEYS - set(r))
         want = round((r["kills"] + r["assists"]) / max(r["deaths"], 1), 2)
         assert r["avg_kda"] == want, (r["champion"], r["avg_kda"], want)
         assert isinstance(r["modes"], list) and r["modes"] == sorted(r["modes"]), r

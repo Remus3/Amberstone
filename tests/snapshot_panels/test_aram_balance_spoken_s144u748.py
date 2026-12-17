@@ -191,7 +191,7 @@ def test_every_row_says_its_champion_and_each_change_as_buff_or_nerf(
 
     # The painted chips: label and value as before, the AH unit once.
     want_vals = []
-    for (name, cid) in _ROSTER:
+    for (_name, cid) in _ROSTER:
         fields = balance["champions"].get(cid, {})
         want_vals.append([[label, _chip(fields[key], flat, up)[0]]
                           for key, label, flat, up in _FIELDS

@@ -115,7 +115,7 @@ def route_mock_lobby_without_top8(target) -> None:
 
 
 def _is_state_poll(url: str) -> bool:
-    return url.split("?")[0].endswith("/api/state")
+    return url.split("?", maxsplit=1)[0].endswith("/api/state")
 
 
 def _fixture() -> dict:

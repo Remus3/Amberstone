@@ -235,7 +235,7 @@ def _shown(b) -> bool | None:
 
 
 # S144-U-905: champ_select.js _csvQueueFamily reads the family from
-# lib/cs_adaptation.js CS_ADAPT_MODE (held equal to core/queue_modes.py); these
+# web/js/lib/cs_adaptation.js CS_ADAPT_MODE (held equal to core/queue_modes.py); these
 # are that table's aram and arena keys, pinned against core.queue_modes by
 # tests/test_gated_g101_cs_cards.py. This tool runs standalone, so it keeps a
 # copy instead of importing core.
@@ -246,7 +246,7 @@ _MAX_SAFE_INT = 2 ** 53 - 1
 
 
 def _queue_id(v: object) -> int | None:
-    """lib/queue_names.js queueIdOf: a positive integer or its plain decimal string."""
+    """web/js/lib/queue_names.js queueIdOf: a positive integer or its plain decimal string."""
     if isinstance(v, bool):
         return None
     if isinstance(v, float):

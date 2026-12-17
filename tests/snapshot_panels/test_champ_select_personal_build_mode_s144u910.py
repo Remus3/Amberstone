@@ -111,7 +111,7 @@ def test_junk_id_on_sr_layout_asks_sr(queue_id, mock_server, pw_browser):
     assert modes == ["sr"], (cs_mode, modes)
 
 
-@pytest.mark.parametrize("queue_id", (420, "420", 400, 900, 1900, 9999))
+@pytest.mark.parametrize("queue_id", [420, "420", 400, 900, 1900, 9999])
 def test_control_sr_queue_asks_sr(queue_id, mock_server, pw_browser):
     cs_mode, modes = _open_read(mock_server, pw_browser, "sr", queue_id)
     assert cs_mode == "sr", (cs_mode, modes)

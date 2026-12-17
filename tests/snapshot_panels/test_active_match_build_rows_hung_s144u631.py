@@ -84,7 +84,7 @@ def _run(mock_server, pw_browser, decide, steps):
     hit counts after each. Returns (reads, paint)."""
     mock_server._store["data"] = {}
     envelope = _envelope()
-    hits = {k: 0 for k in ROUTES}
+    hits = dict.fromkeys(ROUTES, 0)
     parked = []
     phase = [0]
 

@@ -72,7 +72,7 @@ def _run(mock_server, pw_browser, decide, steps):
     counts after each. Returns (hits_per_step, chip_texts).
     """
     mock_server._store["data"] = {}
-    hits = {name: 0 for name in _ROUTES}
+    hits = dict.fromkeys(_ROUTES, 0)
     parked = []
     phase = [0]
 

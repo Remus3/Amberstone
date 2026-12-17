@@ -71,7 +71,7 @@ LEAGUE = {"sr": "active_match_sr", "aram": "active_match_aram",
           "arena": "active_match_arena", "mayhem": "active_match_aram_mayhem"}
 FAMILIES = [*LEAGUE, "tft"]
 THEMES = ["arcane", "hextech", "terminal", "ember", "bloodmoon", "moonlit"]
-FLOOR = {**{f: 50 for f in LEAGUE}, "tft": 10}
+FLOOR = {**dict.fromkeys(LEAGUE, 50), "tft": 10}
 MIN_RATIO = 3.0
 GAME = [0, 64, 128, 192, 255]
 
@@ -214,9 +214,10 @@ def _envelope(family):
             "liveclient": d["liveclient"], "lcu": {"phase": "InProgress"}}
 
 
-_LIVE = {f: "() => { const s = document.getElementById('am-sub');"
-            " return !!s && s.dataset.amState === 'live'; }"
-         for f in LEAGUE}
+_LIVE = dict.fromkeys(
+    LEAGUE,
+    "() => { const s = document.getElementById('am-sub');"
+    " return !!s && s.dataset.amState === 'live'; }")
 _LIVE["tft"] = ("() => { const h = document.getElementById('ovt-hud');"
                 " return !!h && !h.hidden; }")
 _TAP_LAUNCHER = """() => { const el = document.querySelector('#w-launcher');

@@ -36,7 +36,6 @@ the same):
 """
 from __future__ import annotations
 
-import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_lobby_party_mains_ui_mock_fixture_s144u798 import (

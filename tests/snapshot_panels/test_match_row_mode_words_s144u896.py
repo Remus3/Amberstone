@@ -96,15 +96,15 @@ BLOBS = [
 
 
 def _built_rows(tmp_path, fn):
-    import dashboard.builders as B
+    import dashboard.builders as builders
     from dashboard import _context
 
     (tmp_path / "data").mkdir()
     db = tmp_path / "data" / "match_history.db"
     _make_db(db, [(ts, mode, raw) for ts, mode, raw, _ in BLOBS])
     try:
-        with mock.patch.object(B, "_APP_DIR", tmp_path):
-            return fn(B)
+        with mock.patch.object(builders, "_APP_DIR", tmp_path):
+            return fn(builders)
     finally:
         cached = getattr(_context.DB_CONN_LOCAL, "conns", {}).pop(str(db), None)
         if cached is not None:
@@ -112,7 +112,7 @@ def _built_rows(tmp_path, fn):
 
 
 def test_match_rows_carry_the_stored_game_mode_token(tmp_path):
-    rows = _built_rows(tmp_path, lambda B: B._load_match_rows())
+    rows = _built_rows(tmp_path, lambda mod: mod._load_match_rows())
     got = {r["timestamp"]: r["game_mode"] for r in rows}
     assert got == {ts: want for ts, _m, _r, want in BLOBS}, got
     # The stored mode is untouched: the token rides beside it.
@@ -131,7 +131,7 @@ def test_game_mode_reader_refuses_a_blob_that_is_not_an_object():
 
 
 def test_history_sessions_carry_the_game_mode(tmp_path):
-    out = _built_rows(tmp_path, lambda B: B._build_history("all"))
+    out = _built_rows(tmp_path, lambda mod: mod._build_history("all"))
     rows = [m for s in out["sessions"] for m in s["matches"]]
     assert len(rows) == len(BLOBS)
     assert {r["timestamp"]: r["game_mode"] for r in rows} == {

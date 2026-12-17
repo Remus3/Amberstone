@@ -175,7 +175,7 @@ def test_premise_the_store_tokens_are_not_display_names():
     # The defect is visible: at least five tokens differ from what a person
     # reads, and one differs from its DDragon file by case alone.
     assert sum(ix["nameById"][c] != t for t, c in _TOKENS.items()) >= 5
-    assert "FiddleSticks" != _TOKENS["FiddleSticks"]
+    assert _TOKENS["FiddleSticks"] != "FiddleSticks"
 
 
 def test_chips_paint_display_names_and_ddragon_files(mock_server, pw_browser):

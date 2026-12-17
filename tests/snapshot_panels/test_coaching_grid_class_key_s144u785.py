@@ -72,7 +72,7 @@ def test_selector_reader_sees_a_main_type_selector():
         assert any(_MAIN_TYPE.search(s) for s in _selectors(css)), css
     clean = [
         ".replay-main-pane {", "#main-x {", '[data-x="main"] {',
-        "/* main { */ .a {", ".a { content: \"main {\"; }",
+        "/* main { */ .a {", '.a { content: "main {"; }',
     ]
     for css in clean:
         assert not any(_MAIN_TYPE.search(s) for s in _selectors(css)), css
@@ -156,12 +156,12 @@ def page(mock_server, pw_browser):
     assert not errors, f"JS errors: {errors[:3]}"
 
 
-def _state(pg, width, shell="", zen="", view=""):
+def _state(pg, width, shell_attr="", zen="", view=""):
     pg.set_viewport_size({"width": width, "height": 920})
     pg.evaluate("""([s, z, v]) => { const d = document.body.dataset;
       if (s) d.shell = s; else delete d.shell;
       if (z) d.zen = z; else delete d.zen;
-      if (v) d.view = v; else delete d.view; }""", [shell, zen, view])
+      if (v) d.view = v; else delete d.view; }""", [shell_attr, zen, view])
     got = pg.evaluate(_READ)
     assert got is not None, "no .coaching-grid element"
     return got
@@ -196,7 +196,7 @@ def test_map_state_css_owns_the_zen_grid(page):
 
 
 def test_overlay_css_collapses_the_wrapper(page):
-    got = _state(page, 1920, shell="overlay", view="active-match")
+    got = _state(page, 1920, shell_attr="overlay", view="active-match")
     assert (got["el"]["display"], got["el"]["pad"], got["el"]["gap"]) == (
         "block", "0px 0px 0px 0px", "0px"), got
     assert got["kids"].get("right-now") == "block", got

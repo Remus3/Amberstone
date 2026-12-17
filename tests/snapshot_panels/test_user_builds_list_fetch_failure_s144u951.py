@@ -1,5 +1,4 @@
-"""
-tests/snapshot_panels/test_user_builds_list_fetch_failure_s144u951.py
+"""The User Builds list reports a failed or unanswered fetch.
 
 S144-U-951 (s144 uiux): the User Builds list says its builds are
 unavailable when its GET fails or never answers, and never shows another

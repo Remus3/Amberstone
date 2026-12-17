@@ -189,7 +189,7 @@ def test_observed_items_have_no_star_and_no_words(painted):
     assert "computed" not in got["ax"], got["ax"]
 
 
-@pytest.mark.parametrize("pick", (_CALC, _SEEN))
+@pytest.mark.parametrize("pick", [_CALC, _SEEN])
 def test_items_value_reads_and_fits(painted, pick):
     got = painted[pick]
     assert got["fs"] >= 16, got

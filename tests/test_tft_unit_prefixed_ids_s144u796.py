@@ -1,7 +1,7 @@
-"""S144-U-796: a TFT<n>_ unit id reads the game's name, never "TFT".
+r"""S144-U-796: a TFT<n>_ unit id reads the game's name, never "TFT".
 
 MEASURED before the fix: tft/tft_standalone.py _split_unit_name strips a
-DA_ prefix, then a set suffix `\\d+(?:_[A-Za-z0-9]+)?$`. Set 18 ids are DA_
+DA_ prefix, then a set suffix `\d+(?:_[A-Za-z0-9]+)?$`. Set 18 ids are DA_
 ids ("DA_18_Yorick"), but every older set's CommunityDragon apiName is
 TFT<n>_<Name> ("TFT17_TwistedFate"; the repo's own Set 17 tools use that
 shape: scripts/team_planner_sync.py _UNIT_ID_RE, scripts/probe_missing_codes

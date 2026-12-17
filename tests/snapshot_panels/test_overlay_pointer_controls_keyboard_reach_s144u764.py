@@ -53,7 +53,7 @@ _FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 LEAGUE = {"sr": "active_match_sr", "aram": "active_match_aram",
           "arena": "active_match_arena", "mayhem": "active_match_aram_mayhem"}
 FAMILIES = [*LEAGUE, "tft"]
-FLOOR = {**{f: 30 for f in LEAGUE}, "tft": 4}
+FLOOR = {**dict.fromkeys(LEAGUE, 30), "tft": 4}
 
 _NO_MOTION = ("*,*::before,*::after{transition:none!important;"
               "animation:none!important}")
@@ -98,9 +98,10 @@ def _envelope(family):
             "liveclient": d["liveclient"], "lcu": {"phase": "InProgress"}}
 
 
-_LIVE = {f: "() => { const s = document.getElementById('am-sub');"
-            " return !!s && s.dataset.amState === 'live'; }"
-         for f in LEAGUE}
+_LIVE = dict.fromkeys(
+    LEAGUE,
+    "() => { const s = document.getElementById('am-sub');"
+    " return !!s && s.dataset.amState === 'live'; }")
 _LIVE["tft"] = ("() => { const h = document.getElementById('ovt-hud');"
                 " return !!h && !h.hidden; }")
 _TAP_LAUNCHER = """() => { const el = document.querySelector('#w-launcher');

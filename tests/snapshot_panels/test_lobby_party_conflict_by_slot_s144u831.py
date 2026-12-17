@@ -100,8 +100,7 @@ def _members_share_a_key(raws):
     """The precondition: the two twins really do share the old name key."""
     ms = [_slim_lobby_member(_no_request, r, local_summoner_id=_SELF_SID,
                              enrich=False) for r in raws]
-    keys = [m["riot_id"] or m["summoner_name"] for m in ms]
-    return keys
+    return [m["riot_id"] or m["summoner_name"] for m in ms]
 
 
 def test_id_less_teammates_still_get_their_conflict(mock_server, pw_browser):
