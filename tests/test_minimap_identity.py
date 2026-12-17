@@ -3,11 +3,12 @@ identity via circle-masked icon template match, plus the RC_ZOI_IDENTITY gate
 in core.minimap_blob_detect.current_minimap_dots.
 
 API surfaces grep-confirmed before scaffolding:
-  - core/minimap_blob_detect.py:269 current_minimap_dots(minimap_rect, ttl_s)
-  - core/minimap_blob_detect.py:155 _dots_cache (test reset seam)
-  - core/minimap_blob_detect.py:173 _scaled_size_bounds(crop_w)
-  - core/liveclient_cache.py:224 get() -> Snapshot; :40-56 Snapshot(data=...)
-  - core/vision_tracker.py:307 roster names = allPlayers[].championName
+  - current_minimap_dots(minimap_rect, ttl_s) in core/minimap_blob_detect.py
+  - _dots_cache in core/minimap_blob_detect.py (test reset seam)
+  - _scaled_size_bounds(crop_w) in core/minimap_blob_detect.py
+  - get() -> Snapshot and Snapshot(data=...) in core/liveclient_cache.py
+  - roster names = allPlayers[].championName, read by
+    VisionTracker._compute_enemies in core/vision_tracker.py
   - data/icons/champions/<DDragonId>.png (173 on disk, verified)
 
 Synthetic fixtures only - live template-match quality is LIVE-GATED; these
@@ -122,7 +123,8 @@ def test_never_removes_or_reorders_dots():
 @needs_cv2
 def test_display_name_variants_resolve():
     """Live roster carries Live Client championName display strings
-    (core/vision_tracker.py:307) - all variants must find an icon file."""
+    (read by VisionTracker._compute_enemies in
+    core/vision_tracker.py) - all variants must find an icon file."""
     for name in ("Miss Fortune", "Kha'Zix", "Wukong", "ashe", "MonkeyKing"):
         assert mi._icon_path(name) is not None, name
     assert mi._icon_path("Notachamp9000") is None

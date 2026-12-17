@@ -146,7 +146,7 @@ class TestLcuSummaryInprocess(unittest.TestCase):
         self.assertIn("champ_select", snap)
         self.assertTrue(snap["champ_select"]["is_aram"])
         # config + lcu_port are caller-owned: shape_snapshot still must not
-        # emit them (lcu/snapshot_shape.py:337-340), but lcu_summary_inprocess
+        # emit them (the `shape_snapshot` docstring in lcu/snapshot_shape.py), but lcu_summary_inprocess
         # DOES add them itself so the flag-ON payload matches the relay's.
         # G1-00 CHECK 2 follow-up (2026-07-20) - see
         # tests/rc2_l3/test_lcu_inprocess_config_port_l3.py.

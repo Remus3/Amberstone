@@ -8,7 +8,7 @@ plus a band width. Degenerate (one team absent, <2 crossings, all-zero) -> None.
 Contract (zoi.dmz): {"path": [[x,y],...] (>=2 pts, box-fraction [0,1]),
 "band_w_frac": float} or None.
 
-Bubble dict shape grep-confirmed core/zoi_influence.py:290-296 -> the SIGNED
+Bubble dict shape grep-confirmed core/zoi_influence.py `compute_zoi` (the bubble loop) -> the SIGNED
 source for the field is {team, cx, cy, r_frac, weight}; this module signs it
 (ally +weight, enemy -weight). Pure, fail-soft, never raises.
 """

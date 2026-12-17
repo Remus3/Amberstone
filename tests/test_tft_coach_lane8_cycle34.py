@@ -3,14 +3,14 @@
 Target selected on four risk criteria at once:
   1. it parses text produced by a model it does not author,
   2. it is secret-adjacent - `_read_api_key` reads API-Key-Claude.txt,
-  4. it is live-reachable (core/coach_registry.py:5 maps "_tft_mode" to
-     coaches.tft_coach:Coach, and app/_game_lifecycle.py:116 importlib-loads
+  4. it is live-reachable (core/coach_registry.py maps "_tft_mode" to
+     coaches.tft_coach:Coach, and app/_game_lifecycle.py `on_game_start` importlib-loads
      and constructs it on game start) yet carried NO dedicated test file.
 
 The defects pinned here were each proven by measurement before being fixed,
 never by reading the code.
 
-W1  coaches/_base_coach.py:81 `safe_write` NEVER RAISES and returns None on
+W1  coaches/_base_coach.py `safe_write` NEVER RAISES and returns None on
     success and on every failure path alike, so no caller can tell the two
     apart. `Coach.reset_state` therefore wrapped it in `except Exception:
     pass` - a handler that can never fire - and then logged "TFT state reset

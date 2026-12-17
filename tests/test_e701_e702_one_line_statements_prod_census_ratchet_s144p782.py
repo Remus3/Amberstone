@@ -75,7 +75,7 @@ _E701 = {
     "modules/cache_engine.py": 14,
     "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 7,
     "ops/audit/lolmath_ds_sweep/gen_md.py": 14,
-    "performance_tracker.py": 73,
+    "performance_tracker.py": 70,
     "scripts/build_champion_benchmarks.py": 1,
     "scripts/data_pipeline.py": 14,
     "scripts/db_size_monitor.py": 4,
@@ -114,8 +114,8 @@ _E702 = {
 
 # E701 owner split: (owning node type, block field) of the statement that follows the colon.
 _E701_OWNERS = {
-    ("If", "body"): 220,
-    ("ExceptHandler", "body"): 76,
+    ("If", "body"): 218,
+    ("ExceptHandler", "body"): 75,
     ("Try", "body"): 53,
     ("If", "orelse"): 19,
     ("With", "body"): 1,
@@ -215,9 +215,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert (sum(_E701.values()), len(_E701)) == (369, 37)
+    assert (sum(_E701.values()), len(_E701)) == (366, 37)
     assert (sum(_E702.values()), len(_E702)) == (227, 21)
-    assert sum(_E701_OWNERS.values()) == 369
+    assert sum(_E701_OWNERS.values()) == 366
     assert len({*_E701, *_E702}) == 45
     assert len(_E701.keys() & _E702.keys()) == 13
 
@@ -235,7 +235,7 @@ def test_every_e701_site_is_a_colon_before_a_block():
         owners = _owners_after_colon(tree, row, col)
         assert len(owners) == 1, f"{rel}:{row}:{col} opens {len(owners)} blocks on its line: {owners}"
         split[owners[0]] += 1
-    assert sum(split.values()) == 369
+    assert sum(split.values()) == 366
     assert split == _E701_OWNERS
 
 

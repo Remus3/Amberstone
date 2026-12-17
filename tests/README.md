@@ -90,6 +90,7 @@ that does not exist.
 Half-wave 2 (audit cycle 15):
 
 - `test_p2w4_hw2_a.py` - ops runtime spine: `rc_state_validator`.
+- `test_p2w4_hw2_a_cites_s144p1037.py` - symbol-cite guard for slice A.
 - `test_p2w4_hw2_b.py` - `ops/phase3_*` and the headless-audit loop
   controller under `ops/loop/`.
 - `test_p2w4_hw2_d.py` - scripts/ data pipeline and match / rewind deep.

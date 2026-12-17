@@ -209,7 +209,7 @@ _CENSUS = {
     "core/minimap_presence.py": 33,
     "core/mode_capabilities.py": 6,
     "core/next_buy_fallback.py": 10,
-    "core/obj_participation.py": 5,
+    "core/obj_participation.py": 2,
     "core/obs_frame_source.py": 11,
     "core/obs_publisher.py": 18,
     "core/op_score_curve.py": 8,
@@ -242,7 +242,7 @@ _CENSUS = {
     "core/sgp_client.py": 6,
     "core/skill_point_tracker.py": 18,
     "core/skill_wpa.py": 2,
-    "core/skins.py": 8,
+    "core/skins.py": 7,
     "core/smoothed_rates_101qq.py": 3,
     "core/snowball_elasticity.py": 5,
     "core/synergy_external_source.py": 5,
@@ -358,7 +358,7 @@ _CENSUS = {
     "dashboard/server.py": 19,
     "docs/_rescore/aggregation_sweep.py": 20,
     "docs/_rescore/band_recompute.py": 10,
-    "docs/_rescore/tally.py": 20,
+    "docs/_rescore/tally.py": 17,
     "docs/_rsc_score/calibrate.py": 17,
     "docs/_rsc_score/calibrate_rep.py": 17,
     "game_reader/mode_router.py": 2,
@@ -426,7 +426,7 @@ _CENSUS = {
     "ops/rc_self_monitor.py": 2,
     "ops/rc_state_validator.py": 1,
     "ops/rc_supervisor.py": 4,
-    "performance_tracker.py": 73,
+    "performance_tracker.py": 70,
     "role_profiles.py": 2,
     "scripts/build_champion_benchmarks.py": 1,
     "scripts/cache_ddragon_assets.py": 2,
@@ -448,7 +448,7 @@ _CENSUS = {
     "scripts/tft_patch_delta.py": 26,
     "tft/assets/icon_cache.py": 76,
     "tft/cv/layout.py": 5,
-    "tft/cv/ocr_fields.py": 29,
+    "tft/cv/ocr_fields.py": 28,
     "tft/cv/profile.py": 17,
     "tft/engine/compare.py": 1,
     "tft/engine/comps.py": 14,
@@ -527,7 +527,7 @@ _CENSUS = {
     "tools/gated_lx11_minimap_check.py": 28,
     "tools/gated_tft15_planner.py": 1,
     "tools/gated_tls_2999_probe.py": 11,
-    "tools/gated_vision_pillow.py": 6,
+    "tools/gated_vision_pillow.py": 5,
     "tools/hotfix_kaisa_aram_ashe_sr_item263.py": 9,
     "tools/hotfix_sibling_pollution_item269.py": 7,
     "tools/hotkey_listener.py": 6,
@@ -564,7 +564,7 @@ _CENSUS = {
     "tools/pgr_event_report.py": 2,
     "tools/progress_watch.py": 29,
     "tools/pseudo_screen_overlay.py": 8,
-    "tools/rc_facts.py": 24,
+    "tools/rc_facts.py": 23,
     "tools/recover_match_via_match_v5.py": 6,
     "tools/regen_ranged_marksman_builds_item213.py": 6,
     "tools/repair_spend_ledger.py": 8,
@@ -588,7 +588,7 @@ _CENSUS = {
     "tools/stop_claim_gate.py": 833,
     "tools/tft_cv_accuracy.py": 66,
     "tools/timeline_ingest.py": 2,
-    "tools/truth_gate.py": 27,
+    "tools/truth_gate.py": 26,
     "tools/upstream_drift_check.py": 10,
     "tools/vision_atlas_validate.py": 12,
     "tools/web_ascii_sweep.py": 5,
@@ -600,11 +600,11 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5498, "kwonly": 551}
+_KINDS = {"plain": 5484, "kwonly": 551}
 _ASYNC = 13
 _METHODS = 610
 _NESTED = 261
-_PRIVATE_NAME = 3775
+_PRIVATE_NAME = 3771
 _DECORATED = 59
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -702,7 +702,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6049
+    assert sum(_CENSUS.values()) == 6035
     assert len(_CENSUS) == 530
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -741,7 +741,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6049
+    assert total == 6035
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -762,7 +762,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6049
+    assert len(found) == 6035
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():

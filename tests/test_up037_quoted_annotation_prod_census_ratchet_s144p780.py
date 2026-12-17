@@ -60,7 +60,7 @@ _CENSUS = {
     "agents/daemon_slayer/_registries.py": 4,
     "agents/daemon_slayer/abilities.py": 3,
     "agents/daemon_slayer/ability_dps.py": 5,
-    "agents/daemon_slayer/augments.py": 7,
+    "agents/daemon_slayer/augments.py": 6,
     "agents/daemon_slayer/burst.py": 5,
     "agents/daemon_slayer/data_loader.py": 1,
     "agents/daemon_slayer/dps.py": 1,
@@ -200,7 +200,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 139
+    assert sum(_CENSUS.values()) == 138
     assert len(_CENSUS) == 63
 
 
@@ -225,8 +225,8 @@ def test_every_site_is_one_quoted_annotation():
         whole["whole" if is_whole else "nested"] += 1
         if not has_future:
             no_future.append(rel)
-    assert dict(roles_seen) == {"return": 59, "param": 47, "assign": 33}
-    assert dict(whole) == {"whole": 130, "nested": 9}
+    assert dict(roles_seen) == {"return": 59, "param": 46, "assign": 33}
+    assert dict(whole) == {"whole": 129, "nested": 9}
     assert no_future == [_NO_FUTURE_FILE]
 
 

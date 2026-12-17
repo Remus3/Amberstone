@@ -292,7 +292,7 @@ class TftStateReader:
     def to_tft_snapshot(state_dict: dict) -> "Optional[TftSnapshot]":
         """
         Convert a _parse() dict to a TftSnapshot.
-        Called by app.py after the TFT state reader returns a valid state.
+        Called by app/_game_lifecycle.py after the TFT state reader returns a valid state.
         Returns None if state_dict is None.
         """
         if state_dict is None:

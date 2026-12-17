@@ -500,8 +500,10 @@ def _classify(sig: _Signals) -> str:
     # per-arm rule above has already refused the OR shapes where it could.
     #
     # This precedence is also what keeps the B4 rule below precise, and it is
-    # not incidental. tests/test_vision_server_bind_rm150.py:210 gates on
-    # `monitor.html` / `moon_monitor.html`, both of which really were tracked at
+    # not incidental. The recorded shape of the old skip in
+    # tests/test_vision_server_bind_rm150.py (since replaced there by two
+    # deterministic states, see test_rm440_rm150_measured_false_positive_is_still_accepted)
+    # gates on `monitor.html` / `moon_monitor.html`, both of which really were tracked at
     # the repo root and really were deleted - so the historical oracle flags
     # them correctly - but the test's actual premise is a Desktop file on this
     # box, reached over HTTP, and it already carries a `network` signal. Letting
@@ -1591,7 +1593,8 @@ def _is_called(node: ast.AST, model: _Model) -> bool:
 #
 # The refusal is aimed at the shape CARRYING A PLATFORM NAME, and the first
 # draft that refused every comprehension was MEASURED WRONG on the real tree.
-# `tests/test_build_order_producer_fail_loud.py:331` gates a `skipTest` on a
+# `test_duplicate_name_registry_collapses_to_the_base_roster` in
+# tests/test_build_order_producer_fail_loud.py gates a `skipTest` on a
 # list comprehension over the DDragon registries - a genuine tree-shape and
 # environment question with no platform read anywhere in it - and refusing it
 # wholesale stripped those credits and convicted the site DEFECT. A blunt
@@ -3253,7 +3256,8 @@ def test_thing():
 """,
     # The same carve-out reached through the LFS DIRECTORY rather than a file.
     # Every tracked path under it is LFS, so the ALL quantifier still holds -
-    # this is the tests/test_rm175_aram_table_known_wrong.py:257 spelling.
+    # this is the `_table_bytes_or_skip` spelling in
+    # tests/test_rm175_aram_table_known_wrong.py.
     "git_lfs_directory_every_member_of_which_is_filtered": """
 import pytest
 from pathlib import Path
@@ -4847,7 +4851,8 @@ def test_rm467_a_call_that_succeeds_is_never_newly_valued(expr):
 def test_rm467_a_conditional_expression_inherits_a_refused_arm():
     """The ONE real-site difference this change makes, pinned deliberately.
 
-    `tests/test_vision_anchor_model_rm26.py:81` binds
+    `test_2560x1440_is_a_base_we_actually_hold_reference_stills_for` in
+    tests/test_vision_anchor_model_rm26.py binds
     `list(d.glob(...)) if d.is_dir() else []`. With the test UNKNOWN both arms
     are reachable, so the `[]` display - refused since RM-463 because a list is
     not modelled - now taints the conditional, exactly as it already would
@@ -5027,7 +5032,8 @@ _RM472_BARE_SKIP_SRC = (
 def test_rm472_a_platform_free_bare_skip_gate_keeps_its_credits():
     """The same measurement on the path the real site ACTUALLY takes.
 
-    `tests/test_build_order_producer_fail_loud.py:331` is a bare `self.skipTest`
+    `test_duplicate_name_registry_collapses_to_the_base_roster` in
+    tests/test_build_order_producer_fail_loud.py is a bare `self.skipTest`
     with no condition of its own, so nothing about it goes through the
     direct-condition branch the control above exercises. Measured on the real
     file: the near pass grades it CAPABILITY on `env; tree_shape;

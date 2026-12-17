@@ -149,7 +149,7 @@ def check_mirror_parity(
             if not fb.is_file():
                 continue
             # Compare CONTENT, not raw bytes. .claude/ is gitignored
-            # (.gitignore:116), so the *.md text eol=lf rule added for
+            # (the .claude/ rule in .gitignore), so the *.md text eol=lf rule added for
             # RM-284 normalises the tools/ side and can never touch the
             # .claude/ side - a raw-byte compare would then report every
             # mirrored file as drifted on line endings alone. This guard

@@ -117,10 +117,10 @@ def test_s6_checks_unknown_when_pillow_not_loaded():
     assert checks["version_is_13.0.0"] is None
 
 
-def test_find_listener_ignores_other_ports_and_states():
+def test_find_listeners_ignores_other_ports_and_states():
     conns = [_conn(8888, 1), _conn(8889, 2, "ESTABLISHED"), _conn(8889, 3)]
-    assert gvp.find_listener(conns) == 3
-    assert gvp.find_listener([_conn(8888, 1)]) is None
+    assert gvp.find_listeners(conns) == [3]
+    assert gvp.find_listeners([_conn(8888, 1)]) == []
 
 
 def test_read_process_full_path(tmp_path):
@@ -201,7 +201,6 @@ def test_stats_counters_tolerates_junk():
 def test_two_listeners_is_no_single_listener():
     conns = [_conn(8889, 5), _conn(8889, 9), _conn(8889, 5)]
     assert gvp.find_listeners(conns) == [5, 9]
-    assert gvp.find_listener(conns) is None
     code, report = gvp.read_process(_FakePsutil(conns, []))
     assert code == 2 and report["listener_pids"] == [5, 9]
 

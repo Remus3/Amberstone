@@ -166,7 +166,6 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/run_consolidate.py": 1,
     "ops/audit/ds_perm_swarm/run_harness.py": 1,
     "ops/loop/drain_waves_2_3.py": 1,
-    "ops/loop/executor.py": 1,
     "ops/rc_incident_log.py": 1,
     "ops/rc_self_monitor.py": 1,
     "ops/rc_supervisor.py": 1,
@@ -269,12 +268,17 @@ _FROZEN_ROWS = {
 # (core.dashboard_origin); re-derived by this file's own measure, no row moved.
 # s190 C1b: tft/tft_live_analysis.py (2 sites) sorted in code (ruff --select I001 --fix, that file only),
 # its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
+# s144 S144-P-1103: -1 `import` line (weakref) in the core/resource_manager.py top
+# import block, left unused when its never-called thread registry went; its row stays 1.
+# s144 S144-P-1261: ops/loop/executor.py sorted in code (ruff --select I001 --fix, that file only)
+# when its top block gained math and collections.abc; its row dropped, pins re-measured:
+# ImportFrom 959 -> 955, Import 446 -> 441, _SPAN_ROWS 2533 -> 2523, 276 findings in 184 files.
 # s144 S144-Q-430: +1 `from` line in the tools/stop_claim_gate.py top import
 # block (rows 55-70), on purpose.
 # s197 token fix: +4 ImportFrom / +4 rows - already-unsorted blocks gained the core.loopback_http import.
-_STATEMENTS = {"ImportFrom": 971, "Import": 461, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2573
-_MODULE_LEVEL = 177
+_STATEMENTS = {"ImportFrom": 967, "Import": 455, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2562
+_MODULE_LEVEL = 176
 _NESTED = 99
 
 
@@ -339,9 +343,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 276
-    assert len(_CENSUS) == 185
-    assert _MODULE_LEVEL + _NESTED == 276
+    assert sum(_CENSUS.values()) == 275
+    assert len(_CENSUS) == 184
+    assert _MODULE_LEVEL + _NESTED == 275
     assert max(_CENSUS.values()) == _CENSUS["agents/_supervisor_http.py"] == 24
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 46
     assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 23

@@ -241,6 +241,35 @@ def test_tracked_resource_types_are_exactly_mana_and_energy():
     assert scl.is_tracked_resource("mana") and scl.is_tracked_resource("Energy")
 
 
+def test_every_ds_slot_resource_outside_mana_energy_is_refused():
+    # S144-P-1198: the module's own review list of refused types drifted from
+    # the data it reads, so the rule is checked against that data instead.
+    # Every resource value form 0 of any slot carries in the current DS patch
+    # is either tracked or refused by is_tracked_resource, a slot costed in a
+    # refused resource never matches a MANA fall, and a reading in that
+    # resource is excluded by the detector.
+    root = scl._DS_DATA_ROOT
+    patch = scl._current_patch(root)
+    tables = scl._load_all_costs(root, patch)
+    assert len(tables) >= 100, "DS champion_abilities.json did not load"
+    values = {res for table in tables.values() for res, _costs in table.values()
+              if res is not None}
+    assert {"MANA", "ENERGY"} <= values
+    refused = sorted(values - scl.TRACKED_RESOURCES)
+    # Anchor: the data carries several non-tracked costs (health, charge ...).
+    assert len(refused) >= 3, refused
+    for res in refused:
+        assert not scl.is_tracked_resource(res), res
+        costs = {"Q": (res, (40.0,) * 5)}
+        slot, _c, _conf = scl.match_slot(40.0, {"Q": 1}, costs, "MANA")
+        assert slot is None, res
+        det = scl.SelfCastDetector(costs)
+        seq = [rd(1.0, 100.0, 100.0, res), rd(1.5, 60.0, 100.0, res),
+               rd(2.0, 60.0, 100.0, res)]
+        assert run(det, seq) == [], res
+        assert det.excluded_reason is not None, res
+
+
 def test_resource_type_change_mid_game_resets_without_emitting():
     det = scl.SelfCastDetector(MANA_COSTS)
     seq = [rd(1.0, 400.0), rd(1.5, 350.0), rd(2.0, 0.0, 100.0, "HEAT")]

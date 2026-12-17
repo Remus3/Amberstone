@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import threading
 import time
 from datetime import date
@@ -119,10 +120,17 @@ DEFAULT_PRICING = {
     "cache_write_mult": 1.25, "cache_read_mult": 0.10,
 }
 
-# Config keys (looked up first in rc_config.json, then coach_settings.json).
+# Config keys, each read by _read_config ONLY from its owner file (S144-P-1235
+# owners, core/config_validator.py): the budget and warn keys from
+# ops/rc_config.json, disabled_coaches from config/coach_settings.json. A copy
+# in the other file is ignored (S144-P-1238): the validator type-checks a key
+# in its owner only, so a shadowing copy reached float() unchecked.
 CFG_DAILY_BUDGET_USD     = "daily_budget_usd"        # None / 0 = unlimited
 CFG_WARN_FRAC            = "warn_at_fraction"        # default 0.75
 CFG_COACH_DISABLED_MODES = "disabled_coaches"        # list[str], lowercase
+
+_RC_CFG_KEYS = (CFG_DAILY_BUDGET_USD, CFG_WARN_FRAC)
+_COACH_CFG_KEYS = (CFG_COACH_DISABLED_MODES,)
 
 DEFAULT_WARN_FRAC    = 0.75
 DEFAULT_DEDUPE_TTL_S = 2.0
@@ -377,11 +385,36 @@ def ledger_file_lock(spend_dir: Path) -> Generator[bool, None, None]:
             _release_ledger_lock(fl)
 
 
+def _finite_number(raw: object) -> float | None:
+    """Return raw as a finite float, or None for a bool, junk or NaN / inf."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+# S144-P-1260: an int raised TypeError out of every kill-switch read (the
+# callers swallow it and coach anyway), and a string was iterated as its
+# characters and persisted that way by set_coach_disabled. The boot validator
+# types disabled_coaches "array", so only a JSON list is honoured.
+def _disabled_list(raw: object) -> list:
+    """Return a copy of the disabled_coaches list; any non-list reads as empty."""
+    if raw is None or isinstance(raw, list):
+        return list(raw or [])
+    _log.warning("cost_tracker: malformed %s=%r - reading it as empty",
+                 CFG_COACH_DISABLED_MODES, raw)
+    return []
+
+
 def _read_config() -> dict:
-    """Merge rc_config.json (operational) + coach_settings.json (per-mode)."""
+    """Read each config key from its owner file only (S144-P-1238)."""
     merged: dict = {}
-    for p in (_RC_CFG, _COACH_CFG):
-        merged.update(read_json_dict(p, default={}))
+    for p, keys in ((_RC_CFG, _RC_CFG_KEYS), (_COACH_CFG, _COACH_CFG_KEYS)):
+        data = read_json_dict(p, default={})
+        merged.update((k, data[k]) for k in keys if k in data)
     return merged
 
 
@@ -514,17 +547,20 @@ class CostTracker:
         the cap silently stopped being enforced and /api/cost 500'd.
         Now it is logged once per call and treated as unlimited (the same
         effective outcome the swallowed exception produced, made visible).
+
+        S144-P-1260: a JSON boolean (float(True) was a 1.0 USD cap) and a
+        non-finite value are malformed too.
         """
         cfg = cfg if cfg is not None else self._cfg()
         raw = cfg.get(CFG_DAILY_BUDGET_USD)
         if not raw:
             return 0.0
-        try:
-            return max(0.0, float(raw))
-        except (TypeError, ValueError):
+        budget = _finite_number(raw)
+        if budget is None:
             _log.warning("cost_tracker: malformed %s=%r - treating as "
                          "unlimited", CFG_DAILY_BUDGET_USD, raw)
             return 0.0
+        return max(0.0, budget)
 
     def allow_call(self) -> bool:
         budget = self._budget_usd()
@@ -538,13 +574,17 @@ class CostTracker:
         if budget <= 0:
             return "ok"
         cur = self.daily_spend().get("total_usd", 0.0)
-        try:
-            warn_frac = float(cfg.get(CFG_WARN_FRAC, DEFAULT_WARN_FRAC))
-        except (TypeError, ValueError):
-            _log.warning("cost_tracker: malformed %s=%r - using default %.2f",
-                         CFG_WARN_FRAC, cfg.get(CFG_WARN_FRAC),
-                         DEFAULT_WARN_FRAC)
-            warn_frac = DEFAULT_WARN_FRAC
+        warn_frac = DEFAULT_WARN_FRAC
+        if CFG_WARN_FRAC in cfg:
+            raw = cfg.get(CFG_WARN_FRAC)
+            parsed = _finite_number(raw)
+            if parsed is None:
+                # S144-P-1260: true read as 1.0 and NaN / Infinity read as
+                # themselves, so the banner silently never turned warn.
+                _log.warning("cost_tracker: malformed %s=%r - using default "
+                             "%.2f", CFG_WARN_FRAC, raw, DEFAULT_WARN_FRAC)
+            else:
+                warn_frac = parsed
         if cur >= budget:
             return "over"
         if cur >= budget * warn_frac:
@@ -588,7 +628,7 @@ class CostTracker:
     # --- Coach kill-switches (2.2) ----------------------------------------
 
     def coach_disabled(self, mode: str) -> bool:
-        modes = self._cfg().get(CFG_COACH_DISABLED_MODES, []) or []
+        modes = _disabled_list(self._cfg().get(CFG_COACH_DISABLED_MODES))
         return str(mode).lower() in {str(m).lower() for m in modes}
 
     def set_coach_disabled(self, mode: str, disabled: bool) -> list:
@@ -596,7 +636,7 @@ class CostTracker:
         full list. Caller must read coach_disabled() afterwards (the
         config-provider re-reads from disk on each call)."""
         cfg = read_json_dict(_COACH_CFG, default={})
-        cur = list(cfg.get(CFG_COACH_DISABLED_MODES, []) or [])
+        cur = _disabled_list(cfg.get(CFG_COACH_DISABLED_MODES))
         cur_lower = [str(m).lower() for m in cur]
         m = str(mode).lower()
         if disabled and m not in cur_lower:

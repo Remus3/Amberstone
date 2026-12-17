@@ -3,11 +3,14 @@ Lane 8 cycle 43 - audit of tft/tft_live_analysis.py.
 
 The module is the vision-driven TFT comp coach: it reads a board snapshot from
 TftVisionReader, asks a Claude model for nine advice fields, and publishes them
-to data/tft_live_data.json. SEVEN other modules touch that file; FOUR of them READ it
-(agents/agent2_backend/
-file_ingest.py:71, app/_game_lifecycle.py:174, coaches/tft_coach.py:150,
-core/feature_policy.py:425, core/tft_worker.py:158, ops/rc_state_validator.py:53,
-tft/tft_coach_engine.py:255).
+to data/tft_live_data.json. SEVEN other modules touched that file at audit time; FOUR
+of them READ it: ``agents/agent2_backend/file_ingest.py`` (the ``WATCHED`` table),
+``app/_game_lifecycle.py`` (``GameLifecycleManager.on_game_end``),
+``coaches/tft_coach.py`` (``Coach._default_payloads``),
+``core/feature_policy.py`` (``write_disabled_placeholder``),
+``core/tft_worker.py`` (``TftWorker._init_components``),
+``ops/rc_state_validator.py`` (``StateValidator.run_once``),
+``tft/tft_coach_engine.py`` (``TftCoachEngine._vision_hp``).
 
 NINE of these twelve were proven RED against the pre-fix module before the fix
 landed, and each guard was mutation-tested by reverting the production line it
@@ -249,14 +252,14 @@ class TftLiveAnalysisAuditTest(unittest.TestCase):
         self.assertEqual(data["hp"], 55,
                          "hp froze when advice repeated")
 
-    # ---- W4: RM-261 shared scratch name (enumerated site :452) ------------
+    # ---- W4: RM-261 shared scratch name (the enumerated RM-261 writer site for this module)
 
     def test_w4_writes_go_through_the_atomic_contract_module(self):
         """core/feature_policy.py:_write_json writes the SAME destination and
         derived its scratch from the destination too, so both writers opened
         data/tft_live_data.tmp. That is the torn-destination defect lane 8
         cycle 24 measured and fixed in core/polled_json.py; this file is the
-        enumerated RM-261 site :452.
+        enumerated RM-261 site for this module.
         """
         src = (_ROOT / "tft" / "tft_live_analysis.py").read_text(
             encoding="utf-8")
@@ -276,9 +279,11 @@ class TftLiveAnalysisAuditTest(unittest.TestCase):
         not observe the scratch NAME at all and was therefore vacuous.
 
         This version plants a sentinel at the destination-derived name that
-        core/feature_policy.py:440 and coaches/_base_coach.py:94 both still
-        use for this file. A writer that shares the name truncates it; a
-        per-writer name leaves it exactly as found.
+        core/feature_policy.py ``_write_json`` and coaches/_base_coach.py
+        ``safe_write`` used for this file at audit time (both now delegate to
+        ``core.polled_json.atomic_write_text`` (a per-writer scratch name), so neither of
+        them touches the destination-derived name any more). A writer that
+        shares the name truncates it; a per-writer name leaves it exactly as found.
         """
         obj = _mk(self.tmp, _FakeResp([_TextBlock(_GOOD_RAW)]))
         shared = self.tmp / "tft_live_data.tmp"

@@ -3,9 +3,10 @@
 Every test here was RED before the fix in the same slice and names the
 weakness it pins. The store is reached by an UNAUTHENTICATED CRUD route
 (dashboard/routes_sr_user_builds.py, spliced into :8888 by
-dashboard/_dispatch.py:168+208) and its reads feed three further consumers -
-coaches/rune_pages.py:142, dashboard/routes_loadout.py:105 and :182 - so a
-phantom or torn read does not stay inside this module.
+dashboard/_dispatch.py, the sr_user_builds GET_ROUTES / POST_ROUTES splices)
+and its reads feed three further consumers - coaches.rune_pages.enumerate_pages
+and dashboard.routes_loadout._serve_loadout_list_post / _resolve_user_build -
+so a phantom or torn read does not stay inside this module.
 
 Weaknesses pinned:
   W1 a corrupt user_builds.json was swallowed by _load's blanket except,
@@ -16,9 +17,9 @@ Weaknesses pinned:
      that exact list in place.
   W3 the handler called payload.get() with no isinstance check, so a direct
      call with a JSON list or null answered 500 instead of 400. DEFENCE IN
-     DEPTH only: a live probe showed dashboard/_handler.py:525 already
+     DEPTH only: a live probe showed dashboard._handler's do_POST already
      rejects non-dict POST bodies at the single trust boundary, and this
-     route has no :8895 surface (mc/routes.py:16 splices only
+     route has no :8895 surface (mc/routes.py splices only
      routes_loop_status + routes_loop_control). Kept because the handler
      must not depend on a caller it does not control.
   W4 the 400 path echoed str(exc) verbatim - the un-scrubbed shape RM-134
@@ -146,7 +147,7 @@ class TestNoPhantomStateOnFailedSave(_HermeticStoreCase):
     def test_failed_add_leaves_no_phantom_build_in_memory(self):
         """W7. Measured pre-fix: os.replace fails, add() raises, and
         list_for STILL reported the uncommitted build - which
-        coaches/rune_pages.py:142 would then fold into a live rune page."""
+        coaches.rune_pages.enumerate_pages would then fold into a live rune page."""
         self._seed_one()
         with scoped_fs_fault("replace", self.store_path.parent, _locked):
             with self.assertRaises(PermissionError):
@@ -331,7 +332,7 @@ class TestRouteTrustBoundary(_HermeticStoreCase):
         blanket handler turned a client error into a server error.
 
         This pins the HANDLER, which is the unit that must be correct on its
-        own. On the live :8888 path dashboard/_handler.py:525 already returns
+        own. On the live :8888 path dashboard._handler's do_POST already returns
         400 first, so this is defence in depth, not a reachable 500 - the
         severity was downgraded after probing the running dashboard rather
         than inferring it from this direct call."""

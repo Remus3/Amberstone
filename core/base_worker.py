@@ -1,11 +1,11 @@
 """
 core/base_worker.py - shared lifecycle for SR/ARAM and TFT poll workers.
 
-AUDIT 2026-04-28 (proposal 1.4): SrAramWorker and TftWorker independently
-re-implement the same start/stop/restart/join/is_alive shape plus pulse
-timestamps. Pulling that into one base homogenises lifecycle calls from
-app.py, makes HealthMonitor's view consistent across mode workers, and
-removes a recurring source of subtle drift between the two.
+AUDIT 2026-04-28 (proposal 1.4): SrAramWorker and TftWorker independently re-implement
+the same start/stop/restart/join/is_alive shape plus pulse timestamps. Pulling that
+into one base homogenises lifecycle calls from the app package (app/__init__.py,
+app/_game_lifecycle.py), makes HealthMonitor's view consistent across mode workers,
+and removes a recurring source of subtle drift between the two.
 
 The base class is intentionally minimal: it owns thread spawn/teardown,
 generation counters, stop event, and pulse timestamps. Subclasses

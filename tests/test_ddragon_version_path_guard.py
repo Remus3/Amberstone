@@ -20,7 +20,7 @@ anything this code creates must be something the retention pass can later
 remove. `test_every_accepted_version_is_a_prune_candidate` pins that tie.
 
 The same defense-in-depth reasoning is already written down in the tree for
-DDragon icon FILENAMES at `lib/icons/downloader.py:37-43` (`_safe_basename`);
+DDragon icon FILENAMES in `lib/icons/downloader.py` (`_safe_basename`);
 the version string simply never got the same treatment.
 
 Two guards, each load-bearing for a different input, which is why breaking
@@ -29,14 +29,15 @@ either one turns a different test red:
   * `latest_version` guards the WIRE (a poisoned versions.json reaching any
     public caller - it is exported from `lib/ddragon/__init__.py`);
   * `DDragon.__init__` guards the PATH (an explicit ``version=`` argument -
-    `agents/agent2_backend/pipeline/orchestrator.py:98`, `fetch_all`, and
-    `lib/icons/downloader.py:94` all pass one in - was `:64` until the RM-359
-    change added `_safe_relpath` above the class and shifted it).
+    `refresh_ddragon` in `agents/agent2_backend/pipeline/orchestrator.py`,
+    `fetch_all`, and `IconDownloader.__init__` in `lib/icons/downloader.py`
+    all pass one in).
 
 Sibling sweep (same root cause, wire-derived version -> created directory):
 `tools/ddragon_mirror_refresh.py` `resolve_latest_version` feeds
-``META_DIR / version`` (`:303`, `:310`), ``META_DIR / version /
-"champion_detail"`` (`:339`) and ``WEB_DIR / version`` (`:552`), and `main()`
+``META_DIR / version`` (`manifest_path`, `pull_bundle`), ``META_DIR / version /
+"champion_detail"`` (`pull_champion_detail`) and ``WEB_DIR / version`` (the
+asset pull), and `main()`
 also accepts a ``--version`` string from the command line. Both are covered
 below.
 """
@@ -216,7 +217,7 @@ def test_ddragon_rejects_an_explicit_traversal_version(monkeypatch, tmp_path):
     """The caller-supplied path, which the wire guard alone does NOT cover.
 
     `fetch_all(version=...)`, `IconDownloader(version=...)` and
-    `orchestrator.py:98` all construct `DDragon` with a version they did not
+    `refresh_ddragon` all construct `DDragon` with a version they did not
     validate, so the constructor needs its own guard.
     """
     _wire_client(monkeypatch, b'["16.15.1"]')
@@ -261,7 +262,8 @@ def test_latest_version_still_returns_a_real_patch():
 
 
 def test_resolve_latest_version_rejects_a_traversal_entry(monkeypatch):
-    """`resolve_latest_version` feeds META_DIR / WEB_DIR joins at :303/:339/:552."""
+    """`resolve_latest_version` feeds META_DIR / WEB_DIR joins
+    (`manifest_path`, `pull_bundle`, `pull_champion_detail` and the asset pull in `run`)."""
     class _Res:
         status = 200
         body = b'["../../../pwned"]'

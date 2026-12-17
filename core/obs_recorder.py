@@ -61,6 +61,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -68,6 +69,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
 from core import disk_guard as _dg
+from core.obs_frame_source import loop_settings, session_connect_kwargs
 from core.vod_alignment import AlignmentTracker, Poll
 
 _log = logging.getLogger("rc.obs_recorder")
@@ -110,6 +112,11 @@ GAME_CAPTURE_KIND = "game_capture"
 # - poll_s 1.0: tick cadence; cheap read-only GetRecordStatus.
 _DEFAULTS = {"liveclient_failures_to_stop": 20, "obs_failures_to_stop": 5,
              "stall_polls": 3, "poll_s": 1.0}
+# poll_s bounds (S144-P-1258): below 0.2 s the tick would hammer OBS; above a
+# minute the recorder cannot follow a game (ownership, stall and end checks
+# run once per tick), and Infinity would never tick again.
+_MIN_POLL_S = 0.2
+_MAX_POLL_S = 60.0
 
 # Events that mark no moment worth a chapter.
 _NOT_BOOKMARKS = frozenset({"GameStart", "MinionsSpawning"})
@@ -138,11 +145,32 @@ def record_enabled(obs_cfg: Any) -> bool:
 
 
 def _int_cfg(rec: dict, key: str) -> int:
-    try:
-        v = int(rec.get(key, _DEFAULTS[key]))
-        return v if v > 0 else int(_DEFAULTS[key])
-    except (TypeError, ValueError):
+    # A bool is junk, not 1; a JSON Infinity raised OverflowError out of
+    # ObsRecorder() before S144-P-1258.
+    raw = rec.get(key, _DEFAULTS[key])
+    if isinstance(raw, bool):
         return int(_DEFAULTS[key])
+    try:
+        v = int(raw)
+    except (TypeError, ValueError, OverflowError):
+        return int(_DEFAULTS[key])
+    return v if v > 0 else int(_DEFAULTS[key])
+
+
+def _poll_s_cfg(rec: dict) -> float:
+    # Tick cadence from obs.record.poll_s: a finite number clamped to
+    # [_MIN_POLL_S, _MAX_POLL_S]; a bool or anything else is the default.
+    default = float(_DEFAULTS["poll_s"])
+    raw = rec.get("poll_s", default)
+    if isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(val):
+        return default
+    return min(max(_MIN_POLL_S, val), _MAX_POLL_S)
 
 
 def _version_tuple(v: Any) -> tuple:
@@ -250,13 +278,21 @@ async def _default_session_factory(cfg: dict, on_event: Callable[[dict], None]):
     import websockets
 
     from core.obs_publisher import identify
-    url = f"ws://{cfg.get('host', '127.0.0.1')}:{int(cfg.get('port', 4455))}"
+    # S144-P-1258: host, port and password through the publisher's vetted
+    # parse, so an unusable host or port never connects (it was spliced raw,
+    # and int(port) raised) and an integer password reaches identify as text.
+    settings = loop_settings(cfg)
+    if settings is None:
+        _log.warning("OBS recorder: obs host or port is unusable; not connecting")
+        return None
+    url = settings["url"]
     try:
-        ws = await websockets.connect(url, open_timeout=4)
+        # S144-P-1259: no system proxy, frame-sized message cap.
+        ws = await websockets.connect(url, **session_connect_kwargs())
     except Exception as exc:  # noqa: BLE001
         _log.debug("OBS recorder connect failed for %s: %s", url, exc)
         return None
-    if not await identify(ws, cfg.get("password", "") or "", EVENT_SUB_OUTPUTS):
+    if not await identify(ws, settings["password"], EVENT_SUB_OUTPUTS):
         try:
             await ws.close()
         except Exception:  # noqa: BLE001
@@ -329,10 +365,7 @@ class ObsRecorder:
         self._lc_limit = _int_cfg(rec, "liveclient_failures_to_stop")
         self._obs_limit = _int_cfg(rec, "obs_failures_to_stop")
         self._stall_polls = _int_cfg(rec, "stall_polls")
-        try:
-            self.poll_s = max(0.2, float(rec.get("poll_s", _DEFAULTS["poll_s"])))
-        except (TypeError, ValueError):
-            self.poll_s = float(_DEFAULTS["poll_s"])
+        self.poll_s = _poll_s_cfg(rec)
         self._sidecar_dir = Path(sidecar_dir) if sidecar_dir else DEFAULT_SIDECAR_DIR
         self._policy = policy_fn or _default_policy
         self._free = free_bytes_fn or _dg.free_bytes_for

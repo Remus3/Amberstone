@@ -26,8 +26,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
-
 
 def _make_db(path: Path) -> None:
     """Three non-TFT rows with distinct timestamps + one TFT row that must

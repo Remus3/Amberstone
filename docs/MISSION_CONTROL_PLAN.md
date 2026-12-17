@@ -162,14 +162,15 @@ capacity is a MACHINE question and not a per-repo one:
 | Sibling-B (`C:\Sibling-B`) | 1 | reserved, its own control plane |
 | Sibling-E (`C:\Sibling-E`) | 1 | reserved, lane port in progress |
 
-**Two concurrent RC lanes are NOT possible as the code stands, and this is the
-first thing to fix.** `ops/loop/lanes.py:138` is `MAX_SLOTS = 1`, and the
-1-slot bucket in `slots.py` IS the mutex - the roster is mutually exclusive by
-construction, not by convention. Two sites pin it: `tests/test_lane_lock.py:138`
-asserts the value with the message "every lane is mutually exclusive with the
-rest", and `lanes.py`'s own module docstring says the same in prose. Raising it
-to 2 is a deliberate change to a control-plane invariant and needs its own
-tests, not a one-character edit at wrap time.
+**Two concurrent RC lanes were NOT possible when this was written, and that
+was the first thing to fix (history; FIXED).** At writing, `MAX_SLOTS = 1` in
+`ops/loop/lanes.py` and the 1-slot bucket in `slots.py` WAS the mutex, so the
+roster was mutually exclusive by construction, not by convention, and
+`tests/test_lane_lock.py` asserted it with the message "every lane is mutually
+exclusive with the rest". FLEET-KIT v6 replaced that lock layer, and v25
+(LANE-CAP) made the cap the machine's, read live: `lanes.lane_cap()` in
+`ops/loop/lanes.py` (the module docstring records both steps). The
+sizing argument below still holds for how many lanes the box can carry.
 
 **The measured constraint that should shape it.** This box is a Ryzen 7 7700X:
 **8 physical cores, 16 logical**, and `pytest -n auto` resolves to **8 workers**
@@ -250,7 +251,7 @@ card inside the RC game dashboard:
 | Coupling | Where | Consequence |
 |---|---|---|
 | Same process | `web_dashboard.py` `:8888`, supervisor-managed | an RC restart for an overlay change bounces Mission Control too |
-| Same routes module set | `dashboard/_dispatch.py:147` + `:210` wire `routes_loop_status` / `routes_loop_control` beside every game route | a fault anywhere in dispatch takes the control plane with it |
+| Same routes module set | at writing, `dashboard/_dispatch.py` wired `routes_loop_status` / `routes_loop_control` beside every game route (since de-registered there: both are MC-only on `:8895`, see `dashboard/_errors.py`) | a fault anywhere in dispatch takes the control plane with it |
 | Same JS bundle | the panel lives in `web/js/panels/dev.js`, the SHARED dev/settings panel | one syntax or scope error anywhere in that file kills Mission Control |
 | Same page | `#loop-status-body` inside `web/index.html` | the control plane is only reachable by loading the whole game dashboard |
 

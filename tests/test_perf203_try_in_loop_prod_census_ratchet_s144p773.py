@@ -67,7 +67,11 @@ _CENSUS = {
     "core/death_recap.py": 1,
     "core/decision_detector.py": 1,
     "core/ds_capability_gap.py": 4,
-    "core/hotkeys.py": 1,
+    # S144-P-1106: 1 -> 2 on purpose. With the dead ai_bar try gone, the
+    # per-coach _last_vision reset try is the loop's last statement, which is
+    # the shape ruff flags; it stays per coach so one slotted coach cannot
+    # cost the others their forced scan (S144-T-1297).
+    "core/hotkeys.py": 2,
     "core/laning_scenario_precompute.py": 1,
     "core/live_game_gate.py": 1,
     "core/liveclient_cache.py": 1,
@@ -203,7 +207,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 110
+    assert sum(_CENSUS.values()) == 111
     assert len(_CENSUS) == 91
 
 
@@ -226,9 +230,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 110
-    assert dict(loops) == {"For": 103, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 102, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 111
+    assert dict(loops) == {"For": 104, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 103, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 

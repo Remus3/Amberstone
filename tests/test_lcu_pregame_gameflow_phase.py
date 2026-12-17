@@ -27,12 +27,13 @@ nothing to retry on.
 
 SENTINEL CHOICE. The failure value is Python `None` (`Optional[str]`),
 not another string. The repo already carries two conventions for this
-same class - `lcu/lcu_postgame_collector.py:1034` returns `""` and
-`lcu/snapshot_shape.py:415-421` returns `"Unknown"` - so consistency
+same class - the postgame collector's `_get_gameflow_phase`
+(`lcu/lcu_postgame_collector.py`) returns `""` and, before RM-367,
+`lcu/snapshot_shape.py` published `"Unknown"` - so consistency
 alone does not decide it. `None` is chosen because it is the value the
 one live CONSUMER of a gameflow phase already treats as "unknown, do not
-act": `dashboard/_cs_retention.py:49-56` says so in prose and enforces it
-by listing the *string* `"None"` in `_CLEAR_PHASES` while a Python `None`
+act": `dashboard/_cs_retention.py` says so in prose (the comment above
+`_CLEAR_PHASES`) and enforces it by listing the *string* `"None"` in `_CLEAR_PHASES` while a Python `None`
 phase deliberately stays out. `test_consumer_contract_*` below pins that
 asymmetry, because it is what makes the sentinel correct rather than
 merely different.

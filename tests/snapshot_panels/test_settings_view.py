@@ -35,7 +35,6 @@ for the audit trail (this is the capture the redesign cycle produces).
 """
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
 SCREENSHOTS = Path(__file__).parent / "screenshots"
 
 

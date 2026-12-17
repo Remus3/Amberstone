@@ -177,7 +177,6 @@ DS_MODE_KEYS = ("sr", "aram", "arena")
 # A closed pair (the two extremes of the enemy-durability spectrum). Order
 # matters for stable JSON output + left->right UI rendering by a future consumer.
 VARIANTS: tuple[str, ...] = ("anti_tank", "anti_squishy")
-VARIANT_SET = frozenset(VARIANTS)
 
 # Each variant -> the BASE enemy-context itemization bias threaded into the
 # shipped plan_build_order. Only these levers change per variant; the engine

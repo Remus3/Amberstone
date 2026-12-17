@@ -23,7 +23,6 @@ the STRUCTURE the audit will style.
 """
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
 SCREENSHOTS = Path(__file__).parent / "screenshots"
 
 # Element ids that MUST still resolve after the consolidation (dev.js /

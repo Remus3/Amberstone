@@ -108,7 +108,7 @@ _CENSUS = {
     'coach_integration/archetype_dispatch.py': 3,
     'coach_integration/enemy_stats.py': 2,
     'coaches/_adaptation_common.py': 1,
-    'coaches/_base_coach.py': 16,
+    'coaches/_base_coach.py': 15,  # S144-P-1105: the dead :2999 reader def
     'coaches/adaptation_hint_cli.py': 7,
     'coaches/aram_coach.py': 23,
     'coaches/aram_team_analyzer.py': 4,
@@ -398,14 +398,14 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1267  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
+_TOTAL = 1266  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
 _FILES = 325
 _TOP_DIRS = {
     '<root>': 21,
     'agents': 118,
     'app': 17,
     'coach_integration': 27,
-    'coaches': 102,
+    'coaches': 101,
     'core': 237,
     'dashboard': 274,
     'game_reader': 9,
@@ -419,8 +419,8 @@ _TOP_DIRS = {
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 247, "from": 1020, "relative": 60, "in_function": 1267, "method": 288, "nested": 5,
-    "async": 15, "under_try": 633, "under_if": 203, "multiline": 40,
+    "import": 247, "from": 1019, "relative": 60, "in_function": 1266, "method": 288, "nested": 5,
+    "async": 15, "under_try": 632, "under_if": 203, "multiline": 40,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

@@ -88,9 +88,16 @@ _CLOSE_TIMEOUT_S = 1.0
 # S144-T-912: a native-resolution JPEG, base64-encoded inside JSON, passes
 # the websockets default 1 MiB cap; 32 MiB still bounds a hostile peer.
 _MAX_MESSAGE_BYTES = 32 * 1024 * 1024
+# S144-P-1259: the long-lived publisher / recorder sessions keep their 4 s open.
+_SESSION_OPEN_TIMEOUT_S = 4.0
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 4455
 _DEFAULT_SOURCE = "Game Capture"
+# S144-P-1257: the publisher loop's own obs keys (core/obs_publisher.py).
+_DEFAULT_TEXT_SOURCE = "RC State"
+_DEFAULT_INTERVAL_S = 2.0
+_MIN_INTERVAL_S = 0.5     # 0 or a negative interval would spin the loop
+_MAX_INTERVAL_S = 60.0    # a longer sleep would also hold off stop()
 _HOSTNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 
 # RM-1214: why a flag-on get_obs_frame returned None. "ws_error" = the
@@ -235,6 +242,37 @@ def _conn_params(cfg: dict) -> "tuple[str, str, str, int] | None":
             source, _frame_width(cfg.get("frame_width", 0)))
 
 
+def loop_settings(cfg: object) -> dict | None:
+    """Return the publisher loop's vetted obs settings, or None for an unusable block, host or port (S144-P-1257)."""
+    # One parse for core/obs_publisher.py OBSPublisher._async_loop, built on
+    # the helpers this facade vets its own config with: the host and port as
+    # _conn_params reads them, a JSON true for frame_source (_flag_on), a
+    # clamped frame timeout and a finite interval in
+    # [_MIN_INTERVAL_S, _MAX_INTERVAL_S]. The recorder's session factory
+    # in core/obs_recorder.py takes its url and password from here as well,
+    # per S144-P-1258.
+    if not isinstance(cfg, dict):
+        return None
+    params = _conn_params(cfg)
+    if params is None:
+        return None
+    url, password, frame_source_name, frame_width = params
+    source = cfg.get("source_name")
+    if not isinstance(source, str) or not source.strip():
+        source = _DEFAULT_TEXT_SOURCE
+    interval = _finite(cfg.get("interval_s", _DEFAULT_INTERVAL_S), _DEFAULT_INTERVAL_S)
+    return {
+        "url": url,
+        "password": password,
+        "source_name": source,
+        "interval_s": min(max(_MIN_INTERVAL_S, interval), _MAX_INTERVAL_S),
+        "frame_source_on": _flag_on(cfg),
+        "frame_source_name": frame_source_name,
+        "frame_width": frame_width,
+        "frame_timeout_s": _clamp_timeout(cfg.get("frame_timeout_s", _DEFAULT_TIMEOUT_S)),
+    }
+
+
 def _connect_kwargs(timeout_s) -> dict:
     """websockets.connect options for the one-shot round trip (S144-T-911,
     912, 918): no system proxy, a frame-sized message cap, a bounded open
@@ -242,6 +280,20 @@ def _connect_kwargs(timeout_s) -> dict:
     return {
         "open_timeout": min(_clamp_timeout(timeout_s), _OPEN_TIMEOUT_CAP_S),
         "close_timeout": _CLOSE_TIMEOUT_S,
+        "max_size": _MAX_MESSAGE_BYTES,
+        "proxy": None,
+    }
+
+
+# S144-P-1259 (S144-T-919 network half): the publisher loop and the recorder
+# connect with no system proxy and the frame-sized message cap, as the
+# one-shot round trip does, since the keep-warm grab pulls a screenshot over
+# the publisher's session. The open stays bounded at the 4 s both callers
+# already used.
+def session_connect_kwargs() -> dict:
+    """Return websockets.connect options for a long-lived OBS session."""
+    return {
+        "open_timeout": _SESSION_OPEN_TIMEOUT_S,
         "max_size": _MAX_MESSAGE_BYTES,
         "proxy": None,
     }

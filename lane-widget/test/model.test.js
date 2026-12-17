@@ -375,7 +375,7 @@ test("duplicate repo codes are rendered, not dropped", () => {
 //
 // Today this is true because buildModel reads only pid / claimed_by_pid / lane
 // / run_id / worktree / ts / pid_started off a payload and takes repoCode from
-// the roster (src/model.js:91-113). These tests exist so that adding a payload
+// the roster (`makeRow` in src/model.js). These tests exist so that adding a payload
 // side to the attribution later has to be a deliberate act that turns them red,
 // rather than a quiet one-line change nobody notices until a lane stops
 // appearing.

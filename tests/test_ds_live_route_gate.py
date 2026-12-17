@@ -25,13 +25,13 @@ The evidence for class A:
     case-insensitive grep of the whole `.github/` tree for `8860`, for
     `start_daemon_slayer`, and for any daemon-slayer serve/start/launch verb
     returns NOTHING - the port and the launcher appear in no workflow at all.
-    (The first draft of this file cited "one prose comment at ci.yml:403" as
+    (The first draft of this file cited "one prose comment" in the `check` job of ci.yml as
     the single match. That was false: `8860` occurs zero times under
-    `.github/`, and ci.yml:403 is a comment about `request_queue_size`. The
+    `.github/`, and that comment is about `request_queue_size`. The
     conclusion survived; the cited evidence did not exist, which is worse than
     a wrong conclusion in a file whose purpose is to be trusted instead of
     re-derived.) What CI does run is `pytest tests/
-    agents/daemon_slayer/tests/` at ci.yml:125 and ci.yml:407, with nothing
+    agents/daemon_slayer/tests/` in the full-suite steps of ci.yml, with nothing
     listening on the port, so deleting these skips makes CI permanently red
     for an environment reason.
   * A fresh clone, and any machine that is not Legion, is in the same

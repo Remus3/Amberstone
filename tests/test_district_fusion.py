@@ -3,19 +3,20 @@
 
 Spec: docs/ZOI_DISTRICT_ORCHESTRATION_PLAN.md section 4 Wave 2 + section 5.
 Ground truth grep-confirmed before scaffolding:
-- dashboard/_liveclient.py:97 lc["game_time_s"]
-- dashboard/_liveclient.py:176-185 lc["players"] rows
+- lc["game_time_s"] in liveclient_summary (dashboard/_liveclient.py)
+- lc["players"] rows in liveclient_summary
   {position, team ("ORDER"/"CHAOS"), creep_score, is_active} - NO
   isDead/respawnTimer surfaced today; fusion reads them fail-soft IF present
-- dashboard/_liveclient.py:230-241 lc["inhib_events"] [{down_at_s, name}]
-- dashboard/_liveclient.py:246-257 lc["turret_events"] [{down_at_s, name}]
-- dashboard/_liveclient.py:265-301 lc["objective_events"]
+- lc["inhib_events"] [{down_at_s, name}] in liveclient_summary
+- lc["turret_events"] [{down_at_s, name}] in liveclient_summary
+- lc["objective_events"] in liveclient_summary
   [{name: dragon/baron/herald, killer_team: ally/enemy/unknown, down_at_s}]
-- core/event_callouts.py:104 lane tokens L/C/R -> top/mid/bot; :441-454
-  inhib names Barracks_T2_L1; turret names Turret_T2_L_03_A (bare L/C/R part)
+- _INHIB_LANE_BY_TOKEN and _inhib_lane in core/event_callouts.py: lane tokens
+  L/C/R -> top/mid/bot; inhib names Barracks_T2_L1; turret names
+  Turret_T2_L_03_A (bare L/C/R part, read by _structure_lane in core/district_fusion.py)
 - config/minimap_grids/sr.json district ids incl. top_lane/mid_lane/bot_lane/
   dragon_pit/baron_pit; aram.json incl. aram_bridge
-- core/mode_capabilities.py:80-95 has_capability fail-CLOSED
+- has_capability in core/mode_capabilities.py fail-CLOSED
   (SR has_wards True; ARAM/ARENA/BRAWL/TFT False)
 """
 

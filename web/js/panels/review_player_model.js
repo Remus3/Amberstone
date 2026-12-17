@@ -237,7 +237,7 @@ export function seekTarget(action, state) {
 }
 
 // PGR cost moments from GET /api/post-game-wpa events (wpa is signed for
-// team 100, core/post_game_score.py:6). A cost is a drop for trackedTeam.
+// team 100, the `core/post_game_score.py` module docstring). A cost is a drop for trackedTeam.
 // S144-T-1673: a cost is a STRICT drop - a non-positive minDrop no longer
 // admits a zero swing or a gain as a "cost" (rendered "--10% win chance") -
 // and a null opts reads as the defaults instead of throwing.

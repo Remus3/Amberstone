@@ -130,7 +130,7 @@ _CENSUS = {
     'coaches/__init__.py': 1,
     'coaches/_adaptation_common.py': 1,
     'coaches/_arena_item_advisor.py': 10,
-    'coaches/_base_coach.py': 8,
+    'coaches/_base_coach.py': 7,  # S144-P-1105: the dead :2999 reader docstring
     'coaches/adaptation_hint_aggregates.py': 8,
     'coaches/adaptation_hint_champion.py': 3,
     'coaches/adaptation_hint_digest.py': 2,
@@ -462,7 +462,7 @@ _CENSUS = {
     'ops/loop/usage_cause.py': 7,
     'ops/rc_dev_runtime.py': 3,
     'ops/rc_incident_log.py': 1,
-    'ops/rc_self_monitor.py': 5,
+    'ops/rc_self_monitor.py': 2,
     'ops/rc_state_validator.py': 8,
     'ops/rc_supervisor.py': 17,
     'ops/rc_transactional_deploy.py': 13,
@@ -664,14 +664,14 @@ _CENSUS = {
     'vision_server/_relay.py': 4,
 }
 
-_TOTAL = 3091
+_TOTAL = 3087
 _FILES = 598
 _TOP_DIRS = {
     '<root>': 26,
     'agents': 151,
     'app': 15,
     'coach_integration': 2,
-    'coaches': 112,
+    'coaches': 111,
     'core': 851,
     'dashboard': 395,
     'docs': 1,
@@ -681,7 +681,7 @@ _TOP_DIRS = {
     'mc': 8,
     'modes': 2,
     'modules': 3,
-    'ops': 305,
+    'ops': 302,
     'oss': 4,
     'scripts': 84,
     'tft': 223,
@@ -689,8 +689,8 @@ _TOP_DIRS = {
     'vision_server': 25,
 }
 _SPLITS = {
-    "docstring_node": 3091, "module": 138, "class": 123, "function": 2811, "async_function": 19,
-    "opens_on_own_line": 143, "raw_prefix": 26,
+    "docstring_node": 3087, "module": 138, "class": 123, "function": 2807, "async_function": 19,
+    "opens_on_own_line": 142, "raw_prefix": 26,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

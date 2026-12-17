@@ -186,8 +186,8 @@ def test_display_strings_are_ascii():
 # ValueError, int({}) raises TypeError.
 #
 # Blast radius that makes this worth a guard: the sole consumer,
-# dashboard/builders_home.py:214, assigns out["rank"] BEFORE the try that
-# opens at :219, so a raise here escapes _build_home_summary entirely and
+# dashboard/builders_home.py `_build_home_summary`, assigns out["rank"] BEFORE the try that
+# follows it, so a raise here escapes _build_home_summary entirely and
 # the whole home payload fails rather than degrading to the graceful
 # unranked placeholder that :393-397 exists to supply.
 
@@ -272,7 +272,7 @@ def test_read_never_raises_for_any_hostile_wire_type():
 def test_home_rank_payload_survives_a_hostile_ranked_entry():
     """The consumer contract this guard actually protects.
 
-    dashboard/builders_home.py:393-397 maps a None read to the graceful
+    dashboard/builders_home.py `_home_rank_identity` maps a None read to the graceful
     unranked placeholder. Asserted here because the raise escaped the home
     builder's own try, so the failure was the whole payload, not one field.
     Since s144 a junk count no longer makes the read None, so the None path

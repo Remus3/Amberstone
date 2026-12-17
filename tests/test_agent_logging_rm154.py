@@ -99,7 +99,7 @@ def test_agent_logs_to_a_file(name):
     assert handlers, (
         f"tools/{name} configures no FileHandler - under pythonw.exe every "
         "print() and stderr record it emits is discarded. Precedent: "
-        "tools/liveclient_relay.py:41-51."
+        "the `logging.basicConfig` call in tools/liveclient_relay.py."
     )
     stem = Path(name).stem
     assert f"{stem}.log" in src, (
@@ -163,7 +163,8 @@ def test_agent_refuses_to_start_tokenless(name):
         f"tools/{name} resolves an auth token but starts anyway when it is "
         "blank. LEDGER 1183 made the blank case reachable; without a "
         "log.error(...) + sys.exit(2) guard every request 401s silently. "
-        "Precedent: tools/liveclient_relay.py:218-224."
+        "Precedent: the `if not TOKEN` guard under `__main__` in"
+        " tools/liveclient_relay.py."
     )
 
 

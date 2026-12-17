@@ -34,11 +34,8 @@ import pytest
 from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_check
 
-_LOCAL = "local"
-
 # file -> (verify-off sites, what the peer is). Exact: a new site, or a removed one, fails until the row is updated.
 _CENSUS: dict[str, tuple[int, str]] = {
-    "coaches/_base_coach.py": (2, "Live Client :2999 on GAME_HOST (self-signed Riot cert)"),
     "core/lcu_events.py": (2, "LCU websocket on the game host (self-signed Riot cert)"),
     "core/lcu_pool.py": (2, "LCU / :2999 loopback readers (self-signed Riot cert)"),
     "core/replay_camera.py": (2, "Live Client replay API https://127.0.0.1:2999"),
@@ -74,12 +71,9 @@ _CENSUS: dict[str, tuple[int, str]] = {
 }
 
 # census file -> {public host literal: reason it is not a verify-off peer}. A host listed here is fetched with a
-# context that verifies, or by a client that takes no ssl context at all.
-_PUBLIC_HOST_OK: dict[str, dict[str, str]] = {
-    "coaches/_base_coach.py": {
-        "api.anthropic.com": "the Anthropic SDK client; make_ssl_ctx() is handed only to the :2999 fetch",
-    },
-}
+# context that verifies, or by a client that takes no ssl context at all. Empty since S144-P-1105: its one row,
+# coaches/_base_coach.py, left the census when its dead verify-off :2999 helper was removed.
+_PUBLIC_HOST_OK: dict[str, dict[str, str]] = {}
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 _URL = re.compile(r"\b(?:https?|wss?)://(\[[0-9a-fA-F:]+\]|[^/\s:\"'{}<>)\[\]]+)")

@@ -74,7 +74,7 @@ THE PINNED DETECTABLE SIGNATURE (content-level, positive proof)
     rather than guessing.
 
 USAGE
-    python tools/hz_shadow_arena_contamination.py --report
+    python tools/hz_shadow_arena_contamination.py
     python tools/hz_shadow_arena_contamination.py --flag --source <backup> --backup <path>
 
 Writes are atomic (core.polled_json.atomic_write_bytes) and byte-preserving for every row that is
@@ -230,11 +230,6 @@ def sr_derived_reason(row: object) -> Optional[str]:
         if reader(row) == sr_value:
             return axis
     return None
-
-
-def is_sr_derived_arena_row(row: object) -> bool:
-    """True when ``row``'s precompute column is proven SR content."""
-    return sr_derived_reason(row) is not None
 
 
 def is_flagged(row: object) -> bool:

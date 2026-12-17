@@ -5,16 +5,17 @@ machine-wide `ANTHROPIC_API_KEY` env var and the gitignored repo-root file
 `API-Key-Claude.txt`. The operator rotated the key into the env and deleted
 the file. Seven consumers read the key and they did NOT agree on precedence:
 
-  * `main.py:46`                      env first, file fallback  (correct)
-  * `coach_integration/_coach.py:50`  env only                  (correct)
+  * `main.py` (the key-load block)    env first, file fallback  (correct)
+  * `coach_integration/_coach.py`     env only                  (correct)
   * `coaches/_base_coach.py`          FILE first                (flipped here)
   * `agents/agent7_context/warm_session.py`  FILE first         (flipped here)
   * `coaches/tft_pbe_coach.py`        FILE first                (flipped here;
                                       deleted by RM-292 (b), unreachable)
-  * `app/_game_lifecycle.py:315`      FILE first  (FROZEN - flipped 2026-09-29
-                                      under an explicit, edit-scoped operator
+  * `app/_game_lifecycle.py`          FILE first  (FROZEN - flipped 2026-09-29
+    `_try_read_api_key`               under an explicit, edit-scoped operator
                                       approval; it was the last file-first read)
-  * `dashboard/routes_coach.py:185`   FILE ONLY - a LIVE BUG
+  * `dashboard/routes_coach.py`       FILE ONLY - a LIVE BUG (fixed here; it now
+                                      calls `read_api_key`)
 
 RM-487 sibling sweep (2026-10-03) added two more:
   * `performance_tracker.py` save_rating   FILE ONLY (now read_api_key)
@@ -147,8 +148,8 @@ def _load_game_lifecycle(app_dir: Path, monkeypatch) -> str:
     the passthrough -> private hop is genuinely exercised.
 
     Stated precisely, because the obvious stronger claim is not supported: the
-    `app/__init__.py:221-222` wrapper above the passthrough is NOT covered here.
-    Stubbing `app.OverlayApp._try_read_api_key` leaves this file fully green, so
+    `OverlayApp._try_read_api_key` wrapper in `app/__init__.py` above the
+    passthrough is NOT covered here. Stubbing `app.OverlayApp._try_read_api_key` leaves this file fully green, so
     that outermost hop rests on inspection of a one-line delegation, not on a
     test. Do not read this adapter as pinning the whole chain.
     """

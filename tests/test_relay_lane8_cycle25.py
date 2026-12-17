@@ -8,11 +8,12 @@ and reproduced RED before the fix landed.
 
 Trust boundary, stated explicitly because it bounds the severity of all of
 this: ``do_POST`` auth-gates every one of these handlers
-(``vision_server/_http.py:195``) and the server binds ``127.0.0.1`` by default
-(``vision_server/__init__.py:68``). The realistic attacker is therefore NOT an
+(``vision_server/_http.py``) and the server binds ``127.0.0.1`` by default
+(``vision_server._bind_host``). The realistic attacker is therefore NOT an
 anonymous remote caller - it is a sibling agent on its own release cadence
 sending a shape the relay never expected, which is precisely the wording
-``core/liveclient_cache.py:212-214`` already uses for the same seam.
+the listener-failure comment in ``core/liveclient_cache.py`` already uses for
+the same seam.
 """
 from __future__ import annotations
 
@@ -96,11 +97,11 @@ class RawDecodeErrorIsNotEchoed(_RelayTestBase):
 
 # -- W2: the shape guard the sibling module already has ---------------------
 class NonObjectBodyIsRejected(_RelayTestBase):
-    """``vision_server/_frame.py:231`` carries this exact guard with an AUDIT
+    """``vision_server._frame.handle_upload_frame`` carries this exact guard with an AUDIT
     comment from cycle 20 ("a body that is valid JSON but not an object -
     [1,2], "x", 5 - decoded fine and then died on .get below"). Both relay
-    upload paths were left without it, even though the self-read path at
-    ``_relay.py:132`` and ``:156`` validates the very same shape - an
+    upload paths were left without it, even though the self-read path
+    (``_relay._maybe_self_read`` over ``_fetch_liveclient_direct``) validates the very same shape - an
     asymmetry inside one module that shows this is an omission, not a choice.
     """
 
@@ -444,12 +445,12 @@ class ResultLookupDoesNotHandOutSharedState(_RelayTestBase):
     mutated the result corrupted the store for every later reader.
     ``get_latest_lcu`` beside it already copies.
 
-    SCOPE, stated so a later reader does not over-trust this: the function has
-    ZERO production callers today and is not re-exported by
-    ``vision_server/__init__.py`` - ``_http.py:143`` hand-rolls the same
-    lookup inline. This fix closes a latent API hazard; it changes no live
-    behaviour until something calls it. The duplication itself is filed as
-    RM-266.
+    SCOPE, as written at the time (history, not a live claim): the function
+    had no production caller and ``_http.py`` hand-rolled the same lookup
+    inline, so the fix closed a latent API hazard. RM-266 then made the
+    ``/lcu-cmd-result`` GET in ``vision_server/_http.py`` call
+    ``lcu_get_result`` as the one lookup, so the copy now protects a live
+    caller.
     """
 
     def test_mutating_the_returned_result_does_not_corrupt_the_store(self):

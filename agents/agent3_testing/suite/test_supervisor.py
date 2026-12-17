@@ -26,8 +26,8 @@ MODE_DBS = [f"{m}.db" for m in PHASE3_MODES]
 def _require_populated_mode_dbs() -> None:
     """Skip when this checkout has no POPULATED mode DBs.
 
-    RM-170 (2026-08-06): ``data/db/*.db`` is gitignored (`.gitignore:32`
-    ``**/*.db``), so it is machine-local history, not repo content. A fresh
+    RM-170 (2026-08-06): ``data/db/*.db`` is gitignored (the
+    ``**/*.db`` rule in .gitignore), so it is machine-local history, not repo content. A fresh
     clone has none, and a git WORKTREE gets none either - the first supervisor
     boot in that tree calls ``init_all_dbs()`` and creates EMPTY schemas. The
     two assertions below are about a one-time historical ETL

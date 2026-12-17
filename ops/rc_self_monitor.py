@@ -36,13 +36,9 @@ _DEFAULT_PROFILE: Dict[str, Any] = {
     "enabled":                      False,
     "resume_on_boot":               False,
     "auto_retry":                   True,
-    "max_restart_attempts":         5,
-    "restart_window_seconds":       120,
-    "restart_cooldown_seconds":     300,
     "max_hot_reload_attempts":      3,
     "screen_validation_enabled":    False,
     "screen_validation_interval_s": 30,
-    "safe_live_patch_only":         True,
     "incident_log_retention_days":  7,
     "remediation_ladder":           _LADDER,
     "allowed_hot_reload_modules": [
@@ -532,31 +528,6 @@ class SelfMonitor:
         except Exception:  # noqa: BLE001
             pass
         return None
-
-    def _supervisor_awaiting_first_heartbeat(self) -> bool:
-        """[legacy - not called internally; retained for external introspection]
-        True if supervisor status.json says awaiting_first_heartbeat=True."""
-        status = self._read_supervisor_status()
-        if status is None:
-            return False
-        return bool(status.get("awaiting_first_heartbeat", False))
-
-    def _supervisor_expected_pid(self) -> Optional[int]:
-        """[legacy - not called internally; retained for external introspection]
-        Return expected_pid from supervisor status.json, or None if unavailable."""
-        status = self._read_supervisor_status()
-        if status is None:
-            return None
-        v = status.get("expected_pid")
-        return int(v) if v is not None else None
-
-    def _supervisor_state_str(self) -> str:
-        """[legacy - not called internally; retained for external introspection]
-        Return supervisor_state string from status.json, or '' if unavailable."""
-        status = self._read_supervisor_status()
-        if status is None:
-            return ""
-        return str(status.get("supervisor_state") or "")
 
     # -- Health check ----------------------------------------------------------
     #

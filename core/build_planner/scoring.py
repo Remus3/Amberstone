@@ -1,7 +1,7 @@
 """core.build_planner.scoring - transparent weighted build scorer (WP-C2).
 
-Implements the master-plan WP-C2 formula (docs/OVERLAY_BUILD_MASTER_PLAN.md
-line 184):
+Implements the master-plan WP-C2 formula (WP-C2 work package; its spec is
+docs/specs/WP_C2_SPEC.md):
 
     Score = w_dps  * DS_dps(set,target)
           + w_cohes* cohesion(set)
@@ -61,7 +61,7 @@ from core.build_planner.kit_synergy import synergy_score
 # --------------------------------------------------------------------------- #
 # Stage definition.
 #
-# WHY these cutoffs: the master plan (line 184) only specifies "early vs late"
+# WHY these cutoffs: the master plan (WP-C2) only specifies "early vs late"
 # weight shifts, not exact clocks. ~10 min / 2 completed items is the standard
 # League laning->mid boundary; ~22 min / 4 items is the mid->late boundary
 # (3-4 item powerspike). owned_count OR clock crossing the boundary advances

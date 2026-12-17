@@ -16,7 +16,7 @@ What the sites are, so a reader does not have to re-derive them:
   edited, pinned by name. Two cross-repo byte-pinned files carry one row each (``ops/loop/slots.py``,
   ``ops/loop/winmutex.py``): counted, never edited. No row sits in the packaging-owned ``ops/launcher`` tree.
 - ``ops/loop/loop_controller.py`` (43), ``tools/stop_claim_gate.py`` (21), ``docs/_rescore/aggregation_sweep.py`` (15)
-  and ``tools/truth_gate.py`` (14) carry the most.
+  and ``tools/truth_gate.py`` (13, tied with the two ``docs/_rsc_score`` calibrators) carry the most.
 
 The sites are counted, not annotated, on purpose: a return annotation is a signature change that has to be exactly
 right at each of 466 functions (many return a dict shaped by a data file), the repo does not run a type checker over
@@ -101,7 +101,7 @@ _CENSUS = {
     "dashboard/routes_vision_calibrator.py": 2,
     "docs/_rescore/aggregation_sweep.py": 15,
     "docs/_rescore/band_recompute.py": 9,
-    "docs/_rescore/tally.py": 8,
+    "docs/_rescore/tally.py": 7,
     "docs/_rsc_score/calibrate.py": 13,
     "docs/_rsc_score/calibrate_rep.py": 13,
     "game_reader/mode_router.py": 1,
@@ -135,7 +135,7 @@ _CENSUS = {
     "ops/loop/usage_cause.py": 7,
     "ops/loop/winmutex.py": 1,
     "ops/migrate/e_move_helpers.py": 6,
-    "performance_tracker.py": 13,
+    "performance_tracker.py": 11,
     "scripts/audit_ddragon_items.py": 1,
     "scripts/data_pipeline.py": 5,
     "scripts/discover_champion_codes.py": 2,
@@ -161,7 +161,6 @@ _CENSUS = {
     "tools/ds_feed_watch.py": 3,
     "tools/gated_b29_window_parity.py": 1,
     "tools/gated_lx11_minimap_check.py": 3,
-    "tools/gated_vision_pillow.py": 1,
     "tools/hotfix_kaisa_aram_ashe_sr_item263.py": 1,
     "tools/hotfix_sibling_pollution_item269.py": 2,
     "tools/inbox_responder_runner.py": 2,
@@ -186,14 +185,14 @@ _CENSUS = {
     "tools/sibling_sweep_ci.py": 1,
     "tools/stop_claim_gate.py": 21,
     "tools/tft_cv_accuracy.py": 4,
-    "tools/truth_gate.py": 14,
+    "tools/truth_gate.py": 13,
     "tools/vision_atlas_validate.py": 4,
 }
 
 # Exact shape splits over the 465 sites.
 _ASYNC = 2
 _METHODS = 53
-_RETURNS_VALUE = 411
+_RETURNS_VALUE = 406
 _GENERATORS = 10
 _DECORATED = 7
 
@@ -271,8 +270,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 464
-    assert len(_CENSUS) == 131
+    assert sum(_CENSUS.values()) == 459
+    assert len(_CENSUS) == 130
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -317,7 +316,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 464
+    assert total == 459
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_returns == _RETURNS_VALUE
@@ -337,7 +336,7 @@ def test_the_ann201_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 464
+    assert len(found) == 459
 
 
 def test_probe_flags_the_unannotated_public_def_but_not_the_near_misses():

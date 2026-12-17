@@ -29,7 +29,6 @@ from agents.daemon_slayer.effects import CallContext, collect_effects
 
 SUNDERED_SKY = "6610"
 TRINITY_FORCE = "3078"
-LICH_BANE = "3100"
 WITS_END = "3091"
 
 

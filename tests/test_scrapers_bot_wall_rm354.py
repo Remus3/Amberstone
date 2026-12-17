@@ -18,7 +18,8 @@ TARGET BEHAVIOUR these tests are written against:
      existing cache file is byte-identical to what it was, `_last_fetch.json`
      records a non-"ok" status naming the reason, and `fetch` raises.
   B  The raise is a `RuntimeError` subclass, because the one production caller
-     (`agents/agent2_backend/pipeline/orchestrator.py:149` and `:162`) already
+     (`agents/agent2_backend/pipeline/orchestrator.py`, its `_SOURCE_ERRORS`
+     tuple around the per-source `fetch_champion` calls) already
      catches `RuntimeError` from `fetch` - an interstitial therefore takes the
      same per-source degradation path an HTTP 500 always did, with no caller
      change.
@@ -85,7 +86,7 @@ class _ScraperTestCase(unittest.TestCase):
         """Build a scraper wired to a stub client, with robots pre-resolved.
 
         `_robots_loaded = True` with `_robots = None` is the module's own
-        permissive fallback (`_base.py:132-133`), so `can_fetch` answers True
+        permissive fallback (`_load_robots` in lib/scrapers/_base.py), so `can_fetch` answers True
         without a second network call - these tests are about the body gate,
         not about robots.
         """
@@ -180,7 +181,7 @@ class TestBotWallDoesNotDestroyTheCache(_ScraperTestCase):
         self.assertFalse(scraper.cache_path("annie_sr").exists())
 
     def test_the_raise_is_a_runtimeerror_subclass_for_the_orchestrator(self):
-        """B - `orchestrator.py:149` / `:162` catch RuntimeError, not Exception."""
+        """B - the orchestrator's `_SOURCE_ERRORS` catches RuntimeError, not Exception."""
         scraper = self._scraper(_BOT_WALL)
         with self.assertRaises(scrapers_base.UnacceptableBody) as ctx:
             scraper.fetch("lol/annie/build/", cache_key="annie_sr")

@@ -128,7 +128,10 @@ def resolve_worktree_base(env=None, config: Path | None = None,
         return Path(override)
     try:
         doc = json.loads(Path(config or WORKTREE_CONFIG).read_text(encoding="utf-8"))
-        base = str(doc.get("base") or "").strip() if isinstance(doc, dict) else ""
+        raw = doc.get("base") if isinstance(doc, dict) else None
+        # A non-string base (5, true, a list) reads as absent: str() of it
+        # would be a relative path resolved against the launcher's cwd.
+        base = raw.strip() if isinstance(raw, str) else ""
     except (OSError, ValueError):
         base = ""
     if base:
@@ -249,14 +252,20 @@ def command_path(lane: str, root: Path | None = None) -> Path:
 
 
 def _git(args, cwd=None, timeout=120, input=None):  # noqa: A002 - subprocess kwarg
-    return subprocess.run(
+    # Bytes in, explicit decode out: a text-mode stdin would send each "\n" of INPUT as "\r\n" on Windows, and
+    # a path name may hold one (RM-481, S144-P-1076). The decode keeps what text=True gave: universal newlines.
+    proc = subprocess.run(
         ["git", *args], cwd=str(cwd) if cwd else None,
-        # RM-830: git writes path names as UTF-8; through the locale a
-        # non-ASCII name was mojibake, or faulted the reader (stdout None).
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=timeout, check=False,
-        creationflags=_NO_WINDOW, input=input,
+        capture_output=True, timeout=timeout, check=False,
+        creationflags=_NO_WINDOW, input=None if input is None else input.encode("utf-8"),
     )
+    return subprocess.CompletedProcess(proc.args, proc.returncode, _git_text(proc.stdout), _git_text(proc.stderr))
+
+
+def _git_text(raw: bytes) -> str:
+    # RM-830: git writes path names as UTF-8; through the locale a
+    # non-ASCII name was mojibake, or faulted the reader (stdout None).
+    return raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _pinned_lf_paths(wt: Path) -> list[str]:

@@ -45,8 +45,8 @@ def test_load_jsonl_skips_bad_lines(tmp_path):
 
 
 def test_known_fields_are_the_eight_coach_shadow_numerics():
-    # coaches/aram_coach.py:513 (_ARAM_SHADOW_FIELDS) and
-    # coaches/arena_coach.py:1122 (SHADOW_FIELDS) both register these eight.
+    # coaches/aram_coach.py (`Coach._ARAM_SHADOW_FIELDS`) and
+    # coaches/arena_coach.py (`ArenaVisionReader.SHADOW_FIELDS`) both register these eight.
     assert set(rep.KNOWN_FIELDS) == {
         "ally_1_hp", "ally_2_hp", "ally_3_hp", "ally_4_hp",
         "gold", "level", "cs", "kda",

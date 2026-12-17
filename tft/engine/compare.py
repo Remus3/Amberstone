@@ -16,6 +16,13 @@ handed back unchecked, so every Unit field read here is checked here: a junk
 api drops the unit, a junk star counts as 1 (and never past MAX_STAR), a junk
 or negative cost falls back to the set data's (no cost = no gold value) and
 only text item entries count. Never raises on junk boards or player keys.
+
+Unwired: no runtime module imports this one (measured 2026-12-16; only the
+tests/test_tft_engine_compare*.py files do, and dashboard/routes_tft.py
+serves comps, milestones, recommend and compbook but no compare route).
+tests/test_tft_engine_compare_unwired_s144p1219.py re-checks this line
+against the import graph, so wiring the module fails it until the line is
+dropped.
 """
 from __future__ import annotations
 

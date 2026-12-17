@@ -172,6 +172,16 @@ def _config_enabled(cfg: Optional[dict]) -> bool:
             and bool(endpoint.strip()))
 
 
+def _config_text(value: object) -> str:
+    """Return a config value as text: a string as is, anything else as ""."""
+    # Null, a number, a boolean, a list or an object reads as "" - the same as
+    # a key left empty (S144-P-1256). `str()` used to turn `"tier_param": null`
+    # into the query key "None" and `5` into "5", so the tier rode in a
+    # parameter the operator never wrote, while the template promised
+    # "empty = tier".
+    return value if isinstance(value, str) else ""
+
+
 def _config_identity(cfg: Optional[dict]) -> str:
     """Short stable digest of the RESOLVED endpoint identity.
 
@@ -192,8 +202,8 @@ def _config_identity(cfg: Optional[dict]) -> str:
     if not isinstance(cfg, dict):
         return "-"
     raw = "\x00".join((
-        str(cfg.get("endpoint", "")),
-        str(cfg.get("tier_param", "")),
+        _config_text(cfg.get("endpoint", "")),
+        _config_text(cfg.get("tier_param", "")),
     ))
     return hashlib.blake2s(raw.encode("utf-8", "replace"), digest_size=8).hexdigest()
 
@@ -496,8 +506,8 @@ def fetch_rows(
                 return None
     try:
         url = _build_url(
-            str(cfg.get("endpoint", "")),
-            str(cfg.get("tier_param", "")),
+            _config_text(cfg.get("endpoint", "")),
+            _config_text(cfg.get("tier_param", "")),
             t, m,
         )
         raw = _http_get_json(url)

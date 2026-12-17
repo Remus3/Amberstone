@@ -76,7 +76,7 @@ function payloadOf(block) {
  * The BASENAME of a worktree path, and nothing more.
  *
  * Split on BOTH separators - the payload is written by python on Windows
- * (ops/loop/lanes.py:384-387 stores `str(wt)`) and may arrive in either form -
+ * (`try_acquire_lane` in ops/loop/lanes.py stores `str(wt)`) and may arrive in either form -
  * then take the last NON-EMPTY segment so a trailing separator does not yield
  * an empty tail. Returns null rather than a path for every unusable shape.
  */

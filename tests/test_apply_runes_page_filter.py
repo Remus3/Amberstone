@@ -6,7 +6,8 @@ Item 210 (2026-05-27): operator-reported "runes not pushing during champ
 select for the selected champ". Root cause = the prior filter only
 matched "RC: " (colon+space). The stuck LCU page on the operator's
 account was named "RC Experimental - Vayne" (legacy em-dash + "RC "
-prefix from dashboard/routes_loadout.py:120). With the account's
+prefix, written by the dashboard/routes_loadout.py "RC ..." page-name
+path that item 213 later removed). With the account's
 3-slot limit + all 3 slots full + the DELETE filter missing the legacy
 name, POST /lol-perks/v1/pages 4xx'd silently for every rune apply.
 

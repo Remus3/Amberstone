@@ -22,8 +22,10 @@ HOW THE FAULT IS INJECTED (PORTABLY)
 ------------------------------------
 No held-handle trick (see tests/test_atomic_write_fault_injection_is_portable).
 The ``Path`` write methods are patched to write a PARTIAL temp file and then
-raise, which is what a disk-full write actually leaves behind; the rename arm
-patches ``Path.replace`` to raise for a ``.tmp`` source. Both arms count their
+raise, which is what a disk-full write actually leaves behind; every writer
+here now goes through core.polled_json (RM-1125, RM-258, RM-1418), so the
+rename arm patches its ``_replace_with_retry`` to raise for a ``.tmp`` source
+under ``tmp_path``. Both arms count their
 firings and every test asserts the fault FIRED, so a writer that routes around
 the patched boundary fails loudly instead of passing vacuously. Nothing here
 depends on the host OS.
@@ -56,11 +58,17 @@ class _Fault:
 
 # RM-464: a ``.tmp`` NAME is not a scope - every atomic writer in the tree
 # writes a ``*.tmp`` scratch, so a class-level patch keyed on the suffix alone
-# faulted any such write anywhere in the process. Both arms are now scoped to
-# ``tmp_path`` by scoped_path_fault (armed control outside it); the ``.tmp``
-# check still selects WHICH in-scope write fails. ``expect_fire=False`` because
-# each test asserts ``fault.fired`` itself and a writer uses only one of
+# faulted any such write anywhere in the process. The write arm is scoped to
+# ``tmp_path`` by scoped_path_fault (armed control outside it) and the rename
+# arm below by a ``tmp_path in src.parents`` check; the ``.tmp`` check still
+# selects WHICH in-scope write fails. ``expect_fire=False`` because each test
+# asserts ``fault.fired`` itself and a writer uses only one of
 # write_bytes / write_text.
+#
+# S144-P-1132: the ``Path.replace`` arm (``replace_fails``) and the ``fault``
+# fixture that paired it with this one lost their last test when RM-1418 moved
+# merge_refresh_builds onto core.polled_json; both were removed rather than
+# left as an arm no writer can reach.
 
 @pytest.fixture
 def write_fails(tmp_path):
@@ -84,26 +92,6 @@ def write_fails(tmp_path):
     with scoped_path_fault("write_bytes", tmp_path, _write_bytes, expect_fire=False), \
             scoped_path_fault("write_text", tmp_path, _write_text, expect_fire=False):
         yield fault
-
-
-@pytest.fixture
-def replace_fails(tmp_path):
-    """The temp write succeeds; renaming it over the target raises."""
-    fault = _Fault()
-
-    def _replace(real, self, target):
-        if self.name.endswith(".tmp"):
-            fault.fired += 1
-            raise PermissionError(5, "Access is denied (injected)")
-        return real(self, target)
-
-    with scoped_path_fault("replace", tmp_path, _replace, expect_fire=False):
-        yield fault
-
-
-@pytest.fixture(params=["write", "replace"])
-def fault(request):
-    return request.getfixturevalue(f"{request.param}_fails")
 
 
 def _assert_clean_failure(excinfo, fault, directory, target, original: bytes):
@@ -166,6 +154,18 @@ def test_merge_refresh_builds_write_json_lf_cleans_up(tmp_path, polled_fault):
     _assert_clean_failure(excinfo, fault, tmp_path, target, _ORIGINAL)
 
 
+def test_wakeup_prune_atomic_write_cleans_up(tmp_path, polled_fault):
+    # RM-1418 listed this writer above and in the temp-name test but gave it
+    # no failure-path case (S144-P-1132): a regression back to a bare
+    # `<name>.tmp` + Path.replace with no cleanup would have passed here.
+    fault = polled_fault
+    target = tmp_path / "WAKEUP_NOTES.md"
+    target.write_bytes(_ORIGINAL)
+    with pytest.raises(OSError, match=r"\(injected\)") as excinfo:
+        wp._atomic_write(target, "# WAKEUP\n\nkept\n")
+    _assert_clean_failure(excinfo, fault, tmp_path, target, _ORIGINAL)
+
+
 def test_gen_state_schema_main_cleans_up(tmp_path, monkeypatch, polled_fault):
     # RM-258: main() writes through core.polled_json, so its rename arm is
     # polled_json's (the pair hz_mismatch_diagnose takes below).
@@ -185,11 +185,10 @@ def test_gen_state_schema_main_cleans_up(tmp_path, monkeypatch, polled_fault):
 def polled_replace_fails(tmp_path, monkeypatch):
     """The core.polled_json rename raises for a ``.tmp`` source under tmp_path.
 
-    RM-258: hz_mismatch_diagnose.write_markdown now writes through
-    core.polled_json, whose rename is ``os.replace`` inside
-    ``_replace_with_retry``, so the ``Path.replace`` arm above never reaches
-    it. This arm faults that boundary instead; the cleanup asserted is
-    polled_json's."""
+    RM-258: every writer in this file now writes through core.polled_json,
+    whose rename is ``os.replace`` inside ``_replace_with_retry``, so a
+    ``Path.replace`` patch never reaches it. This arm faults that boundary
+    instead; the cleanup asserted is polled_json's."""
     from core import polled_json
 
     fault = _Fault()

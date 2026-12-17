@@ -127,7 +127,7 @@ _CENSUS = {
     "ops/rc_self_monitor.py": 10,
     "ops/rc_state_validator.py": 4,
     "ops/rc_supervisor.py": 25,
-    "performance_tracker.py": 5,
+    "performance_tracker.py": 4,
     "scripts/fetch_cdragon_pbe.py": 1,
     "scripts/fetch_external_tft_meta.py": 3,
     "scripts/postmortem_analyze.py": 7,
@@ -187,7 +187,7 @@ _FROZEN_ROWS = {"app/__init__.py", "app/_state_authority.py", "ops/rc_supervisor
 
 _DIR_TOTALS = {
     "agents": 219, "app": 2, "coach_integration": 6, "coaches": 20, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
-    "ops": 67, ".": 6, "scripts": 22, "tft": 32, "tools": 88,
+    "ops": 67, ".": 5, "scripts": 22, "tft": 32, "tools": 88,
 }
 
 
@@ -258,7 +258,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 488
+    assert sum(_CENSUS.values()) == 487
     assert len(_CENSUS) == 121
     dirs = Counter()
     for rel, n in _CENSUS.items():
@@ -284,7 +284,7 @@ def test_every_site_is_an_overlong_ascii_line():
         assert line.isascii(), f"{rel}:{row} is not ASCII, so len() is not ruff's width"
         assert len(line) > _LIMIT, f"{rel}:{row} is {len(line)} characters, not over {_LIMIT}"
         kinds[_line_kind(source, row)] += 1
-    assert dict(kinds) == {"string": 389, "comment": 61, "code": 37, "trailing": 1}
+    assert dict(kinds) == {"string": 388, "comment": 61, "code": 37, "trailing": 1}
 
 
 def test_rule_is_ignored_in_ruff_toml():

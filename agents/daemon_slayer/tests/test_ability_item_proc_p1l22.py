@@ -68,7 +68,6 @@ MALIGNANCE_ARAM_MIRROR = "223118"
 
 # Per-AA on-hit (NOT ability-triggered) - used as the contrast control.
 WITS_END = "3091"
-BOTRK = "3153"
 
 
 def _snap() -> DataSnapshot:

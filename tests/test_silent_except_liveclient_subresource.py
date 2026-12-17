@@ -1,14 +1,14 @@
 # arch: regression - live-client subresource reads must be falsifiable | section=vision | frozen=no
 """Silent-except triage BATCH 3 / finding A4.
 
-`game_reader/poller.py:250-253` `_get` does NOT swallow - it lets urllib raise.
+`game_reader/poller.py` `_get` does NOT swallow - it lets urllib raise.
 That makes the four handlers in the rune / ability readers of
 `game_reader/snapshot_normalizer.py` the SOLE swallow point for a 404,
 endpoint rename or auth change on the Live Client subresources
 `/activeplayerrunes`, `/playermainrunes?summonerName=` and
 `/activeplayerabilities`.
 
-Those fields feed live coach prompts directly (`coaches/aram_coach.py:350, 352`),
+Those fields feed live coach prompts directly (the `_SYSTEM` prompt in `coaches/aram_coach.py`),
 so a permanently-404ing endpoint degrades every coach prompt with zero operator
 signal. These tests fail while the failure is logged at DEBUG only: caplog is
 pinned to WARNING so a DEBUG line cannot satisfy them.

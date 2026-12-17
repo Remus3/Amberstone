@@ -67,7 +67,7 @@ _CENSUS = {
     "agents/agent2_backend/pipeline/orchestrator.py": 4,
     "agents/agent2_backend/win_reconcile.py": 1,
     "agents/agent4_coach_mentor/analyzer.py": 3,
-    "agents/daemon_slayer/augments.py": 2,
+    "agents/daemon_slayer/augments.py": 1,
     "agents/daemon_slayer/cli.py": 2,
     "agents/daemon_slayer/stats.py": 1,
     "agents/supervisor.py": 1,
@@ -99,7 +99,6 @@ _CENSUS = {
     "core/resolved_wr.py": 2,
     "core/riot_api_cache.py": 4,
     "core/self_cast_log.py": 3,
-    "core/skins.py": 1,
     "core/vision_profiles.py": 1,
     "core/vision_tesseract.py": 1,
     "core/vision_tracker.py": 1,
@@ -111,7 +110,7 @@ _CENSUS = {
     "docs/_overlap/tally_overlap.py": 1,
     "docs/_rescore/aggregation_sweep.py": 11,
     "docs/_rescore/band_recompute.py": 5,
-    "docs/_rescore/tally.py": 4,
+    "docs/_rescore/tally.py": 3,
     "docs/_rsc_score/calibrate.py": 10,
     "docs/_rsc_score/calibrate_rep.py": 11,
     "docs/_rsc_score/tally_ab.py": 7,
@@ -181,7 +180,7 @@ _CENSUS = {
     "ops/phase3_setup.py": 2,
     "ops/rc_supervisor.py": 3,
     "ops/rc_transactional_deploy.py": 9,
-    "performance_tracker.py": 10,
+    "performance_tracker.py": 8,
     "scripts/audit_api_surface.py": 2,
     "scripts/audit_ddragon_items.py": 2,
     "scripts/build_carry_benchmarks.py": 2,
@@ -457,7 +456,7 @@ _CENSUS = {
     "tools/session_checklist.py": 1,
     "tools/session_intent.py": 1,
     "tools/session_steer.py": 1,
-    "tools/shadow_archive_split.py": 3,
+    "tools/shadow_archive_split.py": 2,
     "tools/sibling_name_sweep.py": 3,
     "tools/sibling_sweep_ci.py": 6,
     "tools/slice_orchestrator.py": 9,
@@ -478,14 +477,14 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1169
-_FILES = 417
+_TOTAL = 1163
+_FILES = 416
 _TOP_DIRS = {
-    "tools": 673, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 12, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 672, "ops": 178, "scripts": 87, "core": 63, "docs": 52, "tft": 52, "agents": 20, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1169, "module_level": 1167, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
-    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1020,
+    "name_token": 1163, "module_level": 1161, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1017,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.

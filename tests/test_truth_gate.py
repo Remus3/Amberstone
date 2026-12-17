@@ -379,7 +379,7 @@ def _refused(monkeypatch, argv, which=None):
     monkeypatch.setattr(truth_gate, "IS_WINDOWS", True)
     if which is not None:
         monkeypatch.setattr(truth_gate, "_path_which", which)
-    return truth_gate.refused_head(argv)
+    return truth_gate.launch_argv(argv)[1]
 
 
 def test_refused_head_literal_path(monkeypatch):
@@ -412,9 +412,9 @@ def test_refused_head_sees_the_command_behind_a_gate_wrapper(monkeypatch):
 
 @pytest.mark.skipif(os.name != "nt", reason="%VAR% expansion is Windows-only")
 def test_refused_head_after_percent_var_expansion(monkeypatch):
-    from tools.truth_gate import refused_head, split_cmd
+    from tools.truth_gate import launch_argv, split_cmd
     monkeypatch.setenv("RC_TG_RM757_BAT", r"C:\s\probe.bat")
-    assert refused_head(split_cmd("%RC_TG_RM757_BAT% a"))
+    assert launch_argv(split_cmd("%RC_TG_RM757_BAT% a"))[1]
 
 
 def test_batch_claim_is_refused_without_running(monkeypatch, tmp_path):

@@ -18,13 +18,13 @@ The clock is injected by replacing the module-level ``time`` binding, so no
 test sleeps and the real time module is never mutated.
 
 Verified API surface (nothing here is assumed):
-  dashboard/routes_history.py:83   _serve_home_summary(h)
-  dashboard/routes_history.py:70   _parse_home_mode(path) -> str | None
-  dashboard/routes_history.py:67   _HOME_MODES = {"SR", "ARAM", "ARENA"}
-  dashboard/builders_home.py:185   _build_home_summary(mode_filter=None) -> dict
-  web/js/main.js:3106              _HOME intervalMs: 20000
+  dashboard/routes_history.py   _serve_home_summary(h)
+  dashboard/routes_history.py   _parse_home_mode(path) -> str | None
+  dashboard/routes_history.py   _HOME_MODES = {"SR", "ARAM", "ARENA"}
+  dashboard/builders_home.py    _build_home_summary(mode_filter=None) -> dict
+  web/js/main.js                _HOME intervalMs: 20000
 The stub-handler shape (``path`` attribute + ``_send(status, body, ctype)``)
-mirrors tests/test_routes_post_game_rubric_obj.py:30-37.
+mirrors `_StubHandler` in tests/test_routes_post_game_rubric_obj.py.
 ASCII-only authored content (CLAUDE.md hard rule).
 """
 from __future__ import annotations

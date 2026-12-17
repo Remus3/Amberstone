@@ -8,9 +8,10 @@ with it. The state reader's schedule, which the live path reads, is pinned
 by tests/test_tft_round_schedule_rm855.py.
 
 Before RM-858:
-  tft/tft_live_analysis.py `TftLiveAnalysis._GOD_ROUNDS` (pre-fix :403)
-      hard-coded {(2,4),(3,4),(4,4)} and `_loop` (pre-fix :484) ran a vision
-      cycle every 20 s on those rounds for every set.
+  tft/tft_live_analysis.py `TftLiveAnalysis._GOD_ROUNDS` (the class
+      attribute the fix removed) hard-coded {(2,4),(3,4),(4,4)} and `_loop`
+      (its god-round branch before the fix) ran a vision cycle every 20 s on
+      those rounds for every set.
 
 After RM-858 the reader asks `tft/tft_state_reader.py` `round_schedule()`
 (RM-855), which serves the Set 17 Realm of the Gods tables only for Set 17
@@ -21,18 +22,19 @@ never called `round_schedule`); its cycle assertions pin Set 17 behaviour
 as unchanged. Each Set 18 / unknown-set test fails first on a vision cycle
 the pre-fix reader produced from the Set 17 tables.
 
-Every name used here, cited at the fix tree:
-  tft/tft_live_analysis.py  `TftLiveAnalysis` :401, `_AUGMENT_ROUNDS` :415,
-      `_CAROUSEL_EVENTS` :416, `_is_god_round` :490, `_loop` :500 and the
-      attributes it reads (`_running`, `_force_flag`, `_last_round`,
-      `_last_vision`, `_round_start_time`, `_scanned_planning`,
-      all set in `__init__` :417-426; `_coach_state` via
-      `_is_carousel_or_spectate` :487), the god / augment branch :507, the
-      module-level `time` import :10, and `_run_cycle` :525.
-  tft/tft_state_reader.py  `round_schedule` :271.
-  tft/tft_set.py  `ROOT` :38, `FALLBACK_SET` :42, `ENV_PIN` :43,
-      `clear_live_set` :110, `resolve_set` :140.
-  tft/tft_pbe_data.py  `PVE_ROUNDS` :64, `GOD_ROUNDS` :65.
+Every name used here, named by symbol (a line number drifts the moment the
+file above it is edited):
+  tft/tft_live_analysis.py  the `TftLiveAnalysis` class, its class attributes
+      `_AUGMENT_ROUNDS` and `_CAROUSEL_EVENTS`, the `_is_god_round` static
+      method and `_loop`, and the attributes `_loop` reads (`_running`,
+      `_force_flag`, `_last_round`, `_last_vision`, `_round_start_time`,
+      `_scanned_planning`, all set in `__init__`; `_coach_state` via
+      `_is_carousel_or_spectate`), the god / augment branch of `_loop`, the
+      module-level `time` import, and `_run_cycle`.
+  tft/tft_state_reader.py  `round_schedule`.
+  tft/tft_set.py  `ROOT`, `FALLBACK_SET`, `ENV_PIN`, `clear_live_set` and
+      `resolve_set`.
+  tft/tft_pbe_data.py  `PVE_ROUNDS` and `GOD_ROUNDS`.
 
 Each test writes its own data/meta under tmp_path and points `tft_set.ROOT`
 at it (the RM-855 test's fixture shape, tests/test_tft_round_schedule_rm855.py).

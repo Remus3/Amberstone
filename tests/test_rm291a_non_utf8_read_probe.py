@@ -30,16 +30,20 @@ Each candidate below gets a driver that plants REAL undecodable bytes at the pat
 its enclosing function actually reads, then calls that function. A driver that
 returns has DEGRADED; a driver that lets ``UnicodeDecodeError`` out has RAISED.
 
-Three candidates were kept in the table even though they degrade, because a
+Four candidates were kept in the table even though they degrade, because a
 static scan cannot see WHY and re-deriving that costs another probe run:
 
-  * ``core/aftergame_summary.py:425``   - an outer ``except Exception`` in the
-    same function catches it (returns False, logs).
-  * ``core/league_settings.py:117``     - the read passes ``errors="replace"``,
-    so it cannot raise at all.
-  * ``core/replay_narrative_shadow.py:101`` - outer ``except Exception``.
-  * ``dashboard/routes_diag.py:116``    - BOTH ``errors="replace"`` and an outer
-    ``except Exception`` at line 97.
+  * ``core/aftergame_summary.py`` ``write_to_client_coaching_data`` - an outer
+    ``except Exception`` in the same function catches it (returns False, logs).
+  * ``core/league_settings.py`` ``read_hud_settings`` - the read passes
+    ``errors="replace"``, so it cannot raise at all.
+  * ``core/replay_narrative_shadow.py`` ``log_replay_narrative`` - outer
+    ``except Exception``.
+  * ``dashboard/routes_diag.py`` ``_serve_decisions_log`` - BOTH
+    ``errors="replace"`` and an outer ``except Exception``.
+
+(The 2026-09 ids named these by ``file:line``; the sites are named by symbol
+now, since the lines drifted as readers moved onto shared helpers.)
 
 Keeping them here is the point: they are the false-positive tier the row warned
 about, and this file is the evidence that they were probed rather than assumed.
@@ -59,6 +63,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -119,16 +124,17 @@ def _ds_dir_with_bad_champions(tmp_path):
     return tmp_path
 
 
-def _drive_aram_balance_map(tmp_path, mp):
+def _drive_aram_balance_champions(tmp_path, mp):
     m = importlib.import_module("core.aram_balance_context")
     mp.setattr(m, "_DATA_DIR", _ds_dir_with_bad_champions(tmp_path))
-    m._load_balance_map()
+    m._build_maps()
 
 
-def _drive_aram_balance_grid_map(tmp_path, mp):
+def _drive_aram_balance_patch(tmp_path, mp):
     m = importlib.import_module("core.aram_balance_context")
-    mp.setattr(m, "_DATA_DIR", _ds_dir_with_bad_champions(tmp_path))
-    m._load_balance_grid_map()
+    _plant(tmp_path / "current.txt")
+    mp.setattr(m, "_DATA_DIR", tmp_path)
+    m._build_maps()
 
 
 def _drive_aram_tenacity_map(tmp_path, mp):
@@ -359,42 +365,44 @@ def _drive_deterministic_coaching_patch(tmp_path, mp):
     m._current_patch()
 
 
-# site id -> driver. The id is `file:line` of the read_text call as found by
-# the ast walk, so a reader can go straight to the source.
+# site id -> driver. The id is `file::symbol`: the function the driver calls
+# (a `(suffix)` tells apart two drivers of one function). It names the site by
+# symbol, never by line - the ast walk's original `file:line` ids drifted as the
+# readers moved onto shared helpers, and a position cite cannot be re-found.
 PROBE_SITES = {
-    "core/aftergame_summary.py:425": _drive_aftergame_summary,
-    "core/aram_balance_context.py:64": _drive_aram_balance_map,
-    "core/aram_balance_context.py:183": _drive_aram_balance_grid_map,
-    "core/aram_comp_verdict.py:86": _drive_aram_comp_verdict_patch,
-    "core/aram_item_interaction.py:115": _drive_aram_item_interaction_patch,
-    "core/aram_tenacity_context.py:62": _drive_aram_tenacity_map,
-    "core/arena_augment_playline.py:100": _drive_arena_augment_playline_patch,
-    "core/auto_accept_pref.py:105": _drive_auto_accept_pref,
-    "core/config_validator.py:91": _drive_config_validator,
-    "core/corpus_hygiene.py:66": _drive_corpus_hygiene,
-    "core/daemon_slayer_resolver.py:93": _drive_ds_resolver_load_if_stale,
-    "core/daemon_slayer_resolver.py:146": _drive_ds_resolver_current_patch,
-    "core/daemon_slayer_resolver.py:217": _drive_ds_resolver_non_inventory,
-    "core/daemon_slayer_resolver.py:291": _drive_ds_resolver_load_hp_if_stale,
-    "core/decision_detector.py:723": _drive_decision_detector_list_pending,
-    "core/decision_detector.py:1127": _drive_decision_detector_heartbeat,
-    "core/item_wpa.py:84": _drive_item_wpa_default_items,
-    "core/laning_verdicts.py:152": _drive_laning_verdicts_patch,
-    "core/league_settings.py:117": _drive_league_settings,
-    "core/post_game_rubric.py:193": _drive_post_game_rubric_overrides,
-    "core/replay_history.py:78": _drive_replay_history_champ_index,
-    "core/replay_narrative_shadow.py:101": _drive_replay_narrative_shadow,
-    "core/riot_api.py:100": _drive_riot_api_key,
-    "core/rofl_archive.py:423": _drive_rofl_pull_observations,
-    "core/smoothed_rates_101qq.py:272": _drive_101qq_id_map,
-    "core/smoothed_rates_101qq.py:309": _drive_101qq_records,
-    "core/vision_token.py:56": _drive_vision_token,
-    "coaches/champ_pool_recommender.py:62": _drive_champ_pool_champ_index,
-    "coaches/champ_pool_recommender.py:157": _drive_champ_pool_materialized_kda,
-    "dashboard/routes_diag.py:116": _drive_routes_diag_decisions_log,
-    "dashboard/routes_duo_synergy.py:117": _drive_routes_duo_synergy_tips,
-    "dashboard/routes_pickban.py:128": _drive_routes_pickban_counters,
-    "dashboard/_deterministic_coaching.py:92": _drive_deterministic_coaching_patch,
+    "core/aftergame_summary.py::write_to_client_coaching_data": _drive_aftergame_summary,
+    "core/aram_balance_context.py::_build_maps (champions.json)": _drive_aram_balance_champions,
+    "core/aram_balance_context.py::_build_maps (current.txt)": _drive_aram_balance_patch,
+    "core/aram_comp_verdict.py::_resolve_patch": _drive_aram_comp_verdict_patch,
+    "core/aram_item_interaction.py::_resolve_patch": _drive_aram_item_interaction_patch,
+    "core/aram_tenacity_context.py::_load_tenacity_map": _drive_aram_tenacity_map,
+    "core/arena_augment_playline.py::_resolve_patch": _drive_arena_augment_playline_patch,
+    "core/auto_accept_pref.py::is_enabled": _drive_auto_accept_pref,
+    "core/config_validator.py::_load_json": _drive_config_validator,
+    "core/corpus_hygiene.py::sidecar_has_afk": _drive_corpus_hygiene,
+    "core/daemon_slayer_resolver.py::_load_if_stale": _drive_ds_resolver_load_if_stale,
+    "core/daemon_slayer_resolver.py::_current_patch": _drive_ds_resolver_current_patch,
+    "core/daemon_slayer_resolver.py::_derive_non_inventory_ids": _drive_ds_resolver_non_inventory,
+    "core/daemon_slayer_resolver.py::_load_hp_if_stale": _drive_ds_resolver_load_hp_if_stale,
+    "core/decision_detector.py::DecisionStore.list_pending": _drive_decision_detector_list_pending,
+    "core/decision_detector.py::read_heartbeat": _drive_decision_detector_heartbeat,
+    "core/item_wpa.py::_default_items_json": _drive_item_wpa_default_items,
+    "core/laning_verdicts.py::_resolve_patch": _drive_laning_verdicts_patch,
+    "core/league_settings.py::read_hud_settings": _drive_league_settings,
+    "core/post_game_rubric.py::_load_weights_overrides": _drive_post_game_rubric_overrides,
+    "core/replay_history.py::_load_champ_index": _drive_replay_history_champ_index,
+    "core/replay_narrative_shadow.py::log_replay_narrative": _drive_replay_narrative_shadow,
+    "core/riot_api.py::_get_api_key": _drive_riot_api_key,
+    "core/rofl_archive.py::load_pull_observations": _drive_rofl_pull_observations,
+    "core/smoothed_rates_101qq.py::_build_snapshot (id map)": _drive_101qq_id_map,
+    "core/smoothed_rates_101qq.py::_build_snapshot (records)": _drive_101qq_records,
+    "core/vision_token.py::_resolve": _drive_vision_token,
+    "coaches/champ_pool_recommender.py::_load_champ_index": _drive_champ_pool_champ_index,
+    "coaches/champ_pool_recommender.py::_load_materialized_kda": _drive_champ_pool_materialized_kda,
+    "dashboard/routes_diag.py::_serve_decisions_log": _drive_routes_diag_decisions_log,
+    "dashboard/routes_duo_synergy.py::_load_tips": _drive_routes_duo_synergy_tips,
+    "dashboard/routes_pickban.py::_load_counters_index": _drive_routes_pickban_counters,
+    "dashboard/_deterministic_coaching.py::_current_patch": _drive_deterministic_coaching_patch,
 }
 
 
@@ -422,6 +430,11 @@ def test_probe_covers_every_candidate_site():
     assert len(PROBE_SITES) == 33
     assert len(set(PROBE_SITES.values())) == 33
     for site in PROBE_SITES:
-        rel, _, line = site.rpartition(":")
+        rel, sep, symbol = site.partition("::")
+        assert sep, f"{site} is not a file::symbol id"
         assert (ROOT / rel).is_file(), f"{rel} no longer exists"
-        assert line.isdigit()
+        # `(id map)` style suffixes tell two drivers of one function apart.
+        name = symbol.split(" (", 1)[0].rpartition(".")[2]
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert re.search(rf"^\s*def {re.escape(name)}\(", text, re.M), (
+            f"{rel} no longer defines {name}")

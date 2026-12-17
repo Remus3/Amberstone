@@ -19,8 +19,6 @@ from pathlib import Path
 
 from tests.snapshot_panels._route_match import on_path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-
 _TOAST = "#auto-accept-save-toast"
 
 

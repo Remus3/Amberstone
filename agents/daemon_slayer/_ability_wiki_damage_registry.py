@@ -121,7 +121,6 @@ from typing import Any, Iterator
 
 # --- wiki provenance ---------------------------------------------------------
 
-_WIKI_HOST = "https://wiki.leagueoflegends.com"
 _FETCHED = "2026-07-25"
 
 # (champion_id, key) -> (Template:Data page title, fetch date).

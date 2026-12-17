@@ -56,7 +56,8 @@ BAMIS = "6660"              # Immolate flat 15, component tier
 # (base AD / AP / target max HP), see TargetDependenceTests.
 SHEEN = "3057"              # 100% base AD / 1.5s
 LICH_BANE = "3100"          # 75% base AD + AP ratio / 1.5s
-TRINITY = "3078"            # 200% base AD / 3.0s -> same 66.67/s as Sheen
+# Trinity Force (3078, 200% base AD / 3.0s) ties Sheen at 66.67/s; no test
+# here reads it.
 DIVINE_SUNDERER = "6632"    # base AD + %target max HP / 1.5s
 
 # Families with NO comparable per-second magnitude -> first-seen fallback.

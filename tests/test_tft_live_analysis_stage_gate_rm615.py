@@ -14,10 +14,10 @@ Before RM-615 `TftLiveAnalysis.notify_round` (pre-fix tft/tft_live_analysis.py
   * a game left at stage 2 was never detected as over, so its augments
     leaked into the next game.
 
-Shape of the calls, as production makes them: core/tft_worker.py:308-312
+Shape of the calls, as production makes them: core/tft_worker.py `_run`
 calls `notify_coach_state(state)` on every poll and `notify_round(state)`
-with the SAME dict only when the raw stage-round changed (initial (0, 0),
-:265); the since-removed coaches/tft_pbe_coach.py:147-151 did the same. Each poll is a fresh
+with the SAME dict only when the raw stage-round changed (initial
+`_last_sr = (0, 0)`); the since-removed coaches/tft_pbe_coach.py did the same. Each poll is a fresh
 dict (TftStateReader._parse, tft/tft_state_reader.py, which sets "stage",
 "round", "stage_round", "game_time_s", "round_event" and "variant").
 
@@ -51,7 +51,7 @@ from tft import tft_state_reader
 
 def _mk():
     """A TftLiveAnalysis with no SDK client and no vision reader (the
-    tests/test_tft_live_analysis_lane8_cycle43.py:86 shape). `_stage_gate`
+    tests/test_tft_live_analysis_lane8_cycle43.py `_mk` shape). `_stage_gate`
     is deliberately NOT set: the gate must come up lazily for objects built
     without __init__, with its pace read from the reader's table."""
     la = tla.TftLiveAnalysis.__new__(tla.TftLiveAnalysis)
@@ -72,8 +72,8 @@ def _st(stage, rnd, gt, variant="standard", **extra):
 
 
 def _poll(la, state):
-    """One worker poll in the PRODUCTION call shape (core/tft_worker.py:265
-    `_last_sr = (0, 0)`, :308-312): notify_coach_state every poll,
+    """One worker poll in the PRODUCTION call shape (core/tft_worker.py `_run`:
+    `_last_sr = (0, 0)` and the notify_* calls): notify_coach_state every poll,
     notify_round only when the RAW stage-round changed."""
     la.notify_coach_state(state)
     sr = (state.get("stage", 0), state.get("round", 0))

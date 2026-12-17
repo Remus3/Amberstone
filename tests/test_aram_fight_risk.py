@@ -4,7 +4,7 @@ Pure projection (NOT prediction) of the single most dangerous enemy
 ability into two short coach strings. Grounded on the enemy CC/threat
 ranking shape produced by
 ``core.enemy_cc_threat_context.enemy_cc_threat_line`` (see
-``core/enemy_cc_threat_context.py:149-231``): enemies are ranked
+``enemy_cc_threat_line`` in ``core/enemy_cc_threat_context.py``): enemies are ranked
 descending by ``total_cc_seconds`` and each renders as
 ``{champion} {duration:.1f}s {kind} ({spell_key})``. The top (first)
 entry is the threat to respect.

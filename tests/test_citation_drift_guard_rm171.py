@@ -881,6 +881,20 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         ("BACKLOG.md", "test_view_head_font_swap.py:117-118"),
         ("BACKLOG.md", "tests/snapshot_panels/test_view_head_font_swap.py:117-118"),
     )
+) + (
+    # S144-P-1113 and S144-P-1231 (lane repo) removed dead readers and four
+    # dead profile defaults above _maybe_write_summary, so the file now ends
+    # before the range the RM-193 SHIPPED row cites. The research lane owns
+    # that BACKLOG prose, so a lane does not re-point it.
+    (
+        "BACKLOG.md",
+        "ops/rc_self_monitor.py:1050-1058",
+        "HISTORICAL",
+        "RM-193's retained shipped body (filed 2026-08-14) cites "
+        "SelfMonitor._maybe_write_summary, the write_summary caller, at the "
+        "lines it held then; the method is unchanged and named in the same "
+        "prose, but lane repo removals above it moved it past the cited range.",
+    ),
 )
 
 _REASON_FAMILIES = frozenset({"EXTERNAL", "DELETED", "HISTORICAL", "ROT"})

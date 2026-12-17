@@ -143,20 +143,6 @@ def read_table(path: Path) -> tuple:
     return OK, payload
 
 
-def shipped_roster(patch: str) -> list:
-    """Champion ids the SHIPPED table for ``patch`` covered, sorted.
-
-    Rebuilding with the generator's 10-champion SEED sample would silently
-    shrink a 173-champion artifact, so the roster is taken from the artifact
-    being replaced. Returns ``[]`` when no readable table shipped; the caller
-    falls back to the snapshot roster.
-    """
-    status, payload = read_table(table_path(patch))
-    if status != OK:
-        return []
-    return sorted(str(name) for name in payload["scenarios"])
-
-
 def covered_pairs(payload: object) -> int:
     """(champion, enemy) pairs carrying a non-empty band block.
 
@@ -272,6 +258,11 @@ def main(argv: Optional[list] = None) -> int:
           f"champions={len(snapshot.champions)}")
 
     roster = [c.strip() for c in args.champions.split(",") if c.strip()]
+    # Rebuilding with the generator's 10-champion SEED sample would silently
+    # shrink a 173-champion artifact, so the default roster is the one the
+    # shipped table being replaced covered, sorted; the snapshot roster only
+    # when no readable table shipped (an unreadable one is named, an absent
+    # one is not).
     if not roster:
         shipped_status, shipped_table = read_table(table_path(args.patch))
         if shipped_status == OK:

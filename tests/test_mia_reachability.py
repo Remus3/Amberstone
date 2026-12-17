@@ -3,14 +3,15 @@
 
 Written FIRST (TDD). Ground-truth surfaces grep-confirmed before
 scaffolding:
-  - enemy track row shape: core/vision_tracker.py:376-388
-  - SR map extent ~14800, origin at Blue base corner: core/vision_tracker.py:55-61
+  - enemy track row shape: ``VisionTracker._compute_enemies`` in core/vision_tracker.py
+  - SR map extent ~14800, origin at Blue base corner: ``_sr_zone`` in core/vision_tracker.py
+    (and ``_SR_MAP_EXTENT`` in core/champion_movespeed.py)
   - box-fraction frame is y-down with blue base bottom-LEFT:
-    config/minimap_grids/sr.json:4 (blue_base poly y in [0.82, 1.0])
+    (``blue_base`` poly in config/minimap_grids/sr.json, y in [0.82, 1.0])
     -> cx = x/extent, cy = 1 - z/extent (z axis INVERTED to minimap y)
-  - est_ms / distance_frac_per_s: core/champion_movespeed.py:229-261
-  - missing floor precedent: core/laning_cv_overrides.py:50 (3.0s)
-  - minimap_rect payload carries "flip": core/league_settings.py:137-146
+  - est_ms / distance_frac_per_s: core/champion_movespeed.py
+  - missing floor precedent: ``MISS_THRESHOLD_S`` in core/laning_cv_overrides.py (3.0s)
+  - minimap_rect payload carries "flip": ``minimap_rect_payload`` in core/league_settings.py
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ EXTENT = 14800.0
 
 
 def _track(**kw):
-    """One vision_tracker enemy row (core/vision_tracker.py:376-388)."""
+    """One vision_tracker enemy row (``VisionTracker._compute_enemies``)."""
     base = {
         "champion": "Ahri",
         "summoner_name": "enemy1",
@@ -46,6 +47,15 @@ def _track(**kw):
 # -- ring math -----------------------------------------------------------
 
 
+def test_extent_is_both_producers_sr_map_extent():
+    # The ring tests below check cx / cy at abs=0.01, so a drifted extent
+    # (15000 maps x=7400 to 0.493) still passes them; pin the constant itself.
+    from core import champion_movespeed
+
+    assert mia._SR_MAP_EXTENT == EXTENT
+    assert champion_movespeed._SR_MAP_EXTENT == EXTENT
+
+
 def test_origin_mapping_center_bot_half():
     # x=7400 (mid), z=3700 (bot quarter) -> cx=0.5, cy=1-0.25=0.75 (y-down).
     out = compute_mia({"Ahri": _track()}, "sr", 310.0)
@@ -56,8 +66,8 @@ def test_origin_mapping_center_bot_half():
 
 
 def test_axis_inversion_blue_base_maps_bottom_left():
-    # Blue base = LOW x, LOW z in map units (vision_tracker.py:60-61) but
-    # bottom-LEFT of the minimap crop (sr.json:4) -> small cx, LARGE cy.
+    # Blue base = LOW x, LOW z in map units (``_sr_zone`` in vision_tracker.py) but
+    # bottom-LEFT of the minimap crop (the sr.json ``blue_base`` poly) -> small cx, LARGE cy.
     t = _track(last_seen_pos={"x": 1000.0, "z": 1000.0})
     out = compute_mia({"Ahri": t}, "sr", 310.0)
     ring = out["rings"][0]

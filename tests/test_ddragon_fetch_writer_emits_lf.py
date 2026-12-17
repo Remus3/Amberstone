@@ -69,7 +69,7 @@ Reverting to it CANNOT be made to fail with a JSON payload, so any claim of a
 red-proof against the historical line would be FALSE. Reason: compact
 separators emit no literal newline for any payload (newlines inside strings are
 escaped to backslash-n), so text mode has nothing to translate and write_text is
-byte-identical to write_bytes even on Windows. ``lib/ddragon/fetch.py:37-42``
+byte-identical to write_bytes even on Windows. ``lib/ddragon/fetch.py`` (`_atomic_write_json`)
 says this in its own comment and names the reachable regression: adding an
 ``indent=``. ``test_compact_separators_emit_no_literal_newline`` below pins that
 measured fact so the reasoning is not just prose.
@@ -152,7 +152,7 @@ def test_positive_control_write_text_indent_carries_platform_line_endings(tmp_pa
     """The teeth: prove the byte assertions above are not vacuous here.
 
     Writes a sibling control file with the regression shape named by
-    ``lib/ddragon/fetch.py:37-42`` and asserts the on-disk bytes carry
+    ``lib/ddragon/fetch.py`` (`_atomic_write_json`) and asserts the on-disk bytes carry
     ``os.linesep``. OBSERVED on this machine: 20 CRLF pairs.
     """
     target = tmp_path / "real.json"

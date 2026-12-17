@@ -20,11 +20,10 @@ Responsibilities:
   negative value) is UNKNOWN, never "0 MB, healthy": it neither arms nor
   resets the sustained streak, and the outage is logged at WARNING once
   (plus one INFO line when measurement comes back).
-- Provide a single shutdown() entry point that drains all threads cleanly,
-  wakes and stops the watchdog, and disarms remediation. It is safe to
+- Provide a single shutdown() entry point that drains every registered
+  object, wakes and joins the watchdog, and disarms remediation. It is safe to
   re-enter from the SIGINT / SIGTERM handler while the interrupted main
   thread holds the registry lock (the lock is reentrant).
-- Keep a weak-reference registry of all daemon threads for join-on-exit
 
 Usage:
     from core.resource_manager import ResourceManager
@@ -44,7 +43,6 @@ import os
 import sys
 import threading
 import time
-import weakref
 from pathlib import Path
 from typing import Callable
 
@@ -97,7 +95,6 @@ class ResourceManager:
         # plain Lock deadlocks Ctrl+C / console close forever.
         self._lock         = threading.RLock()
         self._registry: list = []           # objects with .shutdown()
-        self._threads:  list[weakref.ref] = []   # tracked daemon threads
         self._watchdog: threading.Thread | None = None
         # Set by shutdown(); the watchdog waits on it instead of sleeping, so
         # teardown wakes it at once rather than after a whole interval.
@@ -136,11 +133,6 @@ class ResourceManager:
         """Register any object that has a shutdown() method."""
         with self._lock:
             self._registry.append(obj)
-
-    def register_thread(self, t: threading.Thread) -> None:
-        """Track a daemon thread so we can wait for it on exit."""
-        with self._lock:
-            self._threads.append(weakref.ref(t))
 
     # --- High-memory remediation wiring ---------------------------------------
 
@@ -421,7 +413,6 @@ class ResourceManager:
             # Snapshot under the lock: a register() racing teardown must not
             # mutate the list this loop walks.
             registry = list(self._registry)
-            threads = list(self._threads)
             watchdog = self._watchdog
         # Wake the watchdog out of its interval wait; it exits at once.
         self._stop.set()
@@ -444,24 +435,19 @@ class ResourceManager:
                 except Exception as exc:  # noqa: BLE001 - one bad resource must not stop the drain of the rest
                     _log.warning("Error shutting down %s: %s", obj, exc)
 
-            # Join tracked daemon threads (give each 2s), and the watchdog,
-            # which _stop has already woken. Joining the CURRENT thread
-            # raises RuntimeError (shutdown called from a tracked thread or
+            # Join the watchdog (give it 2s), which _stop has already woken.
+            # Joining the CURRENT thread raises RuntimeError (shutdown called
             # from the watchdog's own hook), so skip it rather than swallow.
             current = threading.current_thread()
-            joinable = [ref() for ref in threads]
-            if watchdog is not None:
-                joinable.append(watchdog)
-            for t in joinable:
-                if t is None or t is current or not t.is_alive():
-                    continue
+            t = watchdog
+            if t is not None and t is not current and t.is_alive():
                 try:
                     t.join(timeout=2.0)
                 except RuntimeError as exc:
                     _log.debug("Thread %s not joinable: %s", t.name, exc)
-                    continue
-                if t.is_alive():
-                    _log.warning("Thread %s did not stop cleanly", t.name)
+                else:
+                    if t.is_alive():
+                        _log.warning("Thread %s did not stop cleanly", t.name)
 
             # Final GC: reclaim the young cyclic garbage the drain just left.
             # RM-2125: a FULL collect walks the whole heap; measured at 801 MB

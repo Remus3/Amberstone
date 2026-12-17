@@ -37,11 +37,18 @@ from core.obj_participation import (  # noqa: E402
     _VOID_KEY,
     _challenges_objectives,
     _coerce_float,
-    _herald_from_challenges,
-    _turret_from_challenges,
-    _void_from_challenges,
     compute_obj_participation,
 )
+
+
+def _herald_of(blob):
+    """The herald slot of the one-parse challenges_json reader."""
+    return _challenges_objectives(blob)[0]
+
+
+def _void_of(blob):
+    """The void slot of the one-parse challenges_json reader."""
+    return _challenges_objectives(blob)[1]
 
 
 def _seed_db(path: pathlib.Path, rows: list[dict], legacy: bool = False) -> None:
@@ -644,49 +651,50 @@ class FailSoftTests(unittest.TestCase):
 
 
 class HeraldFromChallengesTests(unittest.TestCase):
-    """The challenges_json parser is fail-soft on every degenerate shape."""
+    """The challenges_json parser is fail-soft on every degenerate shape
+    (herald slot of ``_challenges_objectives``)."""
 
     def test_extracts_integer_herald(self):
         blob = json.dumps({"riftHeraldTakedowns": 2})
-        self.assertEqual(_herald_from_challenges(blob), 2.0)
+        self.assertEqual(_herald_of(blob), 2.0)
 
     def test_extracts_float_herald(self):
         blob = json.dumps({"riftHeraldTakedowns": 1.5})
-        self.assertEqual(_herald_from_challenges(blob), 1.5)
+        self.assertEqual(_herald_of(blob), 1.5)
 
     def test_zero_herald_returns_zero(self):
         blob = json.dumps({"riftHeraldTakedowns": 0})
-        self.assertEqual(_herald_from_challenges(blob), 0.0)
+        self.assertEqual(_herald_of(blob), 0.0)
 
     def test_blob_without_key_returns_zero(self):
         blob = json.dumps({"other_key": 99})
-        self.assertEqual(_herald_from_challenges(blob), 0.0)
+        self.assertEqual(_herald_of(blob), 0.0)
 
     def test_empty_string_returns_zero(self):
-        self.assertEqual(_herald_from_challenges(""), 0.0)
+        self.assertEqual(_herald_of(""), 0.0)
 
     def test_none_returns_zero(self):
-        self.assertEqual(_herald_from_challenges(None), 0.0)
+        self.assertEqual(_herald_of(None), 0.0)
 
     def test_non_string_blob_returns_zero(self):
         # Future caller mis-passing an int / dict directly must NOT raise.
-        self.assertEqual(_herald_from_challenges(42), 0.0)
-        self.assertEqual(_herald_from_challenges({"riftHeraldTakedowns": 1}), 0.0)
+        self.assertEqual(_herald_of(42), 0.0)
+        self.assertEqual(_herald_of({"riftHeraldTakedowns": 1}), 0.0)
 
     def test_malformed_json_returns_zero(self):
-        self.assertEqual(_herald_from_challenges("{not json"), 0.0)
-        self.assertEqual(_herald_from_challenges("null"), 0.0)
-        self.assertEqual(_herald_from_challenges("[]"), 0.0)
+        self.assertEqual(_herald_of("{not json"), 0.0)
+        self.assertEqual(_herald_of("null"), 0.0)
+        self.assertEqual(_herald_of("[]"), 0.0)
 
     def test_non_numeric_value_returns_zero(self):
         blob = json.dumps({"riftHeraldTakedowns": "two"})
-        self.assertEqual(_herald_from_challenges(blob), 0.0)
+        self.assertEqual(_herald_of(blob), 0.0)
 
     def test_accepts_bytes_blob(self):
         # sqlite3 occasionally returns bytes for TEXT columns; the parser
         # should accept them.
         blob = json.dumps({"riftHeraldTakedowns": 3}).encode("utf-8")
-        self.assertEqual(_herald_from_challenges(blob), 3.0)
+        self.assertEqual(_herald_of(blob), 3.0)
 
 
 class HeraldEnrichmentMathTests(unittest.TestCase):
@@ -923,48 +931,48 @@ class HeraldEnrichmentMathTests(unittest.TestCase):
 
 
 class VoidFromChallengesTests(unittest.TestCase):
-    """The challenges_json void parser is fail-soft (item 134 carry (g))."""
+    """The challenges_json void slot is fail-soft (item 134 carry (g))."""
 
     def test_extracts_integer_void(self):
         blob = json.dumps({"voidMonsterKill": 4})
-        self.assertEqual(_void_from_challenges(blob), 4.0)
+        self.assertEqual(_void_of(blob), 4.0)
 
     def test_extracts_float_void(self):
         blob = json.dumps({"voidMonsterKill": 2.5})
-        self.assertEqual(_void_from_challenges(blob), 2.5)
+        self.assertEqual(_void_of(blob), 2.5)
 
     def test_zero_void_returns_zero(self):
         blob = json.dumps({"voidMonsterKill": 0})
-        self.assertEqual(_void_from_challenges(blob), 0.0)
+        self.assertEqual(_void_of(blob), 0.0)
 
     def test_blob_without_void_key_returns_zero(self):
         # Herald present but void missing - common in legacy / pre-2024
         # Match-V5 timeline rows.
         blob = json.dumps({"riftHeraldTakedowns": 1})
-        self.assertEqual(_void_from_challenges(blob), 0.0)
+        self.assertEqual(_void_of(blob), 0.0)
 
     def test_empty_string_returns_zero(self):
-        self.assertEqual(_void_from_challenges(""), 0.0)
+        self.assertEqual(_void_of(""), 0.0)
 
     def test_none_returns_zero(self):
-        self.assertEqual(_void_from_challenges(None), 0.0)
+        self.assertEqual(_void_of(None), 0.0)
 
     def test_non_string_blob_returns_zero(self):
-        self.assertEqual(_void_from_challenges(42), 0.0)
-        self.assertEqual(_void_from_challenges({"voidMonsterKill": 1}), 0.0)
+        self.assertEqual(_void_of(42), 0.0)
+        self.assertEqual(_void_of({"voidMonsterKill": 1}), 0.0)
 
     def test_malformed_json_returns_zero(self):
-        self.assertEqual(_void_from_challenges("{not json"), 0.0)
-        self.assertEqual(_void_from_challenges("null"), 0.0)
-        self.assertEqual(_void_from_challenges("[]"), 0.0)
+        self.assertEqual(_void_of("{not json"), 0.0)
+        self.assertEqual(_void_of("null"), 0.0)
+        self.assertEqual(_void_of("[]"), 0.0)
 
     def test_non_numeric_value_returns_zero(self):
         blob = json.dumps({"voidMonsterKill": "three"})
-        self.assertEqual(_void_from_challenges(blob), 0.0)
+        self.assertEqual(_void_of(blob), 0.0)
 
     def test_accepts_bytes_blob(self):
         blob = json.dumps({"voidMonsterKill": 6}).encode("utf-8")
-        self.assertEqual(_void_from_challenges(blob), 6.0)
+        self.assertEqual(_void_of(blob), 6.0)
 
 
 class ChallengesObjectivesParseOnceTests(unittest.TestCase):
@@ -1004,17 +1012,16 @@ class ChallengesObjectivesParseOnceTests(unittest.TestCase):
         self.assertEqual(_challenges_objectives("[1, 2]"), (0.0, 0.0, 0.0))
         self.assertEqual(_challenges_objectives("null"), (0.0, 0.0, 0.0))
 
-    def test_herald_wrapper_uses_tri_helper(self):
-        # Pin that the legacy single-key wrappers still return their
-        # respective slice (no regression on existing callers).
+    def test_slots_are_herald_void_turret_in_that_order(self):
+        # compute_obj_participation and precomputed_replay_narrative both
+        # unpack (herald, void, turret) positionally, so the slot order is
+        # the contract (the single-key wrappers that once pinned it are gone).
         blob = json.dumps({
             "riftHeraldTakedowns": 7,
             "voidMonsterKill": 99,
             "turretTakedowns": 11,
         })
-        self.assertEqual(_herald_from_challenges(blob), 7.0)
-        self.assertEqual(_void_from_challenges(blob), 99.0)
-        self.assertEqual(_turret_from_challenges(blob), 11.0)
+        self.assertEqual(_challenges_objectives(blob), (7.0, 99.0, 11.0))
 
 
 class VoidMonsterTests(unittest.TestCase):

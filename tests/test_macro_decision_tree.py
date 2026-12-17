@@ -2,19 +2,23 @@
 and its wiring into dashboard/_deterministic_coaching.py.
 
 Grep-confirmed API surfaces:
-  - registry-of-pure-predicates doctrine: core/decision_detector.py:133-142
-    (DECISION_REGISTRY - list of pure fns, purely additive).
-  - callout schema {tag, line, eta_s, kind}: core/event_callouts.py:220-228.
-  - has_capability fail-CLOSED ward gate: core/mode_capabilities.py:80-95.
+  - registry-of-pure-predicates doctrine: DECISION_REGISTRY in
+    core/decision_detector.py (list of pure fns, purely additive).
+  - callout schema {tag, line, eta_s, kind}: _schedule_row in
+    core/event_callouts.py.
+  - has_capability fail-CLOSED ward gate: has_capability in
+    core/mode_capabilities.py.
   - advisory chain + 3-row clamp: dashboard/_deterministic_coaching.py
-    _compute_uncached (macro_response kind="macro_response"
-    core/macro_response.py:295 - the NEW decision-tree kind is "macro",
-    no collision).
-  - vision fog per-enemy shape: core/vision_tracker.py:376-388.
-  - load_vision_state test seam: core/laning_cv_overrides.py:62-72
-    (lazy-imported per call by _stamp_vision_summary, so patching the
-    module attribute works - same pattern as
-    tests/test_deterministic_coaching_wire.py:630-649).
+    _compute_uncached (macro_response kind="macro_response", built by
+    macro_response_callout in core/macro_response.py - the NEW
+    decision-tree kind is "macro", no collision).
+  - vision fog per-enemy shape: the per-enemy dict _compute_enemies builds in
+    core/vision_tracker.py.
+  - load_vision_state test seam: load_vision_state in
+    core/laning_cv_overrides.py (lazy-imported per call by
+    _stamp_vision_summary, so patching the module attribute works - same
+    pattern as test_stamp_vision_summary_sets_and_failsoft in
+    tests/test_deterministic_coaching_wire.py).
 """
 from __future__ import annotations
 

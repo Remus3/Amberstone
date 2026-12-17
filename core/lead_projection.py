@@ -642,11 +642,6 @@ def level_curve_is_registered(mode: str = "SR") -> bool:
     return key is not None and key in _LEVEL_CURVE
 
 
-def level_curve_modes() -> tuple:
-    """Modes carrying their own registered levelling curve."""
-    return tuple(_LEVEL_CURVE)
-
-
 def level_benchmark(minutes: float, mode: str = "SR") -> float:
     """Expected level at ``minutes`` for ``mode`` (``base + rate * minutes``),
     CLAMPED at ``MAX_CHAMPION_LEVEL``. Negative minutes clamp to the base level.

@@ -1,6 +1,6 @@
 """Lane 8 cycle 39 - lcu/lcu_rune_writer.py deep audit.
 
-THE DEFECT. `build_perk_ids` (lcu/lcu_rune_writer.py:150) silently SUBSTITUTES
+THE DEFECT. `build_perk_ids` (lcu/lcu_rune_writer.py) silently SUBSTITUTES
 the secondary tree when a caller hands it primary == secondary:
 
     if primary_tree == secondary_tree:
@@ -256,8 +256,8 @@ def test_sr_draft_rune_cmd_still_rejects_unknown_trees():
 def test_loadout_resolver_rune_cmd_style_ids_match_its_perks(monkeypatch):
     import coaches.loadout_resolver as lr
 
-    # Shape verified against coaches/loadout_resolver.py:377 (`.get("champions")`)
-    # and :400 (the variant must list the mode) - not assumed.
+    # Shape verified against `resolve` in coaches/loadout_resolver.py (it reads
+    # `.get("champions")` and the variant must list the mode) - not assumed.
     monkeypatch.setattr(lr, "_load_loadouts", lambda: {"champions": {"Jinx": {
         "variants": {"poke": {
             "modes": ["sr"],

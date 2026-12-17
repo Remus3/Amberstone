@@ -48,7 +48,6 @@ from tests.snapshot_panels.conftest import _WS_STUB
 
 LIVE = "#view-active-match .bm-live .bm-strip"
 ICON = LIVE + " [data-radial-item]"
-TIP = "#rc-item-tip"
 
 # SHOW_DELAY is 350 ms, HIDE_GRACE 500 ms (overlay_tooltip.js).
 _SHOWN_WITHIN_MS = 2_000

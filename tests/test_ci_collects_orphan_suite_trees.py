@@ -132,7 +132,7 @@ _MIN_DISCOVERED_TREES = 10
 _DISCOVERY_ANCHORS = ("tests", "agents/daemon_slayer/tests", "tools/tests")
 
 # Shell variable assignments that may precede the command word, e.g.
-# `RC_REQUIRE_HOOK_GATE=1 pytest ...` at ci.yml:421.
+# the `RC_REQUIRE_HOOK_GATE=1 pytest ...` hook-gate step of ci.yml.
 _ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PYTHON = re.compile(r"^python3?$")
 
@@ -178,7 +178,7 @@ def _pytest_targets(text: str) -> list[str]:
 
     The command word must be exactly `pytest` or `python[3] -m pytest` after
     an optional YAML `- run:` prefix and any leading env assignments, which is
-    what keeps `pip install pytest pytest-asyncio ...` (ci.yml:113 and :287)
+    what keeps `pip install pytest pytest-asyncio ...` (the dependency-install steps of ci.yml)
     out of the result (RM-817 added the interpreter and `run:` spellings). An
     argument counts as a target only when it looks like a path, which is what
     keeps the values of separated options - `-n auto`, `--dist loadfile` - out

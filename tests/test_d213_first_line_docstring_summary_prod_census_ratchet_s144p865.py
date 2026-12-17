@@ -396,7 +396,7 @@ _CENSUS = {
     'core/mode_capabilities.py': 5,
     'core/moment_marks.py': 10,
     'core/next_buy_fallback.py': 9,
-    'core/obj_participation.py': 7,
+    'core/obj_participation.py': 4,
     'core/objective_playbook.py': 8,
     'core/objective_playbook_shadow.py': 7,
     'core/obs_frame_source.py': 10,
@@ -723,7 +723,7 @@ _CENSUS = {
     'ops/phase3_setup.py': 3,
     'ops/rc_dev_runtime.py': 2,
     'ops/rc_incident_log.py': 10,
-    'ops/rc_self_monitor.py': 6,
+    'ops/rc_self_monitor.py': 3,
     'ops/rc_state_validator.py': 8,
     'ops/rc_supervisor.py': 7,
     'ops/rc_transactional_deploy.py': 16,
@@ -841,7 +841,7 @@ _CENSUS = {
     'tools/champion_loadout_sweep_item_s8.py': 3,
     'tools/champion_loadout_validate_meta.py': 4,
     'tools/ci_impact_selector.py': 4,
-    'tools/ci_watchdog.py': 18,
+    'tools/ci_watchdog.py': 17,
     'tools/citation_audit.py': 7,
     'tools/claude_quota_watch.py': 1,
     'tools/compare_101qq_vs_ddragon.py': 5,
@@ -1030,7 +1030,7 @@ _CENSUS = {
     'tools/ratchet_rules_union.py': 26,
     'tools/rc_facts.py': 54,
     'tools/recover_match_via_match_v5.py': 5,
-    'tools/regen_arena_laning_table.py': 5,
+    'tools/regen_arena_laning_table.py': 4,
     'tools/regen_ranged_marksman_builds_item213.py': 4,
     'tools/repair_mojibake.py': 1,
     'tools/repair_spend_ledger.py': 7,
@@ -1072,7 +1072,7 @@ _CENSUS = {
     'tools/tft_cv_accuracy.py': 9,
     'tools/timeline_ingest.py': 3,
     'tools/truth_gate.py': 7,
-    'tools/unresolved_token_scan.py': 6,
+    'tools/unresolved_token_scan.py': 5,  # S144-P-1104: a dead generator def dropped
     'tools/upstream_drift_check.py': 12,
     'tools/vision_atlas_validate.py': 6,
     'tools/web_ascii_sweep.py': 6,
@@ -1098,9 +1098,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 933, 'FunctionDef': 6453, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7658, 'r"""': 86}
-_COLUMNS = {0: 933, 4: 6372, 8: 439}
+_OWNERS = {'Module': 933, 'FunctionDef': 6444, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7649, 'r"""': 86}
+_COLUMNS = {0: 933, 4: 6366, 8: 436}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1176,6 +1176,10 @@ def test_census_totals():
     # C45a +10 (WA9); C47 2c +1 tools/build_portable.py backend_pin; re-derived on the merged tree.
     # s185 C55 merge: C56 +3 (two new module docstrings, one hotkey_listener function).
     # s194 merge: W50-RC-1 +1 scripts/data_commit_prefix.py (new module docstring, re-derived).
+    # s144 lane/repo S144-P-1113: -3 ops/rc_self_monitor.py (three dead SelfMonitor methods removed).
+    # s144 lane/repo S144-P-1129: +1 tools/rc_facts.py (rc_version_label, added by S144-P-1125).
+    # s144 lane/repo S144-P-1197: -1 tools/ci_watchdog.py (its dead escalation payload helper removed).
+    # s144 lane/repo S144-P-1216: -1 tools/regen_arena_laning_table.py (its dead shipped-roster helper removed).
     # s144 S144-Q-430: +201 tools/stop_claim_gate.py, the lane/queue S144-Q gate
     # rows' new function docstrings (repo style D212), moved on purpose.
     # s144 S144-Q-431: +2 tools/census_pins_for.py (module + _run docstrings).
@@ -1218,15 +1222,15 @@ def test_census_totals():
     # D212), on purpose.
     # s197 landing: +3 from lane uiux, kept on purpose (repo style D212):
     # dashboard/builders_last_match.py 1, dashboard/builders_lcu_enrich.py 2.
-    assert sum(_CENSUS.values()) == 7744
+    assert sum(_CENSUS.values()) == 7735
     assert len(_CENSUS) == 1033
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 522
     assert _CENSUS["tools/stop_claim_gate.py"] == 522
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 273
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2088
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2085
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 254
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2113
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2110
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1282,7 +1286,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7744
+    assert total == 7735
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

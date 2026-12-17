@@ -2,8 +2,8 @@
 
 build_block assembles the 7 deterministic Arena coach fields (action,
 round_strategy, fight_rule, augment_advice, anvil_advice,
-target_priority, risk - the live artifact keys written at
-coaches/arena_coach.py:781-787). It is PURE (primitives in, dict out),
+target_priority, risk - the live artifact keys seeded by
+`Coach._blank_artifact_data` in coaches/arena_coach.py). It is PURE (primitives in, dict out),
 fail-soft (never raises), and partial-read friendly (works from
 whatever inputs are present on a given tick).
 """

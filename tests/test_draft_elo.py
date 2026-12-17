@@ -67,7 +67,8 @@ class TeamScoreTests(unittest.TestCase):
             pair_ratings=(0.0,) * 10,
         )
         self.assertEqual(draft_elo.team_score(ally, enemy), 0.0)
-        self.assertAlmostEqual(draft_elo.draft_winrate(ally, enemy), 0.5)
+        self.assertAlmostEqual(
+            draft_elo.rating_to_winrate(draft_elo.team_score(ally, enemy)), 0.5)
 
     def test_ally_above_enemy_pushes_winrate_above_50(self):
         ally = draft_elo.DraftSide(
@@ -81,7 +82,7 @@ class TeamScoreTests(unittest.TestCase):
         )
         score = draft_elo.team_score(ally, enemy)
         self.assertEqual(score, 250.0)
-        wr = draft_elo.draft_winrate(ally, enemy)
+        wr = draft_elo.rating_to_winrate(score)
         self.assertGreater(wr, 0.5)
 
     def test_matchup_ratings_only_credit_ally(self):

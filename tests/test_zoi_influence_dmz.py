@@ -9,8 +9,8 @@ UNTOUCHED and must stay green. This file pins:
   (2) with ally_roster / enemy_roster provided, the payload gains a "dmz" key
       and folds capability_weight into per-dot radius.
 
-Grep-confirmed surface: bubble dict core/zoi_influence.py:290-296
-{team, cx, cy, r_frac, weight}; compute_zoi signature core/zoi_influence.py:258.
+Grep-confirmed surface: bubble dict built in core/zoi_influence.py `compute_zoi`
+{team, cx, cy, r_frac, weight}; the `compute_zoi` signature in core/zoi_influence.py.
 """
 import json
 

@@ -50,9 +50,6 @@ Two more defects the re-parent exposed, both fixed here and pinned below:
   OVERLAY-ONLY to neutral `--ovx-text` ink; the dashboard keeps its reds.
 """
 import re
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent.parent.parent
 
 CHIP = "#am-draft-elo"
 BUILD_PANE = "#view-active-match .am-pane-build"

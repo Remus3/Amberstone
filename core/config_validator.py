@@ -150,7 +150,7 @@ def _missing_required_file(rel_path: str) -> ValidationResult:
     """Report a required config file that is absent.
 
     Some required configs are machine-local and deliberately gitignored
-    (config/coach_settings.json, .gitignore:40), so this fires on every fresh
+    (config/coach_settings.json, named by its own rule in .gitignore), so this fires on every fresh
     clone. When a tracked `*.example.json` sibling exists, name it - an ERROR
     the reader cannot act on is an ERROR they learn to scroll past.
     """
@@ -363,10 +363,21 @@ def _validate_spec(spec: _ConfigSpec) -> ValidationResult:
     )
 
 
-# heartbeat_interval_s and command_poll_interval_s are read by main.py when
-# constructing DevRuntime (non-frozen). They are absent from the live
-# rc_config.json (main.py falls back to hardcoded defaults of 1.0 / 0.5), so
-# they are validated as optional keys here.
+# heartbeat_interval_s and command_poll_interval_s are read by main.py (FROZEN)
+# when constructing DevRuntime. They are absent from the live rc_config.json
+# (main.py falls back to hardcoded defaults of 1.0 / 0.5), so they are
+# validated as optional keys here. startup_heartbeat_timeout_s is the
+# supervisor's startup grace (ops/rc_supervisor.py, FROZEN; default 30.0),
+# absent from the live file too. S144-P-1234: bridge_poll_interval_seconds,
+# image_retention_days and control_file_retention_hours left this spec - their
+# only reader, ops/rc_file_bridge.py, was deleted with the cross-Claude bridge
+# (ADR-012). tests/test_rc_config_keys_s144p1234.py pins every key the
+# supervisor and main.py read as declared here, and every key here as read.
+# S144-P-1235: daily_budget_usd and warn_at_fraction are the spend cap and the
+# banner warn threshold core/cost_tracker.py reads from this file only
+# (S144-P-1238 ignores a config/coach_settings.json copy); this file owns
+# them (a malformed cap used to reach float() at call time and read as
+# unlimited, with no boot report).
 _RC_CONFIG_SPEC = _ConfigSpec(
         rel_path="ops/rc_config.json",
         required_keys=[
@@ -377,10 +388,12 @@ _RC_CONFIG_SPEC = _ConfigSpec(
             "heartbeat_interval_s",       # read by main.py -> DevRuntime; default 1.0
             "command_poll_interval_s",    # read by main.py -> DevRuntime; default 0.5
             "max_heartbeat_age_seconds", "poll_interval_seconds",
+            "startup_heartbeat_timeout_s",  # read by the supervisor; default 30.0
             "max_restart_attempts", "restart_window_seconds",
-            "restart_cooldown_seconds", "bridge_poll_interval_seconds",
-            "image_retention_days", "control_file_retention_hours",
+            "restart_cooldown_seconds",
             "backup_retention_count", "deploy_script", "api_key_file",
+            "daily_budget_usd",           # read by core/cost_tracker.py; absent/0 = unlimited
+            "warn_at_fraction",           # read by core/cost_tracker.py; default 0.75
         ],
         field_types={
             "project_root":               "string",
@@ -393,13 +406,13 @@ _RC_CONFIG_SPEC = _ConfigSpec(
             "command_poll_interval_s":    "number",
             "max_heartbeat_age_seconds":  "number",
             "poll_interval_seconds":      "number",
+            "startup_heartbeat_timeout_s": "number",
             "max_restart_attempts":       "integer",
             "restart_window_seconds":     "number",
             "restart_cooldown_seconds":   "number",
-            "bridge_poll_interval_seconds": "number",
-            "image_retention_days":       "integer",
-            "control_file_retention_hours": "number",
             "backup_retention_count":     "integer",
+            "daily_budget_usd":           "number",
+            "warn_at_fraction":           "number",
         },
         is_optional_file=False,
         # RM-363, the RM-161 shape in a second config file. Two frozen-or-not
@@ -423,42 +436,58 @@ _RC_CONFIG_SPEC = _ConfigSpec(
 # its dead loader were deleted. It stays a tolerated optional key so an
 # existing config that still carries it validates unchanged; an unlisted key
 # would not be flagged either, but listing it keeps its type documented.
+# S144-P-1235: `disabled_coaches` is the coach / API-gate kill-switch list
+# core/cost_tracker.py reads from this file only (S144-P-1238: never from
+# ops/rc_config.json) and set_coach_disabled writes back here, so this file
+# owns it. tests/test_cost_tracker_config_keys_s144p1235.py pins every key the
+# cost tracker reads as declared by exactly one of the two specs.
+# S144-P-1240: `obs` (the OBS publisher / recorder / highlight-reel block the
+# example config ships) and `live_metrics_enabled` (core/live_metrics.py, on
+# only for a JSON true) were read but declared nowhere, so a wrong type was
+# never reported. tests/test_coach_settings_keys_s144p1240.py pins every key a
+# reader reads as declared here.
 _COACH_SETTINGS_SPEC = _ConfigSpec(
         rel_path="config/coach_settings.json",
         required_keys=["model", "debounce_seconds", "timeout", "max_tokens"],
-        optional_keys=["tft_pbe"],
+        optional_keys=["tft_pbe", "disabled_coaches", "obs", "live_metrics_enabled"],
         field_types={
             "model":            "string",
             "debounce_seconds": "number",
             "timeout":          "number",
             "max_tokens":       "integer",
             "tft_pbe":          "boolean",
+            "disabled_coaches": "array",
+            "obs":              "object",
+            "live_metrics_enabled": "boolean",
         },
         is_optional_file=False,
 )
 
 
+# S144-P-1231: `max_restart_attempts`, `restart_window_seconds`,
+# `restart_cooldown_seconds` and `safe_live_patch_only` left this profile. No
+# code read them here: the supervisor reads its circuit-breaker limits from
+# ops/rc_config.json (`_RC_CONFIG_SPEC`), SelfMonitor builds its breaker from
+# the constructor defaults, and nothing read the patch flag. They are not
+# kept as tolerated optional keys (the `tft_pbe` shape above): an unlisted
+# key is not reported, so an operator file that still carries one validates
+# unchanged, and a listed type would document a knob that changes nothing.
 _SELF_MONITOR_SPEC = _ConfigSpec(
         rel_path="config/self_monitor_profile.json",
         required_keys=["enabled", "auto_retry", "remediation_ladder"],
         optional_keys=[
-            "resume_on_boot", "max_restart_attempts", "restart_window_seconds",
-            "restart_cooldown_seconds", "max_hot_reload_attempts",
+            "resume_on_boot", "max_hot_reload_attempts",
             "screen_validation_enabled", "screen_validation_interval_s",
-            "safe_live_patch_only", "incident_log_retention_days",
+            "incident_log_retention_days",
             "allowed_hot_reload_modules", "allowed_panel_rebuild_keys",
         ],
         field_types={
             "enabled":                    "boolean",
             "resume_on_boot":             "boolean",
             "auto_retry":                 "boolean",
-            "max_restart_attempts":       "integer",
-            "restart_window_seconds":     "number",
-            "restart_cooldown_seconds":   "number",
             "max_hot_reload_attempts":    "integer",
             "screen_validation_enabled":  "boolean",
             "screen_validation_interval_s": "number",
-            "safe_live_patch_only":       "boolean",
             "incident_log_retention_days": "integer",
             "remediation_ladder":         "array",
             "allowed_hot_reload_modules": "array",
@@ -489,6 +518,44 @@ _CONFIG_SPECS = [
 ]
 
 _FEATURE_FLAGS_REL = "config/feature_flags.json"
+
+# The feature_flags mode / feature matrix and decision values. The runtime
+# reader core/feature_policy.py (_KNOWN_FEATURES, _VALID_DECISIONS) is the
+# authority; this copy and config/schema/feature_flags.schema.json are pinned
+# to it by tests/test_feature_flags_matrix_parity_s144p1244.py.
+# vod_record: RM-637 / ADR-016 OBS match recording, default OFF.
+_FEATURE_FLAGS_MATRIX = {
+    "sr":    {"live_coaching", "vod_record"},
+    "aram":  {"live_coaching", "vod_record"},
+    "arena": {"live_coaching", "vod_record"},
+    "brawl": {"live_coaching", "vod_record"},
+    "tft":   {"live_coaching", "tft_vision_analysis", "vod_record"},
+}
+_FEATURE_FLAGS_DECISIONS = {"allow", "disabled"}
+# Top-level vod_record queue allowlist (feature_policy._VOD_RECORD_QUEUES_KEY).
+_VOD_RECORD_QUEUES_KEY = "_vod_record_queues"
+
+
+# feature_policy.vod_record_allowed reads a non-list `_vod_record_queues` as
+# "record no queue" and never matches a non-integer (or boolean) entry, so
+# either silently turns recording off. The reload is still accepted, so the
+# boot check is a WARNING; null reads as absent at runtime (every queue).
+def _vod_record_queue_issues(queues: object) -> list[str]:
+    """WARNINGs for a `_vod_record_queues` value the runtime cannot match."""
+    if queues is None:
+        return []
+    if not isinstance(queues, list):
+        found = _describe_json_type(queues)
+        msg = (f"WARNING: '{_VOD_RECORD_QUEUES_KEY}' must be a list of integer "
+               f"queue ids, got {found}; vod_record then records no queue in any mode")
+        return [msg]
+    bad = [q for q in queues if isinstance(q, bool) or not isinstance(q, int)]
+    if not bad:
+        return []
+    listed = ", ".join(repr(q) for q in bad)
+    msg = (f"WARNING: '{_VOD_RECORD_QUEUES_KEY}' entries {listed} are not "
+           f"integer queue ids and never match a queue")
+    return [msg]
 
 
 def _validate_rc_config() -> ValidationResult:
@@ -535,35 +602,30 @@ def _validate_feature_flags() -> ValidationResult:
                 f"(a '{{...}}' mapping), got {found}"
             ],
         )
-    _KNOWN_MODES = {"sr", "aram", "arena", "brawl", "tft"}
-    # vod_record: RM-637 / ADR-016 OBS match recording, default OFF.
-    _KNOWN_FEATURES = {
-        "sr":    {"live_coaching", "vod_record"},
-        "aram":  {"live_coaching", "vod_record"},
-        "arena": {"live_coaching", "vod_record"},
-        "brawl": {"live_coaching", "vod_record"},
-        "tft":   {"live_coaching", "tft_vision_analysis", "vod_record"},
-    }
-    _VALID_DECISIONS = {"allow", "disabled"}
     issues: List[str] = []
     for key, block in data.items():
         if key.startswith("_"):
             continue  # metadata keys
-        if key not in _KNOWN_MODES:
+        if key not in _FEATURE_FLAGS_MATRIX:
             issues.append(f"WARNING: unknown mode key '{key}'")
             continue
         if not isinstance(block, dict):
             issues.append(f"ERROR: mode '{key}' must be an object, got {type(block).__name__}")
             continue
         for feat, decision in block.items():
-            known = _KNOWN_FEATURES.get(key, set())
-            if feat not in known:
+            if feat not in _FEATURE_FLAGS_MATRIX[key]:
                 issues.append(f"WARNING: unknown feature '{feat}' in mode '{key}'")
-            if decision not in _VALID_DECISIONS:
+                # The runtime skips an unknown feature before reading its
+                # decision, so that decision is never an error (S144-P-1246).
+                continue
+            # str check first: a JSON list / object is unhashable and would
+            # raise TypeError on set membership (S144-P-1245).
+            if not isinstance(decision, str) or decision not in _FEATURE_FLAGS_DECISIONS:
                 issues.append(
                     f"ERROR: '{key}.{feat}' has invalid decision {decision!r} "
                     f"(expected 'allow' or 'disabled')"
                 )
+    issues.extend(_vod_record_queue_issues(data.get(_VOD_RECORD_QUEUES_KEY)))
     errors  = [i for i in issues if i.startswith("ERROR")]
     status  = "ERROR" if errors else ("WARNING" if issues else "OK")
     message = f"{len(errors)} error(s), {len(issues)-len(errors)} warning(s)" if issues else "All mode/feature decisions valid"

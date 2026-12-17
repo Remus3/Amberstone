@@ -17,9 +17,9 @@ are those verifiers' reproducers, kept as regression tests.
 FIXTURE PROVENANCE. No live stage sample exists this session (the s134
 recorder saw no TFT state: TFT ran as a standalone client and nothing was
 served on :2999), so the measured data is the tree's own: the reader's
-calibrated round table `_TIME_TO_ROUND` (tft/tft_state_reader.py:21, fitted
+calibrated round table `_TIME_TO_ROUND` (in tft/tft_state_reader.py, fitted
 to the confirmed live points its comment records) read through
-`_estimate_round` (:33) - the stage stream production publishes whenever OCR
+`_estimate_round` - the stage stream production publishes whenever OCR
 is unavailable. Nothing here copies that table: tests read it from the
 reader, so a re-measured table (the Set 18 timings) is exercised as-is.
 
@@ -29,15 +29,15 @@ Names used, cited at the fix tree:
       UNRATED_SLACK_ROUNDS, WINDOW_READS, SWITCH_MIN_READS, SWITCH_MARGIN,
       PACE_SAFETY, CLOCK_RESET_SLACK_S, CLOCK_RESET_READS, MAX_GAME_S,
       QueueTiming, QUEUE_TIMINGS, QUEUE_VARIANT, UNMEASURED, timing_for,
-      ordinal, stage_round_of, parse_stage_round, pace_floor_from_table,
+      ordinal, stage_round_of, pace_floor_from_table,
       Verdict, StageGate (observe / reset / set_queue / set_pace / rate /
       accepted / timing).
-  lcu/snapshot_shape.py:74-78  the TFT queue names (1090 Normal, 1100
+  lcu/snapshot_shape.py  `_LOBBY_QUEUE_NAMES` (the TFT queue names: 1090 Normal, 1100
       Ranked, 1130 Hyper Roll, 1160 Double Up).
-  tft/tft_state_reader.py  `_TIME_TO_ROUND` :21, `_estimate_round` :33,
-      the state's "variant" (detect_variant :127, set in `_parse`).
-  core/tft_worker.py:44  POLL_INTERVAL_S = 1.5; tft/tft_state_reader.py:84
-      the OCR loop's 2 s refresh.
+  tft/tft_state_reader.py  `_TIME_TO_ROUND`, `_estimate_round`, the state's
+      "variant" (`TftStateReader.detect_variant`, set in `_parse`).
+  core/tft_worker.py  POLL_INTERVAL_S = 1.5; `TftStateReader._ocr_loop`
+      in tft/tft_state_reader.py, the OCR loop's 2 s refresh.
 """
 from __future__ import annotations
 
@@ -53,8 +53,8 @@ from itertools import starmap
 
 REPO = Path(__file__).resolve().parent.parent
 PACE = 20.0          # an explicit pace for rule tests; the reader's own is tested separately
-POLL = 1.5           # core/tft_worker.py:44
-OCR_PERIOD = 2.0     # tft/tft_state_reader.py:84
+POLL = 1.5           # core/tft_worker.POLL_INTERVAL_S
+OCR_PERIOD = 2.0     # the sleep in TftStateReader._ocr_loop
 
 
 def _gate(queue="standard", pace=PACE):
@@ -95,13 +95,6 @@ def test_ordinal_rejects_reads_outside_the_structure(stage, rnd):
     assert g.ordinal(stage, rnd) is None
 
 
-def test_parse_stage_round_labels():
-    assert g.parse_stage_round("3-2") == (3, 2)
-    assert g.parse_stage_round(" 4 - 6 ") == (4, 6)
-    for bad in ("", "3", "3-", "9-1", "1-5", "a-b", None, 32, "3-2-1", chr(0xB2) + "-1"):
-        assert g.parse_stage_round(bad) is None, bad
-
-
 def test_every_round_of_the_reader_table_is_legal():
     """The gate's structure (stage 1-7, <= 4 rounds in stage 1, <= 7 after:
     the reader's OCR sanity bounds) holds every round the reader's own table
@@ -116,7 +109,7 @@ def test_every_round_of_the_reader_table_is_legal():
 # -- per-queue constants and the measured pace ---------------------------------
 
 def test_queue_ids_map_to_reader_variants():
-    # lcu/snapshot_shape.py:74-78 names these four TFT queues.
+    # lcu/snapshot_shape._LOBBY_QUEUE_NAMES names these four TFT queues.
     assert g.QUEUE_VARIANT == {1090: "standard", 1100: "standard",
                                1130: "hyper_roll", 1160: "double_up"}
     for qid, variant in g.QUEUE_VARIANT.items():
@@ -219,7 +212,7 @@ def test_read_unreachable_at_the_clock_is_screened_and_never_counts():
 
 def test_implausible_first_read_is_held():
     """A stale previous-game value at a fresh game clock (the reader's OCR
-    cache outlives the game, tft/tft_state_reader.py:56 / :81) is held."""
+    cache, `TftStateReader._ocr_cache`, outlives the game) is held."""
     gate = _gate()
     for i in range(g.WINDOW_READS):
         v = gate.observe(5, 3, 3.0 + i * POLL)
@@ -547,7 +540,7 @@ def test_no_clock_falls_back_to_the_legacy_stage_reset_rule():
 
 @pytest.mark.parametrize("bad_clock", [0, 0.0, -3.0, float("nan"), float("inf"), "12", True])
 def test_missing_or_bogus_clock_is_treated_as_no_clock(bad_clock):
-    """The reader defaults gameTime to 0 (tft/tft_state_reader.py:145), so a
+    """The reader defaults gameTime to 0 (`TftStateReader._parse`), so a
     zero clock means "no clock", never "the game restarted"."""
     gate = _gate()
     gate.observe(4, 2, 820.0)

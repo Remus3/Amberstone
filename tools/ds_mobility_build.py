@@ -32,7 +32,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MODULE = ROOT / "agents" / "daemon_slayer" / "mobility.py"
 NOTES = ROOT / "agents" / "daemon_slayer" / "mobility_registry_notes.json"
 SPELLS = ("P", "Q", "W", "E", "R")
-_DISPLACEMENT = ("BLINK", "DASH", "LEAP", "UNTARGET_REPOSITION")
 
 sys.path.insert(0, str(ROOT))
 from agents.daemon_slayer.mobility import _MOBILITY_KIND_WEIGHT  # noqa: E402

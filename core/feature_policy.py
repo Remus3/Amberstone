@@ -59,7 +59,7 @@ _CONFIG_PATH = _PROJECT_DIR / "config" / "feature_flags.json"
 _DATA_DIR    = _PROJECT_DIR / "data"
 
 # SR coaching artifact lives at the project root (not in data/)
-# This matches app.py: DATA_FILE = SCRIPT_DIR / "coaching_data.json"
+# This matches app/__init__.py: DATA_FILE = SCRIPT_DIR / "coaching_data.json"
 _SR_ARTIFACT  = _PROJECT_DIR / "coaching_data.json"
 
 # -- Constants -------------------------------------------------------------
@@ -265,7 +265,9 @@ class _PolicyCache:
                 if feat not in _KNOWN_FEATURES.get(key, set()):
                     _log.warning("feature_policy: unknown feature %r in mode %r", feat, key)
                     continue
-                if dec not in _VALID_DECISIONS:
+                # str check first: a JSON list / object is unhashable, and the
+                # TypeError would escape _try_load (S144-P-1245).
+                if not isinstance(dec, str) or dec not in _VALID_DECISIONS:
                     return None, (
                         f"invalid decision {dec!r} for {key}.{feat}"
                         f" (expected 'allow' or 'disabled')"

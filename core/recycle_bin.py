@@ -84,12 +84,6 @@ class RecycleResult:
 # -- $I index records ----------------------------------------------------
 
 
-def parse_index_file(data: bytes) -> Optional[str]:
-    """Original path from a $Recycle.Bin `$I` record, or None."""
-    rec = parse_index_record(data)
-    return rec[0] if rec else None
-
-
 def parse_index_record(data: bytes) -> Optional[tuple]:
     """(original_path, deleted_at_epoch) from a `$I` record, or None.
 

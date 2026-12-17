@@ -152,7 +152,7 @@ _CENSUS = {
     "app/_game_lifecycle.py": 1,
     "app/_loop.py": 1,
     "coach_integration/_sr_prompt.py": 1,
-    "coaches/_base_coach.py": 12,
+    "coaches/_base_coach.py": 11,  # S144-P-1105: the dead :2999 reader def (-1 Call)
     "coaches/adaptation_hint_aggregates.py": 1,
     "coaches/adaptation_hint_champion.py": 1,
     "coaches/adaptation_hint_cli.py": 22,
@@ -424,7 +424,7 @@ _CENSUS = {
     "tools/slice_orchestrator.py": 2,
     "tools/strip_u2500.py": 2,
     "tools/text_first_guard.py": 1,
-    "tools/unresolved_token_scan.py": 7,
+    "tools/unresolved_token_scan.py": 5,  # S144-P-1104: a dead generator def (-1 FunctionDef, -1 Call)
     "tools/web_ascii_sweep.py": 1,
     "vision_server/_relay.py": 2,
 }
@@ -449,15 +449,15 @@ _FROZEN = {
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
 _DIRECTORY_FINDINGS = {
-    "agents": 598, "tools": 409, "core": 195, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 24, "scripts": 21,
+    "agents": 598, "tools": 407, "core": 195, "ops": 76, "coaches": 47, "docs": 28, "dashboard": 24, "scripts": 21,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }
 
 # container kinds a finding position matches (sorted tuple of AST node names) -> count.
 _KIND_SPLIT = {
-    ("Call",): 1264,
-    ("FunctionDef",): 138,
+    ("Call",): 1262,
+    ("FunctionDef",): 137,
     ("List",): 36,
     ("Dict",): 9,
     ("Tuple",): 7,
@@ -568,7 +568,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1456
+    assert sum(_CENSUS.values()) == 1453
     assert len(_CENSUS) == 368
     assert sum(1 for n in _CENSUS.values() if n == 1) == 141
     assert max(_CENSUS.values()) == 76

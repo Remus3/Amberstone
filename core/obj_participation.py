@@ -155,39 +155,6 @@ def _challenges_objectives(blob) -> tuple[float, float, float]:
     )
 
 
-def _herald_from_challenges(blob) -> float:
-    """Extract ``riftHeraldTakedowns`` from a challenges_json blob.
-
-    Kept as a thin wrapper around ``_challenges_objectives`` for backward
-    compatibility with any external caller; new code in this module
-    should prefer the tuple-returning helper to avoid double-parsing.
-    """
-    herald, _void, _turret = _challenges_objectives(blob)
-    return herald
-
-
-def _void_from_challenges(blob) -> float:
-    """Extract ``voidMonsterKill`` (Voidgrubs) from a challenges_json blob.
-
-    Companion to ``_herald_from_challenges``. Same fail-soft contract.
-    """
-    _herald, void, _turret = _challenges_objectives(blob)
-    return void
-
-
-def _turret_from_challenges(blob) -> float:
-    """Extract ``turretTakedowns`` from a challenges_json blob.
-
-    Companion to ``_herald_from_challenges``. Same fail-soft contract.
-    Note: the consumer pairs this with ``first_tower_kill`` +
-    ``first_tower_assist`` SQL columns via ``max(turret - ft_k - ft_a,
-    0)`` to avoid double-counting the first turret (the only one those
-    two binary sentinels cover).
-    """
-    _herald, _void, turret = _challenges_objectives(blob)
-    return turret
-
-
 def compute_obj_participation(
     conn: sqlite3.Connection,
     match_id: str,

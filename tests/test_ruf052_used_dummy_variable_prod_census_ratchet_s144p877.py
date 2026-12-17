@@ -84,14 +84,13 @@ _CENSUS = {
     "coaches/_adaptation_common.py": 1,
     "coaches/_base_coach.py": 17,
     "coaches/adaptation_hint_cli.py": 4,
-    "coaches/aram_coach.py": 57,
+    "coaches/aram_coach.py": 54,
     "coaches/arena_coach.py": 20,
     "coaches/brawl_coach.py": 24,
     "coaches/loadout_resolver.py": 3,
     "coaches/tft_coach.py": 3,
     "core/archetype_picks.py": 2,
     "core/build_order.py": 1,
-    "core/config_validator.py": 3,
     "core/cost_tracker.py": 2,
     "core/daemon_slayer_client.py": 21,
     "core/event_callouts.py": 2,
@@ -130,7 +129,7 @@ _CENSUS = {
     "ops/rc_self_monitor.py": 8,
     "ops/rc_supervisor.py": 2,
     "ops/rc_transactional_deploy.py": 1,
-    "performance_tracker.py": 41,
+    "performance_tracker.py": 39,
     "scripts/data_pipeline.py": 1,
     "tft/tft_coach_engine.py": 77,
     "tft/tft_live_analysis.py": 28,
@@ -149,10 +148,11 @@ _CENSUS = {
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 597, "except": 76}
-_POSITIONS = 635
-_MULTIPLICITY = {1: 597, 2: 38}
-_DISTINCT_NAMES = 557
+# S144-P-1244: -3 more (core/config_validator.py _KNOWN_MODES, _KNOWN_FEATURES, _VALID_DECISIONS hoisted).
+_KINDS = {"assign": 591, "except": 74}
+_POSITIONS = 628
+_MULTIPLICITY = {1: 591, 2: 37}
+_DISTINCT_NAMES = 551
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -240,8 +240,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 673
-    assert len(_CENSUS) == 85
+    assert sum(_CENSUS.values()) == 665
+    assert len(_CENSUS) == 84
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
 

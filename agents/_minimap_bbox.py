@@ -128,11 +128,6 @@ def _validate(coords: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     return coords
 
 
-def supported_modes() -> tuple[str, ...]:
-    """Modes for which a minimap exists. Arena is intentionally excluded."""
-    return tuple(_HARDCODED_FALLBACK)
-
-
 def load_persisted(mode: str) -> Optional[tuple[int, int, int, int]]:
     """Return a (l, t, r, b) bbox from `_minimap_<mode>` in the regions file,
     or None if the entry is missing / malformed / the file is unreadable.

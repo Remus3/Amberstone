@@ -6,10 +6,18 @@ from pointer prose.
 read that line, so it drifted twice: a 57-id collision corrected 2026-08-14
 (LEDGER 1245), then a six-id staleness filed as RM-360 itself.
 
-Two users:
+Three users:
 
 * `tests/test_rm_id_registry_drift.py` - the guard, so the NEXT drift fails CI
   instead of producing a duplicate id.
+* `tests/test_roadmap_backlog_disposition_drift.py` - the RM-403 guard, and
+  the only caller of the disposition half: `roadmap_dispositions`,
+  `backlog_row_dispositions`, `disposition_drift`, `ledger_closed_ids`,
+  `roadmap_ledger_drift`, `backlog_ledger_drift`, and `describe_drift` /
+  `describe_ledger_drift`, which write its failure messages. `main()` runs
+  none of them, so a scan for public defs with no production caller reads
+  the two describers as dead; they are that guard's messages
+  (tests/test_rm_id_registry_users_s144p1218.py derives both lists).
 * a lane about to mint an id - `python tools/rm_id_registry.py` prints the pin,
   the verdict, and every occurrence that made it, which is the check a lane
   currently performs by hand and sometimes skips.

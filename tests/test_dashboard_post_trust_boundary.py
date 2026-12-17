@@ -25,9 +25,9 @@ An earlier draft of this note claimed "the routes defend themselves, so
 nothing is currently exploitable". **The verifier gate REFUTED that**, and
 the counterexample was the very route cited as the defence:
 ``_serve_command_post`` whitelists the command STRING but never checks the
-body is a dict, so ``[1,2,3]`` raised an uncaught ``AttributeError`` at
-``routes_state.py:516`` and the client got NO HTTP response at all. Same for
-``/api/input``; ds-preview, build-order and speak degraded to 500. Only
+body is a dict, so ``[1,2,3]`` raised an uncaught ``AttributeError`` inside
+``dashboard/routes_state.py`` ``_serve_command_post`` and the client got NO HTTP
+response at all. Same for ``/api/input``; ds-preview, build-order and speak degraded to 500. Only
 ``/api/team-context/refresh`` checked. See ``TestNonDictBody`` below - the
 claim was wrong, the hole was real, and it is now closed at the boundary.
 
@@ -41,8 +41,8 @@ but ``int("-1")`` is -1, which passes that check; ``self.rfile.read(n) if n
 else b""`` then treats -1 as truthy and reads to EOF. Measured against the
 real ``Handler`` on an ephemeral port: the request HUNG with no response, and
 completed in 0.00s the instant the client shut down its write side - the
-read-to-EOF signature. ``dashboard/server.py:54`` serves on
-``ThreadingHTTPServer`` (one thread per connection) and ``:35`` binds
+read-to-EOF signature. ``dashboard/server.py`` serves on
+``ThreadingHTTPServer`` (one thread per connection) and binds
 ``HOST = "::"``, so the cost is one pinned thread per request from anywhere on
 the LAN or tailnet, and ``RC_DASH_TOKEN`` is unset in this deployment so the
 control-endpoint auth does not gate it either.

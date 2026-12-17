@@ -591,11 +591,11 @@ def test_backfill_sweeps_all_null_rows_regardless_of_queue(tmp_path):
 # ---------------------------------------------------------------------------
 # Lane 8 cycle 45: malformed-input resilience.
 #
-# core/rofl_archive.py:655-665 already carries the fix for this exact class -
+# core/rofl_archive.py `extract_archive` already carries the fix for this exact class -
 # one wrong-shape .rofl aborted the whole extract_archive loop (item-1176).
 # The backfill half never got it, and is strictly worse: the loop body runs
 # INSIDE an open transaction, so an abort at file N discards the N-1 updates
-# that already succeeded. The live caller (tools/rofl_tracked_backfill.py:69)
+# that already succeeded. The live caller (tools/rofl_tracked_backfill.py `_run`)
 # globs *.json, so one partially-written sidecar poisons every future run.
 # ---------------------------------------------------------------------------
 
@@ -681,7 +681,8 @@ def test_sidecars_are_decoded_as_utf8_under_a_non_utf8_codepage(tmp_path):
     read_text() with no encoding resolves to the locale codepage (cp1252 on
     this box) while the writer declares utf-8. This guard is DEFENCE IN
     DEPTH and the byte pattern below is one production cannot currently
-    emit: core/rofl_archive.py:811 serializes at the default
+    emit: core/rofl_archive.py `_atomic_write_json` (via
+    core.polled_json `atomic_write_json`) serializes at the default
     ensure_ascii=True, so real sidecars are pure ASCII (measured 0 non-ASCII
     bytes across all 17) and cp1252 decodes those identically. It bites the
     day that writer passes ensure_ascii=False, or a sidecar arrives from

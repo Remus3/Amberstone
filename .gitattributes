@@ -1,24 +1,25 @@
 # GitHub Linguist hints - keep the Languages pie chart on the repo page
 # representative of human-authored code, not vendored/generated artifacts.
 #
-# Without these flags Linguist counts every tracked .html / .css / .js byte
-# regardless of provenance, which buries the actual ~4 MB of Python under
-# (a) the python-embed/ vendored Python 3.14 distribution
-# (b) the _archive/ quarantine of removed code
+# Linguist reads only the COMMITTED tree, so a rule here earns its place by
+# matching tracked paths; tests/test_gitattributes_linguist_rules_match_s144p1140.py
+# pins that, with the two data/meta_build rules below as its named exceptions.
+# The vendored python-embed/ runtime and the root _archive/ quarantine are
+# gitignored, never tracked, so they carry no rule (their old rules matched
+# nothing). A slash makes a pattern relative to this file's directory.
 # Reference: https://github.com/github-linguist/linguist/blob/master/docs/overrides.md
-# The rule that used to head this list covered a tree of verbatim scraped
+# (a) The rule that used to head this list covered a tree of verbatim scraped
 # third-party HTML under data/meta_build/refresh_*/_phase*_html/. That tree was
 # removed from the working copy AND from history on 2026-09-07 ahead of the
 # public flip, because it was never ours to redistribute. The glob is kept
-# because the extractors can still produce local, untracked HTML there.
+# because the extractors can still produce local, untracked HTML there, and the
+# rule keeps it out of the Languages bar if any of it is ever committed.
 data/meta_build/**/*.html         linguist-generated=true
 data/meta_build/**/_*_html/**     linguist-vendored=true
-# (b) Vendored Python distro - not our code
-python-embed/**                   linguist-vendored=true
-# (c) Archived inert code (e.g. pre-T2 #8 tkinter overlays under
-#     _archive/2026-05-01-audit/) - preserved for reversibility, not active
-_archive/**                       linguist-vendored=true
-# (d) Local data caches that occasionally get tracked
+# (b) Archived inert code (e.g. the retired launchers under docs/_archive/2026-10/)
+#     - preserved for reversibility, not active
+docs/_archive/**                  linguist-vendored=true
+# (c) Local data caches that occasionally get tracked
 data/icons/**                     linguist-vendored=true
 data/meta/ddragon_*.json          linguist-generated=true
 # EOL policy - prevent CR-CR-LF / CRLF corruption of Python sources.

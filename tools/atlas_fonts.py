@@ -64,8 +64,6 @@ _WOFF2_SIG = 0x774F4632  # 'wOF2'
 _WOFF_HEADER = struct.Struct(">LLLHHLHHLLLLL")  # 44 bytes
 _WOFF_ENTRY = struct.Struct(">4sLLLL")          # 20 bytes per table
 _SFNT_ENTRY = struct.Struct(">4sLLL")           # 16 bytes per table
-FONT_MIME = "font/woff"
-FONT_FORMAT = "woff"
 
 # sha256 of the rebuilt sfnt -> where that exact file is published upstream.
 UNMODIFIED_RFN_FONTS: dict[str, str] = {

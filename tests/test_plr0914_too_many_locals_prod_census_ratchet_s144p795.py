@@ -353,6 +353,8 @@ _CENSUS = {
 
 # ruff's reported local count -> number of findings.
 # s185 C49: tools/build_portable.py build 33 -> 32 (the copy loops moved to _write_bundle_files).
+# s144 S144-P-1109: lane/repo 5c42a9201f (S144-P-1106) dropped the dead overlay status-bar reads from
+# coaches/aram_coach.py, so Coach._run_coach 54 -> 53.
 # s144 S144-Q-430: lane/queue gate growth moved three tools/stop_claim_gate.py
 # local counts (buckets 19, 32 and 48 down one each; 23, 36 and 50 up one each), on purpose.
 # s144 S144-Q-473: the group reading moved _has_bypass_walk 23 -> 27 and
@@ -360,7 +362,7 @@ _CENSUS = {
 _SIZES = {
     26: 13, 17: 33, 20: 29, 16: 63, 27: 18, 19: 29, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 15, 114: 1, 110: 1,
     57: 1, 34: 7, 18: 27, 37: 3, 29: 5, 25: 9, 41: 2, 33: 6, 52: 1, 55: 1, 43: 3, 58: 2, 21: 18, 30: 5, 35: 4, 49: 2,
-    24: 12, 53: 1, 54: 2, 23: 19, 38: 2, 32: 5, 36: 2, 39: 2, 44: 1, 51: 1, 48: 3, 95: 1, 42: 1, 45: 2, 64: 1, 73: 1,
+    24: 12, 53: 2, 54: 1, 23: 19, 38: 2, 32: 5, 36: 2, 39: 2, 44: 1, 51: 1, 48: 3, 95: 1, 42: 1, 45: 2, 64: 1, 73: 1,
     50: 1,
 }
 

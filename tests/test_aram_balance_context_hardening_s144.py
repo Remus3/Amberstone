@@ -150,18 +150,18 @@ def test_ambiguous_normalised_alias_is_dropped(tmp_path, monkeypatch):
 # JUNK SHAPE AT IMPORT
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("loader", ["_load_balance_map", "_load_balance_grid_map"])
-def test_top_level_list_degrades(tmp_path, monkeypatch, loader):
+@pytest.mark.parametrize("which", [0, 1], ids=["balance", "grid"])
+def test_top_level_list_degrades(tmp_path, monkeypatch, which):
     monkeypatch.setattr(mod, "_DATA_DIR", _plant(tmp_path, [1, 2, 3]))
-    assert getattr(mod, loader)() == {}
+    assert mod._build_maps()[which] == {}
 
 
-@pytest.mark.parametrize("loader", ["_load_balance_map", "_load_balance_grid_map"])
-def test_non_dict_lolmath_skips_only_that_champ(tmp_path, monkeypatch, loader):
+@pytest.mark.parametrize("which", [0, 1], ids=["balance", "grid"])
+def test_non_dict_lolmath_skips_only_that_champ(tmp_path, monkeypatch, which):
     data = {"Bad": {"lolmath": "oops"}, "Bad2": {"lolmath": [1]}}
     data.update(_champ("Good", "Good", aramDamageDealt=1.1))
     monkeypatch.setattr(mod, "_DATA_DIR", _plant(tmp_path, {"data": data}))
-    out = getattr(mod, loader)()
+    out = mod._build_maps()[which]
     assert set(out) == {"Good"}
 
 
@@ -169,7 +169,7 @@ def test_non_dict_aram_modifiers_skips_champ(tmp_path, monkeypatch):
     data = {"Bad": {"lolmath": {"aram_modifiers": ["x"]}}}
     data.update(_champ("Good", "Good", aramDamageTaken=0.9))
     monkeypatch.setattr(mod, "_DATA_DIR", _plant(tmp_path, {"data": data}))
-    assert set(mod._load_balance_map()) == {"Good"}
+    assert set(mod._build_maps()[0]) == {"Good"}
 
 
 # --------------------------------------------------------------------------
@@ -250,7 +250,7 @@ def test_bom_in_current_txt_still_loads(tmp_path, monkeypatch):
     (tmp_path / "current.txt").write_bytes(
         b"\xef\xbb\xbf" + PATCH.encode("ascii") + b"\r\n")
     monkeypatch.setattr(mod, "_DATA_DIR", tmp_path)
-    assert mod._load_balance_map() == {"Ahri": (1.1, 1.0)}
+    assert mod._build_maps()[0] == {"Ahri": (1.1, 1.0)}
 
 
 @pytest.mark.parametrize("token", ["../outside", "..", "a/b", "a\\b", "x/../y"])
@@ -269,8 +269,8 @@ def test_patch_token_with_path_segment_is_refused(tmp_path, monkeypatch, token):
     (inner / "a" / "b" / "champions.json").write_text(
         json.dumps(payload), encoding="utf-8")
     monkeypatch.setattr(mod, "_DATA_DIR", inner)
-    assert mod._load_balance_map() == {}
-    assert mod._load_balance_grid_map() == {}
+    assert mod._build_maps()[0] == {}
+    assert mod._build_maps()[1] == {}
 
 
 # --------------------------------------------------------------------------

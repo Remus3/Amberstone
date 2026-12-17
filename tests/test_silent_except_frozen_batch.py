@@ -23,7 +23,8 @@ from tests._module_view import bind_urlopen
 
 
 # --------------------------------------------------------------------------
-# A1  core/log_setup.py:70  - day-roll drops the old stream even if close()
+# A1  core/log_setup.py DailyRotatingFileHandler.shouldRollover - day-roll drops
+#     the old stream even if close()
 #     raises. Otherwise self.stream keeps pointing at YESTERDAY's open handle
 #     and every later record lands in the wrong file for the process lifetime.
 # --------------------------------------------------------------------------
@@ -113,8 +114,9 @@ def test_day_roll_record_lands_in_todays_file_after_failed_close(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# A2  lcu/lcu_client.py:248 - the THREAD auto-accept loop swallowed a raising
-#     tick with zero trace. Its async sibling at :258 already logs with
+# A2  lcu/lcu_client.py LcuClient._auto_accept_loop - the THREAD auto-accept loop
+#     swallowed a raising tick with zero trace. Its async sibling
+#     _auto_accept_loop_async already logs with
 #     exc_info=True and its comment cites the 2026-07-04 silent death that
 #     "left no logged trace". Same hazard, same fix.
 # --------------------------------------------------------------------------
@@ -149,7 +151,8 @@ def test_thread_auto_accept_loop_records_a_raising_tick(caplog):
 
 
 # --------------------------------------------------------------------------
-# A3/A4  app/_game_lifecycle.py:147 / :157 - post-game collection and the
+# A3/A4  app/_game_lifecycle.py GameLifecycleManager.on_game_end (the
+#     postgame-trigger and rewind-live-writer arms) - post-game collection and the
 #     rewind live writer are both fire-and-forget game-end hooks whose ONLY
 #     failure signal was logger.debug. The rewind writer has no success log
 #     at all, so a permanently broken path is indistinguishable from a path
@@ -219,9 +222,10 @@ def test_postgame_trigger_failure_is_visible(monkeypatch, caplog):
 
 # --------------------------------------------------------------------------
 # D-CLASS DEMONSTRATION (report-only, NOT a fix)
-# lcu/lcu_client.py:173-183 and :384 - _request() returns None on every
-# transport / non-2xx / JSON error. That return contract is why the handlers
-# at lcu/lcu_rune_writer.py:888 and :996 cannot be narrowed: no exception can
+# lcu/lcu_client.py LcuClient._request (its HTTPError and URLError / OSError
+# arms) returns None on every transport / non-2xx / JSON error. That return
+# contract is why the handlers in lcu/lcu_rune_writer.py RuneWriter._poll (conn
+# self-heal) and RuneWriter._gameflow_queue cannot be narrowed: no exception can
 # reach them. This test PASSES today; it exists to pin the contract so the
 # proposal in the batch report has a concrete artifact.
 # --------------------------------------------------------------------------
@@ -256,5 +260,6 @@ def test_request_swallows_transport_errors_and_returns_none(monkeypatch, exc):
 
     assert result is None, (
         "_request no longer returns None on a transport error - the D-class "
-        "blockers at lcu_rune_writer.py:888/996 may now be narrowable"
+        "blockers in lcu_rune_writer.py (RuneWriter._poll conn self-heal and "
+        "_gameflow_queue) may now be narrowable"
     )

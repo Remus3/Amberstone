@@ -2,16 +2,16 @@
 
 WHY THIS FILE EXISTS
 --------------------
-``lcu/snapshot_shape.py:509-517`` carries an in-code note recording exactly
-this defect class, found and fixed there by lane 8 cycle 35 (LEDGER 1294)::
+``lcu/snapshot_shape.py`` carries an in-code note in ``shape_snapshot`` (above
+its ``gameData`` read) recording exactly this defect class, found and fixed there by lane 8 cycle 35 (LEDGER 1294)::
 
     ``.get("gameData", {})`` hands back the DEFAULT only when the key is
     ABSENT. LCU routinely emits a present-and-NULL sub-object, and
     ``None.get(...)`` then raised AttributeError straight out of
     shape_snapshot, costing the whole snapshot for the tick.
 
-The call into ``shape_champ_select`` sits ELEVEN LINES EARLIER in that same
-function (``lcu/snapshot_shape.py:498``) and went into three unfixed copies
+The call into ``shape_champ_select`` sits EARLIER in that same ``shape_snapshot``
+function (eleven lines earlier when this file was written) and went into three unfixed copies
 of the same double-chain, plus a spread of sibling reads: 19 of 20 probed
 inputs raise against the pre-fix module and 0 of 20 against the fixed one,
 and 19 unguarded reads were routed through the new helpers. The sibling was
@@ -22,13 +22,13 @@ WHY A RAISE IS EXPENSIVE HERE, AND WHY IT IS INVISIBLE
 ------------------------------------------------------
 Neither caller lets the exception surface:
 
-* ``dashboard/_lcu_inprocess.py:340-342`` catches ``Exception`` and returns
-  ``None``, so the in-process L3 path falls back to the ``:8889`` relay hop
+* ``dashboard/_lcu_inprocess.py`` ``lcu_summary_inprocess`` catches ``Exception``
+  and returns ``None``, so the in-process L3 path falls back to the ``:8889`` relay hop
   that L3 exists to remove. RM-312 (2026-09-11) added a throttled WARNING on
   that degrade, so this half is no longer SILENT - but the payload for that
   build is still lost.
-* ``tools/lcu_agent.py:1612`` calls ``capture_state()`` inside the state
-  push loop, so the whole snapshot for that tick is lost - and that half is
+* ``tools/lcu_agent.py`` ``_state_push_loop`` calls ``capture_state()`` inside the
+  state push loop, so the whole snapshot for that tick is lost - and that half is
   still silent.
 
 Both still degrade, so a malformed field costs the entire champ-select
@@ -224,9 +224,9 @@ class MalformedRoundAndSwapFieldsAreNotFatal(unittest.TestCase):
 class ArenaSubteamShapingIsNotFatal(unittest.TestCase):
     """``arena_teams`` guards one ``int()`` and left its sibling bare.
 
-    ``int(sess.get("localPlayerCellId", -1))`` sits in try/except at
-    ``lcu/champ_select_shape.py:122-125``; the member comparison nine lines
-    later called ``int(m.get("cellId", -2))`` with no guard. A default only
+    ``int(sess.get("localPlayerCellId", -1))`` sat in try/except at the top of
+    ``arena_teams`` in ``lcu/champ_select_shape.py``; the member comparison nine
+    lines later called ``int(m.get("cellId", -2))`` with no guard. A default only
     fires for an ABSENT key, so a present-and-null cellId reached ``int()``.
     """
 
@@ -289,8 +289,9 @@ class ArenaSubteamShapingIsNotFatal(unittest.TestCase):
 class RiotNameObfuscationHoldsUnderMalformedInput(unittest.TestCase):
     """Riot compliance 2026-08-11 is a PRODUCER-side property.
 
-    ``lcu/champ_select_shape.py:206-210`` states the obfuscation happens
-    here so no downstream renderer can leak a name by forgetting to mask.
+    A comment in ``_team_picks`` (``lcu/champ_select_shape.py``) states the
+    obfuscation happens at the producer so no downstream renderer can leak a
+    name by forgetting to mask.
     That property must survive every malformed shape above, not just the
     happy path - a guard that fails open on a wrong-typed cell id would
     reinstate the leak silently.
@@ -339,8 +340,8 @@ class RiotNameObfuscationHoldsUnderMalformedInput(unittest.TestCase):
 class StringCellIdsResolveTheLocalPlayer(unittest.TestCase):
     """The s155 sibling: the resolver was fixed, the shaper was not.
 
-    ``tools/lcu_agent.py:919-921`` records the measurement (2026-05-09,
-    s155)::
+    the ``lock_pick`` branch of ``execute_command`` in ``tools/lcu_agent.py``
+    records the measurement (2026-05-09, s155)::
 
         cast to int explicitly - some LCU builds emit actorCellId /
         localPlayerCellId as JSON strings depending on the patch, which
@@ -485,9 +486,10 @@ class HappyPathCharacterization(unittest.TestCase):
 class StringChampionIdsAreEmittedAsInts(unittest.TestCase):
     """RM-313: the s155 string-typing sibling inside ``_team_picks``.
 
-    ``tools/lcu_agent.py:919-921`` measured (2026-05-09, s155) that some
-    LCU builds emit champ-select ids as JSON STRINGS depending on the
-    patch. ``lcu/champ_select_shape.py:346`` and ``:349`` already route
+    the ``lock_pick`` branch of ``execute_command`` in ``tools/lcu_agent.py``
+    measured (2026-05-09, s155) that some LCU builds emit champ-select ids as
+    JSON STRINGS depending on the patch. ``arena_teams`` in
+    ``lcu/champ_select_shape.py`` already routes
     ``localPlayerCellId`` / ``cellId`` through the module's ``_as_int``
     for exactly that reason. ``_team_picks`` did not: ``championId``,
     ``championPickIntent`` and the derived effective id were emitted

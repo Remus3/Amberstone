@@ -10,6 +10,9 @@ coaches/_base_coach.py by line:
                           and _reconcile_augment_hud
   coaches/aram_coach.py   _reset_extra, _update_vision_cadence, the my_team
                           D-class handler and the ai_bar LEFT BROAD comment
+                          (that comment went with the dead ai_bar reads,
+                          S144-P-1106, so aram_coach.py no longer names
+                          BaseCoach.__init__)
   tests/test_aram_vision_cadence_fastpoll.py
                           the module docstring, _LOOP_SLEEP_S, _make_coach,
                           _simulate_scans and LatchLifecycleTests
@@ -84,8 +87,7 @@ CITERS = {
     "coaches/arena_coach.py": ("load_json", "safe_write"),
     "coaches/aram_coach.py": ("load_json", "safe_write",
                               "BaseCoach.reset_state",
-                              "BaseCoach._vision_loop",
-                              "BaseCoach.__init__"),
+                              "BaseCoach._vision_loop"),
     "tests/test_aram_vision_cadence_fastpoll.py": ("BaseCoach._vision_loop",
                                                    "BaseCoach.__init__",
                                                    "reset_state"),

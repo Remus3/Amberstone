@@ -38,7 +38,6 @@ from agents.daemon_slayer.effects import collect_effects
 SUNFIRE = "3068"            # 20 + 1.0% bonus HP, MAGICAL
 HOLLOW_RADIANCE = "6664"    # 15 + 1.0% bonus HP, MAGICAL
 HOLLOW_ARENA = "226664"     # Arena mirror of 6664 - IDENTICAL magnitude
-BAMIS = "6660"              # flat 15, MAGICAL (component tier)
 VOID_IMMOLATION = "223069"  # 20 + 1.5% MAX HP, TRUE (Arena)
 
 # Families with ZERO per-second periodics -> no comparable magnitude.

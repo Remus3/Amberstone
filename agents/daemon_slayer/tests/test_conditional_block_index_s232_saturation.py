@@ -41,15 +41,12 @@ import json
 import unittest
 from pathlib import Path
 
-from agents.daemon_slayer import ult_rates
 from agents.daemon_slayer.abilities import load_default, reset_default_cache
 from agents.daemon_slayer.ability_dps import (
     _BLOCK_INDEX_CONDITIONS,
     get_block_index_for,
     reset_block_index_cache,
-    reset_form_index_cache,
 )
-from agents.daemon_slayer.data_loader import DataSnapshot
 
 # _DS_DIR anchors on __file__, not the process CWD, so the shipped Share
 # package resolves its registry JSON from any working directory.
@@ -70,14 +67,6 @@ _SHIPPED_CONDITIONALS = {
     ("Evelynn", "R"): {"default": 1, "target_full_hp": 0},      # s231
     ("KogMaw", "R"): {"default": 1, "target_full_hp": 0},       # s231
 }
-
-
-def _snap() -> DataSnapshot:
-    reset_default_cache()
-    reset_block_index_cache()
-    reset_form_index_cache()
-    ult_rates.reset_cache()
-    return DataSnapshot.load()
 
 
 class VocabAndShippedConditionalsTests(unittest.TestCase):

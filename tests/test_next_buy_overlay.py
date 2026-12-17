@@ -17,10 +17,10 @@ Three precomputed, deterministic overlay lifts - ZERO API, ZERO LLM:
         web/js/main.js renderNextBuy at BOTH active-match dispatch sites.
 
 Data contract (grep-verified producers - nothing new server-side):
-  - liveclient.gold        <- activePlayer currentGold, dashboard/_liveclient.py:148
-  - liveclient.sr_items[]  <- item_advisor.resolve_build, dashboard/_liveclient.py:376,389-396
-  - liveclient.owned_items <- dashboard/_liveclient.py:256
-  - liveclient.game_time_s <- dashboard/_liveclient.py:144
+  - liveclient.gold        <- activePlayer currentGold, dashboard/_liveclient.py liveclient_summary (out["gold"])
+  - liveclient.sr_items[]  <- item_advisor.resolve_build, dashboard/_liveclient.py liveclient_summary (out["sr_items"])
+  - liveclient.owned_items <- dashboard/_liveclient.py liveclient_summary (out["owned_items"])
+  - liveclient.game_time_s <- dashboard/_liveclient.py liveclient_summary (out["game_time_s"])
   - item cost + recipe     <- web/js/lib/items_index.js ITEM_COSTS / ITEM_RECIPES
 
 The trinket rule MIRRORS the server action core/build_planner/replan.py

@@ -23,7 +23,6 @@ import pytest
 
 from core import live_benchmark_band as lbb
 
-ALLOWED_BANDS = {"below-p25", "p25-p50", "p50-p75", "above-p75", "in-range"}
 # _line emits "in your range" for any band string outside the 4 buckets; the
 # band field itself only ever carries the 4 real buckets here.
 BUCKETS = {"below-p25", "p25-p50", "p50-p75", "above-p75"}

@@ -404,7 +404,6 @@ _SPELL_SNOWBALL = 32   # Mark (ARAM)
 _SPELL_EXHAUST  = 3
 _SPELL_TELEPORT = 12
 _SPELL_IGNITE   = 14
-_SPELL_HEAL     = 7
 
 _SPELL_PREFS_PATH = _APP_DIR / "data" / "spell_prefs.json"
 

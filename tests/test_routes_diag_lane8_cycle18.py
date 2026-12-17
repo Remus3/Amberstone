@@ -19,7 +19,7 @@ scrubbed helper. It stays green while the module never CALLS it. The guard's
 domain was narrower than its name. These tests assert BEHAVIOUR at each handler
 instead, which is what the contract actually is.
 
-REACH, measured this run rather than assumed: `dashboard/server.py:35` binds
+REACH, measured this run rather than assumed: `dashboard/server.py` (module constant `HOST`) binds
 `HOST = "::"`, and `Get-NetTCPConnection -LocalPort 8888 -State Listen` reports
 `::` on live pid 23644 - so `/api/diagnostics` is reachable from the LAN and the
 tailnet, not loopback only.
@@ -281,10 +281,11 @@ if __name__ == "__main__":
 class OcrGlobalStateTests(unittest.TestCase):
     """A diagnostic GET must not degrade the coach's OCR.
 
-    `core/vision_tesseract.py:539` holds `_DROP_FIELDS` as a MODULE GLOBAL,
-    `configure_drop_fields` rebinds it (`:552`), and `read_fast_fields` honours
-    it at `:650` regardless of an explicit `fields=` argument. The coach path
-    `core/vision_routing.py:97` calls `read_fast_fields` in the SAME process,
+    `core/vision_tesseract.py` holds `_DROP_FIELDS` as a MODULE GLOBAL,
+    `configure_drop_fields` rebinds it, and `read_fast_fields` honours it (its
+    `if name in _DROP_FIELDS` filter) regardless of an explicit `fields=`
+    argument. The coach path `core/vision_routing.py` `read_or_escalate` calls
+    `read_fast_fields` in the SAME process,
     so `_serve_ocr` setting that global left nine fields disabled for the coach
     until the next `/api/ocr` call happened to reset them.
     """

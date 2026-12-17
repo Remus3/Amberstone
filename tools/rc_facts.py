@@ -7,7 +7,8 @@ session starts with current state instead of relying on possibly-stale
 memory entries.
 
 Probes (measured ~0.6 s total on Legion 2026-10-22; capped at PROBE_BUDGET_S):
-  - Legion: health.json (pid, alive, mode, rc_version), listener ports
+  - Legion: health.json (pid, alive, mode), /api/health/all (rc_version,
+    DS health), listener ports
     8888/8889, RC scheduled tasks state, last boot, and the rc-shell service
     host (ops/runtime/launcher_status.json) that owns the RC services since
     the 2026-10-31 launcher cutover (docs/PACKAGING_PLAN.md section 5).
@@ -1431,6 +1432,19 @@ def _ascii_field(value, cap: int = 120) -> str:
     return text[:cap]
 
 
+def rc_version_label(health_all: object, *, measured: bool) -> str:
+    """Return the RC line's ``version=`` value, from the ``/api/health/all`` payload.
+
+    ``dashboard/routes_state.py`` ``_serve_health_all`` stamps ``rc_version``;
+    the raw health.json never carries it (S144-P-1125). ``unmeasured`` when the
+    probe missed the budget, ``?`` when the payload has no version.
+    """
+    if not measured:
+        return "unmeasured"
+    value = health_all.get("rc_version") if isinstance(health_all, dict) else None
+    return _ascii_field(value, 40) if value else "?"
+
+
 def read_launcher_status(root) -> tuple[dict | None, str | None]:
     """(doc, None) | (None, None) when there is no file | (None, error name).
 
@@ -1606,13 +1620,7 @@ def main(session: str | None = None) -> int:
     pid = health.get("pid")
     alive, alive_why = rc_health_alive(health, now=time.time())
     mode = health.get("mode") or "?"
-    rc_version = health.get("rc_version") or "?"
     last_reload_ok = health.get("last_reload_ok")
-    out.append(
-        f"- RC: pid={pid} alive={alive} mode={mode} version={rc_version} "
-        f"last_reload_ok={last_reload_ok}"
-        + (f" ({alive_why})" if alive_why else "")
-    )
     # A45d: the "RC is down" family is held here and graded once the shell
     # host and the task list are known (see the decision after the agents).
     rc_down: list[str] = []
@@ -1637,6 +1645,17 @@ def main(session: str | None = None) -> int:
     if unmeasured:
         anomalies.append(f"rc_facts: probe budget {PROBE_BUDGET_S:g}s - unmeasured: "
                          + ", ".join(unmeasured))
+
+    # S144-P-1125: health.json carries no rc_version (its frozen producer never
+    # writes one); /api/health/all stamps the running process's version.
+    # Appended here, after the probes, still as the section's first line.
+    rc_version = rc_version_label(got.get("health_all"),
+                                  measured="health_all" not in unmeasured)
+    out.append(
+        f"- RC: pid={pid} alive={alive} mode={mode} version={rc_version} "
+        f"last_reload_ok={last_reload_ok}"
+        + (f" ({alive_why})" if alive_why else "")
+    )
 
     # Listener ports
     p_dash = got.get("port8888")
@@ -2565,28 +2584,6 @@ def _read_hook_payload_with_reason(stream=None) -> tuple[dict, str]:
         return (data, "json") if isinstance(data, dict) else ({}, "notdict")
     except Exception:  # noqa: BLE001 - stdin can fail in ways not worth enumerating
         return {}, "error"
-
-
-def _read_hook_payload(stream=None) -> dict:
-    """Hook payload JSON from stdin, or {} for anything else.
-
-    Reading stdin is a hang risk the previous design did not carry, so every
-    way it can go wrong returns {}: no stdin under pythonw.exe, a terminal
-    (isatty, where a read would block forever), empty input, non-JSON, or JSON
-    that is not an object.
-    """
-    try:
-        if stream is None:
-            stream = sys.stdin
-            if stream is None or stream.isatty():
-                return {}
-        raw = stream.read()
-        if not raw:
-            return {}
-        data = json.loads(raw)
-        return data if isinstance(data, dict) else {}
-    except Exception:  # noqa: BLE001 - stdin can fail in ways not worth enumerating
-        return {}
 
 
 def _append_atomic(p: Path, data: bytes) -> None:

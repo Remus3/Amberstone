@@ -899,10 +899,6 @@ class ArchiveResult:
     skipped: list = field(default_factory=list)
     failed: list = field(default_factory=list)
 
-    @property
-    def total_seen(self) -> int:
-        return len(self.copied) + len(self.skipped) + len(self.failed)
-
 
 def match_id_from_name(name: str):
     """"NA1-5592802194.rofl" -> "NA1_5592802194". None if it is not a replay.

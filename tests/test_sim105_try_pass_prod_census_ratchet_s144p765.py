@@ -51,7 +51,7 @@ _CENSUS = {
     "app/__init__.py": 1,
     "app/_game_lifecycle.py": 8,
     "app/_loop.py": 1,
-    "coaches/aram_coach.py": 5,
+    "coaches/aram_coach.py": 1,
     "coaches/champ_pool_recommender.py": 1,
     "coaches/loadout_resolver.py": 1,
     "core/aram_item_interaction_context.py": 1,
@@ -248,7 +248,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 244
+    assert sum(_CENSUS.values()) == 240  # S144-P-1106: -4 coaches/aram_coach.py
     assert len(_CENSUS) == 143
 
 
@@ -267,8 +267,8 @@ def test_every_site_is_a_single_pass_handler():
         if isinstance(h.type, ast.Name) and h.type.id == "Exception":
             broad += 1
         checked += 1
-    assert checked == 244
-    assert broad == 100, f"the broad `except Exception: pass` share moved: {broad}"
+    assert checked == 240
+    assert broad == 96, f"the broad `except Exception: pass` share moved: {broad}"
 
 
 def test_probe_is_live():

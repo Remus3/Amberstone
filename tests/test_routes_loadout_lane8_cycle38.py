@@ -15,7 +15,7 @@ MEASURED LIVE 2026-08-31 against the running dashboard (pid 47076):
 
 `curl` exit 56 is "failure with receiving network data": the connection was
 closed with NO HTTP RESPONSE AT ALL. The 400 case appears in the log at
-`_handler.py:157`; the other three appear NOWHERE, because the request died
+`_handler.do_POST`'s bad_body branch; the other three appear NOWHERE, because the request died
 before the handler could log it. The failure is invisible on the wire and in
 the log at the same time, which is why it survived.
 
@@ -141,8 +141,8 @@ def test_override_summoners_rejects_booleans():
     ran int() - two paths, same input, different wire bytes.
 
     SEVERITY SCOPED to the evidence: the adversarial pass established that
-    the boolean never reaches the League client, because `tools/lcu_agent.py:657`
-    does `int(cmd.get("d", 0))` and both paths converge on spell id 1. So this
+    the boolean never reaches the League client, because `tools/lcu_agent.py`'s
+    execute_command does `int(cmd.get("d", 0))` and both paths converge on spell id 1. So this
     is an inconsistent trust boundary, NOT a wrong-summoner bug in production.
     It is still worth closing: the agent's coercion is incidental to its
     implementation, not a contract this edge is entitled to lean on.
@@ -292,7 +292,7 @@ def test_module_docstring_does_not_claim_downstream_revalidation():
 def test_whitespace_padded_cmd_is_forwarded_normalized(monkeypatch):
     """The edge validated the STRIPPED name but forwarded the payload
     UNSTRIPPED, so `{"cmd":" accept_ready "}` passed here and then failed at
-    `lcu_agent.py:422` ("unknown cmd") - this route reporting acceptance for
+    `lcu_agent.execute_command`'s "unknown cmd" branch - this route reporting acceptance for
     a command guaranteed to be a no-op.
     """
     seen = {}
@@ -322,9 +322,9 @@ def test_whitespace_padded_cmd_is_forwarded_normalized(monkeypatch):
 
 # ------------------------------ A3: raw exception text into the champ-select UI
 def test_result_body_scrubs_the_agents_raw_exception_text():
-    """`tools/lcu_agent.py:1694` fills `err` with `f"{type(exc).__name__}: {exc}"`,
-    `vision_server/_http.py:148` returns the record verbatim on 200, and
-    `web/js/panels/champ_select.js:1330-1331` renders `"X Lock failed: " + err`.
+    """`tools/lcu_agent.drain_once` fills `err` with `f"{type(exc).__name__}: {exc}"`,
+    the `/lcu-cmd-result` GET in `vision_server/_http.py` returns the record verbatim on 200, and
+    the lock handler in `web/js/panels/champ_select.js` renders `"X Lock failed: " + err`.
     A raw `PermissionError: [WinError 5] ...` was therefore painted onto the
     champ-select lock button - the absolute CLAUDE.md Error Handling rule.
     """
@@ -514,7 +514,7 @@ def test_ambiguous_push_flag_is_a_400_and_pushes_nothing(
     page. Defaulting ambiguity to push is the original defect; defaulting it
     to skip is a silent failure of the operator's intent behind a green
     status. Reject, the way the sibling `dismiss` flag does at
-    `dashboard/routes_diag.py:347-350` for the same wrong-type class."""
+    `routes_diag._serve_decisions_respond_active_post` for the same wrong-type class."""
     status, body, seen = _apply(monkeypatch, {key: ambiguous})
     assert status == 400, f"{key}={ambiguous!r} was accepted"
     assert seen == [], "a rejected body must not enqueue anything"

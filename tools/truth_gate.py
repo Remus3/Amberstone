@@ -209,11 +209,6 @@ def launch_argv(argv):
     return out, None
 
 
-def refused_head(argv):
-    """The head launch_argv refuses, else None (always None on POSIX)."""
-    return launch_argv(argv)[1]
-
-
 def resolve_owner(owner):
     """The suite-gate owner: --owner, else the claims-hook env id, else None."""
     return owner or os.environ.get(OWNER_ENV) or None

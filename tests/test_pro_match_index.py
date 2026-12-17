@@ -2,7 +2,7 @@
 
 Both inputs are operator-local and gitignored (the .xlsx lives on the Desktop,
 the DB is not tracked), so every test skips rather than fails on a clean
-checkout. See `docs/_scratch/PRO_MATCH_RECOVERY_SPEC.md`.
+checkout. The measurement behind the join is in core/pro_match_index.py.
 """
 
 from __future__ import annotations

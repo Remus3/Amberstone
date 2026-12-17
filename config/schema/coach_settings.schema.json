@@ -11,7 +11,10 @@
   ],
 
   "optional_keys": [
-    "tft_pbe"
+    "tft_pbe",
+    "disabled_coaches",
+    "obs",
+    "live_metrics_enabled"
   ],
 
   "field_types": {
@@ -19,17 +22,20 @@
     "debounce_seconds": "number",
     "timeout":          "number",
     "max_tokens":       "integer",
-    "tft_pbe":          "boolean"
+    "tft_pbe":          "boolean",
+    "disabled_coaches": "array",
+    "obs":              "object",
+    "live_metrics_enabled": "boolean"
   },
 
-  "field_constraints": {
-    "debounce_seconds": { "minimum": 1, "maximum": 120 },
-    "timeout":          { "minimum": 5, "maximum": 120 },
-    "max_tokens":       { "minimum": 100, "maximum": 4096 }
-  },
+  "field_constraints": {},
 
   "_notes": {
+    "field_constraints": "Mirrors field_ranges of _COACH_SETTINGS_SPEC in core/config_validator.py, which bounds only knobs whose out-of-range value is destructive, so none here. debounce_seconds, timeout and max_tokens take no boot range: tft/tft_coach_engine.py _apply_config keeps its default for a value outside its own usable bounds, and logs a warning.",
     "model": "Must be a valid Anthropic model string. claude-haiku-4-5-20251001 is the default for low-latency live coaching.",
-    "tft_pbe": "RETIRED (RM-292 b, 2026-10-25): read by nothing. It used to route TFT to a PBE coach through a loader that had no caller; both were deleted. Still TOLERATED as a legacy key so an existing config keeps validating; new configs should omit it."
+    "tft_pbe": "RETIRED (RM-292 b, 2026-10-25): read by nothing. It used to route TFT to a PBE coach through a loader that had no caller; both were deleted. Still TOLERATED as a legacy key so an existing config keeps validating; new configs should omit it.",
+    "disabled_coaches": "Lowercase coach / API-gate names (core/cost_tracker.py GATE_META keys) whose calls are switched off. Read by core/cost_tracker.py coach_disabled / gate_disabled and written by set_coach_disabled (the dev Settings toggles).",
+    "obs": "OBS WebSocket block (enabled, host, port, frame_source, record, ...; see config/coach_settings.example.json). Read by core/obs_publisher.py _load_obs_config (core/obs_recorder.py and core/obs_frame_source.py read it through that loader) and core/highlight_reel.py locate_ffmpeg (obs.record.ffmpeg_path).",
+    "live_metrics_enabled": "Live-metrics capture switch, read by core/live_metrics.py _config_enabled on every call; only a JSON true turns it on (a quoted \"true\" stays off)."
   }
 }

@@ -29,9 +29,7 @@ from agents.daemon_slayer.effects import CallContext, collect_effects
 TRINITY_FORCE = "3078"
 LICH_BANE = "3100"
 ESSENCE_REAVER = "3508"
-ICEBORN_GAUNTLET = "6662"
 DIVINE_SUNDERER = "6632"
-SHEEN = "3057"
 WITS_END = "3091"
 BOTRK = "3153"
 

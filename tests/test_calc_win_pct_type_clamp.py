@@ -1,6 +1,6 @@
 """
 tests/test_calc_win_pct_type_clamp.py - type-clamp on the items loop of
-StateAuthority.calc_win_pct (app/_state_authority.py:86-88).
+StateAuthority.calc_win_pct (app/_state_authority.py, the items comprehension).
 
 The items comprehension calls ``i.lower()`` on every truthy element of
 ``state.get("items", [])``. A non-string element (an int, a dict, a list)
@@ -13,7 +13,8 @@ pure staticmethod.
 CORRECTED PREMISE (recorded so the fix is not oversold):
 
 (1) This was never a crash of the poll cycle. The only production caller,
-    ``app/_game_lifecycle.py:475-477``, wraps the call::
+    ``app/_game_lifecycle.py`` (the win_pct step of the poll tick), wraps
+    the call::
 
         try:
             app.data["win_pct"] = StateAuthority.calc_win_pct(state); changed = True
@@ -25,14 +26,16 @@ CORRECTED PREMISE (recorded so the fix is not oversold):
     mode is a STALE win_pct (degradation), not a crash.
 
 (2) Ints cannot reach calc_win_pct through the normalizer path at all.
-    ``game_reader/snapshot_normalizer.py:357-359`` builds ``my_items`` from
-    ``it.get("displayName", "")`` for dict rows only, ``:367`` already does
-    ``[i.lower() for i in my_items]`` on that same list (so a non-str would
-    have raised THERE first), and ``:532`` emits ``"items": my_items``.
-    Other producers of the "items" key: ``game_reader/mode_router.py:111``
-    emits a literal ``[]`` for TFT; ``core/game_snapshot.py:226/416/577``
-    declare ``self.items: List[str] = []`` (a type ANNOTATION, not enforced
-    at runtime) and emit it at ``:349/:500/:661``. So the clamp hardens
+    ``game_reader/snapshot_normalizer.py`` (``_process_game``) builds
+    ``my_items`` from ``it.get("displayName", "")`` for dict rows only,
+    the same method then does ``[i.lower() for i in my_items]`` on that same
+    list (so a non-str would have raised THERE first), and the state dict
+    emits ``"items": my_items``. Other producers of the "items" key:
+    ``game_reader/mode_router.py`` ``tft_minimal_state`` emits a literal
+    ``[]`` for TFT; the ``RiftSnapshot`` / ``AramSnapshot`` / ``TftSnapshot``
+    classes in ``core/game_snapshot.py`` declare
+    ``self.items: List[str] = []`` (a type ANNOTATION, not enforced at
+    runtime) and emit it from their ``to_dict``. So the clamp hardens
     calc_win_pct against a caller that bypasses the normalizer (a test, a
     replay fixture, a future producer) - it does not fix a live defect.
 
@@ -88,7 +91,7 @@ def _neutral_state(items) -> dict:
 
 
 def _old_items_comprehension(state: dict) -> list:
-    """Verbatim copy of the PRE-FIX loop at app/_state_authority.py:86-88."""
+    """Verbatim copy of the PRE-FIX loop in StateAuthority.calc_win_pct."""
     return [i for i in state.get("items", [])
             if i and not any(x in i.lower() for x in _EXCLUDED)]
 

@@ -162,7 +162,7 @@ class ReplayTests(unittest.TestCase):
 
     def test_choices_survive_the_structured_field_limit(self):
         recs = list(R.iter_raw_records([self.log]))
-        out = R.replay_one(recs[0])
+        out = R.CoachOutput.from_fields(R.parse_fields(recs[0].body, R.ARAM_KEYS))
         self.assertEqual([c["key"] for c in out.choices], ["A", "B"])
 
     def test_truncated_record_is_reported_as_truncated_not_as_a_miss(self):

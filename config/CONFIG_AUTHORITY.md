@@ -38,11 +38,18 @@ Owns:
 - `admin_bridge_enabled` (security gate for shell/process commands)
 - `max_heartbeat_age_seconds` (supervisor heartbeat window)
 - `poll_interval_seconds` (supervisor main loop tick)
+- `startup_heartbeat_timeout_s` (supervisor startup grace)
 - `max_restart_attempts`, `restart_window_seconds`, `restart_cooldown_seconds`
   (supervisor circuit-breaker limits)
-- `bridge_poll_interval_seconds` (file bridge polling)
-- `image_retention_days`, `control_file_retention_hours`, `backup_retention_count`
-  (retention/cleanup)
+- `backup_retention_count` (deploy backup retention)
+- `deploy_script`, `api_key_file` (supervisor deploy and key paths)
+- `heartbeat_interval_s`, `command_poll_interval_s` (DevRuntime, read by main.py)
+- `daily_budget_usd`, `warn_at_fraction` (API spend cap and its banner warn
+  threshold, read by `core/cost_tracker.py`; S144-P-1235)
+
+S144-P-1234 retired `bridge_poll_interval_seconds`, `image_retention_days` and
+`control_file_retention_hours`: their only reader, `ops/rc_file_bridge.py`, was
+deleted with the cross-Claude bridge (ADR-012).
 
 Does NOT own: coaching behaviour, hot-reload policy, feature flags.
 
@@ -50,7 +57,7 @@ Does NOT own: coaching behaviour, hot-reload policy, feature flags.
 
 Owns:
 - `enabled`, `resume_on_boot` (whether SelfMonitor is armed at startup)
-- `auto_retry`, `safe_live_patch_only` (remediation behaviour)
+- `auto_retry` (remediation behaviour)
 - `remediation_ladder` (escalation step sequence)
 - `allowed_hot_reload_modules`, `allowed_panel_rebuild_keys` (safe-reload lists)
 - `max_hot_reload_attempts`, `incident_log_retention_days`
@@ -60,11 +67,13 @@ Phase 0 FROZEN readers: `ops/rc_supervisor.py`, `ops/rc_self_monitor.py`.
 Phase 1 must NOT add new keys that those frozen files read.
 Any new Phase 1 keys in this file may only be read by non-frozen code.
 
-Note on `max_restart_attempts`: this key also exists in `ops/rc_config.json`.
-They are read by different subsystems independently:
-- ops/rc_config.json value -> supervisor circuit breaker
-- self_monitor_profile.json value -> SelfMonitor circuit breaker
-They may legitimately differ. Both values are documented here for audit purposes.
+Retired keys (S144-P-1231): `max_restart_attempts`, `restart_window_seconds`,
+`restart_cooldown_seconds` and `safe_live_patch_only` left this profile. No code
+read them here: the supervisor's circuit breaker reads the three restart limits
+from `ops/rc_config.json` only, SelfMonitor builds its own breaker from the
+`CircuitBreaker` constructor defaults in `ops/rc_self_monitor.py`, and nothing
+read the patch flag. An operator file that still carries one validates
+unchanged and the key is ignored.
 
 ### config/coach_settings.json - AI Coaching Authority
 
@@ -73,6 +82,13 @@ Owns:
 - `debounce_seconds` (minimum interval between coaching calls)
 - `timeout` (Claude API call timeout in seconds)
 - `max_tokens` (max response tokens per coaching call)
+- `disabled_coaches` (coach and API-gate kill-switch list; read by
+  `core/cost_tracker.py` and written back by its `set_coach_disabled`;
+  S144-P-1235)
+- `obs` (OBS WebSocket / recorder block; read by `core/obs_publisher.py`
+  and `core/highlight_reel.py`; S144-P-1240)
+- `live_metrics_enabled` (live-metrics capture switch, on only for a JSON
+  true; read by `core/live_metrics.py`; S144-P-1240)
 - `tft_pbe` - RETIRED by RM-292 (b) (2026-10-25): nothing reads it. It used
   to route TFT to the PBE coach through the dead `coaches/__init__.py`
   loader; that loader and the PBE coach were deleted. A legacy config that
@@ -81,6 +97,10 @@ Owns:
 
 Read by (NOT an exhaustive list - grep `coach_settings.json` before relying on
 it; RM-380): `coach_integration/_coach.py` and others.
+`core/cost_tracker.py` `_read_config` takes each key only from its owner file:
+`disabled_coaches` from this file, the spend keys from `ops/rc_config.json`. A
+spend key placed here is ignored, never a shadow of the validated
+`ops/rc_config.json` copy (S144-P-1238).
 Does NOT affect the control plane, supervisor, or self-monitor.
 
 ### config/feature_flags.json - Feature Policy Authority [Phase 1 Step 7]
@@ -88,7 +108,7 @@ Does NOT affect the control plane, supervisor, or self-monitor.
 Owns:
 - Per-mode feature enable/disable matrix (modes: sr, aram, arena, brawl, tft)
 - Per-feature decisions: "allow" | "disabled"
-- Supported features: live_coaching (all modes), tft_vision_analysis (tft only)
+- Supported features: live_coaching (all modes), vod_record (all modes; RM-637, default off), tft_vision_analysis (tft only)
 
 Parsed by TWO readers (RM-380, measured 2026-10-03), both non-frozen:
 - `core/feature_policy.py` - the runtime policy reader every gate below uses.
@@ -158,17 +178,16 @@ The two hard "must match" relationships (startup grace vs the supervisor's
 startup heartbeat timeout; bootstrap grace = 2x startup grace) are GUARDED by
 `tests/test_config_authority_constants_rm380.py` (RM-380, 2026-10-03). It reads
 the frozen files as SOURCE TEXT, never imports or edits them, so the Phase 1
-read-only rule for those files still holds. The other two rows are
+read-only rule for those files still holds. The other row is
 document-only by design: the supervisor reads `max_heartbeat_age_seconds`
-directly (no second copy exists to disagree), and `max_restart_attempts` may
-legitimately differ between subsystems.
+directly (no second copy exists to disagree). `max_restart_attempts` has no
+second copy either since S144-P-1231 removed it from the self-monitor profile.
 
 | constant A | location A | constant B | location B | relationship |
 |---|---|---|---|---|
 | `max_heartbeat_age_seconds` (default 15) | ops/rc_config.json | `max_heartbeat_age` (default 15.0) | rc_supervisor.py (reads from config) | must match; supervisor reads from rc_config.json directly - no separate agreement needed |
 | `startup_heartbeat_timeout_s` (default 30) | rc_supervisor.py (reads from rc_config.json) | `_startup_grace_s` (hardcoded 30.0) | rc_self_monitor.py | must match; _startup_grace_s is frozen hardcoded; rc_config.json value drives supervisor only |
 | `_BOOTSTRAP_GRACE_S` (hardcoded 60.0) | rc_self_monitor.py | no config key exists | - | bootstrap grace is 2x startup grace by design; document only |
-| `max_restart_attempts` | ops/rc_config.json | `max_restart_attempts` | self_monitor_profile.json | different subsystems; may intentionally differ; document disagreements |
 
 ---
 

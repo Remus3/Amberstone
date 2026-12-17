@@ -44,7 +44,7 @@ const XSS_ESC = "&lt;img src=x onerror=alert(1)&gt;";
 const RAW = /<img src=x|<IMG SRC=X|" onmouseover="/;
 
 // ---------------------------------------------------------------------------
-// Alert 6: augment_reco.js:114 - r.score and r.n_own went into the row HTML
+// Alert 6: `renderAugmentReco` (augment_reco.js) - r.score and r.n_own went into the row HTML
 // unescaped.
 // ---------------------------------------------------------------------------
 const { renderAugmentReco, _resetAugmentRecoSig } = await import("./augment_reco.js");
@@ -73,8 +73,8 @@ test("augment_reco renders well-formed numbers exactly as before", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Alert 7: coach_choices.js:223 - the confidence band went raw into a class
-// and a title attribute via _bandDots.
+// Alert 7: `_bandDots` (coach_choices.js) - the confidence band went raw into a class
+// and a title attribute.
 // ---------------------------------------------------------------------------
 const { _internals } = await import("./coach_choices.js");
 
@@ -93,8 +93,8 @@ test("coach_choices band dots are unchanged for the real bands", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Alerts 8-10: champ_select.js:958 (_csvArenaPaneHtml), :971 (_csvBenchHtml via
-// the bench strip) and :3636 (_csvRenderEnemiesArena). champ_select.js is not
+// Alerts 8-10: champ_select.js `_csvArenaPaneHtml`, `_csvBenchHtml` (via
+// the bench strip) and `_csvRenderEnemiesArena`. champ_select.js is not
 // importable in node (it pulls the whole view graph), so - as the repo's other
 // champ_select guards do - the three builders are extracted from the source by
 // balanced braces and run against stubs.

@@ -115,8 +115,8 @@ _CENSUS = {
     'coach_integration/_sr_prompt.py': 1,
     'coach_integration/archetype_dispatch.py': 2,
     'coach_integration/enemy_stats.py': 3,
-    'coaches/_base_coach.py': 18,
-    'coaches/aram_coach.py': 18,
+    'coaches/_base_coach.py': 17,  # S144-P-1105: the dead :2999 reader def's BLE001 directive
+    'coaches/aram_coach.py': 14,
     'coaches/aram_team_analyzer.py': 4,
     'coaches/arena_coach.py': 19,
     'coaches/brawl_coach.py': 8,
@@ -190,7 +190,7 @@ _CENSUS = {
     'core/game_window.py': 13,
     'core/highlight_reel.py': 1,
     'core/hot_reload.py': 7,
-    'core/hotkeys.py': 2,
+    'core/hotkeys.py': 1,
     'core/http_host_gate.py': 2,
     'core/hz_build_shadow.py': 4,
     'core/hz_choice_shadow.py': 5,
@@ -609,7 +609,7 @@ _CENSUS = {
     'tools/progress_watch.py': 4,
     'tools/pseudo_screen_overlay.py': 1,
     'tools/pytest_guard.py': 1,
-    'tools/rc_facts.py': 24,
+    'tools/rc_facts.py': 23,  # S144-P-1199: a dead stdin reader def's BLE001 directive
     'tools/recover_match_via_match_v5.py': 1,
     'tools/regen_arena_laning_table.py': 1,
     'tools/regen_ranged_marksman_builds_item213.py': 3,
@@ -667,7 +667,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1856,
+    "BLE001": 1849,
     "D401": 1,
     "E402": 410,
     "E501": 1,
@@ -756,9 +756,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     # s194: +1 scripts/precommit_msg_check.py (optional warn-only module fails open, BLE001; re-derived).
-    assert sum(_CENSUS.values()) == 2400  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert sum(_CENSUS.values()) == 2393  # s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 602
-    assert sum(_CODES.values()) == 2400 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2393 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

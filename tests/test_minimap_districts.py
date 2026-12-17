@@ -2,10 +2,11 @@
 (ZOI plan Wave 1, agent-districts / spec A).
 
 Grep-confirmed API surfaces used here:
-- core/zoi_influence.py:177 `_action_quadrant(cx, cy)` (9-label prototype)
-- core/zoi_influence.py:206-216 `_QUADRANT_READABLE` (label -> readable)
-- flip semantics: core/minimap_geometry.py:152-155 (flip anchors the rect
-  left, i.e. a flipped frame mirrors on X; district_of de-flips x -> 1-x)
+- core/zoi_influence.py `_action_quadrant(cx, cy)` (9-label prototype)
+- core/zoi_influence.py `_QUADRANT_READABLE` (label -> readable)
+- flip semantics: core/minimap_geometry.py, the `want_flip` branch of the
+  rect placement (flip anchors the rect left, i.e. a flipped frame mirrors
+  on X; district_of de-flips x -> 1-x)
 
 Synthetic fixtures only (deterministic, no live frame), mirrors the
 conventions of tests/test_zoi_influence.py so they run on a clean checkout.

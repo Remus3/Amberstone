@@ -35,7 +35,7 @@ import tools.inbox_responder_runner as runner  # noqa: E402
 from tools.rc_facts import (  # noqa: E402
     _LOG_KEEP,
     _hook_source,
-    _read_hook_payload,
+    _read_hook_payload_with_reason,
     record_invocation,
 )
 
@@ -200,21 +200,28 @@ def test_read_hook_payload_returns_empty_on_no_stdin():
     """CS's exact finding was that its watcher never reads stdin at all.
 
     Reading it introduces a hang risk the previous design did not have, so
-    the no-stdin case is asserted rather than assumed.
+    the no-stdin case is asserted rather than assumed. Under pytest the
+    process stdin is the capture stand-in, whose read raises, so the reason
+    is whichever empty-payload cause that stand-in produces, never "json".
     """
-    assert _read_hook_payload(stream=None) == {}
+    payload, why = _read_hook_payload_with_reason(stream=None)
+    assert payload == {}
+    assert why in {"none", "tty", "empty", "error"}
 
 
 def test_read_hook_payload_parses_json():
     import io
 
-    assert _read_hook_payload(stream=io.StringIO('{"source":"clear"}')) == {"source": "clear"}
+    assert _read_hook_payload_with_reason(stream=io.StringIO('{"source":"clear"}')) == (
+        {"source": "clear"},
+        "json",
+    )
 
 
 def test_read_hook_payload_survives_garbage():
     import io
 
-    assert _read_hook_payload(stream=io.StringIO("not json at all")) == {}
+    assert _read_hook_payload_with_reason(stream=io.StringIO("not json at all")) == ({}, "error")
 
 
 # ------------------------------------------- the thing that actually matters

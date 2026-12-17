@@ -391,11 +391,3 @@ def compute_augment_stats(
                 continue
             totals[k] = totals.get(k, 0.0) + float(v)
     return totals
-
-
-def list_augments_by_rarity(snapshot: "DataSnapshot", rarity: int) -> list[Augment]:
-    return [
-        Augment.from_record(rec)
-        for rec in snapshot.arena_augments_by_id.values()
-        if rec.get("rarity") == rarity
-    ]

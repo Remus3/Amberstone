@@ -1,7 +1,7 @@
 """The RM-111 ARAM item-interaction snapshot must survive a clean checkout.
 
 WHY THIS FILE EXISTS
-    ``dashboard/_deterministic_coaching.py:1306-1322`` sources the deterministic
+    ``shadow_log_aram_coach`` in dashboard/_deterministic_coaching.py sources the deterministic
     ``item_build_reasons`` map from
     ``core.aram_item_interaction_context.item_interaction_cues``, which reads
     ``data/coaching/aram_item_interaction.json``. That artifact used to be
@@ -10,12 +10,14 @@ WHY THIS FILE EXISTS
 
     The degrade is SILENT by construction, at three stacked fail-soft layers:
       * ``aram_item_interaction_context._load_index`` returns ``{}`` on OSError
-        (absent file) - core/aram_item_interaction_context.py:139-141.
-      * ``item_interaction_cues`` returns ``{}`` when the index is empty -
-        core/aram_item_interaction_context.py:274-276.
-      * the dashboard call site swallows every exception into ``cue_reasons =
-        {}`` - dashboard/_deterministic_coaching.py:1321-1322.
-    Nothing logs, nothing raises, and the tick still renders. A machine without
+        (absent file) - ``_read_snapshot`` in core/aram_item_interaction_context.py
+        owns the read and reports the failure.
+      * ``item_interaction_cues`` in core/aram_item_interaction_context.py returns ``{}`` when the index is empty.
+      * the ``shadow_log_aram_coach`` call site in dashboard/_deterministic_coaching.py swallows
+        every exception into ``cue_reasons = {}``.
+    Nothing raises and the tick still renders; the only log is the RM-439
+    once-per-streak warning from ``_get_index`` in
+    core/aram_item_interaction_context.py. A machine without
     the artifact produces an EMPTY reason map that looks like "this comp shape
     has no evidence" rather than "the corpus is missing".
 
@@ -52,9 +54,9 @@ DECISION RECORD (measured 2026-07-30; snapshot re-measured 2026-11-11, RM-2093)
         behind the legendary gate (``core.item_wpa.load_legendary_ids``);
       * ``data/daemon_slayer/<current.txt>/champions.json`` - the DS champion
         catalog behind the comp-shape facts
-        (core/aram_item_interaction.py:174-177);
+        (``_load_champion_names`` in core/aram_item_interaction.py);
       * ``data/post_game_wpa_model.json`` - the tracked WPA model behind the
-        selection-bias correction (core/aram_item_interaction.py:619).
+        selection-bias correction (``_expected_win_for_team`` in core/aram_item_interaction.py).
     So a DS patch bump can change the snapshot with no corpus change. The
     16.15.1 -> 16.18.1 bump moved Stormrazor from id 3097 back to 3095 (the
     id the corpus logs) and left the snapshot one cell stale, 776 -> 777
@@ -208,7 +210,7 @@ def test_real_snapshot_yields_non_sentinel_cues(real_default_index):
     to whatever shape ``compute_factors([])`` implies, so the cells for that
     shape are selected off disk and their timing bucket is turned back into a
     ``game_time_s`` inside the band. The assertion mirrors
-    ``dashboard/_deterministic_coaching.py:1316-1320``, which DROPS
+    the sentinel filter in ``shadow_log_aram_coach``, which DROPS
     ``CUE_SENTINEL`` - so a sentinel-only result is the same zero coverage as an
     absent file.
     """
@@ -251,7 +253,7 @@ def test_deterministic_item_build_reasons_are_non_empty_from_tracked_corpus(
 ):
     """The dashboard's own filter, applied to the real corpus, keeps entries.
 
-    Replays ``dashboard/_deterministic_coaching.py:1312-1320`` verbatim over the
+    Replays the ``shadow_log_aram_coach`` sentinel filter in dashboard/_deterministic_coaching.py verbatim over the
     tracked snapshot and asserts the surviving map is non-empty, then feeds it
     through ``core.aram_deterministic_coach.build_block`` - the function that
     actually emits ``item_build_reasons`` - so the assertion lands on the

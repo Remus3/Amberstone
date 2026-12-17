@@ -21,14 +21,12 @@ def _detail(tmp_path, slug="Foo", skins_raw=None):
     return d
 
 
-def test_skins_for_and_count(tmp_path):
+def test_skins_for_reads_rows(tmp_path):
     d = _detail(tmp_path)
     lst = skins.skins_for("Foo", detail_dir=d)
     assert [s["id"] for s in lst] == [1000, 1001, 1002]
+    assert [s["name"] for s in lst] == ["default", "Alpha Foo", "Beta Foo"]
     assert lst[1]["has_chromas"] is True and lst[2]["has_chromas"] is False
-    assert skins.skin_count("Foo", detail_dir=d) == 2
-    assert skins.skin_name("1001", "Foo", detail_dir=d) == "Alpha Foo"
-    assert skins.skin_name(9, "Foo", detail_dir=d) is None
 
 
 def test_skins_for_degrades(tmp_path):

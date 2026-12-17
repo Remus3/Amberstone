@@ -756,8 +756,8 @@ class Coach(BaseCoach):
 
         # Arena enemy roster: every team-name that is not me, not my
         # partner, alive or dead - drive enemy_cc_threat_line off it.
-        # Skips champion-mode placeholders ("Player0" etc) by length:
-        # championName-derived names are always non-empty alphanumerics.
+        # Filters on is_you / is_partner only; there is no name or length
+        # filter, so a placeholder name is passed through as-is.
         _arena_enemies = [
             t.get("name")
             for t in teams

@@ -123,8 +123,6 @@ except Exception as _exc:  # noqa: BLE001 - any failure to load a helper module
 
     _entry_name = _inbox_entries = _probe_inbox_listable = _helpers_missing
 
-BASE_SECONDS = 5 * 60
-
 # Wake this often regardless of tier. See run() - the tier sets when we ACT,
 # never how long we are unconscious for.
 TICK_SECONDS = 60
@@ -220,7 +218,6 @@ def _load_participants() -> dict[str, str]:
 
 
 DEFAULT_REPOS: tuple[str, ...] = _load_repo_roots()
-DEFAULT_PARTICIPANTS: dict[str, str] = _load_participants()
 
 # Roots with no code get a stable placeholder for the life of the process. The
 # leaf name is NEVER used: a checkout directory name is exactly the thing that

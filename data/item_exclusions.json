@@ -1,9 +1,15 @@
 {
   "_meta": {
-    "purpose": "Item exclusion / redundancy groups. Owning any item in a group makes the others redundant (or, in some cases, hard-blocked by Riot's inventory rules). Used by item_advisor.is_redundant() and the SR build renderer to prevent suggesting a 2nd item that adds zero functional value.",
+    "purpose": "Item exclusion / redundancy groups. item_advisor._load_exclusions is the only reader and item_advisor.is_redundant() the only consumer, called by item_advisor.resolve_build (the suggested-path cleaner) and dashboard._liveclient.liveclient_summary (the SR next-items view) to drop a suggestion that adds zero functional value. A candidate is redundant when another item of one of its groups is owned, unless that owned item is a recipe part of the candidate in item_advisor's ITEMS table or, in an upgrade_chain group, is listed before the candidate.",
+    "fields": {
+      "kind": "One of the categories below. Documentation only: is_redundant never reads it.",
+      "rule": "Why the group exists. Documentation only: is_redundant never reads it.",
+      "items": "Item display names, matched case-insensitively.",
+      "upgrade_chain": "Optional, default false. true = items are listed component -> finished, and a candidate listed after an owned item is an upgrade, never redundant against it."
+    },
     "categories": {
-      "hard_riot_rules": "Riot's engine refuses to let you carry both (e.g. lifeline passives, multiple boots, multiple Tear-built items)",
-      "functional_overlap": "Allowed by engine but provides no gain (e.g. two armor-pen legendaries, two anti-heal sources)"
+      "hard": "Riot's engine refuses to let you carry both (e.g. lifeline passives, multiple boots, multiple Tear-built items)",
+      "functional": "Allowed by engine but provides no gain (e.g. two armor-pen legendaries, two anti-heal sources)"
     }
   },
 
@@ -13,9 +19,11 @@
     "items": [
       "Boots", "Boots of Speed", "Berserker's Greaves", "Plated Steelcaps",
       "Mercury's Treads", "Sorcerer's Shoes", "Ionian Boots of Lucidity",
-      "Boots of Swiftness", "Mobility Boots",
+      "Boots of Swiftness", "Mobility Boots", "Gluttonous Greaves",
       "Symbiotic Soles", "Synchronized Souls",
-      "Crimson Lucidity", "Forever Forward", "Echoing Flames", "Spellslinger's Shoes"
+      "Gunmetal Greaves", "Armored Advance", "Chainlaced Crushers",
+      "Swiftmarch", "Immortal Path",
+      "Crimson Lucidity", "Forever Forward", "Spellslinger's Shoes"
     ]
   },
 
@@ -23,22 +31,34 @@
     "kind": "hard",
     "rule": "Trinket slot allows exactly 1.",
     "items": [
-      "Stealth Ward", "Farsight Alteration", "Oracle Lens", "Scrying Orb",
-      "Yellow Trinket", "Warding Totem"
+      "Stealth Ward", "Farsight Alteration", "Oracle Lens", "Scarecrow Effigy",
+      "Scrying Orb", "Yellow Trinket", "Warding Totem"
     ]
   },
 
   "lifeline_passive": {
     "kind": "hard",
-    "rule": "Riot enforces: only 1 item with the 'Lifeline' passive can be equipped. Hexdrinker is omitted here because lifeline_upgrade allows Hexdrinker → Maw upgrade chain.",
-    "items": ["Maw of Malmortius", "Sterak's Gage"]
+    "rule": "Riot enforces: only 1 item with the 'Lifeline' passive can be equipped (the DS engine dedups it under one unique key). Every SR Lifeline item but Hexdrinker, which is omitted here because lifeline_upgrade allows the Hexdrinker -> Maw upgrade chain; lifeline_hexdrinker_vs_others excludes it against the rest.",
+    "items": [
+      "Maw of Malmortius", "Sterak's Gage", "Immortal Shieldbow",
+      "Seraph's Embrace", "Protoplasm Harness"
+    ]
+  },
+
+  "lifeline_hexdrinker_vs_others": {
+    "kind": "hard",
+    "rule": "Hexdrinker is a Lifeline item too, so it excludes every other Lifeline item except Maw of Malmortius, which it upgrades into (lifeline_upgrade).",
+    "items": [
+      "Hexdrinker", "Sterak's Gage", "Immortal Shieldbow",
+      "Seraph's Embrace", "Protoplasm Harness"
+    ]
   },
 
   "tear_built": {
     "kind": "hard",
-    "rule": "Riot rule: only 1 Tear-built item per inventory (each consumes the Tear stack mechanic).",
+    "rule": "Riot rule: only 1 Tear-built item per inventory (each consumes the Tear stack mechanic). Tear of the Goddess itself is left to the tear_path_ad / tear_path_ap / winter_path chains, so owning a Tear never blocks its own upgrade.",
     "items": [
-      "Tear of the Goddess", "Manamune", "Muramana",
+      "Manamune", "Muramana",
       "Archangel's Staff", "Seraph's Embrace",
       "Winter's Approach", "Fimbulwinter"
     ]
@@ -46,26 +66,32 @@
 
   "ad_armor_pen_legendary": {
     "kind": "functional",
-    "rule": "Both upgrade from Last Whisper and stack the same 'percent armor pen' bucket. Owning one makes the other a wasted slot for AD carries.",
-    "items": ["Lord Dominik's Regards", "Mortal Reminder"]
+    "rule": "Lord Dominik's Regards, Mortal Reminder and Serylda's Grudge all build from Last Whisper and give percent armor penetration, and the DS engine counts only one of them (unique_passive_key last_whisper), so owning one makes the others a wasted slot for AD carries. Last Whisper itself stays out, so it still upgrades into any of them.",
+    "items": ["Lord Dominik's Regards", "Mortal Reminder", "Serylda's Grudge"]
   },
 
   "ap_magic_pen_legendary": {
     "kind": "functional",
-    "rule": "All three give magic pen with diminishing returns. Most champs only need one.",
-    "items": ["Void Staff", "Cryptbloom", "Shadowflame"]
+    "rule": "Void Staff and Cryptbloom both give percent magic penetration, and the DS engine counts only one of them (unique_passive_key void_pen), so owning one makes the other a wasted slot. Flat magic pen (Shadowflame, Stormsurge, Sorcerer's Shoes) applies after percent pen and stacks with either, so it stays out of this group.",
+    "items": ["Void Staff", "Cryptbloom"]
   },
 
-  "antiheal_ad_components": {
+  "antiheal_finished": {
     "kind": "functional",
     "rule": "Anti-heal effect doesn't stack across sources - pick the one that fits your slot priority.",
-    "items": ["Executioner's Calling", "Mortal Reminder", "Chempunk Chainsword", "Morellonomicon"]
+    "items": ["Mortal Reminder", "Chempunk Chainsword", "Morellonomicon", "Chemtech Putrifier"]
   },
 
-  "antiheal_ap": {
+  "antiheal_executioners_vs_ap": {
     "kind": "functional",
-    "rule": "Anti-heal doesn't stack - Cryptbloom and Morellonomicon each provide it; one is enough.",
-    "items": ["Oblivion Orb", "Morellonomicon", "Cryptbloom"]
+    "rule": "Executioner's Calling adds no anti-heal once an AP Wounds item (Morellonomicon, Chemtech Putrifier) is owned, and the reverse.",
+    "items": ["Executioner's Calling", "Morellonomicon", "Chemtech Putrifier"]
+  },
+
+  "antiheal_orb_vs_ad": {
+    "kind": "functional",
+    "rule": "Oblivion Orb adds no anti-heal once an AD Wounds item (Mortal Reminder, Chempunk Chainsword) is owned, and the reverse.",
+    "items": ["Oblivion Orb", "Mortal Reminder", "Chempunk Chainsword"]
   },
 
   "antiheal_tank": {
@@ -82,99 +108,123 @@
     "items": ["Executioner's Calling", "Mortal Reminder"]
   },
 
+  "antiheal_ad_chempunk_path": {
+    "kind": "functional",
+    "upgrade_chain": true,
+    "rule": "Executioner's upgrades to Chempunk Chainsword; both share grievous wounds, only one needed.",
+    "items": ["Executioner's Calling", "Chempunk Chainsword"]
+  },
+
   "antiheal_ap_path": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Oblivion Orb upgrades to Morellonomicon (and Cryptbloom uses an Oblivion Orb); only one anti-heal AP item needed.",
+    "rule": "Oblivion Orb upgrades to Morellonomicon; both share grievous wounds, only one needed.",
     "items": ["Oblivion Orb", "Morellonomicon"]
+  },
+
+  "antiheal_ap_putrifier_path": {
+    "kind": "functional",
+    "upgrade_chain": true,
+    "rule": "Oblivion Orb upgrades to Chemtech Putrifier; both share grievous wounds, only one needed.",
+    "items": ["Oblivion Orb", "Chemtech Putrifier"]
   },
 
   "tear_path_ad": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Tear→Manamune→Muramana is the AD upgrade chain.",
+    "rule": "Tear->Manamune->Muramana is the AD upgrade chain.",
     "items": ["Tear of the Goddess", "Manamune", "Muramana"]
   },
 
   "tear_path_ap": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Tear→Archangel's Staff→Seraph's Embrace is the AP upgrade chain.",
+    "rule": "Tear->Archangel's Staff->Seraph's Embrace is the AP upgrade chain.",
     "items": ["Tear of the Goddess", "Archangel's Staff", "Seraph's Embrace"]
   },
 
   "winter_path": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Tear→Winter's Approach→Fimbulwinter (tank Tear chain).",
+    "rule": "Tear->Winter's Approach->Fimbulwinter (tank Tear chain).",
     "items": ["Tear of the Goddess", "Winter's Approach", "Fimbulwinter"]
   },
 
   "lifeline_upgrade": {
     "kind": "functional",
     "upgrade_chain": true,
-    "rule": "Hexdrinker → Maw of Malmortius is the upgrade path; both are 'Lifeline' items.",
+    "rule": "Hexdrinker -> Maw of Malmortius is the upgrade path; both are 'Lifeline' items.",
     "items": ["Hexdrinker", "Maw of Malmortius"]
   },
 
   "stopwatch_upgrade": {
     "kind": "hard",
     "upgrade_chain": true,
-    "rule": "Stopwatch upgrades to Zhonya's Hourglass (or Seeker's Armguard intermediate). Only 1 active.",
-    "items": ["Commencing Stopwatch", "Stopwatch", "Seeker's Armguard", "Zhonya's Hourglass"]
+    "rule": "Seeker's Armguard upgrades to Zhonya's Hourglass; owning Zhonya's makes a Seeker's Armguard redundant.",
+    "items": ["Seeker's Armguard", "Zhonya's Hourglass"]
   },
 
   "qss_active": {
     "kind": "functional",
-    "rule": "QSS-style cleanse actives - only one can be on cooldown at a time effectively, and game caps duplicate uniques.",
-    "items": ["Quicksilver Sash", "Mercurial Scimitar", "Banshee's Veil"]
+    "upgrade_chain": true,
+    "rule": "Quicksilver cleanse is a unique effect, so a second Quicksilver item adds nothing. Quicksilver Sash upgrades to Mercurial Scimitar; owning Mercurial makes a Quicksilver Sash redundant.",
+    "items": ["Quicksilver Sash", "Mercurial Scimitar"]
   },
 
-  "stopwatch_active": {
-    "kind": "hard",
-    "rule": "Riot rule: only 1 Stopwatch-derived active item.",
-    "items": ["Commencing Stopwatch", "Stopwatch", "Zhonya's Hourglass", "Seeker's Armguard"]
+  "annul_spell_shield": {
+    "kind": "functional",
+    "rule": "Annul is a unique passive, so a second Annul item adds no second spell shield. Banshee's Veil and Edge of Night both grant the Spell Shield that blocks the next enemy Ability.",
+    "items": ["Banshee's Veil", "Edge of Night"]
   },
 
-  "doran_blade": {
-    "kind": "soft",
-    "rule": "Stacking 2x Doran's Blade is rare - typically only 1 starter.",
-    "items": ["Doran's Blade"]
+  "annul_upgrade": {
+    "kind": "functional",
+    "upgrade_chain": true,
+    "rule": "Verdant Barrier (Annul) upgrades to Banshee's Veil; owning Banshee's makes a Verdant Barrier redundant.",
+    "items": ["Verdant Barrier", "Banshee's Veil"]
   },
 
-  "doran_ring": {
-    "kind": "soft",
-    "rule": "Stacking 2x Doran's Ring is rare.",
-    "items": ["Doran's Ring"]
+  "annul_verdant_vs_edge": {
+    "kind": "functional",
+    "rule": "Verdant Barrier and Edge of Night both carry Annul and Edge of Night does not build from Verdant Barrier, so either one makes the other redundant.",
+    "items": ["Verdant Barrier", "Edge of Night"]
   },
 
-  "doran_shield": {
-    "kind": "soft",
-    "rule": "Stacking 2x Doran's Shield is rare.",
-    "items": ["Doran's Shield"]
+  "spellblade_unique": {
+    "kind": "functional",
+    "rule": "Spellblade is a unique passive and the DS engine counts only one item under unique_passive_key spellblade, so owning one makes the others a wasted slot. Sheen itself stays out, so it still upgrades into any of them.",
+    "items": ["Trinity Force", "Essence Reaver", "Lich Bane", "Iceborn Gauntlet", "Dusk and Dawn", "Bloodsong"]
+  },
+
+  "hydra_cleave_unique": {
+    "kind": "functional",
+    "rule": "Cleave is a unique passive and the DS engine counts only one item under unique_passive_key hydra_cleave, so owning one makes the others a wasted slot. Tiamat itself stays out, so it still upgrades into any of them.",
+    "items": ["Stridebreaker", "Profane Hydra", "Titanic Hydra", "Ravenous Hydra"]
+  },
+
+  "immolate_unique": {
+    "kind": "functional",
+    "rule": "Immolate is a unique passive and the DS engine counts only one item under unique_passive_key immolate, so owning one makes the other a wasted slot. Bami's Cinder itself stays out, so it still upgrades into either.",
+    "items": ["Sunfire Aegis", "Hollow Radiance"]
   },
 
   "support_quest": {
     "kind": "hard",
-    "rule": "Riot rule: only 1 support quest item per inventory.",
+    "rule": "Riot rule: only 1 support quest item per inventory. These are the finished items Bounty of Worlds upgrades into.",
     "items": [
-      "Spectral Sickle", "Spellthief's Edge", "Steel Shoulderguards", "Relic Shield",
-      "Black Mist Scythe", "Bloodsong",
-      "Bandleglass Mirror", "Solstice Sleigh",
-      "Runesteel Spaulders", "Targon's Buckler",
-      "Frostfang", "Harrowing Crescent"
+      "Celestial Opposition", "Dream Maker", "Zaz'Zak's Realmspike",
+      "Solstice Sleigh", "Bloodsong"
     ]
   },
 
-  "tear_to_archangel_paths": {
-    "kind": "functional",
-    "rule": "Archangel's and Seraph's are AP path; Manamune/Muramana are AD path. Owning either AP variant makes AD variant redundant and vice versa (and Tear is a component of all four).",
-    "items": ["Archangel's Staff", "Seraph's Embrace", "Manamune", "Muramana"]
-  },
-
-  "lethality_collector": {
-    "kind": "functional",
-    "rule": "The Collector and Edge of Night both build from Serrated Dirk; their lethality + base AD overlap is partly redundant. Most assassins pick one as the lethality core.",
-    "items": ["The Collector", "Edge of Night", "Youmuu's Ghostblade", "Opportunity"]
+  "support_quest_path": {
+    "kind": "hard",
+    "upgrade_chain": true,
+    "rule": "World Atlas -> Runic Compass -> Bounty of Worlds -> one finished support item. A later tier makes an earlier one redundant.",
+    "items": [
+      "World Atlas", "Runic Compass", "Bounty of Worlds",
+      "Celestial Opposition", "Dream Maker", "Zaz'Zak's Realmspike",
+      "Solstice Sleigh", "Bloodsong"
+    ]
   }
 }

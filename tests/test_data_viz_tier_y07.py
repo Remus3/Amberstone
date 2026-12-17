@@ -70,7 +70,6 @@ THEMES_CSS = WEB / "css" / "themes.css"
 OVERLAY_CSS = WEB / "css" / "overlay.css"
 BASE_CSS = WEB / "css" / "panels" / "base.css"
 THEME_JS = WEB / "js" / "lib" / "theme.js"
-PANELS = WEB / "js" / "panels"
 
 MANIFEST = (
     "--data-ally",

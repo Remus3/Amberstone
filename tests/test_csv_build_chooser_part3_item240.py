@@ -47,7 +47,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 CHAMP_SELECT_JS = REPO_ROOT / "web" / "js" / "panels" / "champ_select.js"
-CHAMP_SELECT_CSS = REPO_ROOT / "web" / "css" / "panels" / "champ_select_view.css"
 MOCK_SR = REPO_ROOT / "web" / "data" / "ui_mock" / "champ_select_sr.json"
 ROUTES_LOADOUT = REPO_ROOT / "dashboard" / "routes_loadout.py"
 

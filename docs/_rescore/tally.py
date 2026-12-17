@@ -299,12 +299,6 @@ def parse_rows(chunk, path, problems):
     return rows
 
 
-def dist_table(rows, key, universe=None):
-    c = Counter(r[key] for r in rows)
-    keys = sorted(universe) if universe else sorted(c)
-    return [(k, c.get(k, 0)) for k in keys], c
-
-
 def pct(n, d):
     return 0.0 if not d else round(100.0 * n / d, 1)
 

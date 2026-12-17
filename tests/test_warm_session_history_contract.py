@@ -3,7 +3,7 @@
 LANE 8 (Headless-True-Audit) cycle 36. The module's only existing tests
 live in `agents/agent3_testing/suite/test_warm_session.py`, which is
 collected by NEITHER `pytest tests/` NOR `pytest agents/daemon_slayer/tests`
-- the two trees CI actually runs (.github/workflows/ci.yml:130 and :478).
+- the two trees CI actually runs (the `pytest tests/ ...` steps of .github/workflows/ci.yml).
 So every guard on this module was unrun. These live under `tests/` on
 purpose, so they execute.
 
@@ -16,8 +16,8 @@ Headline defect this file pins (measured, not inferred):
   only advances on SUCCESS, `_check_idle` cannot fire, and the session
   stays broken for the full 30-minute idle timeout.
 
-  It fails SILENTLY: both consumers (agents/supervisor.py:648 and
-  agents/_supervisor_http.py:247) catch WarmSessionError and fall back to
+  It fails SILENTLY: both consumers (agents/supervisor.py `_warm_agent7_handle` and
+  agents/_supervisor_http.py `_spawn_with_fallback`) catch WarmSessionError and fall back to
   the ephemeral CLI. So the user sees no error - just the ~6s cold path
   and ~6x the cost this module exists to avoid.
 
@@ -157,7 +157,8 @@ class WarmSessionResourceAndValidationTest(unittest.TestCase):
 
     def test_non_string_payload_raises_warm_session_error(self) -> None:
         """Both consumers catch ONLY WarmSessionError to fall back to the
-        ephemeral CLI (supervisor.py:648, _supervisor_http.py:247). A
+        ephemeral CLI (supervisor.py `_warm_agent7_handle`, _supervisor_http.py
+        `_spawn_with_fallback`). A
         payload field that is not a string must not escape as a raw
         AttributeError past that handler."""
         s = WarmAgent7Session(api_key=API_KEY, charter="C")

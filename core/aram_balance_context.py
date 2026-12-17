@@ -139,6 +139,19 @@ def _multiplier(value: Any) -> float | None:
 
 
 def _balance_from(data: Dict[str, Any]) -> Dict[str, tuple[float, float]]:
+    """Return {champion id: (dealt, taken)} for the champions.json rows.
+
+    Neutral champions at (1.0, 1.0) are intentionally OMITTED so a missing
+    entry signals "no modifier" without an extra equality check at call
+    time.
+
+    PER-FIELD fallback: an unusable value on ONE of the two fields (not
+    a number, not finite, a bool, zero or negative) falls back to 1.0 for
+    THAT field only and does NOT drop the whole champion (diverges
+    intentionally from the tenacity loader's whole-champ ``continue``). A
+    champion is only omitted when BOTH fields resolve to 1.0, or when its
+    row / ``lolmath`` / ``aram_modifiers`` is not a dict.
+    """
     result: Dict[str, tuple[float, float]] = {}
     for cid, champ in data.items():
         aram = _aram_block(champ)
@@ -153,31 +166,11 @@ def _balance_from(data: Dict[str, Any]) -> Dict[str, tuple[float, float]]:
     return result
 
 
-def _load_balance_map() -> Dict[str, tuple[float, float]]:
-    """Read patch + champions.json; return {champion id: (dealt, taken)}.
-
-    Neutral champions at (1.0, 1.0) are intentionally OMITTED so a missing
-    entry signals "no modifier" without an extra equality check at call
-    time.
-
-    PER-FIELD fallback: an unusable value on ONE of the two fields (not
-    a number, not finite, a bool, zero or negative) falls back to 1.0 for
-    THAT field only and does NOT drop the whole champion (diverges
-    intentionally from the tenacity loader's whole-champ ``continue``). A
-    champion is only omitted when BOTH fields resolve to 1.0, or when its
-    row / ``lolmath`` / ``aram_modifiers`` is not a dict.
-
-    Fail-soft on missing files / malformed JSON / unexpected data shape:
-    returns ``{}`` and the consumer renders an empty line.
-    """
-    data, _reason = _read_champion_data()
-    return _balance_from(data)
-
-
 # ---------------------------------------------------------------------
 # Full-grid accessor (item: ARAM balance-adjustment grid panel).
 #
-# The SHIPPED loader above carries ONLY dealt+taken for the coach prompt.
+# The balance map above (_balance_from) carries ONLY dealt+taken for the
+# coach prompt.
 # The dashboard grid panel surfaces all seven Riot ARAM modifiers RC
 # already loads. This is a SEPARATE map + accessor so the prompt path
 # stays byte-identical; it is never read by the coach.
@@ -203,6 +196,13 @@ _GRID_FLAT_FIELDS = ("aramAbilityHaste",)
 
 
 def _grid_from(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
+    """Return {champion id: {field: value}} for the champions.json rows.
+
+    Only NON-NEUTRAL, usable fields are kept per champion (a finite
+    multiplier above zero and != 1.0, or a finite aramAbilityHaste != 0).
+    A champion with zero such fields is OMITTED from the map (no
+    empty-dict entries).
+    """
     result: Dict[str, Dict[str, float]] = {}
     for cid, champ in data.items():
         aram = _aram_block(champ)
@@ -220,21 +220,6 @@ def _grid_from(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
         if fields:
             result[cid] = fields
     return result
-
-
-def _load_balance_grid_map() -> Dict[str, Dict[str, float]]:
-    """Read patch + champions.json; return {champion id: {field: value}}.
-
-    Only NON-NEUTRAL, usable fields are kept per champion (a finite
-    multiplier above zero and != 1.0, or a finite aramAbilityHaste != 0).
-    A champion with zero such fields is OMITTED from the map (no
-    empty-dict entries).
-
-    Fail-soft on missing files / malformed JSON / unexpected data shape:
-    returns ``{}`` (the route then renders an empty grid).
-    """
-    data, _reason = _read_champion_data()
-    return _grid_from(data)
 
 
 def _norm(name: str) -> str:

@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 from core import safe_coach_output as sco
-from core.safe_coach_output import classify_coach_error, coach_status_text, safe_coach_output
+from core.safe_coach_output import classify_coach_error, safe_coach_output
 
 
 class _StatusErr(Exception):
@@ -105,7 +105,11 @@ def test_credit_balance_wins_over_its_400_status():
 
 
 def test_status_text_shape_is_unchanged():
-    assert coach_status_text("ARAM", ValueError("x")) == "(ARAM coach paused - internal error)"
+    coach = _WriterCoach()
+    coach._run_coach(ValueError("x"))
+    coach._run_coach(_StatusErr("Error code: 400 - Your credit balance is too low", 400))
+    assert coach.statuses == ["(Arena coach paused - internal error)",
+                              "(Arena coach paused - add API credits)"]
 
 
 def test_real_anthropic_errors_classify_by_type():

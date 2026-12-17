@@ -3,7 +3,7 @@
 Covers the FIX-NOW findings on the post-game / WPA / builders surface:
 
   1. builders_last_match._build_last_match closed the SHARED per-thread
-     cached ro_conn (dashboard/_context.py:38-47 cache contract), so the
+     cached ro_conn (dashboard/_context.py `_ThreadConnCache` / `DB_CONN_LOCAL` cache contract), so the
      second same-thread call failed with "Cannot operate on a closed
      database" (proved live pre-fix).
   2. _build_last_match leaked the raw exception string into the payload
@@ -21,7 +21,7 @@ Covers the FIX-NOW findings on the post-game / WPA / builders surface:
      CWD silently 503s. Pinned-path-literal class from the cycle 8
      charter.
   7. Generic 500 wrappers echoed str(exc) to the UI - same leak class
-     dashboard/_handler.py:252-254 already documents must not happen.
+     dashboard/_handler.py `do_POST` already documents must not happen.
 
 No gitignored data is read - every DB is a throwaway temp file.
 ASCII-only authored content (CLAUDE.md hard rule).

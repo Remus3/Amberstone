@@ -87,8 +87,16 @@ class Table:
 
 def _run(cmd: list[str], cwd: Path, stdin: str | None = None) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
-    return subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, encoding="utf-8",
-                          timeout=300, check=False, env=env, creationflags=_NO_WINDOW)
+    # Bytes in, explicit decode out: text mode would send each "\n" of STDIN as "\r\n" on Windows (RM-481,
+    # S144-P-1076). The decode keeps what text=True gave: strict utf-8 and universal newlines.
+    proc = subprocess.run(cmd, cwd=cwd, input=None if stdin is None else stdin.encode("utf-8"),
+                          capture_output=True, timeout=300, check=False, env=env, creationflags=_NO_WINDOW)
+    return subprocess.CompletedProcess(proc.args, proc.returncode, _universal_text(proc.stdout),
+                                       _universal_text(proc.stderr))
+
+
+def _universal_text(raw: bytes) -> str:
+    return raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 @lru_cache(maxsize=1)

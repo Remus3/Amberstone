@@ -11,8 +11,8 @@ per-champion only and carries no role, no game-time bracket, and no kda - so it
 cannot answer "role X at bracket Y". The grounded source that DOES carry all of
 those is the rewind match corpus (data/rewind_history.db): the operator's
 tracked participant row per match, joined to the match for duration + kp. See
-docs/OVERLAY_BUILD_MASTER_PLAN.md WP-A4a + RC_WORK_TRACKER.md (the deviation
-from the plan's named module is recorded there).
+docs/OVERLAY_BUILD_MASTER_PLAN.md WP-A4a; the deviation from the plan's named
+module is recorded in docs/LEDGER.md item 655 and docs/history_notes.md WP-A4a.
 
 Operator identification needs NO puuid: each match row carries the tracked
 (operator) champion + team, so the operator participant is the row with that

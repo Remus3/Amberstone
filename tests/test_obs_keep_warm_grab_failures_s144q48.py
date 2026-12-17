@@ -86,7 +86,7 @@ def _run_loop(monkeypatch, connections, ticks_per_conn, cfg_extra=None):
     conns = list(connections)
     state = {"tick": 0, "conn": 0}
 
-    def _connect(url, open_timeout=None):
+    def _connect(url, **_kw):  # S144-P-1259: proxy / max_size options too
         ws = conns[state["conn"]]
         state["conn"] += 1
         state["tick"] = 0

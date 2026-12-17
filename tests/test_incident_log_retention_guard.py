@@ -9,7 +9,7 @@ window is empty or inverted, so `entry["ts"] >= cutoff_ts` is false for every
 entry and the purge that exists to BOUND the log ERASES it - including the
 incidents the operator opened it to read.
 
-The value arrives from config: `ops/rc_supervisor.py:1442` (FROZEN) reads
+The value arrives from config: `ops/rc_supervisor.py` `Supervisor._start_self_monitor` (FROZEN) reads
 `incident_log_retention_days` out of `config/self_monitor_profile.json` with
 `int(profile.get(..., 7))` and passes it straight in. So a typo in a config
 file reaches the deleter without anybody editing code, which is why the
@@ -20,7 +20,7 @@ does not stop it.
 
 Raising rather than clamping is safe here and was checked against the live
 consumer, not assumed: the construction sits inside `_start_self_monitor`'s
-`try`, whose handler at `ops/rc_supervisor.py:1470` logs
+`try`, whose handler (same method, `ops/rc_supervisor.py`) logs
 "SelfMonitor start failed (non-fatal)". A rejected policy therefore costs a
 log line and an unstarted monitor, never a supervisor crash - and never an
 erased incident log.
@@ -68,8 +68,8 @@ class IncidentLogRetentionGuardCase(unittest.TestCase):
         )
 
     def test_the_supervisors_own_default_is_accepted(self):
-        """`ops/rc_supervisor.py:1442` and `ops/rc_self_monitor.py:44` both
-        carry 7. A guard that rejected the live value would be a regression."""
+        """`Supervisor._start_self_monitor`'s `profile.get` default and the
+        `ops/rc_self_monitor.py` profile default both carry 7. A guard that rejected the live value would be a regression."""
         log = IncidentLog(runtime_dir=self.runtime_dir, retention_days=7)
         self.assertEqual(log.retention_days, 7)
         self.assertTrue(self.runtime_dir.is_dir())

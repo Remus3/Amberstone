@@ -34,8 +34,6 @@ import pytest
 
 from coaches import replay_coach as mod
 
-_COLS_EV = ("match_id", "timestamp_ms", "event_type")
-
 
 def _db(tmp_path: Path, *, match_row: dict, events: list[tuple]) -> Path:
     path = tmp_path / "rewind.db"

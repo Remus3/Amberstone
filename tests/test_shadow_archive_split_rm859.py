@@ -113,6 +113,50 @@ def test_positions_rebuild_from_runs(live, archive):
     assert sas.positions_from_runs(out["archived_runs"]) == out["archived_positions"]
 
 
+# S144-P-1217: an act is recorded as ``archived_runs`` (RM-859's runs sit in
+# its ledger entry), so positions_from_runs is the restore path's first step,
+# not a test helper. These pin that path from the recorded runs alone, after
+# a JSON round trip, against the files as the split left them.
+
+
+@pytest.mark.parametrize("positions", [
+    [], [0], [5], [0, 1, 2], [0, 2, 3, 6, 9], [1, 2, 3, 7, 8, 20],
+])
+def test_positions_from_runs_inverts_runs(positions):
+    assert sas.positions_from_runs(sas.runs(positions)) == positions
+
+
+def test_recorded_runs_alone_restore_the_original_bytes(live, archive):
+    original = live.read_bytes()
+    out = sas.archive_split(live, archive, game_live=_idle)
+    recorded = json.loads(json.dumps(out["archived_runs"]))
+    back = sas.reinterleave(sas.split_lines(live.read_bytes()),
+                            sas.split_lines(archive.read_bytes()),
+                            sas.positions_from_runs(recorded))
+    assert back == original
+    assert _sha(back) == out["sha256_before"]
+
+
+def test_recorded_runs_restore_with_rows_appended_since(live, archive):
+    original = live.read_bytes()
+    out = sas.archive_split(live, archive, game_live=_idle)
+    later = _line(_row(50, _ENEMIES, action="ALL IN"))
+    with live.open("ab") as fh:
+        fh.write(later)
+    back = sas.reinterleave(sas.split_lines(live.read_bytes()),
+                            sas.split_lines(archive.read_bytes()),
+                            sas.positions_from_runs(out["archived_runs"]))
+    assert back == original + later
+
+
+def test_docstrings_name_the_restore_path():
+    doc = sas.__doc__ or ""
+    for name in ("positions_from_runs(", "reinterleave(", "split_lines("):
+        assert name in doc, name
+    fn_doc = sas.positions_from_runs.__doc__ or ""
+    assert "runs" in fn_doc and "reinterleave" in fn_doc
+
+
 def test_malformed_and_blank_lines_are_kept_in_place(tmp_path):
     p = tmp_path / "x_shadow.jsonl"
     body = [_line(_row(0, [])), b"not json\r\n", b"\r\n",

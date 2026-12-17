@@ -193,7 +193,7 @@ _CENSUS = {
     "core/snowball_elasticity.py": 1,
     "core/sr_aram_worker.py": 1,
     "core/synergy_external_source.py": 1,
-    "core/tft_stage_gate.py": 5,
+    "core/tft_stage_gate.py": 4,
     "core/vision_atlas_precompute.py": 3,
     "core/vision_profiles.py": 3,
     "core/vision_region_atlas.py": 1,
@@ -548,7 +548,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1424
+    assert sum(_CENSUS.values()) == 1423
     assert len(_CENSUS) == 418
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
@@ -582,9 +582,9 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1231, "float": 179, "signed": 14}
-    assert dict(side) == {"comparator": 1367, "left": 57}
-    assert dict(shape) == {"chained": 215, "equality": 284}
+    assert dict(kinds) == {"int": 1230, "float": 179, "signed": 14}
+    assert dict(side) == {"comparator": 1366, "left": 57}
+    assert dict(shape) == {"chained": 215, "equality": 283}
 
 
 def test_probe_is_live():

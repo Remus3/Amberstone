@@ -15,7 +15,7 @@ and for the overridden champions the top 3 of that list have a ~0% real pick
 rate at every build depth in every role.
 
 WHY NOT ``data/cs_archetype_picks.json``: that file is GITIGNORED runtime
-operator state (``.gitignore:77``). An override written there would not reach
+operator state (its own rule in ``.gitignore``). An override written there would not reach
 CI or any other machine, and it would re-create exactly the
 committed-precompute pollution vector whose UI was removed in LEDGER 824. This
 roster is git-tracked and kit-derived, mirroring the Slice A (``_AP_ASSASSIN_IDS``)

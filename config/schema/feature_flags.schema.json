@@ -1,15 +1,15 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "feature_flags",
-  "description": "Per-mode feature policy matrix for Amberstone. Read by core/feature_policy.py.",
+  "description": "Per-mode feature policy matrix for Amberstone. Read by core/feature_policy.py (the authority) and checked at boot by core/config_validator.py. Both readers' matrix checks skip every key starting with _ (metadata) and warn on, then accept, an unknown mode or feature whatever its value (forward-compatible), so this doc rejects neither; it is stricter than the runtime only on the shapes of its three declared metadata keys.",
   "type": "object",
   "properties": {
     "_comment": { "type": "string" },
     "_version": { "type": "integer" },
     "_vod_record_queues": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": { "type": "integer" },
-      "description": "Optional queue allowlist for vod_record (RM-637, ADR-016). Absent = every queue of an opted-in mode."
+      "description": "Optional queue allowlist for vod_record (RM-637, ADR-016). Absent or null = every queue of an opted-in mode. A non-list value or a non-integer entry fails closed at runtime (records nothing / never matches); the boot validator warns on both."
     },
     "sr":    { "$ref": "#/definitions/modePolicy" },
     "aram":  { "$ref": "#/definitions/modePolicy" },
@@ -17,7 +17,12 @@
     "brawl": { "$ref": "#/definitions/modePolicy" },
     "tft":   { "$ref": "#/definitions/tftModePolicy" }
   },
-  "additionalProperties": false,
+  "patternProperties": {
+    "^_": { "description": "Metadata key: skipped by the runtime matrix check whatever its value." }
+  },
+  "additionalProperties": {
+    "description": "Unknown mode key: both readers warn and accept it, and its block is never read."
+  },
   "definitions": {
     "decision": {
       "type": "string",
@@ -30,7 +35,9 @@
         "live_coaching": { "$ref": "#/definitions/decision" },
         "vod_record":    { "$ref": "#/definitions/decision" }
       },
-      "additionalProperties": false
+      "additionalProperties": {
+        "description": "Unknown feature: both readers warn and accept it, and its decision is never read (S144-P-1246)."
+      }
     },
     "tftModePolicy": {
       "type": "object",
@@ -39,7 +46,9 @@
         "tft_vision_analysis": { "$ref": "#/definitions/decision" },
         "vod_record":          { "$ref": "#/definitions/decision" }
       },
-      "additionalProperties": false
+      "additionalProperties": {
+        "description": "Unknown feature: both readers warn and accept it, and its decision is never read (S144-P-1246)."
+      }
     }
   }
 }

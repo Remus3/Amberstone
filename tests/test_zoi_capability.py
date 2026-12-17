@@ -8,7 +8,7 @@ tank/enchanter frontload/flatten. Unknown champ / None -> 1.0 neutral.
 Synthetic fixtures only. Grep-confirmed API surface:
   - core.archetype_picks.get_archetype_for(champion, prefer_aram_win_axis=False)
     -> {"primary": one of carry/bruiser/tank/mage/assassin/enchanter, ...}
-    (core/archetype_picks.py:592, return shape core/archetype_picks.py:59).
+    (core/archetype_picks.py `get_archetype_for`, its docstring carries the return shape).
 """
 import math
 

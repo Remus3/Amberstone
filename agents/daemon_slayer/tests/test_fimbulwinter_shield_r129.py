@@ -52,7 +52,6 @@ _FIMB_ARENA = "223121"    # Arena mirror
 _FIMB_MAP11 = "323121"    # map-11 copy
 _SERAPHS = "3040"         # Seraph's generic shield on its OWN seam
 _KAENIC = "2504"          # R92 magic shield on its OWN seam
-_ECLIPSE = "6692"         # R97 generic shield on its OWN seam
 _CHAINLACED = "3173"      # R99 magic shield on its OWN seam
 _THORNMAIL = "3075"       # no ItemShield - stays zero regardless of the flag
 

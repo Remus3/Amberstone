@@ -405,7 +405,7 @@ _CENSUS = {
     'ops/loop/steer.py': 1,
     'ops/loop/usage_cause.py': 6,
     'ops/rc_dev_runtime.py': 2,
-    'ops/rc_self_monitor.py': 4,
+    'ops/rc_self_monitor.py': 1,
     'ops/rc_state_validator.py': 7,
     'ops/rc_supervisor.py': 3,
     'ops/rc_transactional_deploy.py': 12,
@@ -479,7 +479,7 @@ _CENSUS = {
     'tools/champion_loadout_sweep_item_s8.py': 1,
     'tools/champion_loadout_validate_meta.py': 2,
     'tools/ci_impact_selector.py': 3,
-    'tools/ci_watchdog.py': 9,
+    'tools/ci_watchdog.py': 8,
     'tools/citation_audit.py': 1,
     'tools/compare_101qq_vs_ddragon.py': 3,
     'tools/console_flash_control.py': 2,
@@ -582,7 +582,7 @@ _CENSUS = {
     'vision_server/_relay.py': 3,
 }
 
-_TOTAL = 2957
+_TOTAL = 2953
 _FILES = 515
 _TOP_DIRS = {
     '<root>': 21,
@@ -599,15 +599,15 @@ _TOP_DIRS = {
     'mc': 8,
     'modes': 1,
     'modules': 1,
-    'ops': 282,
+    'ops': 279,
     'oss': 1,
     'scripts': 83,
     'tft': 205,
-    'tools': 824,
+    'tools': 823,
     'vision_server': 28,
 }
 _SPLITS = {
-    "docstring_node": 2957, "module": 4, "class": 101, "function": 2836, "async_function": 16,
+    "docstring_node": 2953, "module": 4, "class": 101, "function": 2832, "async_function": 16,
     "raw_prefix": 12,
 }
 

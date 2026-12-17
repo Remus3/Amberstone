@@ -318,7 +318,9 @@ _OFF_AXIS_KEYS = {
     # entries (their off_axis_stat is 1.00, so the shortfall is 0 and the set is
     # never consulted) but would OVER-FIRE for the two entries with
     # off_axis_stat 0.00 - Naafiri and Orianna - which /rank-bruiser will
-    # happily accept. `_off_axis_intersection_rm115` guards the derivation.
+    # happily accept. `test_hybrid_off_axis_sets_are_the_measured_intersection`
+    # (agents/daemon_slayer/tests/test_kit_conversion_hybrid_rm115_p4.py) guards
+    # the derivation.
     "hybrid_ad": {"FlatMagicDamageMod"},
     "hybrid_ap": {"FlatPhysicalDamageMod", "PercentLifeStealMod"},
 }

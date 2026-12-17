@@ -45,7 +45,11 @@ labelled-absent cases where the reader also yielded nothing (the rest are
 ``false_present`` hallucinations). Multiset fields (traits, occluders, boards)
 add element precision / recall over answered records. The verdict applies the
 corpus half of the SHOW / MARK / HIDE gates (show: acc >= 0.98; hide: cov <
-0.5); the live half (>= 0.95 over 3 matches) is measured per match elsewhere.
+0.5). The live half (>= 0.95 over 3 matches, ``LIVE_SHOW_ACCURACY``) is
+applied by no code yet: per-match rows reach the store's ``accuracy`` table
+(``accuracy_rows`` here, ``write_final_accuracy`` in tft/rounds/accuracy.py for
+oracle B), but nothing reads them against the live value, so a ``show`` verdict
+here is the corpus half alone.
 
 Usage:
   python tools/tft_cv_accuracy.py                       # label inventory + frame check
@@ -95,7 +99,7 @@ DEFAULT_CORPUS = ROOT / "ops" / "runtime" / "tft_qa" / "20261025-070350"
 ABSENT = "<absent>"
 EMPTY_SLOT = "<empty>"
 SHOW_ACCURACY = 0.98        # corpus half of the spec 3.4 SHOW gate
-LIVE_SHOW_ACCURACY = 0.95   # live half (3 matches), measured per match, not here
+LIVE_SHOW_ACCURACY = 0.95   # live half (3 matches); no code applies it yet
 HIDE_COVERAGE = 0.5
 CONF_BINS = ((0.0, 0.5), (0.5, 0.8), (0.8, 0.9), (0.9, 0.95), (0.95, 1.0))
 CONFUSION_CAP = 25

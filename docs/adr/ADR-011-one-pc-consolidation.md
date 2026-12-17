@@ -126,9 +126,11 @@ The sections above are the record of 2026-05-29 .. 2026-06-20 and are left as wr
   RC-HotkeyListener)". The 2026-10-31 launcher cutover unregistered those tasks. The rc-shell service host starts all
   three from `ops/launcher/services.json` (argv `tools/<name>.py`) when the app launches and stops them when it quits;
   nothing starts them at boot. `docs/ARCHITECTURE.md` carries the live agent table.
-- **`GAME_HOST` has more readers than Decision 1 lists.** It names seven readers and "nine files". 14 non-test
-  modules import `core.game_host` today: `coaches/_base_coach.py`, `core/lcu_events.py`, `core/obs_recorder.py`,
-  `dashboard/builders.py`, `game_reader/poller.py`, `lcu/lcu_client.py`, `lcu/lcu_postgame_collector.py`, `lcu/lcu_pregame.py`,
+- **`GAME_HOST` has more readers than Decision 1 lists.** It names seven readers and "nine files". One of the seven,
+  `coaches/_base_coach.py`, no longer imports it: its only use, the never-called `fetch_game_data` :2999 reader, was
+  removed (S144-P-1105). 13 non-test
+  modules import `core.game_host` today: `core/lcu_events.py`, `core/obs_recorder.py`, `dashboard/builders.py`,
+  `game_reader/poller.py`, `lcu/lcu_client.py`, `lcu/lcu_postgame_collector.py`, `lcu/lcu_pregame.py`,
   `tft/assets/icon_cache.py`, `tft/tft_state_reader.py`, `tools/gated_g241_ocr_native.py`, `tools/hotkey_listener.py`,
   `vision_server/_frame.py` and `vision_server/_relay.py`. The contract is unchanged (default 127.0.0.1, override by
   `RC_GAME_HOST`); the module now also validates the value before use.

@@ -64,6 +64,25 @@ def test_fallback_is_relative_to_the_checkout(tmp_path):
             assert got == REPO.parent / "rc-worktrees", cfg.name
 
 
+@pytest.mark.parametrize("base", [5, 1.5, True, ["x"], {"a": "b"}, "   "])
+def test_non_string_or_blank_base_counts_as_absent(tmp_path, base):
+    """S144-P-1255: a truthy non-string base used to go through str(), so
+    `"base": 5` or `"base": ["x"]` became the RELATIVE worktree base "5" or
+    "['x']" (resolved against whatever cwd the launcher ran in). A non-string
+    or whitespace-only base now reads as absent and falls through."""
+    cfg = tmp_path / "lane_worktrees.json"
+    cfg.write_text(json.dumps({"base": base}), encoding="ascii")
+    nested = tmp_path / "x" / "repo"
+    got = launcher.resolve_worktree_base(
+        env={"FLEET_SIDECAR_ROOT": ""}, config=cfg, repo_root=nested)
+    assert got == nested.parent / "rc-worktrees", repr(base)
+    # Positive control: the same file with a string base is honoured, trimmed.
+    cfg.write_text(json.dumps({"base": f"  {tmp_path / 'chosen'}  "}), encoding="ascii")
+    got = launcher.resolve_worktree_base(
+        env={"FLEET_SIDECAR_ROOT": ""}, config=cfg, repo_root=nested)
+    assert got == tmp_path / "chosen"
+
+
 def test_sidecar_worktree_folder_before_the_parent_fallback(tmp_path):
     sc = tmp_path / "sc"
     (sc / "RC").mkdir(parents=True)

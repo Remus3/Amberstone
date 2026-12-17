@@ -3,7 +3,7 @@
 Covers the pure gates that make the watchdog safe: HALT kill-switch, monotonic
 sentinel, failed-run selection, the decision-3 stale-head guard, the 2-strike
 escalation budget, the 24h PR rate-limit, frozen-file refusal, audit-line shape,
-and the decision-2 escalation envelope. The I/O wiring (gh/git/claude) in main()
+and the decision-2 ESCALATION.md render. The I/O wiring (gh/git/claude) in main()
 is intentionally not exercised here - these gates are the tested core.
 """
 from __future__ import annotations
@@ -132,7 +132,7 @@ def test_touches_frozen_empty_when_safe():
     assert cw.touches_frozen(["tests/test_x.py", "core/foo.py"]) == []
 
 
-# -- audit shape + escalation envelope -----------------------------------
+# -- audit shape + escalation file ---------------------------------------
 
 def test_audit_line_appends_json(tmp_path):
     p = tmp_path / "audit.jsonl"
@@ -141,15 +141,6 @@ def test_audit_line_appends_json(tmp_path):
     lines = p.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 2
     assert json.loads(lines[1])["action"] == "dispatch"
-
-
-def test_escalation_body_shape():
-    b = cw.escalation_body(42, "deadbeef", "two strikes", detail="x" * 5000)
-    assert b["run_id"] == 42
-    assert b["head_sha"] == "deadbeef"
-    assert b["reason"] == "two strikes"
-    assert b["repo"] == cw.REPO
-    assert len(b["detail"]) == 4000  # truncated
 
 
 def test_write_escalation_renders_markdown(tmp_path):

@@ -26,7 +26,7 @@ _log = logging.getLogger("rc.hotkeys")
 _APP_DIR = Path(__file__).parent.parent
 
 # -- State --------------------------------------------------------------------
-_coaches: list = []       # registered coach objects (BaseCoach: _last_vision, _overlay)
+_coaches: list = []       # registered coach objects (BaseCoach: _last_vision)
 # One lock for the registry and the listener handle. The registry is mutated
 # IN PLACE under it: unregister_coach used to rebind the list, so a register
 # landing between the comprehension and the rebind appended to the orphaned
@@ -157,18 +157,12 @@ def _trigger_force_scan() -> None:
     # tuple() snapshots the registry in one step (the registry is only ever
     # mutated in place, under _lock), so a register_coach on another thread
     # cannot change the list under this loop.
+    # Zeroing the vision timer is the whole per-coach signal: the overlay
+    # status-bar ping that used to follow it read coach._overlay, which is
+    # always {} (S144-R-31 (b1), S144-P-1106).
     for coach in tuple(_coaches):
-        # Reset the vision timer FIRST and on its own, so a coach whose
-        # overlay is missing, not a dict, or raises still gets its scan.
         try:
             if hasattr(coach, "_last_vision"):
                 coach._last_vision = 0.0
         except AttributeError as e:  # a read-only or slotted attribute
             _log.debug("Force scan timer reset on coach: %s", e)
-        try:
-            overlay = getattr(coach, "_overlay", None)
-            ai_bar = overlay.get("ai_bar") if isinstance(overlay, dict) else None
-            if ai_bar and hasattr(ai_bar, "set_force_scan"):
-                ai_bar.set_force_scan()
-        except Exception as e:  # noqa: BLE001
-            _log.debug("Force scan signal to coach: %s", e)

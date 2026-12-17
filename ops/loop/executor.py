@@ -28,13 +28,15 @@ for AHK that is the gemini.ready typing handshake and the claude.done sentinel.
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -80,6 +82,68 @@ def cfg_repo_root(cfg) -> Path:
     raw = (cfg or {}).get("repo_root")
     p = Path(raw) if raw else None
     return p if p is not None and p.is_absolute() else _CHECKOUT_ROOT
+
+
+# S144-P-1261: the cycle deadline both channels wait on and the sdk channel's
+# --max-budget-usd value come from the tracked loop config, unvetted until then.
+# A bool is never seconds or dollars (true was a 1 s deadline); NaN, Infinity,
+# zero or a negative value is no usable deadline or cap; a numeric string is
+# accepted because the sdk channel's float() always accepted one.
+DEFAULT_CYCLE_DEADLINE_SEC = 5400.0
+_LOG_VALUE_CHARS = 80
+
+
+def _positive_finite(raw: object) -> float | None:
+    """Return ``raw`` as a positive finite float, or None for any other shape."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = float(raw.strip())
+        except ValueError:
+            return None
+    if not isinstance(raw, (int, float)):
+        return None
+    try:
+        value = float(raw)
+    except OverflowError:
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _clipped_repr(raw: object) -> str:
+    """Return a short, log-safe repr of a config value."""
+    try:
+        text = repr(raw)
+    except ValueError:  # an int past the str-conversion digit limit
+        return f"<{type(raw).__name__}>"
+    return text if len(text) <= _LOG_VALUE_CHARS else text[:_LOG_VALUE_CHARS] + "..."
+
+
+def cycle_deadline_sec(cfg: dict | None, log: Callable[[str], object] | None = None) -> float:
+    """Return the cycle deadline in seconds: a positive finite value, else the default."""
+    cfg = cfg or {}
+    if "cycle_deadline_sec" not in cfg:
+        return DEFAULT_CYCLE_DEADLINE_SEC
+    raw = cfg["cycle_deadline_sec"]
+    value = _positive_finite(raw)
+    if value is not None:
+        return value
+    if log is not None:
+        log(f"cycle_deadline_sec {_clipped_repr(raw)} is not a positive finite number "
+            f"of seconds; using the {DEFAULT_CYCLE_DEADLINE_SEC:.0f}s default")
+    return DEFAULT_CYCLE_DEADLINE_SEC
+
+
+def _budget_arg(raw: object, log: Callable[[str], object]) -> str | None:
+    """Return the --max-budget-usd value for ``raw``, or None for no cap."""
+    if not raw:
+        return None
+    if _positive_finite(raw) is None:
+        log(f"cycle_budget_usd {_clipped_repr(raw)} is not a positive finite number "
+            "of USD; no --max-budget-usd this cycle")
+        return None
+    return raw.strip() if isinstance(raw, str) else str(raw)
 
 
 # RM-137 (CCR-146). Appended to the system prompt of EVERY subagent a headless
@@ -1118,8 +1182,9 @@ class AhkExecutor:
         # wall-clock step cannot cut the 90-minute cycle wait short (S144-P-364).
         if not self.wait_gone(ctl / "gemini.ready", time.monotonic() + 120):
             self.stop(f"cycle {cycle}: AHK never typed (gemini.ready not consumed in 120s)")
-        deadline = time.monotonic() + self.cfg["cycle_deadline_sec"]
-        self.log(f"cycle {cycle}: typed (ready consumed); deadline in {self.cfg['cycle_deadline_sec']}s")
+        deadline_s = cycle_deadline_sec(self.cfg, self.log)
+        deadline = time.monotonic() + deadline_s
+        self.log(f"cycle {cycle}: typed (ready consumed); deadline in {deadline_s:g}s")
 
         # WP-I3: one-shot stall recovery before a hard STOP. On the FIRST cycle-deadline
         # breach, inject a /diagnose recovery directive into the existing (stalled) session
@@ -1136,7 +1201,7 @@ class AhkExecutor:
             self.awrite(ctl / "gemini.ready", self.stall_recovery_directive(cycle))
             if not self.wait_gone(ctl / "gemini.ready", time.monotonic() + 120):
                 self.stop(f"cycle {cycle}: AHK never typed the stall-recovery directive")
-            deadline = time.monotonic() + self.cfg["cycle_deadline_sec"]
+            deadline = time.monotonic() + deadline_s
 
         done = self.rjson(ctl / "claude.done", {})
         (ctl / "claude.done").unlink(missing_ok=True)
@@ -1318,9 +1383,9 @@ class SdkExecutor:
         subagent_prompt = str(self.cfg.get("subagent_prompt", "") or "").strip()
         if subagent_prompt:
             extra += ["--append-subagent-system-prompt", subagent_prompt]
-        budget = self.cfg.get("cycle_budget_usd")
-        if budget:
-            extra += ["--max-budget-usd", str(budget)]
+        budget = _budget_arg(self.cfg.get("cycle_budget_usd"), self.log)
+        if budget is not None:
+            extra += ["--max-budget-usd", budget]
         model = str(self.cfg.get("executor_model", "") or "").strip() or None
         # Operator 2026-09-16: the headless lanes run at effort HIGH
         # (`executor_effort` in ops/loop/config.json). MAIN 0839 ORDER: the value
@@ -1376,7 +1441,7 @@ class SdkExecutor:
                                           note=self.deviations.append)
         plan = self.spawn_plan(cycle)
         prompt = sdk_prompt(cycle, body, src)
-        timeout = float(self.cfg.get("cycle_deadline_sec", 5400))
+        timeout = cycle_deadline_sec(self.cfg, self.log)
         self.log(f"cycle {cycle}: sdk executor starting ({len(body)} chars, timeout {timeout:.0f}s)")
         # FLEET-KIT v10 (MAIN 0839 ORDER step 5): the ONE door. RC's fail-closed
         # headless_env gate runs first inside fleet_route (operator contract

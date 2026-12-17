@@ -98,8 +98,8 @@ class TestNoSecretsInPubliclyServedFiles:
         # correctly rejects. The parametrize set is filtered by EXTENSION
         # (a content property, deterministic in any checkout) rather than by
         # what happens to exist on this box - `rc_rootCA.pem` is gitignored
-        # (`.gitignore:5 *.pem`) so it is present in the main tree and absent
-        # in a worktree, and an existence-based filter would silently shrink
+        # (the `*.pem` rule in .gitignore) so it is present in the main tree and
+        # absent in a worktree, and an existence-based filter would silently shrink
         # coverage depending on where the suite ran. It is a public CA cert,
         # not a secret carrier. Verified live: GET /agent/rc_rootCA.pem -> 200.
         path = _REPO / "tools" / name

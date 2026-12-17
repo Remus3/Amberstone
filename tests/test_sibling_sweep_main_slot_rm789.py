@@ -47,7 +47,6 @@ from tools import moon_sync_poller as poller  # noqa: E402
 from tools import sibling_name_sweep as sweep  # noqa: E402
 
 _NW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-_Z = "0" * 40
 _D = "C:" + "\\"
 # Assembled, never spelled: neither name exists anywhere.
 _MAIN_LEAF = "Synth" + "overseer" + "quay"

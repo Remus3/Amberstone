@@ -154,9 +154,10 @@ def resolvable_in_repo(tokens: set[str], repo: Path) -> set[str]:
         return set()
     out = subprocess.run(
         ["git", "-C", str(repo), "cat-file", "--batch-check"],
-        input="".join(f"{t}^{{commit}}\n" for t in toks),
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
-    ).stdout.splitlines()
+        # Bytes in: a text-mode stdin would send each "\n" as "\r\n" on Windows (RM-481, S144-P-1076).
+        input="".join(f"{t}^{{commit}}\n" for t in toks).encode("utf-8"),
+        capture_output=True, check=True,
+    ).stdout.decode("utf-8", "replace").splitlines()
     # One output line per input line; "missing" / "ambiguous" do not resolve.
     return {t for t, line in zip(toks, out)
             if not line.endswith("missing") and "ambiguous" not in line}

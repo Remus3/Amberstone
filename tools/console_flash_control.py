@@ -38,7 +38,7 @@ The log is an append stream: a run killed mid-line is closed with a LF before
 the next CONTROL-START, so the attributor never loses that line.
 
 Output is basenames and ids only, under the gitignored ops/runtime/console_flash/
-(.gitignore:178). No command line is ever written - a command line names the
+(the ops/runtime/ rule in .gitignore). No command line is ever written - a command line names the
 account home directory and neighbouring project directories on this box.
 
 Usage:

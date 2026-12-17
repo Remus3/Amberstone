@@ -3,9 +3,9 @@ core/tft_worker.py
 Phase 1 Step 5 - TFT runtime poll worker.
 
 Owns TftStateReader, TftCoachEngine, and TftLiveAnalysis.  Runs the TFT
-poll loop on a background thread and hands TftWorkerResult objects to
-app.py via a thread-safe queue.  app.py applies the results to the
-authoritative GameEnvelope (sole writer of _current_envelope).
+poll loop on a background thread and hands TftWorkerResult objects to the
+app package via a thread-safe queue; app/_game_lifecycle.py drains it and
+applies them to the GameEnvelope (sole writer of _current_envelope).
 
 Ownership boundaries:
   WORKER owns:
@@ -15,7 +15,7 @@ Ownership boundaries:
     - poll cadence (1.5 s interval)
     - generation-safety (supersession detection)
     - health / liveness pulse timestamps
-  APP.PY owns:
+  APP PACKAGE (app/__init__.py, app/_game_lifecycle.py) owns:
     - GameEnvelope authority (sole writer of _current_envelope)
     - TftSnapshot runtime payload construction
     - derived compatibility surfaces (_game_state, legacy mode flags)
@@ -24,7 +24,7 @@ Ownership boundaries:
     - consuming TftWorkerResult from the result_queue
 
 No Tk calls may appear in this module.  All GameEnvelope mutations happen
-in app.py after consuming results from the queue.
+in the app package after consuming results from the queue.
 
 Python 3.9 compatible: no X|Y unions, no walrus, no match.
 """
@@ -196,7 +196,7 @@ class TftWorker(BaseCoachWorker):
     def shutdown(self) -> None:
         """
         Full teardown: stop the poll thread and shut down TFT components.
-        Called by app.py on TFT game end.
+        Called by app/_game_lifecycle.py on TFT game end, and by app/__init__.py.
 
         The join is bounded. A poll thread still inside an LCU call, a
         Live Client read or a slow first init when it expires keeps
@@ -478,9 +478,9 @@ class TftWorker(BaseCoachWorker):
                     ))
 
                 elif was_in_game:
-                    # Still poll; game end is declared by app.py via SrAramWorker
+                    # Still poll; game end is declared by app/_game_lifecycle.py via SrAramWorker
                     # end_signal or via absence of TFT mode - not by this worker.
-                    # Emit None result so app.py can observe the gap.
+                    # Emit None result so the drain can observe the gap.
                     self._enqueue(TftWorkerResult(
                         state=None,
                         pulse_ts=self.pulse_ts,

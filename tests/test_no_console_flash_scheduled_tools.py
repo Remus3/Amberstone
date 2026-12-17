@@ -156,8 +156,8 @@ SCHEDULED_SPAWNERS = (
 # PreToolUse gate spawning git.exe without CREATE_NO_WINDOW, measured
 # 2026-09-14, was the live instance of this shape on the box. RC's own four
 # hook scripts were ALREADY compliant when swept - spawn sites / flagged read
-# 2/2 (rc_facts.py:92, :110), 3/3 (precommit_gate.py:66, :254, :540), 1/1
-# (pytest_guard.py:56) and 1/1 (edit_lint_check.py:68), every one of them
+# 2/2 (tools/rc_facts.py), 3/3 (tools/precommit_gate.py), 1/1
+# (tools/pytest_guard.py) and 1/1 (tools/edit_lint_check.py), every one of them
 # `creationflags=_NO_WINDOW` resolving through
 # `getattr(subprocess, "CREATE_NO_WINDOW", 0)`. They are listed so that stays
 # true, because the guard's failure mode is a NEW spawn in an old file, and

@@ -6,18 +6,18 @@ converted into a worse failure somewhere the swallow did not look.
 
 1. `agents/supervisor.py` - BATCH 2's A3 fix (correctly) makes a rating-locator
    bug propagate out of `_file_post_game_summary` instead of silently stripping
-   fields. But the sole caller at `:658` runs it BEFORE the auto-analyze
-   scheduling block at `:659-668`, with no try between them. So a locator bug
+   fields. But the sole caller (`Supervisor._on_mode_transition`) ran it BEFORE the
+   auto-analyze scheduling block, with no try between them. So a locator bug
    would also stop auto-analyze from ever being scheduled at game end - one bug
    disabling an unrelated feature. Visibility is already preserved by the outer
-   guard in `agents/agent2_backend/file_ingest.py:200-202`, which logs the raise
-   at WARNING, so decoupling the two loses no observability.
+   guard in `agents/agent2_backend/file_ingest.py` (`FileIngest._warn_once`), which
+   logs the raise at WARNING, so decoupling the two loses no observability.
 
-2. `performance_tracker.py` - `_sel` is bound at `:273` INSIDE the try that
+2. `performance_tracker.py` - `_sel` is bound INSIDE the try that
    reads `data/comp_state.json`. The handler logs at debug and falls through to
    `comp=_sel if _sel else ...`, which raises `UnboundLocalError` when the file
    is absent or corrupt. `data/comp_state.json` is a gitignored `data/` artifact,
-   so a clean checkout hits this. The caller is `app/_game_lifecycle.py:168` at
+   so a clean checkout hits this. The caller is `app/_game_lifecycle.py` `GameLifecycleManager.on_game_end` at
    TFT game end (a frozen file), so the crash lands in the lifecycle handler and
    the TFT rating is lost.
 """
@@ -29,7 +29,7 @@ from unittest import mock
 import pytest
 
 # `last_round_result` drives _parse_tft_placement; without a parseable placement
-# save_tft_rating returns early at :259 and never reaches the defect under test.
+# save_tft_rating returns early (its placement guard) and never reaches the defect under test.
 _TFT_LIVE = {
     "level": 8,
     "traits_active": [],
@@ -38,7 +38,7 @@ _TFT_LIVE = {
     "last_round_result": "4th",
 }
 # `stage` must be numeric: calculate_tft_rating does `0 < stage <= 4`
-# (performance_tracker.py:244), so a "4-2" string TypeErrors before the
+# (`calculate_tft_rating` in performance_tracker.py), so a "4-2" string TypeErrors before the
 # defect under test is reached.
 _TFT_COACHING = {"stage": 4, "game_time_s": 1800, "alive_others": 7}
 
@@ -50,7 +50,7 @@ _TFT_COACHING = {"stage": 4, "game_time_s": 1800, "alive_others": 7}
 def test_post_game_summary_failure_does_not_block_auto_analyze():
     """A raise out of _file_post_game_summary must not skip the auto-analyze
     scheduling that follows it. RED before the hardening: the exception escapes
-    _on_mode_transition at :658 and :659-668 never runs."""
+    _on_mode_transition and the auto-analyze scheduling never runs."""
     from agents.supervisor import Supervisor
 
     sup = Supervisor.__new__(Supervisor)

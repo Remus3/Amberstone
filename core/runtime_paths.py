@@ -89,11 +89,6 @@ def state_root(environ: Mapping[str, str] | None = None) -> Path:
     return override if override is not None else _INSTALL_ROOT
 
 
-def is_relocated(environ: Mapping[str, str] | None = None) -> bool:
-    """Report whether runtime state lives outside the install root."""
-    return state_root_override(environ) is not None
-
-
 def state_path(*parts: str, environ: Mapping[str, str] | None = None) -> Path:
     """Return ``state_root() / parts``: a runtime file at its install-relative path."""
     return state_root(environ).joinpath(*parts)

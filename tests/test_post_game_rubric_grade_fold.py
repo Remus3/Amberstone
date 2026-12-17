@@ -21,15 +21,15 @@ the assume_carry_share_grade parameter by name:
      total_score stays clamped to [0, 100] and a floor game does not vault to
      S+ on the fold alone.
 
-Grounding (file:line verified before writing):
+Grounding (producers named by symbol in core/post_game_rubric.py):
   * compute_role_grade signature + assume_carry_share_grade default False:
-    core/post_game_rubric.py:405-412.
+    `compute_role_grade`.
   * fold gate `if carry_efficiency or assume_carry_share_grade`:
-    core/post_game_rubric.py:485.
+    `compute_role_grade`.
   * _CARRY_EFFICIENCY_WEIGHT=0.5, _GOLD_SHARE_EVEN_BASELINE=20.0,
-    _KP_NEUTRAL_BASELINE=50.0: core/post_game_rubric.py:335-337.
+    _KP_NEUTRAL_BASELINE=50.0: module constants.
   * _grade_bucket S+ floor 85 / total_score clamp min(100, ...):
-    core/post_game_rubric.py:390-402, 497.
+    `_grade_bucket` and the `total_score` line of `compute_role_grade`.
 
 Hermetic + offline: constructs stats dicts inline, no DB / network / file I/O.
 """

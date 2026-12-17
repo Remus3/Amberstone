@@ -108,7 +108,6 @@ _CENSUS = {
     ("ANN003", "ops/loop/fleet_route.py"): 1,
     ("ANN003", "ops/loop/inbox_tick.py"): 1,
     ("ANN003", "ops/loop/lane_progress.py"): 1,
-    ("ANN003", "tft/cv/ocr_fields.py"): 1,
     ("ANN003", "tft/engine/milestones.py"): 1,
     ("ANN003", "tft/rounds/store.py"): 1,
     ("ANN003", "tft/tft_scouting.py"): 2,
@@ -200,9 +199,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 130
+    assert sum(_CENSUS.values()) == 129
     assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN002") == 53
-    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN003") == 77
+    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN003") == 76
     assert len({rel for _, rel in _CENSUS}) == 64
 
 
@@ -222,15 +221,15 @@ def test_every_site_is_an_unannotated_star_parameter():
         per_def[(rel, fn.lineno)] += 1
         private += arg.arg.startswith("_")
         checked += 1
-    assert checked == 130
-    assert len(per_def) == 112
-    assert Counter(per_def.values()) == {1: 94, 2: 18}, "the one-or-both star parameters split moved"
-    assert dict(where) == {"Module": 62, "ClassDef": 34, "FunctionDef": 24, "ExceptHandler": 8, "Try": 2}, (
+    assert checked == 129
+    assert len(per_def) == 111
+    assert Counter(per_def.values()) == {1: 93, 2: 18}, "the one-or-both star parameters split moved"
+    assert dict(where) == {"Module": 61, "ClassDef": 34, "FunctionDef": 24, "ExceptHandler": 8, "Try": 2}, (
         f"the def placement split moved: {dict(where)}"
     )
     assert private == 34
     assert names[("ANN002", "args")] == 38
-    assert names[("ANN003", "kwargs")] + names[("ANN003", "kw")] + names[("ANN003", "_kw")] == 59
+    assert names[("ANN003", "kwargs")] + names[("ANN003", "kw")] + names[("ANN003", "_kw")] == 58
 
 
 def test_probe_is_live():

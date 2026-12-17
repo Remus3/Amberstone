@@ -40,7 +40,7 @@ _SPEC.loader.exec_module(chw)
 TODAY = "2026-05-09"
 
 # A plausible non-empty sidecar body. `_match_open.json` really is a
-# by_purpose snapshot (core/cost_tracker.py:461 writes it), so it survives
+# by_purpose snapshot (core/cost_tracker.py writes it, see `_MATCH_OPEN_PATH`), so it survives
 # every shape check the watchdog does.
 SIDECAR_BY_PURPOSE = {
     "vision_relay": {"usd": 4.0, "calls": 40},
@@ -244,8 +244,8 @@ class DayLedgerFilterTests(unittest.TestCase):
 
     def test_directory_named_like_a_day_ledger_is_rejected(self):
         """Pins the `is_file()` clause: `glob("*.json")` matches DIRECTORIES
-        too (measured). The sibling reader `tests/conftest.py:264` checks
-        `is_file()`; this one now does as well."""
+        too (measured). The sibling reader `_spend_ledger_snapshot` in
+        tests/conftest.py checks `is_file()`; this one now does as well."""
         d = Path(tempfile.mkdtemp(prefix="rm165_dir_"))
         (d / "2026-05-01.json").mkdir()
         _write(d / "2026-05-02.json", 1.0)

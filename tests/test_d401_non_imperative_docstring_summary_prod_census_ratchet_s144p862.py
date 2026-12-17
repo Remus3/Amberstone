@@ -317,14 +317,14 @@ _CENSUS = {
     "core/rofl_archive.py": 5,
     "core/role_bracket_bench.py": 2,
     "core/rune_wpa.py": 3,
-    "core/safe_coach_output.py": 2,
+    "core/safe_coach_output.py": 1,
     "core/screen_grab.py": 3,
     "core/self_cast_log.py": 5,
     "core/session_hygiene.py": 3,
     "core/sgp_client.py": 4,
     "core/skill_point_tracker.py": 6,
     "core/skill_wpa.py": 1,
-    "core/skins.py": 4,
+    "core/skins.py": 3,
     "core/smoothed_rates_101qq.py": 1,
     "core/snowball_elasticity.py": 2,
     "core/sr_aram_worker.py": 1,
@@ -556,7 +556,7 @@ _CENSUS = {
     "tools/champ_select_shadow_report.py": 7,
     "tools/champion_loadout_cleanup_pollution_item213.py": 1,
     "tools/ci_impact_selector.py": 1,
-    "tools/ci_watchdog.py": 12,
+    "tools/ci_watchdog.py": 11,
     "tools/citation_audit.py": 2,
     "tools/console_flash_attribute.py": 1,
     "tools/console_flash_control.py": 2,
@@ -620,7 +620,7 @@ _CENSUS = {
     "tools/gated_g718_carry_fold.py": 2,
     "tools/gated_live_probe.py": 1,
     "tools/gated_lx01_draft_check.py": 3,
-    "tools/gated_lx02_payload_check.py": 5,
+    "tools/gated_lx02_payload_check.py": 4,
     "tools/gated_lx05_tape_check.py": 1,
     "tools/gated_lx07_recap_check.py": 2,
     "tools/gated_lx09_mark_check.py": 1,
@@ -630,13 +630,13 @@ _CENSUS = {
     "tools/gated_tft_live_keys.py": 1,
     "tools/gated_tft_lt02r.py": 3,
     "tools/gated_tls_2999_probe.py": 4,
-    "tools/gated_vision_pillow.py": 3,
+    "tools/gated_vision_pillow.py": 2,
     "tools/gated_y01_chain_report.py": 2,
     "tools/gen_archmap.py": 3,
     "tools/hotfix_zaahen_loadout_item277.py": 1,
     "tools/hotkey_listener.py": 1,
     "tools/hz_mismatch_diagnose.py": 4,
-    "tools/hz_shadow_arena_contamination.py": 7,
+    "tools/hz_shadow_arena_contamination.py": 6,
     "tools/hz_shadow_report.py": 10,
     "tools/ignored_prune_manifest.py": 3,
     "tools/inbox_responder.py": 2,
@@ -663,7 +663,7 @@ _CENSUS = {
     "tools/precommit_gate.py": 5,
     "tools/progress_watch.py": 7,
     "tools/ratchet_rules_union.py": 13,
-    "tools/rc_facts.py": 13,
+    "tools/rc_facts.py": 12,
     "tools/recover_match_via_match_v5.py": 1,
     "tools/regen_arena_laning_table.py": 1,
     "tools/repair_spend_ledger.py": 2,
@@ -684,7 +684,7 @@ _CENSUS = {
     "tools/text_first_guard.py": 3,
     "tools/tft_cv_accuracy.py": 3,
     "tools/timeline_ingest.py": 3,
-    "tools/truth_gate.py": 6,
+    "tools/truth_gate.py": 5,
     "vision_server/__init__.py": 1,
     "vision_server/_config.py": 2,
     "vision_server/_frame.py": 3,
@@ -694,14 +694,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1969
+_TOTAL = 1961
 _FILES = 628
 _TOP_DIRS = {
-    "core": 599, "tools": 527, "dashboard": 214, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 597, "tools": 521, "dashboard": 214, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1969, "function": 1968, "async_function": 1, "module_level": 1888,
-    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1204, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1961, "function": 1960, "async_function": 1, "module_level": 1880,
+    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1202, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

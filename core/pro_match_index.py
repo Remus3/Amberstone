@@ -5,7 +5,7 @@ a puuid, page each pro's Match-V5 id list, and intersect with the operator's.
 That is unnecessary. `data/rewind_history.db` already stores
 `participants.riot_id_game_name` + `riot_id_tagline` for 29418 of 30592
 participant rows, so the recovery is a local read-only SQL join costing zero
-API calls. See `docs/_scratch/PRO_MATCH_RECOVERY_SPEC.md` for the measurement.
+API calls. Those counts are the measurement (its scratch spec was never tracked).
 
 The pro roster lives in an .xlsx on the operator's Desktop. Neither openpyxl nor
 pandas is installed on the Python314 interpreter, so the sheet is parsed with

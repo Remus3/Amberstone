@@ -46,7 +46,7 @@ kill, and a session-launched capture dies with the session (measured, run 3 on
 2026-09-14). A kill can cut the last line short, so a stream opened on a file
 whose last byte is not LF writes one LF first; otherwise the next START would
 be glued onto the cut line and the attributor would never see it. Output lands under the gitignored ops/runtime/console_flash/
-(.gitignore:178) and carries basenames only - never a command line, which would
+(the ops/runtime/ rule in .gitignore) and carries basenames only - never a command line, which would
 publish the account home directory and neighbouring project names.
 
 Usage:

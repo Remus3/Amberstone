@@ -432,6 +432,13 @@ class RegistryGrowthTests(unittest.TestCase):
         self.assertIn("Chogath", WAVE_TWO_KEYS)
         self.assertIn("Malzahar", WAVE_ONE_KEYS)
 
+    def test_wave_eight_augmented_champs_are_wave_one_keys(self) -> None:
+        # Wave 8 added 0 new champions: Lissandra / Maokai / Rakan were all
+        # seeded in wave 1, and each is still a registry key.
+        self.assertLessEqual(WAVE_EIGHT_AUGMENTED_CHAMPS, WAVE_ONE_KEYS)
+        for champ in sorted(WAVE_EIGHT_AUGMENTED_CHAMPS):
+            self.assertIn(champ, _PER_SPELL_CC_DURATIONS)
+
 
 # ---------------- schema lift preserved ----------------
 

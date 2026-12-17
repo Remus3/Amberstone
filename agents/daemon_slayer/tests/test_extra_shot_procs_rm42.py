@@ -44,7 +44,6 @@ TARGET = dict(
 # Kraken Slayer + Hexoptics C44 + Berserker's - his real line, and Kraken is an
 # every-3rd-attack proc, which is exactly what an extra application accelerates.
 DEPTH = ("6672", "2523", "3006")
-_KRAKEN = "6672"
 
 
 def _dps(champ, items=DEPTH, **kw):

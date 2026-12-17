@@ -21,7 +21,6 @@ dev.js scrubber.
 """
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
 # ui_mock fixture snapshot minutes (web/data/ui_mock/replay.json).
 _SNAP_MINUTES = [0, 10, 20, 30]
 

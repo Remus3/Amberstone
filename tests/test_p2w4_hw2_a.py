@@ -4,25 +4,29 @@ Each test pins a defect the slice-A audit found and fixed in
 ``ops/rc_state_validator.py``:
 
   1. Non-numeric TFT hp aborts the whole validation run.
-     ``run_once()`` does ``float(hp)`` on the live-vision ``hp`` field with no
-     guard. The vision/OCR writer (tft/tft_live_analysis.py:477 -> vs.get("hp"))
-     can emit a non-numeric token (stale OCR garbage, a "-" no-data sentinel,
-     an empty-ish string). ``float("-")`` raises ValueError, which unwinds out
-     of run_once past checks 4/5/6; the SelfMonitor caller swallows it
-     (rc_self_monitor.py:331 try/except pass) AND _last_run was already advanced
-     at maybe_run(), so EVERY validator tick silently skips for the cadence
-     window. The fix coerces hp through a guarded float and only range-checks a
-     finite numeric value.
+     ``StateValidator.run_once`` did ``float(hp)`` on the live-vision ``hp``
+     field with no guard. The vision/OCR writer (``TftLiveAnalysis._write`` in
+     ``tft/tft_live_analysis.py``, ``vs.get("hp")``; it has since gained
+     ``_coerce_hp``, but the validator must not rely on its producer) could
+     emit a non-numeric token (stale OCR garbage, a "-" no-data sentinel, an
+     empty-ish string). ``float("-")`` raises ValueError, which unwound out of
+     ``run_once`` past the stage_round and freshness checks; the SelfMonitor
+     caller (the ``state_validator.maybe_run()`` call in ``ops/rc_self_monitor.py``)
+     swallows it with ``except Exception: pass`` AND ``_last_run`` was already
+     advanced inside ``StateValidator.maybe_run``, so EVERY validator tick
+     silently skipped for the cadence window. The fix coerces hp through the
+     guarded ``_as_finite_float`` and only range-checks a finite numeric value.
 
-API surface verified before writing (cited file:line):
-  - StateValidator.__init__(project_root, incident_log, interval_s=,
-    staleness_threshold_s=, ocr_enabled=)  -> rc_state_validator.py:38-45
-  - reads project_root/"data"/"tft_live_data.json" -> rc_state_validator.py:53
-  - reads project_root/"ops"/"runtime"/"health.json" -> rc_state_validator.py:55
-  - run_once() returns dict with key "checks" -> rc_state_validator.py:70-77
-  - hp read via live.get("hp"); float(hp) at -> rc_state_validator.py:107-108
-  - _mismatch -> incident_log.record(severity=, subsystem=, trigger=,
-    action=, result=, detail=) -> rc_state_validator.py:170-177
+API surface verified before writing (each named by symbol, so it survives an
+edit above it):
+  - ``StateValidator.__init__`` (project_root, incident_log, interval_s=,
+    staleness_threshold_s=, ocr_enabled=)
+  - reads ``project_root/"data"/"tft_live_data.json"`` (``_tft_live_file``)
+  - reads ``project_root/"ops"/"runtime"/"health.json"`` (``_health_file``)
+  - ``run_once()`` returns a dict with the key ``"checks"``
+  - hp read via ``live.get("hp")``, then ``_as_finite_float(hp)``
+  - ``_mismatch`` -> ``incident_log.record(severity=, subsystem=, trigger=,
+    action=, result=, detail=)``
 """
 from __future__ import annotations
 

@@ -32,7 +32,8 @@ F11 min_n / champion_id / pressure_window_s were never validated.
 F12 elapsed_ms came from the wall clock.
 F13 the from-db helper built its read-only URI with an f-string ('#' in the
     path opened another file) and treated a directory as a present DB;
-    comp_shape raised on a non-numeric id instead of skipping it.
+    the team-shape helper raised on a non-numeric id instead of skipping it
+    (its id reader, _team_names, is what the aggregator calls).
 """
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ import types
 import pytest
 
 from core import aram_item_interaction as aii
+from core.aram_comp_verdict import compute_factors
 from core.failed_load_gate import FailedLoadGate
 from tests.test_aram_item_interaction import (
     AD_TEAM,
@@ -402,7 +404,7 @@ def test_f12_wall_clock_step_back_never_gives_negative_elapsed(monkeypatch):
     assert out["elapsed_ms"] >= 0
 
 
-# -- F13: from-db path handling and comp_shape -------------------------------
+# -- F13: from-db path handling and the team id reader ------------------------
 
 @pytest.mark.parametrize("dirname", ["a#b", "a%41b"])
 def test_f13_from_db_opens_the_named_file(tmp_path, dirname):
@@ -427,18 +429,23 @@ def test_f13_directory_db_path_is_missing(tmp_path):
     assert out == {"ok": False, "error": "rewind_history.db missing"}
 
 
-def test_f13_comp_shape_skips_unparseable_ids():
-    good = aii.comp_shape(AD_TEAM)
-    assert aii.comp_shape(list(AD_TEAM) + ["x", None, 2.5]) == good
+def _shape(names: list[str]) -> str:
+    return aii.shape_from_factors(compute_factors(names))
 
 
-def test_f13_comp_shape_never_reads_a_bool_as_champion_one():
+def test_f13_team_names_skips_unparseable_ids():
+    good = aii._team_names(AD_TEAM)
+    assert good, "catalog must resolve AD_TEAM for this test to bite"
+    assert aii._team_names(list(AD_TEAM) + ["x", None, 2.5]) == good
+
+
+def test_f13_team_names_never_reads_a_bool_as_champion_one():
     # Three AP mages read "mixed"; a fourth AP (True read as id 1, Annie)
     # would tip the bucket to "ap_heavy".
     three_ap = [103, 99, 134]  # Ahri, Lux, Syndra
     names = aii.champion_names_by_id()
     assert 1 in names, "catalog must carry id 1 for this test to bite"
-    base = aii.comp_shape(three_ap)
-    assert base.startswith("mixed/")
-    assert aii.comp_shape(three_ap + [1]).startswith("ap_heavy/")
-    assert aii.comp_shape(three_ap + [True]) == base
+    base = aii._team_names(three_ap)
+    assert _shape(base).startswith("mixed/")
+    assert _shape(aii._team_names(three_ap + [1])).startswith("ap_heavy/")
+    assert aii._team_names(three_ap + [True]) == base
