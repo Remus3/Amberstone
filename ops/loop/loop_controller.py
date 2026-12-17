@@ -1287,20 +1287,46 @@ def seed_spend_from_budget(ctl=None, state=None):
     controller can relaunch itself on any code edit, because ceiling_usd would
     then never be reached. Restored spend is a FLOOR - a stale file must not
     hand back money the run already spent.
+
+    S144-P-1266: every value goes through _spend_ok, the same gate as the
+    adjudicator's _usd_ok (finite, 0..1e12; a bool or a string is junk).
+    main() calls this with no try, and a restored inf was written straight
+    back to budget.json, so a junk record restores nothing rather than
+    raising or poisoning the sum.
     """
     st = _ADJ_STATE if state is None else state
-    rec = rjson((Path(ctl) if ctl is not None else CTL) / "budget.json", {}) or {}
-    name = str(rec.get("adjudicator") or "").strip()
-    try:
-        usd = float(rec.get("adjudicator_usd") or 0.0)
-    except (TypeError, ValueError):
-        usd = 0.0
-    if not name or usd <= 0:
+    rec = rjson((Path(ctl) if ctl is not None else CTL) / "budget.json", {})
+    if not isinstance(rec, dict):
         return st
-    usd_map = st.setdefault("usd", {})
-    if usd > float(usd_map.get(name, 0.0) or 0.0):
+    name = rec.get("adjudicator")
+    name = name.strip() if isinstance(name, str) else ""
+    usd = _spend_ok(rec.get("adjudicator_usd"))
+    if not name or not usd:
+        return st
+    usd_map = st.get("usd")
+    if not isinstance(usd_map, dict):
+        usd_map = st["usd"] = {}
+    if usd > (_spend_ok(usd_map.get(name)) or 0.0):
         usd_map[name] = usd
     return st
+
+
+def _spend_ok(value: object) -> "float | None":
+    """`value` as a recordable spend (finite, 0..1e12), else None."""
+    num = _meter_number(value)
+    return num if num is not None and num <= _METER_MAX_RECORD_USD else None
+
+
+def adjudicator_spend(state: "dict | None" = None) -> float:
+    """Sum the usable spend entries in `state` (default _ADJ_STATE)."""
+    # A non-str key or a junk value is skipped, as adjudicator._clean_usd_map
+    # skips it, so budget.json never carries a bare Infinity / NaN token.
+    st = _ADJ_STATE if state is None else state
+    raw = st.get("usd") if isinstance(st, dict) else None
+    if not isinstance(raw, dict):
+        return 0.0
+    vals = (_spend_ok(v) for k, v in raw.items() if isinstance(k, str))
+    return sum((v for v in vals if v is not None), 0.0)
 
 
 def restart_for_new_code(cycle, reason, *, execv=None, ctl=None, argv=None) -> bool:
@@ -1588,7 +1614,7 @@ def main():
 
         claude_info = meter(start_ts)  # informational only - NO cap on Claude (operator directive)
         brain = _ADJ_STATE.get("active") or adjudicator.ClaudeAdjudicator.name
-        brain_usd = sum(float(v or 0.0) for v in (_ADJ_STATE.get("usd") or {}).values())
+        brain_usd = adjudicator_spend()
         budget_rec = {"adjudicator": brain, "adjudicator_usd": round(brain_usd, 4),
                       "claude_usd_info": claude_info, "cycle": cycle}
         # The sdk channel returns an authoritative per-cycle receipt (the CLI's own
