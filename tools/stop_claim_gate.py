@@ -64,6 +64,7 @@ import re
 import secrets
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import string
@@ -2727,8 +2728,11 @@ def _expand(text, variables):
             return match.group(0)
         # S144-Q-327: read through a `declare -n` reference (_nameref).
         return _nameref_get(variables, name.lower())
+    # S144-Q-368: a `$@` / `$*` as the positions a call bound.
+    text = _func_all_text(text, variables)
     # S144-Q-329: a scoped reference too (`$global:F`, _var_ref).
-    return _var_ref().sub(sub, text)
+    # S144-Q-385: and a bare `${!NAME}` under _INDIRECT_EXPAND (_ref_sub).
+    return _ref_sub(sub, text, variables)
 
 
 def _tokens(text):
@@ -2810,7 +2814,12 @@ def _ps_glued_value(statement, words, op):
 # _LOCAL_ASSIGN). The value REPLACES the one the walk held, so a
 # top-level _has_bypass of a command _sub_value_hint names is the walk
 # without the reading OR the walk with it, and _bypass_targets keeps the
-# answer without it as its prefix.
+# answer without it as its prefix. S144-Q-346: the same mode holds a
+# PowerShell subexpression value unknown (`$R=$(true); bash $R -c
+# '...'`: PowerShell drops a `$null` argument), measured with
+# powershell.exe 5.1 (_ps_substituted_value); False reads neither.
+# S144-Q-364: and a PowerShell value word that runs a command (`$R=true`,
+# `$R=(true)`: _ps_runs_command), measured the same way.
 _SUB_VALUE = contextvars.ContextVar("stop_claim_gate_sub_value",
                                     default=True)
 
@@ -2825,6 +2834,18 @@ def _opens_substitution(text):
 _SUB_VALUE_NAME = re.compile(r"(?<![\w$])([A-Za-z_]\w*)\+?=")
 # S144-Q-332: a name a command reads (`$NAME`, `${NAME`).
 _SUB_VALUE_REF = re.compile(r"\$\{?([A-Za-z_]\w*)")
+# S144-Q-346: a PowerShell name assigned a value word that opens a
+# subexpression (`$R=$(`, `$R = @(`, `$env:R+="$(`).
+_PS_SUB_VALUE_NAME = re.compile(r"\$(?:env:)?(\w+)[ \t]*\+?=[ \t]*\"?[$@]\(",
+                                re.IGNORECASE)
+# S144-Q-346: a PowerShell reference (`$R`, `${R}`, `$env:R`); group 2
+# is set when it is an assignment target (`$R=`, `$R +=`).
+_PS_SUB_VALUE_REF = re.compile(r"\$\{?(?:env:)?(\w+)\}?([ \t]*\+?=(?!=))?",
+                               re.IGNORECASE)
+# S144-Q-364: a PowerShell name (group 1) assigned a value word (group 2,
+# up to a blank or a statement break) that _ps_runs_command reads.
+_PS_RUN_VALUE_NAME = re.compile(r"\$(?:env:)?(\w+)[ \t]*\+?=[ \t]*([^\s;|&]*)",
+                                re.IGNORECASE)
 
 
 def _sub_value_hint(command):
@@ -2832,8 +2853,26 @@ def _sub_value_hint(command):
     _TOKEN word opens a command substitution and reads that name
     (`$NAME`, `${NAME`): only such a command can read differently under
     _SUB_VALUE, since a held value is only read through a reference. One
-    pass over the words, so a long or deep command stays linear. Pure."""
-    if "=" not in command or not _opens_substitution(command):
+    pass over the words, so a long or deep command stays linear.
+    S144-Q-346: or a PowerShell assignment whose value word opens a
+    subexpression (_PS_SUB_VALUE_NAME) of a name a later word reads
+    (_PS_SUB_VALUE_REF, not as an assignment target). S144-Q-364: or one
+    whose value word runs a command (_PS_RUN_VALUE_NAME, _ps_runs_command).
+    Pure."""
+    if "=" not in command:
+        return False
+    ps_names = {match.group(1).lower()
+                for match in _PS_RUN_VALUE_NAME.finditer(command)
+                if _ps_runs_command(match.group(2))}
+    if _ps_opens_substitution(command):
+        ps_names.update(name.lower()
+                        for name in _PS_SUB_VALUE_NAME.findall(command))
+    if ps_names and any(
+            match.group(2) is None
+            and match.group(1).lower() in ps_names
+            for match in _PS_SUB_VALUE_REF.finditer(command)):
+        return True
+    if not _opens_substitution(command):
         return False
     names = set()
     for token in _TOKEN.findall(command):
@@ -2925,8 +2964,236 @@ def _substituted_value(token):
     return "".join(out) if found else None
 
 
+def _ps_opens_substitution(text: str) -> bool:
+    """Return whether TEXT may open a PowerShell subexpression.
+
+    S144-Q-346: `$(` or `@(`, a cheap precheck for _ps_substituted_value.
+    Pure.
+    """
+    return "$(" in text or "@(" in text
+
+
+def _ps_subexpression_end(value: str, j: int) -> int:
+    """Return the index just past the subexpression opened at VALUE[J].
+
+    S144-Q-346: VALUE[J] is the `(` of a PowerShell subexpression; it
+    closes at its matching `)`, past quoted text and backtick escapes, or
+    runs to len(VALUE) when VALUE does not close it. Pure.
+    """
+    depth = 0
+    k = j
+    while k < len(value):
+        ch = value[k]
+        if ch == "`":
+            k += 2
+            continue
+        if ch in "'\"":
+            close = value.find(ch, k + 1)
+            if close < 0:
+                return len(value)
+            k = close + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if not depth:
+                return k + 1
+        k += 1
+    return len(value)
+
+
+def _ps_substituted_value(value: str) -> "str | None":
+    """Return VALUE with each PowerShell subexpression held unknown.
+
+    S144-Q-346: VALUE is a raw PowerShell assignment value (quotes in
+    place, no `$NAME=` head). Its quotes are removed as _tokens removes
+    them and each subexpression is replaced by _UNSET (its output is
+    unknown: PowerShell drops a `$null` argument), one not closed in VALUE
+    running to its end; None when VALUE holds none. A subexpression is
+    `$(...)` outside single quotes (`$((...))` too: PowerShell has no
+    bash arithmetic) or `@(...)` outside quotes (text inside double
+    quotes); a backtick escapes the character after it, so `` `$( ``
+    opens none, and a backtick never opens one (it is no substitution).
+    Pure.
+    """
+    out = []
+    found = False
+    single = double = False
+    j = 0
+    while j < len(value):
+        ch = value[j]
+        if single:
+            if ch == "'":
+                single = False
+            else:
+                out.append(ch)
+        elif ch == "`":
+            # _tokens keeps a backtick and the character after it.
+            out.append(value[j:j + 2])
+            j += 2
+            continue
+        elif ch == "'" and not double:
+            single = True
+        elif ch == '"':
+            double = not double
+        elif value.startswith("$(", j) or (
+                not double and value.startswith("@(", j)):
+            out.append(_UNSET)
+            found = True
+            j = _ps_subexpression_end(value, j + 1)
+            continue
+        else:
+            out.append(ch)
+        j += 1
+    return "".join(out) if found else None
+
+
+# S144-Q-364: a Windows PowerShell 5.1 number literal (an optional sign,
+# decimal or 0x hex, an exponent, one `l` / `d` type suffix, one kb..pb
+# multiplier), measured with powershell.exe 5.1: `5`, `0x1l`, `1.5e3kb`,
+# `-.5` are values; `5x`, `0x`, `1e`, `5ld`, `1kb2` run a command.
+_PS_NUMBER = re.compile(
+    r"[+-]?(?:0x[0-9a-f]+l?|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[ld]?)"
+    r"(?:[kmgtp]b)?", re.IGNORECASE)
+# S144-Q-364: the first characters of a PowerShell value word that is no
+# command (a quoted string, a reference, `@(` / `@{`, a type, a script
+# block, an array, a comment) or that the walk keeps as written: a sign
+# (`-n`, `+x`; the walk already counts each measured shape through its
+# option reading, and holding one unknown only adds a None).
+_PS_VALUE_OPENERS = frozenset("'\"$@[{,#-+")
+
+
+def _ps_runs_command(token: str) -> bool:
+    """Return whether the PowerShell value word TOKEN runs a command.
+
+    S144-Q-364: TOKEN is the raw _TOKEN value word of an assignment
+    (quotes in place, no `$NAME=` head). PowerShell reads an assignment
+    value as a pipeline, so a bareword (one opening with none of
+    _PS_VALUE_OPENERS that is no _PS_NUMBER) runs a command, and so does
+    a parenthesized pipeline (`(true)`: `(` is no opener and no number);
+    the variable holds the output, `$null` when it prints nothing or is
+    not found. Pure.
+    """
+    if not token:
+        return False
+    return (token[0] not in _PS_VALUE_OPENERS
+            and _PS_NUMBER.fullmatch(token) is None)
+
+
+# S144-Q-365: the body of a PowerShell pipeline that outputs one literal
+# string: one quoted string holding no `$`, backtick or quote character
+# (group 1 single-quoted, group 2 double-quoted), blanks around it.
+_PS_LITERAL_BODY = re.compile(
+    r"""[ \t]*(?:'([^'"$`]*)'|"([^'"$`]*)")[ \t]*""")
+
+
+def _ps_literal_value(text: str) -> "str | None":
+    """Return the string the PowerShell value TEXT outputs, or None.
+
+    S144-Q-365: TEXT is the raw value of an assignment (quotes in place,
+    no `$NAME=` head, blanks around it removed). It is read when it is ONE
+    subexpression `$(...)` or `@(...)`, one parenthesized pipeline
+    `(...)`, or one double-quoted `"$(...)"`, whose body is one quoted
+    string (_PS_LITERAL_BODY): PowerShell 5.1 passes what its quoted twin
+    (`'-n'`) passes, measured. A list, two statements, a nested pipeline,
+    a glued word, an expandable or escaped body is None (unknown). The
+    body is one quoted string with blanks around it, so the `)` that ends
+    TEXT is the one that closes its opener (no _ps_subexpression_end
+    walk). Pure.
+    """
+    inner = text
+    if text.startswith('"$(') and text.endswith('"'):
+        inner = text[1:-1]
+    lead = next((lead for lead in ("$(", "@(", "(")
+                 if inner.startswith(lead)), None)
+    if lead is None or not inner.endswith(")"):
+        return None
+    match = _PS_LITERAL_BODY.fullmatch(inner[len(lead):-1])
+    if match is None:
+        return None
+    return match.group(1) if match.group(1) is not None else match.group(2)
+
+
+def _ps_literal_rest(statement: str, end: int, token: str) -> "str | None":
+    """Return the literal string a PowerShell assignment value outputs.
+
+    S144-Q-365: TOKEN is the value part of the _TOKEN word of STATEMENT
+    that ends at END (`$F=$('-n')`, `$F = $( '-n' )`, `$F=('-n')`); the
+    value is the raw text from TOKEN to the end of STATEMENT, read by
+    _ps_literal_value, or None. An empty TOKEN (a glued `$F= ...`) is
+    S144-Q-316's to read: None. The walk hands _assigned a _bare
+    statement, whose trailing `)` closers are stripped (`$F=$('-n'`), so
+    the one that closes the value is put back; a value with no `)` in the
+    source is a parse error there (nothing runs), read the same: an
+    over-count, fail closed. Pure.
+    """
+    if not token:
+        return None
+    rest = statement[end - len(token):].strip()
+    literal = _ps_literal_value(rest)
+    return literal if literal is not None else _ps_literal_value(rest + ")")
+
+
+def _ps_sub_value(statement: str, words: list, value: str,
+                  where: tuple) -> str:
+    """Return VALUE with its subexpressions held unknown under _SUB_VALUE.
+
+    S144-Q-346: VALUE is what _assigned or _append_reads reads for the
+    PowerShell assignment STATEMENT (WORDS its _tokens words, an `export`
+    dropped) whose value is the raw _TOKEN word WHERE[0] (past its first
+    `=` when WHERE[1] is True); it comes back with each subexpression held
+    unknown (_ps_substituted_value), or unchanged with the mode off, with
+    none, or as an _UNSET of more than one value word. S144-Q-364: a value
+    word that runs a command (_ps_runs_command) comes back _UNSET whole.
+    S144-Q-365: a value whose whole raw text, from that word to the end of
+    STATEMENT, is one literal pipeline (_ps_literal_value) comes back as
+    the string it outputs, as its quoted twin reads.
+    """
+    if _SUB_VALUE.get() is not True:
+        return value
+    spans = list(_TOKEN.finditer(statement))
+    spans = spans[len(spans) - len(words):]
+    index, glued = where
+    if index >= len(spans):
+        return value
+    token = spans[index].group(0)
+    if glued:
+        token = token.partition("=")[2]
+    literal = _ps_literal_rest(statement, spans[index].end(), token)
+    if literal is not None or value == _UNSET:
+        return value if literal is None else literal
+    if _ps_runs_command(token):
+        # S144-Q-364: a command's output is unknown, as a subexpression's.
+        return _UNSET
+    if not _ps_opens_substitution(token):
+        return value
+    substituted = _ps_substituted_value(token)
+    return value if substituted is None else substituted
+
+
 def _assigned(statement, variables):
     """Record a statement that only assigns shell variables; True if it did."""
+    # S144-Q-353: a PowerShell list or chain assignment (`$F, $G = '-n',
+    # 'x'`, `$F = $G = '-n'`), each target recorded; any other statement
+    # as before (_assigned_one).
+    # S144-Q-371: first, one whose reading holds a PowerShell array.
+    return ((_PS_ARRAY_VALUE.get() is True
+             and _ps_array_assigned(statement, variables))
+            or (_PS_MULTI_ASSIGN.get() is True
+                and _ps_multi_assigned(statement, variables))
+            or _assigned_one(statement, variables))
+
+
+def _assigned_one(statement: str, variables: dict) -> bool:
+    """Record a one-target assignment statement; True if it did.
+
+    _assigned before S144-Q-353: a statement that only assigns shell
+    variables, one target per assignment.
+    """
+    # S144-Q-367: a `$(REF)` PowerShell reads as its reference is read as
+    # `${NAME}` first (`$C="$($G)t"`), as the walk's own words are.
+    statement = _ps_sub_ref_text(statement, variables)
     if _PS_SCOPED_ASSIGN.get() is True:
         # S144-Q-329: a scoped, braced or typed PowerShell target
         # (`$global:F='-n'`, `${F}='-n'`, `[string]$F='-n'`), read as its
@@ -2948,9 +3215,14 @@ def _assigned(statement, variables):
     if ps and (ps.group(2) is not None or (len(words) >= 2 and words[1] == "=")):
         value = ps.group(2) if ps.group(2) is not None else (
             words[2] if len(words) == 3 else _UNSET)
+        # S144-Q-346: a subexpression's output is unknown (the value
+        # word: glued, the next one, or the third).
+        where = (0, True) if ps.group(2) is not None else (2, False)
         if ps.group(2) == "" and len(words) >= 2:
             # S144-Q-316: `$F= '-n'`, the value in the next word.
             value = _ps_spaced_value(words, value)
+            where = (1, False) if value == words[1] else where
+        value = _ps_sub_value(statement, words, value, where)
         variables[ps.group(1).lower()] = _expand(value, variables)
         _held_kind(variables, ps.group(1).lower(), powershell=True)
         return True
@@ -2958,6 +3230,8 @@ def _assigned(statement, variables):
         # S144-Q-316: `$F ='-n'`, the value glued to the `=`.
         glued = _ps_glued_value(statement, words, "=")
         if glued is not None and _ps_spaced_on():
+            # S144-Q-346: likewise.
+            glued = _ps_sub_value(statement, words, glued, (1, True))
             variables[ps.group(1).lower()] = _expand(glued, variables)
             _held_kind(variables, ps.group(1).lower(), powershell=True)
             return True
@@ -2978,16 +3252,18 @@ def _assigned(statement, variables):
     for i, pair in enumerate(pairs):
         if marks is not None and marks[i] == "inside":
             continue
-        # S144-Q-327: an assignment through a reference sets its target.
-        name = _nameref(variables, pair.group(1).lower())
-        if name is None:
-            continue
         value = pair.group(2)
         if marks is not None and marks[i] == "opens":
             value = _substituted_value(raw[i])
             if value is None:
                 value = pair.group(2)
-        variables[name] = _expand(value, variables)
+        held = _expand(value, variables)
+        # S144-Q-327: an assignment through a reference sets its target;
+        # S144-Q-349: one to a bare reference aims it instead.
+        name = _nameref_written(variables, pair.group(1).lower(), held)
+        if not name:
+            continue
+        variables[name] = held
         _held_kind(variables, name, powershell=False)
     return True
 
@@ -3025,18 +3301,24 @@ def _append_reads(statement, words):
     ps = _PS_APPEND.fullmatch(words[0])
     if ps and ps.group(2) is not None:
         value = ps.group(3)
+        where = (0, True)
         if len(words) == 2 and value == "":
             value = words[1]
+            where = (1, False)
         elif len(words) != 1:
             value = _UNSET
+        # S144-Q-346: a subexpression's output is unknown, as in _assigned.
+        value = _ps_sub_value(statement, words, value, where)
         return [(ps.group(1).lower(), value, True, True)]
     if ps and len(words) >= 2 and words[1] == "+=":
         value = words[2] if len(words) == 3 else _UNSET
+        value = _ps_sub_value(statement, words, value, (2, False))
         return [(ps.group(1).lower(), value, True, True)]
     if ps and ps.group(2) is None:
         # S144-Q-316: `$F +='n'`, the value glued to the `+=`.
         glued = _ps_glued_value(statement, words, "+=")
         if glued is not None and _ps_spaced_on():
+            glued = _ps_sub_value(statement, words, glued, (1, True))
             return [(ps.group(1).lower(), glued, True, True)]
     raw = _TOKEN.findall(statement)
     raw = raw[len(raw) - len(words):]
@@ -3079,9 +3361,11 @@ def _assigned_append(statement, words, variables):
     for written, value, append, powershell in found:
         held = _expand(value, variables)
         # S144-Q-327: a bash append through a reference adds to its
-        # target (PowerShell has no reference).
-        name = written if powershell else _nameref(variables, written)
-        if name is None:
+        # target (PowerShell has no reference); S144-Q-349: one to a bare
+        # reference aims it instead.
+        name = (written if powershell
+                else _nameref_written(variables, written, held))
+        if not name:
             continue
         variables[name] = (variables.get(name, "") + held) if append else held
         _held_kind(variables, name, powershell=powershell)
@@ -3153,12 +3437,96 @@ def _keyword_assign_split(statement):
     return statement[found[i].start():], conditional
 
 
-def _keyword_assigned(statement, variables):
+# S144-Q-372: whether _keyword_assigned also reads a statement past a
+# plain `(` subshell opener behind bash keyword heads (`if true; then (
+# C='git -C <rc> commit -n'; $C ); fi`): S144-Q-317 leaves `(` out of
+# _KEYWORD_ASSIGN_HEADS (bash keeps nothing a subshell assigns for the
+# statements AFTER it), so `then ( C=...` was read as `( C=...`, which is
+# no assignment, and the held command the subshell's own later statement
+# runs was missed. Measured with Git Bash 5.2.37: bash runs it behind
+# `then`, `do`, `else`, `elif`, `if`, `while`, `until`, `!`, `{`, `time`,
+# a case arm and a second `(`, in any order, `local` inside a function
+# body; it runs nothing once the `(` closes in the statement that assigns
+# (`if true; then ( C=<git> ); fi; $C`). The heads _keyword_assign_split
+# strips and plain `(` openers are stripped in any order, at least one
+# `(` (a function head is S144-Q-354's reader, _func_paren_rest), and the
+# statement is read only when its RAW text leaves that `(` open, as
+# S144-Q-354 does. The value stays held after the subshell closes
+# (over-counts, fail closed: S144-Q-355). A call replays nothing behind
+# it (_func_replay passes no raw text). True reads it; False never (the
+# walk before S144-Q-372). It is the OUTERMOST layer of both readers, so
+# it needs no recording run. Such a value can REPLACE a counted one (`if
+# true; then C=<git>; fi; { ( C=true\n); }; $C`, which bash runs), so a
+# top-level _has_bypass of a command _keyword_paren_hint names is the walk
+# without the reading OR the walk with it, and _bypass_targets keeps the
+# answer without it as its prefix.
+_KEYWORD_PAREN = contextvars.ContextVar("stop_claim_gate_keyword_paren",
+                                        default=True)
+# S144-Q-372: a keyword head word, a `!` or `{`, a case arm's `)` (after
+# a word character, so a `NAME() (` subshell body head, S144-Q-340's, is
+# none), or a `(` and a blank, then a plain `(` (not an arithmetic `((`)
+# not opening with a `$` word (_keyword_paren_split reads none, and a
+# PowerShell `if ($x ...` condition is no subshell).
+_KEYWORD_PAREN_HINT = re.compile(
+    r"(?:(?<![\w-])(?:then|do|else|elif|if|while|until|time)[ \t]+"
+    r"|[!{][ \t]*|(?<=[^\s(])\)[ \t]*|\([ \t]+)\((?!\()(?![ \t]*\$)")
+
+
+def _keyword_paren_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `(` behind a keyword head.
+
+    S144-Q-372: only such a command, holding an `=`, reads differently
+    under _KEYWORD_PAREN. Pure.
+    """
+    return "=" in command and _KEYWORD_PAREN_HINT.search(command) is not None
+
+
+def _keyword_paren_split(statement: str,
+                         raw: "str | None") -> "tuple[str | None, bool]":
+    """Return STATEMENT past keyword heads and a plain `(` (S144-Q-372).
+
+    STATEMENT is a _bare statement and RAW its text before _bare (None
+    from a call replay). The heads _keyword_assign_split strips and plain
+    `(` openers (_SUB_OPEN: not `((`, not `( )`), in any order, with at
+    least one `(` stripped, and whether a stripped head opens a body bash
+    may not run (as _keyword_assign_split says): (rest, conditional). (None,
+    False) with _KEYWORD_PAREN not True, no RAW, no `(` stripped, nothing
+    past it, a body opening with a `$` word (as _func_paren_rest), or a
+    `(` that closes in this statement (_paren_balance of the text past
+    the strip plus what _bare dropped from RAW's end leaves a `)`
+    unmatched), whose values no later statement sees. Pure.
+    """
+    if _KEYWORD_PAREN.get() is not True or raw is None:
+        return None, False
+    text, parens, conditional = statement, 0, False
+    while True:
+        paren = _SUB_OPEN.match(text)
+        if paren is not None:
+            text, parens = text[paren.end():], parens + 1
+            continue
+        rest, maybe = _keyword_assign_split(text)
+        if rest is None or rest == text:
+            break
+        text, conditional = rest, conditional or maybe
+    if not parens or not text or text.startswith("$"):
+        return None, False
+    start = raw.find(statement)
+    tail = raw[start + len(statement):] if start >= 0 else ""
+    if _paren_balance(text + tail)[1]:
+        return None, False
+    return text, conditional
+
+
+def _keyword_assigned(statement, variables, raw: "str | None" = None):
     """S144-Q-317: record the assignments of STATEMENT past its leading
     bash heads (_keyword_assign_rest) as _assigned reads them, as
     _KEYWORD_ASSIGN says; True when it recorded one. Called only for a
-    statement _assigned did not record."""
-    rest, conditional = _keyword_assign_split(statement)
+    statement _assigned did not record. S144-Q-372: RAW is the
+    statement's text before _bare (None from a call replay), so a plain
+    `(` behind the heads is read first (_keyword_paren_split)."""
+    rest, conditional = _keyword_paren_split(statement, raw)
+    if rest is None:
+        rest, conditional = _keyword_assign_split(statement)
     mode = _KEYWORD_ASSIGN.get()
     if rest is None or mode is False:
         return False
@@ -3215,7 +3583,8 @@ def _keyword_assign_names(rest):
     _keyword_assign_rest result) sets, as _assigned records them."""
     copy = {}
     _assigned(rest, copy)
-    return frozenset(name for name in copy if name != _PS_HELD)
+    return frozenset(name for name in copy
+                     if name not in {_PS_HELD, _PS_ARRAY})
 
 
 def _branch_final_alternatives(seen):
@@ -3292,11 +3661,32 @@ def _func_assign_rest(statement):
     `then f(){ C=x`, `time f(){ C=x`, `f(){ { C=x` and `f(){ g(){ C=x`
     all read `C=x` (Git Bash 5.2 sets C once each is called); at least
     one function head is required. Pure."""
+    rest = _func_head_rest(statement)
+    if rest is None or rest.startswith("$"):
+        return None
+    return rest
+
+
+def _func_head_rest(statement: str) -> "str | None":
+    """Return STATEMENT past its function and keyword heads (S144-Q-341).
+
+    The strip _func_assign_rest reads (S144-Q-318), before it refuses a
+    body opening with a `$` word: the text of STATEMENT (a _bare
+    statement) past its leading bash function heads (_FUNC_HEAD, under
+    _FUNC_SUBSHELL also _FUNC_SUB_HEAD; a `NAME()` head never named by a
+    reserved word) and keyword heads (_keyword_assign_rest), in any
+    order. None when it opens with no function head. Pure.
+    """
     if not _FUNC_ASSIGN_HINT.search(statement):
         return None
+    # S144-Q-340: a subshell body's head (_FUNC_SUB_HEAD) too, as
+    # _FUNC_SUBSHELL says.
+    sub = _FUNC_SUBSHELL.get() is True
     text, found = statement, False
     while True:
         match = _FUNC_HEAD.match(text)
+        if match is None and sub:
+            match = _FUNC_SUB_HEAD.match(text)
         if match is not None and match.group(2) not in _FUNC_RESERVED:
             text, found = text[match.end():], True
             continue
@@ -3304,28 +3694,34 @@ def _func_assign_rest(statement):
         if rest is None or rest == text:
             break
         text = rest
-    if not found or text.startswith("$"):
-        return None
-    return text
+    return text if found else None
 
 
-def _func_assigned(statement, variables):
+def _func_assigned(statement, variables, raw: "str | None" = None):
     """S144-Q-318: record the assignments of STATEMENT past its function
     and keyword heads (_func_assign_rest) as _assigned reads them, as
     _FUNC_ASSIGN says; True when it recorded one. Called only for a
-    statement neither _assigned nor _keyword_assigned recorded."""
+    statement neither _assigned nor _keyword_assigned recorded.
+    S144-Q-354: RAW is the statement's text before _bare (None from a
+    call replay), so a plain `(` behind a head is read (_func_rest)."""
     mode = _FUNC_ASSIGN.get()
     if mode is False:
         return False
-    rest = _func_assign_rest(statement)
+    # S144-Q-339: a global-, script- or env-scoped PowerShell body opening
+    # is read first (_ps_func_scoped_rest), as _FUNC_PS_SCOPED says.
+    rest = (_ps_func_scoped_rest(statement)
+            if _FUNC_PS_SCOPED.get() is True else None)
     if rest is None:
-        return False
-    if (_PS_SCOPED_ASSIGN.get() is True
-            and _ps_scoped_statement(rest) is not None):
-        # S144-Q-329: a typed PowerShell target (`function f { [string]$F
-        # = '-n' }`) stays in the function's scope, as a `$` one does
-        # (_func_assign_rest; measured: `$F` prints empty after `f`).
-        return False
+        rest = _func_rest(statement, raw)
+        if rest is None:
+            return False
+        if (_PS_SCOPED_ASSIGN.get() is True
+                and _ps_scoped_statement(rest) is not None):
+            # S144-Q-329: a typed PowerShell target (`function f {
+            # [string]$F = '-n' }`) stays in the function's scope, as a
+            # `$` one does (_func_assign_rest; measured: `$F` prints
+            # empty after `f`).
+            return False
     if mode is True:
         return _assigned(rest, variables)
     copy = dict(variables)
@@ -3334,6 +3730,105 @@ def _func_assigned(statement, variables):
     if _assigned(rest, copy) or copy != variables:
         mode.append("func")
     return False
+
+
+# S144-Q-339: whether _func_assigned also records a PowerShell function
+# body that opens with a global-, script- or env-scoped assignment
+# (`function f { $global:F = '-n' }; f; git -C <rc> commit $F`): such a
+# target escapes the function's scope (powershell.exe 5.1 measured: git
+# ran with `-n` for `$global:`, `$script:`, `$env:`, braced and typed
+# forms, any case), while a plain, typed, `$local:`, `$private:` or
+# `$variable:` one stays function-local. The body is read where it is
+# DEFINED, as S144-Q-318 reads a bash body (an uncalled body is read as
+# if it ran, fail closed). True reads it; False never (the walk before
+# S144-Q-339). It is the OUTERMOST layer of both readers, so it needs no
+# recording run. Such a value can REPLACE a counted one (`$F='-n';
+# function f { $global:F='x' }; f; git -C <rc> commit $F` ran `commit
+# x`), so a top-level _has_bypass of a command _func_ps_scoped_hint names
+# is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix.
+_FUNC_PS_SCOPED = contextvars.ContextVar("stop_claim_gate_func_ps_scoped",
+                                         default=True)
+# S144-Q-339: a PowerShell function or filter head at the start of a
+# _bare statement, any case, with an optional parameter list, its `{` and
+# any blanks after it (`function f {$x`, `Function f() {`, `filter f($k)
+# {`, measured). A nested head is not read: PowerShell keeps a nested
+# function local to its outer body (measured), so the outer head must be
+# followed by the scoped target itself.
+_PS_FUNC_HEAD = re.compile(
+    r"(?:function|filter)[ \t]+" + _FUNC_NAME
+    + r"[ \t]*(?:\([^()]*\)[ \t]*)?\{[ \t]*", re.IGNORECASE)
+# S144-Q-339: _func_ps_scoped_hint's parts (_PS_FUNC_SCOPED_TARGET sits
+# beside S144-Q-329's _PS_SCOPED_TARGET, after _PS_TYPE).
+_PS_FUNC_HINT_HEAD = re.compile(r"(?<![\w-])(?:function|filter)(?![\w-])",
+                                re.IGNORECASE)
+_PS_FUNC_HINT_SCOPE = re.compile(r"\$\{?(?:global|script|env):",
+                                 re.IGNORECASE)
+
+
+def _func_ps_scoped_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a scoped PowerShell body (S144-Q-339)."""
+    # Only such a command reads differently under _FUNC_PS_SCOPED.
+    return bool(_PS_FUNC_HINT_HEAD.search(command)
+                and _PS_FUNC_HINT_SCOPE.search(command))
+
+
+def _ps_func_scoped_rest(statement: str) -> "str | None":
+    """Return STATEMENT's scoped PowerShell body assignment (S144-Q-339).
+
+    STATEMENT (a _bare statement) past a leading PowerShell function or
+    filter head (_PS_FUNC_HEAD), when a global-, script- or env-scoped
+    target opens the body (_PS_FUNC_SCOPED_TARGET), with a `}` closing
+    the body dropped and the target rewritten as the plain `$NAME`
+    (_ps_scoped_statement): `function f { [string]$global:F = '-n' }` ->
+    `$F = '-n'`. None otherwise. Pure.
+
+    S144-Q-352: under _FUNC_PS_BRACE the head may stand behind PowerShell
+    brace heads (_ps_brace_lead), and the body is cut at its own `}`
+    (_ps_body_cut): `if ($x) { function f { $global:F = '-n' } }` ->
+    `$F = '-n'`.
+
+    S144-Q-353: under _PS_MULTI_ASSIGN the scoped target may open a list
+    (_PS_FUNC_SCOPED_LIST): `function f { $global:F, $global:G = '-n',
+    'x' }` -> `$F, $global:G = '-n', 'x'`.
+
+    S144-Q-370: under _FUNC_PS_BODY_BRACE the target may stand behind
+    brace heads inside the body (_ps_brace_lead), and the body is then
+    cut at the `}` closing the innermost block: `function f { if ($true)
+    { $global:F = '-n' } }` -> `$F = '-n'`.
+    """
+    text = statement.strip()
+    brace = _FUNC_PS_BRACE.get() is True
+    if brace:
+        text = _ps_brace_lead(text)
+    match = _PS_FUNC_HEAD.match(text)
+    if match is None:
+        return None
+    text = text[match.end():]
+    if _FUNC_PS_BODY_BRACE.get() is True:
+        lead = _ps_brace_lead(text)
+        brace = brace or lead != text
+        text = lead
+    # S144-Q-353: under _PS_MULTI_ASSIGN a scoped target may open a list
+    # (`function f { $global:F, $global:G = '-n', 'x' }`), which
+    # _assigned then reads (_ps_multi_assigned).
+    # S144-Q-371: under _PS_ARRAY_VALUE too a list opened by a local
+    # target whose later target is scoped (`function f { $G, $global:F =
+    # 'x', '-n' }`), returned as it is (_ps_multi_assigned reads it).
+    later = (_PS_MULTI_ASSIGN.get() is True
+             and _PS_ARRAY_VALUE.get() is True
+             and _PS_FUNC_LATER_SCOPED.match(text) is not None)
+    if _PS_FUNC_SCOPED_TARGET.match(text) is None and not later and (
+            _PS_MULTI_ASSIGN.get() is not True
+            or _PS_FUNC_SCOPED_LIST.match(text) is None):
+        return None
+    if brace:
+        text = _ps_body_cut(text)
+    text = text.rstrip()
+    while text.endswith("}") and text.count("}") > text.count("{"):
+        text = text[:-1].rstrip()
+    scoped = _ps_scoped_statement(text)
+    return text if scoped is None and later else scoped
 
 
 # S144-Q-315: whether _assigned also records the assignments of a bash
@@ -3358,6 +3853,45 @@ _DECLARE_OPTIONS = {"declare": frozenset("aAfFgiIlnrtuxp"),
                     "typeset": frozenset("aAfFgiIlnrtuxp"),
                     "readonly": frozenset("aAfp"),
                     "export": frozenset("fnp")}
+# S144-Q-338: whether declare / typeset (and a function-body `local`) also
+# take the `c` (capitalize) letter bash 5.2 takes (`declare -c G=gIT`
+# held `Git` and `$G -C <rc> commit -n` ran git, Git Bash 5.2.37
+# measured; `readonly -c` / `export -c` are refused there). True takes
+# it (_DECLARE_OPTIONS_CAPCASE); False refuses the whole command, as
+# _DECLARE_OPTIONS did before S144-Q-338. Such a value can REPLACE a
+# counted one (`F=--no-verify; declare -c F=x; git commit $F` ran
+# `commit X`), so _has_bypass and _bypass_targets compute the answer with
+# it off first and only add to it, and only for a command
+# _declare_capcase_hint names.
+_DECLARE_CAPCASE = contextvars.ContextVar("stop_claim_gate_declare_capcase",
+                                          default=True)
+_DECLARE_OPTIONS_CAPCASE = {
+    **_DECLARE_OPTIONS,
+    "declare": _DECLARE_OPTIONS["declare"] | {"c"},
+    "typeset": _DECLARE_OPTIONS["typeset"] | {"c"}}
+# S144-Q-338: _declare_capcase_hint's parts, read with quotes and
+# backslashes removed (`declare '-c'`, `\declare -c` run it).
+_CAPCASE_QUOTES = re.compile(r"""[\\'"]""")
+_CAPCASE_BUILTIN = re.compile(
+    r"(?<![\w-])(?:declare|typeset|local)(?![\w-])")
+_CAPCASE_OPTION = re.compile(r"(?<![\w-])[-+][A-Za-z]*c")
+
+
+def _declare_options() -> dict:
+    """Return the letters each declaration builtin takes (S144-Q-338)."""
+    if _DECLARE_CAPCASE.get() is True:
+        return _DECLARE_OPTIONS_CAPCASE
+    return _DECLARE_OPTIONS
+
+
+def _declare_capcase_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `c` declaration (S144-Q-338)."""
+    # Only such a command reads differently under _DECLARE_CAPCASE.
+    plain = _CAPCASE_QUOTES.sub("", command)
+    return bool(_CAPCASE_BUILTIN.search(plain)
+                and _CAPCASE_OPTION.search(plain))
+
+
 # S144-Q-315: a cheap precheck for a command that may hold one (only such
 # a command can read differently under _DECLARE_ASSIGN).
 _DECLARE_ASSIGN_HINT = re.compile(
@@ -3381,6 +3915,11 @@ _NAMEREF_LIVE = contextvars.ContextVar("stop_claim_gate_nameref_live",
 _NAMEREF = "\x00nameref\x00"
 # S144-Q-327: the longest chain followed; a longer one reads as circular.
 _NAMEREF_DEPTH = 16
+# S144-Q-349: the value _declare_reads gives a bare `-n` operand (`declare
+# -n D`: a reference with no target yet, which its first write aims); no
+# operand can spell it. Such a reference is kept in _NAMEREF with an empty
+# target.
+_NAMEREF_BARE = "\x00bare\x00"
 # S144-Q-327: only declare / typeset take `-n` as a reference
 # (`export -n` unexports; readonly takes no `n`).
 _NAMEREF_HINT = re.compile(r"(?<![\w-])(?:declare|typeset)(?![\w-])")
@@ -3425,6 +3964,237 @@ _GROUP_OPEN = re.compile(r"\{(?:[ \t]+|$)")
 _BODY_CLOSE = re.compile(r"\}(?=[\s;&|)<>]|$)")
 # S144-Q-331: the frame a lone function head leaves for the next `{`.
 _HEAD_PENDING = "head"
+# S144-Q-340: whether a bash function whose body is a `( ... )` subshell
+# is read as a function body (`f() ( local C='git -C <rc> commit -n'; $C
+# ); f`): _func_frames opens a frame for it (_SUB_BODY), so its `local`
+# is read as S144-Q-331 reads a `{` body's, and _func_assign_rest strips
+# its head (_FUNC_SUB_HEAD), so its head-glued assignment is read as
+# S144-Q-318 reads a `{` body's. Measured with Git Bash 5.2.37: bash runs
+# the held command for `f() (`, `f()(`, `f ( ) (`, `function f (`,
+# `function f() (`, a lone head then `(`, and `local` outside a function
+# (a plain `( ... )`, a statement after the body, an arithmetic `f()
+# ((1))` body) sets nothing. The body is read where it is DEFINED (an
+# uncalled body is read as if it ran) and its values stay held after it
+# closes (`f() ( C=<git> ); f; $C` runs nothing): over-counts, fail
+# closed, as for a `{` body. A call replays no subshell body (S144-Q-330:
+# bash keeps nothing it assigns). True reads it; False never (the walk
+# before S144-Q-340). It is the OUTERMOST layer of both readers, so it
+# needs no recording run. Such a value can REPLACE a counted one
+# (`C=<git>; f() ( C=true ); f; $C`, which bash runs), so a top-level
+# _has_bypass of a command _func_subshell_hint names is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix.
+_FUNC_SUBSHELL = contextvars.ContextVar("stop_claim_gate_func_subshell",
+                                        default=True)
+# S144-Q-340: a function head as _FUNC_OPEN reads it (groups as
+# _FUNC_HEAD's), then a subshell body's `(` (not an arithmetic `((`, not
+# the `( )` of a `function NAME ( )` head) and the blanks after it.
+_FUNC_SUB_PAREN = r"\((?!\()(?![ \t]*\))[ \t]*"
+_FUNC_SUB_OPEN = re.compile(
+    r"(?:function[ \t]+(" + _FUNC_NAME + r")(?:[ \t]+|[ \t]*\([ \t]*\)"
+    r"[ \t]*)|(" + _FUNC_NAME + r")[ \t]*\([ \t]*\)[ \t]*)" + _FUNC_SUB_PAREN)
+# S144-Q-340: the same head with a word after it (as _FUNC_HEAD).
+_FUNC_SUB_HEAD = re.compile(_FUNC_SUB_OPEN.pattern + r"(?=\S)")
+# S144-Q-340: a subshell body's `(` after a lone head (_HEAD_PENDING).
+_SUB_OPEN = re.compile(_FUNC_SUB_PAREN)
+# S144-Q-340: a cheap precheck for a command that may hold a subshell
+# body (`()` then `(`, or a `function` word).
+_FUNC_SUB_HINT = re.compile(r"\([ \t]*\)\s*\((?!\()|(?<![\w-])function\s")
+# S144-Q-340: the frame a subshell body opens (a function body), and the
+# frame a plain `(` inside one opens (no function body of its own).
+_SUB_BODY = "sub"
+_SUB_PAREN = "paren"
+
+
+def _func_subshell_hint(command: str) -> bool:
+    """Return whether COMMAND may define a subshell body (S144-Q-340).
+
+    Only such a command, holding an `=`, reads differently under
+    _FUNC_SUBSHELL. Pure.
+    """
+    return bool("=" in command and _FUNC_SUB_HINT.search(command))
+
+
+# S144-Q-354: whether _func_assigned also reads a statement past a plain
+# `(` subshell opener behind a bash function head (`f(){ ( local C='git
+# -C <rc> commit -n'; $C ); }; f`): S144-Q-318 and S144-Q-340 stripped
+# the head only, so `( local C=...` was read, which is no assignment.
+# Measured with Git Bash 5.2.37: bash runs the held command for each `{`
+# or subshell head spelling, nested parens, `{`, `!` and `time` heads
+# around them, and `local` options and leads; it runs nothing once the
+# `(` closes in the statement that assigns (`f(){ ( local C=<git> ); $C;
+# }; f`). A `(` is stripped only after a function head (heads, keyword
+# heads and `(` in any order after it), and the statement is read only
+# when its RAW text leaves that `(` open (_func_paren_rest). A plain
+# assignment is read as a `local` is, and both stay held after the
+# subshell closes (over-counts, fail closed, as S144-Q-340 decided; the
+# walk models no subshell scope: S144-Q-355). A call replays nothing
+# behind it (_func_replay passes no raw text). True reads it; False
+# never (the walk before S144-Q-354). It is the OUTERMOST layer of both
+# readers, so it needs no recording run. Such a value can REPLACE a
+# counted one (`C=<git>; f(){ ( local C=true\n); }; f; $C`, which bash
+# runs), so a top-level _has_bypass of a command _func_paren_hint names
+# is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix.
+_FUNC_PAREN = contextvars.ContextVar("stop_claim_gate_func_paren",
+                                     default=True)
+# S144-Q-354: a `{` or `!` head, a `(` and a blank, or a `NAME()` head's
+# `()`, then a plain `(` (not an arithmetic `((`).
+_FUNC_PAREN_HINT = re.compile(
+    r"(?:[{!][ \t]*|\([ \t]+|\([ \t]*\)\s*)\((?!\()")
+
+
+def _func_paren_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `(` behind a head (S144-Q-354).
+
+    Only such a command, holding an `=` and a function head hint
+    (_FUNC_ASSIGN_HINT), reads differently under _FUNC_PAREN. Pure.
+    """
+    return bool("=" in command and _FUNC_ASSIGN_HINT.search(command)
+                and _FUNC_PAREN_HINT.search(command))
+
+
+def _func_paren_strip(statement: str) -> "tuple[str, int]":
+    """Return STATEMENT past its heads and `(` openers (S144-Q-354).
+
+    The heads _func_head_rest strips, in any order, and once a function
+    head has been, a plain `(` too (_SUB_OPEN: not `((`, not `( )`);
+    with the count of `(` stripped. Pure.
+    """
+    sub = _FUNC_SUBSHELL.get() is True
+    text, found, parens = statement, False, 0
+    while True:
+        match = _FUNC_HEAD.match(text) or (
+            _FUNC_SUB_HEAD.match(text) if sub else None)
+        if match is not None and match.group(2) not in _FUNC_RESERVED:
+            text, found = text[match.end():], True
+            continue
+        paren = _SUB_OPEN.match(text) if found else None
+        if paren is not None:
+            text, parens = text[paren.end():], parens + 1
+            continue
+        rest = _keyword_assign_rest(text)
+        if rest is None or rest == text:
+            return text, parens
+        text = rest
+
+
+def _func_paren_rest(statement: str, raw: "str | None") -> "str | None":
+    """Return STATEMENT past a plain `(` behind its heads (S144-Q-354).
+
+    STATEMENT is a _bare statement and RAW its text before _bare (None
+    from a call replay). The text past its heads and at least one plain
+    `(` (_func_paren_strip), or None: with _FUNC_PAREN not True, no RAW,
+    no `(` stripped, nothing past it, a body opening with a `$` word (as
+    _func_assign_rest), or a `(` that closes in this statement (the text
+    past the strip plus what _bare dropped from RAW's end leaves a `)`
+    unmatched: _paren_balance), whose values no later statement sees.
+    Pure.
+    """
+    if _FUNC_PAREN.get() is not True or raw is None:
+        return None
+    text, parens = _func_paren_strip(statement)
+    if not parens or not text or text.startswith("$"):
+        return None
+    start = raw.find(statement)
+    tail = raw[start + len(statement):] if start >= 0 else ""
+    if _paren_balance(text + tail)[1]:
+        return None
+    return text
+
+
+def _func_rest(statement: str, raw: "str | None") -> "str | None":
+    """Return the text _func_assigned reads past STATEMENT's heads.
+
+    S144-Q-354: past a plain `(` behind them (_func_paren_rest) first,
+    else S144-Q-318's (_func_assign_rest). Pure.
+    """
+    rest = _func_paren_rest(statement, raw)
+    return _func_assign_rest(statement) if rest is None else rest
+
+
+def _frames_inside(frames: list) -> bool:
+    """Return whether FRAMES hold a function body (S144-Q-340).
+
+    A `{` body's frame (True) or a subshell body's (_SUB_BODY). Pure.
+    """
+    return any(frame is True or frame == _SUB_BODY for frame in frames)
+
+
+def _sub_open_rest(text: str, *, pending: bool) -> "str | None":
+    """Return TEXT past a subshell body's head and `(` (S144-Q-340).
+
+    A function head and its `(` (_FUNC_SUB_OPEN, a `NAME()` head never
+    named by a reserved word), or a lone `(` when PENDING (a lone head
+    came just before); None otherwise, and always while _FUNC_SUBSHELL is
+    not True. Pure.
+    """
+    if _FUNC_SUBSHELL.get() is not True:
+        return None
+    match = _FUNC_SUB_OPEN.match(text)
+    if match is not None and match.group(2) not in _FUNC_RESERVED:
+        return text[match.end():]
+    match = _SUB_OPEN.match(text) if pending else None
+    return None if match is None else text[match.end():]
+
+
+def _group_open(text: str, *, pending: bool) -> "tuple[object, str] | None":
+    """Return the frame a leading group or subshell body opens, and the rest.
+
+    For _func_frames: a `{` group opener (_GROUP_OPEN; its frame is
+    PENDING, True when a lone head came just before: a function body) or,
+    S144-Q-340, a subshell body (_sub_open_rest; frame _SUB_BODY), with
+    TEXT past it; None when TEXT opens with neither. Pure.
+    """
+    match = _GROUP_OPEN.match(text)
+    if match is not None:
+        return pending, text[match.end():]
+    rest = _sub_open_rest(text, pending=pending)
+    return None if rest is None else (_SUB_BODY, rest)
+
+
+def _paren_balance(text: str) -> "tuple[int, int]":
+    """Return TEXT's unmatched `(` and `)` counts (S144-Q-340).
+
+    Quoted text and a backslash's next character are skipped. A `(` a
+    substitution opens (`$(`, `<(`) counts as a plain one does: the walk
+    reads a split substitution's later pieces (`x=$(a; b)`), so its `)`
+    closes it there. The `)` counted are those with no `(` before them
+    in TEXT. Pure.
+    """
+    masked = _QUOTED.sub(lambda match: "x" * len(match.group(0)), text)
+    opens = closes = i = 0
+    while i < len(masked):
+        char = masked[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char == "(":
+            opens += 1
+        elif char == ")":
+            if opens:
+                opens -= 1
+            else:
+                closes += 1
+        i += 1
+    return opens, closes
+
+
+def _sub_parens(frames: list, text: str) -> None:
+    """Close and open FRAMES by TEXT's parentheses (S144-Q-340).
+
+    Only while a subshell body is open (_SUB_BODY in FRAMES): each `)`
+    TEXT leaves unmatched (_paren_balance) closes the innermost frame
+    when that is a subshell body or a plain `(` one, and each `(` it
+    leaves open opens a plain one (_SUB_PAREN).
+    """
+    if _SUB_BODY not in frames:
+        return
+    opens, closes = _paren_balance(text)
+    while closes and frames and frames[-1] in {_SUB_BODY, _SUB_PAREN}:
+        frames.pop()
+        closes -= 1
+    frames.extend([_SUB_PAREN] * opens)
 
 
 def _local_hint(command):
@@ -3445,8 +4215,11 @@ def _func_frames(frames, statement):
     by a reserved word), `{` group openers (a function body when a lone
     head came just before: empty statements between keep it) and bash
     keyword heads (_keyword_assign_rest) are read in any order, each `{`
-    opening a frame. Only `{` bodies: a subshell body (`f() ( ... )`) is
-    none."""
+    opening a frame. S144-Q-340: under _FUNC_SUBSHELL a subshell body
+    (`f() ( ... )`, or a `(` after a lone head: _group_open) opens a
+    function-body frame too (_SUB_BODY), and once the verdict is taken
+    the statement's own parentheses close and open frames inside one
+    (_sub_parens)."""
     pending = bool(frames) and frames[-1] == _HEAD_PENDING
     if pending:
         frames.pop()
@@ -3454,7 +4227,7 @@ def _func_frames(frames, statement):
     if not text:
         if pending:
             frames.append(_HEAD_PENDING)
-        return any(frame is True for frame in frames)
+        return _frames_inside(frames)
     close = _BODY_CLOSE.match(text)
     if close is not None:
         if frames:
@@ -3466,10 +4239,10 @@ def _func_frames(frames, statement):
             frames.append(True)
             text, pending = text[match.end():], False
             continue
-        match = _GROUP_OPEN.match(text)
-        if match is not None:
-            frames.append(pending)
-            text, pending = text[match.end():], False
+        opened = _group_open(text, pending=pending)
+        if opened is not None:
+            frames.append(opened[0])
+            text, pending = opened[1], False
             continue
         rest = _keyword_assign_rest(text)
         if rest is None or rest == text:
@@ -3478,7 +4251,11 @@ def _func_frames(frames, statement):
     lone = _FUNC_LONE.fullmatch(text) if text else None
     if lone is not None and lone.group(2) not in _FUNC_RESERVED:
         frames.append(_HEAD_PENDING)
-    return any(frame is True for frame in frames)
+    inside = _frames_inside(frames)
+    # S144-Q-340: a no-op with no subshell body open (always while
+    # _FUNC_SUBSHELL is not True: none opens).
+    _sub_parens(frames, text)
+    return inside
 
 
 def _in_local_scope(scope, func, *args):
@@ -3491,6 +4268,173 @@ def _in_local_scope(scope, func, *args):
         return func(*args)
     finally:
         _LOCAL_SCOPE.reset(token)
+
+
+# S144-Q-373: whether a substitution body that a statement inside a
+# function body opens, and a statement break splits (S144-Q-283 (a),
+# _split_bodies), is walked with the function-body `local` reading
+# (_LOCAL_SCOPE), so `f(){ $(local C='git -C <rc> commit -n'; $C); }; f`
+# counts. The split body is walked whole as a fresh walk whose frames
+# start empty, so its `local` was read as outside any function (bash
+# refuses it there) and its own later `$C` was missed. Measured with Git
+# Bash 5.2.37: bash runs it for `$(`, backticks, `<(` and `>(`, in any
+# word position, behind any function head and inside a body's groups;
+# it runs nothing outside a function or after the function closed. The
+# body is read in scope when the statement that opens it sits inside a
+# function body (_func_frames' verdict); bodies are matched by text, so
+# a twin opened outside one is read in scope too (an over-count, fail
+# closed). The same root reaches every walk of a statement's bodies, so
+# the raw walk's (_raw_words_bypass: a `"$(...)"` is no split body), the
+# seeded (S144-Q-269) and the placed bodies are read in scope too. A
+# launcher script such a body names inherits the scope: right for `eval`
+# (the same shell), an over-count for `bash -c` (a new shell refuses
+# `local`; fail closed, S144-Q-401). True reads it; False never (the
+# walk before S144-Q-373). It is the OUTERMOST layer of both readers, so
+# it needs no recording run. A `local` read can replace a value the body
+# held, so a top-level _has_bypass of a command _sub_local_hint names is
+# the walk without the reading OR the walk with it, and _bypass_targets
+# keeps the answer without it as its prefix.
+_SUB_LOCAL = contextvars.ContextVar("stop_claim_gate_sub_local",
+                                    default=True)
+# S144-Q-373: a substitution opener (`$(`, a backtick, `<(`, `>(`).
+_SUB_LOCAL_OPEN = re.compile(r"\$\(|`|[<>]\(")
+
+
+def _sub_local_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `local` in a substitution body.
+
+    S144-Q-373: only a COMMAND _local_hint names, with a `local` word
+    past its first substitution opener, reads differently under
+    _SUB_LOCAL. Linear in COMMAND. Pure.
+    """
+    if not _local_hint(command):
+        return False
+    opened = _SUB_LOCAL_OPEN.search(command)
+    return (opened is not None
+            and _LOCAL_HINT.search(command, opened.end()) is not None)
+
+
+def _sub_local_scope(func: functools.partial, *, scoped: bool) -> object:
+    """Return FUNC(), in local scope when SCOPED.
+
+    S144-Q-373: _LOCAL_SCOPE is True for the call when SCOPED (the
+    statement that opens the body FUNC walks sits inside a function body)
+    and _SUB_LOCAL is True; otherwise FUNC runs as is.
+    """
+    if not scoped or _SUB_LOCAL.get() is not True:
+        return func()
+    token = _LOCAL_SCOPE.set(True)
+    try:
+        return func()
+    finally:
+        _LOCAL_SCOPE.reset(token)
+
+
+# S144-Q-383: whether the call-time body text (S144-Q-342, _func_body_text:
+# walked as a fresh command, seeded with the walk's values at the call and,
+# S144-Q-361, the call's words bound to the positions) is walked with the
+# function-body `local` reading (_LOCAL_SCOPE), as S144-Q-373 walks a
+# substitution body a function body opens. Its frames start empty, so its
+# `local` was read as outside any function (bash refuses it there) and
+# `f(){ local C=$1; $C; }; f 'git -C <rc> commit -n'` was a MISS (fail
+# open), while `f(){ local C; C=$1; $C; }` counted. Measured with Git Bash
+# 5.2.37: bash runs the commit for a quoted value, options (`-r`, `-x`),
+# two names, a later position, a value set after the definition, a
+# subshell body and a nested body. Every statement of the text sits inside
+# the called function (or one it calls, whose text is put in it), so each
+# `local` there is read. The text's walk keeps its values to itself, so a
+# `local` read there never reaches the caller. True reads it; False never
+# (the walk before S144-Q-383). A `local` read can replace a value the body
+# held (`C=<git>; f(){ local C=true; $C; }; f`, which bash does not run),
+# so a top-level _has_bypass of a command _func_call_local_hint names is
+# the walk without the reading OR the walk with it (the OUTERMOST layer,
+# _has_bypass_call_local: that over-count stays counted, fail closed), and
+# _bypass_targets keeps the answer without it as its prefix (the OUTERMOST
+# layer, _bypass_targets_call_local). It moves _has_bypass, so the memo
+# key reads it.
+_FUNC_CALL_LOCAL = contextvars.ContextVar("stop_claim_gate_func_call_local",
+                                          default=True)
+
+
+def _func_call_local_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `local` in a called body's text.
+
+    S144-Q-383: only a COMMAND _local_hint names (a `local` word, an `=`
+    and a bash function head; a call needs a head to define its body)
+    reads differently under _FUNC_CALL_LOCAL. Pure.
+    """
+    return _local_hint(command)
+
+
+def _call_local_scope(func: functools.partial, *, scoped: bool) -> object:
+    """Return FUNC(), in local scope when SCOPED.
+
+    S144-Q-383: _LOCAL_SCOPE is True for the call when SCOPED (FUNC walks
+    a called body's text), _FUNC_CALL_LOCAL is True and so is
+    S144-Q-331's _LOCAL_ASSIGN (with it off the walk reads no `local`
+    anywhere, the answer before S144-Q-331 exactly); otherwise FUNC runs
+    as is.
+    """
+    if (not scoped or _FUNC_CALL_LOCAL.get() is not True
+            or _LOCAL_ASSIGN.get() is not True):
+        return func()
+    token = _LOCAL_SCOPE.set(True)
+    try:
+        return func()
+    finally:
+        _LOCAL_SCOPE.reset(token)
+
+
+# S144-Q-437: whether a `local` behind a leading plain `(` that closes in
+# the same statement (`( local C='git -C <rc> commit -n' )`, its RAW text:
+# _paren_closed_here) is read as outside a function body, where bash
+# refuses it, so nothing is held for a later statement. S144-Q-383's
+# called-body walk reached `f(){ ( local C=<git> ); $C; }; f` that way
+# (S144-Q-354 already refuses the head-glued statement), and S144-Q-331's
+# reading reached a body statement leading with such a `(` (`f(){ D=1; (
+# local C=<git> ); $C; }; f`): over-counts, since bash keeps nothing a
+# subshell sets (measured with Git Bash 5.2.37: each runs nothing). Only
+# a `local` is skipped: a plain assignment and a `declare` there stay
+# held (over-counts, fail closed: the walk models no subshell scope,
+# S144-Q-355). True skips; False never (the walk before S144-Q-437). It
+# only removes counts, so it is no OR layer; it moves _has_bypass, so the
+# memo key reads it.
+_PAREN_LOCAL_CLOSED = contextvars.ContextVar(
+    "stop_claim_gate_paren_local_closed", default=True)
+# S144-Q-437: the one bare statement whose `local` _declare_assigned skips
+# (None: none), so a walk nested inside it reads its own as before.
+_PAREN_LOCAL_SKIP = contextvars.ContextVar("stop_claim_gate_paren_local_skip",
+                                           default=None)
+
+
+def _paren_closed_here(raw: str) -> bool:
+    """Return whether RAW leads with a `(` that closes in it (S144-Q-437).
+
+    A plain `(` (_SUB_OPEN: not `((`, not `( )`) after leading blanks,
+    whose rest leaves a `)` unmatched (_paren_balance: quoted text and a
+    backslash's next character skipped). Pure.
+    """
+    text = raw.lstrip()
+    opened = _SUB_OPEN.match(text)
+    return opened is not None and bool(_paren_balance(text[opened.end():])[1])
+
+
+def _assigned_in_scope(statement: str, variables: dict, raw: str, *,
+                       scope: bool) -> bool:
+    """Return _assigned(STATEMENT, VARIABLES) in local scope when SCOPE.
+
+    S144-Q-437: with _PAREN_LOCAL_CLOSED True and RAW (STATEMENT's text
+    before _bare) leading with a `(` that closes in it, a `local` in
+    STATEMENT is not read (_PAREN_LOCAL_SKIP names STATEMENT).
+    """
+    if (_PAREN_LOCAL_CLOSED.get() is not True
+            or not _paren_closed_here(raw)):
+        return _in_local_scope(scope, _assigned, statement, variables)
+    token = _PAREN_LOCAL_SKIP.set(statement)
+    try:
+        return _in_local_scope(scope, _assigned, statement, variables)
+    finally:
+        _PAREN_LOCAL_SKIP.reset(token)
 
 
 # S144-Q-330: whether the walks also replay, at a bash function call, the
@@ -3522,11 +4466,639 @@ _FUNC_LOCAL_DECLARE = re.compile(r"(?<![\w-])(?:declare|typeset|local)"
                                  r"(?![\w-])")
 
 
+# S144-Q-351: whether _func_calls also closes a body at the trailing `}`
+# of a statement (_func_trailing_closes), not only at a statement-leading
+# one, and _past_heads also opens a frame at a PowerShell function or
+# filter head _FUNC_OPEN does not take (_PS_FUNC_OPEN), so a one-statement
+# PowerShell body is DEFINED and a call replays it (S144-Q-330) and walks
+# it (S144-Q-342): `function f { $global:F='-n' }; $F='x'; f; git -C <rc>
+# commit $F` ran `commit -n` (powershell.exe 5.1, measured). Bash closes
+# no body there (`f(){ C=x }` is a syntax error, Git Bash 5.2.37), so the
+# reading can drop a body bash keeps, and a replayed value can REPLACE a
+# counted one: a top-level _has_bypass of a command _func_ps_close_hint
+# names is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). True reads it; False never (the walk
+# before S144-Q-351).
+_FUNC_PS_CLOSE = contextvars.ContextVar("stop_claim_gate_func_ps_close",
+                                        default=True)
+# S144-Q-351: a PowerShell function or filter head at the start of a
+# statement, any case, with an optional parameter list and a `{` glued or
+# not (as S144-Q-339's _PS_FUNC_HEAD, measured); group 1 is its name.
+_PS_FUNC_OPEN = re.compile(
+    r"(?:function|filter)[ \t]+(" + _FUNC_NAME
+    + r")[ \t]*(?:\([^()]*\)[ \t]*)?\{[ \t]*", re.IGNORECASE)
+# S144-Q-351: a `}` that leads no statement (a word or a quote before it).
+_PS_CLOSE_HINT = re.compile(r"[^\s;&|][ \t]*\}")
+
+
+def _func_ps_close_hint(command: str) -> bool:
+    """Return whether COMMAND may close a body at a trailing `}`."""
+    # S144-Q-351: only such a command (a function head and a `}` leading
+    # no statement) reads differently under _FUNC_PS_CLOSE.
+    return bool(_PS_CLOSE_HINT.search(command)
+                and (_FUNC_ASSIGN_HINT.search(command)
+                     or _PS_FUNC_HINT_HEAD.search(command)))
+
+
+# S144-Q-369: whether a call is also looked up case-insensitively among
+# the functions a PowerShell `function` / `filter` keyword head (any case)
+# named (_func_ps_case_name), for the call replay (S144-Q-330), the body
+# walk (S144-Q-342), a call inside `( ... )` (S144-Q-357 (c)) and a
+# substitution's walk (S144-Q-343, which is handed the names too; a call
+# a called body's text holds is looked up by that walk, so
+# _func_body_text keeps its exact lookup): PowerShell names are
+# case-insensitive, so
+# `function f { $global:F='-n' }; $F='x'; F; git -C <rc> commit $F` ran
+# `commit -n` (powershell.exe 5.1, measured), and it keeps one function
+# per case-folded name (a later head in another case replaces an earlier
+# one, measured). A bash `f()` head stays exact (bash runs nothing for
+# `f(){ ...; }; F`, Git Bash 5.2.37, measured); the keyword head is
+# shared by bash, so the reading can over-count a bash text (fail
+# closed). A replayed value can REPLACE a counted one, so a top-level
+# _has_bypass of a command _func_ps_case_hint names is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix (the OUTERMOST layer of both readers). True
+# reads it; False never (the walk before S144-Q-369).
+_FUNC_PS_CASE = contextvars.ContextVar("stop_claim_gate_func_ps_case",
+                                       default=True)
+# S144-Q-369: a `function` / `filter` keyword head word and the name after
+# it, any case; group 1 is the name (as _PS_FUNC_OPEN's, with no `{`).
+_PS_CASE_HEAD = re.compile(
+    r"(?<![\w-])(?:function|filter)[ \t]+(" + _FUNC_NAME + r")",
+    re.IGNORECASE)
+# S144-Q-369: a variable reference (`$F`, `$global:F`, `${F}`, `@F`), for
+# _func_ps_case_hint: no call is spelled so.
+_PS_CASE_REF = re.compile(r"[$@](?:\{[^}]*\}|[\w:?]+)")
+
+
+def _func_ps_case_hint(command: str) -> bool:
+    """Return whether COMMAND may call a keyword-headed function in another case.
+
+    S144-Q-369: only such a command (a word, cut as _FUNC_SUB_WORD_CUT
+    cuts one once each variable reference is removed, spelling a name a
+    _PS_CASE_HEAD names in another case: `$F` is no call of `f`) reads
+    differently under _FUNC_PS_CASE. Pure.
+    """
+    folded: dict = {}
+    for match in _PS_CASE_HEAD.finditer(command):
+        folded.setdefault(match.group(1).lower(), set()).add(match.group(1))
+    if not folded:
+        return False
+    words = _FUNC_SUB_WORD_CUT.split(_PS_CASE_REF.sub(" ", command))
+    return any(folded.get(word.lower(), {word}) - {word} for word in words)
+
+
+def _func_ps_case_record(state: dict, text: str) -> None:
+    """Record in STATE the keyword-headed names TEXT names (S144-Q-369).
+
+    Under _FUNC_PS_CASE, each name a _PS_CASE_HEAD of TEXT (a stripped
+    statement) names is moved to the end of STATE's "kw" (insertion
+    order: the last head named comes last). Nothing is recorded with the
+    mode off.
+    """
+    if _FUNC_PS_CASE.get() is not True:
+        return
+    heads = state.setdefault("kw", {})
+    for match in _PS_CASE_HEAD.finditer(text):
+        heads.pop(match.group(1), None)
+        heads[match.group(1)] = True
+
+
+def _func_ps_case_name(state: dict, name: "str | None") -> "str | None":
+    """Return the defined name a call to NAME runs, as STATE reads it.
+
+    S144-Q-369, as _FUNC_PS_CASE says: the defined body ("defs") whose
+    keyword head (STATE's "kw", _func_ps_case_record) came last among
+    the case variants of NAME, unless NAME is itself a body no keyword
+    head named (a bash `f()` body, exact); NAME otherwise, and always
+    with the mode off. Pure.
+    """
+    if name is None or _FUNC_PS_CASE.get() is not True:
+        return name
+    heads = state.get("kw", {})
+    if name in state["defs"] and name not in heads:
+        return name
+    folded = name.lower()
+    found = [head for head in heads
+             if head.lower() == folded and head in state["defs"]]
+    return found[-1] if found else name
+
+
+def _func_head_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a function head _past_heads opens."""
+    # A bash head (_FUNC_ASSIGN_HINT) or, under _FUNC_PS_CLOSE
+    # (S144-Q-351), a PowerShell `function` / `filter` head in any case.
+    return bool(_FUNC_ASSIGN_HINT.search(command)
+                or (_FUNC_PS_CLOSE.get() is True
+                    and _PS_FUNC_HINT_HEAD.search(command)))
+
+
+def _func_trailing_closes(text: str) -> int:
+    """Return how many frames the trailing `}`s of TEXT close."""
+    # S144-Q-351: TEXT is a statement past its heads; read with quotes
+    # masked, the `}`s it ends with (blanks between them), at most its net
+    # unbalanced `}` count (`${F}` closes none).
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    run, rest = 0, masked.rstrip()
+    while rest.endswith("}"):
+        run += 1
+        rest = rest[:-1].rstrip()
+    return max(0, min(run, masked.count("}") - masked.count("{")))
+
+
+def _func_strip_closes(text: str, closes: int) -> str:
+    """Return TEXT without its last CLOSES `}`s (S144-Q-351). Pure."""
+    text = text.rstrip()
+    for _ in range(closes):
+        text = text[:-1].rstrip()
+    return text
+
+
+def _func_close_split(statement: str, text: str) -> tuple:
+    """Return STATEMENT, TEXT without their closing `}`s, and the count."""
+    # S144-Q-351: TEXT is STATEMENT past its heads; nothing closes unless
+    # _FUNC_PS_CLOSE is True (_func_trailing_closes).
+    closes = (_func_trailing_closes(text)
+              if _FUNC_PS_CLOSE.get() is True else 0)
+    if not closes:
+        return statement, text, 0
+    return (_func_strip_closes(statement, closes),
+            _func_strip_closes(text, closes), closes)
+
+
+def _func_close_frames(state: dict, closes: int) -> None:
+    """Close the innermost CLOSES frames of STATE (S144-Q-351)."""
+    # A closed function body is DEFINED under its name, as a
+    # statement-leading `}` defines it (_func_calls).
+    frames = state["frames"]
+    for _ in range(min(closes, len(frames))):
+        _func_define(state, *frames.pop())
+
+
+def _func_define(state: dict, kind: str, name: str, body: object) -> None:
+    """Define in STATE the function a closed frame holds, if any.
+
+    A `{` body ("func") under NAME in "defs", replacing an earlier one
+    and dropping a subshell one; S144-Q-357 (a): a subshell body
+    (_SUB_FUNC) under NAME in "subdefs" (an earlier `{` body is kept:
+    fail closed). Any other frame defines nothing. S144-Q-428: under
+    _FUNC_SELF_REDEF the closed frame's redefinitions are recorded too
+    (_func_redef_record; STATE's frames are the enclosing ones).
+    """
+    if _FUNC_SELF_REDEF.get() is True:
+        _func_redef_record(state, kind, name, body)
+    if kind == "func":
+        state["defs"][name] = tuple(body)
+        state.setdefault("subdefs", {}).pop(name, None)
+    elif kind == _SUB_FUNC:
+        state.setdefault("subdefs", {})[name] = tuple(body)
+
+
+def _func_redef_record(state: dict, kind: str, name: str,
+                       body: object) -> None:
+    """Record in STATE the redefinitions a closing frame makes (S144-Q-428).
+
+    STATE's frames are the frames enclosing the one closing (KIND, NAME,
+    BODY). A "func" body whose innermost enclosing function-body frame is
+    a "func" body of the same NAME is held for that frame ("redefopen",
+    keyed by its index in the frames); the frame at the closing index
+    hands what it holds to "redefs" under its NAME when it is a "func"
+    body (the inner body bash defines when the outer one runs), and a
+    "func" body that holds none drops NAME from "redefs". Pure but for
+    STATE.
+
+    S144-Q-445: a "func" body whose innermost enclosing function-body
+    frame is a "func" body of ANOTHER name is held for that innermost
+    frame under NAME ("xredefopen"); the frame at the closing index hands
+    what it holds to "xredefs" under its NAME (NAME -> {held name: body})
+    when it is a "func" body, and a "func" body that holds none drops
+    NAME from "xredefs". S144-Q-465 (b): whether or not a further
+    enclosing "func" body carries NAME: the flat definition of NAME may
+    be replaced by a later one too (`h(){ f(){ ...; }; }; f(){ h; }; f;
+    f -n` runs the inner f), so the call of the innermost body defines
+    it again.
+
+    S144-Q-464 (d): the innermost enclosing frame may be a subshell body
+    (_SUB_FUNC) of another name too; a closing subshell body hands what
+    it holds to "subxredefs" under its NAME (bash defines those bodies
+    inside that subshell only: _func_redef_view with sub), and one that
+    holds none drops NAME from it, as does a closing "func" body.
+
+    S144-Q-465 (a): a held body carries its own records. Each "func"
+    body closing inside a function body is held with its record
+    ("recopen", keyed by the frame index, then by its name): the
+    (redefinition, other-name items, record items) it holds itself. A
+    closing "func" body hands what it holds to "recs" under its NAME,
+    or drops NAME from "recs" when it holds none. _func_redef_install
+    defines a held body with its record, so a later top-level body of
+    the held name no longer drops what the held body defines.
+    """
+    frames = state["frames"]
+    held = state.setdefault("redefopen", {}).pop(len(frames), None)
+    xheld = state.setdefault("xredefopen", {}).pop(len(frames), None)
+    recheld = state.setdefault("recopen", {}).pop(len(frames), None)
+    if kind == _SUB_FUNC:
+        if xheld:
+            state.setdefault("subxredefs", {})[name] = xheld
+        else:
+            state.setdefault("subxredefs", {}).pop(name, None)
+        return
+    if kind != "func":
+        return
+    state.setdefault("subxredefs", {}).pop(name, None)
+    for key, value in (("redefs", held), ("xredefs", xheld or None),
+                       ("recs", recheld or None)):
+        if value is not None:
+            state.setdefault(key, {})[name] = value
+        else:
+            state.setdefault(key, {}).pop(name, None)
+    rec = (held, tuple((xheld or {}).items()),
+           tuple((recheld or {}).items()))
+    for index in range(len(frames) - 1, -1, -1):
+        outer_kind, outer_name, _outer = frames[index]
+        if outer_kind in _FUNC_BODY_KINDS:
+            if outer_kind == "func" and outer_name == name:
+                state["redefopen"][index] = tuple(body)
+                state["recopen"].setdefault(index, {})[name] = rec
+            elif outer_name != name:
+                state["xredefopen"].setdefault(index, {})[name] = (
+                    tuple(body))
+                state["recopen"].setdefault(index, {})[name] = rec
+            return
+
+
+def _func_redef_view(state: dict, name: str, *, sub: bool = False) -> dict:
+    """Return STATE, or a copy reading NAME as its redefinition.
+
+    S144-Q-428: under _FUNC_SELF_REDEF, when STATE holds a redefinition
+    of NAME ("redefs", _func_redef_record), a shallow copy of STATE whose
+    "defs" holds it under NAME: a call of NAME read inside NAME's own
+    body runs the inner body bash defined there. S144-Q-445: and whose
+    "defs" holds each body NAME's own body defines under a name an
+    enclosing body carries ("xredefs"), under that name. S144-Q-464 (d):
+    with SUB, NAME's subshell body: a copy whose "defs" holds each body
+    that subshell body defines under another name ("subxredefs"). Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return state
+    if sub:
+        subx = state.get("subxredefs", {}).get(name)
+        return {**state, "defs": {**state["defs"], **subx}} if subx else state
+    redef = state.get("redefs", {}).get(name)
+    xredef = state.get("xredefs", {}).get(name)
+    if redef is None and not xredef:
+        return state
+    # S144-Q-465 (a): each body defined with its own record.
+    recs = state.get("recs", {}).get(name, {})
+    out = _func_redef_copy(state)
+    for target, body in (xredef or {}).items():
+        _func_redef_install(out, target, body, recs.get(target))
+    if redef is not None:
+        _func_redef_install(out, name, redef, recs.get(name))
+    return out
+
+
+def _func_redef_copy(state: dict) -> dict:
+    """Return a shallow copy of STATE with its own record dicts.
+
+    S144-Q-465 (a): "defs", "redefs", "xredefs" and "recs" are new
+    dicts (their values shared), so _func_redef_install changes the copy
+    only. Pure.
+    """
+    return {**state, "defs": dict(state["defs"]),
+            **{key: dict(state.get(key, {}))
+               for key in ("redefs", "xredefs", "recs")}}
+
+
+def _func_redef_install(state: dict, target: str, body: tuple,
+                        rec: "tuple | None") -> None:
+    """Define BODY under TARGET in STATE, with the records REC holds.
+
+    S144-Q-465 (a): REC is the record _func_redef_record held with BODY
+    ((redefinition, other-name items, record items)); each part replaces
+    TARGET's entry in "redefs", "xredefs" and "recs", or drops it when
+    empty, since the body bash now runs for TARGET is BODY. With no REC
+    (a body held with none), TARGET's self redefinition is dropped and
+    its other records stay, as before S144-Q-465 (a). STATE's record
+    dicts are its own (_func_redef_copy). Pure but for STATE.
+    """
+    state["defs"][target] = body
+    if rec is None:
+        state["redefs"].pop(target, None)
+        return
+    held, xitems, ritems = rec
+    if held is not None:
+        state["redefs"][target] = held
+    else:
+        state["redefs"].pop(target, None)
+    for key, items in (("xredefs", xitems), ("recs", ritems)):
+        if items:
+            state[key][target] = dict(items)
+        else:
+            state[key].pop(target, None)
+
+
+def _func_redef_rec_now(state: dict, target: str) -> tuple:
+    """Return the record STATE holds for TARGET, as a held record reads.
+
+    S144-Q-465 (a): (redefinition, other-name items, record items), the
+    shape _func_redef_record holds a body's record in, so a held record
+    equal to it changes nothing when _func_redef_install defines it.
+    Pure.
+    """
+    return (state.get("redefs", {}).get(target),
+            tuple(state.get("xredefs", {}).get(target, {}).items()),
+            tuple(state.get("recs", {}).get(target, {}).items()))
+
+
+def _func_redef_runner(state: dict, name: str, path: tuple = ()) -> bool:
+    """Return whether a call of NAME runs a redefinition (S144-Q-463).
+
+    True under _FUNC_SELF_REDEF when STATE holds a redefinition NAME's
+    body makes, of NAME itself ("redefs") or of another name ("xredefs"):
+    the call defines that body for every statement after it, so a body
+    text keeps the call a statement (_func_body_text) for its walk to
+    read in order. A redefinition of NAME itself counts only while NAME
+    still reads its outer body: read through _func_redef_view, NAME is
+    the inner body, which defines none. S144-Q-464 (c): so does a call
+    of a name whose `{` body calls a runner (_func_redef_callees), to
+    _FUNC_CALL_DEPTH; PATH holds the names whose bodies are being read
+    (a call of one of them is recursion: no runner). S144-Q-465 (b): a
+    redefinition of another name counts only while it differs from the
+    body STATE defines for that name (a call defining the same body
+    again changes nothing). S144-Q-465 (a): or while the record held
+    with it differs from the one STATE holds for that name
+    (_func_redef_rec_now): the same body text may hold other nested
+    bodies, which a body's own text does not carry. Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return False
+    redef = state.get("redefs", {}).get(name)
+    xredef = state.get("xredefs", {}).get(name) or {}
+    recs = state.get("recs", {}).get(name, {})
+    if ((redef is not None and state["defs"].get(name) != redef)
+            or any(state["defs"].get(target) != body
+                   or (target in recs
+                       and _func_redef_rec_now(state, target)
+                       != recs[target])
+                   for target, body in xredef.items())):
+        return True
+    if (name in path or len(path) + 1 >= _FUNC_CALL_DEPTH
+            or not (state.get("redefs")
+                    or any(state.get("xredefs", {}).values()))):
+        return False
+    return any(called not in path
+               and _func_redef_runner(state, called, (*path, name))
+               for called in _func_redef_callees(state, name))
+
+
+def _func_redef_callees(state: dict, name: str) -> tuple:
+    """Return the names NAME's `{` body calls, in order (S144-Q-464).
+
+    Each statement of the body STATE defines for NAME (_func_statements,
+    up to its return; a continuation entry skipped, as _func_glued
+    reads it) whose call past its heads (_call_parts) names a function
+    STATE defines. A statement a subshell `(` opens, or one inside it
+    (_paren_balance), is skipped: bash runs that call in a child, so
+    the parent keeps no definition it makes. Pure.
+    """
+    called_names = []
+    depth = 0
+    statements = _func_statements(state, name, marks=True)
+    for statement, glued in _func_glued(statements):
+        if glued:
+            continue
+        raw, _opened = _past_heads(statement.strip())
+        inside = depth > 0 or raw.startswith("(")
+        opens, closes = _paren_balance(raw)
+        depth = max(0, depth - closes) + opens
+        if inside:
+            continue
+        rest, _opened = _past_heads(_bare(statement))
+        _lead, called = _call_parts(rest)
+        if called in state["defs"]:
+            called_names.append(called)
+    return tuple(called_names)
+
+
+def _func_redef_ran(state: dict, name: str) -> dict:
+    """Return a copy of STATE after a call of NAME ran (S144-Q-463).
+
+    As _func_redef_apply, without changing STATE: a shallow copy whose
+    "defs" holds each body NAME's body defines under another name
+    ("xredefs") and the inner body NAME's body defines under NAME
+    ("redefs", which the copy no longer holds), so a later statement of
+    the body being read (_func_body_text) calls those. STATE itself when
+    NAME runs none (_func_redef_runner). S144-Q-464 (c): then what each
+    runner NAME's body calls defines, in order (_func_redef_effect).
+    Pure.
+    """
+    if not _func_redef_runner(state, name):
+        return state
+    return _func_redef_effect(state, name)
+
+
+def _func_redef_effect(state: dict, name: str, path: tuple = ()) -> dict:
+    """Return a copy of STATE as a call of NAME leaves it (S144-Q-464).
+
+    NAME's own redefinitions first (each body under another name,
+    "xredefs"; the inner body under NAME, "redefs", which the copy no
+    longer holds), as S144-Q-463 reads them; then, in the order NAME's
+    body calls them (_func_redef_callees, read from the body that runs,
+    before the redefinition), what each runner it calls defines
+    (_func_redef_runner), to _FUNC_CALL_DEPTH. A call of a name on PATH
+    (whose body is being read) is recursion and is skipped. S144-Q-465
+    (a): each body is defined with its own record (_func_redef_install),
+    so the inner body under NAME holds what IT defines. Pure.
+    """
+    callees = _func_redef_callees(state, name)
+    recs = state.get("recs", {}).get(name, {})
+    redef = state.get("redefs", {}).get(name)
+    out = _func_redef_copy(state)
+    for target, body in state.get("xredefs", {}).get(name, {}).items():
+        _func_redef_install(out, target, body, recs.get(target))
+    if redef is not None:
+        _func_redef_install(out, name, redef, recs.get(name))
+    inner = (*path, name)
+    if len(inner) >= _FUNC_CALL_DEPTH:
+        return out
+    for called in callees:
+        if (called not in inner and called in out["defs"]
+                and _func_redef_runner(out, called, inner)):
+            out = _func_redef_effect(out, called, inner)
+    return out
+
+
+def _func_self_redef_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _FUNC_SELF_REDEF.
+
+    S144-Q-428: only a COMMAND naming one function head name at least
+    twice (_FUNC_LONE, a bash `NAME()` or `function NAME` head) does,
+    and only with the mode on. Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return False
+    names = [match.group(1) or match.group(2)
+             for match in _FUNC_LONE.finditer(command)]
+    return len(names) != len(set(names))
+
+
+def _func_sub_closes(state: dict, text: str) -> None:
+    """Close and open STATE's frames by TEXT's parentheses.
+
+    S144-Q-357 (a), as _sub_parens does for _func_frames: only while a
+    subshell body (_SUB_FUNC) is open, each `)` TEXT (a statement past
+    its heads) leaves unmatched (_paren_balance) closes the innermost
+    frame when that is a subshell body (defined: _func_define) or a plain
+    `(` one, and each `(` it leaves open opens a plain one.
+    """
+    frames = state["frames"]
+    if all(kind != _SUB_FUNC for kind, _name, _body in frames):
+        return
+    opens, closes = _paren_balance(text)
+    while closes and frames and (frames[-1][0] == _SUB_FUNC
+                                 or frames[-1][1] == _SUB_PAREN_FRAME):
+        _func_define(state, *frames.pop())
+        closes -= 1
+    frames.extend([("group", _SUB_PAREN_FRAME, None)] * opens)
+
+
+# S144-Q-352: whether a PowerShell function head behind a brace head is
+# read: _past_heads opens a frame at an `if` / `elseif` / `else` /
+# `foreach` / `while` / `do` / `try` / `catch` / `finally` head
+# (_PS_BRACE_OPEN) and closes it at a `}` before `else` / `elseif` /
+# `catch` / `finally` (_PS_BRACE_NEXT); a statement while such a frame is
+# open closes as many frames as its text goes below depth zero
+# (_ps_brace_frames); and _ps_func_scoped_rest reads a head behind such
+# heads. Such a block opens no scope (powershell.exe 5.1, measured: `if
+# ($true) { function f { $global:F='-n' } }; $F='x'; f; git -C <rc>
+# commit $F` ran `commit -n`, and so did each head above). A body is read
+# as if it ran, whatever the condition (an over-count, fail closed, as
+# S144-Q-339 reads an uncalled body). A replayed value can REPLACE a
+# counted one, so a top-level _has_bypass of a command _func_ps_brace_hint
+# names is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). True reads it; False never (the walk
+# before S144-Q-352).
+_FUNC_PS_BRACE = contextvars.ContextVar("stop_claim_gate_func_ps_brace",
+                                        default=True)
+# S144-Q-352: the name a brace head's group frame carries (no function
+# name can spell it).
+_PS_BRACE_FRAME = "\x00psbrace\x00"
+# S144-Q-352: a brace head word, for _func_ps_brace_hint.
+_PS_BRACE_HINT = re.compile(
+    r"(?<![\w-])(?:if|elseif|else|while|foreach|do|try|catch|finally)"
+    r"(?![\w-])", re.IGNORECASE)
+
+
+def _func_ps_brace_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a function behind a brace head."""
+    # S144-Q-352: only such a command (a PowerShell function or filter
+    # word and a brace head word) reads differently under _FUNC_PS_BRACE.
+    return bool(_PS_FUNC_HINT_HEAD.search(command)
+                and _PS_BRACE_HINT.search(command))
+
+
+# S144-Q-370: whether _ps_func_scoped_rest also reads a scoped target that
+# stands behind brace heads INSIDE a function body (`function f { if
+# ($true) { $global:F='-n' } }; $F='x'; f; git -C <rc> commit $F`): such a
+# block opens no scope, so the value escapes the function as one opening
+# the body does (powershell.exe 5.1 measured: git ran with `-n` behind
+# each _PS_BRACE_OPEN head - if, elseif, else, foreach, while, do, try,
+# catch, finally - nested ones, typed, `$script:` and `$env:` targets and
+# a target list). S144-Q-339 required the target to open the body. The
+# block is read as if it ran, whatever its condition (an over-count, fail
+# closed, as S144-Q-352 reads one). A replayed value can REPLACE a counted
+# one, so a top-level _has_bypass of a command _func_ps_body_brace_hint
+# names is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). True reads it; False never (the walk
+# before S144-Q-370).
+_FUNC_PS_BODY_BRACE = contextvars.ContextVar(
+    "stop_claim_gate_func_ps_body_brace", default=True)
+
+
+# S144-Q-370: a brace head word after a function or filter word: the
+# head _ps_func_scoped_rest strips stands inside the body, so after it.
+_PS_BODY_BRACE_HINT = re.compile(
+    r"(?<![\w-])(?:function|filter)(?![\w-]).*?(?<![\w-])"
+    r"(?:if|elseif|else|while|foreach|do|try|catch|finally)(?![\w-])",
+    re.IGNORECASE | re.DOTALL)
+
+
+def _func_ps_body_brace_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a scoped target behind a brace head."""
+    # S144-Q-370: only such a command (a scoped PowerShell body,
+    # _func_ps_scoped_hint, and a brace head word after a function word)
+    # reads differently under _FUNC_PS_BODY_BRACE.
+    return bool(_func_ps_scoped_hint(command)
+                and _PS_BODY_BRACE_HINT.search(command))
+
+
+def _ps_brace_lead(text: str) -> str:
+    """Return TEXT past its leading PowerShell brace heads (S144-Q-352)."""
+    # _PS_BRACE_OPEN heads and `}` closes before a block head. Pure.
+    while True:
+        match = _PS_BRACE_OPEN.match(text) or _PS_BRACE_NEXT.match(text)
+        if match is None:
+            return text
+        text = text[match.end():]
+
+
+def _ps_brace_depth(text: str) -> tuple:
+    """Return TEXT's lowest and final `{` depth, quotes masked."""
+    # S144-Q-352: both start at zero. Pure.
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    depth = low = 0
+    for char in masked:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            low = min(low, depth)
+    return low, depth
+
+
+def _ps_body_cut(text: str) -> str:
+    """Return TEXT up to the `}` that closes the body it is in."""
+    # S144-Q-352: the first `}` (quotes masked) taking the depth below
+    # zero; TEXT whole when none does. Pure.
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    depth = 0
+    for i, char in enumerate(masked):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            if depth == 0:
+                return text[:i].rstrip()
+            depth -= 1
+    return text
+
+
+def _ps_brace_frames(frames: list, text: str, closes: int) -> tuple:
+    """Return how many FRAMES TEXT closes, and how many it opens again."""
+    # S144-Q-352: while a brace head's frame is open, under _FUNC_PS_BRACE,
+    # TEXT (a statement past its heads) closes as many as its depth goes
+    # below zero, not only CLOSES (its trailing `}`s, S144-Q-351), and a
+    # block it opens after that (`} finally {`) stays open.
+    if (_FUNC_PS_BRACE.get() is not True
+            or all(name != _PS_BRACE_FRAME for _kind, name, _body in frames)):
+        return closes, 0
+    low, depth = _ps_brace_depth(text)
+    return max(closes, -low), depth - low
+
+
 def _func_call_hint(command):
     """S144-Q-330: True when COMMAND may replay a body assignment at a
     call (only such a command can read differently under _FUNC_CALL): it
-    holds a function head and an `=`. Pure."""
-    return bool("=" in command and _FUNC_ASSIGN_HINT.search(command))
+    holds a function head (S144-Q-351: _func_head_hint) and an `=`.
+    S144-Q-361: or, under _FUNC_CALL_ARGS, a positional reference
+    (_func_args_hint: a call binds it); S144-Q-368: or, under
+    _FUNC_CALL_ALL too, a `$@` / `$*` (_func_pos_hint). Pure."""
+    if "=" not in command and not _func_pos_hint(command):
+        return False
+    return _func_head_hint(command)
 
 
 def _func_call_state():
@@ -3534,7 +5106,19 @@ def _func_call_state():
     frames (("func", name, statements), ("group", None, None), or
     ("head", name, None) for a lone head awaiting its `{`) and the
     bodies defined so far, by name."""
-    return {"frames": [], "defs": {}}
+    # S144-Q-357 (a): "subdefs" holds the subshell bodies (_SUB_FUNC
+    # frames) apart, by name, and "subcall" the one the last statement
+    # calls. S144-Q-357 (c): "parencall" the call it makes inside `( ...
+    # )` (_func_paren_record), and "parens" the parens left open
+    # (_paren_track). S144-Q-359: "chained" whether the last statement
+    # read is chained (_func_chained), for _func_replay_placed.
+    # S144-Q-361: "args" the words the last statement's call passes
+    # (_call_args), for the replay and the body text. S144-Q-379:
+    # "parenopen" the parens left open when "parencall" is made in the
+    # statement a subshell `(` opens and leaves open (_func_paren_record).
+    return {"frames": [], "defs": {}, "subdefs": {}, "subcall": None,
+            "parencall": None, "parens": [], "chained": False,
+            "args": None, "parenopen": None}
 
 
 def _past_heads(text):
@@ -3549,6 +5133,25 @@ def _past_heads(text):
             opened.append(("func", match.group(1) or match.group(2)))
             text = text[match.end():]
             continue
+        # S144-Q-357 (a): a subshell body's head, as _FUNC_CALL_SUB says.
+        match = (_FUNC_SUB_OPEN.match(text)
+                 if _FUNC_CALL_SUB.get() is True else None)
+        if match is not None and match.group(2) not in _FUNC_RESERVED:
+            opened.append((_SUB_FUNC, match.group(1) or match.group(2)))
+            text = text[match.end():]
+            continue
+        # S144-Q-351: a PowerShell head, as _FUNC_PS_CLOSE says.
+        match = (_PS_FUNC_OPEN.match(text)
+                 if _FUNC_PS_CLOSE.get() is True else None)
+        if match is not None:
+            opened.append(("func", match.group(1)))
+            text = text[match.end():]
+            continue
+        # S144-Q-352: a PowerShell brace head, as _FUNC_PS_BRACE says.
+        step = _ps_brace_step(text, opened)
+        if step is not None:
+            text = step
+            continue
         match = _GROUP_OPEN.match(text)
         if match is not None:
             opened.append(("group", None))
@@ -3561,19 +5164,67 @@ def _past_heads(text):
     return text, opened
 
 
+def _ps_brace_step(text: str, opened: list) -> "str | None":
+    """Return TEXT past one PowerShell brace head, updating OPENED.
+
+    S144-Q-352: under _FUNC_PS_BRACE, a _PS_BRACE_OPEN head opens a
+    brace frame, and a `}` before a block head (_PS_BRACE_NEXT) closes the
+    brace frame OPENED ends with. None when TEXT opens with neither.
+    """
+    if _FUNC_PS_BRACE.get() is not True:
+        return None
+    match = _PS_BRACE_OPEN.match(text)
+    if match is not None:
+        opened.append(("group", _PS_BRACE_FRAME))
+        return text[match.end():]
+    match = _PS_BRACE_NEXT.match(text)
+    if match is not None and opened and opened[-1] == (
+            "group", _PS_BRACE_FRAME):
+        opened.pop()
+        return text[match.end():]
+    return None
+
+
 def _call_name(text):
     """S144-Q-330: the function name bash looks up for TEXT (a statement
     past its heads, _past_heads), or None: its first word past prefix
     assignments and redirection words, quotes and backslashes removed
     (measured: `'f'` and `\\f` call f). A parenthesized statement (a
     subshell: `(f)` sets nothing here) names none. Pure."""
+    return _call_parts(text)[1]
+
+
+def _call_parts(text: str) -> "tuple[tuple, str | None]":
+    """Return TEXT's prefix assignment words and its _call_name.
+
+    S144-Q-357 (b): the raw words (quotes kept) of the prefix
+    assignments _call_name passes, in order, and the name it returns;
+    ((), None) for a parenthesized statement. Pure.
+    """
+    _raw, words, lead, i = _call_start(text)
+    if i >= len(words):
+        return lead, None
+    name = words[i].replace("\\", "")
+    return lead, name or None
+
+
+def _call_start(text: str) -> tuple:
+    """Return TEXT's raw words, words, prefix words and name index.
+
+    S144-Q-361: _call_parts' reading, kept for _call_args: the raw words
+    (_TOKEN), their _tokens words, the prefix assignment words (raw) and
+    the index of the word that names the call (past the words when none
+    does; ((), (), (), 0) for a parenthesized statement). Pure.
+    """
     if text.startswith("("):
-        return None
+        return (), (), (), 0
     raw = _TOKEN.findall(text)
     words = _tokens(text)
+    lead = []
     i = 0
     while i < len(raw):
         if _BASH_APPEND_HEAD.match(raw[i]) and _prefix_assign(words[i]):
+            lead.append(raw[i])
             i += 1
             continue
         match = _CALL_REDIRECT.fullmatch(raw[i])
@@ -3581,25 +5232,1942 @@ def _call_name(text):
             i += 1 if match.group(1) else 2
             continue
         break
+    return raw, words, tuple(lead), i
+
+
+# S144-Q-361: whether a bash function call binds the words it passes to
+# the positional parameters `$1` .. `$9` (`${1}` .. `${9}`) of the body
+# it runs, for the S144-Q-330 call replay and the S144-Q-342 body text
+# (`f(){ C=$1; }; f 'git -C <rc> commit -n'; $C` and `f(){ $1; }; f
+# 'git -C <rc> commit -n'`: measured with Git Bash 5.2.37, bash runs the
+# commit in <rc> for each; the walk read `$1` as unknown). A position
+# past the last word passed is empty; one at or past a word whose count
+# is unknown (an unknown value, or a glob or brace character outside
+# quotes) is unknown (_UNSET). A body that may move its positions (a
+# `shift` or `set` word, _FUNC_POS_MOVE) binds none, and so does a body
+# text that holds the text of a body it calls with a positional
+# reference (_func_pos_bindable: that body's own call binds those, not
+# this one) or a prefix word with one (the caller's). The replay
+# restores the caller's positions after the call and binds a call its
+# body makes from that call's own words. True binds; False never (the
+# walk before S144-Q-361). It moves _has_bypass, so the memo key reads
+# it; a top-level _has_bypass of a command _func_args_hint names is the
+# walk without it OR the walk with it (_has_bypass_func_args, the
+# OUTERMOST layer), and _bypass_targets keeps the answer without it as
+# its prefix (the OUTERMOST layer, _bypass_targets_func_args).
+_FUNC_CALL_ARGS = contextvars.ContextVar("stop_claim_gate_func_call_args",
+                                         default=True)
+# S144-Q-426: whether a body's call to a defined function whose own text
+# reads a position (_func_nested_kept) is kept as its statement in the
+# body's text (_func_body_text), not replaced by that text. The callee's
+# `$1` belongs to its own call, so with its text in the body the body
+# bound none (_func_pos_bindable) and `g(){ git -C <rc> commit $1; }; f(){
+# g $2; }; f a -n` was a miss; kept, the body's walk (which gets the
+# defined functions, S144-Q-343) makes the call and binds its words from
+# the values the caller bound (measured with Git Bash 5.2.37: the commit
+# runs in <rc>). Only under _FUNC_CALL_ARGS. True keeps; False never (the
+# reading before S144-Q-426). It moves _has_bypass, so the memo key reads
+# it; a top-level _has_bypass of a command _func_call_nested_hint names is
+# the walk without it OR the walk with it (_has_bypass_func_call_nested,
+# the OUTERMOST layer), and _bypass_targets keeps the answer without it
+# as its prefix (the OUTERMOST layer, _bypass_targets_func_call_nested).
+_FUNC_CALL_NESTED = contextvars.ContextVar(
+    "stop_claim_gate_func_call_nested", default=True)
+# S144-Q-426: the function heads a nested call needs (caller and callee).
+_FUNC_NESTED_HEADS = 2
+# S144-Q-428: whether a `{` body closed directly inside an open `{` body
+# of the SAME name is recorded as that outer body's redefinition
+# ("redefs", _func_redef_record), so a body text read for the outer name
+# resolves a call of that name to the inner body (_func_body_text), the
+# call-time body walk gets the inner body under that name
+# (_func_call_texts), and a top-level call of the outer name leaves the
+# inner body defined for the statements after it (_func_calls). The outer
+# body's close REPLACED the inner definition, so `f(){ f(){ git -C <rc>
+# commit $1; }; f $2; }; f a -n` read `f $2` as the outer body again and
+# was a miss (measured with Git Bash 5.2.37: the commit runs in <rc>).
+# True records; False never (the reading before S144-Q-428). It moves
+# _has_bypass, so the memo key reads it; a top-level _has_bypass of a
+# command _func_self_redef_hint names is the walk without it OR the walk
+# with it (_has_bypass_self_redef, the OUTERMOST layer), and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer, _bypass_targets_self_redef).
+_FUNC_SELF_REDEF = contextvars.ContextVar("stop_claim_gate_func_self_redef",
+                                          default=True)
+# S144-Q-361: the positions bound, as variable names (bash reads `$10` as
+# `${1}0`; the walk reads it as the name "10", never bound). S144-Q-453:
+# a call passing more words binds those past 9 too (_func_positions),
+# except where its body holds such a `$10` (_FUNC_POS_DIGITS).
+_FUNC_POSITIONS = tuple("123456789")
+# S144-Q-361: a reference to a bound position, past single-quoted spans,
+# as _VAR_REF reads one (`$1x` is the name "1x" there, never bound).
+# S144-Q-453: a `${N}` past 9 too (measured with Git Bash 5.2.37: `g(){
+# git -C <rc> commit ${10}; }; g 1 2 3 4 5 6 7 8 9 -n` runs the commit
+# in <rc>), and a `$1` that a digit follows (bash reads `$10` as `${1}0`,
+# so the body reads a position; _FUNC_POS_DIGITS keeps the walk from
+# reading it as the 10th word).
+_FUNC_POS_REF = re.compile(
+    r"'[^']*'|\$\{([1-9][0-9]*)\}|\$([1-9])(?!\w)|\$([1-9])(?=[0-9])")
+# S144-Q-453: a position past 9, as a variable name (_func_positions).
+_FUNC_POS_PAST = re.compile(r"[1-9][0-9]+")
+# S144-Q-453: a reference the walk reads as a position past 9 that bash
+# does not: an unbraced `$10` (bash `${1}0`; _VAR_REF reads the name
+# "10"), with a scope or `env:` prefix too, or a braced `${X:10}` the
+# scoped reader may read so; anywhere in the text, quotes included (a
+# literal one only makes the positions past 9 unknown). A body holding
+# one binds every position past 9 unknown (_func_bound).
+_FUNC_POS_DIGITS = re.compile(
+    r"\$(?:\w+:)?[1-9][0-9]+(?!\w)|\$\{\w+:[1-9][0-9]+\}")
+# S144-Q-361: a word that may move a body's positions.
+_FUNC_POS_MOVE = re.compile(r"(?<![\w-])(?:shift|set)(?![\w-])")
+# S144-Q-361: a character that makes a passed word's count unknown when
+# it stands outside quotes (a glob or a brace expansion).
+_FUNC_ARGS_GLOB = re.compile(r"[*?\[{]")
+# S144-Q-427: whether a call word's parameter expansions the walk's
+# expansion reads are no glob or brace characters (_func_args_glob;
+# measured with Git Bash 5.2.37: `f(){ git -C <rc> commit $1; }; X=-n; f
+# ${X}` and `g(){ git -C <rc> commit $1; }; f(){ g ${2}; }; f a -n` run
+# the commit in <rc>). A `${NAME}` / `${N}` not behind a backslash, and,
+# under _DEFAULT_EXPAND, a `${NAME:-WORD}` / `${NAME-WORD}` of a plain
+# WORD, whose WORD is still read for them (bash globs the expanded word);
+# every other form keeps its `{`. True reads it; False never (the walk
+# before S144-Q-427). It moves _has_bypass, so the memo key reads it; a
+# top-level _has_bypass of a command _func_args_param_hint names is the
+# walk without it OR the walk with it (_has_bypass_func_args_param, the
+# OUTERMOST layer), and _bypass_targets keeps the answer without it as
+# its prefix (the OUTERMOST layer, _bypass_targets_func_args_param).
+_FUNC_ARGS_PARAM = contextvars.ContextVar("stop_claim_gate_func_args_param",
+                                          default=True)
+# S144-Q-427: one such expansion; group "pword" is a default form's WORD.
+_FUNC_ARGS_PARAM_REF = re.compile(
+    r"(?<!\\)\$\{(?:\w+|(?:[A-Za-z_]\w*|[0-9]+):?-"
+    r"(?P<pword>[^}'\"$`\\]*))\}")
+# S144-Q-427: a `$@` / `$*` / `${@}` / `${*}` not behind a backslash, read
+# as the bound positions where a call bound their count (_func_all_text).
+_FUNC_ARGS_ALL_REF = re.compile(r"(?<!\\)\$(?:\{[@*]\}|[@*])")
+# S144-Q-446: that, or a sliced `${@:N}` / `${*:N}` (N from 1 to 99, the
+# form _FUNC_ALL_FROM_REF reads), which _func_all_text reads under
+# _FUNC_CALL_SHIFT (and S144-Q-382 writes for a `$@` after a `shift`).
+# Measured with Git Bash 5.2.37: `g(){ git -C <rc> commit $1; }; f(){ g
+# ${@:2}; }; f a -n` and `g(){ git -C <rc> commit $1; }; f(){ shift; g
+# ${@}; }; f a -n` run the commit in <rc>.
+# S144-Q-448: a `${@:N:L}` / `${*:N:L}` too (its length L from 0 to 99,
+# no leading zero), which _func_all_text reads under the same mode.
+_FUNC_ARGS_FROM_REF = re.compile(
+    r"(?<!\\)\$(?:\{[@*](?::[1-9]\d?(?::(?:0|[1-9]\d?))?)?\}|[@*])")
+# S144-Q-449: a default form on `$@` / `$*` (`${@:-WORD}`, `${@-WORD}`,
+# `${*:-WORD}`, `${*-WORD}`), its WORD of the plain characters
+# _DEFAULT_REF reads; groups: the sign, the colon (or ""), WORD. Measured
+# with Git Bash 5.2.37: bash reads WORD when the function holds no
+# position, or (with the colon) exactly one that is empty; else it reads
+# `$@` / `$*` (_func_all_default_word). _func_all_text reads it under
+# _DEFAULT_EXPAND where a call bound a count, past single-quoted spans and
+# escaped `$`s. S144-Q-450: or the form a `shift` moved
+# (_func_shift_text writes `${@:N<mark>:-WORD}`, the mark
+# _FUNC_SHIFT_FROM_MARK), read from position N; groups: the sign, N (or
+# None), the colon (or ""), WORD.
+_FUNC_SHIFT_FROM_MARK = "\x00from\x00"
+_FUNC_ALL_DEFAULT = re.compile(
+    r"\$\{([@*])(?::([1-9][0-9]*)" + re.escape(_FUNC_SHIFT_FROM_MARK)
+    + r")?(:?)-([^}'\"$`\\]*)\}")
+# S144-Q-449: that form not behind a backslash (_func_args_glob).
+_FUNC_ARGS_DEFAULT_REF = re.compile(r"(?<!\\)" + _FUNC_ALL_DEFAULT.pattern)
+# S144-Q-449: that form anywhere (_default_hint's `@` / `*` half).
+_FUNC_ALL_DEFAULT_HINT = re.compile(r"\$\{[@*]:?-")
+# S144-Q-449: that form past single-quoted spans, not behind a backslash
+# (_func_pos_refs and _func_shift_text; a span matches with no sign).
+_FUNC_ALL_DEFAULT_SCAN = re.compile(
+    r"'[^']*'|(?<!\\)\$\{([@*])(:?-[^}'\"$`\\]*)\}")
+# S144-Q-450: that form, or one a `shift` moved (_FUNC_ALL_DEFAULT), past
+# single-quoted spans, not behind a backslash (_func_pos_refs reads a
+# body _func_shift_text moved; a span matches with no sign).
+_FUNC_ALL_DEFAULT_REFS_SCAN = re.compile(
+    r"'[^']*'|(?<!\\)" + _FUNC_ALL_DEFAULT.pattern)
+# S144-Q-361: a positional reference anywhere (the hint's precheck).
+_FUNC_ARGS_HINT = re.compile(r"\$\{?[1-9]")
+# S144-Q-452: a position a default form names (_func_pos_refs), past 9
+# too: bash reads `${10:--n}` as position 10, unset past the count a call
+# bound (measured with Git Bash 5.2.37: `f(){ git -C <rc> commit
+# ${10:--n}; }; f` runs the commit in <rc>). No leading zero, as
+# _FUNC_ARGS_HINT reads none (`${0}` / `${00}` are the shell name).
+_FUNC_DEFAULT_POS = re.compile(r"[1-9][0-9]*")
+# S144-Q-361: a position the caller held none for (restored by removal).
+_FUNC_POS_NONE = object()
+
+# S144-Q-368: whether a call's words are also read where its body expands
+# `$@` / `$*` (`${@}` / `${*}`), as S144-Q-361 reads `$1` .. `$9`
+# (measured with Git Bash 5.2.37: `f(){ git -C <rc> commit "$@"; }; f -n`
+# and `f(){ git "$@"; }; f -C <rc> commit -n` run the commit in <rc>).
+# Where S144-Q-361 binds the positions it also binds their count, under
+# _FUNC_ALL_COUNT (a key no reference names), and _expand reads each such
+# reference as the bound positions (_func_all_text): joined by a space,
+# except a `$@` inside double quotes in a word that is no assignment,
+# which keeps each position its own word (`"$@"` reads as `"$1" "$2"`,
+# and as nothing at all when the call passes no word). A count the walk
+# cannot know (an unknown word, or more than nine) reads the nine
+# positions and one unknown word (_UNSET) after them. True reads them;
+# False never (the walk before S144-Q-368). It moves _has_bypass, so the
+# memo key reads it; a top-level _has_bypass of a command
+# _func_all_hint names is the walk without it OR the walk with it
+# (_has_bypass_call_all, the OUTERMOST layer), and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_all). It reads only under _FUNC_CALL_ARGS (no
+# position is bound without it).
+_FUNC_CALL_ALL = contextvars.ContextVar("stop_claim_gate_func_call_all",
+                                        default=True)
+# S144-Q-368: the key holding the bound count (a str, or _UNSET).
+_FUNC_ALL_COUNT = "#"
+# S144-Q-368: a reference to every position, past single-quoted spans.
+_FUNC_ALL_REF = re.compile(r"'[^']*'|\$(?:\{([@*])\}|([@*]))")
+# S144-Q-368: one such reference anywhere (the hint's precheck).
+_FUNC_ALL_HINT = re.compile(r"\$\{?[@*]")
+# S144-Q-454: one at a call word's `$` (_func_args_unread); group 1 is
+# its sign.
+_FUNC_ARGS_UNREAD_REF = re.compile(r"\$\{?([@*])")
+# S144-Q-368: a word that opens with an assignment (`C=`, `C+=`).
+_FUNC_ALL_ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
+
+# S144-Q-382: whether an unconditional `shift` / `shift N` in a bash
+# function body moves the positions its later statements read (`f(){
+# shift; C=$1; }; f x 'git -C <rc> commit -n'; $C` and `f(){ local
+# d=$1; shift; git -C $d "$@"; }; f <rc> commit -n`: measured with Git
+# Bash 5.2.37, bash runs the commit in <rc> for each; the walk bound no
+# position in a body holding a `shift` word, S144-Q-361). A `shift` is
+# read only where bash always runs it in the body's own shell, as
+# S144-Q-344 reads a `return` (_func_return_mark: unchained, the
+# innermost frame the function itself, every statement of the body so
+# far flat); it is kept in the body as `:` and each later statement of
+# that body reads its positions moved (_func_shift_text: `$1` as `${2}`
+# after one `shift`, `$@` as `${@:2}`). Bash reads `${@:N}` / `${*:N}`
+# as the positions from N on, and so does _func_all_text under this
+# mode. Any other `shift` or `set` word still binds none (S144-Q-361).
+# True reads it; False never (the walk before S144-Q-382). It moves
+# _has_bypass, so the memo key reads it; a top-level _has_bypass of a
+# command _func_shift_hint names is the walk without it OR the walk with
+# it (_has_bypass_call_shift, the OUTERMOST layer), and _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_shift).
+_FUNC_CALL_SHIFT = contextvars.ContextVar("stop_claim_gate_func_call_shift",
+                                          default=True)
+# S144-Q-382: a statement (past its heads) that is a plain `shift [N]`.
+_FUNC_SHIFT_WORD = re.compile(r"shift(?:[ \t]+(\d{1,2}))?[ \t]*")
+# S144-Q-382: `$@` / `$*` read from position N on (`${@:N}`), past
+# single-quoted spans; groups: the braced sign, its start, (S144-Q-448)
+# its length, the bare sign. S144-Q-448: `${@:N:L}` / `${*:N:L}` reads at
+# most L positions from N on (measured with Git Bash 5.2.37: `g(){ git -C
+# <rc> commit $1; }; f(){ g ${@:2:1}; }; f a -n` and `f(){ git -C <rc>
+# commit ${@:2:1}; }; f a -n` run the commit in <rc>, and `${@:2:0}`
+# passes no word); L from 0 to 99 with no leading zero (bash reads `01`
+# as octal), so `${@:2:01}`, `${@:2:1+0}` and `${@:2:-1}` (a bash error)
+# stay unread, as before.
+_FUNC_ALL_LENGTH = r"(?::(0|[1-9]\d?))?"
+_FUNC_ALL_FROM_REF = re.compile(
+    r"'[^']*'|\$(?:\{([@*])(?::([1-9]\d?)" + _FUNC_ALL_LENGTH
+    + r")?\}|([@*]))")
+# S144-Q-382: a position reference _func_shift_text moves, past
+# single-quoted spans; groups: `${N}` (S144-Q-453: past 9 too; measured
+# with Git Bash 5.2.37: `f(){ shift; git -C <rc> commit ${10}; }; f 0 1
+# 2 3 4 5 6 7 8 -n x` runs no `-n`), `$N`, the `$@` / `$*` sign braced,
+# its start, (S144-Q-448) its length, the bare sign. Measured with Git
+# Bash 5.2.37: `g(){ git -C <rc> commit $1; }; f(){ shift; g ${@:2:1};
+# }; f a b -n` runs the commit in <rc> (the slice reads the moved
+# positions).
+_FUNC_SHIFT_REF = re.compile(
+    r"'[^']*'|\$\{([1-9][0-9]*)\}|\$([1-9])(?!\w)"
+    r"|\$\{([@*])(?::([1-9]\d?)" + _FUNC_ALL_LENGTH + r")?\}|\$([@*])")
+# S144-Q-382: the hint's word: a `shift`, or a `${@:N}` / `${*:N}`.
+# S144-Q-447: or a `set` (_func_set_words reads `set -- WORDS`;
+# S144-Q-462: and `set - WORDS`, `set -e WORDS`).
+_FUNC_SHIFT_HINT = re.compile(
+    r"(?<![\w-])(?:shift|set)(?![\w-])|\$\{[@*]:")
+# S144-Q-447: whether an unconditional `set -- WORDS` in a bash function
+# body rebinds the positions its later statements read (`g(){ git -C <rc>
+# commit $1; }; f(){ set -- -n; g ${@}; }; f a` and `f(){ set -- a -n;
+# git -C <rc> commit $2; }; f x`: measured with Git Bash 5.2.37, bash
+# runs the commit with `-n` in <rc> for each; the walk bound no position
+# in a body holding a `set` word, S144-Q-361). Read where S144-Q-382
+# reads a `shift` (_func_shift_entry, under _FUNC_CALL_SHIFT), for KNOWN
+# words only: a `set -- WORDS` statement (_FUNC_SET_WORD), each word plain
+# (_FUNC_SET_PLAIN: no quote, expansion, glob, brace, `=`, `#` or `~`,
+# whose text the walk would read other than bash reads a position's
+# value) and no reserved word. The `set` statement stays in the body (so
+# S144-Q-361 still binds no position there and a reference this reading
+# leaves as written reads as before); each later statement of that body
+# reads the words in place of its position references (_func_set_text).
+# A later `shift` S144-Q-382 reads drops words (none past the last: bash's
+# `shift` then fails); a later statement that may move the positions in
+# any other way (_FUNC_SET_LOST) ends the reading until the next readable
+# `set --`. Any other `set` still binds none.
+_FUNC_SET_WORD = re.compile(r"set[ \t]+--((?:[ \t]+[^ \t\n]+)*)[ \t]*")
+_FUNC_SET_PLAIN = re.compile(r"[A-Za-z0-9_./:@%+,-]+")
+# S144-Q-447: a word that may move a body's positions other than as the
+# reading reads them: `set`, `shift`, `eval`, `source` or `.`, anywhere
+# in the statement (quoted or not: `eval 'set -- a'`).
+_FUNC_SET_LOST = re.compile(
+    r"(?<![\w.-])(?:set|shift|eval|source|\.)(?![\w.-])")
+# S144-Q-447: text whose position references _func_set_text leaves as
+# written: a command or process substitution, a backquote, an ANSI-C
+# quote, a here-document (each reads its quotes in its own way).
+_FUNC_SET_OPAQUE = re.compile(r"\$\(|`|\$'|<<|[<>]\(")
+# S144-Q-447: a position reference _func_set_text reads at a `$`:
+# `${N}`, `${#}`, `${@}` / `${*}` with an optional `:N` / `:N:L` slice (as
+# _FUNC_ALL_FROM_REF), `$N` (one digit, as bash reads it), `$#`, `$@`,
+# `$*`.
+_FUNC_SET_REF = re.compile(
+    r"\$(?:\{(?:(?P<bnum>[1-9]\d*)|(?P<bcount>#)|(?P<bsign>[@*])"
+    r"(?::(?P<start>[1-9]\d?)(?::(?P<length>0|[1-9]\d?))?)?)\}"
+    r"|(?P<num>[1-9])|(?P<count>#)|(?P<sign>[@*]))")
+# S144-Q-456: a default form _func_set_default reads at a `$`, beside
+# _FUNC_SET_REF: `${N:-WORD}`, `${N-WORD}`, `${N:+WORD}`, `${N+WORD}`, N
+# as `${N}` reads it, WORD plain (letters, digits and `_./:@%+,-`, possibly
+# empty: no quote, expansion, space, glob, brace or tilde, whose text bash
+# reads in its own way). Measured with Git Bash 5.2.37: `f(){ git -C <rc>
+# commit $1; set -- a; git -C <rc> commit ${1:-x}; }; f -n` runs the
+# first commit with `-n` in <rc>, and `f(){ set -- a; git -C <rc> commit
+# ${2:--n}; }; f b` and `${1:+-n}` run one too; `f(){ set -- a; git -C
+# <rc> commit ${1:--n}; }; f -n` runs none. `${N:=WORD}`, `${N:?WORD}`
+# and any other WORD stay as written (S144-Q-455's later-reference fence
+# then binds none in that body, as before).
+_FUNC_SET_DEFAULT = re.compile(
+    r"\$\{(?P<dnum>[1-9]\d*)(?P<op>:?[-+])"
+    r"(?P<word>[A-Za-z0-9_./:@%+,-]*)\}")
+
+
+# S144-Q-455: a `set` that moves no position a function body reads, so
+# S144-Q-361 binds the call's words there (_func_set_kept, under
+# _FUNC_CALL_SHIFT). Measured with Git Bash 5.2.37: `f(){ set -e; git -C
+# <rc> commit $1; }; f -n` and `f(){ git -C <rc> commit $1; set -- a; };
+# f -n` run the commit with `-n` in <rc>; `set -n` / `set -o noexec`
+# runs none, and `set -e a`, `set -e --`, `set -o pipefail x` bind new
+# positions. An option-only `set`: one or more `-X` / `+X` words of the
+# letters listed, or an `-o` / `+o` cluster with a name listed, and no
+# other word. Left out on purpose, so still a move:
+# `n` / noexec (bash runs nothing), every unlisted name, a bare `set`, a
+# quoted or expanded word.
+# S144-Q-458 (Git Bash 5.2.37, measured): `t` / onecmd (bash still runs
+# the rest of the body), `k` / keyword (reads only a literal `NAME=v`
+# in the source), `f` / noglob, and the names of letters already read,
+# move no position; nor does a lone `-` as the LAST word (`set - a`
+# binds); a name may be quoted whole; an `-o` may stand anywhere in its
+# cluster (`-oe pipefail`: the next word is its name). Still a move: two
+# `o` letters in one cluster, a partly quoted name, a lone `+`, `posix`,
+# `vi`, `emacs` and every other unlisted name (S144-Q-460 reads those
+# word by word: _func_set_option_words).
+_FUNC_SET_NAME = (
+    r"(?:allexport|braceexpand|errexit|errtrace|functrace|hashall"
+    r"|histexpand|keyword|monitor|noclobber|noglob|notify|nounset|onecmd"
+    r"|physical|pipefail|privileged|verbose|xtrace)")
+_FUNC_SET_OPTIONS = re.compile(
+    r"set(?:(?:[ \t]+(?:[-+][abefhkmptuvxBCEHPT]*o[abefhkmptuvxBCEHPT]*"
+    r"[ \t]+(?:" + _FUNC_SET_NAME + r"|'" + _FUNC_SET_NAME + r"'|\""
+    + _FUNC_SET_NAME + r"\")|[-+][abefhkmptuvxBCEHPT]+))+(?:[ \t]+-)?"
+    r"|[ \t]+-)[ \t]*")
+# S144-Q-460: an option-only `set` read word by word, beside
+# _FUNC_SET_OPTIONS (_func_set_option_words). Measured with Git Bash
+# 5.2.37: two `o` letters in one cluster (`-oo pipefail errexit`), a
+# partly quoted name (`'pipe'fail`), a quoted option word (`'-e'`), a
+# lone `+` anywhere (a flag word with no letter) and every name bash
+# lists for `set -o` but `noexec` (`posix`, `vi`, `emacs`, `history`,
+# `ignoreeof`, `interactive-comments`, `nolog`, MSYS's `igncr`) move no
+# position. A word is read only as letters, `-` and `+`, bare or in
+# '' / "" segments, with its quotes removed.
+_FUNC_SET_OPTION_NAMES = frozenset({
+    "allexport", "braceexpand", "emacs", "errexit", "errtrace",
+    "functrace", "hashall", "histexpand", "history", "igncr", "ignoreeof",
+    "interactive-comments", "keyword", "monitor", "noclobber", "noglob",
+    "nolog", "notify", "nounset", "onecmd", "physical", "pipefail",
+    "posix", "privileged", "verbose", "vi", "xtrace"})
+_FUNC_SET_OPTION_LETTERS = frozenset("abefhkmoptuvxBCEHPT")
+_FUNC_SET_OPTION_WORD = re.compile(
+    r"(?:[A-Za-z+-]+|'[A-Za-z+-]*'|\"[A-Za-z+-]*\")+")
+# S144-Q-461: a `set` bash lists, refuses or turns noexec off for moves no
+# position (_func_set_refused, _func_set_applied), read in set_builtin's
+# order. Measured with Git Bash 5.2.37: a bare `set`, an `-o` with no
+# name or a `-` / `+` / empty word next (it lists and takes no word), an
+# unknown name, a letter bash does not take, `+n` and `+o noexec` leave
+# the positions as they were. Bash first checks the leading flag words
+# (a letter outside _FUNC_SET_VALID_LETTERS, `i` included, refuses the
+# whole `set` before any flag is applied), then applies them in turn; a
+# refusal there after the `set` turned errexit on ends the function, so
+# it stays a move. `-n` / `-o noexec`, `r` and an `i` past the check
+# stay a move too.
+_FUNC_SET_VALID_LETTERS = frozenset("abefhkmnoprtuvxBCEHPT")
+# S144-Q-462: a flag word _func_set_names reads before a `set`'s bound
+# words: a lone `+` or letters of _FUNC_SET_OPTION_LETTERS and `n` (an
+# `-n` is not read, a `+n` is). Measured with Git Bash 5.2.37: `f(){ set
+# -o - -n; git -C <rc> commit $1; }; f a`, `set - -n`, `set -e -- -n`
+# and `set -e a -n` (with `$2`) run the commit with `-n` in <rc>; bash
+# applies the flags in turn, then binds the words after a lone `-` (when
+# any is left), after a `--`, or from the first word that is not a flag
+# word. `r`, `i`, `-n`, `-o noexec`, an unknown name and a quoted flag
+# word are not read, so such a `set` binds none, as before.
+_FUNC_SET_ENDED = re.compile(r"[-+][abefhkmnoptuvxBCEHPT]*")
+# S144-Q-455: a loop word: a statement before a `set -- WORDS` runs again
+# after it in a loop, so no such `set` is kept in a body holding one.
+_FUNC_SET_LOOP = re.compile(
+    r"(?<![\w-])(?:while|until|for|select|do)(?![\w-])")
+# S144-Q-457: a loop head word and a branch word, for the first pass of a
+# body holding a loop (_func_set_first_pass). Measured with Git Bash
+# 5.2.37: `f(){ while true; do git -C <rc> commit $1; set -- a; break;
+# done; }; f -n` runs the commit with `-n` in <rc> on the first pass, and
+# `f(){ for i in 1 2; do case $i in 2) git -C <rc> commit $1;; esac; set
+# -- a; done; }; f -n` runs none (the second pass reads `a`), as do its
+# `if` / `else` / `elif` and nested `while` / `until` / `for` siblings.
+_FUNC_SET_LOOP_HEAD = re.compile(
+    r"(?<![\w-])(?:while|until|for|select)(?![\w-])")
+_FUNC_SET_BRANCH = re.compile(
+    r"(?<![\w-])(?:if|then|elif|else|case|esac)(?![\w-])")
+# S144-Q-455: a position reference left as written, quoted or not: a `$`
+# before a digit, `@`, `*` or `#`, or a `${` (an optional `#` / `!`)
+# before one. A later statement holding one keeps a `set -- WORDS` a
+# move: S144-Q-447 rewrote every form it reads into the words, so what
+# is left (`${1:-x}`, a reference after an `eval`) would read the call's
+# word where bash reads the set's.
+_FUNC_SET_LATER_REF = re.compile(r"\$(?:[0-9@*#]|\{[#!]?[0-9@*#])")
+
+
+def _func_set_words(text: str) -> "tuple | None":
+    """Return the words a `set -- WORDS` TEXT binds, or None (S144-Q-447).
+
+    TEXT is a statement past its heads; None unless it is exactly a `set
+    --` with known words (_FUNC_SET_WORD, each word _FUNC_SET_PLAIN and
+    no reserved word). S144-Q-462: or a `set` whose bound words follow
+    flag words bash applies (_func_set_ended). Pure.
+    """
+    match = _FUNC_SET_WORD.fullmatch(text)
+    words = (tuple(match.group(1).split()) if match is not None
+             else _func_set_ended(text))
+    if words is not None and all(
+            _FUNC_SET_PLAIN.fullmatch(word) and word not in _FUNC_RESERVED
+            for word in words):
+        return words
+    return None
+
+
+# S144-Q-462: None unless bash's check passes (_func_set_refused) and each
+# flag word before the bound words is one bash applies that moves nothing
+# else (_func_set_names): the words after a lone `-` (when any is left)
+# or a `--`, or from the first word that is not a flag word
+# (_func_set_bound_at). Pure.
+def _func_set_ended(text: str) -> "tuple | None":
+    """Return the words a `set` TEXT binds past its flags (S144-Q-462)."""
+    words = re.split(r"[ \t]+", text.strip(" \t"))
+    if words[0] != "set" or _func_set_refused(words[1:]):
+        return None
+    index = _func_set_bound_at(words)
+    if index is None or (index == len(words) and words[-1] == "-"):
+        return None
+    return tuple(words[index:])
+
+
+def _func_set_bound_at(words: list) -> "int | None":
+    """Return where the `set` WORDS bind, past its flags (S144-Q-462)."""
+    index = 1
+    while index < len(words):
+        word = words[index]
+        if word in {"-", "--"} or word[:1] not in {"-", "+"}:
+            return index + (word in {"-", "--"})
+        taken = _func_set_names(word, words, index + 1)
+        if taken is None:
+            return None
+        index += 1 + taken
+    return None
+
+
+def _func_set_names(word: str, words: list, at: int) -> "int | None":
+    """Return how many of WORDS from AT the flag WORD takes (S144-Q-462)."""
+    if not _FUNC_SET_ENDED.fullmatch(word) or (
+            word[0] == "-" and "n" in word):
+        return None
+    taken = 0
+    for letter in word[1:]:
+        if letter != "o":
+            continue
+        name = words[at + taken] if at + taken < len(words) else ""
+        if name[:1] in {"", "-", "+"}:
+            continue
+        if name not in _FUNC_SET_OPTION_NAMES and (
+                name != "noexec" or word[0] == "-"):
+            return None
+        taken += 1
+    return taken
+
+
+def _func_set_lost(statement: str) -> bool:
+    """Return whether STATEMENT may move its positions (S144-Q-447).
+
+    True when a _FUNC_SET_LOST word stands anywhere in it. Pure.
+    """
+    return bool(_FUNC_SET_LOST.search(statement))
+
+
+# S144-Q-459: an option-only `set` (_func_set_option_only) moves no
+# position, so it no longer ends a `set -- WORDS` reading. Measured with
+# Git Bash 5.2.37: `f(){ set -- -n; set -e; git -C <rc> commit $1; }; f
+# a` runs the commit with `-n` in <rc>. The `set` is cut out of RAW
+# first, so the rest of the statement (a head, a joined continuation) is
+# still read for a lost word. Pure.
+def _func_set_ends(raw: str, text: str) -> bool:
+    """Return whether RAW, TEXT past its heads, ends the words read."""
+    kept = text.strip()
+    cut = raw.rfind(kept) if _func_set_option_only(kept) else -1
+    if cut >= 0:
+        raw = raw[:cut] + raw[cut + len(kept):]
+    return _func_set_lost(raw)
+
+
+def _func_set_value(match: re.Match, words: tuple, *,
+                    quoted: bool) -> "str | None":
+    """Return the text the reference MATCH reads under WORDS (S144-Q-447).
+
+    QUOTED tells whether it stands inside double quotes; None leaves it
+    as written (a double-quoted `$@` with no word, which bash passes as
+    no word at all). Pure.
+    """
+    number = match.group("num") or match.group("bnum")
+    if number:
+        index = int(number)
+        return words[index - 1] if index <= len(words) else ""
+    if match.group("count") or match.group("bcount"):
+        return str(len(words))
+    sign = match.group("sign") or match.group("bsign")
+    picked = words[int(match.group("start") or 1) - 1:]
+    if match.group("length") is not None:
+        picked = picked[:int(match.group("length"))]
+    if quoted and sign == "@":
+        # Each word its own: `"x$@y"` is `"xa" "by"`.
+        return '" "'.join(picked) if picked else None
+    return " ".join(picked)
+
+
+def _func_set_text(text: str, words: tuple) -> str:
+    """Return TEXT with its positions read as WORDS (S144-Q-447).
+
+    Each reference _FUNC_SET_REF reads outside single quotes and not
+    behind a backslash reads the words (_func_set_value); a `$$` is the
+    shell's own pid, never a reference. S144-Q-456: so does a default
+    form (_func_set_default). TEXT itself when it holds text
+    _FUNC_SET_OPAQUE names. Pure.
+    """
+    if _FUNC_SET_OPAQUE.search(text):
+        return text
+    out = []
+    quoted = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            out.append(text[index:index + 2])
+            index += 2
+            continue
+        if char == "'" and not quoted:
+            end = text.find("'", index + 1)
+            end = len(text) if end < 0 else end + 1
+            out.append(text[index:end])
+            index = end
+            continue
+        if char == '"':
+            quoted = not quoted
+        elif char == "$":
+            if text.startswith("$$", index):
+                out.append("$$")
+                index += 2
+                continue
+            match = _FUNC_SET_REF.match(text, index)
+            value = (None if match is None
+                     else _func_set_value(match, words, quoted=quoted))
+            if value is not None:
+                out.append(value)
+                index = match.end()
+                continue
+            # S144-Q-456: or a default form.
+            read = _func_set_default(text, index, words)
+            if read is not None:
+                out.append(read[0])
+                index = read[1]
+                continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+# S144-Q-456: position N is set when N is at most the number of WORDS, and
+# never null (_func_set_words reads non-empty words only), so `-` / `:-`
+# read the word, else WORD, and `+` / `:+` read WORD, else nothing:
+# bash's reading of the four forms. Pure.
+def _func_set_default(text: str, index: int,
+                      words: tuple) -> "tuple | None":
+    """Return (value, end) of a default form at TEXT[INDEX], or None."""
+    match = _FUNC_SET_DEFAULT.match(text, index)
+    if match is None:
+        return None
+    number = int(match.group("dnum"))
+    held = number <= len(words)
+    if match.group("op").endswith("+"):
+        value = match.group("word") if held else ""
+    else:
+        value = words[number - 1] if held else match.group("word")
+    return value, match.end()
+
+
+def _func_all_ref() -> re.Pattern:
+    """Return the `$@` / `$*` reference pattern in force (S144-Q-382).
+
+    _FUNC_ALL_FROM_REF (which also reads `${@:N}`) under _FUNC_CALL_SHIFT,
+    else _FUNC_ALL_REF (the reading before S144-Q-382). Pure.
+    """
+    return (_FUNC_ALL_FROM_REF if _FUNC_CALL_SHIFT.get() is True
+            else _FUNC_ALL_REF)
+
+
+def _func_shift_hint(command: str) -> bool:
+    """Return whether COMMAND may read moved positions (S144-Q-382).
+
+    Only such a command (a `shift` word or a `${@:N}` reference,
+    _FUNC_SHIFT_HINT, and a function head with a position reference,
+    _func_args_hint) reads differently under _FUNC_CALL_SHIFT. Pure.
+    """
+    return bool(_FUNC_SHIFT_HINT.search(command) and _func_args_hint(command))
+
+
+def _func_shift_text(text: str, offset: int) -> str:
+    """Return TEXT with its positions read OFFSET later (S144-Q-382).
+
+    Each `$N` / `${N}` past single-quoted spans is `${N+OFFSET}` (past
+    the last word a call passed it reads unknown; S144-Q-453: a `${N}`
+    past 9 moves too, and a position past 9 the call passed is bound,
+    _func_positions), and each `$@` /
+    `$*` / `${@}` / `${*}` / `${@:N}` / `${*:N}` reads from OFFSET
+    positions later (`${@:N+OFFSET}`; S144-Q-448: a `${@:N:L}` keeps its
+    length, `${@:N+OFFSET:L}`). TEXT itself for OFFSET 0.
+    S144-Q-449: under _DEFAULT_EXPAND a `${@:-WORD}` / `${@-WORD}` (`*`
+    too) is `${@:1+OFFSET<mark>:-WORD}` / `${@:1+OFFSET<mark>-WORD}`
+    (S144-Q-450: the mark _FUNC_SHIFT_FROM_MARK, so no user-written
+    `${@:2:-W}` slice reads as one), which _func_all_text and
+    _func_args_glob read from position 1+OFFSET (_FUNC_ALL_DEFAULT).
+    Pure.
+    """
+    if not offset:
+        return text
+
+    def moved(match: re.Match) -> str:
+        position = match.group(1) or match.group(2)
+        if position:
+            return "${" + str(int(position) + offset) + "}"
+        sign = match.group(3) or match.group(6)
+        if sign:
+            # S144-Q-448: a `${@:N:L}` keeps its length.
+            length = ":" + match.group(5) if match.group(5) else ""
+            return ("${" + sign + ":" + str(int(match.group(4) or 1) + offset)
+                    + length + "}")
+        return match.group(0)
+
+    text = _FUNC_SHIFT_REF.sub(moved, text)
+    if _DEFAULT_EXPAND.get() is True:
+        # S144-Q-449: a `${@:-WORD}` / `${@-WORD}` (`*` too) is moved to
+        # `${@:N<mark>:-WORD}` / `${@:N<mark>-WORD}`; S144-Q-450 reads it
+        # from position N (_FUNC_ALL_DEFAULT).
+        text = _FUNC_ALL_DEFAULT_SCAN.sub(
+            lambda match: match.group(0) if match.group(1) is None else (
+                "${" + match.group(1) + ":" + str(1 + offset)
+                + _FUNC_SHIFT_FROM_MARK + match.group(2) + "}"), text)
+    return text
+
+
+def _func_shift_entry(state: dict, frames: list, body: list, text: str,
+                      *, chained: bool) -> None:
+    """Read the entry BODY just took for a `shift` (S144-Q-382).
+
+    Under _FUNC_CALL_SHIFT the entry is first read with the positions the
+    body's earlier `shift`s moved (_func_shift_text; STATE "shifts" holds
+    each open body's (body, offset, entries checked flat, all flat), by
+    id, with the body itself so the id stays its own). When TEXT (the
+    statement past its heads) is a `shift [N]` bash always runs here, as
+    _func_return_mark reads a `return` (unchained, the innermost frame
+    the function itself, every statement of BODY flat: each entry is
+    checked once, so a body of many `shift`s costs linear time), the
+    entry keeps `:` for it and the offset grows by N (1 when none is
+    given). A no-op with the mode off.
+    S144-Q-447: read the same way, a `set -- WORDS` of known words
+    (_func_set_words) is kept in the entry as written and each later
+    entry reads those words (_func_set_text; STATE holds them too, None
+    while no such `set` is read); a `shift` this reads drops words (none
+    when it asks for more than there are), and any other statement that
+    may move the positions (_func_set_lost) drops the words read
+    (S144-Q-459: an option-only `set` does not, _func_set_ends).
+    """
+    if _FUNC_CALL_SHIFT.get() is not True:
+        return
+    shifts = state.setdefault("shifts", {})
+    held = shifts.get(id(body))
+    offset, checked, flat, words = (
+        held[1:] if held is not None and held[0] is body
+        else (0, 0, True, None))
+    raw = body[-1]
+    entry = (_func_shift_text(raw, offset) if words is None
+             else _func_set_text(raw, words))
+    move = _FUNC_SHIFT_WORD.fullmatch(text)
+    rebind = _func_set_words(text) if move is None else None
+    read = False
+    # The innermost frame a function body: BODY is then its own (the
+    # caller appends to the innermost body frame).
+    if ((move is not None or rebind is not None) and not chained
+            and frames[-1][0] in _FUNC_BODY_KINDS):
+        opener = frames[-1][0] == _SUB_FUNC
+        while flat and checked < len(body):
+            flat = _func_flat(_func_entry(body[checked]),
+                              opens=int(opener and not checked))
+            checked += 1
+        cut = entry.rstrip().rfind(text.strip())
+        if flat and move is not None and cut >= 0:
+            entry = entry[:cut] + ":" + entry[cut + len(text.strip()):]
+            count = int(move.group(1) or 1)
+            offset += count
+            if words is not None and count <= len(words):
+                words = words[count:]
+            read = True
+        elif flat and rebind is not None:
+            words, read = rebind, True
+    if words is not None and not read and _func_set_ends(raw, text):
+        words = None
+    body[-1] = entry
+    if offset or checked or words is not None:
+        shifts[id(body)] = (body, offset, checked, flat, words)
+
+
+def _func_all_hint(command: str) -> bool:
+    """Return whether COMMAND may read every position at a call.
+
+    S144-Q-368: only such a command (a function head, _func_head_hint,
+    and a `$@` / `$*` reference, _FUNC_ALL_HINT) reads differently under
+    _FUNC_CALL_ALL. Pure.
+    """
+    return bool(_FUNC_ALL_HINT.search(command) and _func_head_hint(command))
+
+
+def _func_pos_hint(command: str) -> bool:
+    """Return whether COMMAND holds a reference a call may bind.
+
+    S144-Q-361: a positional reference (_FUNC_ARGS_HINT) under
+    _FUNC_CALL_ARGS; S144-Q-368: or, under _FUNC_CALL_ALL too, a `$@` /
+    `$*` reference (_FUNC_ALL_HINT). Pure.
+    """
+    if _FUNC_CALL_ARGS.get() is not True:
+        return False
+    return bool(_FUNC_ARGS_HINT.search(command)
+                or (_FUNC_CALL_ALL.get() is True
+                    and _FUNC_ALL_HINT.search(command)))
+
+
+def _func_all_count(variables: dict, args: tuple) -> str:
+    """Return the count of words a call passing ARGS binds (S144-Q-368).
+
+    Read as _func_positions reads them: a str, or _UNSET when a word's
+    count is unknown (S144-Q-453: past 9 words too, no longer _UNSET).
+    S144-Q-384: the words _func_words reads. Pure.
+    """
+    values, known = _func_words(variables, args)
+    if not known:
+        return _UNSET
+    # S144-Q-453: a count past 9 too (_func_positions binds past 9).
+    return str(len(values))
+
+
+def _func_all_use(text: str, seed: tuple) -> bool:
+    """Return whether TEXT uses `$@` / `$*` a call bound (S144-Q-368).
+
+    True under _FUNC_CALL_ALL when SEED (_seed) holds a bound count
+    (_FUNC_ALL_COUNT) and TEXT a _FUNC_ALL_HINT reference: the walk's
+    variable-use precheck (_VAR_USE) reads no such reference. Pure.
+    """
+    return bool(_FUNC_CALL_ALL.get() is True
+                and any(name == _FUNC_ALL_COUNT for name, _value in seed)
+                and _FUNC_ALL_HINT.search(text))
+
+
+def _func_all_refs(text: str) -> bool:
+    """Return whether TEXT reads `$@` / `$*` past single quotes.
+
+    S144-Q-382: `${@:N}` / `${*:N}` too, under _FUNC_CALL_SHIFT
+    (_func_all_ref). Pure.
+    """
+    return any(match.group(0)[0] == "$"
+               for match in _func_all_ref().finditer(text))
+
+
+def _func_all_span(text: str, ref: re.Match, out: list) -> bool:
+    """Return whether REF is a whole double-quoted span (S144-Q-368).
+
+    True when the last piece OUT holds is the quote that opened the span
+    (_func_all_text appends each quote alone) and the character of TEXT
+    just past REF closes it. Pure.
+    """
+    return bool(out) and out[-1] == '"' and text[ref.end():ref.end() + 1] == '"'
+
+
+def _func_all_piece(variables: dict, *, quoted: bool, start: int = 1,
+                    length: "int | None" = None) -> str:
+    """Return the references one `$@` / `$*` reads (S144-Q-368).
+
+    `${1}` .. `${n}` for the count bound (_FUNC_ALL_COUNT), joined by
+    `" "` when QUOTED (a `$@` that keeps each position its own word),
+    else by a space; nine and one _UNSET word when the count is unknown.
+    The count may be tagged (_tagged_values): the unknown word is then
+    the tagged value itself, so it reads as a value's word. S144-Q-382:
+    from `${START}` on (a `${@:START}`). S144-Q-453: past `${9}` too.
+    S144-Q-448: at most LENGTH of them (a `${@:START:LENGTH}`), so up to
+    `${START+LENGTH-1}`; with an unknown count a slice ending at `${9}`
+    or before reads just its positions (each bound, or _UNSET past the
+    last known word), and one running past 9 reads as `${@:START}`.
+    """
+    count = variables[_FUNC_ALL_COUNT]
+    unknown = _UNSET in count
+    total = (len(_FUNC_POSITIONS) if unknown
+             else int(count.replace(_OWN_MARK, "")))
+    end = total if length is None else start + length - 1
+    if unknown and length is not None and end <= total:
+        unknown = False
+    pieces = ["${" + str(n) + "}"
+              for n in range(start, min(total, end) + 1)]
+    if unknown:
+        pieces.append(count)
+    return ('" "' if quoted else " ").join(pieces)
+
+
+def _func_all_default_word(variables: dict, colon: str,
+                           start: int = 1) -> bool:
+    """Return whether bash reads a `${@:-WORD}`'s WORD (S144-Q-449).
+
+    Measured with Git Bash 5.2.37: True when VARIABLES hold a known count
+    (_FUNC_ALL_COUNT, tagged or not) of 0, or, with COLON (`:-`), of 1
+    whose position is empty; False otherwise, an unknown count or an
+    unknown position included (read as the positions). S144-Q-450: the
+    count is the one left from position START on (a form START - 1
+    `shift`s moved): a count of 0 is WORD whatever START (every `shift`
+    failed), and START past the count + 1 is never WORD (a `shift` that
+    failed moved the positions an unknown way). A bound position that
+    holds a `$` is a word the walk left unread (a `"$@"` / `"${a[@]}"`
+    a reading passed on unexpanded, which bash may pass as any number of
+    words: `h(){ shift; g ${@:--n}; }; f(){ h "$@"; }; f a b` passes
+    `b`), so the count is not known: never WORD. Pure.
+    """
+    count = variables.get(_FUNC_ALL_COUNT)
+    if not isinstance(count, str) or _UNSET in count:
+        return False
+    count = count.replace(_OWN_MARK, "")
+    if not count.isdigit():
+        return False
+    if any("$" in str(variables.get(str(n), ""))
+           for n in range(1, int(count) + 1)):
+        return False
+    left = int(count) - (start - 1)
+    if count == "0" or left == 0:
+        return True
+    first = variables.get(str(start))
+    return bool(colon and left == 1 and isinstance(first, str)
+                and not first.replace(_OWN_MARK, ""))
+
+
+def _func_all_default_piece(text: str, i: int, variables: dict, *,
+                            quoted: bool, word: int) -> "tuple | None":
+    """Return what a `${@:-WORD}` at TEXT[I] reads, and its end.
+
+    S144-Q-449: (WORD, end) where bash reads WORD for the count
+    (_func_all_default_word); else the positions its sign reads
+    (_func_all_piece: a `@` inside double quotes, QUOTED, in a word that
+    starts at index WORD of TEXT with no assignment keeps each position
+    its own word). None when no _FUNC_ALL_DEFAULT form starts at I.
+    S144-Q-450: a form a `shift` moved reads from its start on. Pure.
+    """
+    form = _FUNC_ALL_DEFAULT.match(text, i)
+    if form is None:
+        return None
+    start = int(form.group(2) or 1)
+    if _func_all_default_word(variables, form.group(3), start):
+        return form.group(4), form.end()
+    split = (quoted and form.group(1) == "@"
+             and not _FUNC_ALL_ASSIGN.match(text, word))
+    return (_func_all_piece(variables, quoted=split, start=start),
+            form.end())
+
+
+def _func_all_text(text: str, variables: dict) -> str:
+    """Return TEXT with each `$@` / `$*` read as the bound positions.
+
+    S144-Q-368: TEXT itself unless the mode is on and VARIABLES hold a
+    bound count (_FUNC_ALL_COUNT). Single-quoted spans and escaped `$`s
+    are kept; a `$@` inside double quotes in a word that opens with no
+    assignment keeps each position its own word, and a `"$@"` span with
+    no word bound is dropped whole (bash passes no word for it); every
+    other reference is the positions joined by a space (_func_all_piece).
+    S144-Q-449: under _DEFAULT_EXPAND a `${@:-WORD}` / `${@-WORD}` (`*`
+    too, _FUNC_ALL_DEFAULT) is WORD where bash reads WORD for the count
+    (_func_all_default_word), else the positions as its sign reads them;
+    it is never dropped (bash passes `"${@-}"` as one empty word). Pure.
+    """
+    if (_FUNC_ALL_COUNT not in variables or _FUNC_CALL_ALL.get() is not True
+            or not _FUNC_ALL_HINT.search(text)):
+        return text
+    # S144-Q-382: `${@:N}` / `${*:N}` too, under _FUNC_CALL_SHIFT.
+    pattern = _func_all_ref()
+    # S144-Q-449: a `${@:-WORD}` / `${@-WORD}` (`*` too) under
+    # _DEFAULT_EXPAND.
+    default = _DEFAULT_EXPAND.get() is True
+    out = []
+    quoted = False
+    word = 0
+    i = 0
+    while i < len(text):
+        char = text[i]
+        form = (_func_all_default_piece(text, i, variables, quoted=quoted,
+                                        word=word)
+                if default and char == "$" else None)
+        if form is not None:
+            out.append(form[0])
+            i = form[1]
+            continue
+        ref = pattern.match(text, i) if char == "$" else None
+        if ref is not None and ref.group(0)[0] == "$":
+            split = (quoted and "@" in ref.group(0)
+                     and not _FUNC_ALL_ASSIGN.match(text, word))
+            # S144-Q-382: a `${@:N}` reads from position N on;
+            # S144-Q-448: a `${@:N:L}` at most L of them.
+            sliced = pattern is _FUNC_ALL_FROM_REF
+            start = int(ref.group(2)) if sliced and ref.group(2) else 1
+            length = (int(ref.group(3)) if sliced and ref.group(3)
+                      else None)
+            piece = _func_all_piece(variables, quoted=split, start=start,
+                                    length=length)
+            if split and not piece and _func_all_span(text, ref, out):
+                out.pop()
+                i = ref.end() + 1
+                quoted = False
+                continue
+            out.append(piece)
+            i = ref.end()
+            continue
+        if char == "\\":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if char == '"':
+            quoted = not quoted
+        elif not quoted and char == "'":
+            end = text.find("'", i + 1)
+            end = len(text) if end < 0 else end + 1
+            out.append(text[i:end])
+            i = end
+            continue
+        elif not quoted and (char.isspace() or char in ";|&()"):
+            word = i + 1
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def _func_args_hint(command: str) -> bool:
+    """Return whether COMMAND may bind a call's words to positions.
+
+    S144-Q-361: only such a command (a function head, _func_head_hint,
+    and a positional reference, _FUNC_ARGS_HINT) reads differently under
+    _FUNC_CALL_ARGS. S144-Q-368: under _FUNC_CALL_ALL a `$@` / `$*`
+    reference (_FUNC_ALL_HINT) is one too. Pure.
+    """
+    return bool((_FUNC_ARGS_HINT.search(command)
+                 or (_FUNC_CALL_ALL.get() is True
+                     and _FUNC_ALL_HINT.search(command)))
+                and _func_head_hint(command))
+
+
+def _call_args(text: str) -> "tuple | None":
+    """Return the raw words TEXT's call passes (S144-Q-361).
+
+    The words past the one that names the call (_call_start), its
+    redirection words removed, quotes kept; None when the mode is off or
+    TEXT names no call. Pure.
+    """
+    if _FUNC_CALL_ARGS.get() is not True:
+        return None
+    raw, words, _lead, i = _call_start(text)
     if i >= len(words):
         return None
-    name = words[i].replace("\\", "")
-    return name or None
+    # S144-Q-470: a call ends at an unmatched `)`, as the mode says.
+    text, raw = _call_close_words(text, raw, i)
+    # S144-Q-425: the words split as bash splits them, as the mode says.
+    raw = _call_args_raw(text, raw, i)
+    args = []
+    j = i + 1
+    while j < len(raw):
+        match = _CALL_REDIRECT.fullmatch(raw[j])
+        if match is not None:
+            j += 1 if match.group(1) else 2
+            continue
+        args.append(raw[j])
+        j += 1
+    return tuple(args)
 
 
-def _func_calls(state, statement):
+def _call_close_at(text: str) -> "int | None":
+    """Return the index of the `)` that ends TEXT's call, or None.
+
+    S144-Q-470: bash reads an unquoted `)` as an operator, so the first
+    one a call's TEXT leaves unmatched (it closes a subshell or a
+    substitution an earlier statement opened) ends the call and its last
+    word: `(true; f -n)` passes `-n`, not `-n)`. TEXT is read in the
+    pieces _call_word_piece reads (a quote, `$'...'`, an escape, a `$(
+    )` or backtick span is one piece, so its `)` is none). None when no
+    `)` is left unmatched, or a piece does not close. Pure.
+    """
+    depth = 0
+    i = 0
+    while i < len(text):
+        if text[i].isspace():
+            i += 1
+            continue
+        piece = _call_word_piece(text, i)
+        if piece is None:
+            return None
+        if piece[2] == i + 1 and text[i] == "(":
+            depth += 1
+        elif piece[2] == i + 1 and text[i] == ")":
+            if not depth:
+                return i
+            depth -= 1
+        i = piece[2]
+    return None
+
+
+def _call_close_words(text: str, raw: list, i: int) -> tuple:
+    """Return (TEXT, RAW) cut at the `)` that ends the call (S144-Q-470).
+
+    RAW is _call_start's raw words of TEXT and I the index of the word
+    that names the call. Under _FUNC_CALL_WORDS, when _call_close_at
+    finds the `)` and TEXT up to it still names the call with the same
+    words in front (the `)` comes after the name): TEXT up to it and its
+    raw words; else TEXT and RAW. Pure.
+    """
+    if _FUNC_CALL_WORDS.get() is not True:
+        return text, raw
+    cut = _call_close_at(text)
+    if cut is None:
+        return text, raw
+    short, _words, _lead, j = _call_start(text[:cut])
+    if j != i or j >= len(short) or list(short[:j + 1]) != list(raw[:j + 1]):
+        return text, raw
+    return text[:cut], short
+
+
+# S144-Q-384: whether the words a bash function call passes (S144-Q-361)
+# are read as bash reads them (_call_words): split again from the call's
+# text, so a `$( ... )` / backtick span, an escaped blank (`a\ b`) and a
+# `$'a\'b'` stay one word; `$'...'` read with its escapes, `$"..."` as
+# "..." (no message catalog), a backslash outside single quotes as the
+# character it escapes, and a comma brace group outside quotes expanded
+# (_call_braces). Measured with Git Bash 5.2.37: `f(){ git -C <rc> commit
+# $1; }; f $'-n'` (and `$"-n"`, `\-n`, `{-n,b}`, `$'\x2dn'`) runs the
+# commit in <rc>; the walk before read `$-n`, `\-n` and an unknown. A
+# command substitution's OUTPUT stays unknown (_UNSET; the walk reads no
+# substitution's output anywhere): unquoted its word count is unknown
+# too, so every later position is; inside double quotes it is one word.
+# True reads them; False never (the reading before S144-Q-384). It moves
+# _has_bypass, so the memo key reads it; a top-level _has_bypass of a
+# command _func_call_words_hint names is the walk without it OR the walk
+# with it (_has_bypass_call_words, the OUTERMOST layer: a reading that
+# drops a count, as `f(){ git -C <rc> commit $2; }; f a\ -n`, which bash
+# does not run, stays counted, fail closed), and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_words).
+_FUNC_CALL_WORDS = contextvars.ContextVar("stop_claim_gate_func_call_words",
+                                          default=True)
+# S144-Q-384: a call word the old reading misreads: an ANSI-C or locale
+# quote, a substitution, a backslash or a comma brace group.
+_CALL_WORDS_HINT = re.compile(r"\$['\"(]|[\\`]|\{[^{}\s]*,|[^\s()]\)")
+# S144-Q-384: the one-character ANSI-C escapes bash reads (`\cX`, octal,
+# `\x`, `\u` and `\U` are _ansi_c_escape's own).
+_ANSI_C_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
+                  "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v",
+                  "\\": "\\", "'": "'", '"': '"', "?": "?"}
+_ANSI_C_NUMERIC = (("x", 2, 16), ("u", 4, 16), ("U", 8, 16))
+# S144-Q-424: whether _ansi_c_span finds a `$'...'` span's end before it
+# decodes the text between, as bash 5.2 does (Git Bash 5.2.37, measured):
+# `\c'` pairs and the `'` closes, a `\c` that ends the text stays `\c`,
+# `\c\\` is one control character that takes both backslashes and `\c?`
+# is DEL. True reads so; False never (the reading before S144-Q-424, which
+# found the end while it decoded, so `\c'` took the quote). Only a `\c`
+# reads differently. It moves _has_bypass, so the memo key reads it; a
+# top-level _has_bypass of a command _ansi_c_ctrl_hint names is the walk
+# without it OR the walk with it (_has_bypass_ansi_c_ctrl, the OUTERMOST
+# layer), and _bypass_targets keeps the answer without it as its prefix
+# (the OUTERMOST layer, _bypass_targets_ansi_c_ctrl).
+_ANSI_C_CTRL = contextvars.ContextVar("stop_claim_gate_ansi_c_ctrl",
+                                      default=True)
+# S144-Q-425: whether _call_args takes the raw words a bash function call
+# passes from the split _call_words makes (_call_raw_words: each word's
+# raw text, quotes kept, so the join _func_words re-splits reads the same
+# words), not from _TOKEN, which reads `$'...'` as plain single quotes
+# and an escaped quote as a quote: in `f $'a\' b' -n` the `\'` closed the
+# span and the real closing quote, left unpaired, was dropped, so
+# _call_words got a span that does not close and the call fell back to
+# the reading before S144-Q-384 (measured with Git Bash 5.2.37: `f(){
+# $1; }; f $'git -C <rc> commit -n \'x'` and `f(){ git -C <rc> commit
+# $2; }; f $'a\' b' -n` run the commit in <rc>; the walk missed both).
+# Only under _FUNC_CALL_WORDS, and only when that split closes and agrees
+# with _TOKEN's up to the word that names the call. True reads so; False
+# never (the reading before S144-Q-425). It moves _has_bypass, so the
+# memo key reads it; a top-level _has_bypass of a command
+# _call_args_split_hint names is the walk without it OR the walk with it
+# (_has_bypass_call_args_split, the OUTERMOST layer), and _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_args_split).
+_CALL_ARGS_SPLIT = contextvars.ContextVar("stop_claim_gate_call_args_split",
+                                          default=True)
+# S144-Q-425: an escaped quote, where _TOKEN can leave a quote unpaired
+# and drop it while _call_raw_words keeps it (`\'` in `$'...'`, `\"` in
+# "...", either outside quotes).
+_ESCAPED_QUOTE = re.compile(r"\\['\"]")
+# S144-Q-384: the characters a backslash escapes inside double quotes.
+_DQ_ESCAPED = frozenset('$`"\\\n')
+
+
+def _func_call_words_hint(command: str) -> bool:
+    """Return whether COMMAND may pass a call word the old reading misreads.
+
+    S144-Q-384: a COMMAND _func_args_hint names (a function head and a
+    positional or `$@` reference) that also holds a _CALL_WORDS_HINT
+    character reads differently under _FUNC_CALL_WORDS. Pure.
+
+    S144-Q-451: or a default form whose WORD holds a blank
+    (_CALL_DEFAULT_BLANK), which _call_words keeps whole under
+    _DEFAULT_EXPAND (_call_default_span).
+
+    S144-Q-470: or a COMMAND with a `(` that may open a subshell group
+    (_FUNC_PAREN_CD_HINT) and a function head behind such a `(`
+    (_GROUP_HEAD_HINT) or two function heads (_FUNC_ASSIGN_HINT, so a
+    body may redefine one): the mode keeps a group's definitions and
+    redefining calls inside it (_func_group_scope, _func_group_heads).
+    """
+    return bool(((_CALL_WORDS_HINT.search(command)
+                  or _CALL_DEFAULT_BLANK.search(command))
+                 and _func_args_hint(command))
+                or (_FUNC_PAREN_CD_HINT.search(command)
+                    and (_GROUP_HEAD_HINT.search(command)
+                         or (len(_FUNC_ASSIGN_HINT.findall(command))
+                             >= _FUNC_NESTED_HEADS))))
+
+
+# S144-Q-470: a bash function head behind a `(` that may open a subshell
+# group (`(f(){`, `( function f`), for _func_call_words_hint.
+_GROUP_HEAD_HINT = re.compile(
+    r"(?<![$<>=@])\([ \t(]*(?:function[ \t]+[^\s(){}]+"
+    r"|[^\s(){};|&]+[ \t]*\([ \t]*\))")
+
+
+def _single_quoted(text: str) -> str:
+    """Return TEXT as single-quoted bash text (S144-Q-384).
+
+    A `'` in it stands as `"'"` between single-quoted spans. Pure.
+    """
+    return "'" + "'\"'\"'".join(text.split("'")) + "'"
+
+
+def _ansi_c_escape(text: str, i: int) -> tuple:
+    r"""Return the ANSI-C escape at TEXT[i] (past its `\`) and its end.
+
+    S144-Q-384: as bash 5.2 reads `$'...'`; an escape it does not know
+    keeps its backslash. TEXT is the span's text only (S144-Q-424): a
+    `\c` that ends it stays `\c`, `\c\\` is one control character
+    that takes both backslashes, and `\c?` is DEL. Pure.
+    """
+    char = text[i]
+    if char in _ANSI_C_SIMPLE:
+        return _ANSI_C_SIMPLE[char], i + 1
+    if char == "c":
+        return _ansi_c_ctrl(text, i + 1)
+    if char in string.octdigits:
+        digits = re.match(r"[0-7]{1,3}", text[i:]).group(0)
+        return chr(int(digits, 8) & 0xFF), i + len(digits)
+    for letter, width, base in _ANSI_C_NUMERIC:
+        if char == letter:
+            digits = re.match(rf"[0-9A-Fa-f]{{0,{width}}}",
+                              text[i + 1:]).group(0)
+            if not digits:
+                break
+            return chr(min(int(digits, base), 0x10FFFF)), i + 1 + len(digits)
+    return "\\" + char, i + 1
+
+
+def _ansi_c_ctrl(text: str, j: int) -> tuple:
+    r"""Return the `\cX` control character whose X is at TEXT[j], and its end.
+
+    S144-Q-424 (_ANSI_C_CTRL): X is the next character, two backslashes
+    are one X (`\c\\`), `\c?` is DEL, and a `\c` that ends TEXT stays
+    `\c`; with the mode off, the reading before S144-Q-424 (X is the next
+    character, whatever it is). Pure.
+    """
+    if j >= len(text):
+        return "\\c", j
+    if _ANSI_C_CTRL.get() is True:
+        if text.startswith("\\\\", j):
+            j += 1
+        if text[j] == "?":
+            return "\x7f", j + 1
+    return chr(ord(text[j]) & 0x1F), j + 1
+
+
+def _ansi_c_span(text: str, i: int) -> "tuple | None":
+    """Return the `$'...'` span opening at TEXT[i]: its text and its end.
+
+    S144-Q-384: the text read with its escapes (_ansi_c_escape); None when
+    no `'` closes it. S144-Q-424: as bash 5.2, the end is found first (a
+    backslash skips the next character) and only the text before it is
+    decoded, so no escape moves the end (a control escape right before
+    the quote closes the span); with _ANSI_C_CTRL off, the reading before S144-Q-424. Pure.
+    """
+    if _ANSI_C_CTRL.get() is not True:
+        return _ansi_c_span_decoding(text, i)
+    j = i + 2
+    while j < len(text):
+        if text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == "'":
+            return _ansi_c_text(text[i + 2:j]), j + 1
+        j += 1
+    return None
+
+
+def _ansi_c_span_decoding(text: str, i: int) -> "tuple | None":
+    """Return _ansi_c_span's reading before S144-Q-424.
+
+    The end is found while the escapes are decoded. Pure.
+    """
+    out = []
+    j = i + 2
+    while j < len(text):
+        char = text[j]
+        if char == "'":
+            return "".join(out), j + 1
+        if char == "\\" and j + 1 < len(text):
+            piece, j = _ansi_c_escape(text, j + 1)
+            out.append(piece)
+            continue
+        out.append(char)
+        j += 1
+    return None
+
+
+def _ansi_c_ctrl_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _ANSI_C_CTRL.
+
+    S144-Q-424: only a `c` escape (a backslash and `c`) inside a `$'...'`
+    span does. Pure.
+    """
+    return "$'" in command and "\\c" in command
+
+
+def _ansi_c_text(body: str) -> str:
+    """Return BODY, the text of a closed `$'...'` span, read with escapes.
+
+    S144-Q-424: each escape as _ansi_c_escape reads it. Pure.
+    """
+    out = []
+    j = 0
+    while j < len(body):
+        char = body[j]
+        if char == "\\" and j + 1 < len(body):
+            piece, j = _ansi_c_escape(body, j + 1)
+            out.append(piece)
+            continue
+        out.append(char)
+        j += 1
+    return "".join(out)
+
+
+def _sub_span_end(text: str, i: int) -> "int | None":
+    """Return the end of the `$( ... )` or backtick span at TEXT[i].
+
+    TEXT[i] is the span's `(` or its opening backtick. S144-Q-384: quoted
+    spans and nested parentheses inside a `$( ... )`
+    are skipped; None when nothing closes it. Pure.
+    """
+    if text[i] == "`":
+        return _tick_span_end(text, i)
+    depth = 0
+    j = i
+    while j < len(text):
+        char = text[j]
+        if char == "\\":
+            j += 2
+            continue
+        if char in "'\"":
+            end = text.find(char, j + 1)
+            if end < 0:
+                return None
+            j = end + 1
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return None
+
+
+def _tick_span_end(text: str, i: int) -> "int | None":
+    """Return the end of the backtick span opening at TEXT[i] (S144-Q-384).
+
+    A backslash escapes the next character; None when nothing closes it.
+    Pure.
+    """
+    j = i + 1
+    while j < len(text):
+        if text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == "`":
+            return j + 1
+        j += 1
+    return None
+
+
+def _dq_span(text: str, i: int) -> "tuple | None":
+    """Return the double-quoted span at TEXT[i] (S144-Q-384).
+
+    The span is its bash text, whether it holds a substitution, and its
+    end. A backslash before a _DQ_ESCAPED character stands as that character,
+    single-quoted between two double-quoted spans (a backslash-newline
+    as nothing); a `$( ... )` / backtick span is kept whole. None when
+    nothing closes it. Pure.
+    """
+    out = ['"']
+    sub = False
+    j = i + 1
+    while j < len(text):
+        char = text[j]
+        if char == '"':
+            out.append('"')
+            return "".join(out), sub, j + 1
+        if char == "\\" and j + 1 < len(text) and text[j + 1] in _DQ_ESCAPED:
+            if text[j + 1] != "\n":
+                out.append('"' + _single_quoted(text[j + 1]) + '"')
+            j += 2
+            continue
+        if text.startswith("$(", j) or char == "`":
+            end = _sub_span_end(text, j + 1 if char == "$" else j)
+            if end is None:
+                return None
+            out.append(text[j:end])
+            sub = True
+            j = end
+            continue
+        out.append(char)
+        j += 1
+    return None
+
+
+def _call_word_piece(text: str, i: int) -> "tuple | None":
+    """Return the piece of a call word at TEXT[i] (S144-Q-384).
+
+    (bash text, substitution kind, end): the kind is "" for none, "dq" for
+    a substitution inside double quotes and "bare" for one outside; None
+    when the piece does not close. Pure.
+    """
+    char = text[i]
+    if char == "'":
+        end = text.find("'", i + 1)
+        return None if end < 0 else (text[i:end + 1], "", end + 1)
+    if text.startswith("$'", i):
+        span = _ansi_c_span(text, i)
+        return None if span is None else (_single_quoted(span[0]), "",
+                                          span[1])
+    if text.startswith('$"', i):
+        i += 1
+        char = '"'
+    if char == '"':
+        span = _dq_span(text, i)
+        return None if span is None else (span[0], "dq" if span[1] else "",
+                                          span[2])
+    if char == "\\":
+        if i + 1 >= len(text):
+            return "\\", "", i + 1
+        if text[i + 1] == "\n":
+            return "", "", i + 2
+        return _single_quoted(text[i + 1]), "", i + 2
+    if text.startswith("$(", i) or char == "`":
+        end = _sub_span_end(text, i + 1 if char == "$" else i)
+        return None if end is None else (text[i:end], "bare", end)
+    span = _call_default_span(text, i)
+    return (char, "", i + 1) if span is None else (text[i:span], "", span)
+
+
+def _call_default_span(text: str, i: int) -> "int | None":
+    """Return the end of a default form at TEXT[i] a call word keeps whole.
+
+    S144-Q-451: under _DEFAULT_EXPAND a `${NAME:-WORD}` / `${NAME-WORD}`
+    (a name, a position, `@` or `*`; _CALL_DEFAULT_SPAN) is one piece, so
+    a blank in its WORD does not end the word: bash splits the WORD it
+    yields, not the span (measured with Git Bash 5.2.37: `g(){ git -C
+    <rc> commit $1; }; f(){ g ${1:- -n}; }; f` runs the commit in <rc>).
+    None for any other text, and with the mode off. Pure.
+    """
+    if _DEFAULT_EXPAND.get() is not True or not text.startswith("${", i):
+        return None
+    match = _CALL_DEFAULT_SPAN.match(text, i)
+    return None if match is None else match.end()
+
+
+def _call_words(text: str) -> "list | None":
+    """Return the words of a call's TEXT as bash splits them (S144-Q-384).
+
+    Each a (bash text, substitution kind) pair (_call_word_piece: the
+    kind of the word is "bare" if any piece is, else "dq" if any is);
+    None when a quote or a substitution does not close. Pure.
+    """
+    words = []
+    pieces = []
+    kind = ""
+    started = False
+    i = 0
+    while i < len(text):
+        if text[i].isspace():
+            if started:
+                words.append(("".join(pieces), kind))
+                pieces, kind, started = [], "", False
+            i += 1
+            continue
+        piece = _call_word_piece(text, i)
+        if piece is None:
+            return None
+        pieces.append(piece[0])
+        if piece[1] == "bare" or (piece[1] and not kind):
+            kind = piece[1]
+        started = True
+        i = piece[2]
+    if started:
+        words.append(("".join(pieces), kind))
+    return words
+
+
+def _call_raw_words(text: str) -> "list | None":
+    """Return TEXT's words as _call_words splits them, each its raw text.
+
+    S144-Q-425: the text of each word, quotes and escapes kept, so the
+    words joined by a blank split into the same words again; None when a
+    quote or a substitution does not close. Pure.
+    """
+    words = []
+    start = None
+    i = 0
+    while i < len(text):
+        if text[i].isspace():
+            if start is not None:
+                words.append(text[start:i])
+                start = None
+            i += 1
+            continue
+        piece = _call_word_piece(text, i)
+        if piece is None:
+            return None
+        if start is None:
+            start = i
+        i = piece[2]
+    if start is not None:
+        words.append(text[start:])
+    return words
+
+
+def _call_args_raw(text: str, raw: list, i: int) -> list:
+    """Return the raw words _call_args reads from TEXT (S144-Q-425).
+
+    RAW is _call_start's (_TOKEN) and I the index of the word that names
+    the call. Under _CALL_ARGS_SPLIT and _FUNC_CALL_WORDS: TEXT's
+    _call_raw_words when that split closes and agrees with RAW up to the
+    name; else RAW. Pure.
+    """
+    if (_CALL_ARGS_SPLIT.get() is not True
+            or _FUNC_CALL_WORDS.get() is not True):
+        return raw
+    split = _call_raw_words(text)
+    if split is None or split[:i + 1] != list(raw[:i + 1]):
+        return raw
+    return split
+
+
+def _call_args_split_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _CALL_ARGS_SPLIT.
+
+    S144-Q-425: only a COMMAND _func_args_hint names (a function head and
+    a positional or `$@` reference) that holds an escaped quote
+    (_ESCAPED_QUOTE) does. Pure.
+    """
+    return bool(_ESCAPED_QUOTE.search(command) and _func_args_hint(command))
+
+
+def _brace_group(text: str) -> "tuple | None":
+    """Return the first brace group outside quotes in TEXT (S144-Q-384).
+
+    (open, close, comma indexes) of the first `{` outside quotes and not
+    behind a `$`, or None when there is none or nothing closes it; the
+    commas are those outside quotes and nested braces. A nested `{` sets
+    the commas to None (bash's nested expansion is not read). Pure.
+    """
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if char in "'\"":
+            end = text.find(char, i + 1)
+            i = len(text) if end < 0 else end + 1
+            continue
+        if char == "{" and not (i and text[i - 1] == "$"):
+            break
+        i += 1
+    else:
+        return None
+    commas = []
+    j = i + 1
+    while j < len(text):
+        char = text[j]
+        if char in "'\"":
+            end = text.find(char, j + 1)
+            if end < 0:
+                return None
+            j = end + 1
+            continue
+        if char == "{":
+            commas = None
+        elif char == "}":
+            return i, j, commas
+        elif char == "," and commas is not None:
+            commas.append(j)
+        j += 1
+    return None
+
+
+def _call_braces(text: str) -> "list | None":
+    """Return TEXT's words after bash's comma brace expansion (S144-Q-384).
+
+    A group with a comma outside quotes gives one word per alternative,
+    in order, each read again for a later group; TEXT itself when it
+    holds no group. None when a group is nested: the count is unknown. A
+    group with no comma (`{-n}`, a sequence `{1..2}`) is left as it is,
+    so its `{` keeps the count unknown (_FUNC_ARGS_GLOB). Pure.
+    """
+    group = _brace_group(text)
+    if group is None:
+        return [text]
+    start, end, commas = group
+    if commas is None:
+        return None
+    if not commas:
+        return [text]
+    bounds = [start, *commas, end]
+    words = []
+    for left, right in itertools.pairwise(bounds):
+        more = _call_braces(text[:start] + text[left + 1:right]
+                            + text[end + 1:])
+        if more is None:
+            return None
+        words.extend(more)
+    return words
+
+
+def _func_words(variables: dict, args: tuple) -> tuple:
+    """Return the words a call passing ARGS binds and whether all are known.
+
+    S144-Q-361's reading: each raw word read with VARIABLES (_expand,
+    then _tokens, so an unquoted value splits), stopping at a word whose
+    count is unknown (an _UNSET value or a glob or brace character
+    outside quotes). S144-Q-384: under _FUNC_CALL_WORDS the words are
+    those _call_words splits from ARGS joined by a blank (the old reading
+    when it cannot), each brace-expanded (_call_braces) before that
+    reading; a word with a substitution is _UNSET, and one outside
+    double quotes stops the reading. Pure.
+    """
+    if _FUNC_CALL_WORDS.get() is True:
+        words = _call_words(" ".join(args))
+        if words is not None:
+            return _func_words_read(variables, words)
+    values = []
+    for raw in args:
+        expanded = _expand(raw, variables)
+        if _func_word_unknown(raw, expanded, variables):
+            return values, False
+        values.extend(_tokens(expanded))
+    return values, True
+
+
+def _func_words_read(variables: dict, words: list) -> tuple:
+    """Return _func_words's reading of WORDS (_call_words). Pure."""
+    values = []
+    for text, kind in words:
+        if kind:
+            values.append(_UNSET)
+            if kind == "bare":
+                return values, False
+            continue
+        braced = _call_braces(text)
+        if braced is None:
+            return values, False
+        for raw in braced:
+            expanded = _expand(raw, variables)
+            if _func_word_unknown(raw, expanded, variables):
+                return values, False
+            values.extend(_tokens(expanded))
+    return values, True
+
+
+def _func_word_unknown(raw: str, expanded: str, variables: dict) -> bool:
+    """Return whether call word RAW, read as EXPANDED, has an unknown count.
+
+    S144-Q-361: an _UNSET value, or a glob or brace character outside
+    quotes (_func_args_glob). S144-Q-454: or a reference to every
+    position that bash may pass as any number of words (_func_args_unread)
+    which EXPANDED still holds (_FUNC_ALL_HINT): no reading bound the
+    caller's count, so _expand kept it as text. Measured with Git Bash
+    5.2.37: `g(){ git -C <rc> commit $1; }; h(){ g $2; }; f(){ h "$@" -n;
+    }; f a b` passes `b`, not `-n`, so a later position is not known.
+    Pure.
+    """
+    return (_UNSET in expanded or _func_args_glob(raw, variables)
+            or (_FUNC_ALL_HINT.search(expanded) is not None
+                and _func_args_unread(raw)))
+
+
+def _func_args_unread(raw: str) -> bool:
+    """Return whether call word RAW holds a `$@` of any word count.
+
+    S144-Q-454: a `$@` / `${@...}` outside single quotes, or a `$*` /
+    `${*...}` outside any quotes (_FUNC_ARGS_UNREAD_REF), not behind a
+    backslash. Measured with Git Bash 5.2.37: a double-quoted `"$*"` is
+    always one word (`g(){ git -C <rc> commit $2; }; f(){ g "$*" -n; };
+    f` passes `-n` as `$2`), and a single-quoted or escaped reference is
+    literal text. Pure.
+    """
+    quote = ""
+    i = 0
+    while i < len(raw):
+        char = raw[i]
+        if quote == "'":
+            if char == "'":
+                quote = ""
+        elif char == "\\":
+            i += 2
+            continue
+        elif char == "'" and not quote:
+            quote = "'"
+        elif char == '"':
+            quote = "" if quote else '"'
+        elif char == "$":
+            ref = _FUNC_ARGS_UNREAD_REF.match(raw, i)
+            if ref is not None and (ref.group(1) == "@" or not quote):
+                return True
+        i += 1
+    return False
+
+
+def _func_args_glob(raw: str, variables: "dict | None" = None) -> bool:
+    """Return whether RAW, a call word, holds a glob or brace character.
+
+    S144-Q-361: one outside quotes (_FUNC_ARGS_GLOB) makes the word's
+    count unknown. S144-Q-427: under _FUNC_ARGS_PARAM a parameter
+    expansion the walk's expansion reads (_FUNC_ARGS_PARAM_REF) is read
+    as its default WORD, if any, first, so its `{` is none; and so is a
+    `$@` / `$*` / `${@}` / `${*}` (_FUNC_ARGS_ALL_REF) where VARIABLES
+    hold a bound count _func_all_text reads them with. S144-Q-446: and,
+    under _FUNC_CALL_SHIFT, a sliced `${@:N}` / `${*:N}`
+    (_FUNC_ARGS_FROM_REF), which _func_all_text then reads too
+    (S144-Q-448: a `${@:N:L}` length slice as well).
+    S144-Q-449: and, under _DEFAULT_EXPAND, a `${@:-WORD}` / `${@-WORD}`
+    (`*` too, _FUNC_ARGS_DEFAULT_REF), read as its WORD where bash reads
+    WORD for the count (_func_all_default_word: bash globs the word),
+    else as the positions. Pure.
+    """
+    if _FUNC_ARGS_PARAM.get() is True and "$" in raw:
+        raw = _FUNC_ARGS_PARAM_REF.sub(_func_args_param_word, raw)
+        if (variables is not None and _FUNC_ALL_COUNT in variables
+                and _FUNC_CALL_ALL.get() is True):
+            if _DEFAULT_EXPAND.get() is True:
+                # S144-Q-450: a form a `shift` moved, from its start on.
+                raw = _FUNC_ARGS_DEFAULT_REF.sub(
+                    lambda match: match.group(4) if _func_all_default_word(
+                        variables, match.group(3),
+                        int(match.group(2) or 1)) else "", raw)
+            every = (_FUNC_ARGS_FROM_REF if _FUNC_CALL_SHIFT.get() is True
+                     else _FUNC_ARGS_ALL_REF)
+            raw = every.sub("", raw)
+    return _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw)) is not None
+
+
+def _func_args_param_word(match: re.Match) -> str:
+    """Return what _func_args_glob reads for a _FUNC_ARGS_PARAM_REF MATCH.
+
+    S144-Q-427: nothing for a `${NAME}`; a default form's WORD under
+    _DEFAULT_EXPAND (S144-Q-429 reads it there); else the form itself,
+    unread, as before S144-Q-427. Pure.
+    """
+    word = match.group("pword")
+    if word is None:
+        return ""
+    if _DEFAULT_EXPAND.get() is True:
+        return word
+    return match.group(0)
+
+
+def _func_args_param_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _FUNC_ARGS_PARAM.
+
+    S144-Q-427: only with the mode on, and only a COMMAND _func_args_hint
+    names (a function head and a positional reference) that holds a `${`,
+    a `$*`, or a word that may move a body's positions (_FUNC_POS_MOVE:
+    S144-Q-382 reads a `shift` body's `$1` as `${2}`). Pure.
+    """
+    return bool(_FUNC_ARGS_PARAM.get() is True
+                and ("${" in command or "$*" in command
+                     or _FUNC_POS_MOVE.search(command))
+                and _func_args_hint(command))
+
+
+def _func_positions(variables: dict, args: tuple) -> dict:
+    """Return the positions a call passing ARGS binds (S144-Q-361).
+
+    The words _func_words reads; position n is the n-th word, empty past
+    the last, and unknown (_UNSET) past the last when a word's count is
+    unknown. S144-Q-453: a word past the 9th binds its position too
+    (measured with Git Bash 5.2.37: `g(){ git -C <rc> commit ${10}; }; g
+    1 2 3 4 5 6 7 8 9 -n` runs the commit in <rc>), and a position past 9
+    VARIABLES hold (a caller's call bound it) reads as one past the last
+    (bash binds a call's own positions only). Pure.
+    """
+    values, known = _func_words(variables, args)
+    fill = "" if known else _UNSET
+    bound = {key: values[n] if n < len(values) else fill
+             for n, key in enumerate(_FUNC_POSITIONS)}
+    for n in range(len(_FUNC_POSITIONS), len(values)):
+        bound[str(n + 1)] = values[n]
+    for key in variables:
+        if (key not in bound and isinstance(key, str)
+                and _FUNC_POS_PAST.fullmatch(key)):
+            bound[key] = fill
+    return bound
+
+
+def _func_bind(variables: dict, args: "tuple | None",
+               text: str = "") -> dict:
+    """Return VARIABLES with ARGS bound to the positions (S144-Q-361).
+
+    A copy (_func_positions); VARIABLES itself when ARGS is None. TEXT is
+    the body the call runs (_func_bound).
+    """
+    if args is None:
+        return variables
+    return {**variables, **_func_bound(variables, args, text)}
+
+
+def _func_bound(variables: dict, args: tuple, text: str = "") -> dict:
+    """Return what a call passing ARGS binds (S144-Q-361).
+
+    The positions (_func_positions); S144-Q-368: under _FUNC_CALL_ALL
+    their count too (_func_all_count, under _FUNC_ALL_COUNT). S144-Q-429:
+    the count also when TEXT, the body the call runs, reads a position in
+    a default form under _DEFAULT_EXPAND (_default_pos_unset reads it).
+    S144-Q-453: every position past 9 is unknown (_UNSET) when TEXT holds
+    a reference the walk would read as one where bash does not
+    (_FUNC_POS_DIGITS: `$10` is `${1}0`). Pure.
+    """
+    bound = _func_positions(variables, args)
+    if _FUNC_POS_DIGITS.search(text):
+        for key in bound:
+            if _FUNC_POS_PAST.fullmatch(key):
+                bound[key] = _UNSET
+    if _FUNC_CALL_ALL.get() is True or (
+            _DEFAULT_EXPAND.get() is True
+            and any(name.isdigit() for name in _default_names(text))):
+        bound[_FUNC_ALL_COUNT] = _func_all_count(variables, args)
+    return bound
+
+
+def _func_moves(statements: "tuple | list") -> bool:
+    """Return whether STATEMENTS may move their positions (S144-Q-361).
+
+    True when a _FUNC_POS_MOVE word stands in one, read with quotes
+    masked. S144-Q-455: under _FUNC_CALL_SHIFT not for a statement
+    _func_set_kept keeps. Pure.
+    """
+    for index, statement in enumerate(statements):
+        if not _FUNC_POS_MOVE.search(_QUOTED.sub("''", statement)):
+            continue
+        if (_FUNC_CALL_SHIFT.get() is True
+                and _func_set_kept(statements, index)):
+            continue
+        return True
+    return False
+
+
+def _func_set_kept(statements: "tuple | list", index: int) -> bool:
+    """Return whether STATEMENTS[INDEX] moves no position read (S144-Q-455).
+
+    True when, past its heads, it is an option-only `set`
+    (_FUNC_SET_OPTIONS, widened by S144-Q-458; S144-Q-460: or read word
+    by word, _func_set_option_words), or a readable `set -- WORDS`
+    (_func_set_words) in a body holding no loop word (_FUNC_SET_LOOP;
+    S144-Q-457: or read on the first pass, _func_set_first_pass) whose
+    later statements read no position as written (_FUNC_SET_LATER_REF).
+    Pure.
+    """
+    text = _past_heads(_bare(statements[index]))[0].strip()
+    if _func_set_option_only(text):
+        return True
+    return (_func_set_words(text) is not None
+            and _func_set_first_pass(statements, index)
+            and not any(_FUNC_SET_LATER_REF.search(statement)
+                        for statement in statements[index + 1:]))
+
+
+# S144-Q-457: True when STATEMENTS hold no loop word (_FUNC_SET_LOOP, as
+# S144-Q-455 read them), or when the statements before INDEX hold at most
+# one loop head word (_FUNC_SET_LOOP_HEAD) and no branch word
+# (_FUNC_SET_BRANCH), read with quotes masked: they run on the first pass
+# with the call's words, and only that pass is read. Pure.
+def _func_set_first_pass(statements: "tuple | list", index: int) -> bool:
+    """Return whether STATEMENTS[:INDEX] run once before the `set`."""
+    masked = [_QUOTED.sub("''", statement) for statement in statements]
+    if not any(_FUNC_SET_LOOP.search(statement) for statement in masked):
+        return True
+    before = masked[:index]
+    return (sum(len(_FUNC_SET_LOOP_HEAD.findall(statement))
+                for statement in before) <= 1
+            and not any(_FUNC_SET_BRANCH.search(statement)
+                        for statement in before))
+
+
+def _func_set_option_only(text: str) -> bool:
+    """Return whether TEXT is an option-only `set` (Q-455 to Q-461, Q-459)."""
+    return bool(_FUNC_SET_OPTIONS.fullmatch(text)
+                or _func_set_option_words(text))
+
+
+def _func_set_option_words(text: str) -> bool:
+    """Return whether TEXT is a `set` that moves no position (Q-460, Q-461)."""
+    words = re.split(r"[ \t]+", text.strip(" \t"))
+    if words[0] != "set" or not all(
+            _FUNC_SET_OPTION_WORD.fullmatch(word) for word in words[1:]):
+        return False
+    words = [word.replace("'", "").replace('"', "") for word in words[1:]]
+    return _func_set_refused(words) or _func_set_applied(words)
+
+
+def _func_set_flag(word: str) -> bool:
+    """Return whether WORD is a flag word to bash's check of set (Q-461)."""
+    return len(word) > 1 and word[0] in {"-", "+"}
+
+
+def _func_set_refused(words: list) -> bool:
+    """Return whether bash's check refuses set's WORDS up front (Q-461)."""
+    index = 0
+    while index < len(words) and _func_set_flag(words[index]):
+        word = words[index]
+        if word == "--":
+            return False
+        for place, letter in enumerate(word[1:], 1):
+            if letter not in _FUNC_SET_VALID_LETTERS:
+                return True
+            if letter == "o":
+                # `-oX` takes X; a bare `-o` takes a next non-flag word.
+                if (place == len(word) - 1 and index + 1 < len(words)
+                        and not _func_set_flag(words[index + 1])):
+                    index += 1
+                break
+        index += 1
+    return False
+
+
+def _func_set_applied(words: list) -> bool:
+    """Return whether set's WORDS, applied in turn, keep the positions."""
+    errexit = False
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word == "-":
+            return index == len(words) - 1
+        if word == "--" or word[:1] not in {"-", "+"}:
+            return False
+        index += 1
+        for letter in word[1:]:
+            name = None
+            if letter == "o":
+                name = words[index] if index < len(words) else ""
+                if name[:1] in {"", "-", "+"}:
+                    continue
+                index += 1
+            if name == "errexit" or letter == "e":
+                errexit = word[0] == "-"
+            elif letter in {"i", "r"} or (
+                    word[0] == "-" and (letter == "n" or name == "noexec")):
+                return False
+            elif (name not in _FUNC_SET_OPTION_NAMES
+                  and name not in {None, "noexec"}) or (
+                      letter not in _FUNC_SET_OPTION_LETTERS
+                      and letter != "n"):
+                # Bash refuses the `set` here, past its first check.
+                return not errexit
+    return True
+
+
+def _func_pos_refs(text: str) -> bool:
+    """Return whether TEXT reads a bound position (S144-Q-361).
+
+    S144-Q-453: `${N}` past 9 too, and a `$1` a digit follows (`$10`).
+    S144-Q-368: or, under _FUNC_CALL_ALL, every position (_func_all_refs).
+    S144-Q-429: or, under _DEFAULT_EXPAND, a position in a default form
+    (`${1:-WORD}`, _default_names; S144-Q-452: past 9 too,
+    _FUNC_DEFAULT_POS). S144-Q-449: or, under both, a
+    `${@:-WORD}` / `${@-WORD}` (`*` too; S144-Q-450: or one a `shift`
+    moved, _FUNC_ALL_DEFAULT_REFS_SCAN). Pure.
+    """
+    return (any(match.group(1) or match.group(2) or match.group(3)
+                for match in _FUNC_POS_REF.finditer(text))
+            or (_FUNC_CALL_ALL.get() is True and _func_all_refs(text))
+            or (_DEFAULT_EXPAND.get() is True
+                and any(_FUNC_DEFAULT_POS.fullmatch(name)
+                        for name in _default_names(text)))
+            or (_DEFAULT_EXPAND.get() is True and _FUNC_CALL_ALL.get() is True
+                and any(match.group(1) for match
+                        in _FUNC_ALL_DEFAULT_REFS_SCAN.finditer(text))))
+
+
+def _func_calls(state, statement, *, chained: bool = False):
     """S144-Q-330: update STATE (_func_call_state) for STATEMENT, the raw
     text of the walk's next statement, and return the name of the
-    defined function it calls, or None. As _func_frames: a
+    defined function it calls, or None. S144-Q-344: CHAINED tells
+    whether STATEMENT is chained to its neighbours (_func_chained); an
+    unconditional `return` is followed by _FUNC_RETURN_MARK in its body
+    (_func_return_mark). As _func_frames: a
     statement-leading `}` closes the innermost frame (a closed function
     body is DEFINED under its name, replacing an earlier one); function
     heads, `{` group openers (a function body when a lone head came just
     before) and keyword heads open frames in any order; a lone head waits
     for its `{`. The statement is kept, whole, in the innermost open
     function body (_bare at replay), so a body's own nested definition
-    stays out of the body that defines it. Only `{` bodies: a subshell
-    body (`f() ( ... )`) is none."""
+    stays out of the body that defines it. Only `{` bodies are "defs":
+    S144-Q-357 (a): under _FUNC_CALL_SUB a subshell body (`f() ( ... )`,
+    or a `(` after a lone head) opens a _SUB_FUNC frame, closed by the
+    `)` its statements leave unmatched (_func_sub_closes) and defined in
+    "subdefs"; a call to it is recorded as "subcall", and no name is
+    returned for it. S144-Q-351: under _FUNC_PS_CLOSE the
+    trailing `}`s of STATEMENT close frames too (_func_trailing_closes),
+    once it is kept without them in the innermost open body."""
     frames = state["frames"]
+    # S144-Q-357 (a): set below only for a statement that calls one
+    # (S144-Q-357 (c): and "parencall").
+    state["subcall"] = None
+    state["parencall"] = None
+    # S144-Q-379: set below only with "parencall" (_func_paren_record).
+    state["parenopen"] = None
+    # S144-Q-361: set below only for a statement that names a call.
+    state["args"] = None
+    # S144-Q-359: for the replay of a call STATEMENT makes.
+    state["chained"] = chained
     pending = None
     if frames and frames[-1][0] == "head":
         pending = frames.pop()[1]
@@ -3608,54 +7176,287 @@ def _func_calls(state, statement):
         if pending is not None:
             frames.append(("head", pending, None))
         return None
+    # S144-Q-369: the keyword-headed names, as _FUNC_PS_CASE says.
+    _func_ps_case_record(state, text)
     close = _BODY_CLOSE.match(text)
     if close is not None:
         if frames:
-            kind, name, body = frames.pop()
-            if kind == "func":
-                state["defs"][name] = tuple(body)
+            _func_define(state, *frames.pop())
         text = text[close.end():].strip()
-    text, opened = _past_heads(text)
+    # S144-Q-357 (a): a subshell body's `(` after a lone head.
+    sub = (_SUB_OPEN.match(text)
+           if pending is not None and _FUNC_CALL_SUB.get() is True
+           else None)
+    if sub is not None:
+        frames.append((_SUB_FUNC, pending, []))
+        text, pending = text[sub.end():], None
+    # S144-Q-470: and the function heads behind a subshell group's `(`.
+    text, opened, group, statement = _func_group_heads(frames, text,
+                                                       statement)
     for opened_kind, opened_name in opened:
         kind, name = opened_kind, opened_name
-        if kind == "group" and pending is not None:
+        if kind == "group" and name is None and pending is not None:
             kind, name = "func", pending
         pending = None
-        frames.append((kind, name, [] if kind == "func" else None))
+        frames.append((kind, name, [] if kind in _FUNC_BODY_KINDS
+                       else None))
     lone = _FUNC_LONE.fullmatch(text) if text else None
     if lone is not None and lone.group(2) not in _FUNC_RESERVED:
         frames.append(("head", lone.group(1) or lone.group(2), None))
         return None
     if not text:
         return None
+    # S144-Q-351: the trailing `}`s that close frames, as _FUNC_PS_CLOSE
+    # says; the body keeps the statement without them.
+    statement, cut, closes = _func_close_split(statement, text)
+    # S144-Q-352: and the closes of a statement inside a brace head.
+    closes, reopen = _ps_brace_frames(frames, text, closes)
+    text = cut
     for kind, _name, body in reversed(frames):
-        if kind == "func":
-            body.append(statement)
+        if kind in _FUNC_BODY_KINDS:
+            # S144-Q-360: a continuation of a split substitution as one.
+            body.append(_func_cont_entry(state, body, statement))
+            # S144-Q-382: read for moved positions and a `shift`.
+            _func_shift_entry(state, frames, body, text, chained=chained)
+            body.extend(_func_return_mark(frames, body, text,
+                                          chained=chained))
             break
-    name = _call_name(text)
+    _func_close_frames(state, closes)
+    frames.extend([("group", _PS_BRACE_FRAME, None)] * reopen)
+    # S144-Q-357 (a): a no-op with no subshell body open (always while
+    # _FUNC_CALL_SUB is not True: none opens).
+    _func_sub_closes(state, text)
+    # S144-Q-357 (b): the call's prefix words, for _func_call_read.
+    lead, name = _call_parts(text)
+    state["prefix"] = lead
+    # S144-Q-361: and the words it passes (None with the mode off).
+    state["args"] = _call_args(text)
+    # S144-Q-357 (a): a subshell body it calls, for _func_call_read (no
+    # name is returned for it: a call replays none, S144-Q-330).
+    state["subcall"] = (name if name in state.get("subdefs", {})
+                        else None)
+    # S144-Q-357 (c): a call inside `( ... )`, for _func_call_read (no
+    # name is returned for it: a subshell keeps no assignment).
+    # S144-Q-369: a call in another case, as _FUNC_PS_CASE says (read
+    # before the paren record, which names no call STATEMENT itself makes).
+    name = _func_ps_case_name(state, name)
+    _func_paren_record(state, group + text, name)
     return name if name in state["defs"] else None
 
 
-def _func_replay(state, name, variables, depth=0):
+def _func_group_heads(frames: list, text: str, statement: str) -> tuple:
+    """Return TEXT past its heads, and a subshell group's `(` (S144-Q-470).
+
+    TEXT is a stripped STATEMENT. (text, opened) is _past_heads' answer;
+    then, under _FUNC_CALL_WORDS, with no body open in FRAMES and no head
+    opened in front, a text opening with a subshell `(`
+    (_paren_lead_strip) and a function head behind it (`(f(){ :`) is read
+    past both, so the head opens its frame as a head at the statement's
+    start does. Returns (the text, the frames opened, the parens and
+    blanks cut, STATEMENT without them, so a body keeps `f(){ :`). The
+    group scope (_func_group_scope) drops the definition when the group
+    ends. Measured with Git Bash 5.2.37: `f(){ git -C <rc> commit $1; };
+    (f(){ :; }; f -n)` runs no commit. Pure.
+    """
+    text, opened = _past_heads(text)
+    if (_FUNC_CALL_WORDS.get() is not True or opened
+            or any(kind in _FUNC_BODY_KINDS for kind, _name, _body in frames)):
+        return text, opened, "", statement
+    inner, count = _paren_lead_strip(text)
+    rest, more = _past_heads(inner)
+    if not count or not any(kind == "func" for kind, _name in more):
+        return text, opened, "", statement
+    group = text[:len(text) - len(inner)]
+    return rest, more, group, statement.lstrip()[len(group):]
+
+
+def _func_child_piece(raw: str, begin: int, stop: int) -> bool:
+    """Return whether bash runs RAW[BEGIN:STOP] in a child (S144-Q-465).
+
+    S144-Q-465 (c): True when the piece comes before a `|` or `&` that is
+    no `||`, `&&` or `&>`: a pipeline element that is not the last, or a
+    background job, which bash always forks for, so a definition its call
+    makes stays in the child. The LAST element of a pipeline (after a
+    `|`) is no child here: under `shopt -s lastpipe` (set in the command,
+    a sourced file or BASH_ENV) bash runs it in the parent, which the
+    text cannot rule out (fail closed). Nor is a piece that is not flat
+    (_func_flat; `{` / `}` or `[` / `]` unbalanced) or that ends in a
+    backslash: the `|` or `&` after it may sit inside a substitution, an
+    expansion, arithmetic or an escape (`f $(a | b)`, `f ${x:-a|b}`, an
+    escaped `|`), where bash keeps the call in the parent.
+    S144-Q-467 (a): nor is a piece holding a quote character (`'`, `"`,
+    so `$'` too): _QUOTED does not read a `$'...'` word holding an
+    escaped quote as bash does (one word, so bash runs the call in the
+    parent), so the `|` or `&` after such a piece may sit inside a
+    quote (fail closed; a
+    quoted piece is S144-Q-467 (b)). Nor is a piece holding a `#`: the
+    walk does not drop a comment, so the `|` or `&` after `f #` may sit
+    in one (`f #| cat` runs f in the parent).
+    Pure.
+    """
+    tail = raw[stop:].lstrip(" \t")
+    if (not tail.startswith(("|", "&"))
+            or tail.startswith(("||", "&&", "&>"))):
+        return False
+    piece = raw[begin:stop]
+    return (not any(c in piece for c in "'\"#") and _func_flat(piece)
+            and not piece.rstrip().endswith("\\")
+            and piece.count("{") == piece.count("}")
+            and piece.count("[") == piece.count("]"))
+
+
+def _func_redef_note(state: dict, name: "str | None", *,
+                     child: bool = False) -> None:
+    """Note in STATE a call of NAME that runs a redefinition (S144-Q-428).
+
+    Under _FUNC_SELF_REDEF, a call (_func_calls' answer, NAME) of a name
+    STATE defines and holds a redefinition of ("redefs"), made outside
+    every body being defined (bash runs it, and so the nested
+    definition), sets "redefnext" for _func_redef_apply, which the next
+    _func_call_read runs first. S144-Q-445: so does a call of a name
+    whose body defines another name's body ("xredefs"). S144-Q-464 (c):
+    and a call of a name whose body calls a runner (both read by
+    _func_redef_runner). S144-Q-465 (c): a CHILD call (_func_child_piece:
+    bash runs it in a pipeline element before the last, or the
+    background) sets nothing, since the parent keeps the outer body.
+    Pure but for STATE.
+    """
+    if child:
+        return
+    if (_FUNC_SELF_REDEF.get() is True and name in state["defs"]
+            and (name in state.get("redefs", {})
+                 or _func_redef_runner(state, name))
+            and not any(kind in _FUNC_BODY_KINDS
+                        for kind, _name, _body in state["frames"])):
+        state["redefnext"] = name
+
+
+def _func_redef_apply(state: dict) -> None:
+    """Define the inner body a call left pending in STATE (S144-Q-428).
+
+    A call of a name whose body redefines it ("redefnext", set by
+    _func_redef_note) leaves the inner body ("redefs") defined under the name
+    for every statement after the call (bash ran the nested definition),
+    and the name holds no redefinition any more. S144-Q-445: each body
+    the name's body defines under another name ("xredefs") is defined
+    under that name too; the name keeps them (each call defines them
+    again). S144-Q-464 (c): then what each runner the name's body calls
+    defines, in order (_func_redef_effect). Pure but for STATE.
+    """
+    name = state.pop("redefnext", None)
+    if name is None:
+        return
+    out = _func_redef_effect(state, name)
+    for target, body in out["defs"].items():
+        if state["defs"].get(target) is not body:
+            state["defs"][target] = body
+            state.setdefault("subdefs", {}).pop(target, None)
+    # S144-Q-465 (a): and the records each defined body holds.
+    for key in ("redefs", "xredefs", "recs"):
+        state[key] = out[key]
+
+
+def _func_replay(state, name, variables, depth=0,
+                 place: "dict | None" = None):
     """S144-Q-330: record into VARIABLES, in order, the assignments of the
     body STATE defines for NAME, as the walk records a statement's
     (_assigned, then a keyword head, then a function head); a call in it
     replays its own body. A function-local declaration (`local`, and
     `declare` / `typeset` without `-g`: _FUNC_LOCAL_DECLARE) is not
-    replayed. Nothing past _FUNC_CALL_DEPTH."""
+    replayed. Nothing past _FUNC_CALL_DEPTH. S144-Q-359: PLACE, when
+    given (_func_replay_placed), is moved by each directory statement of
+    the body, in order with the assignments (_func_cd_step); at
+    _FUNC_CALL_DEPTH it is left unknown when any body STATE defines names
+    a directory word (the bodies not read may move it). S144-Q-361: a
+    call that binds no words (_func_replay_bound reads one that does)."""
+    _func_replay_bound(state, (name, None), variables, depth, place)
+
+
+def _func_replay_bound(state: dict, call: tuple, variables: dict,
+                       depth: int = 0,
+                       place: "dict | None" = None) -> None:
+    """Replay CALL, (name, args), into VARIABLES, as _func_replay.
+
+    S144-Q-361: ARGS, when not None (the raw words the call passes,
+    _call_args), are bound to the positions while the body is read
+    (_func_replay_bind) and the caller's restored after it; a call in
+    the body binds its own words.
+    """
+    name, args = call
     if depth >= _FUNC_CALL_DEPTH:
+        # S144-Q-360: a continuation entry as its bare piece.
+        if place is not None and any(
+                _FUNC_CALL_CD_HINT.search(_func_entry(entry))
+                for body in state["defs"].values() for entry in body):
+            place.update(here=None, moved=True)
         return
-    for statement in state["defs"].get(name, ()):
+    statements = _func_statements(state, name)
+    # S144-Q-359: a body that is not flat may skip a cd or run it in a
+    # child (_func_flat, as S144-Q-344 reads a `return`).
+    flat = place is None or all(_func_flat(entry) for entry in statements)
+    # S144-Q-361: the caller's positions, restored after the body.
+    saved = _func_replay_bind(variables, statements, args)
+    try:
+        # S144-Q-381: the loop reads no piece a split substitution runs.
+        _func_replay_body(state, _func_replay_view(
+            _func_statements(state, name, marks=True)), variables, depth,
+                          (place, flat))
+    finally:
+        for key, value in saved.items():
+            if value is _FUNC_POS_NONE:
+                variables.pop(key, None)
+            else:
+                variables[key] = value
+
+
+def _func_replay_bind(variables: dict, statements: tuple,
+                      args: "tuple | None") -> dict:
+    """Bind ARGS to the positions in VARIABLES; return what they held.
+
+    S144-Q-361: nothing is bound (an empty answer) when ARGS is None,
+    STATEMENTS read no position outside single quotes (_func_pos_refs:
+    _assigned reads a value's `$` inside them too, so `C='$1'` would
+    hold the word passed) or may move their positions (_func_moves);
+    else each position's caller value, _FUNC_POS_NONE for one it held
+    none for.
+    """
+    if (args is None or not _func_pos_refs("\n".join(statements))
+            or _func_moves(statements)):
+        return {}
+    # S144-Q-368: and their count (_func_bound).
+    bound = _func_bound(variables, args, "\n".join(statements))
+    saved = {key: variables.get(key, _FUNC_POS_NONE) for key in bound}
+    variables.update(bound)
+    return saved
+
+
+def _func_replay_body(state: dict, statements: tuple, variables: dict,
+                      depth: int, where: tuple) -> None:
+    """Replay STATEMENTS, one called body, into VARIABLES (S144-Q-330).
+
+    S144-Q-361: _func_replay's loop, cut out so the positions
+    _func_replay_bound binds are restored around it; WHERE is (place,
+    flat) as it reads them, and a call in the body passes its own words
+    (_call_args).
+    """
+    place, flat = where
+    # S144-Q-344: nothing past an unconditional `return`.
+    for statement in statements:
         bare = _bare(statement)
         if not bare:
             continue
-        # Its text past every head is NAME's own: a nested body's
+        # Its text past every head is the body's own: a nested body's
         # statements are kept in that body only (_func_calls).
         rest, _opened = _past_heads(bare)
-        called = _call_name(rest)
+        # S144-Q-369: a call in another case, as _FUNC_PS_CASE says.
+        called = _func_ps_case_name(state, _call_name(rest))
         if called in state["defs"]:
-            _func_replay(state, called, variables, depth + 1)
+            # S144-Q-361: with the words this call passes.
+            _func_replay_bound(state, (called, _call_args(rest)),
+                               variables, depth + 1, place)
             continue
+        if place is not None:
+            _func_cd_step(place, statement, variables, flat=flat)
         if _FUNC_LOCAL_DECLARE.search(rest):
             read = _declare_reads(rest, local=True)
             if read is not None and "g" not in read[0]:
@@ -3663,6 +7464,1926 @@ def _func_replay(state, name, variables, depth=0):
         if (not _assigned(bare, variables)
                 and not _keyword_assigned(bare, variables)):
             _func_assigned(bare, variables)
+
+
+# S144-Q-359: whether the placement walk's replay of a call (S144-Q-330)
+# also moves the walk's directory by the cd / pushd / popd statements of
+# the body it runs (`g(){ cd <rc>; }; C='git commit -n'; g; $C`: measured
+# with Git Bash 5.2.37, bash runs the held command in <rc>: a `{` body
+# runs in the calling shell). The directory after the call is unknown
+# (None) when the call statement is chained (_func_chained: a child, or a
+# call that may not run) or the move is not one the walk can follow
+# (_func_cd_step). Read only by _placed_reading: _has_bypass tracks no
+# directory, so it needs no OR layer and no memo key; _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_cd). True reads it; False never (the walk before
+# S144-Q-359).
+_FUNC_CALL_CD = contextvars.ContextVar("stop_claim_gate_func_call_cd",
+                                       default=True)
+# S144-Q-359: a directory word (_DIR_WORDS) standing as a word.
+_FUNC_CALL_CD_HINT = re.compile(
+    r"(?i)(?<![\w-])(?:cd|chdir|pushd|popd|set-location|sl|push-location"
+    r"|pop-location)(?![\w-])")
+
+
+def _func_call_cd_hint(command: str) -> bool:
+    """Return whether COMMAND may move its directory in a called body.
+
+    S144-Q-359: only such a command (a function head, _func_head_hint,
+    and a _FUNC_CALL_CD_HINT word) reads differently under
+    _FUNC_CALL_CD. Pure.
+    """
+    return bool(_func_head_hint(command)
+                and _FUNC_CALL_CD_HINT.search(command))
+
+
+# S144-Q-378: whether a statement inside a function body (S144-Q-331
+# _func_frames: a `{` body or an S144-Q-340 subshell body) moves no
+# directory in the placement walk, since bash and PowerShell run a body
+# at its call, never at its definition (S144-Q-359 replays it there).
+# Measured with Git Bash 5.2.37 and Windows PowerShell 5.1: `cd ../rc;
+# g(){ true; cd ../other; }; git commit -n` runs the commit in rc; the
+# walk read the body's cd where it stands and placed it in other (a MISS
+# at RC, fail open), and `g(){ cd ..; cd rc; }; g; git commit -n` was
+# replayed from the wrong place. Read only by _placed_reading:
+# _has_bypass tracks no directory, so it needs no OR layer and no memo
+# key; _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer, _bypass_targets_func_body_cd), so the definition-time
+# over-count `g(){ true; cd ../rc; }; git commit -n` keeps its count.
+# True reads it; False never (the walk before S144-Q-378).
+_FUNC_BODY_CD = contextvars.ContextVar("stop_claim_gate_func_body_cd",
+                                       default=True)
+
+
+def _func_body_cd_hint(command: str) -> bool:
+    """Return whether COMMAND may move its directory inside a body.
+
+    S144-Q-378: only such a command (_func_call_cd_hint: a function head
+    and a directory word) reads differently under _FUNC_BODY_CD. Pure.
+    """
+    # Not through _func_call_cd_hint: a walk with _FUNC_CALL_CD off reads
+    # no hint of it (its own layer's promise).
+    return bool(_func_head_hint(command)
+                and _FUNC_CALL_CD_HINT.search(command))
+
+
+# S144-Q-386: whether _bypass_targets also keeps the targets the
+# call-time body walk (S144-Q-342, _func_body_placed: the body's text
+# walked from the walk's directory AT THE CALL) places for a COMMAND
+# that may move a directory (_func_body_place_hint), not only for one
+# that reads a held value (_func_call_body_hint). Measured with Git Bash
+# 5.2.37 (each twin touched a RAN file, run from <tmp>/caller): `f(){ cd ../rc;
+# git commit -n; }; f` and `f(){ eval 'cd ../rc'; git commit -n; }; f`
+# run the commit in rc, and so does `f(){ git commit -n; }; cd ../rc; f`;
+# the walk placed each body commit only where the definition stands
+# (S144-Q-378: a body cd moves nothing there), in the caller (a MISS at
+# RC, fail open). The targets come from ONE walk with every reading on
+# (_func_body_call_targets: only those _func_body_placed adds), never
+# from a layer's base walk: a base with a directory reading off starts
+# the call-time walk from the wrong place (in the S144-Q-378 base, `f(){
+# git commit -n; cd ../rc; }; f` reached its call in rc, an over-count;
+# verifier round 2). Read only by the OUTERMOST layer,
+# _bypass_targets_func_body_place, which keeps the answer without it as
+# its prefix (so the definition-time over-count `cd ../rc; f(){ cd
+# ../other; git commit -n; }; f` keeps its count) and appends no None: a
+# body cd the call-time walk cannot follow keeps the answer before
+# (S144-Q-414), and so does a command with a cd the S144-Q-359 replay
+# does not follow (a subshell, a pipe, the background:
+# _func_body_place_followed), which the call-time walk would read as
+# moving (an over-count; verifier round 1). _has_bypass places nothing,
+# so it needs no OR layer and no memo key. True reads it; False never
+# (the walk before S144-Q-386).
+_FUNC_BODY_PLACE = contextvars.ContextVar("stop_claim_gate_func_body_place",
+                                          default=True)
+# S144-Q-386: the list _func_body_placed records the targets of each
+# call-time body walk in, while _func_body_call_targets walks (None: not
+# recording).
+_FUNC_BODY_SEEN = contextvars.ContextVar("stop_claim_gate_func_body_seen",
+                                         default=None)
+
+
+def _func_body_place_hint(command: str) -> bool:
+    """Return whether COMMAND may place a called body's commit elsewhere.
+
+    S144-Q-386: only such a command (a function head, _func_head_hint,
+    and a _FUNC_CALL_CD_HINT word) reads differently under
+    _FUNC_BODY_PLACE, and only when each of its directory statements is
+    one the S144-Q-359 replay follows (_func_body_place_followed): the
+    call-time walk reads a cd in a child (`f(){ (cd ../rc); git commit
+    -n; }; f`: measured with Git Bash 5.2.37, the commit runs in the
+    caller) as moving, so such a command keeps the answer before. Pure.
+    """
+    if not (_func_head_hint(command)
+            and _FUNC_CALL_CD_HINT.search(command)):
+        return False
+    return _func_body_place_followed(command)
+
+
+# S144-Q-386: a `}` or `)` that a pipe or a background `&` follows (a
+# group or subshell run in a child, `{ cd ../rc; } | true`), not `||` or
+# `&&`.
+_FUNC_BODY_PLACE_CHILD = re.compile(r"[})][ \t]*(?:\|(?!\|)|&(?!&))")
+
+
+def _func_body_place_followed(command: str) -> bool:
+    """Return whether each directory statement of COMMAND is followed.
+
+    S144-Q-386: False when a group or subshell close is piped or put in
+    the background (_FUNC_BODY_PLACE_CHILD), or a statement holding a
+    _FUNC_CALL_CD_HINT word moves the directory in a way the S144-Q-359
+    replay cannot follow (_func_cd_step leaves it unknown: a paren, a
+    backtick, a keyword or prefix head) or is chained (_func_chained: a
+    pipe, a background `&`, or after `&&` / `||`). Pure.
+    """
+    if _FUNC_BODY_PLACE_CHILD.search(command):
+        return False
+    for begin, stop in _statement_spans(command):
+        text = command[begin:stop]
+        if not _FUNC_CALL_CD_HINT.search(text):
+            continue
+        place = {"here": ".", "moved": False}
+        _func_cd_step(place, text, {}, flat=True)
+        if place["moved"] and (place["here"] is None
+                               or _func_chained(command, begin, stop)):
+            return False
+    return True
+
+
+# S144-Q-379: whether the placement walk also replays a call made in the
+# statement a subshell `(` opens and leaves open (`(g`, recorded as
+# "parencall" by S144-Q-357 (c), which returns no name for it) as it
+# replays a named call (S144-Q-359: the body's cd and assignments), and
+# puts its directory back to what it was before that statement once a
+# later statement closes the subshell (leaves fewer parens open than
+# "parenopen"). Measured with Git Bash 5.2.37: `g(){ cd ../rc; };
+# C='git commit -n'; (g; $C)` runs the commit in rc, and `(g; true); git
+# commit -n` in the caller; the walk kept the caller's directory inside
+# the subshell (a MISS at RC, fail open). A subshell body's call moves
+# nothing (its cd never leaves it). The call is recorded whether
+# _FUNC_PAREN_CALL is on or not (_func_paren_open): that mode's own layer
+# walks only a command holding a `$`. Read only by _placed_reading, and
+# only while _FUNC_CALL and _FUNC_CALL_CD are on (with no cd replay the
+# call would replay assignments only): _has_bypass tracks no
+# directory, so it needs no OR layer and no memo key; _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_paren_cd). True reads it; False never (the walk
+# before S144-Q-379).
+_FUNC_PAREN_CD = contextvars.ContextVar("stop_claim_gate_func_paren_cd",
+                                        default=True)
+# S144-Q-379: a `(` that may open a subshell (not `$(`, `<(`, `>(`, `=(`
+# or `@(`, not a `NAME()` head's `( )`). Wider than
+# _FUNC_PAREN_CALL_HINT: a `{` or a keyword may follow it (`( { g; };
+# ... )`).
+_FUNC_PAREN_CD_HINT = re.compile(r"(?<![$<>=@])\((?![ \t]*\))")
+
+
+def _func_paren_cd_hint(command: str) -> bool:
+    """Return whether COMMAND may move its directory in a paren call.
+
+    S144-Q-379: only such a command (a function head, a _FUNC_CALL_CD_HINT
+    word and a _FUNC_PAREN_CD_HINT match) reads differently under
+    _FUNC_PAREN_CD. Pure.
+    """
+    return bool(_func_head_hint(command)
+                and _FUNC_CALL_CD_HINT.search(command)
+                and _FUNC_PAREN_CD_HINT.search(command))
+
+
+def _func_body_frames(frames: list, statement: str) -> bool:
+    """Return _func_frames(FRAMES, STATEMENT) with subshell bodies read.
+
+    S144-Q-378: a subshell body (`g() ( ... )`, S144-Q-340) is a function
+    body whether or not the walk's own frames read one (_FUNC_SUBSHELL
+    runs only for a command holding an `=`), since bash runs neither kind
+    at its definition.
+    """
+    token = _FUNC_SUBSHELL.set(True)
+    try:
+        return _func_frames(frames, statement)
+    finally:
+        _FUNC_SUBSHELL.reset(token)
+
+
+def _func_replay_placed(state: dict, name: str, variables: dict,
+                        here: "str | None") -> "str | None":
+    """Replay NAME's call (_func_replay) and return the directory after it.
+
+    S144-Q-359, as _FUNC_CALL_CD says: HERE moved by the body's directory
+    statements, HERE when it holds none, and None when it holds one and
+    the call statement is chained (STATE["chained"], recorded by
+    _func_calls). With the mode off: the replay alone, and HERE.
+    """
+    # S144-Q-361: with the words the call passes (None: binds none).
+    args = state.get("args")
+    if _FUNC_CALL_CD.get() is not True:
+        _func_replay_bound(state, (name, args), variables)
+        return here
+    place = {"here": here, "moved": False}
+    _func_replay_bound(state, (name, args), variables, place=place)
+    if not place["moved"]:
+        return here
+    return None if state.get("chained") else place["here"]
+
+
+def _func_cd_step(place: dict, statement: str, variables: dict, *,
+                  flat: bool) -> None:
+    """Move PLACE by STATEMENT, one statement of a called body (S144-Q-359).
+
+    A statement whose words (past its heads, with VARIABLES) are a cd or
+    pushd with a directory word moves PLACE["here"] there (_join, as the
+    walk's own cd); any other statement a directory word heads in some
+    reading (_keyword_readings), or behind a prefix (_prefixed_cd), leaves
+    it unknown (None), and so does a cd when the body is not FLAT or the
+    statement holds a paren or backtick past its heads (a subshell). Each
+    sets PLACE["moved"].
+    """
+    raw, _opened = _past_heads(statement.strip())
+    words = _tokens(_expand(_bare(raw), variables))
+    if not words:
+        return
+    readings = _keyword_readings(words)
+    prefixed = _prefixed_cd(readings)
+    if not prefixed and not any(reading and reading[0].lower() in _DIR_WORDS
+                                for reading in readings):
+        return
+    place["moved"] = True
+    # S144-Q-434: a plain cd, split out so the test stays under PLR0916.
+    plain_cd = (flat and not prefixed and readings == [words]
+                and words[0].lower() in _CD_WORDS)
+    if not plain_cd or "`" in raw or _paren_marks(raw):
+        place["here"] = None
+        return
+    path = next((w for w in words[1:] if not w.startswith("-")), None)
+    place["here"] = (_join(place["here"], path) if path is not None
+                     else None)
+
+
+# S144-Q-344: whether a call stops reading the body it calls at an
+# unconditional `return` (_func_return_mark), so a statement bash never
+# runs is not read (`f(){ C='git -C <rc> commit -n'; return; C=x; }; C=x;
+# f; $C` runs the commit). True stops there; False never (the walk
+# before S144-Q-344: no mark is recorded). It moves only the S144-Q-330
+# replay and the S144-Q-342 body text, whose own layers keep the answer
+# before them as the prefix, so it needs no layer of its own.
+_FUNC_RETURN = contextvars.ContextVar("stop_claim_gate_func_return",
+                                      default=True)
+# S144-Q-344: the body entry recorded after an unconditional `return`
+# (no statement can be so spelled, as _FUNC_SUB_KEY).
+_FUNC_RETURN_MARK = "\x00return\x00"
+# S144-Q-344: the `return` statements read (past their heads): none, a
+# number or `$?` as its status, and no redirection (measured: each
+# returns).
+_FUNC_RETURN_WORD = re.compile(r"return(?:[ \t]+(?:-?\d+|\$\?))?[ \t]*")
+# S144-Q-344: the words that make a body statement compound (a `return`
+# after one may be one bash skips: `if false; then return; fi`), plus
+# `!` and `time`.
+_FUNC_COMPOUND_WORDS = frozenset({
+    "if", "then", "elif", "else", "fi", "case", "esac", "in", "while",
+    "until", "for", "select", "do", "done", "coproc", "!", "time"})
+# S144-Q-344: a word of a quote-masked statement, for _func_flat.
+_FUNC_FLAT_WORD = re.compile(r"[^\s;&|()<>]+")
+# S144-Q-360: whether a function body keeps, as a continuation entry, a
+# piece that starts inside a substitution an earlier piece of the reading
+# opened and a statement break split (REACH, S144-Q-283 (a)), so the body
+# text glues it back onto the statement it continues (`g(){ $C; };
+# C='git -C <rc> commit -n'; h(){ r=$(true; g); }; h`: measured with Git
+# Bash 5.2.37, bash runs the commit; the body text was `r=$(true` and
+# g's `$C` on two lines). Only _func_body_text reads a continuation as
+# one; every other reader of a body reads its bare piece (_func_entry),
+# as before. True keeps it; False never (the walk before S144-Q-360). It
+# moves _has_bypass, so the memo key reads it; _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_split).
+_FUNC_SPLIT_BODY = contextvars.ContextVar("stop_claim_gate_func_split_body",
+                                          default=True)
+# S144-Q-360: a continuation entry is the mark, the separator before its
+# piece, the mark again and the piece (no statement can be so spelled, as
+# _FUNC_RETURN_MARK).
+_FUNC_CONT_MARK = "\x00cont\x00"
+
+
+def _func_entry(entry: str) -> str:
+    """Return the statement a body ENTRY holds (S144-Q-360).
+
+    A continuation entry's piece, without its mark and separator; any
+    other ENTRY as it is. Pure.
+    """
+    if not entry.startswith(_FUNC_CONT_MARK):
+        return entry
+    return entry.split(_FUNC_CONT_MARK, 2)[2]
+
+
+def _func_cont_entry(state: dict, body: list, statement: str) -> str:
+    """Return the entry BODY keeps for STATEMENT (S144-Q-360).
+
+    A continuation entry (_FUNC_CONT_MARK) when the mode is on, STATE's
+    "link" (the separator _inside_split records for a piece that
+    continues a split substitution) is set and BODY already holds an
+    entry (the statement the piece continues); else STATEMENT. Pure.
+    """
+    link = state.get("link")
+    if link is None or not body or _FUNC_SPLIT_BODY.get() is not True:
+        return statement
+    return f"{_FUNC_CONT_MARK}{link}{_FUNC_CONT_MARK}{statement}"
+
+
+def _func_keep_cont(state: dict, piece: str) -> None:
+    """Keep PIECE in STATE's innermost open function body (S144-Q-360).
+
+    For a piece a split body's walk skips (_IN_SPLIT): kept only as a
+    continuation entry (_func_cont_entry), as _func_calls keeps a
+    statement it reads; nothing else of STATE moves.
+    """
+    for kind, _name, body in reversed(state["frames"]):
+        if kind in _FUNC_BODY_KINDS:
+            entry = _func_cont_entry(state, body, piece)
+            if entry != piece:
+                body.append(entry)
+            return
+
+
+# S144-Q-381: whether what a split substitution runs (the pieces a
+# statement break cuts inside a `$( ... )` or backtick body, S144-Q-283
+# (a)) keeps its assignments in that substitution, as bash's subshell
+# does: (1) the walks put back, at the first piece past a split body's
+# reach, the variables they held at the first piece inside it
+# (_split_scope), and (2) the S144-Q-330 call replay skips a body's
+# continuation entries (S144-Q-360) up to the close of the substitution
+# their chain opened (_func_replay_view). Measured with Git Bash 5.2.37:
+# `C='git -C <rc> commit -n'; r=$(true; C=x); $C` and `g(){ $C; };
+# C='git -C <rc> commit -n'; h(){ r=$(true; C=x); }; h; g` run the commit
+# in rc; the walk read `C=x)` as a caller assignment (a MISS at RC, fail
+# open). The directory is not scoped (a cd there still moves the walk,
+# as before), and the replay's cd flatness and position binding still
+# read every bare piece. It moves _has_bypass, so the memo key reads it
+# and _has_bypass ORs the walk without it (OUTERMOST,
+# _has_bypass_split_subshell); _bypass_targets keeps the answer without
+# it as its prefix (the OUTERMOST layer, _bypass_targets_split_subshell).
+# True reads it; False never (the walk before S144-Q-381).
+_SPLIT_SUBSHELL = contextvars.ContextVar(
+    "stop_claim_gate_split_subshell", default=True)
+
+
+# S144-Q-381: a `$(` or backtick opener and the text up to the next `)`
+# or backtick (non-overlapping, so the hint stays linear), and a
+# statement break in it.
+_SPLIT_SUBSHELL_SEGMENT = re.compile(r"(?:\$\(|`)([^`)]*)")
+_SPLIT_SUBSHELL_BREAK = re.compile(r"[;&|\n]")
+
+
+def _split_subshell_hint(command: str) -> bool:
+    """Return whether COMMAND may read differently under _SPLIT_SUBSHELL.
+
+    S144-Q-381: only such a command does: it holds an `=`, and some
+    substitution segment (_SPLIT_SUBSHELL_SEGMENT) holds a statement
+    break followed by an `=` (an assignment a split piece makes), or a
+    statement break while COMMAND has a function head (a call or body
+    piece the replay reads). Linear. Pure.
+    """
+    if "=" not in command or ("$(" not in command and "`" not in command):
+        return False
+    func = None
+    for match in _SPLIT_SUBSHELL_SEGMENT.finditer(command):
+        body = match.group(1)
+        cut = _SPLIT_SUBSHELL_BREAK.search(body)
+        if cut is None:
+            continue
+        if "=" in body[cut.end():]:
+            return True
+        if func is None:
+            func = _func_head_hint(command)
+        if func:
+            return True
+    return False
+
+
+def _split_reach(variables: dict) -> list:
+    """Return a fresh REACH for a walk reading VARIABLES.
+
+    S144-Q-283 (a): items 0-4 are _split_bodies' ([0, False] and three
+    slots it fills). S144-Q-381: item 5 is VARIABLES, the walk's own
+    dict, and item 6 the copy _split_scope keeps (None outside a split
+    body's reach).
+    """
+    return [0, False, None, None, None, variables, None]
+
+
+def _split_scope(begin: int, reach: list) -> None:
+    """Scope the walk's variables for its piece at BEGIN (S144-Q-381).
+
+    As _SPLIT_SUBSHELL says: at the first piece inside a split body's
+    REACH (S144-Q-283 (a): BEGIN before REACH[0]) a copy of the walk's
+    variables (REACH[5]) is kept in REACH[6]; the pieces inside read and
+    assign the walk's dict as before; the first piece past the reach puts
+    the kept values back into it, in place, so whatever a split piece
+    assigned is dropped. Nothing with the mode off or for a REACH
+    _split_reach did not make.
+    """
+    # Item 6 is _split_reach's own (_split_bodies fills items 2-4 only).
+    if _SPLIT_SUBSHELL.get() is not True or not reach[6:]:
+        return
+    within = begin < reach[0]
+    if within and reach[6] is None:
+        reach[6] = dict(reach[5])
+    elif not within and reach[6] is not None:
+        reach[5].clear()
+        reach[5].update(reach[6])
+        reach[6] = None
+
+
+def _func_split_scan(text: str, stack: tuple) -> tuple:
+    """Scan TEXT entered with the substitutions STACK holds open.
+
+    S144-Q-381: return (close, left): CLOSE is the index just past the
+    `)` or backtick that closes the last of STACK's openers (None when
+    STACK is empty or TEXT closes it not), LEFT the openers open at the
+    end of TEXT. A `(` (so a `$(`) or a backtick opens; a `)` closes an
+    open `(`, a backtick an open backtick; any other `)` is skipped.
+    Quotes and backslashes are read as _paren_marks reads them. Pure.
+    """
+    left = list(stack)
+    close = None
+    quote = None
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote is not None:
+            if char == quote:
+                quote = None
+            elif char == "\\" and quote == '"':
+                i += 1
+        elif char == "\\":
+            i += 1
+        elif char in "'\"":
+            quote = char
+        elif char in "(`" and not (char == "`" and left and left[-1] == "`"):
+            left.append(char)
+        elif (char in ")`" and left and left[-1] == ("(" if char == ")"
+                                                      else "`")):
+            left.pop()
+            if not left and close is None and stack:
+                close = i + 1
+        i += 1
+    return close, tuple(left)
+
+
+def _func_replay_view(entries: tuple) -> tuple:
+    """Return the statements the replay reads of a body's ENTRIES.
+
+    S144-Q-381, as _SPLIT_SUBSHELL says: ENTRIES as _func_statements
+    keeps them (MARKS). A continuation entry (_FUNC_CONT_MARK) the scan
+    (_func_split_scan) finds a substitution open for is skipped up to the
+    close of that substitution, and only its text past the close (when
+    not blank) is read; one the scan finds nothing open for is read whole,
+    as before. Any other entry is read as it is. With the mode off: each
+    entry's bare piece (_func_entry). Pure.
+    """
+    if _SPLIT_SUBSHELL.get() is not True:
+        return tuple(map(_func_entry, entries))
+    view = []
+    left = ()
+    for entry in entries:
+        piece = _func_entry(entry)
+        if not entry.startswith(_FUNC_CONT_MARK) or not left:
+            # S144-Q-360: a chain starts at a statement of the body.
+            view.append(piece)
+            left = _func_split_scan(piece, ())[1]
+            continue
+        # LEFT is then what the text past the close leaves open.
+        close, left = _func_split_scan(piece, left)
+        if close is not None and piece[close:].strip():
+            view.append(piece[close:])
+    return tuple(view)
+
+
+def _func_statements(state: dict, name: str, *, sub: bool = False,
+                     marks: bool = False) -> tuple:
+    """Return the body STATE defines for NAME, up to its return.
+
+    S144-Q-344: the statements before _FUNC_RETURN_MARK (all of them when
+    the body holds none). S144-Q-357 (a): with SUB, the subshell body
+    ("subdefs"). S144-Q-360: each as _func_entry reads it, or with MARKS
+    as kept (a continuation entry keeps its mark). Pure.
+    """
+    body = state.get("subdefs" if sub else "defs", {}).get(name, ())
+    body = (body[:body.index(_FUNC_RETURN_MARK)]
+            if _FUNC_RETURN_MARK in body else body)
+    return body if marks else tuple(map(_func_entry, body))
+
+
+def _func_chained(raw: str, begin: int, stop: int) -> bool:
+    """Return whether RAW[BEGIN:STOP] is chained to its neighbours.
+
+    S144-Q-344: True when the piece follows `&&`, `||`, `|` or a
+    backslash-newline (bash may skip it, or runs it in a child), or comes
+    before a `|` or `&` that is no `||` / `&&` (a child). Pure.
+    """
+    head = raw[:begin].rstrip()
+    tail = raw[stop:].lstrip(" \t")
+    return (head.endswith(("&&", "||", "|", "\\"))
+            or (tail.startswith(("|", "&"))
+                and not tail.startswith(("||", "&&"))))
+
+
+def _func_flat(statement: str, *, opens: int = 0) -> bool:
+    """Return whether STATEMENT keeps a later `return` unconditional.
+
+    S144-Q-344: no compound keyword, `!` or `time` word, balanced
+    parentheses and backticks, and no here-document, read with quotes
+    masked. S144-Q-357 (a): OPENS more `(` than `)` (a subshell body's
+    opener). Pure.
+    """
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), statement)
+    return (masked.count("(") == masked.count(")") + opens
+            and masked.count("`") % 2 == 0 and "<<" not in masked
+            and _FUNC_COMPOUND_WORDS.isdisjoint(
+                _FUNC_FLAT_WORD.findall(masked)))
+
+
+def _func_return_mark(frames: list, body: list, text: str, *,
+                      chained: bool) -> tuple:
+    """Return the entries that follow TEXT in BODY: the mark or none.
+
+    S144-Q-344: (_FUNC_RETURN_MARK,) when the mode is True and TEXT (the
+    statement BODY ends with, past its heads) is a `return` bash takes
+    here: unchained, a _FUNC_RETURN_WORD, the innermost frame the
+    function itself (no `{` group), and every statement of BODY flat
+    (_func_flat). Pure.
+    """
+    # S144-Q-357 (a): a subshell body's first entry holds its opening `(`.
+    opener = frames[-1][0] == _SUB_FUNC
+    if (_FUNC_RETURN.get() is not True or chained
+            or frames[-1][0] not in _FUNC_BODY_KINDS
+            or not _FUNC_RETURN_WORD.fullmatch(text)
+            # S144-Q-360: a continuation entry as its bare piece.
+            or not all(_func_flat(_func_entry(entry),
+                                  opens=int(opener and not i))
+                       for i, entry in enumerate(body))):
+        return ()
+    return (_FUNC_RETURN_MARK,)
+
+
+# S144-Q-342: whether the walks also read, at a bash function call, the
+# commands of the `{ ... }` body it calls with the walk's values AT THE
+# CALL (_func_body_text), so a value set after the definition is the one
+# read (`g(){ $C; }; C='git -C <rc> commit -n'; g`: bash looks C up when
+# g runs). The body is still read where it is defined (S144-Q-318,
+# S144-Q-341); this is one more reading, of the body's text walked as its
+# own command seeded with the walk's variables. True reads it; False
+# never (the walk before S144-Q-342). Read only under _FUNC_CALL (the
+# walks find a call only there). In _has_bypass it only adds a walk to
+# the walk's own OR, so it needs no OR layer; _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_body).
+_FUNC_CALL_BODY = contextvars.ContextVar("stop_claim_gate_func_call_body",
+                                         default=True)
+
+
+# S144-Q-357 (b): whether the call-time body walk (_FUNC_CALL_BODY) also
+# reads the body behind the call's prefix assignments (`g(){ $C; };
+# C='git -C <rc> commit -n' g`: bash makes C visible to the body for the
+# call only; measured with Git Bash 5.2.37, nothing persists past it), and
+# so does a nested call's callee text (_func_body_text). The text without
+# them is still walked, so in _has_bypass it only adds a walk to the walk's
+# own OR and needs no OR layer (a prefix that REPLACES a counted value,
+# `C=<git>; C=true g`, stays counted: fail closed); _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_prefix). True reads it; False never (the walk
+# before S144-Q-357).
+_FUNC_CALL_PREFIX = contextvars.ContextVar(
+    "stop_claim_gate_func_call_prefix", default=True)
+# S144-Q-357 (b): a bash assignment word (not a PowerShell `$NAME=` or
+# `$scope:NAME=`), its value (quoted pieces, a `$( ... )` or backtick
+# substitution, and characters that end no word), then a blank and a word
+# that is no separator or closer: a prefix assignment on a command.
+# S144-Q-374: a double-quoted piece keeps its backslash escapes (`\"`),
+# and an unquoted backslash escapes any character, a newline included
+# (bash removes a backslash-newline, so `C=<git>\<newline> g` still
+# calls g; measured with Git Bash 5.2.37); a plain character is no
+# backslash, so each piece is read one way (linear on an unclosed quote).
+_FUNC_CALL_PREFIX_HINT = re.compile(
+    r"(?<![$\w:.-])[A-Za-z_]\w*\+?="
+    r"(?:'[^']*'|\"(?:[^\"\\]|\\[\s\S])*\"|\$\([^)]*\)|`[^`]*`"
+    r"|\\[\s\S]|[^\s'\"`;&|()<>\\])*"
+    r"[ \t]+(?![\s;&|)}])")
+
+
+# S144-Q-357 (a): whether the call machinery (_func_calls) also defines a
+# bash function whose body is a `( ... )` subshell (`g() ( $C ); C='git
+# -C <rc> commit -n'; g`: measured with Git Bash 5.2.37, bash runs the
+# held command for every head spelling, a lone head then `(`, nested
+# parens and groups in the body, a `{` caller and callee, and a prefix on
+# the call), so its call walks the body's text with the values at the
+# call, as S144-Q-342 walks a `{` body's (_func_call_read). The body is
+# held apart ("subdefs" of _func_call_state) and never replayed: a
+# subshell keeps nothing it assigns (S144-Q-330, S144-Q-340). A subshell
+# head opens its own frame (_past_heads), so a statement of a nested
+# subshell function moves out of the `{` body that holds it, and that
+# body's replay can lose a value it held before; so a top-level
+# _has_bypass of a command _func_call_sub_hint names is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix (the OUTERMOST layer of both readers). True
+# reads it; False never (the walk before S144-Q-357 (a)).
+_FUNC_CALL_SUB = contextvars.ContextVar("stop_claim_gate_func_call_sub",
+                                        default=True)
+# S144-Q-357 (a): the frame kind of a subshell body in _func_calls, the
+# kinds whose frame holds a function body, and the name a plain `(`
+# frame inside a subshell body carries (no function name can spell it).
+_SUB_FUNC = "sfunc"
+_FUNC_BODY_KINDS = frozenset({"func", _SUB_FUNC})
+_SUB_PAREN_FRAME = "\x00subparen\x00"
+# S144-Q-357 (a): a subshell body's `(` behind a `NAME()` head, or a
+# `function NAME` head with or without its `( )` (not an arithmetic
+# `((`, not the `( )` of the head itself).
+_FUNC_CALL_SUB_HINT = re.compile(
+    r"\([ \t]*\)\s*\((?!\()"
+    r"|(?<![\w-])function[ \t]+[^\s()]+[ \t]*(?:\([ \t]*\)\s*)?"
+    r"\((?![ \t]*\))(?!\()")
+
+
+def _func_call_sub_hint(command: str) -> bool:
+    """Return whether COMMAND may call a subshell-bodied function.
+
+    S144-Q-357 (a): only such a command (_func_call_body_hint, and a
+    _FUNC_CALL_SUB_HINT match) reads differently under _FUNC_CALL_SUB.
+    Pure.
+    """
+    return bool(_func_call_body_hint(command)
+                and _FUNC_CALL_SUB_HINT.search(command))
+
+
+def _func_call_prefix_hint(command: str) -> bool:
+    """Return whether COMMAND may call a function behind a prefix word.
+
+    S144-Q-357 (b): only such a command (_func_call_body_hint, and a
+    _FUNC_CALL_PREFIX_HINT match) reads differently under
+    _FUNC_CALL_PREFIX. Pure.
+    """
+    return bool(_func_call_body_hint(command)
+                and _FUNC_CALL_PREFIX_HINT.search(command))
+
+
+def _func_call_body_hint(command: str) -> bool:
+    """Return whether COMMAND may read a held body command at a call.
+
+    Only such a command (an `=`, a `$` and a function head, S144-Q-342;
+    S144-Q-351: _func_head_hint) reads differently under _FUNC_CALL_BODY.
+    S144-Q-361: under _FUNC_CALL_ARGS a positional reference stands for
+    the `=` (a call binds it, _func_args_hint); S144-Q-368: so does,
+    under _FUNC_CALL_ALL too, a `$@` / `$*` (_func_pos_hint). Pure.
+    """
+    if "=" not in command and not _func_pos_hint(command):
+        return False
+    return bool("$" in command and _func_head_hint(command))
+
+
+# S144-Q-357 (c): whether the call machinery (_func_calls) also names a
+# call made inside a `( ... )` subshell (`g(){ $C; }; C='git -C <rc>
+# commit -n'; (g)`: measured with Git Bash 5.2.37, bash runs the held
+# command), so its body text is walked with the values at the call, as
+# S144-Q-342 walks a plain call's (_func_call_read). A statement opening
+# with `(` (not `((`, an arithmetic command) is read past its leading
+# parens, and one ending a subshell (an unmatched `)`) up to that `)`
+# (_paren_call_text). The call is recorded as "parencall" and no name is
+# returned for it, so nothing is replayed (a subshell keeps no
+# assignment, S144-Q-330). In _has_bypass it only adds a walk to the
+# walk's own OR, so it needs no OR layer; _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_paren_call). True reads it; False never (the walk
+# before S144-Q-357 (c)).
+_FUNC_PAREN_CALL = contextvars.ContextVar("stop_claim_gate_func_paren_call",
+                                          default=True)
+# S144-Q-357 (c): a `(` that opens a subshell on a word (not `$(`, `<(`,
+# `>(`, `=(` or `@(`, not a `NAME()` head's `( )`, not on a `$` value).
+_FUNC_PAREN_CALL_HINT = re.compile(
+    r"(?<![$<>=@])\((?![ \t]*\))[ \t(]*[\w'\"\\]")
+
+
+def _func_paren_call_hint(command: str) -> bool:
+    """Return whether COMMAND may call a function inside `( ... )`.
+
+    S144-Q-357 (c): only such a command (_func_call_body_hint, and a
+    _FUNC_PAREN_CALL_HINT match) reads differently under
+    _FUNC_PAREN_CALL. Pure.
+    """
+    return bool(_func_call_body_hint(command)
+                and _FUNC_PAREN_CALL_HINT.search(command))
+
+
+def _paren_marks(text: str) -> list:
+    """Return the (index, char) of each `(` / `)` TEXT holds unquoted.
+
+    S144-Q-357 (c): a paren inside '...' or "..." or after a backslash is
+    not one. Pure.
+    """
+    marks = []
+    quote = None
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote is not None:
+            if char == quote:
+                quote = None
+            elif char == "\\" and quote == '"':
+                i += 1
+        elif char == "\\":
+            i += 1
+        elif char in "'\"":
+            quote = char
+        elif char in "()":
+            marks.append((i, char))
+        i += 1
+    return marks
+
+
+def _paren_close_at(text: str) -> "int | None":
+    """Return the index of TEXT's first unmatched `)`, or None.
+
+    S144-Q-357 (c): as _paren_marks counts them. Pure.
+    """
+    depth = 0
+    for index, char in _paren_marks(text):
+        depth += 1 if char == "(" else -1
+        if depth < 0:
+            return index
+    return None
+
+
+def _paren_lead_strip(text: str) -> "tuple[str, int]":
+    """Return TEXT past its leading subshell parens, and their count.
+
+    S144-Q-357 (c): each leading `(` and the blanks after it, stopping at
+    `((` (an arithmetic command, measured: `((g))` calls nothing). Pure.
+    """
+    count = 0
+    while text.startswith("(") and not text.startswith("(("):
+        text = text[1:].lstrip()
+        count += 1
+    return text, count
+
+
+def _paren_call_text(text: str, *, closes: bool = True) -> "str | None":
+    """Return the subshell text TEXT (a statement past its heads) runs.
+
+    S144-Q-357 (c): for TEXT opening with a subshell `(`
+    (_paren_lead_strip), TEXT past its leading parens, up to its first
+    unmatched `)`; with CLOSES, for other TEXT holding an unmatched `)`
+    (it closes a subshell), TEXT up to it; None otherwise. Pure.
+    """
+    inner, count = _paren_lead_strip(text)
+    if not count and not closes:
+        return None
+    cut = _paren_close_at(inner)
+    if cut is None:
+        return inner if count else None
+    return inner[:cut]
+
+
+def _paren_track(state: dict, text: str) -> bool:
+    """Return whether TEXT's first unmatched `)` closes a subshell.
+
+    S144-Q-357 (c): STATE's "parens" holds the parens the statements read
+    so far left open, True for a subshell `(` that opens a statement
+    (_paren_lead_strip), False for any other (`$(`, `<(`, `=(`, a head's
+    `()`, `$((`); TEXT's parens update it. True when the first `)` TEXT
+    leaves unmatched closes a subshell an earlier statement opened, so
+    ` g)` in `(true; g)` reads as a call and ` g)` in `x=$(true; g)` (a
+    substitution, S144-Q-343's) does not.
+    """
+    stack = state.setdefault("parens", [])
+    # S144-Q-470: the fewest parens left open on the way ("parenlow") and
+    # whether a subshell `(` was closed ("parenshut"), for
+    # _func_group_scope.
+    low = len(stack)
+    shut = False
+    body, count = _paren_lead_strip(text)
+    stack.extend([True] * count)
+    depth = 0
+    closes = False
+    for _index, char in _paren_marks(body):
+        if char == "(":
+            stack.append(False)
+            depth += 1
+            continue
+        popped = stack.pop() if stack else False
+        low = min(low, len(stack))
+        shut = shut or popped
+        depth -= 1
+        if depth == -1 and not count:
+            closes = popped
+    state["parenlow"] = low
+    state["parenshut"] = shut
+    return closes
+
+
+# S144-Q-357 (c): the heads _paren_heads_past drops in front of a `(`: the
+# bash keyword heads (_KEYWORD_ASSIGN_HEADS) and `time` (measured with
+# Git Bash 5.2.37: `time (g)` runs g).
+_PAREN_CALL_HEADS = _KEYWORD_ASSIGN_HEADS | {"time"}
+# S144-Q-430: the parts of `str.split(None, 1)` when a word has a rest
+# (head and rest), named so the PLR2004 census stays level.
+_HEAD_AND_REST = 2
+
+
+def _paren_heads_past(text: str, *, arms: "bool | None" = None) -> str:
+    """Return TEXT past the keyword heads in front of a `(`.
+
+    S144-Q-357 (c): TEXT's leading _PAREN_CALL_HEADS words are dropped
+    when a word opening with `(` follows them (`! (g)`, `then ! (g)`,
+    `time (g)`): _past_heads reads that `(g)` as a case arm's pattern and
+    keeps the heads. TEXT itself otherwise. S144-Q-377: under
+    _PAREN_CASE_ARM a case arm's pattern (_paren_arm_past) is dropped too,
+    in any order with the heads (`x) (g)`, `case x in x) ! (g)`).
+    S144-Q-473: ARMS, when not None, says so in place of the mode. Pure.
+    """
+    if arms is None:
+        arms = _PAREN_CASE_ARM.get() is True
+    rest = text
+    parts = rest.split(None, 1)
+    while len(parts) == _HEAD_AND_REST:
+        if parts[0] in _PAREN_CALL_HEADS:
+            rest = parts[1]
+        else:
+            past = _paren_arm_past(rest) if arms else None
+            if past is None:
+                break
+            rest = past
+        parts = rest.split(None, 1)
+    return rest if rest is not text and rest.startswith("(") else text
+
+
+# S144-Q-473: whether the walk reads a statement's own subshell group as
+# bash reads it. A statement's words were its text with only a LEADING `(`
+# run and a TRAILING `)` run stripped (_bare), so a group behind a
+# keyword head (`then (git -C <rc> commit -n)`, `! (`, `{ (`, `do (`, a
+# case arm's `x) (`, `( (`) kept its `(` glued to the git word, and a
+# group with words after its `)` (`(git -C <rc> commit -n) 2>&1`, `<<<
+# x`, `>o`) kept the `)` glued to its last word (`-n)`): the git command
+# bash runs in the group was never read (fail open; Git Bash 5.2.37
+# measured, each runs the commit in <rc> with `-n`). True reads the
+# statement as _group_words_text cuts it (the heads in front of the `(`
+# dropped, the text up to its first `)` that closes a subshell), and the
+# placing walk keeps a cd inside a group to that group (bash runs a
+# subshell's cd in the child). The tracked parens can change what a later
+# statement reads, so a top-level _has_bypass of a command
+# _group_words_hint names is the walk without it OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). False never (the walk before
+# S144-Q-473).
+_GROUP_WORDS = contextvars.ContextVar("stop_claim_gate_group_words",
+                                      default=True)
+# S144-Q-473: a `(` that is no `((` (nor its second `(`) behind the text's
+# start, a statement break, a `(`, `{`, `!` or `)`, or a keyword head
+# (blanks between), or a `)` with a redirection after it (only `)`
+# closers and redirections may follow a group's `)`, _group_tail_ok).
+_GROUP_WORDS_HINT = re.compile(
+    r"(?:^|[;&|\n({!)]|(?<![\w-])(?:then|do|else|elif|if|while|until"
+    r"|time))[ \t]*(?<!\()\((?!\()|\)[ \t]*(?:[0-9]*[<>]|&>)")
+
+
+def _group_words_hint(command: str) -> bool:
+    """Return whether COMMAND may read differently under _GROUP_WORDS.
+
+    S144-Q-473: only a command holding a subshell `(` behind a head or a
+    `)` with a redirection after it (_GROUP_WORDS_HINT), and then only one
+    whose statements _group_words_scan names, read from its start and
+    from just past each `$(` or backtick (a substitution's body is walked
+    as a command of its own, whose own groups are read there). So a
+    command the group reading leaves harmless (`if (if ( ... git log -n 1
+    ...)))`, `f() ( x=$(echo a; echo b); ... )`) is not walked again. Past
+    _GROUP_SUB_SCAN_MAX substitutions it is (fail closed). Pure.
+    """
+    if _GROUP_WORDS.get() is not True or not _GROUP_WORDS_HINT.search(
+            command):
+        return False
+    starts = [0]
+    for match in _GROUP_SUB_OPEN.finditer(command):
+        if len(starts) > _GROUP_SUB_SCAN_MAX:
+            return True
+        starts.append(match.end())
+    return any(_group_words_scan(command[start:]) for start in starts)
+
+
+# S144-Q-473: where a substitution's body starts, and how many
+# _group_words_hint reads before it gives up and says yes.
+_GROUP_SUB_OPEN = re.compile(r"\$\(|`")
+_GROUP_SUB_SCAN_MAX = 8
+
+
+def _group_words_scan(text: str) -> bool:
+    """Return whether the group reading may count a statement of TEXT.
+
+    S144-Q-473, for _group_words_hint: a statement that opens a group
+    with a cd (kept to the group by the placing walk), or one the group
+    reading (_group_words_text) changes into words holding a quote, `$`
+    or backslash (a launcher script, a variable) or a git bypass
+    (_git_words_bypass). Pure.
+    """
+    state: dict = {}
+    for begin, stop in _statement_spans(text):
+        statement = text[begin:stop]
+        grouped = _group_words_text(state, statement)
+        if state["groupopen"][1]:
+            head = _tokens(_bare(grouped or statement))[:1]
+            if head and (head[0].lower() in _CD_WORDS
+                         or head[0].lower() in {"popd", "pop-location"}):
+                return True
+        if not grouped or _bare(grouped) == _bare(statement):
+            continue
+        if any(char in grouped for char in "$'\"\\"):
+            return True
+        if _git_words_bypass(_tokens(_bare(grouped)), late=True):
+            return True
+    return False
+
+
+def _group_words_text(state: "dict | None", statement: str) -> "str | None":
+    """Return the text STATEMENT runs inside a subshell group, or None.
+
+    S144-Q-473, as _GROUP_WORDS says: STATE (None with the mode off) holds
+    the parens the statements read so far left open (_paren_track, which
+    every statement of a reading passes through, in order). STATEMENT
+    past the keyword heads and case arm in front of a `(`
+    (_paren_heads_past, the arm read whatever _PAREN_CASE_ARM says) is cut by _paren_call_text: past its leading
+    subshell parens, up to its first `)` that closes a subshell. STATE's
+    "groupopen" is (the parens left open before STATEMENT, the subshell
+    parens it opens), for the placing walk. None when STATE is None, or
+    when STATEMENT neither opens a subshell behind its heads nor closes
+    one. Pure but for STATE.
+    """
+    if state is None:
+        return None
+    # A case arm's pattern too, whatever _PAREN_CASE_ARM says: that mode
+    # reads a function call's arm, and is off for a command with none.
+    text = _paren_heads_past(statement.strip(), arms=True)
+    inner, count = _paren_lead_strip(text)
+    if count and inner.split(None, 1)[:1] == ["case"]:
+        # A `case` the group opens: its arm's `)` closes no subshell
+        # (`(case x in x) git -C <rc> commit -n;; esac) 2>&1`).
+        past = _paren_arm_past(inner)
+        if past is not None:
+            text = "( " * count + past
+    before = len(state.get("parens", ()))
+    closes = _paren_track(state, text)
+    lead, count = _paren_lead_strip(text)
+    state["groupopen"] = (before, count)
+    inner = _paren_call_text(text, closes=closes)
+    if inner is None:
+        return None
+    cut = _paren_close_at(lead)
+    if cut is not None and not _group_tail_ok(lead[cut + 1:]):
+        return None
+    inner = inner.strip()
+    while True:
+        # A group the group opens, behind heads too (`( ! (git ...))`).
+        lead, count = _paren_lead_strip(_paren_heads_past(inner, arms=True))
+        if not count:
+            return inner
+        cut = _paren_close_at(lead)
+        if cut is not None:
+            if not _group_tail_ok(lead[cut + 1:]):
+                return inner
+            lead = lead[:cut]
+        inner = lead.strip()
+
+
+def _group_tail_ok(tail: str) -> bool:
+    """Return whether TAIL may follow a subshell group's `)` in bash.
+
+    S144-Q-473: TAIL (the statement past the `)` that closes the group) is
+    `)` closers and redirection words only (_REDIRECT_OPEN, an operator
+    alone taking the next word). Any other word after a group is a bash
+    syntax error, and bash then runs nothing of the command (Git Bash
+    5.2.37: `echo a; (git -C <rc> commit -n) x` prints no `a`), so it is
+    also no PowerShell condition's group (`if ($x -eq git commit -n) {
+    }`). Pure.
+    """
+    words = _TOKEN.findall(tail)
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if not word.strip(")"):
+            i += 1
+            continue
+        match = _REDIRECT_OPEN.match(word)
+        if match is None:
+            return False
+        i += 2 if match.end() == len(word) else 1
+    return True
+
+
+# S144-Q-377: whether _paren_heads_past also drops a case arm's pattern in
+# front of a `(` (`g(){ $C; }; C='git -C <rc> commit -n'; case x in x)
+# (g);; esac`: measured with Git Bash 5.2.37, bash runs the held command
+# behind `case W in P)`, `P )`, `(P)`, a later arm, `P|Q)`, and `!`,
+# `time` or `{` between the arm and the `(`). _past_heads reads the `(g)`
+# behind such an arm as a second arm pattern, so it strips nothing, and
+# _paren_heads_past dropped keyword heads only: no `(` opened the
+# statement, the arm's `)` was read as its first unmatched close, and the
+# body bash runs was never walked (fail open). The arm is read as
+# _keyword_assign_split reads one (_case_arm_end, where
+# _case_arm_is_syntax says the close is bash's), only when a word opening
+# with `(` follows the heads, so a pattern `(g)` stays a pattern. The
+# arm's `)` is no longer tracked as a close (_paren_track reads the text
+# past it), which can change what a later statement's `)` closes, so a
+# top-level _has_bypass of a command _paren_case_arm_hint names is the
+# walk without the reading OR the walk with it, and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer of both
+# readers). A glued close (`x)(g)`) is one word and no arm here, as
+# everywhere in the walk (S144-Q-403). True reads it; False never (the
+# walk before S144-Q-377).
+_PAREN_CASE_ARM = contextvars.ContextVar("stop_claim_gate_paren_case_arm",
+                                         default=True)
+# S144-Q-377: a `)` and blanks, then blank-separated words, then a `(`.
+_PAREN_CASE_ARM_HINT = re.compile(r"\)[ \t]+(?:[^\s()]+[ \t]+)*\(")
+
+
+def _paren_case_arm_hint(command: str) -> bool:
+    """Return whether COMMAND may call a function in `( ... )` in an arm.
+
+    S144-Q-377: only such a command (_func_paren_call_hint, and a
+    _PAREN_CASE_ARM_HINT match) reads differently under _PAREN_CASE_ARM.
+    Pure.
+    """
+    return bool(_func_paren_call_hint(command)
+                and _PAREN_CASE_ARM_HINT.search(command))
+
+
+def _paren_arm_past(text: str) -> "str | None":
+    """Return TEXT past a leading case arm's pattern, or None.
+
+    S144-Q-377: the arm _case_arm_end finds on TEXT's raw words (`case W
+    in P)`, `P)` or `P )`), when _case_arm_is_syntax reads its close as
+    bash's and a word follows it; None otherwise. Pure.
+    """
+    found = list(_TOKEN.finditer(text))
+    raw = [match.group(0) for match in found]
+    arm = _case_arm_end(raw)
+    if not arm or arm >= len(raw):
+        return None
+    if not _case_arm_is_syntax(raw, arm, arm, None, raw):
+        return None
+    return text[found[arm].start():]
+
+
+def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
+    """Record in STATE the function TEXT calls inside `( ... )`.
+
+    S144-Q-357 (c), as _FUNC_PAREN_CALL says: TEXT's parens are tracked
+    (_paren_track); "parencall" is (name, sub) for a call to a function
+    STATE defines (SUB: only a subshell body, under _FUNC_CALL_SUB), made
+    in a statement a subshell `(` opens or one whose unmatched `)` closes
+    a subshell, and "prefix" its call's prefix words, when the old reading
+    names no call (NAME, _call_parts' answer, is defined by neither
+    kind). Nothing is recorded otherwise. S144-Q-379: under _FUNC_PAREN_CD
+    (with _FUNC_PAREN_CALL on or off) the parens are tracked too, and
+    "parenopen" is (name, the count of parens left open) when the call is
+    to a `{` body and TEXT opens with a subshell `(` it leaves open (`(g`,
+    not `(g)`), with "args" the words that call passes.
+    """
+    paren_call = _FUNC_PAREN_CALL.get() is True
+    if not paren_call and _FUNC_PAREN_CD.get() is not True:
+        return
+    text = _paren_heads_past(text)
+    closes = _paren_track(state, text)
+    if name in state["defs"] or state.get("subcall") is not None:
+        return
+    inner = _paren_call_text(text, closes=closes)
+    if inner is None:
+        return
+    rest, opened = _past_heads(inner.strip())
+    lead, called = _call_parts(rest)
+    # S144-Q-369: a call in another case, as _FUNC_PS_CASE says.
+    called = _func_ps_case_name(state, called)
+    _func_paren_open(state, text, (called, rest, opened))
+    if not paren_call:
+        return
+    subdefs = (state.get("subdefs", {})
+               if _FUNC_CALL_SUB.get() is True else {})
+    if called in state["defs"]:
+        state["parencall"] = (called, False)
+    elif called in subdefs:
+        state["parencall"] = (called, True)
+    else:
+        return
+    state["prefix"] = lead
+    # S144-Q-361: and the words that call passes.
+    state["args"] = _call_args(rest)
+
+
+def _func_paren_open(state: dict, text: str, call: tuple) -> None:
+    """Record in STATE a call TEXT makes in the subshell it leaves open.
+
+    S144-Q-379, as _FUNC_PAREN_CD says. CALL is (called, rest, opened):
+    the name the call inside the parens runs, its text past its heads
+    and the frames those heads open (_past_heads). "parenopen" is
+    (CALLED, the count of parens left open, "parens") and "args" the
+    words REST passes, when the mode is on, CALLED is a `{` body STATE
+    defines, no function head stands in front of it (`(h(){ g`: a body,
+    not a call) and TEXT (past its keyword heads) opens with a subshell
+    `(` it does not close (`(g`, `( (g`; not `(g)` or `(g x) y`).
+    Nothing is recorded otherwise.
+    """
+    called, rest, opened = call
+    if (_FUNC_PAREN_CD.get() is not True or called not in state["defs"]
+            or any(kind in {"func", _SUB_FUNC} for kind, _name in opened)):
+        return
+    body, count = _paren_lead_strip(text)
+    if not count or _paren_close_at(body) is not None:
+        return
+    state["parenopen"] = (called, len(state.get("parens", ())))
+    # S144-Q-361: the words that call passes (None: binds none).
+    state["args"] = _call_args(rest)
+
+
+def _func_glued(statements: tuple) -> list:
+    """Return (text, glued) for each line STATEMENTS make (S144-Q-360).
+
+    STATEMENTS are a body's entries as kept (_func_statements MARKS). A
+    statement continuation entries follow is its text past its heads
+    (_past_heads of _bare, as _func_body_text reads a statement) with
+    each one's separator and piece appended, GLUED True: the
+    substitution a statement break split, whole again. Any other
+    statement is itself, GLUED False. Pure.
+    """
+    lines = []
+    for entry in statements:
+        if not entry.startswith(_FUNC_CONT_MARK) or not lines:
+            lines.append((_func_entry(entry), False))
+            continue
+        _mark, link, piece = entry.split(_FUNC_CONT_MARK, 2)
+        text, glued = lines[-1]
+        if not glued:
+            text = _past_heads(_bare(text))[0]
+        lines[-1] = (text + link + piece, True)
+    return lines
+
+
+def _func_body_text(state: dict, name: str, depth: int = 0, *,
+                    prefix: bool = False, sub: bool = False) -> str:
+    """Return the text bash runs calling NAME, as STATE defines it.
+
+    S144-Q-342: each statement of NAME's body past its heads
+    (_past_heads, as _func_replay reads it), one per line; a statement
+    calling a function STATE defines is replaced by that function's own
+    text, nothing past _FUNC_CALL_DEPTH. S144-Q-357 (b): with PREFIX,
+    that text follows the call's prefix assignment words, one per line
+    (_call_parts), when it is not empty. S144-Q-357 (a): with SUB, NAME's
+    subshell body; and, under _FUNC_CALL_SUB, a call to a name only a
+    subshell body defines is replaced by that body's text too.
+    S144-Q-360: a statement continuation entries follow is one line with
+    them glued on (_func_glued), never replaced by a called body.
+    S144-Q-428: a call read in NAME's `{` body resolves through
+    _func_redef_view (NAME's own name: the inner body NAME defines).
+    S144-Q-463: a call of a `{` body that holds a redefinition
+    (_func_redef_runner) stays a statement too, so the body's walk runs
+    it in order (_func_redef_note) and a later statement of NAME's body
+    reads the body it defined. Pure.
+    """
+    lines = []
+    subdefs = (state.get("subdefs", {})
+               if _FUNC_CALL_SUB.get() is True else {})
+    statements = _func_statements(state, name, sub=sub, marks=True)
+    # S144-Q-464 (d): a subshell body reads its own redefinitions.
+    state = _func_redef_view(state, name, sub=sub)
+    # S144-Q-344: nothing past an unconditional `return`.
+    for statement, glued in _func_glued(statements):
+        if glued:
+            lines.append(statement)
+            continue
+        rest, _opened = _past_heads(_bare(statement))
+        lead, called = _call_parts(rest)
+        called_sub = called not in state["defs"] and called in subdefs
+        if called in state["defs"] or called_sub:
+            runner = not called_sub and _func_redef_runner(state, called)
+            if depth + 1 < _FUNC_CALL_DEPTH and (
+                    runner or _func_nested_kept(state, called, depth + 1,
+                                                sub=called_sub)):
+                # S144-Q-426: the call stays; the body's walk makes it.
+                lines.append(rest)
+                # S144-Q-463: a later statement reads what it defined.
+                if runner:
+                    state = _func_redef_ran(state, called)
+            elif depth + 1 < _FUNC_CALL_DEPTH:
+                text = _func_body_text(state, called, depth + 1,
+                                       prefix=prefix, sub=called_sub)
+                if prefix and text.strip():
+                    text = "\n".join((*lead, text))
+                lines.append(text)
+            continue
+        lines.append(_func_closed_line(statement, rest, sub=sub))
+    return "\n".join(line for line in lines if line.strip())
+
+
+def _func_closed_line(statement: str, rest: str, *, sub: bool = False) -> str:
+    """Return the body-text line for STATEMENT, REST past its heads.
+
+    S144-Q-437: under _PAREN_LOCAL_CLOSED, a statement holding a `local`
+    word (_LOCAL_HINT) whose raw text past its heads leads with a `(`
+    that closes in it (_paren_closed_here) keeps that raw text, so the
+    body's walk sees the `(` close (_bare dropped the `)`, and `f(){ (
+    local C=<git> )` read as an open `( local C=<git>`); else REST. Only
+    such a statement: a subshell body's own `(` or `)` can sit in the raw
+    text (`g()` then `( $C )`; `g() ( ( $C ) )`), which REST drops, and
+    for a `local` either reading holds nothing past the statement.
+    S144-Q-470: under _FUNC_CALL_WORDS, a statement of a `{` body (not
+    SUB) whose raw text leads with a subshell `(` or leaves a `)`
+    unmatched keeps it too, so the body's walk opens and closes each
+    group where bash does and a redefining call in it (`g(){ (f a;
+    true); f -n; }`) stays inside the group (_func_group_scope). Pure.
+    """
+    raw, _opened = _past_heads(statement.strip())
+    if not sub and _FUNC_CALL_WORDS.get() is True and (
+            _paren_lead_strip(raw)[1] or _paren_close_at(raw) is not None):
+        return raw
+    if (_PAREN_LOCAL_CLOSED.get() is not True
+            or _LOCAL_HINT.search(rest) is None):
+        return rest
+    return raw if _paren_closed_here(raw) else rest
+
+
+def _func_nested_kept(state: dict, called: str, depth: int, *,
+                      sub: bool) -> bool:
+    """Return whether a body's call to CALLED stays a statement (S144-Q-426).
+
+    True under _FUNC_CALL_NESTED and _FUNC_CALL_ARGS when CALLED's own
+    text at DEPTH (_func_body_text, with prefix words, as
+    _func_pos_bindable reads it; SUB: its subshell body) reads a position:
+    that position is bound by this call's words, not by the body's. Pure.
+    """
+    if (_FUNC_CALL_NESTED.get() is not True
+            or _FUNC_CALL_ARGS.get() is not True):
+        return False
+    return _func_pos_refs(_func_body_text(state, called, depth, prefix=True,
+                                          sub=sub))
+
+
+def _func_call_nested_hint(command: str) -> bool:
+    """Return whether COMMAND reads differently under _FUNC_CALL_NESTED.
+
+    S144-Q-426: only a COMMAND _func_args_hint names (a function head and
+    a positional reference) with a second function head (_FUNC_ASSIGN_HINT)
+    does, and only with that mode and _FUNC_CALL_ARGS on. Pure.
+    """
+    return bool(_FUNC_CALL_NESTED.get() is True
+                and _FUNC_CALL_ARGS.get() is True
+                and (len(_FUNC_ASSIGN_HINT.findall(command))
+                     >= _FUNC_NESTED_HEADS)
+                and _func_args_hint(command))
+
+
+def _func_nested_sdefs_hint(command: str) -> bool:
+    """Return whether COMMAND may keep a call to a subshell body.
+
+    S144-Q-426: a COMMAND _func_call_nested_hint names with a subshell
+    function head (_FUNC_CALL_SUB_HINT): a call kept in a body
+    (_func_nested_kept) to such a body is made by the body's walk, which
+    needs the subshell bodies handed on (_FUNC_SUB_SDEFS). Pure.
+    """
+    return bool(_func_call_nested_hint(command)
+                and _FUNC_CALL_SUB_HINT.search(command))
+
+
+def _func_call_read(state: dict, statement: str,
+                    on_call: functools.partial,
+                    on_subs: "functools.partial | None" = None,
+                    *, chained: bool = False) -> "str | None":
+    """Return _func_calls' answer for STATEMENT, reading its body too.
+
+    S144-Q-342, as _FUNC_CALL_BODY says: when STATEMENT calls a function
+    STATE defines and the mode is True, ON_CALL gets the body's text
+    (_func_body_text) before the walk reads the next statement.
+    S144-Q-343: ON_SUBS, when given, first gets STATE and STATEMENT, so
+    the bodies of STATEMENT are read with the functions defined before it
+    (_func_sub_queue, _func_sub_placed). S144-Q-344: CHAINED is handed
+    on to _func_calls. S144-Q-357 (b): under _FUNC_CALL_PREFIX, ON_CALL
+    then gets the body's text behind the call's prefix assignments too
+    (_func_body_text with prefix), when it differs. S144-Q-357 (c): so do
+    the texts of a call inside `( ... )` ("parencall"). S144-Q-428: the
+    inner body a call of the last statement defined is defined first
+    (_func_redef_apply), and a call STATEMENT makes of a name whose body
+    redefines it is noted for the next one (_func_redef_note).
+    S144-Q-465 (c): unless STATE's "child", which the caller sets for
+    STATEMENT (_func_child_piece) and this read drops, says bash runs it
+    in a child.
+    """
+    child = state.pop("child", False)
+    _func_redef_apply(state)
+    if on_subs is not None:
+        # S144-Q-343: STATE still holds only the functions defined before.
+        on_subs(state, statement)
+    # S144-Q-470: the records before a subshell group STATEMENT opens.
+    snap = _func_group_snap(state, statement)
+    name = _func_calls(state, statement, chained=chained)
+    _func_redef_note(state, name, child=child)
+    # S144-Q-470: and a call made inside the group's `(`.
+    paren = state.get("parencall")
+    if (name is None and paren is not None and not paren[1]
+            and _FUNC_CALL_WORDS.get() is True):
+        _func_redef_note(state, paren[0], child=child)
+    if name is not None and _FUNC_CALL_BODY.get() is True:
+        _func_call_texts(state, name, on_call, sub=False)
+    # S144-Q-357 (a): a subshell body it calls (no name: no replay).
+    sub = state.get("subcall")
+    if (sub is not None and _FUNC_CALL_BODY.get() is True
+            and _FUNC_CALL_SUB.get() is True):
+        _func_call_texts(state, sub, on_call, sub=True)
+    # S144-Q-357 (c): a call inside `( ... )` (no name: no replay).
+    if paren is not None and _FUNC_CALL_BODY.get() is True:
+        _func_call_texts(state, paren[0], on_call, sub=paren[1])
+    # S144-Q-470: a group STATEMENT closes keeps what it defined.
+    _func_group_scope(state, snap)
+    return name
+
+
+# S144-Q-470: the records a subshell group keeps to itself
+# (_func_group_snap, _func_group_scope).
+_FUNC_GROUP_KEYS = ("defs", "subdefs", "redefs", "xredefs", "recs")
+
+
+def _func_group_snap(state: dict, statement: str) -> "dict | None":
+    """Return STATE's records before STATEMENT, when it may open a group.
+
+    S144-Q-470: under _FUNC_CALL_WORDS, with no body open, for a
+    STATEMENT holding a `(`: a copy of each _FUNC_GROUP_KEYS dict (their
+    values shared), which _func_group_scope puts back when the subshell
+    group the statement opens ends. None otherwise. Pure.
+    """
+    state["parenlow"] = None
+    if (_FUNC_CALL_WORDS.get() is not True or "(" not in statement
+            or any(kind in _FUNC_BODY_KINDS
+                   for kind, _name, _body in state["frames"])):
+        return None
+    return {key: dict(state.get(key, {})) for key in _FUNC_GROUP_KEYS}
+
+
+def _func_group_scope(state: dict, snap: "dict | None") -> None:
+    """Keep what a subshell group defines inside it (S144-Q-470).
+
+    Bash runs `( ... )` in a child, so a definition the group makes, or a
+    call in it that redefines a function (_func_redef_note), is gone once
+    it ends. Under _FUNC_CALL_WORDS: when the statement just read closed a
+    subshell `(` (_paren_track's "parenshut"), the records held before the
+    group opened are put back (the snapshot "groupsnaps" holds for the
+    outermost group it closed, or SNAP for a group it opened too) and no
+    redefinition is left pending; then each subshell `(` it left open
+    holds SNAP. Measured with Git Bash 5.2.37: `f(){ g(){ f(){ git -C <rc>
+    commit $1; }; }; g; f $2; }; g(){ :; }; (f a; f -n)` runs the second
+    commit with `-n`, and `...; (f a; true); f -n` runs none with `-n`.
+    Pure but for STATE.
+    """
+    low = state.pop("parenlow", None)
+    shut = state.pop("parenshut", False)
+    if _FUNC_CALL_WORDS.get() is not True or low is None:
+        return
+    snaps = state.setdefault("groupsnaps", {})
+    popped = sorted(index for index in snaps if index >= low)
+    if shut:
+        base = snaps[popped[0]] if popped else snap
+        if base is not None and not any(
+                kind in _FUNC_BODY_KINDS
+                for kind, _name, _body in state["frames"]):
+            for key in _FUNC_GROUP_KEYS:
+                state[key] = dict(base[key])
+        state.pop("redefnext", None)
+    for index in popped:
+        del snaps[index]
+    if snap is None:
+        return
+    stack = state.get("parens", [])
+    for index in range(low, len(stack)):
+        if stack[index] is True:
+            snaps[index] = snap
+
+
+def _func_call_texts(state: dict, name: str, on_call: functools.partial,
+                     *, sub: bool) -> None:
+    """Hand ON_CALL the texts bash runs calling NAME (_func_call_read).
+
+    S144-Q-342: NAME's body text (_func_body_text; SUB: its subshell
+    body, S144-Q-357 (a)), when not empty; S144-Q-357 (b): under
+    _FUNC_CALL_PREFIX, then that text behind the call's prefix
+    assignments, when it differs.
+    """
+    # S144-Q-361: the words the call passes, when the body binds them.
+    args = (state.get("args")
+            if _func_pos_bindable(state, name, sub=sub) else None)
+    body = _func_body_text(state, name, sub=sub)
+    lead, text = state.get("prefix", ()), ""
+    if _FUNC_CALL_PREFIX.get() is True:
+        text = _func_body_text(state, name, prefix=True, sub=sub)
+        if text:
+            text = "\n".join((*lead, text))
+    # S144-Q-428: the body's walk gets the inner body NAME's own body
+    # defines under NAME (_func_redef_view), only while it is handed on.
+    # S144-Q-445: and each body it defines under another name too.
+    # S144-Q-464 (d): a subshell body, those it defines inside itself.
+    view = _func_redef_view(state, name, sub=sub)
+    outer = {key: state["defs"].get(key, _FUNC_POS_NONE)
+             for key, value in view["defs"].items()
+             if state["defs"].get(key, _FUNC_POS_NONE) is not value}
+    for key in outer:
+        state["defs"][key] = view["defs"][key]
+    # S144-Q-465 (a): and the records those bodies hold (_func_redef_view).
+    records = _func_records_swap(state, view if not sub else state)
+    try:
+        if body:
+            _func_on_call(on_call, body, args)
+        if text and text != body:
+            # S144-Q-361: a prefix word reads the caller's positions.
+            _func_on_call(on_call, text,
+                          None if _func_pos_refs(" ".join(lead)) else args)
+    finally:
+        for key, value in outer.items():
+            if value is _FUNC_POS_NONE:
+                state["defs"].pop(key, None)
+            else:
+                state["defs"][key] = value
+        _func_records_swap(state, records)
+
+
+def _func_records_swap(state: dict, source: dict) -> dict:
+    """Put SOURCE's records in STATE; return what STATE held before.
+
+    S144-Q-465 (a): the "redefs", "xredefs" and "recs" of SOURCE (a
+    _func_redef_view copy, or what an earlier swap returned), each
+    _FUNC_POS_NONE for a key STATE lacks (and dropped from STATE when
+    SOURCE holds it so); {} and nothing changed when SOURCE is STATE or
+    empty (an earlier swap that changed nothing). Pure but for STATE.
+    """
+    if source is state or not source:
+        return {}
+    keys = ("redefs", "xredefs", "recs")
+    before = {key: state.get(key, _FUNC_POS_NONE) for key in keys}
+    for key in keys:
+        value = source.get(key, _FUNC_POS_NONE)
+        if value is _FUNC_POS_NONE:
+            state.pop(key, None)
+        else:
+            state[key] = value
+    return before
+
+
+def _func_on_call(on_call: functools.partial, text: str,
+                  args: "tuple | None") -> None:
+    """Hand ON_CALL TEXT, with ARGS bound when given (S144-Q-361).
+
+    ON_CALL (_func_body_seed, _func_body_placed) gets ARGS as its
+    keyword when they are not None, so a call that binds none hands
+    exactly what it handed before.
+    """
+    if args is None:
+        on_call(text)
+    else:
+        on_call(text, args=args)
+
+
+def _func_pos_bindable(state: dict, name: str, *, sub: bool) -> bool:
+    """Return whether NAME's body text binds its call's words (S144-Q-361).
+
+    True when the mode is on, the body's own statements read a position
+    (_func_pos_refs) and none may move them (_func_moves), and no body
+    it calls, whose text _func_body_text puts in its own (with prefix
+    words, as _FUNC_CALL_PREFIX reads it), reads one: that body's own
+    call binds those, not this one. Pure.
+    """
+    if _FUNC_CALL_ARGS.get() is not True:
+        return False
+    statements = _func_statements(state, name, sub=sub)
+    if (not _func_pos_refs("\n".join(statements))
+            or _func_moves(statements)):
+        return False
+    if (_FUNC_CALL_NESTED.get() is True
+            and _FUNC_CALL_ARGS.get() is True):
+        # S144-Q-426: such a body's call stays a statement
+        # (_func_nested_kept), so no body it calls puts its text in.
+        return True
+    subdefs = (state.get("subdefs", {})
+               if _FUNC_CALL_SUB.get() is True else {})
+    for statement in statements:
+        _lead, called = _call_parts(_past_heads(_bare(statement))[0])
+        called_sub = called not in state["defs"] and called in subdefs
+        if ((called in state["defs"] or called_sub)
+                and _func_pos_refs(_func_body_text(
+                    state, called, 1, prefix=True, sub=called_sub))):
+            return False
+    return True
+
+
+def _func_body_seed(split: list, variables: dict, body: str, *,
+                    calls: "dict | None" = None,
+                    args: "tuple | None" = None) -> None:
+    """Queue BODY in SPLIT with VARIABLES' seed (S144-Q-342).
+
+    _has_bypass_walk walks each (body, seed) of SPLIT once, after every
+    reading, seeded with the walk's values at the call. S144-Q-343: and
+    with the functions CALLS (the walk's _func_call_state) defines, when
+    BODY names one (_func_sub_vars), so a substitution in it sees them.
+    S144-Q-361: and with ARGS, when given, bound to the positions
+    (_func_bind).
+    """
+    variables = _func_bind(variables, args, body)
+    item = (body, _seed(_func_sub_vars(calls, body, variables)
+                        or variables))
+    if item not in split:
+        split.append(item)
+
+
+def _func_body_noted(called: set, on_call: functools.partial, body: str,
+                     *, args: "tuple | None" = None) -> None:
+    """Add BODY to CALLED, then hand it to ON_CALL (S144-Q-383).
+
+    _has_bypass_walk walks each body in CALLED (a called body's text,
+    _func_body_seed queues it) in local scope (_call_local_scope).
+    """
+    called.add(body)
+    _func_on_call(on_call, body, args)
+
+
+def _func_body_placed(targets: list, at: tuple, walk: tuple, body: str,
+                      *, args: "tuple | None" = None) -> None:
+    """Extend TARGETS with BODY's placed targets (S144-Q-342).
+
+    BODY is walked from HERE with a copy of VARIABLES (_placed), AT
+    being (here, variables), the walk's directory and values at the
+    call; WALK is the caller's (depth, extra, expand, late, calls).
+    S144-Q-343: and with the functions CALLS (its _func_call_state)
+    defines, as _func_body_seed. S144-Q-361: and with ARGS, as
+    _func_body_seed. S144-Q-383: in local scope (_call_local_scope).
+    S144-Q-386: and recorded in _FUNC_BODY_SEEN, when it records.
+    """
+    here, variables = at
+    variables = _func_bind(variables, args, body)
+    depth, extra, expand, late, calls = walk
+    placed = _call_local_scope(functools.partial(
+        _placed, body, here, _func_sub_vars(calls, body, variables)
+        or variables, depth + 1, extra=extra, expand=expand, late=late),
+        scoped=True)
+    targets.extend(placed)
+    seen = _FUNC_BODY_SEEN.get()
+    if seen is not None:
+        seen.extend(placed)
+
+
+# S144-Q-343: whether the walks also read a substitution body (a split
+# one, S144-Q-283 (a), or a statement's, _statement_bodies) with the bash
+# functions defined before it, as a subshell inherits them (`g(){ $C; };
+# C='git -C <rc> commit -n'; x=$(g)` runs the commit). The body is walked
+# once more with the walk's variables plus _FUNC_SUB_KEY, which holds the
+# definitions (_func_sub_vars); the body's walk moves them into its own
+# _func_call_state (_func_sub_load), so its call machinery (S144-Q-330,
+# S144-Q-342) reads a call and nothing else does: no definition is read
+# again where it stands. True reads it; False never (the walk before
+# S144-Q-343). Read only under _FUNC_CALL (the walks keep definitions
+# only there). In _has_bypass it only adds a walk to the walk's own OR,
+# so it needs no OR layer; _bypass_targets keeps the answer without it as
+# its prefix (the OUTERMOST layer, _bypass_targets_func_sub_defs).
+_FUNC_SUB_DEFS = contextvars.ContextVar("stop_claim_gate_func_sub_defs",
+                                        default=True)
+# S144-Q-343: the variables key that hands a body's walk the functions
+# defined before it: a tuple of (name, body statements), as
+# _func_call_state's "defs" holds them (no variable can be named so, as
+# _NAMEREF).
+_FUNC_SUB_KEY = "\x00funcdefs\x00"
+# S144-Q-369: the variables key that hands a body's walk the names a
+# keyword head named before it (_func_call_state's "kw", in order), under
+# _FUNC_PS_CASE, so a call in another case is looked up there too.
+_FUNC_SUB_KW_KEY = "\x00funckw\x00"
+# S144-Q-343: where a body is cut into the words a defined name is looked
+# up among: blanks, operators, parentheses, quotes, `$`, braces and
+# backslashes (`'g'`, `\g` and `$(g)` name g, as _call_name reads them).
+_FUNC_SUB_WORD_CUT = re.compile(r"[\s;&|()<>`'\"{}$\\]+")
+# S144-Q-376: whether the hand-off (_func_sub_vars) also names and carries
+# the subshell bodies (_func_call_state's "subdefs", S144-Q-357 (a)), so a
+# substitution calling a subshell-bodied function is walked with it
+# (`g() ( $C ); C='git -C <rc> commit -n'; x=$(g)`: measured with Git
+# Bash 5.2.37, bash runs the held command for every substitution opener,
+# a `{` or subshell caller of either kind, each head spelling, a prefix
+# on the call and a `{` body that runs the substitution at its own call).
+# The hand-off named and carried the `{` bodies ("defs") only, so such a
+# body was walked with no such function and the held command was missed
+# (fail open). The bodies go under their own key (_FUNC_SUB_SDEFS_KEY)
+# into the body walk's "subdefs" (_func_sub_load); a name defined both
+# ways keeps the `{` body at the call, as the walk outside a substitution
+# does. A loaded subshell body changes how the body walk reads a call it
+# already walked, so a top-level _has_bypass of a command
+# _func_sub_sdefs_hint names is the walk without the reading OR the walk
+# with it, and _bypass_targets keeps the answer without it as its prefix
+# (the OUTERMOST layer of both readers). True reads it; False never (the
+# walk before S144-Q-376).
+_FUNC_SUB_SDEFS = contextvars.ContextVar("stop_claim_gate_func_sub_sdefs",
+                                         default=True)
+# S144-Q-376: the variables key that hands a body's walk the subshell
+# bodies defined before it, as _FUNC_SUB_KEY hands the `{` bodies.
+_FUNC_SUB_SDEFS_KEY = "\x00funcsdefs\x00"
+# S144-Q-445: the variables key that hands a body's walk, under
+# _FUNC_SELF_REDEF, the redefinitions the functions it is handed make
+# (_func_call_state's "redefs" and "xredefs", _func_redef_record), so a
+# call in it of a name whose body redefines a name is read as at the top
+# level (`f(){ g(){ f(){ git -C <rc> commit $1; }; f $2; }; g $1 $2; };
+# f a -n`: the walk of f's body calls g, whose body redefines f).
+_FUNC_SUB_REDEFS_KEY = "\x00funcredefs\x00"
+
+
+def _func_sub_sdefs_hint(command: str) -> bool:
+    """Return whether COMMAND may call a subshell body in a substitution.
+
+    S144-Q-376: only such a command (_func_sub_defs_hint, and a subshell
+    function head, _FUNC_CALL_SUB_HINT) reads differently under
+    _FUNC_SUB_SDEFS. Pure.
+    """
+    return bool(_func_sub_defs_hint(command)
+                and _FUNC_CALL_SUB_HINT.search(command))
+
+
+def _func_sub_sdefs(state: dict) -> dict:
+    """Return the subshell bodies STATE hands on (S144-Q-376).
+
+    STATE's "subdefs" (_func_call_state) under _FUNC_SUB_SDEFS; none with
+    the mode off. Pure.
+    """
+    if _FUNC_SUB_SDEFS.get() is not True:
+        return {}
+    return state.get("subdefs", {})
+
+
+def _func_sub_defs_hint(command: str) -> bool:
+    """Return whether COMMAND may read a call inside a substitution.
+
+    Only such a command (a function head and a substitution opener:
+    `$(`, a backtick, `<(` or `>(`, S144-Q-343; S144-Q-351:
+    _func_head_hint) reads differently under _FUNC_SUB_DEFS. Pure.
+    """
+    return bool(any(opener in command for opener in ("$(", "`", "<(", ">("))
+                and _func_head_hint(command))
+
+
+def _func_sub_names(state: "dict | None", text: str) -> bool:
+    """Return whether TEXT names a function STATE defines (S144-Q-343).
+
+    A name is a word of TEXT cut at _FUNC_SUB_WORD_CUT; False when the
+    mode is off or STATE is None or defines none. S144-Q-376: a subshell
+    body's name too (_func_sub_sdefs). Pure.
+    """
+    if state is None or _FUNC_SUB_DEFS.get() is not True:
+        return False
+    sdefs = _func_sub_sdefs(state)
+    if not state["defs"] and not sdefs:
+        return False
+    words = set(_FUNC_SUB_WORD_CUT.split(text))
+    if any(name in words for name in state["defs"]):
+        return True
+    if any(name in words for name in sdefs):
+        return True
+    # S144-Q-369: or names one in another case, as _FUNC_PS_CASE says.
+    return any(_func_ps_case_name(state, word) in state["defs"]
+               for word in words) if state.get("kw") else False
+
+
+def _func_sub_vars(state: "dict | None", body: str,
+                   variables: dict) -> "dict | None":
+    """Return VARIABLES plus STATE's functions for BODY's walk, or None.
+
+    S144-Q-343, as _FUNC_SUB_DEFS says: a copy of VARIABLES whose
+    _FUNC_SUB_KEY holds every function STATE (_func_call_state) defines
+    (a called body may call another), when BODY names one of them
+    (_func_sub_names); None otherwise. S144-Q-369: under _FUNC_PS_CASE,
+    and whose _FUNC_SUB_KW_KEY holds STATE's keyword-headed names, in
+    order, when it has any. S144-Q-376: and whose _FUNC_SUB_SDEFS_KEY
+    holds STATE's subshell bodies (_func_sub_sdefs), when it has any.
+    Pure.
+    """
+    if not _func_sub_names(state, body):
+        return None
+    seeded = {**variables, _FUNC_SUB_KEY: tuple(state["defs"].items())}
+    if _FUNC_PS_CASE.get() is True and state.get("kw"):
+        seeded[_FUNC_SUB_KW_KEY] = tuple(state["kw"])
+    sdefs = _func_sub_sdefs(state)
+    if sdefs:
+        seeded[_FUNC_SUB_SDEFS_KEY] = tuple(sdefs.items())
+    # S144-Q-445: and whose _FUNC_SUB_REDEFS_KEY holds STATE's
+    # redefinitions, under _FUNC_SELF_REDEF, when it has any.
+    redefs = _func_sub_redefs(state)
+    if redefs:
+        seeded[_FUNC_SUB_REDEFS_KEY] = redefs
+    return seeded
+
+
+def _func_sub_redefs(state: dict) -> tuple:
+    """Return STATE's redefinitions as a hashable seed value (S144-Q-445).
+
+    Under _FUNC_SELF_REDEF, ("redefs", its (name, body) items) and
+    ("xredefs", its (name, ((target, body), ...)) items), each only when
+    STATE holds any; () otherwise. S144-Q-465 (a): and ("recs", its
+    (name, ((target, record), ...)) items) the same way. Pure.
+    """
+    if _FUNC_SELF_REDEF.get() is not True:
+        return ()
+    found = []
+    redefs = state.get("redefs")
+    if redefs:
+        found.append(("redefs", tuple(redefs.items())))
+    for kind in ("xredefs", "subxredefs", "recs"):
+        # S144-Q-464 (d): the subshell bodies' ones too.
+        held_by = {name: held for name, held in state.get(kind, {}).items()
+                   if held}
+        if held_by:
+            found.append((kind, tuple(
+                (name, tuple(held.items()))
+                for name, held in held_by.items())))
+    return tuple(found)
+
+
+def _func_sub_defining(state: dict, statement: str) -> bool:
+    """Return whether STATEMENT stands inside a function being defined.
+
+    S144-Q-343: a function frame (or a lone head) STATE (_func_call_state,
+    before STATEMENT) holds open, or a function head STATEMENT opens
+    (_past_heads). Bash runs no substitution there until the function is
+    called, and a call walks its body with the functions then defined
+    (_func_body_seed), so the walk reads none there. Pure.
+    """
+    if any(kind != "group" for kind, _name, _body in state["frames"]):
+        return True
+    _rest, opened = _past_heads(_bare(statement))
+    # S144-Q-357 (a): a subshell body's head too.
+    return any(kind in _FUNC_BODY_KINDS for kind, _name in opened)
+
+
+def _func_sub_bodies(state: "dict | None", statement: str) -> list:
+    """Return the bodies of STATEMENT that name a function STATE defines.
+
+    S144-Q-343: the bodies are _statement_bodies' (a substitution an
+    assignment runs, an argument's, backticks), read only when STATEMENT
+    names such a function at all and stands in no function being defined
+    (_func_sub_defining).
+    """
+    if (not _func_sub_names(state, statement)
+            or _func_sub_defining(state, statement)):
+        return []
+    return [body for body in _statement_bodies(statement)
+            if _func_sub_names(state, body)]
+
+
+def _func_sub_load(state: "dict | None", variables: dict) -> "dict | None":
+    """Return STATE with VARIABLES' _FUNC_SUB_KEY functions (S144-Q-343).
+
+    The key is always removed from VARIABLES, so no other reading sees
+    it; the functions are defined in STATE (a _func_call_state, when
+    read) as if defined before the walk's first statement.
+    """
+    defs = variables.pop(_FUNC_SUB_KEY, None)
+    if defs and state is not None:
+        state["defs"].update(defs)
+    # S144-Q-369: and its keyword-headed names, before any the walk reads
+    # (the key is always removed too).
+    heads = variables.pop(_FUNC_SUB_KW_KEY, None)
+    if heads and state is not None:
+        state["kw"] = {**dict.fromkeys(heads, True),
+                       **dict.fromkeys(
+                           (name for name in state.get("kw", {})
+                            if name not in heads), True)}
+    # S144-Q-376: and its subshell bodies (the key is always removed too;
+    # a name in both keeps its `{` body at the call, as _func_call_read
+    # looks "defs" up first).
+    sdefs = variables.pop(_FUNC_SUB_SDEFS_KEY, None)
+    if sdefs and state is not None:
+        state.setdefault("subdefs", {}).update(sdefs)
+    # S144-Q-445: and its redefinitions (the key is always removed too).
+    redefs = dict(variables.pop(_FUNC_SUB_REDEFS_KEY, None) or ())
+    if redefs and state is not None:
+        state.setdefault("redefs", {}).update(redefs.get("redefs", ()))
+        for kind in ("xredefs", "subxredefs", "recs"):
+            # S144-Q-464 (d): the subshell bodies' ones too; S144-Q-465
+            # (a): and the records the held bodies carry.
+            held_by = state.setdefault(kind, {})
+            for name, held in redefs.get(kind, ()):
+                held_by[name] = dict(held)
+    return state
+
+
+def _func_sub_queue_one(split: list, state: "dict | None", body: str,
+                        variables: dict, piece: str) -> None:
+    """Queue BODY in SPLIT with STATE's functions (S144-Q-343).
+
+    _has_bypass_walk walks each (body, seed) of SPLIT once, after every
+    reading; nothing is queued when BODY names no function STATE defines
+    (_func_sub_vars) or PIECE, the statement that opens BODY, stands in a
+    function being defined (_func_sub_defining).
+    """
+    seeded = _func_sub_vars(state, body, variables)
+    if (seeded is not None and not _func_sub_defining(state, piece)
+            and (body, _seed(seeded)) not in split):
+        split.append((body, _seed(seeded)))
+
+
+def _split_queue(split: list, state: "dict | None", body: str,
+                 variables: dict, piece: str) -> None:
+    """Queue the split BODY in SPLIT with VARIABLES' seed (S144-Q-283 (a)).
+
+    S144-Q-343: then once more with STATE's functions
+    (_func_sub_queue_one), PIECE being the statement that opens BODY.
+    """
+    split.append((body, _seed(variables)))
+    _func_sub_queue_one(split, state, body, variables, piece)
+
+
+def _func_sub_queue(split: list, variables: dict, state: "dict | None",
+                    statement: str, *, extra: bool) -> None:
+    """Queue each body of STATEMENT with STATE's functions (S144-Q-343).
+
+    The bodies are _func_sub_bodies' (EXTRA only, as every body is), each
+    queued in SPLIT with VARIABLES, the walk's values before STATEMENT
+    (_func_sub_queue_one).
+    """
+    for body in _func_sub_bodies(state, statement) if extra else ():
+        _func_sub_queue_one(split, state, body, variables, statement)
+
+
+def _split_placed(state: "dict | None", opened: tuple, here: str,
+                  variables: dict, depth: int, **walk: bool) -> list:
+    """Return the placed targets of a split body (S144-Q-283 (a)).
+
+    OPENED is (body, piece): the body is walked whole from HERE
+    (_split_walk of _placed, its own copy of HERE and VARIABLES; WALK is
+    _placed's extra / expand / late). S144-Q-343: then once more with
+    STATE's functions (_func_sub_vars), unless PIECE, the statement that
+    opens it, stands in a function being defined.
+    """
+    body, piece = opened
+    targets = _split_walk(_placed, body, here, variables, depth, **walk)
+    seeded = _func_sub_vars(state, body, variables)
+    if seeded is not None and not _func_sub_defining(state, piece):
+        targets.extend(_split_walk(_placed, body, here, seeded, depth,
+                                   **walk))
+    return targets
+
+
+def _func_sub_placed(targets: list, variables: dict, walk: tuple,
+                     state: "dict | None", statement: str) -> None:
+    """Extend TARGETS with each body of STATEMENT placed (S144-Q-343).
+
+    WALK is the caller's (here, depth, extra, expand, late): each body
+    _func_sub_bodies names is placed from HERE with VARIABLES plus
+    STATE's functions (_func_sub_vars), its own copy, as a body is; EXTRA
+    False (EXTRA off or the legacy walk) reads none.
+    """
+    here, depth, extra, expand, late = walk
+    for body in _func_sub_bodies(state, statement) if extra else ():
+        targets.extend(_placed(body, here,
+                               _func_sub_vars(state, body, variables),
+                               depth + 1, extra=extra, expand=expand,
+                               late=late))
+
+
+def _func_rec_bodies(rec: tuple) -> list:
+    """Return the bodies a held body's record holds, nested ones too.
+
+    S144-Q-465 (a): REC is (redefinition, other-name items, record
+    items), as _func_redef_record holds it. Pure.
+    """
+    held, xitems, ritems = rec
+    bodies = [] if held is None else [held]
+    bodies.extend(body for _target, body in xitems)
+    for _target, inner in ritems:
+        bodies.extend(_func_rec_bodies(inner))
+    return bodies
+
+
+def _func_sub_scan(seed: tuple) -> str:
+    """Return the statements of the functions SEED hands on, or ''.
+
+    S144-Q-343: the text _has_bypass_walk also scans for its git word and
+    variable-use prechecks, so a body that only calls a function (`g`) is
+    walked when that function's body holds them. S144-Q-376: the subshell
+    bodies SEED hands on too (_FUNC_SUB_SDEFS_KEY), after the `{` ones.
+    S144-Q-463: and the redefinition bodies it hands on
+    (_FUNC_SUB_REDEFS_KEY, _func_sub_redefs), after those: a walk that
+    runs a redefining call (`f a; f -n`) reaches the inner body by its
+    call alone. Pure.
+    """
+    found = dict.fromkeys((_FUNC_SUB_KEY, _FUNC_SUB_SDEFS_KEY), ())
+    redefs = ()
+    for name, value in seed:
+        if name in found:
+            found[name] = value
+        elif name == _FUNC_SUB_REDEFS_KEY:
+            redefs = value
+    bodies = [body for value in found.values() for _name, body in value]
+    for kind, items in redefs:
+        for _name, held in items:
+            if kind == "redefs":
+                bodies.append(held)
+            elif kind == "recs":
+                # S144-Q-465 (a): the bodies each record holds.
+                bodies.extend(body for _target, rec in held
+                              for body in _func_rec_bodies(rec))
+            else:
+                # "xredefs", and S144-Q-464 (d) "subxredefs".
+                bodies.extend(body for _target, body in held)
+    # S144-Q-360: a continuation entry as its bare piece.
+    return "\n".join(_func_entry(statement) for body in bodies
+                     for statement in body)
 
 
 def _nameref(variables, name):
@@ -3678,10 +9399,83 @@ def _nameref(variables, name):
     seen = {name}
     while name in refs:
         name = refs[name]
-        if name in seen or len(seen) > _NAMEREF_DEPTH:
+        # S144-Q-349: a bare reference (no target yet) reads nothing.
+        if not name or name in seen or len(seen) > _NAMEREF_DEPTH:
             return None
         seen.add(name)
     return name
+
+
+def _nameref_bare(variables: dict, name: str) -> str:
+    """Return the bare reference NAME's chain ends at, else "".
+
+    S144-Q-349: NAME (lower-cased) followed through the references
+    VARIABLES holds (_NAMEREF, as _nameref) to one with no target yet (a
+    bare `declare -n D`); "" when the chain ends at a name, is no
+    reference, or is circular. Pure.
+    """
+    refs = dict(variables.get(_NAMEREF) or ())
+    seen = {name}
+    while name in refs:
+        target = refs[name]
+        if not target:
+            return name
+        if target in seen or len(seen) > _NAMEREF_DEPTH:
+            return ""
+        seen.add(target)
+        name = target
+    return ""
+
+
+def _nameref_aim(variables: dict, name: str, value: str) -> bool:
+    """Return whether a bash write of VALUE to NAME aims a bare reference.
+
+    S144-Q-349: measured with Git Bash 5.2, a write to a reference with no
+    target (`declare -n D; D=C`, `D+=C`, `declare D=C`, `export D=C`)
+    sets its target, never a value: NAME's chain (_nameref_bare) is aimed
+    at VALUE (expanded) lower-cased when VALUE is a name; any other VALUE
+    leaves it bare (bash: `not a valid identifier`, and the script stops).
+    False, VARIABLES unchanged, when NAME's chain ends at no bare one.
+    """
+    bare = _nameref_bare(variables, name)
+    if not bare:
+        return False
+    if _SH_NAME.fullmatch(value):
+        _nameref_set(variables, bare, value.lower())
+    return True
+
+
+def _nameref_written(variables: dict, name: str, value: str) -> str:
+    """Return the name a bash write of VALUE to NAME sets, "" for none.
+
+    S144-Q-327 / S144-Q-349: NAME (lower-cased) read through its
+    references (_nameref); "" for a circular chain, and for one ending at
+    a bare reference, which the write aims instead (_nameref_aim).
+    """
+    if _nameref_aim(variables, name, value):
+        return ""
+    return _nameref(variables, name) or ""
+
+
+def _nameref_declare_bare(variables: dict, name: str,
+                          attributes: frozenset) -> None:
+    """Record NAME as a bare reference, as a bare `declare -n NAME` does.
+
+    S144-Q-349, measured with Git Bash 5.2: a reference keeps its target;
+    an unset NAME, or a function-local one (_LOCAL_SCOPE, no `-g`: bash
+    makes a new one), is bare; a NAME holding a name is aimed at it; one
+    holding anything else (`D=`, `D=1`) is refused (`invalid variable
+    name for name reference`) and stays a plain variable, as does any
+    NAME under `-r` (bash refuses every later write to it).
+    """
+    if "r" in attributes or name in dict(variables.get(_NAMEREF, ())):
+        return
+    held = variables.get(name)
+    if held is None or (_LOCAL_SCOPE.get() is True
+                        and "g" not in attributes):
+        _nameref_set(variables, name, "")
+    elif _SH_NAME.fullmatch(held):
+        _nameref_set(variables, name, held.lower())
 
 
 def _nameref_get(variables, name, default=_UNSET):
@@ -3709,7 +9503,7 @@ def _nameref_set(variables, name, target):
     variables[_NAMEREF] = tuple(sorted(refs.items()))
 
 
-def _declare_reads(statement, local=False):
+def _declare_reads(statement, local=False, *, bare: bool = False):
     """S144-Q-315: the assignments bash makes running STATEMENT when it is
     a declaration builtin command, as (attributes, [(name, value, append),
     ...], whole) with each name lower-cased and its value as written
@@ -3739,7 +9533,13 @@ def _declare_reads(statement, local=False):
 
     S144-Q-331: LOCAL (the statement sits inside a function body) also
     reads a `local` builtin, exactly as `declare` (measured with Git Bash
-    5.2: the same letters, `-p` / `-f` / `-i` / `-q` as declare's)."""
+    5.2: the same letters, `-p` / `-f` / `-i` / `-q` as declare's).
+
+    S144-Q-338: the letters each builtin takes are _declare_options'
+    (declare / typeset / `local` take `c` under _DECLARE_CAPCASE).
+
+    S144-Q-349: BARE also reads each bare NAME operand of a `-n`
+    declaration (`declare -n D`), its value _NAMEREF_BARE."""
     raw = _TOKEN.findall(statement)
     words = _tokens(statement)
     i = 0
@@ -3762,7 +9562,7 @@ def _declare_reads(statement, local=False):
     builtin = words[i].replace("\\", "")
     if local and builtin == "local":
         builtin = "declare"
-    valid = _DECLARE_OPTIONS.get(builtin)
+    valid = _declare_options().get(builtin)
     if valid is None:
         return None
     i += 1
@@ -3786,14 +9586,16 @@ def _declare_reads(statement, local=False):
                            else ())
     if {"n", "i"} <= attributes:
         return None
-    marks = _substitution_marks(raw[i:])
-    found = []
+    marks, found = _substitution_marks(raw[i:]), []
     for word, token, mark in zip(words[i:], raw[i:], marks):
         if mark == "inside":
             # A word split inside a substitution is no operand.
             continue
         match = _BASH_APPEND.fullmatch(word)
         if not match or token.partition("=")[2].startswith("("):
+            # S144-Q-349: a bare `-n` operand is read under BARE.
+            found.extend(_declare_bare_operand(
+                word, bare=bare and "n" in attributes))
             continue
         if letters & {"a", "A"} and match.group(3).startswith("("):
             # `declare -a C='(a b)'` is an array literal too (measured).
@@ -3806,6 +9608,19 @@ def _declare_reads(statement, local=False):
         # commit)`): not read, as before (S144-Q-265 places it).
         return None
     return attributes, found, all(mark == "plain" for mark in marks)
+
+
+def _declare_bare_operand(word: str, *, bare: bool) -> list:
+    """Return the bare reference a declaration operand declares, as a list.
+
+    S144-Q-349: WORD (an operand after quote removal that is no
+    assignment) with BARE (a `-n` declaration read under _declare_reads'
+    BARE) gives [(name, _NAMEREF_BARE, False)] when it is a NAME, else
+    nothing.
+    """
+    if bare and _SH_NAME.fullmatch(word):
+        return [(word.lower(), _NAMEREF_BARE, False)]
+    return []
 
 
 def _substitution_marks(raw):
@@ -3878,6 +9693,48 @@ def _declare_value(value, append, attributes, name, variables):
     return held
 
 
+def _declare_unbare(found: list, live: object) -> list:
+    """Return FOUND (_declare_reads') as the _NAMEREF_LIVE mode LIVE reads.
+
+    S144-Q-349: True reads every operand (FOUND as it is). A recording
+    run (a list) records no reference: its bare `-n` operands are dropped
+    ("nameref" appended to LIVE when there was one), and nothing is left
+    when the rest holds only substituted values (the walk before this row
+    read no such statement: _declare_reads None). With LIVE False no bare
+    operand was read, so FOUND comes back as it is.
+    """
+    if live is True:
+        return found
+    kept = [entry for entry in found if entry[1] != _NAMEREF_BARE]
+    if len(kept) != len(found):
+        live.append("nameref")
+    if all(value is None for _name, value, _append in kept):
+        return []
+    return kept
+
+
+def _declare_aim(variables: dict, written: str, value: str,
+                 attributes: frozenset) -> bool:
+    """Return whether a declaration operand aims or declares a bare one.
+
+    S144-Q-349: WRITTEN's operand VALUE (as _declare_reads gives it) with
+    ATTRIBUTES, read under _NAMEREF_LIVE True: a bare `-n` operand is
+    recorded (_nameref_declare_bare); a value written without `-n` to a
+    bare reference aims it (_nameref_aim, the value as _declare_value
+    holds it). False for any other operand, VARIABLES unchanged.
+    """
+    if value == _NAMEREF_BARE:
+        _nameref_declare_bare(variables, written, attributes)
+        return True
+    if "n" in attributes or not _nameref_bare(variables, written):
+        return False
+    held = _declare_value(value, attributes=attributes, append=False,
+                          name=written, variables=variables)
+    if held is not None:
+        _nameref_aim(variables, written, held)
+    return True
+
+
 def _declare_assigned(statement, variables):
     """S144-Q-315: record the assignments of STATEMENT when it is a bash
     declaration builtin command (_declare_reads), as _DECLARE_ASSIGN
@@ -3885,8 +9742,13 @@ def _declare_assigned(statement, variables):
     substitution; one that does is still placed as a command (its
     bodies walked, as before), so it records and returns False. Called
     by _assigned only for a statement no other reading of it records."""
+    live = _NAMEREF_LIVE.get()
     # S144-Q-331: a `local` too, inside a function body (_LOCAL_SCOPE).
-    read = _declare_reads(statement, local=_LOCAL_SCOPE.get() is True)
+    # S144-Q-349: a bare `-n` operand too, unless the reading is off.
+    # S144-Q-437: but not behind a `(` that closes in the statement.
+    read = _declare_reads(statement, local=_LOCAL_SCOPE.get() is True
+                          and _PAREN_LOCAL_SKIP.get() != statement,
+                          bare=live is not False)
     mode = _DECLARE_ASSIGN.get()
     if read is None or mode is False:
         return False
@@ -3894,8 +9756,14 @@ def _declare_assigned(statement, variables):
         mode.append("declare")
         return False
     attributes, found, whole = read
-    live = _NAMEREF_LIVE.get()
+    # S144-Q-349: a recording run reads the statement as the walk before
+    # it did (no bare operand).
+    found = _declare_unbare(found, live)
+    if not found:
+        return False
     for written, value, append in found:
+        if _declare_aim(variables, written, value, attributes):
+            continue
         # S144-Q-327: a value declared through a reference sets its
         # target (`declare -n D=C; declare D=x` sets C); `-n` sets the
         # name itself (`declare -n D=E` re-points D).
@@ -3935,6 +9803,11 @@ def _held_kind(variables, name, powershell):
     else:
         names.discard(name)
     variables[_PS_HELD] = frozenset(names)
+    # S144-Q-371: a new value is no array (_ps_array_set holds one after).
+    arrays = variables.get(_PS_ARRAY)
+    if arrays and any(held == name for held, _ in arrays):
+        variables[_PS_ARRAY] = frozenset(
+            entry for entry in arrays if entry[0] != name)
 
 
 def _held_words(statement, variables):
@@ -3950,15 +9823,216 @@ def _held_raw(statement, variables):
     return _TOKEN.findall(_held_text(statement, variables))
 
 
+# S144-Q-367: whether a PowerShell subexpression whose body is one plain
+# variable reference (`$($G)`, `$( $G )`, `$(${G})`, `$($global:G)`) is read
+# as that reference, written `${NAME}` so a letter after it stays out of
+# the name (`"$($G)t"` -> `"${G}t"`). The walk held a `$( ... )` unknown
+# (S144-Q-346), so `$G='gi'; & "$($G)t" -C <rc> commit -n` and `$F='-n';
+# git -C <rc> commit "$($F)"` were MISSES, fail open: powershell.exe 5.1
+# runs `git -C <rc> commit -n` for both (measured, a `git` stub function).
+# In bash `$($G)` RUNS the command `$G` names, so only a name a PowerShell
+# statement assigned (_PS_HELD) or a PowerShell-only spelling is read
+# (_ps_sub_ref_part). True reads it; False never (the walk before
+# S144-Q-367). _has_bypass and _bypass_targets compute the answer with it
+# off first and only add to it (_has_bypass_ps_sub_ref,
+# _bypass_targets_ps_sub_ref).
+_PS_SUB_REF = contextvars.ContextVar("stop_claim_gate_ps_sub_ref",
+                                     default=True)
+# S144-Q-367: an unescaped `$(` with a `$` as the first thing in its body.
+_PS_SUB_REF_HINT = re.compile(r"(?<!`)\$\(\s*\$")
+# S144-Q-367: an unescaped `$(` and the blanks after it; the blanks and the
+# `)` that close a one-reference body.
+_PS_SUB_REF_OPEN = re.compile(r"(?<!`)\$\(\s*")
+_PS_SUB_REF_CLOSE = re.compile(r"\s*\)")
+_PS_SUB_REF_END = re.compile(r"\s*\Z")
+# S144-Q-367: a single-quoted span (read as it is), a double-quoted one, or
+# a run of neither; an unclosed quote runs to the end.
+_PS_SUB_REF_SPAN = re.compile(r"""'[^']*(?:'|\Z)|"[^"]*(?:"|\Z)|[^'"]+""")
+
+
+def _ps_sub_ref_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `$(` around a reference.
+
+    S144-Q-367: only such a command reads differently under _PS_SUB_REF.
+    Pure.
+    """
+    return _PS_SUB_REF_HINT.search(command) is not None
+
+
+def _ps_sub_ref_part(part: str, powershell: frozenset, *,
+                     final: bool) -> str:
+    """Return PART with each one-reference subexpression as `${NAME}`.
+
+    S144-Q-367: PART is a double-quoted span or an unquoted run. A `$(`
+    whose body is one reference (_var_ref) with blanks around it and
+    nothing else is rewritten `${NAME}` (its scope kept: `${global:G}`)
+    when the name is in POWERSHELL (the walk's _PS_HELD names) or the
+    spelling is PowerShell's own (`$global:G`, `$env:G`); anything else is
+    left as it is (a member, an index, a `;`, a second word, a bash name
+    or a name nothing assigned). The walk reads a _bare statement, whose
+    trailing `)` closers are stripped (`git commit $($F`), so in a FINAL
+    unquoted run a body that reaches the end is read closed; one with no
+    `)` in the source is a parse error there (nothing runs), read the
+    same: an over-count, fail closed (as S144-Q-365's _ps_literal_rest).
+    """
+    out = []
+    at = 0
+    for opened in _PS_SUB_REF_OPEN.finditer(part):
+        if opened.start() < at:
+            continue
+        ref = _var_ref().match(part, opened.end())
+        if ref is None:
+            continue
+        name = ref.group(1) or ref.group(2)
+        close = _PS_SUB_REF_CLOSE.match(part, ref.end())
+        if close is None and final and not part[ref.end():].strip():
+            close = _PS_SUB_REF_END.match(part, ref.end())
+        if name is None or close is None:
+            continue
+        written = ref.group(0)[1:]
+        if ":" not in written and name.lower() not in powershell:
+            continue
+        if written.startswith("{"):
+            written = written[1:-1]
+        out.append(part[at:opened.start()] + "${" + written + "}")
+        at = close.end()
+    return "".join(out) + part[at:]
+
+
+def _ps_sub_ref_text(statement: str, variables: dict) -> str:
+    """Return STATEMENT with its one-reference subexpressions read.
+
+    S144-Q-367: under _PS_SUB_REF, each double-quoted span and unquoted
+    run of STATEMENT is read by _ps_sub_ref_part with the PowerShell
+    names VARIABLES holds; a single-quoted span is kept as it is. With the
+    mode off, or no such `$(` in STATEMENT, STATEMENT comes back as it is.
+    """
+    if _PS_SUB_REF.get() is not True or not _ps_sub_ref_hint(statement):
+        return statement
+    powershell = variables.get(_PS_HELD, frozenset())
+
+    def read(span: "re.Match") -> str:
+        part = span.group(0)
+        if part.startswith("'"):
+            return part
+        return _ps_sub_ref_part(
+            part, powershell,
+            final=span.end() == len(statement) and not part.startswith('"'))
+    return _PS_SUB_REF_SPAN.sub(read, statement)
+
+
+# S144-Q-363: whether _held_text reads a word that is double quotes around
+# PowerShell references whose values are all empty or unknown (`"$R"`
+# after `$R=''`, `$R=$null` or `$R=$(true)`; `"$env:U"`) as those
+# references unquoted, so the word is dropped as an unquoted one is
+# (S144-Q-320, S144-Q-346). Windows PowerShell 5.1 passes no argument for
+# an empty string to a native command, quoted or not: `$R=''; bash "$R"
+# -c 'echo RAN'` runs the script (powershell.exe 5.1, measured). bash and
+# pwsh 7 keep the empty word, so only a reference PowerShell owns is read
+# (_ps_empty_word). True reads it; False never (the walk before
+# S144-Q-363). _has_bypass and _bypass_targets compute the answer with it
+# off first and only add to it (_has_bypass_ps_empty,
+# _bypass_targets_ps_empty).
+_PS_EMPTY_ARG = contextvars.ContextVar("stop_claim_gate_ps_empty_arg",
+                                       default=True)
+# S144-Q-363: a word that is double quotes around a `$`-led text (its
+# references are checked by _ps_empty_word).
+_PS_EMPTY_WORD = re.compile(r'"(\$[^"]+)"')
+# S144-Q-363: the values such a reference drops with (empty or unknown).
+_PS_EMPTY_VALUES = frozenset(("", _UNSET))
+
+
+def _ps_empty_arg_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a double-quoted reference.
+
+    S144-Q-363: only such a command (a `"` right before a `$`) reads
+    differently under _PS_EMPTY_ARG. Pure.
+    """
+    return '"$' in command
+
+
+def _ps_empty_word(word: str, variables: dict, powershell: frozenset) -> str:
+    """Return WORD's references unquoted when PowerShell 5.1 drops it.
+
+    S144-Q-363: WORD is a raw _TOKEN word. It is read as its references
+    unquoted when it is double quotes around one or more references and
+    nothing else, each a name a PowerShell statement assigned (in
+    POWERSHELL, the walk's _PS_HELD names) or a PowerShell-only spelling
+    (`$env:R`, `${env:R}`, `$global:R`: bash reads `$env:U` as `:U`),
+    whose value in VARIABLES (an _OWN_MARK aside) is empty or unknown.
+    Any other word comes back as it is: a bash name or a name nothing
+    assigned (bash keeps `""`), text around a reference (`"x$R"`), a set
+    value. Pure.
+    """
+    match = _PS_EMPTY_WORD.fullmatch(word)
+    if match is None:
+        return word
+    inner = match.group(1)
+    at = 0
+    for ref in _var_ref().finditer(inner):
+        name = ref.group(1) or ref.group(2)
+        if ref.start() != at or name is None:
+            return word
+        if ":" not in ref.group(0) and name.lower() not in powershell:
+            return word
+        value = _nameref_get(variables, name.lower())
+        if (not isinstance(value, str)
+                or value.replace(_OWN_MARK, "") not in _PS_EMPTY_VALUES):
+            return word
+        at = ref.end()
+    return inner if at == len(inner) else word
+
+
+def _ps_empty_text(statement: str, variables: dict) -> str:
+    """Return STATEMENT with each word PowerShell 5.1 drops unquoted.
+
+    S144-Q-363: under _PS_EMPTY_ARG, each raw _TOKEN word of STATEMENT
+    _ps_empty_word reads (a double-quoted run of PowerShell references
+    whose values in VARIABLES are empty or unknown) loses its quotes, so
+    the expansion that follows drops it as an unquoted one; with the mode
+    off, or no `"$` in STATEMENT, STATEMENT comes back as it is.
+
+    S144-Q-367: first, under _PS_SUB_REF, each `$(REF)` PowerShell reads
+    as its reference is written `${NAME}` (_ps_sub_ref_text), so every
+    reader of a statement's words (this one's callers) sees it.
+    """
+    statement = _ps_sub_ref_text(statement, variables)
+    if _PS_EMPTY_ARG.get() is not True or not _ps_empty_arg_hint(statement):
+        return statement
+    powershell = variables.get(_PS_HELD, frozenset())
+    return _TOKEN.sub(
+        lambda m: _ps_empty_word(m.group(0), variables, powershell),
+        statement)
+
+
+def _ps_held_word(value: str) -> str:
+    """Return VALUE as the one word _held_text writes for it (S144-Q-371)."""
+    # As _held_text quotes a PowerShell value with a space or a quote.
+    if _HELD_SPLIT.search(value):
+        return "'" + value.replace("'", "") + "'"
+    return value
+
+
 def _held_text(statement, variables):
     """STATEMENT with each variable reference replaced as _held_words reads
-    it (S144-Q-157)."""
+    it (S144-Q-157). S144-Q-363: under _PS_EMPTY_ARG a double-quoted word
+    PowerShell 5.1 drops is read unquoted first (_ps_empty_word).
+    S144-Q-368: a `$@` / `$*` reads as the positions a call bound, as
+    _expand reads it (_func_all_text)."""
     powershell = variables.get(_PS_HELD, frozenset())
+    statement = _func_all_text(_ps_empty_text(statement, variables),
+                               variables)
 
     def sub(match):
         name = match.group(1) or match.group(2)
         if name is None:
             return match.group(0)
+        # S144-Q-371: a PowerShell array passes each element as a word.
+        elements = (_ps_array(variables, name.lower())
+                    if name.lower() in powershell else None)
+        if elements is not None:
+            return " ".join(_ps_held_word(element) for element in elements
+                            if element)
         # S144-Q-327: read through a `declare -n` reference (_nameref).
         value = _nameref_get(variables, name.lower())
         if name.lower() in powershell and _HELD_SPLIT.search(value):
@@ -3967,7 +10041,8 @@ def _held_text(statement, variables):
             return "'" + value.replace("'", "") + "'"
         return value
     # S144-Q-329: a scoped reference too (`$global:F`, _var_ref).
-    return _var_ref().sub(sub, statement)
+    # S144-Q-385: and a bare `${!NAME}` under _INDIRECT_EXPAND (_ref_sub).
+    return _ref_sub(sub, statement, variables)
 
 
 def _join(base, path):
@@ -4221,6 +10296,42 @@ def _git_case_hint(command):
                for match in pattern.finditer(command)):
             return True
     return bool(_NAMEREF_HINT.search(command))
+
+
+# S144-Q-350: whether the walk's entry precheck (_has_bypass_walk) also
+# admits a text that names no git word but may join one from held values:
+# a standalone piece of `git` in any case (`g`, `gi`, `i`, `it`, `t`,
+# _GIT_PIECE) and a variable use. Measured with Git Bash 5.2.37 (a git
+# stub on PATH): `G=g; G+=it; $G -C <rc> commit -n`, `G=gi; H=t; $G$H
+# ...`, `G=g; ${G}it ...`, `G=g; declare -c G+=IT; $G ...`, `G=gi;
+# "$G"t ...`, `G=g; I=i; T=t; $G$I$T ...` and `A=gi; B=${A}t; $B ...`
+# each run git; no git word is written, so the walk was never entered:
+# a miss, fail open. True admits such a text; False never (the walk
+# before S144-Q-350). The walk itself is unchanged, and a skipped walk
+# answers False, so _has_bypass only adds and needs no layer of its own;
+# _bypass_targets keeps the answer without it as its prefix
+# (_bypass_targets_git_joined).
+_GIT_JOINED = contextvars.ContextVar("stop_claim_gate_git_joined",
+                                     default=True)
+# S144-Q-350: a piece of `git` no letter, digit or `_` touches, and no
+# variable name (one right after `$` or `${`).
+_GIT_PIECE = re.compile(
+    r"(?<![A-Za-z0-9_$])(?<!\$\{)(?:[Gg][Ii]?|[Ii][Tt]?|[Tt])"
+    r"(?![A-Za-z0-9_])")
+
+
+def _git_joined_hint(text: str, seed: tuple = ()) -> bool:
+    """Return whether TEXT may join a git word from held values.
+
+    S144-Q-350: a variable use (_var_use) in TEXT, and a standalone piece
+    of `git` (_GIT_PIECE) in TEXT or in a string SEED (a walk's held
+    values, _seed) holds. Pure.
+    """
+    if not _var_use().search(text):
+        return False
+    return bool(_GIT_PIECE.search(text) or any(
+        isinstance(value, str) and _GIT_PIECE.search(value)
+        for _name, value in seed))
 
 
 # S144-Q-289 (a): a _lexical_memo key opens with its wrapper, so no
@@ -5112,6 +11223,15 @@ _PS_BRACE_HEAD_TEXT = re.compile(
     + r"\s*\{\s*|(?:else|do|try|finally|catch(?:\s*\[[^\]]*\])*)\s*\{\s*"
     r"|(?:then|do|else|elif|if|while|until|!|\{)(?=\s)\s*|\(\s*)*",
     re.IGNORECASE)
+# S144-Q-352: one PowerShell brace head of _PS_BRACE_HEAD_TEXT's set, its
+# `{` and the blanks after it (_FUNC_PS_BRACE), and a `}` that closes a
+# block before the next block's head (`} else {`).
+_PS_BRACE_OPEN = re.compile(
+    r"(?:(?:if|elseif|while|foreach)\s*" + _PS_CONDITION_TEXT
+    + r"\s*|(?:else|do|try|finally|catch(?:\s*\[[^\]]*\])*)\s*)\{\s*",
+    re.IGNORECASE)
+_PS_BRACE_NEXT = re.compile(
+    r"\}\s*(?=(?:elseif|else|catch|finally)(?![\w-]))", re.IGNORECASE)
 
 
 def _ps_brace_head_end(words):
@@ -5287,8 +11407,9 @@ _PS_SCOPE = r"(?:global|local|script|private|variable)"
 # S144-Q-329: a cheap precheck for a command that may hold a scoped,
 # braced or typed target or a scoped reference (a plain `${NAME}`
 # reference reads the same either way, so it alone is no hint).
+# S144-Q-353: a braced target opening a list (`${F}, $G = ...`) too.
 _PS_SCOPED_HINT = re.compile(
-    rf"\$\{{(?:{_PS_SCOPE}|env):|\$\{{\w+\}}\s*\+?=|\${_PS_SCOPE}:|\]\s*\$",
+    rf"\$\{{(?:{_PS_SCOPE}|env):|\$\{{\w+\}}\s*(?:\+?=|,)|\${_PS_SCOPE}:|\]\s*\$",
     re.IGNORECASE)
 # S144-Q-329: _VAR_REF and _VAR_USE with a scope or drive read.
 _VAR_REF_SCOPED = re.compile(
@@ -5301,6 +11422,566 @@ _VAR_USE_SCOPED = re.compile(
 _PS_SCOPED_TARGET = re.compile(
     rf"((?:{_PS_TYPE}\s*)*)\$(?:\{{(?:(?:{_PS_SCOPE}|env):)?(\w+)\}}"
     rf"|(?:({_PS_SCOPE}|env):)?(\w+))(?![\w:.\[{{])", re.IGNORECASE)
+# S144-Q-339: a global-, script- or env-scoped assignment target opening
+# a PowerShell function body (_ps_func_scoped_rest): type literals, then
+# a scoped or braced scoped name, then an assignment operator; no member,
+# index or longer name follows the name.
+_PS_FUNC_SCOPED_TARGET = re.compile(
+    rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
+    r"|(?:global|script|env):\w+)(?![\w:.\[{])"
+    r"(?=\s*(?:[-+*/%]|\?\?)?=(?!=))", re.IGNORECASE)
+
+# S144-Q-353: whether _assigned also records a PowerShell assignment with
+# several targets (`$F, $G = '-n', 'x'`) or a chain (`$F = $G = '-n'`),
+# as powershell.exe 5.1 sets them (measured): the targets take the values
+# in order, a target with none left gets `$null`, and the last one every
+# value left over (an array, held unknown here); the right side is read
+# before a target is set; a parenthesised list (`('a', 'b')`, `@('a',
+# 'b')`) is split like a bare one; one literal value is not split; a
+# chain sets every target to its one value. True reads them; False never
+# (the walk before S144-Q-353: a list was no assignment, and a chain held
+# its first target unknown and the rest not at all). A value recorded
+# this way REPLACES what the walk held, so a top-level _has_bypass of a
+# command _ps_multi_hint names is the walk without the reading OR the
+# walk with it, and _bypass_targets keeps the answer without it as its
+# prefix.
+_PS_MULTI_ASSIGN = contextvars.ContextVar("stop_claim_gate_ps_multi_assign",
+                                          default=True)
+# S144-Q-353: a plain or env target, its name ended (S144-Q-329's scoped,
+# braced and typed targets are _PS_SCOPED_TARGET, read only while
+# _PS_SCOPED_ASSIGN is on).
+_PS_PLAIN_TARGET = re.compile(r"\$(?:env:)?(\w+)(?![\w:.\[{])",
+                              re.IGNORECASE)
+_PS_MULTI_COMMA = re.compile(r"\s*,\s*")
+# S144-Q-353: _PS_FUNC_SCOPED_TARGET's target opening a list instead (a
+# comma follows it), for _ps_func_scoped_rest.
+_PS_FUNC_SCOPED_LIST = re.compile(
+    rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
+    r"|(?:global|script|env):\w+)(?![\w:.\[{])(?=\s*,)", re.IGNORECASE)
+_PS_MULTI_EQUALS = re.compile(r"\s*=(?!=)\s*")
+# S144-Q-371: a PowerShell list whose first target is plain or local and a
+# later one global-, script- or env-scoped (_ps_func_scoped_rest): the
+# scoped one escapes the function when it is called (powershell.exe 5.1
+# measured: `function f { $G, $global:F = 'x', '-n' }; $F='x'; f; git
+# commit $F` passed `-n`). The local target is recorded too: an
+# over-count, fail closed, as for S144-Q-353's body chain.
+_PS_FUNC_LATER_SCOPED = re.compile(
+    rf"(?:(?:{_PS_TYPE}\s*)*\$(?:\{{[^}}]+\}}|[\w:]+)\s*,\s*)+"
+    rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
+    r"|(?:global|script|env):\w+)(?![\w:.\[{])", re.IGNORECASE)
+# S144-Q-353: one value _ps_multi_reads reads as a scalar (a quoted
+# string with no expansion, or a number): PowerShell does not split it.
+_PS_MULTI_LITERAL = re.compile(r"'[^']*'|\"[^\"`$]*\"|-?\d+(?:\.\d+)?")
+# S144-Q-353: _ps_multi_hint's pattern: a target, then a comma and
+# another target, or `=` and another target and its own `=`.
+_PS_MULTI_HINT_TARGET = rf"(?:{_PS_TYPE}\s*)*(?:\$\{{[^}}]+\}}|\$[\w:]+)"
+_PS_MULTI_HINT = re.compile(
+    rf"(?:\$\{{[^}}]+\}}|\$[\w:]+)\s*(?:,\s*{_PS_MULTI_HINT_TARGET}"
+    rf"|=(?!=)\s*{_PS_MULTI_HINT_TARGET}\s*=(?!=))", re.IGNORECASE)
+
+
+def _ps_multi_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a list or chain assignment.
+
+    S144-Q-353: only such a command reads differently under
+    _PS_MULTI_ASSIGN. Pure.
+    """
+    return "$" in command and _PS_MULTI_HINT.search(command) is not None
+
+
+def _ps_multi_target(text: str, pos: int) -> "tuple | None":
+    """Return the (name, end) of the assignment target at TEXT[POS].
+
+    S144-Q-353: a plain or env target (`$F`, `$env:F`), or, while
+    _PS_SCOPED_ASSIGN is on, a scoped, braced or typed one as S144-Q-329
+    reads it (`$global:F`, `${F}`, `[string]$F`); the name lower-cased,
+    as _assigned records it. None for any other text (an index or member
+    target, a longer name).
+    """
+    if _PS_SCOPED_ASSIGN.get() is True:
+        match = _PS_SCOPED_TARGET.match(text, pos)
+        if match is None:
+            return None
+        braced, plain = match.group(2), match.group(4)
+        return (braced if braced is not None else plain).lower(), match.end()
+    match = _PS_PLAIN_TARGET.match(text, pos)
+    if match is None:
+        return None
+    return match.group(1).lower(), match.end()
+
+
+def _ps_split_values(text: str) -> "list | None":
+    """Return TEXT's comma-separated PowerShell values, each stripped.
+
+    S144-Q-353: a comma inside quotes, parentheses, brackets or braces,
+    or after a backtick, splits nothing; None when a value is empty
+    (`'a', , 'b'`, `'a',`) or a quote is not closed. Pure.
+    """
+    values = []
+    depth = 0
+    start = j = 0
+    while j < len(text):
+        ch = text[j]
+        if ch == "`":
+            j += 2
+            continue
+        if ch in "'\"":
+            close = j + 1
+            while close < len(text) and text[close] != ch:
+                close += 2 if ch == '"' and text[close] == "`" else 1
+            if close >= len(text):
+                return None
+            j = close + 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and not depth:
+            values.append(text[start:j].strip())
+            start = j + 1
+        j += 1
+    values.append(text[start:].strip())
+    return None if "" in values else values
+
+
+def _ps_multi_values(value: str, count: int) -> "list | None":
+    """Return the value text each of COUNT list targets takes from VALUE.
+
+    S144-Q-353: VALUE is the text after a list's `=`; a parenthesised
+    list (`('a', 'b')`, `@('a', 'b')`) is read as its inside. Each target
+    takes its value in order, None (`$null`) when none is left, and the
+    last one _UNSET when more are left (an array). One value that is no
+    literal (_PS_MULTI_LITERAL: `$X` may be an array PowerShell splits)
+    gives None, and so does a value _ps_split_values refuses. Pure.
+    """
+    value = value.strip()
+    opener = 1 if value.startswith("@(") else 0
+    if value[opener:opener + 1] == "(":
+        # A sentinel (`.`) tells a list closed at its last character from one
+        # never closed (the walk cuts a statement at a `)`: `$F, $G =
+        # ('a', 'b'` reaches here); either is read as its inside.
+        end = _ps_subexpression_end(value + ".", opener)
+        if end == len(value):
+            value = value[opener + 1:-1]
+        elif end > len(value):
+            value = value[opener + 1:]
+    items = _ps_split_values(value)
+    if items is None:
+        return None
+    if len(items) == 1 and _PS_MULTI_LITERAL.fullmatch(items[0]) is None:
+        return None
+    taken = [items[i] if i < len(items) else None for i in range(count)]
+    if len(items) > count:
+        taken[-1] = _UNSET
+    return taken
+
+
+def _ps_multi_reads(statement: str) -> "tuple | None":
+    """Return STATEMENT read as a PowerShell list or chain assignment.
+
+    S144-Q-353: ("list", names, values) for `$F, $G = 'a', 'b'` (VALUES
+    from _ps_multi_values, one per name), ("chain", names, last) for `$F
+    = $G = 'a'` (LAST the text of the last link, `$G = 'a'`, read as a
+    single assignment), names lower-cased in order. None for any other
+    statement: one target, a target _ps_multi_target refuses, a compound
+    operator, a list behind a chain or a chain behind a list (the value
+    is itself an assignment head), or a value list _ps_multi_values
+    refuses. Reads _PS_SCOPED_ASSIGN (which targets are one) and no
+    other mode.
+    """
+    if "=" not in statement:
+        return None
+    text = statement.strip()
+    names = []
+    target = _ps_multi_target(text, 0)
+    while target is not None:
+        names.append(target[0])
+        comma = _PS_MULTI_COMMA.match(text, target[1])
+        if comma is None:
+            break
+        target = _ps_multi_target(text, comma.end())
+    equals = (None if target is None
+              else _PS_MULTI_EQUALS.match(text, target[1]))
+    if equals is None:
+        return None
+    if len(names) > 1:
+        return _ps_multi_list(text[equals.end():], names)
+    return _ps_multi_chain(text, names, equals.end())
+
+
+def _ps_multi_list(value: str, names: list) -> "tuple | None":
+    """Return ("list", NAMES, values) for a list's VALUE text, or None.
+
+    S144-Q-353: for _ps_multi_reads; None when VALUE is itself an
+    assignment head (a chain behind a list) or _ps_multi_values refuses
+    it. Reads no mode contextvar.
+    """
+    if _PS_ASSIGN_HEAD.match(value) is not None:
+        return None
+    values = _ps_multi_values(value, len(names))
+    return None if values is None else ("list", names, values)
+
+
+def _ps_multi_chain(text: str, names: list, pos: int) -> "tuple | None":
+    """Return ("chain", names, last) for the chain TEXT holds, or None.
+
+    S144-Q-353: for _ps_multi_reads; NAMES holds the first target, read
+    up to its `=`, which ends at POS. Each further target followed by a
+    plain `=` is a link; LAST is the text of the last one. None when
+    there is no second link, or when the value is itself an assignment
+    head (a list or a compound operator behind the chain). Reads
+    _PS_SCOPED_ASSIGN (through _ps_multi_target) only.
+    """
+    last = 0
+    while (target := _ps_multi_target(text, pos)) is not None:
+        equals = _PS_MULTI_EQUALS.match(text, target[1])
+        if equals is None:
+            break
+        names.append(target[0])
+        last = pos
+        pos = equals.end()
+    if len(names) == 1 or _PS_ASSIGN_HEAD.match(text, pos) is not None:
+        return None
+    return "chain", names, text[last:]
+
+
+def _ps_multi_assigned(statement: str, variables: dict) -> bool:
+    """Record STATEMENT's list or chain targets; True if it did.
+
+    S144-Q-353: each value is read as _assigned reads its single-target
+    twin (`$NAME = VALUE`) against VARIABLES as they were before the
+    statement (PowerShell reads the right side first), `$null` and the
+    leftovers as _UNSET; a chain's last link is read once and its value
+    copied to every target. Nothing is recorded (False) when a value is
+    not one _assigned reads, or when _ps_multi_reads reads no such
+    statement.
+    """
+    read = _ps_multi_reads(statement)
+    if read is None:
+        return False
+    form, names, values = read
+    if form == "chain":
+        scratch = dict(variables)
+        if not _assigned(values, scratch) or names[-1] not in scratch:
+            return False
+        held = [scratch[names[-1]]] * len(names)
+    else:
+        held = []
+        for name, value in zip(names, values, strict=True):
+            if value is None or value == _UNSET:
+                held.append(_UNSET)
+                continue
+            scratch = dict(variables)
+            if not _assigned(f"${name} = {value}", scratch):
+                return False
+            held.append(scratch[name])
+    for name, value in zip(names, held, strict=True):
+        variables[name] = value
+        _held_kind(variables, name, powershell=True)
+    return True
+
+
+# S144-Q-371: whether _assigned also holds a PowerShell ARRAY value as its
+# elements, so a reference passes each element to a native command as its
+# own argument (powershell.exe 5.1 measured: `$F = '-n', 'x'; git commit
+# $F` passes `-n` and `x`). Read: a single-target list (`$F = '-n', 'x'`,
+# `@(...)`, `(...)`, a leading `,`), the leftovers the last list target
+# takes (`$F, $G = 'x', '-n', 'y'`), a copy (`$F = $X`, `@($X)`), a list
+# spreading one value (`$F, $G = $X`), `+=` onto an array or a null
+# target, and a chain behind either (`$F = $G += '-n'`, `$F = $G = '-n',
+# 'x'`). An array nested in another is one element, its elements joined
+# with a space; an empty element passes nothing. True holds them; False
+# never (the walk before S144-Q-371: such a value was _UNSET, or the
+# statement not read). A held array REPLACES what the walk held, so a
+# top-level _has_bypass of a command _ps_array_hint names is the walk
+# without the reading OR the walk with it, and _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer of both readers).
+_PS_ARRAY_VALUE = contextvars.ContextVar("stop_claim_gate_ps_array_value",
+                                         default=True)
+# S144-Q-371: the arrays, kept in VARIABLES under a key no `$NAME` can
+# spell (as _PS_HELD): a frozenset of (name, (value, elements)) pairs,
+# VALUE the plain value the name held when it was set (the elements joined
+# with a space, or _UNSET when one is unknown), so a dict(variables) copy
+# shares nothing mutable and a _seed stays hashable.
+_PS_ARRAY = "\x00ps-array\x00"
+_PS_ARRAY_PLUS = re.compile(r"\s*\+=\s*")
+# S144-Q-371: _ps_array_hint's pattern: a target, `=` or `+=`, then a
+# top-level comma or an `@(` / `(` value in the same statement.
+_PS_ARRAY_HINT = re.compile(
+    r"\$[\w:{}]+\s*\+?=(?!=)\s*(?:@?\(|,|[^;\n=]*?,)", re.IGNORECASE)
+# S144-Q-371: a chain link ending in `+=` (`$F = $G += 'x'`).
+_PS_ARRAY_PLUS_LINK = re.compile(
+    r"=(?!=)\s*(?:\[[^\]]*\]\s*)*\$[\w:{}]+\s*\+=")
+
+
+def _ps_array_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a PowerShell array value.
+
+    S144-Q-371: only such a command (an array-forming assignment, a chain
+    ending in `+=`, or a list or chain _ps_multi_hint names) reads
+    differently under _PS_ARRAY_VALUE. Pure.
+    """
+    return "$" in command and (
+        _PS_ARRAY_HINT.search(command) is not None
+        or _PS_ARRAY_PLUS_LINK.search(command) is not None
+        or _ps_multi_hint(command))
+
+
+def _ps_array(variables: dict, name: str) -> "tuple | None":
+    """Return the elements of the array NAME holds in VARIABLES, or None.
+
+    S144-Q-371: None when NAME holds no array, or its value is no longer
+    the one it held when the array was set (written behind the walk).
+    """
+    for held, (value, elements) in variables.get(_PS_ARRAY, ()):
+        if held == name:
+            return elements if variables.get(name) == value else None
+    return None
+
+
+def _ps_array_set(variables: dict, name: str,
+                  value: "str | tuple") -> None:
+    """Hold VALUE (a string, or a tuple of elements) as NAME's value.
+
+    S144-Q-371: a PowerShell value (_held_kind); a tuple is kept in
+    _PS_ARRAY, its plain value the elements joined with a space (_UNSET
+    when one is unknown).
+    """
+    if isinstance(value, tuple):
+        joined = " ".join(value)
+        plain = _UNSET if _UNSET in joined else joined
+    else:
+        plain = value
+    variables[name] = plain
+    _held_kind(variables, name, powershell=True)
+    if isinstance(value, tuple):
+        variables[_PS_ARRAY] = variables.get(_PS_ARRAY, frozenset()) | {
+            (name, (plain, value))}
+
+
+def _ps_array_element(value: "str | tuple") -> str:
+    """Return VALUE as one element of an array (a nested one joined)."""
+    return " ".join(value) if isinstance(value, tuple) else value
+
+
+def _ps_array_item(item: str, variables: dict,
+                   name: str) -> "str | tuple | None":
+    """Return ITEM's value: a string, a tuple (an array), or None.
+
+    S144-Q-371: a literal (_PS_MULTI_LITERAL) is read as _assigned reads
+    `$NAME = ITEM`; a plain reference is the value (or array) it holds,
+    _UNSET when nothing assigned it; a parenthesised value is read by
+    _ps_array_value. None for any other item (a subexpression, a command,
+    an expanding string): the statement is left to the walk before
+    S144-Q-371.
+    """
+    if _PS_MULTI_LITERAL.fullmatch(item) is not None:
+        scratch = dict(variables)
+        token = _PS_ARRAY_VALUE.set(False)
+        try:
+            read = _assigned(f"${name} = {item}", scratch)
+        finally:
+            _PS_ARRAY_VALUE.reset(token)
+        return scratch[name] if read else None
+    ref = _var_ref().fullmatch(item)
+    if ref is not None and (ref.group(1) or ref.group(2)):
+        held = (ref.group(1) or ref.group(2)).lower()
+        elements = _ps_array(variables, held)
+        return elements if elements is not None else variables.get(held,
+                                                                   _UNSET)
+    read = (_ps_array_value(item, variables, name)
+            if item.startswith(("(", "@(")) else None)
+    if read is None:
+        return None
+    values, is_array = read
+    if is_array:
+        return tuple(_ps_array_element(v) for v in values)
+    return values[0]
+
+
+def _ps_array_value(text: str, variables: dict, name: str) -> "tuple | None":
+    """Return (values, is_array) for the value TEXT after an `=`, or None.
+
+    S144-Q-371: VALUES are the elements a list of targets takes in order
+    (each a string or a tuple); IS_ARRAY whether a single target holds an
+    array: a top-level comma, a leading `,` or an `@(...)` makes one, and
+    so does one value that is itself an array (`$X`, `($X)`). None when an
+    item is one _ps_array_item does not read, or the list is malformed.
+    """
+    text = text.strip()
+    forced = False
+    if text.startswith(","):
+        text, forced = text[1:].lstrip(), True
+    opener = 1 if text.startswith("@(") else 0
+    if text[opener:opener + 1] == "(":
+        # As _ps_multi_values: a list the walk cut at its `)` is read as
+        # its inside too; one closed before its end is no value here.
+        end = _ps_subexpression_end(text + ".", opener)
+        if end < len(text):
+            return None
+        inner = text[opener + 1:-1] if end == len(text) else text[opener + 1:]
+        text, forced = inner.strip(), forced or opener == 1
+        if not text and opener:
+            return [], True
+    items = _ps_split_values(text)
+    if items is None:
+        return None
+    values = []
+    for item in items:
+        value = _ps_array_item(item, variables, name)
+        if value is None:
+            return None
+        values.append(value)
+    if len(values) == 1 and isinstance(values[0], tuple):
+        # One array value: its elements (`$F, $G = $X` spreads it).
+        return list(values[0]), True
+    return values, forced or len(values) > 1
+
+
+def _ps_array_links(text: str) -> "tuple | None":
+    """Return (names, plus, value) for an assignment or a chain, or None.
+
+    S144-Q-371: NAMES the targets in order (_ps_multi_target), each
+    followed by `=` except that the last may be `+=` (PLUS True), VALUE
+    the text after the last operator. None for no such statement or a
+    VALUE that is itself an assignment head.
+    """
+    names = []
+    pos = 0
+    plus = False
+    while (target := _ps_multi_target(text, pos)) is not None:
+        equals = _PS_MULTI_EQUALS.match(text, target[1])
+        added = _PS_ARRAY_PLUS.match(text, target[1])
+        if equals is None and added is None:
+            break
+        names.append(target[0])
+        pos = (equals or added).end()
+        if added is not None:
+            plus = True
+            break
+    if not names or _PS_ASSIGN_HEAD.match(text, pos) is not None:
+        return None
+    return names, plus, text[pos:]
+
+
+def _ps_array_chain(text: str, variables: dict) -> "tuple | None":
+    """Return (names, held) for a one-target or chain assignment, or None.
+
+    S144-Q-371: the last link is read (`=`: an array value; `+=`: the
+    elements appended to an array the target holds, or to a null target)
+    and every target takes its value. A scalar `=` link, and `+=` onto a
+    string, are read as _assigned reads them before S144-Q-371 (a chain
+    only when the last link is `+=`); None when neither applies.
+    """
+    links = _ps_array_links(text)
+    if links is None:
+        return None
+    names, plus, value = links
+    last = names[-1]
+    read = _ps_array_value(value, variables, last)
+    held = None
+    if read is not None:
+        values, is_array = read
+        current = _ps_array(variables, last)
+        if plus and current is not None:
+            held = current + tuple(_ps_array_element(v) for v in values)
+        elif is_array and (not plus or last not in variables):
+            held = tuple(_ps_array_element(v) for v in values)
+        if (isinstance(held, tuple) and len(held) <= 1
+                and value.lstrip().startswith(("(", "@("))):
+            # A zero- or one-element `@(...)` passes what its scalar
+            # does; S144-Q-346 and S144-Q-365 read it (left to them).
+            held = None
+    if held is None and plus and len(names) > 1:
+        scratch = dict(variables)
+        start = text.lower().rfind("$", 0, len(text) - len(value))
+        if start < 0 or not _assigned(text[start:], scratch):
+            return None
+        held = _ps_array(scratch, last) or scratch.get(last, _UNSET)
+    if held is None:
+        return None
+    return names, [held] * len(names)
+
+
+def _ps_array_reads(statement: str, variables: dict) -> "tuple | None":
+    """Return (names, held) for STATEMENT read with arrays, or None.
+
+    S144-Q-371: a list of targets is _ps_array_list's; a one-target or
+    chain assignment is _ps_array_chain's. None for any other statement.
+    """
+    if "=" not in statement:
+        return None
+    text = statement.strip()
+    names = []
+    target = _ps_multi_target(text, 0)
+    while target is not None:
+        names.append(target[0])
+        comma = _PS_MULTI_COMMA.match(text, target[1])
+        if comma is None:
+            break
+        target = _ps_multi_target(text, comma.end())
+    if target is None:
+        return None
+    if len(names) > 1:
+        return _ps_array_list(text, names, target[1], variables)
+    # A chain of `=` links is S144-Q-353's reading, so it needs that mode
+    # too; one ending in `+=` that reading never reads (its hint names
+    # none), so this mode alone reads it.
+    chain = _ps_array_chain(text, variables)
+    if (chain is not None and len(chain[0]) > 1
+            and _PS_MULTI_ASSIGN.get() is not True
+            and _PS_ARRAY_PLUS_LINK.search(text) is None):
+        return None
+    return chain
+
+
+def _ps_array_list(text: str, names: list, pos: int,
+                   variables: dict) -> "tuple | None":
+    """Return (names, held) for the list of targets NAMES, or None.
+
+    S144-Q-371: under _PS_MULTI_ASSIGN, the targets (the last ending at
+    POS in TEXT, before its `=`) take the values _ps_array_value gives in
+    order, `$null` (_UNSET) when none is left, and the last one the
+    leftovers as an array. None for no plain `=`, a value that is itself
+    an assignment head, or one _ps_array_value does not read.
+    """
+    equals = _PS_MULTI_EQUALS.match(text, pos)
+    if equals is None or _PS_MULTI_ASSIGN.get() is not True:
+        return None
+    rest = text[equals.end():]
+    read = (None if _PS_ASSIGN_HEAD.match(rest) is not None
+            else _ps_array_value(rest, variables, names[0]))
+    if read is None:
+        return None
+    values = read[0]
+    held = [values[i] if i < len(values) else _UNSET
+            for i in range(len(names))]
+    if len(values) > len(names):
+        held[-1] = tuple(_ps_array_element(v)
+                         for v in values[len(names) - 1:])
+    return names, held
+
+
+def _ps_array_assigned(statement: str, variables: dict) -> bool:
+    """Record STATEMENT's targets with their arrays; True if it did.
+
+    S144-Q-371: only a statement whose reading holds an array, or one the
+    readings before it do not read (a list spreading one scalar value, a
+    chain ending in `+=`); any other is left to them (False).
+    """
+    if _PS_ARRAY not in variables and not _ps_array_hint(statement):
+        return False
+    read = _ps_array_reads(statement, variables)
+    if read is None:
+        return False
+    names, held = read
+    if not any(isinstance(value, tuple) for value in held) and (
+            len(names) == 1 or _ps_multi_reads(statement) is not None):
+        return False
+    for name, value in zip(names, held, strict=True):
+        _ps_array_set(variables, name, value)
+    return True
 
 
 def _var_ref():
@@ -5311,8 +11992,18 @@ def _var_ref():
 
 def _var_use():
     """S144-Q-329: the variable-use precheck the walk reads, as
-    _PS_SCOPED_ASSIGN says."""
-    return _VAR_USE_SCOPED if _PS_SCOPED_ASSIGN.get() is True else _VAR_USE
+    _PS_SCOPED_ASSIGN says. S144-Q-385: under _INDIRECT_EXPAND it also
+    finds a bare `${!NAME}`. S144-Q-429: under _DEFAULT_EXPAND it also
+    finds a `${NAME:-WORD}` / `${NAME-WORD}` (_default_use)."""
+    if _INDIRECT_EXPAND.get() is True:
+        base = (_VAR_USE_SCOPED_INDIRECT if _PS_SCOPED_ASSIGN.get() is True
+                else _VAR_USE_INDIRECT)
+    else:
+        base = (_VAR_USE_SCOPED if _PS_SCOPED_ASSIGN.get() is True
+                else _VAR_USE)
+    if _DEFAULT_EXPAND.get() is True:
+        return _default_use(base)
+    return base
 
 
 def _ps_scoped_statement(statement):
@@ -6442,11 +13133,30 @@ def _split_bodies(raw, begin, stop, reach=None):
         [plain for plain in plains if plain not in found])
 
 
-def _inside_split(begin, reach):
+def _inside_split(begin, reach, calls: "dict | None" = None,
+                  raw: str = "", stop: int = 0):
     """S144-Q-283 (a): True when the piece at BEGIN lies inside a split body
     REACH says was walked whole, and this walk is itself a split body's
-    (_IN_SPLIT): it skips the piece (see _IN_SPLIT)."""
-    return _IN_SPLIT.get() and begin < reach[0]
+    (_IN_SPLIT): it skips the piece (see _IN_SPLIT).
+
+    S144-Q-360: under _FUNC_SPLIT_BODY, CALLS (the walk's
+    _func_call_state, when read) records in "link" the separator before
+    the piece RAW[BEGIN:STOP] (RAW from the last piece's stop to BEGIN)
+    when it starts inside such a body, else None, and keeps STOP; a piece
+    this walk skips is kept in the open function body all the same
+    (_func_keep_cont).
+
+    S144-Q-381: the walk's variables are scoped for the piece first
+    (_split_scope), before the walk reads it."""
+    _split_scope(begin, reach)
+    inside = begin < reach[0]
+    if calls is not None and _FUNC_SPLIT_BODY.get() is True:
+        calls["link"] = (raw[calls.get("stop", begin):begin] if inside
+                         else None)
+        calls["stop"] = stop
+        if inside and _IN_SPLIT.get():
+            _func_keep_cont(calls, raw[begin:stop])
+    return _IN_SPLIT.get() and inside
 
 
 def _split_walk(func, *args, **kwargs):
@@ -7024,6 +13734,166 @@ def _clobber_pipe(masked, i):
     return i == 1 or masked[i - 2] not in "<>&\\`"
 
 
+# S144-Q-334: whether _readings (EXTRA only) adds, beside every reading
+# before it, the command with each bash here-document's operator and body
+# removed but the rest of its head line kept (_heredoc_line_reading):
+# bash runs the words after `<<EOF` on the head line, so `git <<EOF -C
+# <rc> commit -n` and `cat <<EOF | git -C <rc> commit -n -F -` run git in
+# <rc> (Git Bash, measured), while _HEREDOC cut from the `<<` through the
+# terminator line and _without_redirects refuses a `<<` word. True adds
+# it; False never (the readings before S144-Q-334). _has_bypass and
+# _bypass_targets compute the answer with it off first and only add to
+# it, and only for a command _HEREDOC_LINE_HINT names.
+_HEREDOC_LINE = contextvars.ContextVar("stop_claim_gate_heredoc_line",
+                                       default=True)
+# S144-Q-334: a `<<` that is no here-string (`<<<`) operator, anywhere in
+# the text (a launcher script's quoted one included).
+_HEREDOC_LINE_HINT = re.compile(r"(?<!<)<<(?!<)")
+# S144-Q-334: what ends an unquoted here-document delimiter word.
+_HEREDOC_WORD_END = frozenset(" \t\n;&|<>()")
+# S144-Q-334: what may sit before a word, so a run of digits after it and
+# glued to `<<` is the operator's fd number (`0<<EOF`).
+_HEREDOC_FD_LEAD = frozenset(" \t\n;&|(")
+
+
+def _heredoc_word(text: str, j: int, line_end: int) -> tuple[int, str, bool]:
+    """Return the delimiter word of the here-document whose `<<` ends at J."""
+    # S144-Q-334: (end, word, dash): END the index past the word (-1 when
+    # there is none), WORD with quotes and backslashes removed (the
+    # terminator bash waits for), DASH whether the operator is `<<-`. No
+    # word follows on the line (`<< ;`, `<<` at a line end) is a bash
+    # syntax error; a quote in the word must close before LINE_END (the
+    # index of the line's newline, or the text's length). Pure.
+    dash = text.startswith("-", j)
+    j += dash
+    while j < line_end and text[j] in " \t":
+        j += 1
+    start, word = j, []
+    while j < line_end and text[j] not in _HEREDOC_WORD_END:
+        if text[j] == "\\" and j + 1 < line_end:
+            word.append(text[j + 1])
+            j += 2
+        elif text[j] in "'\"":
+            close = text.find(text[j], j + 1, line_end)
+            if close == -1:
+                return -1, "", dash
+            word.append(text[j + 1:close])
+            j = close + 1
+        else:
+            word.append(text[j])
+            j += 1
+    return (j if j > start else -1), "".join(word), dash
+
+
+def _heredoc_skip(text: str, i: int, last_close: int) -> int:
+    """Return the index past the escape, quote or `((...))` at TEXT[I]."""
+    # S144-Q-334: I itself when TEXT[I] opens none of them. A quote that
+    # does not close runs to the end, as an unclosed `((` is no span.
+    # LAST_CLOSE is TEXT.rfind("))"): a `((` with no `))` after it is
+    # never searched, so a run of unclosed `((` stays one pass (a find
+    # per `((` from each was quadratic, s144 queue cycle 431 verifier).
+    # Pure.
+    char = text[i]
+    if char == "\\":
+        return min(i + 2, len(text))
+    if char == "'":
+        close = text.find("'", i + 1)
+        return len(text) if close == -1 else close + 1
+    if char == '"':
+        j = i + 1
+        while j < len(text) and text[j] != '"':
+            j += 2 if text[j] == "\\" else 1
+        return min(j + 1, len(text))
+    if text.startswith("((", i) and i + 2 <= last_close:
+        return text.find("))", i + 2) + 2
+    return i
+
+
+def _heredoc_op(text: str, i: int, line_end: int) -> tuple[int, str, bool]:
+    """Return _heredoc_word for a here-document operator at TEXT[I]."""
+    # S144-Q-334: (-1, "", False) when TEXT[I] opens none: a `<<` right
+    # after `<` (`\\<<EOF` reads `<` then `<EOF`). A here-string `<<<`
+    # gets no word, since its third `<` ends one (_HEREDOC_WORD_END).
+    if not text.startswith("<<", i) or (i and text[i - 1] == "<"):
+        return -1, "", False
+    return _heredoc_word(text, i + 2, line_end)
+
+
+def _heredoc_drop_fd(out: list[str], text: str, i: int) -> None:
+    """Remove from OUT the fd number glued before the `<<` at TEXT[I]."""
+    # S144-Q-334: only a word that is all digits (`0<<EOF`; `a0<<EOF` is
+    # the word `a0` and a redirection). The scan appended each digit
+    # alone, so each is one entry of OUT.
+    digits = i
+    while digits > 0 and text[digits - 1].isdigit():
+        digits -= 1
+    if digits < i and (digits == 0 or text[digits - 1] in _HEREDOC_FD_LEAD):
+        del out[len(out) - (i - digits):]
+
+
+def _heredoc_line_reading(text: str) -> str:
+    """Return TEXT with each here-document's operator and body removed."""
+    # S144-Q-334: each unquoted bash here-document operator (`<<WORD`,
+    # `<<-WORD`, `<< 'WORD'`, with a glued fd number) is written as one
+    # blank and its body lines (from the next line through its
+    # terminator line, or to the end) are removed; the rest of the head
+    # line is kept, as bash runs it. TEXT itself when it has none.
+    # Not an operator: a here-string `<<<`, a `<<` inside quotes, after a
+    # backslash or after `<`, inside an arithmetic `((...))` (a shift),
+    # or one with no delimiter word on its line. A body line is never
+    # read as a head. One pass: each character is read once by the scan
+    # and at most once more by a quote search bounded by its line. It is
+    # an extra reading: the readings before it are still walked, so its
+    # cost is an over-count only.
+    if "<<" not in text:
+        return text
+    out, pending = [], []
+    i, line_end, last_close = 0, -1, text.rfind("))")
+    while i < len(text):
+        skip = _heredoc_skip(text, i, last_close)
+        if skip > i:
+            out.append(text[i:skip])
+            i = skip
+            continue
+        if text[i] == "\n":
+            # The bodies end as S144-Q-283 (b) ends them (a blank before
+            # or after the word makes no terminator, Git Bash measured);
+            # a missing terminator runs the body to the end.
+            out.append("\n")
+            end = _heredoc_bodies_end(text, i + 1, pending)
+            i = len(text) if end is None else end
+            pending = []
+            continue
+        if line_end < i:
+            line_end = text.find("\n", i)
+            line_end = len(text) if line_end == -1 else line_end
+        end, word, dash = _heredoc_op(text, i, line_end)
+        if end == -1:
+            out.append(text[i])
+            i += 1
+            continue
+        _heredoc_drop_fd(out, text, i)
+        out.append(" ")
+        pending.append((word, dash))
+        i = end
+    return "".join(out)
+
+
+def _heredoc_line_texts(command: str, texts: list[str]) -> list[str]:
+    """Return TEXTS plus COMMAND's here-document head-line readings."""
+    # S144-Q-334: when _HEREDOC_LINE is True, COMMAND's
+    # _heredoc_line_reading as written and with line continuations
+    # joined, each only when it differs from every text of TEXTS (the
+    # readings _readings built from COMMAND).
+    if _HEREDOC_LINE.get() is not True or "<<" not in command:
+        return texts
+    reading = _heredoc_line_reading(command)
+    for text in (reading, _CONTINUATION.sub(" ", reading)):
+        if text not in texts:
+            texts.append(text)
+    return texts
+
+
 def _readings(command, extra=False, top=False):
     """COMMAND without heredoc bodies, as written and (when it differs) with
     line continuations joined: a bash backslash or a PowerShell backtick
@@ -7035,16 +13905,25 @@ def _readings(command, extra=False, top=False):
     S144-Q-174 (a): _brace_broken trusts a reading only when TOP (the tool
     call's own command, never a launcher's argument or a fragment the walk
     took out of one) and the reading IS the command (no heredoc span cut,
-    no continuation joined)."""
+    no continuation joined).
+    S144-Q-334 (EXTRA only, under _HEREDOC_LINE): beside those, COMMAND
+    with each here-document's operator and body removed but the rest of
+    its head line kept (_heredoc_line_texts), after the PowerShell brace
+    readings (a here-document is bash) and before the readings built from
+    every text."""
     raw = _HEREDOC.sub(" ", command)
     joined = _CONTINUATION.sub(" ", raw)
     texts = [raw] if joined == raw else [raw, joined]
+    # S144-Q-362: and each with its literal evals read as their text.
+    texts = _eval_texts(texts, extra=extra)
     for text in list(texts) if extra else ():
         broken = _brace_broken(text, trusted=top and text == command)
         if broken not in texts:
             texts.append(broken)
     if not extra:
         return texts
+    # S144-Q-334: a here-document's head line kept, its body cut.
+    texts = _heredoc_line_texts(command, texts)
     mode = _CALL_AMP.get()
     if mode is not False:
         called = [amp for amp in (_call_amp_reading(text) for text in texts)
@@ -7277,6 +14156,556 @@ def _call_amp_reading(text):
     for spot in spots:
         chars[spot] = " "
     return "".join(chars)
+
+
+# S144-Q-362: whether _readings (EXTRA only) adds, beside each reading,
+# the reading with each `eval` of literal words replaced by the text it
+# runs (_eval_reading). bash joins eval's words and runs them in the SAME
+# shell, so an assignment or a cd in them holds for the statements after
+# it (`eval "C='git -C <rc> commit -n'"; $C`, and the same in a called
+# body: Git Bash, measured); the walk read eval's text only as a launcher
+# script with no variables, whose assignments and cd reached nothing after
+# it. True adds it; False never (the readings before S144-Q-362).
+# _has_bypass and _bypass_targets compute the answer with it off first and
+# only add to it (_has_bypass_eval_text, _bypass_targets_eval_text).
+_EVAL_TEXT = contextvars.ContextVar("stop_claim_gate_eval_text", default=True)
+# S144-Q-362: an `eval` word (its head is checked by _eval_head_start).
+_EVAL_WORD = re.compile(r"(?<![\w$.\-/])eval(?=[ \t])")
+# S144-Q-362: the characters that end an eval statement outside quotes.
+_EVAL_STOP = frozenset(";&|)\n")
+# S144-Q-362: the characters outside quotes whose expansion the reading
+# cannot follow (a substitution, a parameter, a glob, a brace or tilde
+# expansion, a group): an eval holding one is not read.
+_EVAL_UNREAD = frozenset("$`(*?[{~")
+# S144-Q-362: the characters a word-of-its-own `{` follows ("" is the
+# text's start).
+_EVAL_GROUP_AFTER = frozenset(("", " ", "\t", "\n", ";", "&", "|", "(",
+                               ")"))
+# S144-Q-362: the characters a backslash escapes inside double quotes.
+_EVAL_DQ_ESCAPED = frozenset('$`"\\\n')
+# S144-Q-362: the characters that end a word outside quotes.
+_EVAL_WORD_END = _EVAL_STOP | frozenset(" \t<>")
+# S144-Q-362: the keywords a command may follow in the same statement.
+_EVAL_KEYWORDS = frozenset(("if", "then", "else", "elif", "do", "while",
+                            "until"))
+# S144-Q-362: a redirection operator at a word's start (its operand is the
+# rest of the word or, when that is empty, the next word); a here-document
+# is not read.
+_EVAL_REDIRECT = re.compile(r"\d*(?:&>>?|[<>]&|>>|>\||<<<|<>|[<>])(?![<>])")
+# S144-Q-388: the redirection characters an `&` or `|` of a redirection
+# operator follows (_eval_lead_stop).
+_EVAL_ANGLE = frozenset("<>")
+# S144-Q-388: whether _eval_head_start reads every lead bash runs eval
+# behind in the current shell (`!` words, `time [-p] [--]`, prefix
+# assignments, redirections, `builtin` / `command [-p]` chains:
+# _eval_leads_end), so `time eval 'F=-n'; git -C <rc> commit $F` counts.
+# True reads them; False reads one `builtin` / `command` word only (the
+# heads before S144-Q-388). It changes only the _EVAL_TEXT readings, so it
+# is folded into that layer; no layer sets it inside a walk, so the walk
+# memo is not keyed by it.
+_EVAL_FULL_HEADS = contextvars.ContextVar("stop_claim_gate_eval_full_heads",
+                                          default=True)
+# S144-Q-388 (quotes slice): whether _eval_part reads an ANSI-C `$'...'`
+# span with its escapes (_ansi_c_span, S144-Q-384; the span's text ends at
+# a NUL, as bash 5.2 ends it) and a locale `$"..."` span as "..." (no
+# message catalog), so `eval $'F=-n'; git -C <rc> commit $F` and `eval
+# $'cd <rc>'; git commit -n` count at rc (Git Bash 5.2.37, measured).
+# True reads them; False leaves such an eval unread (the reading before
+# this slice). It changes only the _EVAL_TEXT readings, so it is folded
+# into that layer; no layer sets it inside a walk, so the walk memo is not
+# keyed by it.
+_EVAL_ANSI_C = contextvars.ContextVar("stop_claim_gate_eval_ansi_c",
+                                      default=True)
+# S144-Q-362: how often _eval_reading rereads its own result (an eval in
+# eval's text is read on the next pass).
+_EVAL_PASSES = 3
+# S144-Q-387: the PowerShell sibling, under the same mode (_EVAL_TEXT).
+# `iex` / `Invoke-Expression` runs its string in the CALLER's scope, so an
+# assignment or a Set-Location in it holds for the statements after it
+# (`iex '$F = "-n"'; git -C <rc> commit $F`: Windows PowerShell 5.1,
+# measured); _eval_reading reads an iex of one literal string as the
+# string's text (_iex_reading_once). An iex word (its head is checked by
+# _iex_statement).
+_IEX_WORD = re.compile(r"(?<![\w$.\-/\\:])(?:iex|invoke-expression)(?=[ \t])",
+                       re.IGNORECASE)
+# S144-Q-387: what an iex that heads a statement follows, blanks skipped
+# ("" is the text's start).
+_IEX_HEAD_AFTER = frozenset(("", ";", "\n", "{", "("))
+# S144-Q-387: what ends the iex statement right after its string, blanks
+# skipped ("" is the text's end; a pipeline's first command runs in the
+# caller's scope too: measured).
+_IEX_END = frozenset(("", ";", "\n", "\r", "}", ")", "|"))
+# S144-Q-387: the backtick escapes in a double-quoted string read as the
+# character they make; those in _IEX_TICK_UNREAD are not read, and any
+# other backtick keeps the character after it.
+_IEX_TICK = {"n": "\n", "t": "\t", "r": "\r"}
+_IEX_TICK_UNREAD = frozenset("0abfv")
+# S144-Q-387: the blanks between an iex's words.
+_IEX_BLANK = frozenset(" \t")
+
+
+def _eval_text_hint(command: str) -> bool:
+    """Return whether COMMAND may hold an eval _eval_reading reads.
+
+    S144-Q-362: only such a command reads differently under _EVAL_TEXT.
+    S144-Q-387: and so may a PowerShell iex (_IEX_WORD). Pure.
+    """
+    return bool(_EVAL_WORD.search(command) or _IEX_WORD.search(command))
+
+
+def _eval_ansi_c_hint(command: str) -> bool:
+    """Return whether COMMAND may hold an eval with an ANSI-C `$'...'` span.
+
+    S144-Q-388 (quotes slice, under _EVAL_ANSI_C): its escapes can form
+    the git word or the flag only in the eval's reading. Pure.
+    """
+    return bool(_EVAL_ANSI_C.get() is True and "$'" in command
+                and _EVAL_WORD.search(command))
+
+
+def _eval_lead_stop(masked: str, at: int) -> bool:
+    """Return whether MASKED[AT] ends the words in front of an eval.
+
+    S144-Q-388: a separator or a paren; an `&` or `|` that is part of a
+    redirection operator (`2>&1`, `<&0`, `&>x`, `>|x`) is its word's.
+    Pure.
+    """
+    ch = masked[at]
+    after = masked[at + 1:at + 2]
+    before = masked[at - 1:at] if at else ""
+    if ch == "&":
+        return not (before in _EVAL_ANGLE or after == ">")
+    if ch == "|":
+        return before != ">"
+    return ch in ";()\n"
+
+
+def _eval_lead_words(masked: str, at: int) -> tuple:
+    """Return (WORDS, STARTS) of the words in front of the eval at AT.
+
+    S144-Q-388: read back from AT over blank-split words of MASKED to the
+    text's start, a separator or paren (_eval_lead_stop), a `{` word or a
+    keyword (_EVAL_KEYWORDS), neither of which is taken. STARTS are the
+    words' indexes in MASKED. Pure.
+    """
+    words = []
+    starts = []
+    i = at
+    while True:
+        j = len(masked[:i].rstrip(" \t"))
+        k = j
+        while (k > 0 and masked[k - 1] not in _IEX_BLANK
+               and not _eval_lead_stop(masked, k - 1)):
+            k -= 1
+        word = masked[k:j]
+        if not word or word == "{" or word in _EVAL_KEYWORDS:
+            return words, starts
+        words.insert(0, word)
+        starts.insert(0, k)
+        i = k
+
+
+def _eval_redirect_width(words: list, i: int) -> int:
+    """Return how many of WORDS the redirection at I takes, or 0.
+
+    S144-Q-388: 1 with its operand glued on, 2 with the operand in the
+    next word (_EVAL_REDIRECT; a here-document is none). A width past the
+    words' end leaves _eval_leads_end short of it (the eval is the
+    operand: `command > eval x` runs no eval). Pure.
+    """
+    redirect = _EVAL_REDIRECT.match(words[i])
+    if redirect is None:
+        return 0
+    return 1 if redirect.end() < len(words[i]) else 2
+
+
+def _eval_leads_end(words: list) -> int:
+    """Return the index in WORDS just past the leads bash runs eval behind.
+
+    S144-Q-388: any `!` words, then the `time` keyword heads
+    (_time_heads_end, S144-Q-310), then prefix assignments
+    (_prefix_assign) and redirections in any order, then the `builtin` /
+    `command` heads (_builtin_heads_end, redirections between them). The
+    eval runs in the current shell only when this is len(WORDS)
+    (measured in Git Bash 5.2: `time -p -- command -p -- eval`, `X=1
+    >/dev/null command eval`, `! time eval` run it; `command -v eval`,
+    `X=1 time eval`, `builtin time eval`, `time -v eval` do not). Pure.
+    """
+    full = [*words, "eval"]
+    i = 0
+    while i < len(words) and words[i] == "!":
+        i += 1
+    i += _time_heads_end(full[i:])
+    while i < len(words):
+        if _prefix_assign(words[i]):
+            i += 1
+            continue
+        width = _eval_redirect_width(words, i)
+        if not width:
+            break
+        i += width
+    return _builtin_heads_end(full, i, _eval_redirect_width)
+
+
+def _eval_head_start(masked: str, at: int) -> "int | None":
+    """Return where the command whose `eval` word starts at AT begins.
+
+    S144-Q-362: MASKED is the text with quotes masked. The command starts
+    at AT, or at a `builtin` / `command` word right before it; it must
+    follow the text's start, a separator or group opener (not a `${`, not
+    the `|` of a pipeline) or a keyword. None otherwise. Pure.
+    S144-Q-388 (under _EVAL_FULL_HEADS): the words in front of it
+    (_eval_lead_words) may be any leads bash runs eval behind in the
+    current shell (_eval_leads_end); it starts at the first that is not a
+    `!` word (at AT when all are), and what they follow is checked as
+    above. Behind a `|&` (a pipeline: eval runs in a child) the heads
+    are read as before S144-Q-388, so `x |& time eval` is not read.
+    """
+    if _EVAL_FULL_HEADS.get() is True:
+        words, starts = _eval_lead_words(masked, at)
+        if words and _eval_leads_end(words) == len(words):
+            bangs = 0
+            while bangs < len(words) and words[bangs] == "!":
+                bangs += 1
+            start = starts[bangs] if bangs < len(words) else at
+            before = masked[:starts[0]].rstrip(" \t")
+            if not before.endswith("|&"):
+                return _eval_head_follows(before, start)
+    start = at
+    before = masked[:at].rstrip(" \t")
+    for lead in ("builtin", "command"):
+        if before.endswith(lead) and (
+                len(before) == len(lead)
+                or masked[len(before) - len(lead) - 1] in " \t;&|()\n!{"):
+            start = len(before) - len(lead)
+            before = before[:start].rstrip(" \t")
+            break
+    return _eval_head_follows(before, start)
+
+
+def _eval_head_follows(before: str, start: int) -> "int | None":
+    """Return START when an eval command may follow BEFORE, else None.
+
+    S144-Q-362: BEFORE is the masked text in front of the command, blanks
+    stripped: the text's start, a separator or group opener (not a `${`,
+    not the `|` of a pipeline) or a keyword (split out of _eval_head_start
+    by S144-Q-388). Pure.
+    """
+    if not before:
+        return start
+    last = before[-1]
+    if last == "|":
+        # A pipeline runs eval in a child; `||` chains.
+        return start if before.endswith("||") else None
+    if last in ";&()\n!":
+        return start
+    if last == "{":
+        # A group opener is a word of its own (`${` is a parameter's).
+        return start if before[-2:-1] in _EVAL_GROUP_AFTER else None
+    word = before.rsplit(None, 1)[-1]
+    return start if word in _EVAL_KEYWORDS else None
+
+
+def _eval_dquoted(text: str, i: int, out: list) -> "int | None":
+    """Return the index past the double-quoted span that opens at I.
+
+    S144-Q-362: its characters, quotes removed as bash removes them, are
+    appended to OUT. None when it holds a `$` or a backtick (an expansion
+    the reading cannot follow) or never closes.
+    """
+    i += 1
+    while i < len(text) and text[i] != '"':
+        if text[i] in "$`":
+            return None
+        if text[i] == "\\" and text[i + 1:i + 2] in _EVAL_DQ_ESCAPED:
+            # A backslash-newline is removed; the others keep the char.
+            out.append(text[i + 1].replace("\n", ""))
+            i += 2
+            continue
+        out.append(text[i])
+        i += 1
+    return i + 1 if i < len(text) else None
+
+
+def _eval_part(text: str, i: int, out: list) -> "int | None":
+    """Return the index past the word part at I, its value added to OUT.
+
+    S144-Q-362: a single-quoted span, a double-quoted one
+    (_eval_dquoted), a backslash and its character, or one plain
+    character. None for an open quote, a trailing backslash or a plain
+    character in _EVAL_UNREAD. S144-Q-388 (under _EVAL_ANSI_C): an
+    ANSI-C `$'...'` span read with its escapes up to a NUL, a locale
+    `$"..."` span read as "...".
+    """
+    ch = text[i]
+    if (ch == "$" and text[i + 1:i + 2] in {"'", '"'}
+            and _EVAL_ANSI_C.get() is True):
+        return _eval_dollar_quoted(text, i, out)
+    if ch == "'":
+        close = text.find("'", i + 1)
+        if close >= 0:
+            out.append(text[i + 1:close])
+        return close + 1 if close >= 0 else None
+    if ch == '"':
+        return _eval_dquoted(text, i, out)
+    if ch == "\\" and i + 1 < len(text):
+        out.append(text[i + 1].replace("\n", ""))
+        return i + 2
+    if ch == "\\" or ch in _EVAL_UNREAD:
+        return None
+    out.append(ch)
+    return i + 1
+
+
+def _eval_dollar_quoted(text: str, i: int, out: list) -> "int | None":
+    """Return the index past the `$'...'` or `$"..."` span that opens at I.
+
+    S144-Q-388 (quotes slice): an ANSI-C span's text is read with its
+    escapes (_ansi_c_span) and cut at a NUL, as bash 5.2 cuts it; a
+    locale span is read as "..." (_eval_dquoted; no message catalog).
+    The text is appended to OUT. None when the span is not read.
+    """
+    if text[i + 1] == '"':
+        return _eval_dquoted(text, i + 1, out)
+    span = _ansi_c_span(text, i)
+    if span is None:
+        return None
+    out.append(span[0].split("\x00", 1)[0])
+    return span[1]
+
+
+def _eval_word_value(text: str, i: "int | None") -> "tuple | None":
+    """Return (VALUE, END) of the literal word at I, quotes removed.
+
+    S144-Q-362: as bash removes quotes (_eval_part); a word ends at a
+    blank, a separator or a redirection operator outside quotes. None
+    when a part is not read. Pure.
+    """
+    out = []
+    while i is not None and i < len(text) and text[i] not in _EVAL_WORD_END:
+        i = _eval_part(text, i, out)
+    return None if i is None else ("".join(out), i)
+
+
+def _eval_redirect_skip(text: str, i: int) -> "int | None":
+    """Return the index past a redirection that starts at I, or I.
+
+    S144-Q-362: the operator (_EVAL_REDIRECT) and its operand, the rest of
+    the word or the next word. I when no redirection starts there; None
+    when its operand is empty or not literal. Pure.
+    """
+    redirect = _EVAL_REDIRECT.match(text, i)
+    if redirect is None:
+        return i
+    j = redirect.end()
+    while j < len(text) and text[j] in " \t":
+        j += 1
+    operand = _eval_word_value(text, j)
+    return operand[1] if operand is not None and operand[0] else None
+
+
+def _eval_words(text: str, i: int) -> "tuple | None":
+    """Return (WORDS, END) of the eval statement whose words start at I.
+
+    S144-Q-362: WORDS are the literal words (quotes removed, redirection
+    words dropped, _eval_redirect_skip) up to END, the separator or `)`
+    that ends the statement (or the text's end). None when a word is not
+    literal (_eval_word_value), a comment or a here-document opens, or
+    eval runs in the background or in a pipeline (a child: its
+    assignments and cd hold for nothing after it). Pure.
+    """
+    words = []
+    while True:
+        while i < len(text) and text[i] in " \t":
+            i += 1
+        skipped = i if i >= len(text) else _eval_redirect_skip(text, i)
+        if skipped is None or skipped > i:
+            if skipped is None:
+                return None
+            i = skipped
+            continue
+        if i >= len(text) or text[i] in ";)\n":
+            return words, i
+        if text[i] in "&|":
+            # `&&` / `||` chain; a lone `&` or `|` (or `|&`) does not.
+            return (words, i) if text[i + 1:i + 2] == text[i] else None
+        if text[i] == "#" or text.startswith("<<", i):
+            return None
+        word = _eval_word_value(text, i)
+        if word is None:
+            return None
+        words.append(word[0])
+        i = word[1]
+
+
+def _eval_reading_once(text: str) -> str:
+    """Return TEXT with each eval of literal words read as its text.
+
+    S144-Q-362: each `eval` at a command's head (_eval_head_start) whose
+    words are literal (_eval_words) is replaced, with its `builtin` /
+    `command` word, by a blank, `{ <its words, a leading `--` dropped,
+    joined by a blank>` and a newline `}`: a group runs in the same
+    shell, as eval does (the blank keeps `$(eval ...)` from reading as
+    `$({`, whose assignment the walk keeps after the substitution). An
+    eval with no words, or one not so read, stays. Pure.
+    """
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    spans = []
+    for match in _EVAL_WORD.finditer(masked):
+        start = _eval_head_start(masked, match.start())
+        read = None if start is None else _eval_words(text, match.end())
+        if read is None:
+            continue
+        words, end = read
+        if words[:1] == ["--"]:
+            words = words[1:]
+        script = " ".join(words)
+        if script.strip():
+            spans.append((start, end, script))
+    for start, end, script in reversed(spans):
+        if any(start < other_end and other_start < end
+               for other_start, other_end, _ in spans
+               if (other_start, other_end) != (start, end)):
+            continue
+        text = text[:start] + " { " + script + "\n}" + text[end:]
+    return text
+
+
+def _eval_texts(texts: list, *, extra: bool) -> list:
+    """Return TEXTS, each followed in turn by its _eval_reading.
+
+    S144-Q-362: only with EXTRA under _EVAL_TEXT, and only a reading not
+    in the list yet; otherwise TEXTS itself.
+    """
+    if not extra or _EVAL_TEXT.get() is not True:
+        return texts
+    out = list(texts)
+    for text in texts:
+        evaluated = _eval_reading(text)
+        if evaluated not in out:
+            out.append(evaluated)
+    return out
+
+
+def _eval_reading(text: str) -> str:
+    """Return TEXT with each eval of literal words read as its text.
+
+    S144-Q-362: _eval_reading_once, again on its own result (an eval in
+    eval's text) up to _EVAL_PASSES times. S144-Q-387: each pass reads
+    the PowerShell iex statements too (_iex_reading_once). Pure.
+    """
+    for _ in range(_EVAL_PASSES):
+        read = _iex_reading_once(_eval_reading_once(text))
+        if read == text:
+            break
+        text = read
+    return text
+
+
+def _iex_squoted(text: str, i: int) -> "tuple | None":
+    """Return (VALUE, END) of the single-quoted string that opens at I.
+
+    S144-Q-387: as PowerShell reads it (`''` is a quote). None when it
+    never closes. Pure.
+    """
+    out = []
+    i += 1
+    while i < len(text):
+        if text[i] == "'":
+            if text[i + 1:i + 2] != "'":
+                return "".join(out), i + 1
+            i += 1
+        out.append(text[i])
+        i += 1
+    return None
+
+
+def _iex_dquoted(text: str, i: int) -> "tuple | None":
+    """Return (VALUE, END) of the double-quoted string that opens at I.
+
+    S144-Q-387: as PowerShell reads it (`""` is a quote, a backtick
+    escape per _IEX_TICK). None when it holds an unescaped `$` (an
+    expansion the reading cannot follow), an escape in _IEX_TICK_UNREAD,
+    or never closes. Pure.
+    """
+    out = []
+    i += 1
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            if text[i + 1:i + 2] != '"':
+                return "".join(out), i + 1
+            i += 1
+        elif ch == "`":
+            nxt = text[i + 1:i + 2]
+            if not nxt or nxt in _IEX_TICK_UNREAD:
+                return None
+            ch = _IEX_TICK.get(nxt, nxt)
+            i += 1
+        elif ch == "$":
+            return None
+        out.append(ch)
+        i += 1
+    return None
+
+
+def _iex_statement(text: str, masked: str, at: int,
+                   end: int) -> "tuple | None":
+    """Return (SCRIPT, END) of the iex whose word spans AT..END in TEXT.
+
+    S144-Q-387: MASKED is TEXT with quotes masked. The iex must head a
+    statement (_IEX_HEAD_AFTER; not a `${` variable's brace), take an
+    optional `-Command` word (any prefix, any case; not `-Command:`) and
+    ONE literal string (_iex_squoted, _iex_dquoted), and the statement
+    must end right after it (_IEX_END). SCRIPT is the string's text, END
+    the index past the string. None otherwise. Pure.
+    """
+    before = masked[:at].rstrip(" \t")
+    if before[-1:] not in _IEX_HEAD_AFTER or before.endswith("${"):
+        return None
+    i = end
+    while text[i:i + 1] in _IEX_BLANK:
+        i += 1
+    if text[i:i + 1] == "-":
+        word = re.match(r"-(\w+)(?=[ \t])", text[i:])
+        if word is None or not "command".startswith(word.group(1).lower()):
+            return None
+        i += word.end()
+        while text[i:i + 1] in _IEX_BLANK:
+            i += 1
+    opener = text[i:i + 1]
+    read = (_iex_squoted(text, i) if opener == "'" else
+            _iex_dquoted(text, i) if opener == '"' else None)
+    if read is None:
+        return None
+    j = read[1]
+    while text[j:j + 1] in _IEX_BLANK:
+        j += 1
+    return read if text[j:j + 1] in _IEX_END else None
+
+
+def _iex_reading_once(text: str) -> str:
+    """Return TEXT with each iex of one literal string read as its text.
+
+    S144-Q-387: each iex _iex_statement reads is replaced, with its
+    `-Command` word and string, by a blank, the string's text with its
+    comments removed (_comment_free: the walk removed the command's own
+    before this reading was built) and a newline (so a `#` comment it
+    keeps ends there): PowerShell runs it in the caller's scope. An iex
+    with an empty or blank text, or one not so read, stays. Pure.
+    """
+    if not _IEX_WORD.search(text):
+        return text
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    spans = []
+    for match in _IEX_WORD.finditer(masked):
+        read = _iex_statement(text, masked, match.start(), match.end())
+        script = "" if read is None else _comment_free(read[0])
+        if script.strip():
+            spans.append((match.start(), read[1], script))
+    for start, end, script in reversed(spans):
+        text = text[:start] + " " + script + "\n" + text[end:]
+    return text
 
 
 # S144-Q-158: a `}` that closes a PowerShell block another block follows
@@ -7538,6 +14967,227 @@ def _brace_broken(text, trusted=False):
 _VAR_USE = re.compile(r"\$(?:\{\w+\}|(?:env:)?\w+)", re.IGNORECASE)
 
 
+# S144-Q-385: whether the walk reads a bash indirect expansion `${!NAME}`
+# (the value of the variable whose name NAME holds; measured with Git
+# Bash 5.2.37: `D=C; C='git -C <rc> commit -n'; ${!D}` runs the commit).
+# Only the bare form is read (_indirect_value); `${!NAME*}`, `${!NAME@}`,
+# `${!arr[@]}` and an operator form (`${!D:-x}`) stay unread. True reads
+# it; False never (the walk before S144-Q-385). It moves _has_bypass, so
+# the memo key reads it; a top-level _has_bypass of a command
+# _indirect_hint names is the walk without it OR the walk with it
+# (_has_bypass_indirect, the OUTERMOST layer), and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_indirect).
+_INDIRECT_EXPAND = contextvars.ContextVar("stop_claim_gate_indirect_expand",
+                                          default=True)
+# S144-Q-385: one bare indirect reference.
+_INDIRECT_REF = r"\$\{!(\w+)\}"
+_INDIRECT_HINT = re.compile(_INDIRECT_REF)
+# S144-Q-385: _VAR_REF / _VAR_REF_SCOPED with an indirect reference in
+# front (its name is group 1; the others follow, shifted by one), and
+# _VAR_USE / _VAR_USE_SCOPED that also find one.
+_VAR_REF_INDIRECT = re.compile(_INDIRECT_REF + "|" + _VAR_REF.pattern,
+                               re.IGNORECASE)
+_VAR_REF_SCOPED_INDIRECT = re.compile(
+    _INDIRECT_REF + "|" + _VAR_REF_SCOPED.pattern, re.IGNORECASE)
+_VAR_USE_INDIRECT = re.compile(_VAR_USE.pattern + r"|\$\{!\w+\}",
+                               re.IGNORECASE)
+_VAR_USE_SCOPED_INDIRECT = re.compile(
+    _VAR_USE_SCOPED.pattern + r"|\$\{!\w+\}", re.IGNORECASE)
+# S144-Q-385: a value bash takes as a variable name for `${!NAME}`.
+_BASH_NAME = re.compile(r"[A-Za-z_]\w*")
+
+
+# S144-Q-429: whether the walk reads a bash default expansion
+# `${NAME:-WORD}` / `${NAME-WORD}` (measured with Git Bash 5.2.37: `f(){
+# git -C <rc> commit ${1:-}; }; f -n` and `X=-n; git -C <rc> commit
+# ${X:-}` run the commit). NAME's value as `${NAME}` reads it, or WORD
+# when it is empty (`:-` only) or unset (_default_value). Only a WORD of
+# plain characters is read; one holding a `$`, a quote, a backslash or a
+# `}`, and every other operator (`:+`, `:=`, `:?`, `#`, `%`, `/`), stay
+# unread. True reads it; False never (the walk before S144-Q-429). It
+# moves _has_bypass, so the memo key reads it; a top-level _has_bypass of
+# a command _default_hint names is the walk without it OR the walk with
+# it (_has_bypass_default, the OUTERMOST layer), and _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_default).
+_DEFAULT_EXPAND = contextvars.ContextVar("stop_claim_gate_default_expand",
+                                         default=True)
+# S144-Q-429: one default form; its groups are named (_default_ref).
+_DEFAULT_REF = (r"\$\{(?P<dname>[A-Za-z_]\w*|[0-9]+)(?P<dcolon>:?)-"
+                r"(?P<dword>[^}'\"$`\\]*)\}")
+_DEFAULT_HINT = re.compile(_DEFAULT_REF)
+# S144-Q-429: the default forms past single-quoted spans (a span matches
+# with no name).
+_DEFAULT_SCAN = re.compile(r"'[^']*'|" + _DEFAULT_REF)
+# S144-Q-429: the variable-use alternative _var_use adds under the mode.
+# S144-Q-449: a `${@:-WORD}` / `${@-WORD}` (`*` too) is one as well: its
+# WORD may be the flag (`f(){ git -C <rc> commit ${@:--n}; }; f`, measured
+# with Git Bash 5.2.37, runs the commit in <rc>).
+_DEFAULT_USE = r"|\$\{(?:[A-Za-z_]\w*|[0-9]+|[@*]):?-[^}'\"$`\\]*\}"
+# S144-Q-451: that form, a piece of a call word _call_words keeps whole
+# (_call_default_span): its WORD may hold a blank. S144-Q-450: or a
+# `${@:-WORD}` (`*` too) a `shift` moved (_func_shift_text writes
+# `${@:N<mark>:-WORD}`; measured with Git Bash 5.2.37: `g(){ git -C <rc>
+# commit $1; }; f(){ shift; g ${@:- -n}; }; f a` runs the commit in <rc>).
+_CALL_DEFAULT_SPAN = re.compile(
+    _DEFAULT_USE[1:] + r"|\$\{[@*]:[1-9][0-9]*"
+    + re.escape(_FUNC_SHIFT_FROM_MARK) + r":?-[^}'\"$`\\]*\}")
+# S144-Q-451: that form with a blank in its WORD (_func_call_words_hint).
+_CALL_DEFAULT_BLANK = re.compile(
+    r"\$\{(?:[A-Za-z_]\w*|[0-9]+|[@*]):?-[^}'\"$`\\]*\s[^}'\"$`\\]*\}")
+
+
+@functools.cache
+def _default_use(base: re.Pattern) -> re.Pattern:
+    """Return BASE that also finds a _DEFAULT_REF form (S144-Q-429). Pure."""
+    return re.compile(base.pattern + _DEFAULT_USE, base.flags)
+
+
+def _default_names(text: str) -> list:
+    """Return the names TEXT's _DEFAULT_REF forms read (S144-Q-429).
+
+    Past single-quoted spans, lower-cased. Pure.
+    """
+    return [match.group("dname").lower()
+            for match in _DEFAULT_SCAN.finditer(text)
+            if match.group("dname") is not None]
+
+
+def _indirect_hint(command: str) -> bool:
+    """Return whether COMMAND holds a bare `${!NAME}` (S144-Q-385).
+
+    Only such a command reads differently under _INDIRECT_EXPAND. Pure.
+    """
+    return _INDIRECT_HINT.search(command) is not None
+
+
+def _ref_sub(sub: Callable[[re.Match], str], text: str,
+             variables: dict) -> str:
+    """Return TEXT with each _var_ref reference replaced by SUB.
+
+    S144-Q-385: under _INDIRECT_EXPAND a bare `${!NAME}` is replaced too,
+    in the same pass (a value is never read again), by _indirect_value.
+    SUB takes a _var_ref match; with the mode off, or with no `${!` in
+    TEXT, this is `_var_ref().sub(SUB, TEXT)` exactly.
+
+    S144-Q-429: under _DEFAULT_EXPAND a `${NAME:-WORD}` / `${NAME-WORD}`
+    (_DEFAULT_REF) is replaced too, in the same pass, by _default_value;
+    with that mode off, or with no such form in TEXT, this is the reading
+    before S144-Q-429 exactly.
+    """
+    pattern = _var_ref()
+    indirect = _INDIRECT_EXPAND.get() is True and "${!" in text
+    default = (_DEFAULT_EXPAND.get() is True
+               and _DEFAULT_HINT.search(text) is not None)
+    if not indirect and not default:
+        return pattern.sub(sub, text)
+    inner = pattern
+    if indirect:
+        inner = (_VAR_REF_SCOPED_INDIRECT if pattern is _VAR_REF_SCOPED
+                 else _VAR_REF_INDIRECT)
+
+    def read(match: re.Match) -> str:
+        if inner is pattern:
+            return sub(match)
+        if match.group(1) is None:
+            # The same alternatives in the same order: the same match.
+            return sub(pattern.match(text, match.start()))
+        return _indirect_value(sub, pattern, variables,
+                               match.group(1).lower())
+    if not default:
+        return inner.sub(read, text)
+    both = _default_ref(inner)
+
+    def read_default(match: re.Match) -> str:
+        if match.group("dname") is None:
+            # The default form failed here, so INNER's alternatives match
+            # as they do alone.
+            return read(inner.match(text, match.start()))
+        return _default_value(sub, pattern, variables, match)
+    return both.sub(read_default, text)
+
+
+@functools.cache
+def _default_ref(inner: re.Pattern) -> re.Pattern:
+    """Return INNER with a _DEFAULT_REF form in front (S144-Q-429).
+
+    The default form's groups are named, so INNER's are read by matching
+    INNER itself again at the same place. Pure.
+    """
+    return re.compile(_DEFAULT_REF + "|" + inner.pattern, inner.flags)
+
+
+def _default_value(sub: Callable[[re.Match], str], pattern: re.Pattern,
+                   variables: dict, match: re.Match) -> str:
+    """Return what bash expands a _DEFAULT_REF MATCH to (S144-Q-429).
+
+    Each case measured with Git Bash 5.2.37: NAME's value as `${NAME}`
+    reads it (SUB over PATTERN, the _var_ref pattern SUB reads), or WORD
+    when that value is empty and the form has the `:`, or when NAME is a
+    position past the count a call bound (_FUNC_ALL_COUNT: unset, so
+    both forms read WORD). An unknown value stays unknown (_UNSET), as an
+    unknown `${NAME}` does.
+    """
+    name = match.group("dname")
+    word = match.group("dword")
+    if name.isdigit() and _default_pos_unset(variables, name):
+        return word
+    value = sub(pattern.match("${" + name + "}"))
+    # An unknown value (_UNSET) is never empty, so it is returned as is.
+    if not value and match.group("dcolon"):
+        return word
+    return value
+
+
+def _default_pos_unset(variables: dict, name: str) -> bool:
+    """Return whether position NAME is past the count a call bound.
+
+    S144-Q-429: True when VARIABLES hold a known count (_FUNC_ALL_COUNT,
+    S144-Q-368, tagged or not) below NAME; False with no count or an
+    unknown one (a position past the last word then reads empty, as
+    `${N}` does). Pure.
+    """
+    count = variables.get(_FUNC_ALL_COUNT)
+    if not isinstance(count, str) or _UNSET in count:
+        return False
+    count = count.replace(_OWN_MARK, "")
+    return count.isdigit() and int(name) > int(count)
+
+
+def _default_hint(command: str) -> bool:
+    """Return whether COMMAND holds a _DEFAULT_REF form (S144-Q-429).
+
+    Only such a command reads differently under _DEFAULT_EXPAND. Pure.
+    S144-Q-449: or a `${@:-WORD}` / `${@-WORD}` (`*` too) head
+    (_FUNC_ALL_DEFAULT_HINT), which _func_all_text reads under the mode.
+    """
+    return (_DEFAULT_HINT.search(command) is not None
+            or _FUNC_ALL_DEFAULT_HINT.search(command) is not None)
+
+
+def _indirect_value(sub: Callable[[re.Match], str], pattern: re.Pattern,
+                    variables: dict, name: str) -> str:
+    """Return what bash expands `${!NAME}` to, as SUB reads a reference.
+
+    S144-Q-385, each case measured with Git Bash 5.2.37: a NAME that is a
+    `declare -n` reference expands to the name its chain ends at
+    (`declare -n D=C; ${!D}` runs `C`); otherwise NAME's value (read
+    through its references) must be a variable name, and the expansion is
+    the one `${VALUE}` reads (SUB, so a reference VALUE is read through
+    and a held PowerShell array as SUB reads one). Anything else (unset,
+    empty, a digit, `C:-x`, `C[0]`, a circular chain) is _UNSET, as an
+    unknown `$NAME` is. PATTERN is the _var_ref pattern SUB reads.
+    """
+    if name in dict(variables.get(_NAMEREF, ())):
+        target = _nameref(variables, name)
+        return target or _UNSET
+    value = _nameref_get(variables, name)
+    if not isinstance(value, str) or not _BASH_NAME.fullmatch(value):
+        return _UNSET
+    return sub(pattern.match("${" + value + "}"))
+
+
 # S144-Q-284: text in which a word-start `#` may not be a comment to both
 # bash and PowerShell, or whose quoting this flat reader does not model,
 # so _comment_free reads it unchanged (measured with GNU bash 5.2): an
@@ -7665,15 +15315,1317 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     run with a substituted value held as written (_SUB_VALUE False: the
     answer before S144-Q-332 exactly), and only a COMMAND _sub_value_hint
     names that it does not count is walked again with the value held
-    unknown (_has_bypass_sub_value), so it only adds."""
+    unknown (_has_bypass_sub_value), so it only adds.
+
+    S144-Q-334: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the here-document head-line reading
+    (_HEREDOC_LINE False: the answer before S144-Q-334 exactly), and only
+    a COMMAND _HEREDOC_LINE_HINT names that it does not count is walked
+    again with it (_has_bypass_heredoc), so it only adds.
+
+    S144-Q-338: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run refusing a declaration's `c` letter
+    (_DECLARE_CAPCASE False: the answer before S144-Q-338 exactly), and
+    only a COMMAND _declare_capcase_hint names that it does not count is
+    walked again taking it (_has_bypass_capcase), so it only adds.
+
+    S144-Q-339: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the scoped PowerShell function-body
+    reading (_FUNC_PS_SCOPED False: the answer before S144-Q-339 exactly),
+    and only a COMMAND _func_ps_scoped_hint names that it does not count
+    is walked again with it (_has_bypass_ps_func), so it only adds.
+
+    S144-Q-340: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the subshell function-body reading
+    (_FUNC_SUBSHELL False: the answer before S144-Q-340 exactly), and
+    only a COMMAND _func_subshell_hint names that it does not count is
+    walked again with it (_has_bypass_func_sub), so it only adds.
+
+    S144-Q-341: inside every walk, under _FUNC_HEAD_CMD, a statement's
+    text past a function head is also read as a held command
+    (_func_head_held), one more reading inside the walk's own OR, so it
+    only adds and needs no layer here.
+
+    S144-Q-342: likewise, under _FUNC_CALL_BODY, a call's body is also
+    walked with the walk's values at the call (_func_call_read), one more
+    walk inside the walk's own OR.
+
+    S144-Q-351: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run closing a function body only at a
+    statement-leading `}` (_FUNC_PS_CLOSE False: the answer before
+    S144-Q-351 exactly), and only a COMMAND _func_ps_close_hint names that
+    it does not count is walked again closing one at a trailing `}` too
+    (_has_bypass_ps_close), so it only adds.
+
+    S144-Q-352: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the brace-head function reading
+    (_FUNC_PS_BRACE False: the answer before S144-Q-352 exactly), and
+    only a COMMAND _func_ps_brace_hint names that it does not count is
+    walked again with it (_has_bypass_ps_brace), so it only adds.
+
+    S144-Q-353: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the PowerShell list and chain
+    assignment reading (_PS_MULTI_ASSIGN False: the answer before
+    S144-Q-353 exactly), and only a COMMAND _ps_multi_hint names that it
+    does not count is walked again with it (_has_bypass_ps_multi), so it
+    only adds.
+
+    S144-Q-354: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the reading past a plain `(` behind a
+    function head (_FUNC_PAREN False: the answer before S144-Q-354
+    exactly), and only a COMMAND _func_paren_hint names that it does not
+    count is walked again with it (_has_bypass_func_paren), so it only
+    adds.
+
+    S144-Q-357 (b): inside every walk, under _FUNC_CALL_PREFIX, a call's
+    body is also walked behind the call's prefix assignments
+    (_func_call_read), one more walk inside the walk's own OR, so it only
+    adds and needs no layer here.
+
+    S144-Q-357 (a): around that, the OUTERMOST layer: at DEPTH 0 with no
+    SEED the walk is first run without the subshell-body call reading
+    (_FUNC_CALL_SUB False: the answer before S144-Q-357 (a) exactly), and
+    only a COMMAND _func_call_sub_hint names that it does not count is
+    walked again with it (_has_bypass_call_sub), so it only adds.
+
+    S144-Q-357 (c): inside every walk, under _FUNC_PAREN_CALL, the body of
+    a function called inside `( ... )` is also walked (_func_call_read),
+    one more walk inside the walk's own OR, so it only adds and needs no
+    layer here.
+
+    S144-Q-361: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run binding no call's words to positions
+    (_FUNC_CALL_ARGS False: the answer before S144-Q-361 exactly), and
+    only a COMMAND _func_args_hint names that it does not count is
+    walked again binding them (_has_bypass_func_args), so it only adds.
+
+    S144-Q-362: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the eval-text reading (_EVAL_TEXT
+    False: the answer before S144-Q-362 exactly), and only a COMMAND
+    _eval_text_hint names that it does not count is walked again with it
+    (_has_bypass_eval_text), so it only adds.
+
+    S144-Q-363: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run keeping every double-quoted empty reference
+    (_PS_EMPTY_ARG False: the answer before S144-Q-363 exactly), and only
+    a COMMAND _ps_empty_arg_hint names that it does not count is walked
+    again dropping the ones PowerShell 5.1 drops (_has_bypass_ps_empty),
+    so it only adds.
+
+    S144-Q-367: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run holding every `$(REF)` unknown (_PS_SUB_REF
+    False: the answer before S144-Q-367 exactly), and only a COMMAND
+    _ps_sub_ref_hint names that it does not count is walked again reading
+    each as its reference (_has_bypass_ps_sub_ref), so it only adds.
+
+    S144-Q-368: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `$@` / `$*` as a call's words
+    (_FUNC_CALL_ALL False: the answer before S144-Q-368 exactly), and
+    only a COMMAND _func_all_hint names that it does not count is walked
+    again reading them (_has_bypass_call_all), so it only adds.
+
+    S144-Q-369: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run looking every call up by its exact spelling
+    (_FUNC_PS_CASE False: the answer before S144-Q-369 exactly), and only
+    a COMMAND _func_ps_case_hint names that it does not count is walked
+    again looking a call up in any case among the keyword-headed
+    functions (_has_bypass_ps_case), so it only adds.
+
+    S144-Q-370: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no scoped target behind a brace head
+    inside a PowerShell function body (_FUNC_PS_BODY_BRACE False: the
+    answer before S144-Q-370 exactly), and only a COMMAND
+    _func_ps_body_brace_hint names that it does not count is walked again
+    reading them (_has_bypass_ps_body_brace), so it only adds.
+
+    S144-Q-371: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run holding no PowerShell array (_PS_ARRAY_VALUE
+    False: the answer before S144-Q-371 exactly), and only a COMMAND
+    _ps_array_hint names that it does not count is walked again holding
+    them (_has_bypass_ps_array), so it only adds.
+
+    S144-Q-372: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading nothing past a plain `(` behind a
+    keyword head (_KEYWORD_PAREN False: the answer before S144-Q-372
+    exactly), and only a COMMAND _keyword_paren_hint names that it does
+    not count is walked again reading it (_has_bypass_keyword_paren), so
+    it only adds.
+
+    S144-Q-373: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `local` in a split substitution body
+    inside a function body (_SUB_LOCAL False: the answer before
+    S144-Q-373 exactly), and only a COMMAND _sub_local_hint names that it
+    does not count is walked again reading it (_has_bypass_sub_local), so
+    it only adds.
+
+    S144-Q-376: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run handing a substitution body no subshell body
+    (_FUNC_SUB_SDEFS False: the answer before S144-Q-376 exactly), and
+    only a COMMAND _func_sub_sdefs_hint names that it does not count is
+    walked again handing them on (_has_bypass_func_sub_sdefs), so it only
+    adds.
+
+    S144-Q-377: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run dropping no case arm in front of a `(`
+    (_PAREN_CASE_ARM False: the answer before S144-Q-377 exactly), and
+    only a COMMAND _paren_case_arm_hint names that it does not count is
+    walked again dropping them (_has_bypass_paren_case_arm), so it only
+    adds.
+
+    S144-Q-381: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a split substitution's pieces as the
+    caller's (_SPLIT_SUBSHELL False: the answer before S144-Q-381
+    exactly), and only a COMMAND _split_subshell_hint names that it does
+    not count is walked again keeping them in its subshell
+    (_has_bypass_split_subshell), so it only adds.
+
+    S144-Q-382: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `shift` in a function body
+    (_FUNC_CALL_SHIFT False: the answer before S144-Q-382 exactly), and
+    only a COMMAND _func_shift_hint names that it does not count is
+    walked again reading them (_has_bypass_call_shift), so it only
+    adds.
+
+    S144-Q-383: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `local` in a called body's text
+    (_FUNC_CALL_LOCAL False: the answer before S144-Q-383 exactly), and
+    only a COMMAND _func_call_local_hint names that it does not count is
+    walked again reading them (_has_bypass_call_local), so it only
+    adds.
+
+    S144-Q-384: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a call's words as before
+    (_FUNC_CALL_WORDS False: the answer before S144-Q-384 exactly), and
+    only a COMMAND _func_call_words_hint names that it does not count is
+    walked again reading them as bash does (_has_bypass_call_words), so
+    it only adds.
+
+    S144-Q-385: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `${!NAME}` (_INDIRECT_EXPAND False:
+    the answer before S144-Q-385 exactly), and only a COMMAND
+    _indirect_hint names that it does not count is walked again reading
+    them (_has_bypass_indirect), so it only adds.
+
+    S144-Q-424: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a `$'...'` span's control escape as before
+    (_ANSI_C_CTRL False: the answer before S144-Q-424 exactly), and only
+    a COMMAND _ansi_c_ctrl_hint names that it does not count is walked
+    again reading it as bash does (_has_bypass_ansi_c_ctrl), so it only
+    adds.
+
+    S144-Q-425: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run splitting a call's words with _TOKEN
+    (_CALL_ARGS_SPLIT False: the answer before S144-Q-425 exactly), and
+    only a COMMAND _call_args_split_hint names that it does not count is
+    walked again splitting them as bash does (_has_bypass_call_args_split),
+    so it only adds.
+
+    S144-Q-426: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run replacing a body's call by its callee's text
+    (_FUNC_CALL_NESTED False: the answer before S144-Q-426 exactly), and
+    only a COMMAND _func_call_nested_hint names that it does not count is
+    walked again keeping such a call (_has_bypass_func_call_nested), so it
+    only adds.
+
+    S144-Q-429: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `${NAME:-WORD}` / `${NAME-WORD}`
+    (_DEFAULT_EXPAND False: the answer before S144-Q-429 exactly), and
+    only a COMMAND _default_hint names that it does not count is walked
+    again reading them (_has_bypass_default), so it only adds.
+
+    S144-Q-428: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run recording no body's redefinition of its own
+    name (_FUNC_SELF_REDEF False: the answer before S144-Q-428 exactly),
+    and only a COMMAND _func_self_redef_hint names that it does not count
+    is walked again recording them (_has_bypass_self_redef), so it only
+    adds.
+
+    S144-Q-427: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a call word's `${NAME}` as a brace
+    (_FUNC_ARGS_PARAM False: the answer before S144-Q-427 exactly), and
+    only a COMMAND _func_args_param_hint names that it does not count is
+    walked again reading it as the expansion (_has_bypass_func_args_param),
+    so it only adds.
+
+    S144-Q-473: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a statement's subshell group as before
+    (_GROUP_WORDS False: the answer before S144-Q-473 exactly), and only
+    a COMMAND _group_words_hint names that it does not count is walked
+    again reading the group as bash does (_has_bypass_group_words), so it
+    only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _SUB_VALUE.get() is True:
-            return _memo_scope(_has_bypass_sub_value, command, extra, expand,
-                               late)
-        return _has_bypass_sub_value_walk(command, extra, expand, late)
+        if _GROUP_WORDS.get() is True:
+            return _memo_scope(functools.partial(
+                _has_bypass_group_words, extra=extra, expand=expand,
+                late=late), command)
+        return _has_bypass_group_words_walk(command, extra=extra,
+                                            expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_group_words(command: str, *, extra: bool, expand: bool,
+                            late: bool) -> bool:
+    """Return the walk without the S144-Q-473 group reading, or with it."""
+    # S144-Q-473: the top-level walk with _GROUP_WORDS False (the answer
+    # before S144-Q-473 exactly) OR, for a COMMAND _group_words_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _GROUP_WORDS.set(False)
+    try:
+        found = _has_bypass_group_words_walk(command, extra=extra,
+                                             expand=expand, late=late)
+    finally:
+        _GROUP_WORDS.reset(token)
+    if found or not _group_words_hint(command):
+        return found
+    return _has_bypass_group_words_walk(command, extra=extra, expand=expand,
+                                        late=late)
+
+
+def _has_bypass_group_words_walk(command: str, *, extra: bool, expand: bool,
+                                 late: bool) -> bool:
+    """Return the top-level walk under the _GROUP_WORDS mode."""
+    # S144-Q-473: COMMAND has its comments removed; S144-Q-427 is the
+    # layer inside it.
+    if _FUNC_ARGS_PARAM.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_args_param, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_args_param_walk(command, extra=extra,
+                                            expand=expand, late=late)
+
+
+def _has_bypass_func_args_param(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the walk without the S144-Q-427 call-word reading, or with it."""
+    # S144-Q-427: the top-level walk with _FUNC_ARGS_PARAM False (the
+    # answer before S144-Q-427 exactly) OR, for a COMMAND
+    # _func_args_param_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_ARGS_PARAM.set(False)
+    try:
+        found = _has_bypass_func_args_param_walk(command, extra=extra,
+                                                 expand=expand, late=late)
+    finally:
+        _FUNC_ARGS_PARAM.reset(token)
+    if found or not _func_args_param_hint(command):
+        return found
+    return _has_bypass_func_args_param_walk(command, extra=extra,
+                                            expand=expand, late=late)
+
+
+def _has_bypass_func_args_param_walk(command: str, *, extra: bool,
+                                     expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_ARGS_PARAM mode."""
+    # S144-Q-427: COMMAND has its comments removed; S144-Q-428 is the
+    # layer inside it.
+    if _FUNC_SELF_REDEF.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_self_redef, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_self_redef_walk(command, extra=extra,
+                                       expand=expand, late=late)
+
+
+def _has_bypass_self_redef(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the S144-Q-428 redefinition, or with it."""
+    # S144-Q-428: the top-level walk with _FUNC_SELF_REDEF False (the
+    # answer before S144-Q-428 exactly) OR, for a COMMAND
+    # _func_self_redef_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_SELF_REDEF.set(False)
+    try:
+        found = _has_bypass_self_redef_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_SELF_REDEF.reset(token)
+    if found or not _func_self_redef_hint(command):
+        return found
+    return _has_bypass_self_redef_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_self_redef_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_SELF_REDEF mode."""
+    # S144-Q-428: COMMAND has its comments removed; S144-Q-429 is the
+    # layer inside it.
+    if _DEFAULT_EXPAND.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_default, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_default_walk(command, extra=extra,
+                                    expand=expand, late=late)
+
+
+def _has_bypass_default(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk without the S144-Q-429 default reading, or with it."""
+    # S144-Q-429: the top-level walk with _DEFAULT_EXPAND False (the
+    # answer before S144-Q-429 exactly) OR, for a COMMAND _default_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _DEFAULT_EXPAND.set(False)
+    try:
+        found = _has_bypass_default_walk(command, extra=extra,
+                                         expand=expand, late=late)
+    finally:
+        _DEFAULT_EXPAND.reset(token)
+    if found or not _default_hint(command):
+        return found
+    return _has_bypass_default_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_default_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _DEFAULT_EXPAND mode."""
+    # S144-Q-429: COMMAND has its comments removed; S144-Q-426 is the
+    # layer inside it.
+    if _FUNC_CALL_NESTED.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_call_nested, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_call_nested_walk(command, extra=extra,
+                                             expand=expand, late=late)
+
+
+def _has_bypass_func_call_nested(command: str, *, extra: bool, expand: bool,
+                                 late: bool) -> bool:
+    """Return the walk without the S144-Q-426 kept call, or with it."""
+    # S144-Q-426: the top-level walk with _FUNC_CALL_NESTED False (the
+    # answer before S144-Q-426 exactly) OR, for a COMMAND
+    # _func_call_nested_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_NESTED.set(False)
+    try:
+        found = _has_bypass_func_call_nested_walk(command, extra=extra,
+                                                  expand=expand, late=late)
+    finally:
+        _FUNC_CALL_NESTED.reset(token)
+    if found or not _func_call_nested_hint(command):
+        return found
+    return _has_bypass_func_call_nested_walk(command, extra=extra,
+                                             expand=expand, late=late)
+
+
+def _has_bypass_func_call_nested_walk(command: str, *, extra: bool,
+                                      expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_NESTED mode."""
+    # S144-Q-426: COMMAND has its comments removed; S144-Q-425 is the
+    # layer inside it.
+    if _CALL_ARGS_SPLIT.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_args_split, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_args_split_walk(command, extra=extra,
+                                            expand=expand, late=late)
+
+
+def _has_bypass_call_args_split(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the walk without the S144-Q-425 word split, or with it."""
+    # S144-Q-425: the top-level walk with _CALL_ARGS_SPLIT False (the
+    # answer before S144-Q-425 exactly) OR, for a COMMAND
+    # _call_args_split_hint names, the walk with it. Inside a memo scope.
+    token = _CALL_ARGS_SPLIT.set(False)
+    try:
+        found = _has_bypass_call_args_split_walk(command, extra=extra,
+                                                 expand=expand, late=late)
+    finally:
+        _CALL_ARGS_SPLIT.reset(token)
+    if found or not _call_args_split_hint(command):
+        return found
+    return _has_bypass_call_args_split_walk(command, extra=extra,
+                                            expand=expand, late=late)
+
+
+def _has_bypass_call_args_split_walk(command: str, *, extra: bool,
+                                     expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _CALL_ARGS_SPLIT mode."""
+    # S144-Q-425: COMMAND has its comments removed; S144-Q-424 is the
+    # layer inside it.
+    if _ANSI_C_CTRL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ansi_c_ctrl, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
+                                        expand=expand, late=late)
+
+
+def _has_bypass_ansi_c_ctrl(command: str, *, extra: bool, expand: bool,
+                            late: bool) -> bool:
+    """Return the walk without the S144-Q-424 span reading, or with it."""
+    # S144-Q-424: the top-level walk with _ANSI_C_CTRL False (the answer
+    # before S144-Q-424 exactly) OR, for a COMMAND _ansi_c_ctrl_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _ANSI_C_CTRL.set(False)
+    try:
+        found = _has_bypass_ansi_c_ctrl_walk(command, extra=extra,
+                                             expand=expand, late=late)
+    finally:
+        _ANSI_C_CTRL.reset(token)
+    if found or not _ansi_c_ctrl_hint(command):
+        return found
+    return _has_bypass_ansi_c_ctrl_walk(command, extra=extra, expand=expand,
+                                        late=late)
+
+
+def _has_bypass_ansi_c_ctrl_walk(command: str, *, extra: bool, expand: bool,
+                                 late: bool) -> bool:
+    """Return the top-level walk under the _ANSI_C_CTRL mode."""
+    # S144-Q-424: COMMAND has its comments removed; S144-Q-385 is the
+    # layer inside it.
+    if _INDIRECT_EXPAND.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_indirect, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_indirect_walk(command, extra=extra,
+                                     expand=expand, late=late)
+
+
+def _has_bypass_indirect(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the `${!NAME}` reading, or with it."""
+    # S144-Q-385: the top-level walk with _INDIRECT_EXPAND False (the
+    # answer before S144-Q-385 exactly) OR, for a COMMAND _indirect_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _INDIRECT_EXPAND.set(False)
+    try:
+        found = _has_bypass_indirect_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _INDIRECT_EXPAND.reset(token)
+    if found or not _indirect_hint(command):
+        return found
+    return _has_bypass_indirect_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_indirect_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _INDIRECT_EXPAND mode."""
+    # S144-Q-385: COMMAND has its comments removed; S144-Q-384 is the
+    # layer inside it.
+    if _FUNC_CALL_WORDS.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_words, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_words_walk(command, extra=extra,
+                                       expand=expand, late=late)
+
+
+def _has_bypass_call_words(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the call-word reading, or with it."""
+    # S144-Q-384: the top-level walk with _FUNC_CALL_WORDS False (the
+    # answer before S144-Q-384 exactly) OR, for a COMMAND
+    # _func_call_words_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_WORDS.set(False)
+    try:
+        found = _has_bypass_call_words_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_CALL_WORDS.reset(token)
+    if found or not _func_call_words_hint(command):
+        return found
+    return _has_bypass_call_words_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_call_words_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_WORDS mode."""
+    # S144-Q-384: COMMAND has its comments removed; S144-Q-383 is the
+    # layer inside it.
+    if _FUNC_CALL_LOCAL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_local, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_local_walk(command, extra=extra,
+                                       expand=expand, late=late)
+
+
+def _has_bypass_call_local(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the called-body `local` reading, or with it."""
+    # S144-Q-383: the top-level walk with _FUNC_CALL_LOCAL False (the
+    # answer before S144-Q-383 exactly) OR, for a COMMAND
+    # _func_call_local_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_LOCAL.set(False)
+    try:
+        found = _has_bypass_call_local_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_CALL_LOCAL.reset(token)
+    if found or not _func_call_local_hint(command):
+        return found
+    return _has_bypass_call_local_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_call_local_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_LOCAL mode."""
+    # S144-Q-383: COMMAND has its comments removed; S144-Q-382 is the
+    # layer inside it.
+    if _FUNC_CALL_SHIFT.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_shift, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_shift_walk(command, extra=extra,
+                                       expand=expand, late=late)
+
+
+def _has_bypass_call_shift(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the `shift` reading, or with it."""
+    # S144-Q-382: the top-level walk with _FUNC_CALL_SHIFT False (the
+    # answer before S144-Q-382 exactly) OR, for a COMMAND
+    # _func_shift_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_SHIFT.set(False)
+    try:
+        found = _has_bypass_call_shift_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_CALL_SHIFT.reset(token)
+    if found or not _func_shift_hint(command):
+        return found
+    return _has_bypass_call_shift_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_call_shift_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_SHIFT mode."""
+    # S144-Q-382: COMMAND has its comments removed; S144-Q-381 is the
+    # layer inside it.
+    if _SPLIT_SUBSHELL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_split_subshell, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_split_subshell_walk(command, extra=extra,
+                                           expand=expand, late=late)
+
+
+def _has_bypass_split_subshell(command: str, *, extra: bool,
+                                  expand: bool, late: bool) -> bool:
+    """Return the walk without the subshell reading, or with it."""
+    # S144-Q-381: the top-level walk with _SPLIT_SUBSHELL False (the
+    # answer before S144-Q-381 exactly) OR, for a COMMAND
+    # _split_subshell_hint names, the walk with it. Inside a memo scope.
+    token = _SPLIT_SUBSHELL.set(False)
+    try:
+        found = _has_bypass_split_subshell_walk(command, extra=extra,
+                                                   expand=expand, late=late)
+    finally:
+        _SPLIT_SUBSHELL.reset(token)
+    if found or not _split_subshell_hint(command):
+        return found
+    return _has_bypass_split_subshell_walk(command, extra=extra,
+                                              expand=expand, late=late)
+
+
+def _has_bypass_split_subshell_walk(command: str, *, extra: bool,
+                                       expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _SPLIT_SUBSHELL mode."""
+    # S144-Q-381: COMMAND has its comments removed; S144-Q-377 is the
+    # layer inside it.
+    if _PAREN_CASE_ARM.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_paren_case_arm, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_paren_case_arm_walk(command, extra=extra,
+                                           expand=expand, late=late)
+
+
+def _has_bypass_paren_case_arm(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the walk without the case-arm reading, or with it."""
+    # S144-Q-377: the top-level walk with _PAREN_CASE_ARM False (the
+    # answer before S144-Q-377 exactly) OR, for a COMMAND
+    # _paren_case_arm_hint names, the walk with it. Inside a memo scope.
+    token = _PAREN_CASE_ARM.set(False)
+    try:
+        found = _has_bypass_paren_case_arm_walk(command, extra=extra,
+                                                expand=expand, late=late)
+    finally:
+        _PAREN_CASE_ARM.reset(token)
+    if found or not _paren_case_arm_hint(command):
+        return found
+    return _has_bypass_paren_case_arm_walk(command, extra=extra,
+                                           expand=expand, late=late)
+
+
+def _has_bypass_paren_case_arm_walk(command: str, *, extra: bool,
+                                    expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _PAREN_CASE_ARM mode."""
+    # S144-Q-377: COMMAND has its comments removed; S144-Q-376 is the
+    # layer inside it.
+    if _FUNC_SUB_SDEFS.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_sub_sdefs, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+                                           expand=expand, late=late)
+
+
+def _has_bypass_func_sub_sdefs(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the walk without the subshell hand-off, or with it."""
+    # S144-Q-376: the top-level walk with _FUNC_SUB_SDEFS False (the
+    # answer before S144-Q-376 exactly) OR, for a COMMAND
+    # _func_sub_sdefs_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_SUB_SDEFS.set(False)
+    try:
+        found = _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+                                                expand=expand, late=late)
+    finally:
+        _FUNC_SUB_SDEFS.reset(token)
+    # S144-Q-426: or a call kept in a body to a subshell body.
+    if found or not (_func_sub_sdefs_hint(command)
+                     or _func_nested_sdefs_hint(command)):
+        return found
+    return _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+                                           expand=expand, late=late)
+
+
+def _has_bypass_func_sub_sdefs_walk(command: str, *, extra: bool,
+                                    expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_SUB_SDEFS mode."""
+    # S144-Q-376: COMMAND has its comments removed; S144-Q-373 is the
+    # layer inside it.
+    if _SUB_LOCAL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_sub_local, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_sub_local_walk(command, extra=extra,
+                                      expand=expand, late=late)
+
+
+def _has_bypass_sub_local(command: str, *, extra: bool, expand: bool,
+                          late: bool) -> bool:
+    """Return the walk without the substitution `local` reading, or with it."""
+    # S144-Q-373: the top-level walk with _SUB_LOCAL False (the answer
+    # before S144-Q-373 exactly) OR, for a COMMAND _sub_local_hint names,
+    # the walk with it. Inside a memo scope.
+    token = _SUB_LOCAL.set(False)
+    try:
+        found = _has_bypass_sub_local_walk(command, extra=extra,
+                                           expand=expand, late=late)
+    finally:
+        _SUB_LOCAL.reset(token)
+    if found or not _sub_local_hint(command):
+        return found
+    return _has_bypass_sub_local_walk(command, extra=extra, expand=expand,
+                                      late=late)
+
+
+def _has_bypass_sub_local_walk(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the top-level walk under the _SUB_LOCAL mode."""
+    # S144-Q-373: COMMAND has its comments removed; S144-Q-372 is the
+    # layer inside it.
+    if _KEYWORD_PAREN.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_keyword_paren, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_keyword_paren_walk(command, extra=extra,
+                                          expand=expand, late=late)
+
+
+def _has_bypass_keyword_paren(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the walk without the keyword `(` reading, or with it."""
+    # S144-Q-372: the top-level walk with _KEYWORD_PAREN False (the answer
+    # before S144-Q-372 exactly) OR, for a COMMAND _keyword_paren_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _KEYWORD_PAREN.set(False)
+    try:
+        found = _has_bypass_keyword_paren_walk(command, extra=extra,
+                                               expand=expand, late=late)
+    finally:
+        _KEYWORD_PAREN.reset(token)
+    if found or not _keyword_paren_hint(command):
+        return found
+    return _has_bypass_keyword_paren_walk(command, extra=extra,
+                                          expand=expand, late=late)
+
+
+def _has_bypass_keyword_paren_walk(command: str, *, extra: bool,
+                                   expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _KEYWORD_PAREN mode."""
+    # S144-Q-372: COMMAND has its comments removed; S144-Q-371 is the
+    # layer inside it.
+    if _PS_ARRAY_VALUE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_array, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_array_walk(command, extra=extra,
+                                     expand=expand, late=late)
+
+
+def _has_bypass_ps_array(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk holding no PowerShell array, or holding them."""
+    # S144-Q-371: the top-level walk with _PS_ARRAY_VALUE False (the
+    # answer before S144-Q-371 exactly) OR, for a COMMAND _ps_array_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_ARRAY_VALUE.set(False)
+    try:
+        found = _has_bypass_ps_array_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _PS_ARRAY_VALUE.reset(token)
+    if found or not _ps_array_hint(command):
+        return found
+    return _has_bypass_ps_array_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_array_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _PS_ARRAY_VALUE mode."""
+    # S144-Q-371: COMMAND has its comments removed; S144-Q-370 is the
+    # layer inside it.
+    if _FUNC_PS_BODY_BRACE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_body_brace, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                          expand=expand, late=late)
+
+
+def _has_bypass_ps_body_brace(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the walk without the body brace-head reading, or with it."""
+    # S144-Q-370: the top-level walk with _FUNC_PS_BODY_BRACE False (the
+    # answer before S144-Q-370 exactly) OR, for a COMMAND
+    # _func_ps_body_brace_hint names, the walk with it. Inside a memo
+    # scope.
+    token = _FUNC_PS_BODY_BRACE.set(False)
+    try:
+        found = _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                               expand=expand, late=late)
+    finally:
+        _FUNC_PS_BODY_BRACE.reset(token)
+    if found or not _func_ps_body_brace_hint(command):
+        return found
+    return _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                          expand=expand, late=late)
+
+
+def _has_bypass_ps_body_brace_walk(command: str, *, extra: bool,
+                                   expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_BODY_BRACE mode."""
+    # S144-Q-370: COMMAND has its comments removed; S144-Q-369 is the
+    # layer inside it.
+    if _FUNC_PS_CASE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_case, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_case_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_ps_case(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk calling by exact spelling, or in any case."""
+    # S144-Q-369: the top-level walk with _FUNC_PS_CASE False (the answer
+    # before S144-Q-369 exactly) OR, for a COMMAND _func_ps_case_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_CASE.set(False)
+    try:
+        found = _has_bypass_ps_case_walk(command, extra=extra,
+                                         expand=expand, late=late)
+    finally:
+        _FUNC_PS_CASE.reset(token)
+    if found or not _func_ps_case_hint(command):
+        return found
+    return _has_bypass_ps_case_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_ps_case_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_CASE mode in force."""
+    # S144-Q-369: COMMAND has its comments removed; S144-Q-368 is the
+    # layer inside it.
+    if _FUNC_CALL_ALL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_all, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_all_walk(command, extra=extra,
+                                     expand=expand, late=late)
+
+
+def _has_bypass_call_all(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk reading no `$@` / `$*` at a call, or reading them."""
+    # S144-Q-368: the top-level walk with _FUNC_CALL_ALL False (the
+    # answer before S144-Q-368 exactly) OR, for a COMMAND _func_all_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_ALL.set(False)
+    try:
+        found = _has_bypass_call_all_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_CALL_ALL.reset(token)
+    if found or not _func_all_hint(command):
+        return found
+    return _has_bypass_call_all_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_call_all_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_ALL mode in force."""
+    # S144-Q-368: COMMAND has its comments removed; S144-Q-367 is the
+    # layer inside it.
+    if _PS_SUB_REF.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_sub_ref, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_sub_ref_walk(command, extra=extra,
+                                       expand=expand, late=late)
+
+
+def _has_bypass_ps_sub_ref(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk holding `$(REF)` unknown, or reading it."""
+    # S144-Q-367: the top-level walk with _PS_SUB_REF False (the answer
+    # before S144-Q-367 exactly) OR, for a COMMAND _ps_sub_ref_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_SUB_REF.set(False)
+    try:
+        found = _has_bypass_ps_sub_ref_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _PS_SUB_REF.reset(token)
+    if found or not _ps_sub_ref_hint(command):
+        return found
+    return _has_bypass_ps_sub_ref_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_ps_sub_ref_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _PS_SUB_REF mode in force."""
+    # S144-Q-367: COMMAND has its comments removed; S144-Q-363 is the
+    # layer inside it.
+    if _PS_EMPTY_ARG.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_empty, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_empty_walk(command, extra=extra,
+                                     expand=expand, late=late)
+
+
+def _has_bypass_ps_empty(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk keeping quoted empty references, or dropping them."""
+    # S144-Q-363: the top-level walk with _PS_EMPTY_ARG False (the answer
+    # before S144-Q-363 exactly) OR, for a COMMAND _ps_empty_arg_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_EMPTY_ARG.set(False)
+    try:
+        found = _has_bypass_ps_empty_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _PS_EMPTY_ARG.reset(token)
+    if found or not _ps_empty_arg_hint(command):
+        return found
+    return _has_bypass_ps_empty_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_empty_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _PS_EMPTY_ARG mode in force."""
+    # S144-Q-363: COMMAND has its comments removed; S144-Q-362 is the
+    # layer inside it.
+    if _EVAL_TEXT.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_eval_text, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_eval_text_walk(command, extra=extra,
+                                      expand=expand, late=late)
+
+
+def _has_bypass_eval_text(command: str, *, extra: bool, expand: bool,
+                          late: bool) -> bool:
+    """Return the walk without the eval-text reading, or with it."""
+    # S144-Q-362: the top-level walk with _EVAL_TEXT False (the answer
+    # before S144-Q-362 exactly) OR, for a COMMAND _eval_text_hint names,
+    # the walk with it. Inside a memo scope.
+    token = _EVAL_TEXT.set(False)
+    try:
+        found = _has_bypass_eval_text_walk(command, extra=extra,
+                                           expand=expand, late=late)
+    finally:
+        _EVAL_TEXT.reset(token)
+    if found or not _eval_text_hint(command):
+        return found
+    return _has_bypass_eval_text_walk(command, extra=extra, expand=expand,
+                                      late=late)
+
+
+def _has_bypass_eval_text_walk(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the top-level walk under the _EVAL_TEXT mode in force."""
+    # S144-Q-362: COMMAND has its comments removed; S144-Q-361 is the
+    # layer inside it.
+    if _FUNC_CALL_ARGS.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_args, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_func_args_walk(command, extra=extra, expand=expand,
+                                      late=late)
+
+
+def _has_bypass_func_args(command: str, *, extra: bool, expand: bool,
+                          late: bool) -> bool:
+    """Return the walk binding no call's words, or binding them."""
+    # S144-Q-361: the top-level walk with _FUNC_CALL_ARGS False (the
+    # answer before S144-Q-361 exactly) OR, for a COMMAND _func_args_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_ARGS.set(False)
+    try:
+        found = _has_bypass_func_args_walk(command, extra=extra,
+                                           expand=expand, late=late)
+    finally:
+        _FUNC_CALL_ARGS.reset(token)
+    if found or not _func_args_hint(command):
+        return found
+    return _has_bypass_func_args_walk(command, extra=extra, expand=expand,
+                                      late=late)
+
+
+def _has_bypass_func_args_walk(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_ARGS mode in force."""
+    # S144-Q-361: COMMAND has its comments removed; S144-Q-357 (a) is the
+    # layer inside it.
+    if _FUNC_CALL_SUB.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_sub, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_call_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_call_sub(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the subshell-body call reading, or with it."""
+    # S144-Q-357 (a): the top-level walk with _FUNC_CALL_SUB False (the
+    # answer before S144-Q-357 (a) exactly) OR, for a COMMAND
+    # _func_call_sub_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_SUB.set(False)
+    try:
+        found = _has_bypass_call_sub_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_CALL_SUB.reset(token)
+    if found or not _func_call_sub_hint(command):
+        return found
+    return _has_bypass_call_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_call_sub_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_SUB mode in force."""
+    # S144-Q-357 (a): COMMAND has its comments removed; S144-Q-354 is the
+    # layer inside it.
+    if _FUNC_PAREN.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_paren, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_paren_walk(command, extra=extra,
+                                       expand=expand, late=late)
+
+
+def _has_bypass_outer(command: str) -> bool:
+    """Return the top-level _has_bypass walk of COMMAND (S144-Q-357).
+
+    COMMAND has its comments removed; the walk runs under the modes in
+    force (_FUNC_PAREN's layer included, and S144-Q-357 (a):
+    _FUNC_CALL_SUB's; S144-Q-361: and _FUNC_CALL_ARGS'; S144-Q-362: and
+    _EVAL_TEXT's; S144-Q-363: and _PS_EMPTY_ARG's; S144-Q-367: and
+    _PS_SUB_REF's), inside the caller's memo scope. S144-Q-367: below
+    _PS_SUB_REF's layer the chain is _has_bypass_ps_sub_ref_walk's (each
+    `*_walk` dispatches to the layer inside it, and _memo_scope opens no
+    new scope inside the caller's), so it is not spelled out again here.
+    S144-Q-368: the outermost layer is now _FUNC_CALL_ALL's.
+    S144-Q-369: the outermost layer is now _FUNC_PS_CASE's.
+    S144-Q-370: the outermost layer is now _FUNC_PS_BODY_BRACE's.
+    S144-Q-371: the outermost layer is now _PS_ARRAY_VALUE's.
+    S144-Q-372: the outermost layer is now _KEYWORD_PAREN's.
+    S144-Q-373: the outermost layer is now _SUB_LOCAL's.
+    S144-Q-376: the outermost layer is now _FUNC_SUB_SDEFS's.
+    S144-Q-377: the outermost layer is now _PAREN_CASE_ARM's.
+    S144-Q-381: the outermost layer is now _SPLIT_SUBSHELL's.
+    S144-Q-382: the outermost layer is now _FUNC_CALL_SHIFT's.
+    S144-Q-383: the outermost layer is now _FUNC_CALL_LOCAL's.
+    S144-Q-384: the outermost layer is now _FUNC_CALL_WORDS's.
+    S144-Q-385: the outermost layer is now _INDIRECT_EXPAND's.
+    S144-Q-424: the outermost layer is now _ANSI_C_CTRL's.
+    S144-Q-425: the outermost layer is now _CALL_ARGS_SPLIT's.
+    S144-Q-426: the outermost layer is now _FUNC_CALL_NESTED's.
+    S144-Q-429: the outermost layer is now _DEFAULT_EXPAND's.
+    S144-Q-428: the outermost layer is now _FUNC_SELF_REDEF's.
+    S144-Q-427: the outermost layer is now _FUNC_ARGS_PARAM's.
+    S144-Q-473: the outermost layer is now _GROUP_WORDS's.
+    """
+    if _GROUP_WORDS.get() is True:
+        return _has_bypass_group_words(command, extra=True, expand=True,
+                                       late=True)
+    return _has_bypass_group_words_walk(command, extra=True, expand=True,
+                                        late=True)
+
+
+def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the `(` reading, or with it."""
+    # S144-Q-354: the top-level walk with _FUNC_PAREN False (the answer
+    # before S144-Q-354 exactly) OR, for a COMMAND _func_paren_hint names,
+    # the walk with it. Inside a memo scope.
+    token = _FUNC_PAREN.set(False)
+    try:
+        found = _has_bypass_func_paren_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_PAREN.reset(token)
+    if found or not _func_paren_hint(command):
+        return found
+    return _has_bypass_func_paren_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_func_paren_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PAREN mode in force."""
+    # S144-Q-354: COMMAND has its comments removed; S144-Q-353 is the
+    # layer inside it.
+    if _PS_MULTI_ASSIGN.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_multi, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_multi_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_multi(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the list and chain reading, or with it."""
+    # S144-Q-353: the top-level walk with _PS_MULTI_ASSIGN False (the
+    # answer before S144-Q-353 exactly) OR, for a COMMAND _ps_multi_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_MULTI_ASSIGN.set(False)
+    try:
+        found = _has_bypass_ps_multi_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _PS_MULTI_ASSIGN.reset(token)
+    if found or not _ps_multi_hint(command):
+        return found
+    return _has_bypass_ps_multi_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_multi_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _PS_MULTI_ASSIGN mode in force."""
+    # S144-Q-353: COMMAND has its comments removed; S144-Q-352 is the
+    # layer inside it.
+    if _FUNC_PS_BRACE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_brace, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_brace_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_brace(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the brace-head reading, or with it."""
+    # S144-Q-352: the top-level walk with _FUNC_PS_BRACE False (the answer
+    # before S144-Q-352 exactly) OR, for a COMMAND _func_ps_brace_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_BRACE.set(False)
+    try:
+        found = _has_bypass_ps_brace_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_PS_BRACE.reset(token)
+    if found or not _func_ps_brace_hint(command):
+        return found
+    return _has_bypass_ps_brace_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_brace_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_BRACE mode in force."""
+    # S144-Q-352: COMMAND has its comments removed; S144-Q-351 is the
+    # layer inside it.
+    if _FUNC_PS_CLOSE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_close, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_close_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_close(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the trailing-close reading, or with it."""
+    # S144-Q-351: the top-level walk with _FUNC_PS_CLOSE False (the answer
+    # before S144-Q-351 exactly) OR, for a COMMAND _func_ps_close_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_CLOSE.set(False)
+    try:
+        found = _has_bypass_ps_close_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_PS_CLOSE.reset(token)
+    if found or not _func_ps_close_hint(command):
+        return found
+    return _has_bypass_ps_close_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_close_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_CLOSE mode in force."""
+    # S144-Q-351: COMMAND has its comments removed; S144-Q-340 is the
+    # layer inside it.
+    if _FUNC_SUBSHELL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_sub, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_func_sub(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the subshell body reading, or with it."""
+    # S144-Q-340: the top-level walk with _FUNC_SUBSHELL False (the answer
+    # before S144-Q-340 exactly) OR, for a COMMAND _func_subshell_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_SUBSHELL.set(False)
+    try:
+        found = _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                          late=late)
+    finally:
+        _FUNC_SUBSHELL.reset(token)
+    if found or not _func_subshell_hint(command):
+        return found
+    return _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_func_sub_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_SUBSHELL mode in force."""
+    # S144-Q-340: COMMAND has its comments removed; S144-Q-339 is the
+    # layer inside it.
+    if _FUNC_PS_SCOPED.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_func, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_ps_func(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk without the scoped body reading, or with it."""
+    # S144-Q-339: the top-level walk with _FUNC_PS_SCOPED False (the
+    # answer before S144-Q-339 exactly) OR, for a COMMAND
+    # _func_ps_scoped_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_SCOPED.set(False)
+    try:
+        found = _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
+                                         late=late)
+    finally:
+        _FUNC_PS_SCOPED.reset(token)
+    if found or not _func_ps_scoped_hint(command):
+        return found
+    return _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_ps_func_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_SCOPED mode in force."""
+    # S144-Q-339: COMMAND has its comments removed; S144-Q-338 is the
+    # layer inside it.
+    if _DECLARE_CAPCASE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_capcase, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_capcase(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk refusing the `c` letter, or taking it."""
+    # S144-Q-338: the top-level walk with _DECLARE_CAPCASE False (the
+    # answer before S144-Q-338 exactly) OR, for a COMMAND
+    # _declare_capcase_hint names, the walk with it. Inside a memo scope.
+    token = _DECLARE_CAPCASE.set(False)
+    try:
+        found = _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+                                         late=late)
+    finally:
+        _DECLARE_CAPCASE.reset(token)
+    if found or not _declare_capcase_hint(command):
+        return found
+    return _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_capcase_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _DECLARE_CAPCASE mode in force."""
+    # S144-Q-338: COMMAND has its comments removed; S144-Q-334 is the
+    # layer inside it.
+    if _HEREDOC_LINE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_heredoc, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_heredoc(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk without the here-document reading, or with it."""
+    # S144-Q-334: the top-level walk with _HEREDOC_LINE False (the answer
+    # before S144-Q-334 exactly) OR, for a COMMAND _HEREDOC_LINE_HINT
+    # names, the walk with it. Inside a memo scope.
+    token = _HEREDOC_LINE.set(False)
+    try:
+        found = _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                         late=late)
+    finally:
+        _HEREDOC_LINE.reset(token)
+    if found or not _HEREDOC_LINE_HINT.search(command):
+        return found
+    return _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_heredoc_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _HEREDOC_LINE mode in force."""
+    # S144-Q-334: COMMAND has its comments removed; S144-Q-332 is the
+    # layer inside it.
+    if _SUB_VALUE.get() is True:
+        return _memo_scope(_has_bypass_sub_value, command, extra, expand,
+                           late)
+    return _has_bypass_sub_value_walk(command, extra, expand, late)
 
 
 def _has_bypass_sub_value(command, extra, expand, late):
@@ -8053,8 +17005,81 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     func_call = _FUNC_CALL.get() is True
     # S144-Q-332: likewise.
     sub_value = _SUB_VALUE.get() is True
+    # S144-Q-334: the walk's readings differ by _HEREDOC_LINE (read in the
+    # key itself, so this walk keeps its local and statement counts).
+    # S144-Q-338: the walk's declarations differ by _DECLARE_CAPCASE
+    # (read in the key too, as for S144-Q-334).
+    # S144-Q-339: the walk's function bodies differ by _FUNC_PS_SCOPED
+    # (read in the key too, as for S144-Q-338).
+    # S144-Q-340: likewise by _FUNC_SUBSHELL.
+    # S144-Q-341: the walk's held readings differ by _FUNC_HEAD_CMD.
+    # S144-Q-342: its call-time body walks by _FUNC_CALL_BODY.
+    # S144-Q-343: its substitution body walks by _FUNC_SUB_DEFS.
+    # S144-Q-344: its call replays and body walks by _FUNC_RETURN.
+    # S144-Q-350: its entry precheck by _GIT_JOINED.
+    # S144-Q-351: its function frames by _FUNC_PS_CLOSE.
+    # S144-Q-352: its brace-head frames by _FUNC_PS_BRACE.
+    # S144-Q-353: its assignments by _PS_MULTI_ASSIGN.
+    # S144-Q-354: its head-glued assignments by _FUNC_PAREN.
+    # S144-Q-357: its call-time body walks by _FUNC_CALL_PREFIX, and
+    # (part (a)) its function frames by _FUNC_CALL_SUB, and (part (c))
+    # its call-time body walks by _FUNC_PAREN_CALL.
+    # S144-Q-360: its function bodies by _FUNC_SPLIT_BODY.
+    # S144-Q-361: its call replays and body walks by _FUNC_CALL_ARGS.
+    # S144-Q-362: its readings by _EVAL_TEXT.
+    # S144-Q-363: its held words by _PS_EMPTY_ARG.
+    # S144-Q-367: its words and assignments by _PS_SUB_REF.
+    # S144-Q-368: its call bindings and words by _FUNC_CALL_ALL.
+    # S144-Q-369: its call lookups by _FUNC_PS_CASE.
+    # S144-Q-370: its function bodies by _FUNC_PS_BODY_BRACE.
+    # S144-Q-371: its assignments and words by _PS_ARRAY_VALUE.
+    # S144-Q-372: its keyword-headed assignments by _KEYWORD_PAREN.
+    # S144-Q-373: its split bodies by _SUB_LOCAL, and under it its
+    # assignments by _LOCAL_SCOPE (both False whenever _SUB_LOCAL is off,
+    # so entries split there as before S144-Q-373).
+    # S144-Q-376: its substitution body walks by _FUNC_SUB_SDEFS.
+    # S144-Q-377: its paren-call heads by _PAREN_CASE_ARM.
+    # S144-Q-381: its call replays by _SPLIT_SUBSHELL.
+    # S144-Q-382: its function bodies by _FUNC_CALL_SHIFT.
+    # S144-Q-383: its called body texts by _FUNC_CALL_LOCAL, and under it
+    # (or _SUB_LOCAL) its assignments by _LOCAL_SCOPE.
+    # S144-Q-384: its call words by _FUNC_CALL_WORDS.
+    # S144-Q-385: its expansions and variable-use prechecks by
+    # _INDIRECT_EXPAND.
+    # S144-Q-424: its `$'...'` spans by _ANSI_C_CTRL.
+    # S144-Q-425: its call words by _CALL_ARGS_SPLIT.
+    # S144-Q-426: its body calls by _FUNC_CALL_NESTED.
+    # S144-Q-429: its expansions, variable-use prechecks and position
+    # references by _DEFAULT_EXPAND.
+    # S144-Q-428: its body calls by _FUNC_SELF_REDEF.
+    # S144-Q-427: its call words by _FUNC_ARGS_PARAM.
+    # S144-Q-473: its statements' group reading by _GROUP_WORDS.
+    sub_local = _SUB_LOCAL.get() is True
+    call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
+           _INDIRECT_EXPAND.get() is True, _ANSI_C_CTRL.get() is True,
+           _CALL_ARGS_SPLIT.get() is True, _FUNC_CALL_NESTED.get() is True,
+           _DEFAULT_EXPAND.get() is True, _FUNC_SELF_REDEF.get() is True,
+           _FUNC_ARGS_PARAM.get() is True, _GROUP_WORDS.get() is True,
+           (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
+           _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
+           _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
+           _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
+           _FUNC_PS_CASE.get() is True, _FUNC_PS_BODY_BRACE.get() is True,
+           _PS_ARRAY_VALUE.get() is True, _KEYWORD_PAREN.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
+           _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
+           _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
+           _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
+           _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
+           _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
+           _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
+           _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
+           _FUNC_CALL_SUB.get() is True, _FUNC_PAREN_CALL.get() is True,
+           _FUNC_SPLIT_BODY.get() is True, _FUNC_CALL_ARGS.get() is True,
+           _SPLIT_SUBSHELL.get() is True, _FUNC_CALL_SHIFT.get() is True,
+           _PAREN_LOCAL_CLOSED.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -8100,10 +17125,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     cut_seen = _CUT_SEEN.get()
     if key not in memo:
         before = len(cut_seen) if cut_seen is not None else 0
-        found = _has_bypass_walk(command, depth, extra, expand, late, seed)
+        # S144-Q-380: and what it appends to each recording list.
+        found = _memo_recorded(memo, key, functools.partial(
+            _has_bypass_walk, command, depth, extra, expand, late, seed))
         memo[key] = (found,
                      cut_seen is not None and len(cut_seen) > before)
-    found, recorded = memo[key]
+    found, recorded = _memo_entry(memo, key)
     if recorded and cut_seen is not None:
         # Always, so an enclosing walk's entry measures its own record.
         cut_seen.append("cut")
@@ -8114,13 +17141,28 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     """_has_bypass's walk, unmemoised at this level (see _has_bypass)."""
     if _bypass_in_text(command):
         return True
-    flagged = bool(EV_BYPASS.search(command))
-    hinted = flagged or (extra and bool(_PARSE_HINT.search(command)))
-    git_word = _git_word_in(command) or (
-        extra and _env_split_git_word_in(command))
+    # S144-Q-343: COMMAND and the bodies of the functions SEED hands on.
+    scan = command + _func_sub_scan(seed)
+    if extra and _EVAL_TEXT.get() is True and (
+            _IEX_WORD.search(scan) or _eval_ansi_c_hint(scan)):
+        # S144-Q-387: an iex string's backtick escape can form the git
+        # word or the flag only in its reading (`iex "cd <rc>`ngit commit
+        # -n"`), so the prechecks read it too (EXTRA under _EVAL_TEXT).
+        # S144-Q-388 (quotes slice): and so can an eval's ANSI-C escape
+        # (`eval $'cd <rc>\ngit commit -n'`).
+        scan += "\n" + _eval_reading(scan)
+    flagged = bool(EV_BYPASS.search(scan))
+    hinted = flagged or (extra and bool(_PARSE_HINT.search(scan)))
+    git_word = _git_word_in(scan) or (
+        extra and _env_split_git_word_in(scan)) or (
+        # S144-Q-350: a git word joined from held values.
+        extra and expand and _GIT_JOINED.get() is True
+        and _git_joined_hint(scan, seed))
     parsed = bool(hinted and git_word)
     held = bool(extra and expand and (git_word or _seed_names_git(seed))
-                and _var_use().search(command))
+                and (_var_use().search(scan)
+                     # S144-Q-368: or a `$@` / `$*` a call bound.
+                     or _func_all_use(scan, seed)))
     if len(command) > COMMAND_PARSE_MAX or not (parsed or held):
         return False
     if depth > BYPASS_NEST_MAX:
@@ -8129,23 +17171,39 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         # git statement.
         return flagged or bool(extra and _capped_bypass(command, late))
     split = []  # S144-Q-283 (a): (body, seed) of each split substitution
+    # S144-Q-373: the split bodies a statement inside a function body opens.
+    scoped = set()
+    # S144-Q-383: the call-time body texts (_func_body_noted).
+    called_bodies = set()
     # S144-Q-264: the whole command's echo / printf statements only print.
     plain = (depth == 0 and not seed and extra
              and _print_only_command(command))
     for text in _readings(command, extra, top=depth == 0):
         variables = dict(seed)
-        reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+        # S144-Q-283 (a) (_split_bodies); S144-Q-381 (_split_scope).
+        reach = _split_reach(variables)
         # S144-Q-331: the function-body frames (_func_frames), when read.
         frames = [] if _LOCAL_ASSIGN.get() is True else None
         # S144-Q-330: the bodies a call replays (_func_calls), when read.
-        calls = _func_call_state() if _FUNC_CALL.get() is True else None
+        # S144-Q-343: and those SEED hands on, defined first.
+        calls = _func_sub_load(_func_call_state()
+                               if _FUNC_CALL.get() is True else None,
+                               variables)
         called = None
+        # S144-Q-473: the parens this reading left open (_group_words_text).
+        groups = {} if _GROUP_WORDS.get() is True else None
         for begin, stop in _statement_spans(text):
             if called is not None:
-                # S144-Q-330: the call ran before this statement.
-                _func_replay(calls, called, variables)
+                # S144-Q-330: the call ran before this statement
+                # (S144-Q-361: with the words it passes).
+                _func_replay_bound(calls, (called, calls.get("args")),
+                                   variables)
                 called = None
-            inside = _inside_split(begin, reach)
+            # S144-Q-473: tracked for every piece, a split one too.
+            grouped = _group_words_text(groups, text[begin:stop])
+            # S144-Q-360: and the separator a split's piece continues by
+            # (S144-Q-381: and the variables a split piece reads).
+            inside = _inside_split(begin, reach, calls, text, stop)
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits runs whole (in a subshell that sees the walk's
             # variables): `echo $(cd x; git commit -n) y`. Walked after
@@ -8154,33 +17212,68 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             # S144-Q-283 (c): read before a split walk skips the piece, so a
             # piece inside a deeper split body still yields the bodies it
             # opens after that body's close.
+            opened = []  # S144-Q-373
             if extra:
                 for body in _split_bodies(text, begin, stop, reach):
+                    opened.append(body)
                     if (body, _seed(variables)) not in split:
-                        split.append((body, _seed(variables)))
+                        # S144-Q-343: and with the functions defined before
+                        # it (_func_sub_queue_one).
+                        _split_queue(split, calls, body, variables,
+                                     text[begin:stop])
             if inside:
                 continue
             statement = text[begin:stop]
             scope = frames is not None and _func_frames(frames, statement)
+            if scope:
+                # S144-Q-373: its split bodies are walked in local scope.
+                scoped.update(opened)
             if calls is not None:
-                called = _func_calls(calls, statement)
+                # S144-Q-465 (c): a call bash makes in a child.
+                calls["child"] = _func_child_piece(text, begin, stop)
+                # S144-Q-342: and its body, walked with these values
+                # (S144-Q-343: and these functions; and each body of the
+                # statement with the functions defined before it, walked
+                # after every reading as a split body is).
+                # S144-Q-383: noted, so it is walked in local scope.
+                called = _func_call_read(calls, statement, functools.partial(
+                    _func_body_noted, called_bodies, functools.partial(
+                        _func_body_seed, split, variables, calls=calls)),
+                    functools.partial(_func_sub_queue, split, variables,
+                                      extra=extra),
+                    # S144-Q-344: whether a `return` here is chained.
+                    chained=_func_chained(text, begin, stop))
             bare = _bare(statement)
+            # S144-Q-473: assignments are recorded from the statement as
+            # written (a subshell keeps none, S144-Q-437).
+            own_bare, own_statement = bare, statement
+            if grouped and _bare(grouped) != bare:
+                # S144-Q-473: the command bash runs inside the group.
+                statement = grouped
+                bare = _bare(grouped)
             words = _tokens(bare)
             printed = plain and _prints(words)
+            # S144-Q-373: its bodies in local scope inside a function body.
             if parsed and _raw_words_bypass(statement, words, depth, extra, expand,
-                                            late and not printed):
+                                            late and not printed,
+                                            scoped=scope):
                 return True
             if not held:
                 continue
             expanded = _held_words(bare, variables)
             if expanded != words and (
-                    _held_bypass(words, expanded, functools.partial(
-                        _held_git_start, bare, variables, expanded,
-                        printed=printed),
+                    # S144-Q-341: or the held command past a function head
+                    # (`C='git -C <rc> commit -n'; g(){ $C; }; g`), read
+                    # only when the statement's own reading flags none.
+                    _held_reading(bare, variables, words, (
+                        expanded, functools.partial(
+                            _held_git_start, bare, variables, expanded,
+                            printed=printed),
                         functools.partial(
                             _wrapped_git_start, expanded,
                             functools.partial(_held_raw, bare, variables),
-                            functools.partial(_held_own, bare, variables)))
+                            functools.partial(_held_own, bare, variables))),
+                        printed=printed)[0]
                     # S144-Q-321: the expanded git command with its own
                     # redirection words removed (`F=-n; git >x -C <rc>
                     # commit $F`).
@@ -8192,17 +17285,31 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                                expanded, extra, functools.partial(
                                    _held_own, bare, variables)))):
                 return True
-            if _seeded_bodies_bypass(statement, variables, depth, extra, late):
+            # S144-Q-373: in local scope inside a function body.
+            if _sub_local_scope(functools.partial(
+                    _seeded_bodies_bypass, statement, variables, depth,
+                    extra, late), scoped=scope):
                 return True
             # S144-Q-331: a `local` is read inside a function body.
             # S144-Q-317: an assignment behind a bash keyword head;
-            # S144-Q-318: or glued to a bash function head.
-            if (not _in_local_scope(scope, _assigned, bare, variables)
-                    and not _in_local_scope(scope, _keyword_assigned, bare,
-                                            variables)):
-                _in_local_scope(scope, _func_assigned, bare, variables)
-    return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
-                           late, body_seed)
+            # S144-Q-318: or glued to a bash function head (S144-Q-354: or
+            # behind a plain `(` there, read from the raw STATEMENT;
+            # S144-Q-372: and behind a keyword head the same way).
+            # S144-Q-437: not a `local` behind a `(` it closes.
+            if (not _assigned_in_scope(own_bare, variables, own_statement,
+                                       scope=scope)
+                    and not _in_local_scope(scope, _keyword_assigned,
+                                            own_bare, variables,
+                                            own_statement)):
+                _in_local_scope(scope, _func_assigned, own_bare, variables,
+                                own_statement)
+    # S144-Q-373: a body a statement inside a function body opened is
+    # walked in local scope (_sub_local_scope); S144-Q-383: so is a
+    # called body's text (_call_local_scope).
+    return any(_call_local_scope(functools.partial(
+        _sub_local_scope, functools.partial(
+            _split_walk, _has_bypass, body, depth + 1, extra, expand, late,
+            body_seed), scoped=body in scoped), scoped=body in called_bodies)
                for body, body_seed in split)
 
 
@@ -8242,7 +17349,14 @@ def _seeded_bodies_bypass(statement, variables, depth, extra, late):
         return False
     seed = _seed(variables)
     if not _seed_names_git(seed):
-        return _flag_seeded_bodies_bypass(statement, seed, depth, extra, late)
+        found = _flag_seeded_bodies_bypass(statement, seed, depth, extra,
+                                           late)
+        # S144-Q-350: or, under _GIT_JOINED, a body that may join a git
+        # word from the held values (`G=g; r=$(${G}it -C <rc> commit
+        # -n)`), walked with them as below.
+        if found or not (_GIT_JOINED.get() is True
+                         and _git_joined_hint(statement, seed)):
+            return found
     bodies = [body for body in _statement_bodies(statement)
               if _var_use().search(body)]
     if not bodies:
@@ -8272,8 +17386,21 @@ def _body_reads_seed(body, seed):
     if not _git_word_in(body):
         return False
     held = {name for name, value in seed if isinstance(value, str)}
+    if _DEFAULT_EXPAND.get() is True and any(
+            name in held for name in _default_names(body)):
+        # S144-Q-429: a `${NAME:-WORD}` / `${NAME-WORD}` reads NAME too.
+        return True
+    pattern = _var_ref()
+    if _INDIRECT_EXPAND.get() is True and "${!" in body:
+        # S144-Q-385: a bare `${!NAME}` reads NAME too (group 1 of the
+        # combined pattern; the _var_ref groups follow, shifted by one).
+        pattern = (_VAR_REF_SCOPED_INDIRECT if pattern is _VAR_REF_SCOPED
+                   else _VAR_REF_INDIRECT)
+        return any((match.group(1) or match.group(2) or match.group(3)
+                    or "").lower() in held
+                   for match in pattern.finditer(body))
     return any((match.group(1) or match.group(2) or "").lower() in held
-               for match in _var_ref().finditer(body))
+               for match in pattern.finditer(body))
 
 
 def _flag_seeded_bodies_bypass(statement, seed, depth, extra, late):
@@ -8511,9 +17638,20 @@ def _without_redirects(words, raw, own, unset=False):
 def _tagged_values(variables):
     """S144-Q-307: VARIABLES with every non-blank run of each value wrapped
     in _OWN_MARK, so each word a value becomes carries it."""
-    return {name: re.sub(r"\S+", lambda m: _OWN_MARK + m.group(0) + _OWN_MARK,
-                         value) if isinstance(value, str) else value
-            for name, value in variables.items()}
+    tagged = {name: _own_tag(value) if isinstance(value, str) else value
+              for name, value in variables.items()}
+    if variables.get(_PS_ARRAY):
+        # S144-Q-371: an array's elements and plain value, tagged alike.
+        tagged[_PS_ARRAY] = frozenset(
+            (name, (_own_tag(value), tuple(_own_tag(e) for e in elements)))
+            for name, (value, elements) in variables[_PS_ARRAY])
+    return tagged
+
+
+def _own_tag(value: str) -> str:
+    """Return VALUE with each non-blank run wrapped in _OWN_MARK."""
+    return re.sub(r"\S+", lambda m: _OWN_MARK + m.group(0) + _OWN_MARK,
+                  value)
 
 
 def _own_flags(text, words):
@@ -8534,6 +17672,8 @@ def _held_own(statement, variables):
 
 def _expanded_own(statement, variables):
     """S144-Q-307: as _held_own, for _expand's reading of STATEMENT."""
+    # S144-Q-363: a word PowerShell 5.1 drops is read unquoted first.
+    statement = _ps_empty_text(statement, variables)
     raw = _TOKEN.findall(_expand(statement, variables))
     own = _own_flags(_expand(statement, _tagged_values(variables)), raw)
     return None if own is None else (raw, own)
@@ -9271,12 +18411,98 @@ def _held_bypass(words, expanded, held_start=None, wrapped_start=None):
     return ""
 
 
-def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
+# S144-Q-341: whether the walks also read the text past a bash function
+# head (_func_head_rest) as a held command, with the walk's variables
+# (`C='git -C <rc> commit -n'; g(){ $C; }; g`): the head stays glued to
+# a body's first statement, so its held command was read with `g(){` as
+# its first word and never counted. Measured with Git Bash 5.2.37: bash
+# runs it for every head spelling, a subshell body (S144-Q-340's head),
+# `{` / `!` / prefix-assignment / redirection / wrapper leads, a head
+# behind a keyword and a nested head; nothing for `echo $C`, `command -v
+# $C` or `then(){ $C; }`. The body is read where it is DEFINED, with the
+# values there, as S144-Q-318 reads a head-glued assignment (an uncalled
+# body, and `g(){ $C; }; C=true; g`, over-count: fail closed; the
+# call-time half is S144-Q-342). True reads it; False never (the walk
+# before S144-Q-341). In _has_bypass it only adds a reading inside the
+# walk's own OR, so it needs no OR layer; a newly flagged statement is
+# placed where it stands, so _bypass_targets keeps the answer without it
+# as its prefix (the OUTERMOST layer, _bypass_targets_func_head).
+_FUNC_HEAD_CMD = contextvars.ContextVar("stop_claim_gate_func_head_cmd",
+                                        default=True)
+
+
+def _func_head_cmd_hint(command: str) -> bool:
+    """Return whether COMMAND may glue a held command to a function head.
+
+    Only such a command (a `$` and a function head, S144-Q-341) reads
+    differently under _FUNC_HEAD_CMD. Pure.
+    """
+    return bool("$" in command and _FUNC_ASSIGN_HINT.search(command))
+
+
+def _held_parts(statement: str, variables: dict, *,
+                printed: bool = False) -> tuple:
+    """Return the held reading's parts for STATEMENT (S144-Q-341).
+
+    (expanded, held_at, wrapped_at): STATEMENT's _held_words under
+    VARIABLES and the _held_git_start / _wrapped_git_start callables
+    _held_bypass asks, as the walks build them.
+    """
+    expanded = _held_words(statement, variables)
+    held_at = functools.partial(_held_git_start, statement, variables,
+                                expanded, printed=printed)
+    wrapped_at = functools.partial(
+        _wrapped_git_start, expanded,
+        functools.partial(_held_raw, statement, variables),
+        functools.partial(_held_own, statement, variables))
+    return expanded, held_at, wrapped_at
+
+
+def _func_head_held(statement: str, variables: dict, *,
+                    printed: bool = False) -> "tuple | None":
+    """Return the held reading of STATEMENT past its function heads.
+
+    S144-Q-341, as _FUNC_HEAD_CMD says: (held, expanded, held_at,
+    wrapped_at) of the text _func_head_rest leaves (its _bare), when
+    _held_bypass flags it; None when the mode is not True, STATEMENT (a
+    _bare statement) opens with no function head, or nothing is flagged.
+    """
+    if _FUNC_HEAD_CMD.get() is not True:
+        return None
+    rest = _func_head_rest(statement)
+    rest = _bare(rest) if rest else ""
+    if not rest:
+        return None
+    parts = _held_parts(rest, variables, printed=printed)
+    held = _held_bypass(_tokens(rest), *parts)
+    return (held, *parts) if held else None
+
+
+def _held_reading(statement: str, variables: dict, words: list,
+                  parts: tuple, *, printed: bool = False) -> tuple:
+    """Return _held_bypass's answer for STATEMENT and the parts it read.
+
+    (held, expanded, held_at, wrapped_at), as _placed_reading places a
+    held statement: STATEMENT's own reading (PARTS, as _held_parts
+    builds them; WORDS its raw words), or, when that flags nothing, the
+    reading past its function heads (S144-Q-341, _func_head_held) when
+    that flags it.
+    """
+    held = _held_bypass(words, *parts)
+    found = None if held else _func_head_held(statement, variables,
+                                              printed=printed)
+    return found or (held, *parts)
+
+
+def _raw_words_bypass(statement, words, depth, extra, expand, late=False,
+                      *, scoped: bool = False):
     """One statement of _has_bypass's raw walk: its own words (EXTRA), the
     launcher scripts they name (S144-Q-313: also behind redirection
     words), and (EXTRA) the command an assignment runs. S144-Q-321 (EXTRA
     only): its own git command read with its redirection words removed
-    (_redirected_git_bypass)."""
+    (_redirected_git_bypass). S144-Q-373: the bodies (not a launcher
+    script, a new shell) are walked in local scope when SCOPED (the
+    statement sits inside a function body, _sub_local_scope)."""
     if extra and words and (_git_words_bypass(words, late=late)
                             or _env_split_bypass(words)):
         return True
@@ -9287,7 +18513,9 @@ def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
         if _has_bypass(script, depth + 1, extra, expand, late):
             return True
     bodies = _statement_bodies(statement) if extra else ()
-    return any(_has_bypass(body, depth + 1, extra, expand, late) for body in bodies)
+    return any(_sub_local_scope(functools.partial(
+        _has_bypass, body, depth + 1, extra, expand, late), scoped=scoped)
+               for body in bodies)
 
 
 def _statement_bodies(statement):
@@ -9527,6 +18755,67 @@ _PREFIX_CD = contextvars.ContextVar("stop_claim_gate_prefix_cd",
                                     default=True)
 _DIR_WORDS = _CD_WORDS | {"popd", "pop-location"}
 
+# S144-Q-380: whether a _memo_has_bypass hit appends again what the walk
+# it stands for appended to each list _MEMO_RECORDERS holds (the modes a
+# _bypass_targets or _has_bypass layer records into, each read by the
+# memo key as "recording"). True replays; False never (the memo before
+# S144-Q-380, under which an outer layer that walks a command twice in
+# one scope, such as S144-Q-359's, saw every inner recording list empty
+# the second time, so the readings they gate never ran). It changes no
+# _has_bypass answer, so the key does not read it.
+_MEMO_REPLAY = contextvars.ContextVar("stop_claim_gate_memo_replay",
+                                      default=True)
+_MEMO_RECORDERS = (
+    _BRANCH_FINAL, _GLUE_SPLIT, _SUB_PREFIX, _PREFIX_CD, _BASH_ESCAPES,
+    _NEST_CAP, _TICK_UNESCAPE, _SPLIT_TICKS, _PS_ARG_GROUPS, _SUB_AWARE,
+    _SPLIT_SUBS, _SPLIT_RESUME, _ARG_SUBS, _CALL_AMP, _SEED_BODIES,
+    _LATER_ASSIGN, _HELD_WORDS, _WRAPPED_HELD, _APPEND_ASSIGN,
+    _LAUNCHER_REDIRECT, _BRACE_KEEP, _NAMED_FD, _KEYWORD_ASSIGN,
+    _DECLARE_ASSIGN, _NAMEREF_LIVE, _PS_SPACED_ASSIGN, _FUNC_ASSIGN,
+    _UNSET_DROP, _GIT_REDIRECT, _CASE_ARM_LAUNCHER, _GIT_UNSET, _SEED_FLAGS,
+)
+
+
+def _memo_recorded(memo: dict, key: tuple, walk: functools.partial) -> bool:
+    """Return WALK(), keeping what it appends to each recording list.
+
+    S144-Q-380: for each _MEMO_RECORDERS mode holding a list, the items
+    WALK appends are kept beside MEMO[KEY] (a key opening with
+    _MEMO_REPLAY, so no other entry can equal it), marked fresh: the miss
+    that stores KEY reads it through _memo_entry right after, and its own
+    walk appended them already.
+    """
+    lists = [(index, seen) for index, var in enumerate(_MEMO_RECORDERS)
+             if type(seen := var.get()) is list]
+    marks = [len(seen) for _index, seen in lists]
+    found = walk()
+    replay = tuple((index, tuple(seen[mark:]))
+                   for (index, seen), mark in zip(lists, marks)
+                   if len(seen) > mark)
+    if replay:
+        memo[_MEMO_REPLAY, key] = [True, replay]
+    return found
+
+
+def _memo_entry(memo: dict, key: tuple) -> tuple:
+    """Return MEMO[KEY], replaying a hit's recordings first.
+
+    S144-Q-380: a hit skips the walk that appended to the recording
+    lists, so it appends what that walk did (the key reads each of those
+    modes as "recording", so each holds a list here too). The miss that
+    stored KEY only clears the fresh mark.
+    """
+    kept = memo.get((_MEMO_REPLAY, key))
+    if kept is not None:
+        if kept[0]:
+            kept[0] = False
+        elif _MEMO_REPLAY.get() is True:
+            for index, items in kept[1]:
+                seen = _MEMO_RECORDERS[index].get()
+                if type(seen) is list:
+                    seen.extend(items)
+    return memo[key]
+
 
 def _prefixed_cd(readings, raws=None, owns=None):
     """S144-Q-303: True when one of READINGS (a statement's words after
@@ -9741,37 +19030,115 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     printf statement: the late pass skips the statement, and the held
     reading keeps its first git-named word only."""
     targets = []
-    reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+    # S144-Q-283 (a) (_split_bodies); S144-Q-381 (_split_scope).
+    reach = _split_reach(variables)
     # S144-Q-331: the function-body frames (_func_frames), when read.
     frames = [] if _LOCAL_ASSIGN.get() is True else None
+    # S144-Q-378: the frames the body cd reading keeps (_func_body_frames),
+    # its own list, so FRAMES' `local` reading is untouched. Read only while a call replays its body's cd (S144-Q-330,
+    # S144-Q-359): a walk that replays no move must not drop the one the
+    # definition stood in for (an inner layer's base would place
+    # `cd <rc>; g(){ cd ../other; }; g; git commit -n` at <rc>).
+    body_frames = [] if (_FUNC_BODY_CD.get() is True
+                         and _FUNC_CALL.get() is True
+                         and _FUNC_CALL_CD.get() is True) else None
     # S144-Q-330: the bodies a call replays (_func_calls), when read.
-    calls = _func_call_state() if _FUNC_CALL.get() is True else None
+    # S144-Q-343: and those VARIABLES hand on, defined first.
+    calls = _func_sub_load(_func_call_state()
+                           if _FUNC_CALL.get() is True else None, variables)
     called = None
+    # S144-Q-379: whether a call in the statement a subshell `(` opens is
+    # replayed, and for each such subshell still open, the parens its
+    # statement left open and HERE before it.
+    paren_cd = (calls is not None and _FUNC_PAREN_CD.get() is True
+                and _FUNC_CALL_CD.get() is True)
+    opens = []
+    # S144-Q-473: the parens this reading left open (_group_words_text),
+    # and for each subshell group still open, its depth and HERE before it.
+    # Never in the LEGACY walk, which stays the pre-RM-698 walk exactly.
+    groups = {} if _GROUP_WORDS.get() is True and not legacy else None
+    group_opens = []
     for begin, stop in _statement_spans(raw):
         if called is not None:
-            # S144-Q-330: the call ran before this statement.
-            _func_replay(calls, called, variables)
+            # S144-Q-330: the call ran before this statement. S144-Q-359:
+            # and moved the directory by its body's cd statements.
+            here = _func_replay_placed(calls, called, variables, here)
             called = None
-        inside = _inside_split(begin, reach)
+        while opens and len(calls.get("parens", ())) < opens[-1][1]:
+            # S144-Q-379: the subshell closed; its cd does not leave it.
+            here = opens.pop()[2]
+        while (group_opens
+               and len(groups.get("parens", ())) < group_opens[-1][0]):
+            # S144-Q-473: likewise for a group's own cd.
+            here = group_opens.pop()[1]
+        # S144-Q-473: tracked for every piece, a split one too.
+        grouped = _group_words_text(groups, raw[begin:stop])
+        if groups is not None:
+            depth_before, count = groups["groupopen"]
+            group_opens.extend((depth_before + k, here)
+                               for k in range(1, count + 1))
+        # S144-Q-360: and the separator a split's piece continues by
+        # (S144-Q-381: and the variables a split piece reads).
+        inside = _inside_split(begin, reach, calls, raw, stop)
         text = raw[begin:stop]
+        # S144-Q-373: read before the split bodies (they are placed at
+        # once), for a piece the walk reads only, as before.
+        scope = (not inside and frames is not None
+                 and _func_frames(frames, text))
+        # S144-Q-378: a statement inside a function body moves no
+        # directory at the definition (the call replays it).
+        fixed = (not inside and body_frames is not None
+                 and _func_body_frames(body_frames, text))
         if extra and not legacy:
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits is walked whole from HERE (a subshell: its cd
             # never moves the pieces after its close). S144-Q-283 (c): read
             # before a split walk skips the piece (see _has_bypass_walk).
             for body in _split_bodies(raw, begin, stop, reach):
-                targets.extend(_split_walk(
-                    _placed, body, here, variables, depth + 1, extra=extra,
-                    expand=expand, late=late))
+                # S144-Q-343: and with the functions defined before it.
+                # S144-Q-373: in local scope inside a function body.
+                targets.extend(_sub_local_scope(functools.partial(
+                    _split_placed, calls, (body, text), here, variables,
+                    depth + 1, extra=extra, expand=expand, late=late),
+                    scoped=scope))
         if inside:
             continue
-        scope = frames is not None and _func_frames(frames, text)
         if calls is not None:
-            called = _func_calls(calls, text)
+            # S144-Q-465 (c): a call bash makes in a child.
+            calls["child"] = _func_child_piece(raw, begin, stop)
+            # S144-Q-342: and its body, placed from here with these values
+            # (S144-Q-343: and these functions; and each body of the
+            # statement with the functions defined before it, placed from
+            # here, its own copy, as a body is).
+            called = _func_call_read(calls, text, functools.partial(
+                _func_body_placed, targets, (here, variables),
+                (depth, extra, expand, late, calls)),
+                functools.partial(_func_sub_placed, targets, variables,
+                                  (here, depth, extra and not legacy, expand,
+                                   late)),
+                # S144-Q-344: whether a `return` here is chained
+                # (S144-Q-359: and a call made here, recorded in CALLS).
+                chained=_func_chained(raw, begin, stop))
+            if (paren_cd and called is None
+                    and calls.get("parenopen") is not None):
+                # S144-Q-379: replayed before the next statement, as a
+                # named call is, inside the subshell this one opened.
+                called = calls["parenopen"][0]
+                opens.append((called, calls["parenopen"][1], here))
         statement = _bare(text)
+        # S144-Q-473: assignments are recorded from the statement as
+        # written (a subshell keeps none, S144-Q-437).
+        own_statement, own_text = statement, text
+        if grouped and _bare(grouped) != statement:
+            # S144-Q-473: the command bash runs inside the group.
+            text = grouped
+            statement = _bare(grouped)
         if not statement:
             continue
-        words = _tokens(_expand(statement, variables))
+        # S144-Q-363: a word PowerShell 5.1 drops is read unquoted first
+        # (_ps_empty_text; _expanded_own reads it too).
+        words = _tokens(_expand(_ps_empty_text(statement, variables),
+                                variables))
         # S144-Q-313: WORDS' (raw, own) pair, for the launcher scripts
         # behind redirection words (_statement_launcher_scripts).
         owns = functools.partial(_expanded_own, statement, variables)
@@ -9810,7 +19177,11 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                     _wrapped_git_start, expanded,
                     functools.partial(_held_raw, statement, variables),
                     functools.partial(_held_own, statement, variables))
-                held = _held_bypass(raw_words, expanded, held_at, wrapped_at)
+                # S144-Q-341: or the reading past a function head, with the
+                # parts it read (_held_reading).
+                held, expanded, held_at, wrapped_at = _held_reading(
+                    statement, variables, raw_words,
+                    (expanded, held_at, wrapped_at), printed=printed)
                 split = held == "split"
                 if held == "held":
                     # S144-Q-272: placed from the held whole git word that
@@ -9852,14 +19223,18 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # substitution in a PowerShell condition), walked like a
             # launcher script (its own copy of HERE and VARIABLES). A HIT
             # statement is already placed from its own words below.
-            targets.extend(_placed(body, here, variables, depth + 1, extra=extra,
-                                   expand=expand, late=late))
+            # S144-Q-373: in local scope inside a function body.
+            targets.extend(_sub_local_scope(functools.partial(
+                _placed, body, here, variables, depth + 1, extra=extra,
+                expand=expand, late=late), scoped=scope))
         # S144-Q-271: dropped only when its bodies placed something, so a
         # body the walk cannot place (`r=$(echo --no-verify) git commit`)
         # leaves the own-words target in place.
         only = only and len(targets) > placed_before
         # S144-Q-331: a `local` is read inside a function body.
-        if _in_local_scope(scope, _assigned, statement, variables):
+        # S144-Q-437: not one behind a `(` the statement closes.
+        if _assigned_in_scope(own_statement, variables, own_text,
+                              scope=scope):
             # `$out = git push --no-verify` (PowerShell) RUNS what it assigns.
             # S144-Q-261 (b): the late pass reaches the command an
             # assignment runs through its bodies, walked above.
@@ -9876,7 +19251,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             or bare[0].lower() in ("popd", "pop-location"))]
         if not behind and extra and not legacy and _prefixed_cd(
                 readings, functools.partial(
-                    _TOKEN.findall, _expand(statement, variables))
+                    _TOKEN.findall, _expand(_ps_empty_text(
+                        statement, variables), variables))
                 if _QUOTED_OPEN.get() else None,
                 functools.partial(_expanded_own, statement, variables)
                 if _LEAD_REDIRECT.get() else None):
@@ -9904,12 +19280,15 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                                            late=late))
             if hit or lates:
                 targets.append(None)
-            here = None
+            if not fixed:
+                here = None
         elif head in _CD_WORDS:
             path = next((w for w in words[1:] if not w.startswith("-")), None)
-            here = _join(here, path) if path is not None else None
+            if not fixed:
+                here = _join(here, path) if path is not None else None
         elif head in ("popd", "pop-location"):
-            here = None
+            if not fixed:
+                here = None
         else:
             for script in () if legacy else _statement_launcher_scripts(
                     words, extra, owns):
@@ -9931,11 +19310,14 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # after it). _assigned has not recorded STATEMENT: it would
         # have continued above. S144-Q-318: or one glued to a bash
         # function head, the same way. S144-Q-331: a `local` is read
-        # inside a function body.
+        # inside a function body. S144-Q-354: a plain `(` behind a
+        # function head is read from the raw TEXT (S144-Q-372: and a plain
+        # `(` behind a keyword head).
         if (extra and not legacy
-                and not _in_local_scope(scope, _keyword_assigned, statement,
-                                        variables)):
-            _in_local_scope(scope, _func_assigned, statement, variables)
+                and not _in_local_scope(scope, _keyword_assigned,
+                                        own_statement, variables, own_text)):
+            _in_local_scope(scope, _func_assigned, own_statement, variables,
+                            own_text)
     return targets
 
 
@@ -10303,9 +19685,1466 @@ def _bypass_targets(command, cwd):
     (_SUB_VALUE False: the answer before S144-Q-332 exactly), then, for a
     COMMAND _sub_value_hint names that the walk with the reading counts,
     each target that walk places that it does not name yet: `R=$(true);
-    $R bash -c 'git -C <rc> commit -n'` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_sub_value, _comment_free(command),
-                       cwd)
+    $R bash -c 'git -C <rc> commit -n'` -> [<rc>].
+
+    S144-Q-334: the OUTERMOST layer, around every one above: a bash
+    here-document's operator and body are removed but the rest of its
+    head line is read (_heredoc_line_reading; _HEREDOC_LINE False: the
+    answer before S144-Q-334 exactly), then, for a COMMAND
+    _HEREDOC_LINE_HINT names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `git <<EOF -C
+    <rc> commit -n` -> [<rc>], `cat <<EOF | git -C <rc> commit -n -F
+    -<NL>msg<NL>EOF` -> [<rc>].
+
+    S144-Q-338: the OUTERMOST layer, around every one above: a
+    declaration's `c` (capitalize) letter is refused (_DECLARE_CAPCASE
+    False: the answer before S144-Q-338 exactly), then, for a COMMAND
+    _declare_capcase_hint names that the walk taking it counts, each
+    target that walk places that it does not name yet: `declare -c
+    G=gIT; $G -C <rc> commit -n` -> [<rc>].
+
+    S144-Q-339: the OUTERMOST layer, around every one above: a scoped
+    PowerShell function-body assignment is not read (_FUNC_PS_SCOPED
+    False: the answer before S144-Q-339 exactly), then, for a COMMAND
+    _func_ps_scoped_hint names that the walk with the reading counts,
+    each target that walk places that it does not name yet: `function f
+    { $global:F = '-n' }; f; git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-340: the OUTERMOST layer, around every one above: a bash
+    function whose body is a `( ... )` subshell is read as a function
+    body (_FUNC_SUBSHELL False: the answer before S144-Q-340 exactly),
+    then, for a COMMAND _func_subshell_hint names that the walk with the
+    reading counts, each target that walk places that it does not name
+    yet: `f() ( local C='git -C <rc> commit -n'; $C ); f` -> [<rc>].
+
+    S144-Q-341: the OUTERMOST layer, around every one above: a held
+    command glued to a bash function head is not read (_FUNC_HEAD_CMD
+    False: the answer before S144-Q-341 exactly), then, for a COMMAND
+    _func_head_cmd_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `C='git -C <rc>
+    commit -n'; g(){ $C; }; g` -> [<rc>].
+
+    S144-Q-342: around every one above: a bash function call's body is
+    not walked with the values at the call (_FUNC_CALL_BODY False: the
+    answer before S144-Q-342 exactly), then, for a COMMAND
+    _func_call_body_hint names that the walk with the reading counts,
+    each target that walk places that it does not name yet: `g(){ $C; };
+    C='git -C <rc> commit -n'; g` -> [<rc>].
+
+    S144-Q-343: the OUTERMOST layer, around every one above: a
+    substitution body is not read with the functions defined before it
+    (_FUNC_SUB_DEFS False: the answer before S144-Q-343 exactly), then,
+    for a COMMAND _func_sub_defs_hint names that the walk with the
+    reading counts, each target that walk places that it does not name
+    yet: `g(){ $C; }; C='git -C <rc> commit -n'; x=$(g)` -> [<rc>].
+
+    S144-Q-350: the OUTERMOST layer, around every one above: a text
+    naming no git word is not walked (_GIT_JOINED False: the answer
+    before S144-Q-350 exactly), then, for a COMMAND _git_joined_hint
+    names that the walk admitting it counts, each target that walk
+    places that it does not name yet: `G=g; ${G}it -C <rc> commit -n`
+    -> [<rc>].
+
+    S144-Q-351: the OUTERMOST layer, around every one above: a function
+    body is closed only at a statement-leading `}` (_FUNC_PS_CLOSE False:
+    the answer before S144-Q-351 exactly), then, for a COMMAND
+    _func_ps_close_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `function f {
+    $global:F='-n' }; $F='x'; f; git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-352: the OUTERMOST layer, around every one above: a function
+    head behind a PowerShell brace head is not read (_FUNC_PS_BRACE
+    False: the answer before S144-Q-352 exactly), then, for a COMMAND
+    _func_ps_brace_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `if ($x) {
+    function f { $global:F='-n' } }; $F='x'; f; git -C <rc> commit $F`
+    -> [<rc>].
+
+    S144-Q-353: the OUTERMOST layer, around every one above: a PowerShell
+    list or chain assignment is not recorded (_PS_MULTI_ASSIGN False: the
+    answer before S144-Q-353 exactly), then, for a COMMAND _ps_multi_hint
+    names that the walk with the reading counts, each target that walk
+    places that it does not name yet: `$F, $G = '-n', 'x'; git -C <rc>
+    commit $F` -> [<rc>].
+
+    S144-Q-354: the OUTERMOST layer, around every one above: a statement
+    past a plain `(` behind a function head is not read (_FUNC_PAREN
+    False: the answer before S144-Q-354 exactly), then, for a COMMAND
+    _func_paren_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `f(){ ( local
+    C='git -C <rc> commit -n'; $C ); }; f` -> [<rc>].
+
+    S144-Q-357 (b): the OUTERMOST layer, around every one above: a prefix
+    assignment on a function call is not read in the body walked at the
+    call (_FUNC_CALL_PREFIX False: the answer before S144-Q-357
+    exactly), then, for a COMMAND _func_call_prefix_hint names that the
+    walk with the reading counts, each target that walk places that it
+    does not name yet: `g(){ $C; }; C='git -C <rc> commit -n' g` ->
+    [<rc>].
+
+    S144-Q-357 (a): the OUTERMOST layer, around every one above: a
+    subshell-bodied function is not defined for its call (_FUNC_CALL_SUB
+    False: the answer before S144-Q-357 (a) exactly), then, for a COMMAND
+    _func_call_sub_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `g() ( $C );
+    C='git -C <rc> commit -n'; g` -> [<rc>].
+
+    S144-Q-357 (c): the OUTERMOST layer, around every one above: a call
+    inside `( ... )` is not read (_FUNC_PAREN_CALL False: the answer
+    before S144-Q-357 (c) exactly), then, for a COMMAND
+    _func_paren_call_hint names that the walk with the reading counts,
+    each target that walk places that it does not name yet: `g(){ $C; };
+    C='git -C <rc> commit -n'; (g)` -> [<rc>].
+
+    S144-Q-359: the OUTERMOST layer, around every one above: a called
+    body's cd does not move the walk (_FUNC_CALL_CD False: the answer
+    before S144-Q-359 exactly), then, for a COMMAND _func_call_cd_hint
+    names, each target the walk with the move places that it does not
+    name yet: `g(){ cd <rc>; }; C='git commit -n'; g; $C` from <caller>
+    -> [<caller>, <rc>].
+
+    S144-Q-360: the OUTERMOST layer, around every one above: a function
+    body keeps no continuation of a split substitution (_FUNC_SPLIT_BODY
+    False: the answer before S144-Q-360 exactly), then, for a COMMAND
+    _func_split_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `g(){ $C; };
+    C='git -C <rc> commit -n'; h(){ r=$(true; g); }; h` -> [<rc>].
+
+    S144-Q-361: the OUTERMOST layer, around every one above: a call binds
+    no word to a position (_FUNC_CALL_ARGS False: the answer before
+    S144-Q-361 exactly), then, for a COMMAND _func_args_hint names that
+    the walk binding them counts, each target that walk places that it
+    does not name yet: `f(){ C=$1; }; f 'git -C <rc> commit -n'; $C` ->
+    [<rc>].
+
+    S144-Q-362: the OUTERMOST layer, around every one above: no eval is
+    read as its text (_EVAL_TEXT False: the answer before S144-Q-362
+    exactly), then, for a COMMAND _eval_text_hint names that the walk
+    with the reading counts, each target that walk places that it does
+    not name yet: `eval 'cd <rc>'; git commit -n` from <caller> ->
+    [<caller>, <rc>].
+
+    S144-Q-363: the OUTERMOST layer, around every one above: every
+    double-quoted empty reference is kept (_PS_EMPTY_ARG False: the
+    answer before S144-Q-363 exactly), then, for a COMMAND
+    _ps_empty_arg_hint names that the walk dropping the ones PowerShell
+    5.1 drops counts, each target that walk places that it does not name
+    yet: `$R=''; bash "$R" -c 'git -C <rc> commit -n'` -> [<rc>].
+
+    S144-Q-367: the OUTERMOST layer, around every one above: every
+    `$(REF)` is held unknown (_PS_SUB_REF False: the answer before
+    S144-Q-367 exactly), then, for a COMMAND _ps_sub_ref_hint names that
+    the walk reading each as its reference counts, each target that walk
+    places that it does not name yet: `$G='gi'; & "$($G)t" -C <rc> commit
+    -n` -> [<rc>].
+
+    S144-Q-368: the OUTERMOST layer, around every one above: no `$@` /
+    `$*` is read as a call's words (_FUNC_CALL_ALL False: the answer
+    before S144-Q-368 exactly), then, for a COMMAND _func_all_hint names
+    that the walk reading them counts, each target that walk places that
+    it does not name yet: `f(){ git -C <rc> commit "$@"; }; f -n` ->
+    [<rc>].
+
+    S144-Q-369: the OUTERMOST layer, around every one above: every call
+    is looked up by its exact spelling (_FUNC_PS_CASE False: the answer
+    before S144-Q-369 exactly), then, for a COMMAND _func_ps_case_hint
+    names that the walk looking a call up in any case among the
+    keyword-headed functions counts, each target that walk places that it
+    does not name yet: `function f { $global:F='-n' }; $F='x'; F; git -C
+    <rc> commit $F` -> [<rc>].
+
+    S144-Q-370: the OUTERMOST layer, around every one above: no scoped
+    target behind a brace head inside a PowerShell function body is read
+    (_FUNC_PS_BODY_BRACE False: the answer before S144-Q-370 exactly),
+    then, for a COMMAND _func_ps_body_brace_hint names that the walk
+    reading them counts, each target that walk places that it does not
+    name yet: `function f { if ($true) { $global:F='-n' } }; $F='x'; f;
+    git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-371: the OUTERMOST layer, around every one above: no
+    PowerShell array is held (_PS_ARRAY_VALUE False: the answer before
+    S144-Q-371 exactly), then, for a COMMAND _ps_array_hint names that the
+    walk holding them counts, each target that walk places that it does
+    not name yet: `$F = '-n', 'x'; git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-372: the OUTERMOST layer, around every one above: nothing past
+    a plain `(` behind a keyword head is read (_KEYWORD_PAREN False: the
+    answer before S144-Q-372 exactly), then, for a COMMAND
+    _keyword_paren_hint names that the walk reading it counts, each
+    target that walk places that it does not name yet: `if true; then (
+    C='git -C <rc> commit -n'; $C ); fi` -> [<rc>].
+
+    S144-Q-373: the OUTERMOST layer, around every one above: no `local`
+    in a split substitution body inside a function body is read
+    (_SUB_LOCAL False: the answer before S144-Q-373 exactly), then, for a
+    COMMAND _sub_local_hint names that the walk reading it counts, each
+    target that walk places that it does not name yet: `f(){ $(local
+    C='git -C <rc> commit -n'; $C); }; f` -> [<rc>].
+
+    S144-Q-376: the OUTERMOST layer, around every one above: a
+    substitution body is handed no subshell body (_FUNC_SUB_SDEFS False:
+    the answer before S144-Q-376 exactly), then, for a COMMAND
+    _func_sub_sdefs_hint names that the walk handing them on counts, each
+    target that walk places that it does not name yet: `g() ( $C );
+    C='git -C <rc> commit -n'; x=$(g)` -> [<rc>].
+
+    S144-Q-377: the OUTERMOST layer, around every one above: no case arm
+    in front of a `(` is dropped (_PAREN_CASE_ARM False: the answer before
+    S144-Q-377 exactly), then, for a COMMAND _paren_case_arm_hint names
+    that the walk dropping them counts, each target that walk places that
+    it does not name yet: `g(){ $C; }; C='git -C <rc> commit -n'; case x
+    in x) (g);; esac` -> [<rc>].
+
+    S144-Q-378: the OUTERMOST layer, around every one above: a statement
+    inside a function body moves the walk's directory where it stands
+    (_FUNC_BODY_CD False: the answer before S144-Q-378 exactly), then,
+    for a COMMAND _func_body_cd_hint names, each target the walk that
+    moves nothing at the definition places that it does not name yet:
+    `cd <rc>; g(){ true; cd ../other; }; git commit -n` -> [other,
+    <rc>].
+
+    S144-Q-379: the OUTERMOST layer, around every one above: a call in the
+    statement a subshell `(` opens moves no directory (_FUNC_PAREN_CD
+    False: the answer before S144-Q-379 exactly), then, for a COMMAND
+    _func_paren_cd_hint names, each target the walk that replays that
+    call places that it does not name yet: `g(){ cd <rc>; }; C='git
+    commit -n'; (g; $C)` -> [caller, <rc>].
+
+    S144-Q-381: the OUTERMOST layer, around every one above: a split
+    substitution's pieces are read as the caller's (_SPLIT_SUBSHELL
+    False: the answer before S144-Q-381 exactly), then, for a COMMAND
+    _split_subshell_hint names that the walk keeping them in its subshell
+    counts, each target that walk places that it does not name yet:
+    `C='git -C <rc> commit -n'; r=$(true; C=x); $C` -> [<rc>].
+
+    S144-Q-382: the OUTERMOST layer, around every one above: no `shift`
+    in a function body is read (_FUNC_CALL_SHIFT False: the answer
+    before S144-Q-382 exactly), then, for a COMMAND _func_shift_hint
+    names that the walk reading them counts, each target that walk
+    places that it does not name yet: `f(){ shift; C=$1; }; f x 'git -C
+    <rc> commit -n'; $C` -> [<rc>].
+
+    S144-Q-383: the OUTERMOST layer, around every one above: no `local`
+    in a called body's text is read (_FUNC_CALL_LOCAL False: the answer
+    before S144-Q-383 exactly), then, for a COMMAND _func_call_local_hint
+    names that the walk reading them counts, each target that walk places
+    that it does not name yet: `f(){ local C=$1; $C; }; f 'git -C <rc>
+    commit -n'` -> [<rc>].
+
+    S144-Q-384: the OUTERMOST layer, around every one above: a call's
+    words are read as before (_FUNC_CALL_WORDS False: the answer before
+    S144-Q-384 exactly), then, for a COMMAND _func_call_words_hint names
+    that the walk reading them as bash does counts, each target that walk
+    places that it does not name yet: `f(){ git -C <rc> commit $1; }; f
+    $'-n'` -> [<rc>].
+
+    S144-Q-385: the OUTERMOST layer, around every one above: no
+    `${!NAME}` is read (_INDIRECT_EXPAND False: the answer before
+    S144-Q-385 exactly), then, for a COMMAND _indirect_hint names that the
+    walk reading them counts, each target that walk places that it does
+    not name yet: `D=C; C='git -C <rc> commit -n'; ${!D}` -> [<rc>].
+
+    S144-Q-386: the OUTERMOST layer, around every one above: the
+    call-time body walk is kept only for a command reading a held value
+    (_FUNC_BODY_PLACE False: the answer before S144-Q-386 exactly), then,
+    for a COMMAND _func_body_place_hint names, each target other than
+    None the walk keeping it places that it does not name yet: `f(){ cd
+    <rc>; git commit -n; }; f` from <caller> -> [<caller>, <rc>].
+
+    S144-Q-424: the OUTERMOST layer, around every one above: a `$'...'`
+    span's control escape is read as before (_ANSI_C_CTRL False: the
+    answer before S144-Q-424 exactly), then, for a COMMAND
+    _ansi_c_ctrl_hint names that the walk reading it as bash does counts,
+    each target that walk places that it does not name yet: an eval of a
+    `$'...'` git command ending in a control escape -> [<rc>].
+
+    S144-Q-425: the OUTERMOST layer, around every one above: a call's
+    words are split with _TOKEN (_CALL_ARGS_SPLIT False: the answer before
+    S144-Q-425 exactly), then, for a COMMAND _call_args_split_hint names
+    that the walk splitting them as bash does counts, each target that
+    walk places that it does not name yet: `f(){ $1; }; f $'git -C <rc>
+    commit -n \\'x'` -> [<rc>].
+
+    S144-Q-426: the OUTERMOST layer, around every one above: a body's call
+    is replaced by its callee's text (_FUNC_CALL_NESTED False: the answer
+    before S144-Q-426 exactly), then, for a COMMAND _func_call_nested_hint
+    names that the walk keeping such a call counts, each target that walk
+    places that it does not name yet: `g(){ git -C <rc> commit $1; }; f(){
+    g $2; }; f a -n` -> [<rc>].
+
+    S144-Q-429: the OUTERMOST layer, around every one above: no
+    `${NAME:-WORD}` / `${NAME-WORD}` is read (_DEFAULT_EXPAND False: the
+    answer before S144-Q-429 exactly), then, for a COMMAND _default_hint
+    names that the walk reading them counts, each target that walk places
+    that it does not name yet: `f(){ git -C <rc> commit ${1:-}; }; f -n`
+    -> [<rc>].
+
+    S144-Q-428: the OUTERMOST layer, around every one above: no body's
+    redefinition of its own name is recorded (_FUNC_SELF_REDEF False: the
+    answer before S144-Q-428 exactly), then, for a COMMAND
+    _func_self_redef_hint names that the walk recording them counts, each
+    target that walk places that it does not name yet: `f(){ f(){ git -C
+    <rc> commit $1; }; f $2; }; f a -n` -> [<rc>].
+
+    S144-Q-427: the OUTERMOST layer, around every one above: a call
+    word's `${NAME}` is read as a brace (_FUNC_ARGS_PARAM False: the
+    answer before S144-Q-427 exactly), then, for a COMMAND
+    _func_args_param_hint names that the walk reading it as the expansion
+    counts, each target that walk places that it does not name yet:
+    `f(){ git -C <rc> commit $1; }; X=-n; f ${X}` -> [<rc>].
+
+    S144-Q-473: the OUTERMOST layer, around every one above: a
+    statement's subshell group is read as before (_GROUP_WORDS False: the
+    answer before S144-Q-473 exactly), then, for a COMMAND
+    _group_words_hint names that the walk reading it as bash does counts,
+    each target that walk places that it does not name yet: `(git -C <rc>
+    commit -n) 2>&1` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_group_words,
+                       _comment_free(command), cwd)
+
+
+def _bypass_targets_group_words(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-473)."""
+    if _GROUP_WORDS.get() is not True:
+        return _bypass_targets_func_args_param(command, cwd)
+    token = _GROUP_WORDS.set(False)
+    try:
+        base = _bypass_targets_func_args_param(command, cwd)
+    finally:
+        _GROUP_WORDS.reset(token)
+    if None in base or not _group_words_hint(command):
+        return base
+    # The walk reading it must count COMMAND by itself, not ORed with the
+    # walk without it (as for S144-Q-427).
+    if not _memo_scope(functools.partial(
+            _has_bypass_group_words_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_args_param(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-427):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_args_param(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-427)."""
+    if _FUNC_ARGS_PARAM.get() is not True:
+        return _bypass_targets_self_redef(command, cwd)
+    token = _FUNC_ARGS_PARAM.set(False)
+    try:
+        base = _bypass_targets_self_redef(command, cwd)
+    finally:
+        _FUNC_ARGS_PARAM.reset(token)
+    if None in base or not _func_args_param_hint(command):
+        return base
+    # The walk reading it must count COMMAND by itself, not ORed with the
+    # walk without it (as for S144-Q-428).
+    if not _memo_scope(functools.partial(
+            _has_bypass_func_args_param_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_self_redef(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-428):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_self_redef(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-428)."""
+    if _FUNC_SELF_REDEF.get() is not True:
+        return _bypass_targets_default(command, cwd)
+    token = _FUNC_SELF_REDEF.set(False)
+    try:
+        base = _bypass_targets_default(command, cwd)
+    finally:
+        _FUNC_SELF_REDEF.reset(token)
+    if None in base or not _func_self_redef_hint(command):
+        return base
+    # The walk recording them must count COMMAND by itself, not ORed with
+    # the walk without it (as for S144-Q-429).
+    if not _memo_scope(functools.partial(
+            _has_bypass_self_redef_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_default(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-429):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_default(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-429)."""
+    if _DEFAULT_EXPAND.get() is not True:
+        return _bypass_targets_func_call_nested(command, cwd)
+    token = _DEFAULT_EXPAND.set(False)
+    try:
+        base = _bypass_targets_func_call_nested(command, cwd)
+    finally:
+        _DEFAULT_EXPAND.reset(token)
+    if None in base or not _default_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-426).
+    if not _memo_scope(functools.partial(
+            _has_bypass_default_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_call_nested(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-426):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_call_nested(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-426)."""
+    if _FUNC_CALL_NESTED.get() is not True:
+        return _bypass_targets_call_args_split(command, cwd)
+    token = _FUNC_CALL_NESTED.set(False)
+    try:
+        base = _bypass_targets_call_args_split(command, cwd)
+    finally:
+        _FUNC_CALL_NESTED.reset(token)
+    if None in base or not _func_call_nested_hint(command):
+        return base
+    # The walk keeping the call must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-425).
+    if not _memo_scope(functools.partial(
+            _has_bypass_func_call_nested_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_args_split(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-425):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_call_args_split(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-425)."""
+    if _CALL_ARGS_SPLIT.get() is not True:
+        return _bypass_targets_ansi_c_ctrl(command, cwd)
+    token = _CALL_ARGS_SPLIT.set(False)
+    try:
+        base = _bypass_targets_ansi_c_ctrl(command, cwd)
+    finally:
+        _CALL_ARGS_SPLIT.reset(token)
+    if None in base or not _call_args_split_hint(command):
+        return base
+    # The walk with the split must count COMMAND by itself, not ORed with
+    # the walk without it (as for S144-Q-424).
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_args_split_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ansi_c_ctrl(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-424):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ansi_c_ctrl(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-424)."""
+    if _ANSI_C_CTRL.get() is not True:
+        return _bypass_targets_func_body_place(command, cwd)
+    token = _ANSI_C_CTRL.set(False)
+    try:
+        base = _bypass_targets_func_body_place(command, cwd)
+    finally:
+        _ANSI_C_CTRL.reset(token)
+    if None in base or not _ansi_c_ctrl_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-385).
+    if not _memo_scope(functools.partial(
+            _has_bypass_ansi_c_ctrl_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_body_place(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-385):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_body_place(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-386)."""
+    base = _bypass_targets_indirect(command, cwd)
+    # With no call-time body walk there is nothing to add; an empty BASE
+    # is a command _has_bypass does not count.
+    modes = (_FUNC_BODY_PLACE.get(), _FUNC_CALL.get(), _FUNC_CALL_BODY.get())
+    if (any(mode is not True for mode in modes)
+            or not base or None in base
+            or not _func_body_place_hint(command)):
+        return base
+    answer = list(base)
+    for target in _func_body_call_targets(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-385):
+        # _bypass_hits_rc reads the targets as a set. And never a None: a
+        # body cd the call-time walk cannot follow (`f(){ cd "$1"; git
+        # commit -n; }; f ../other`: the S144-Q-361 layer inside this one
+        # reads its base with no position bound and keeps a base holding
+        # a None whole) would over-count; such a body commit keeps the
+        # placement the answer before this row gave it (S144-Q-414).
+        if target is not None and target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _func_body_call_targets(command: str, cwd: str) -> list:
+    """Return the targets the call-time body walks of COMMAND place.
+
+    S144-Q-386: one _placed walk of COMMAND from CWD with every reading
+    as the caller has it (no layer's base), recording only what
+    _func_body_placed adds (_FUNC_BODY_SEEN).
+    """
+    seen = []
+    # A placement-walk recorder (as _HIT_BODIES): only _placed reads it,
+    # and no memo stores a _placed walk, so the S144-Q-380 replay needs
+    # no entry for it.
+    seen_token = _FUNC_BODY_SEEN.set(seen)
+    try:
+        _placed(command, _host_path(cwd) if cwd else None, {}, 0)
+    finally:
+        _FUNC_BODY_SEEN.reset(seen_token)
+    return seen
+
+
+def _bypass_targets_indirect(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-385)."""
+    if _INDIRECT_EXPAND.get() is not True:
+        return _bypass_targets_call_words(command, cwd)
+    token = _INDIRECT_EXPAND.set(False)
+    try:
+        base = _bypass_targets_call_words(command, cwd)
+    finally:
+        _INDIRECT_EXPAND.reset(token)
+    if None in base or not _indirect_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-384).
+    if not _memo_scope(functools.partial(
+            _has_bypass_indirect_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_words(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-384):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_call_words(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-384)."""
+    if _FUNC_CALL_WORDS.get() is not True:
+        return _bypass_targets_call_local(command, cwd)
+    token = _FUNC_CALL_WORDS.set(False)
+    try:
+        base = _bypass_targets_call_local(command, cwd)
+    finally:
+        _FUNC_CALL_WORDS.reset(token)
+    if None in base or not _func_call_words_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-383).
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_words_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_local(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-383):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_call_local(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-383)."""
+    if _FUNC_CALL_LOCAL.get() is not True:
+        return _bypass_targets_call_shift(command, cwd)
+    token = _FUNC_CALL_LOCAL.set(False)
+    try:
+        base = _bypass_targets_call_shift(command, cwd)
+    finally:
+        _FUNC_CALL_LOCAL.reset(token)
+    if None in base or not _func_call_local_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-382): a reading that only
+    # drops a count must not read as a counted command placed nowhere.
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_local_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_shift(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-382):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_call_shift(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-382)."""
+    if _FUNC_CALL_SHIFT.get() is not True:
+        return _bypass_targets_split_subshell(command, cwd)
+    token = _FUNC_CALL_SHIFT.set(False)
+    try:
+        base = _bypass_targets_split_subshell(command, cwd)
+    finally:
+        _FUNC_CALL_SHIFT.reset(token)
+    if None in base or not _func_shift_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-381): a reading that only
+    # drops a count must not read as a counted command placed nowhere.
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_shift_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_split_subshell(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-381):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_split_subshell(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-381)."""
+    if _SPLIT_SUBSHELL.get() is not True:
+        return _bypass_targets_func_paren_cd(command, cwd)
+    token = _SPLIT_SUBSHELL.set(False)
+    try:
+        base = _bypass_targets_func_paren_cd(command, cwd)
+    finally:
+        _SPLIT_SUBSHELL.reset(token)
+    if None in base or not _split_subshell_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (_has_bypass_outer would): a reading that
+    # only drops a count (`C=x; r=$(true; C=<git>); $C`) must not read as
+    # a counted command placed nowhere (the S144-Q-390 [None]).
+    if not _memo_scope(functools.partial(
+            _has_bypass_split_subshell_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_paren_cd(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-379):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_paren_cd(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-379)."""
+    # With no call cd replay the reading is off in _placed_reading too, so
+    # the second walk could add nothing (and the hint is not read).
+    if (_FUNC_PAREN_CD.get() is not True or _FUNC_CALL.get() is not True
+            or _FUNC_CALL_CD.get() is not True):
+        return _bypass_targets_func_body_cd(command, cwd)
+    token = _FUNC_PAREN_CD.set(False)
+    try:
+        base = _bypass_targets_func_body_cd(command, cwd)
+    finally:
+        _FUNC_PAREN_CD.reset(token)
+    # _has_bypass reads no _FUNC_PAREN_CD, so an empty BASE stays empty
+    # (as for S144-Q-359).
+    if not base or None in base or not _func_paren_cd_hint(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_body_cd(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-378):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_body_cd(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-378)."""
+    # With no call cd replay the reading is off in _placed_reading too, so
+    # the second walk could add nothing.
+    if (_FUNC_BODY_CD.get() is not True or _FUNC_CALL.get() is not True
+            or _FUNC_CALL_CD.get() is not True):
+        return _bypass_targets_paren_case_arm(command, cwd)
+    token = _FUNC_BODY_CD.set(False)
+    try:
+        base = _bypass_targets_paren_case_arm(command, cwd)
+    finally:
+        _FUNC_BODY_CD.reset(token)
+    # _has_bypass reads no _FUNC_BODY_CD, so an empty BASE stays empty
+    # (as for S144-Q-359).
+    if not base or None in base or not _func_body_cd_hint(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_paren_case_arm(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-359):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_paren_case_arm(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-377)."""
+    if _PAREN_CASE_ARM.get() is not True:
+        return _bypass_targets_func_sub_sdefs(command, cwd)
+    token = _PAREN_CASE_ARM.set(False)
+    try:
+        base = _bypass_targets_func_sub_sdefs(command, cwd)
+    finally:
+        _PAREN_CASE_ARM.reset(token)
+    if None in base or not _paren_case_arm_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-373): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_sub_sdefs(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-373).
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_sub_sdefs(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-376)."""
+    if _FUNC_SUB_SDEFS.get() is not True:
+        return _bypass_targets_sub_local(command, cwd)
+    token = _FUNC_SUB_SDEFS.set(False)
+    try:
+        base = _bypass_targets_sub_local(command, cwd)
+    finally:
+        _FUNC_SUB_SDEFS.reset(token)
+    # S144-Q-426: or a call kept in a body to a subshell body.
+    if None in base or not (_func_sub_sdefs_hint(command)
+                            or _func_nested_sdefs_hint(command)):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-373): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_sub_local(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-373).
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_sub_local(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-373)."""
+    if _SUB_LOCAL.get() is not True:
+        return _bypass_targets_keyword_paren(command, cwd)
+    token = _SUB_LOCAL.set(False)
+    try:
+        base = _bypass_targets_keyword_paren(command, cwd)
+    finally:
+        _SUB_LOCAL.reset(token)
+    if None in base or not _sub_local_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-372): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_keyword_paren(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-372).
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_keyword_paren(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-372)."""
+    if _KEYWORD_PAREN.get() is not True:
+        return _bypass_targets_ps_array(command, cwd)
+    token = _KEYWORD_PAREN.set(False)
+    try:
+        base = _bypass_targets_ps_array(command, cwd)
+    finally:
+        _KEYWORD_PAREN.reset(token)
+    if None in base or not _keyword_paren_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-371): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_array(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-371).
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_array(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-371)."""
+    if _PS_ARRAY_VALUE.get() is not True:
+        return _bypass_targets_ps_body_brace(command, cwd)
+    token = _PS_ARRAY_VALUE.set(False)
+    try:
+        base = _bypass_targets_ps_body_brace(command, cwd)
+    finally:
+        _PS_ARRAY_VALUE.reset(token)
+    if None in base or not _ps_array_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-370): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_body_brace(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-370).
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_body_brace(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-370)."""
+    if _FUNC_PS_BODY_BRACE.get() is not True:
+        return _bypass_targets_ps_case(command, cwd)
+    token = _FUNC_PS_BODY_BRACE.set(False)
+    try:
+        base = _bypass_targets_ps_case(command, cwd)
+    finally:
+        _FUNC_PS_BODY_BRACE.reset(token)
+    if None in base or not _func_ps_body_brace_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-369): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_case(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-369).
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_case(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-369)."""
+    if _FUNC_PS_CASE.get() is not True:
+        return _bypass_targets_call_all(command, cwd)
+    token = _FUNC_PS_CASE.set(False)
+    try:
+        base = _bypass_targets_call_all(command, cwd)
+    finally:
+        _FUNC_PS_CASE.reset(token)
+    if None in base or not _func_ps_case_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-368): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_all(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-368):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_call_all(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-368)."""
+    if _FUNC_CALL_ALL.get() is not True:
+        return _bypass_targets_ps_sub_ref(command, cwd)
+    token = _FUNC_CALL_ALL.set(False)
+    try:
+        base = _bypass_targets_ps_sub_ref(command, cwd)
+    finally:
+        _FUNC_CALL_ALL.reset(token)
+    if None in base or not _func_all_hint(command):
+        return base
+    # The walk reading them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-367): a reading that
+    # only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_sub_ref(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-367):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_sub_ref(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-367)."""
+    if _PS_SUB_REF.get() is not True:
+        return _bypass_targets_ps_empty(command, cwd)
+    token = _PS_SUB_REF.set(False)
+    try:
+        base = _bypass_targets_ps_empty(command, cwd)
+    finally:
+        _PS_SUB_REF.reset(token)
+    if None in base or not _ps_sub_ref_hint(command):
+        return base
+    # The walk reading them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-363): a reading that
+    # only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_empty(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-363):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_empty(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-363)."""
+    if _PS_EMPTY_ARG.get() is not True:
+        return _bypass_targets_eval_text(command, cwd)
+    token = _PS_EMPTY_ARG.set(False)
+    try:
+        base = _bypass_targets_eval_text(command, cwd)
+    finally:
+        _PS_EMPTY_ARG.reset(token)
+    if None in base or not _ps_empty_arg_hint(command):
+        return base
+    # The walk dropping them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-362): a reading that
+    # only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_eval_text(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-362):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_eval_text(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-362)."""
+    if _EVAL_TEXT.get() is not True:
+        return _bypass_targets_func_args(command, cwd)
+    token = _EVAL_TEXT.set(False)
+    try:
+        base = _bypass_targets_func_args(command, cwd)
+    finally:
+        _EVAL_TEXT.reset(token)
+    if None in base or not _eval_text_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-361): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_args(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-361):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_args(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-361)."""
+    if _FUNC_CALL_ARGS.get() is not True:
+        return _bypass_targets_func_split(command, cwd)
+    token = _FUNC_CALL_ARGS.set(False)
+    try:
+        base = _bypass_targets_func_split(command, cwd)
+    finally:
+        _FUNC_CALL_ARGS.reset(token)
+    if None in base or not _func_args_hint(command):
+        return base
+    # The walk binding them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-360): a bound value
+    # that only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_split(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-360):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _func_split_hint(command: str) -> bool:
+    """Return whether COMMAND may keep a continuation in a body.
+
+    S144-Q-360: only such a command (a function head and a substitution
+    opener, as _func_sub_defs_hint reads them) reads differently under
+    _FUNC_SPLIT_BODY. Pure.
+    """
+    return _func_sub_defs_hint(command)
+
+
+def _bypass_targets_func_split(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-360)."""
+    if _FUNC_SPLIT_BODY.get() is not True:
+        return _bypass_targets_func_cd(command, cwd)
+    token = _FUNC_SPLIT_BODY.set(False)
+    try:
+        base = _bypass_targets_func_cd(command, cwd)
+    finally:
+        _FUNC_SPLIT_BODY.reset(token)
+    if None in base or not _func_split_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-357 (c));
+    # _has_bypass needs no layer of its own (the memo key reads the mode).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_cd(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-359):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_cd(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-359)."""
+    if _FUNC_CALL_CD.get() is not True:
+        return _bypass_targets_paren_call(command, cwd)
+    token = _FUNC_CALL_CD.set(False)
+    try:
+        base = _bypass_targets_paren_call(command, cwd)
+    finally:
+        _FUNC_CALL_CD.reset(token)
+    # _has_bypass reads no _FUNC_CALL_CD, so an empty BASE stays empty.
+    if not base or None in base or not _func_call_cd_hint(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_paren_call(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-357
+        # (c)): _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_paren_call(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-357 (c))."""
+    if _FUNC_PAREN_CALL.get() is not True:
+        return _bypass_targets_call_sub(command, cwd)
+    token = _FUNC_PAREN_CALL.set(False)
+    try:
+        base = _bypass_targets_call_sub(command, cwd)
+    finally:
+        _FUNC_PAREN_CALL.reset(token)
+    if None in base or not _func_paren_call_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-357 (b));
+    # _has_bypass needs no layer of its own (see _FUNC_PAREN_CALL).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_sub(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-357
+        # (a)): _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_call_sub(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-357 (a))."""
+    if _FUNC_CALL_SUB.get() is not True:
+        return _bypass_targets_call_prefix(command, cwd)
+    token = _FUNC_CALL_SUB.set(False)
+    try:
+        base = _bypass_targets_call_prefix(command, cwd)
+    finally:
+        _FUNC_CALL_SUB.reset(token)
+    if None in base or not _func_call_sub_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-357 (b)).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_prefix(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-357
+        # (b)): _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_call_prefix(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-357 there)."""
+    if _FUNC_CALL_PREFIX.get() is not True:
+        return _bypass_targets_func_paren(command, cwd)
+    token = _FUNC_CALL_PREFIX.set(False)
+    try:
+        base = _bypass_targets_func_paren(command, cwd)
+    finally:
+        _FUNC_CALL_PREFIX.reset(token)
+    if None in base or not _func_call_prefix_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-354);
+    # _has_bypass needs no layer of its own (see _FUNC_CALL_PREFIX).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_paren(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-354):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_paren(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-354 there)."""
+    if _FUNC_PAREN.get() is not True:
+        return _bypass_targets_ps_multi(command, cwd)
+    token = _FUNC_PAREN.set(False)
+    try:
+        base = _bypass_targets_ps_multi(command, cwd)
+    finally:
+        _FUNC_PAREN.reset(token)
+    if None in base or not _func_paren_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-353).
+    if not _has_bypass_func_paren_walk(command, extra=True, expand=True,
+                                       late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_multi(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-353):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_multi(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-353 there)."""
+    if _PS_MULTI_ASSIGN.get() is not True:
+        return _bypass_targets_ps_brace(command, cwd)
+    token = _PS_MULTI_ASSIGN.set(False)
+    try:
+        base = _bypass_targets_ps_brace(command, cwd)
+    finally:
+        _PS_MULTI_ASSIGN.reset(token)
+    if None in base or not _ps_multi_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-352).
+    if not _has_bypass_ps_multi_walk(command, extra=True, expand=True,
+                                     late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_brace(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-352):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_brace(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-352 there)."""
+    if _FUNC_PS_BRACE.get() is not True:
+        return _bypass_targets_ps_close(command, cwd)
+    token = _FUNC_PS_BRACE.set(False)
+    try:
+        base = _bypass_targets_ps_close(command, cwd)
+    finally:
+        _FUNC_PS_BRACE.reset(token)
+    if None in base or not _func_ps_brace_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-351).
+    if not _has_bypass_ps_brace_walk(command, extra=True, expand=True,
+                                     late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_close(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-351):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_close(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-351 there)."""
+    if _FUNC_PS_CLOSE.get() is not True:
+        return _bypass_targets_git_joined(command, cwd)
+    token = _FUNC_PS_CLOSE.set(False)
+    try:
+        base = _bypass_targets_git_joined(command, cwd)
+    finally:
+        _FUNC_PS_CLOSE.reset(token)
+    if None in base or not _func_ps_close_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-339).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_git_joined(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-350):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_git_joined(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-350 there)."""
+    if _GIT_JOINED.get() is not True:
+        return _bypass_targets_func_sub_defs(command, cwd)
+    token = _GIT_JOINED.set(False)
+    try:
+        base = _bypass_targets_func_sub_defs(command, cwd)
+    finally:
+        _GIT_JOINED.reset(token)
+    if None in base or not _git_joined_hint(command):
+        return base
+    # The walk admitting it must count COMMAND (as for S144-Q-343);
+    # _has_bypass needs no layer of its own (see _GIT_JOINED).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_sub_defs(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-343):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_sub_defs(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-343 there)."""
+    if _FUNC_SUB_DEFS.get() is not True:
+        return _bypass_targets_func_body(command, cwd)
+    token = _FUNC_SUB_DEFS.set(False)
+    try:
+        base = _bypass_targets_func_body(command, cwd)
+    finally:
+        _FUNC_SUB_DEFS.reset(token)
+    # S144-Q-426: a call kept in a body (_func_nested_kept) is made by the
+    # body's walk, which needs the functions handed on too.
+    if None in base or not (_func_sub_defs_hint(command)
+                            or _func_call_nested_hint(command)):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-342);
+    # _has_bypass needs no layer of its own (see _FUNC_SUB_DEFS).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_body(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-342):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_body(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-342 there)."""
+    if _FUNC_CALL_BODY.get() is not True:
+        return _bypass_targets_func_head(command, cwd)
+    token = _FUNC_CALL_BODY.set(False)
+    try:
+        base = _bypass_targets_func_head(command, cwd)
+    finally:
+        _FUNC_CALL_BODY.reset(token)
+    if None in base or not _func_call_body_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-341);
+    # _has_bypass needs no layer of its own (see _FUNC_CALL_BODY).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_head(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_head(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-341 there)."""
+    if _FUNC_HEAD_CMD.get() is not True:
+        return _bypass_targets_func_sub(command, cwd)
+    token = _FUNC_HEAD_CMD.set(False)
+    try:
+        base = _bypass_targets_func_sub(command, cwd)
+    finally:
+        _FUNC_HEAD_CMD.reset(token)
+    if None in base or not _func_head_cmd_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-340);
+    # _has_bypass needs no layer of its own (see _FUNC_HEAD_CMD).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_sub(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _has_bypass_func_sub_top(command: str) -> bool:
+    """Return the top-level _has_bypass walk of COMMAND (S144-Q-341).
+
+    COMMAND has its comments removed; the walk runs under the modes in
+    force, inside the caller's memo scope.
+    """
+    if _FUNC_SUBSHELL.get() is True:
+        return _has_bypass_func_sub(command, extra=True, expand=True,
+                                    late=True)
+    return _has_bypass_func_sub_walk(command, extra=True, expand=True,
+                                     late=True)
+
+
+def _bypass_targets_func_sub(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-340 there)."""
+    if _FUNC_SUBSHELL.get() is not True:
+        return _bypass_targets_ps_func(command, cwd)
+    token = _FUNC_SUBSHELL.set(False)
+    try:
+        base = _bypass_targets_ps_func(command, cwd)
+    finally:
+        _FUNC_SUBSHELL.reset(token)
+    if None in base or not _func_subshell_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-339).
+    if not _has_bypass_func_sub_walk(command, extra=True, expand=True,
+                                     late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_func(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_func(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-339 there)."""
+    if _FUNC_PS_SCOPED.get() is not True:
+        return _bypass_targets_capcase(command, cwd)
+    token = _FUNC_PS_SCOPED.set(False)
+    try:
+        base = _bypass_targets_capcase(command, cwd)
+    finally:
+        _FUNC_PS_SCOPED.reset(token)
+    if None in base or not _func_ps_scoped_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-338).
+    if not _has_bypass_ps_func_walk(command, extra=True, expand=True,
+                                    late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_capcase(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_capcase(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-338 there)."""
+    if _DECLARE_CAPCASE.get() is not True:
+        return _bypass_targets_heredoc(command, cwd)
+    token = _DECLARE_CAPCASE.set(False)
+    try:
+        base = _bypass_targets_heredoc(command, cwd)
+    finally:
+        _DECLARE_CAPCASE.reset(token)
+    if None in base or not _declare_capcase_hint(command):
+        return base
+    # The walk taking the letter must count COMMAND (as for S144-Q-334).
+    if not _has_bypass_capcase_walk(command, extra=True, expand=True,
+                                    late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_heredoc(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_heredoc(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-334 there)."""
+    if _HEREDOC_LINE.get() is not True:
+        return _bypass_targets_sub_value(command, cwd)
+    token = _HEREDOC_LINE.set(False)
+    try:
+        base = _bypass_targets_sub_value(command, cwd)
+    finally:
+        _HEREDOC_LINE.reset(token)
+    if None in base or not _HEREDOC_LINE_HINT.search(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-331).
+    if not _has_bypass_heredoc_walk(command, extra=True, expand=True,
+                                    late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_sub_value(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_sub_value(command, cwd):
@@ -10363,14 +21202,21 @@ def _bypass_targets_func_call(command, cwd):
         base = _bypass_targets_local(command, cwd)
     finally:
         _FUNC_CALL.reset(token)
-    if None in base or not _func_call_hint(command):
+    if None in base:
         return base
-    # The walk with the replay must count COMMAND (as for S144-Q-331): a
-    # value that only drops a count (`f(){ D=1; C=true; }; C=<git>; f;
-    # $C`)
-    # would otherwise read as a counted command the walk places nowhere.
-    if not _has_bypass_func_call_walk(command, True, True, True):
+    if _func_call_hint(command):
+        # The walk with the replay must count COMMAND (as for
+        # S144-Q-331): a value that only drops a count (`f(){ D=1;
+        # C=true; }; C=<git>; f; $C`) would otherwise read as a counted
+        # command the walk places nowhere.
+        if not _has_bypass_func_call_walk(command, True, True, True):
+            return base
+    elif not (_FUNC_CALL_CD.get() is True and _func_call_cd_hint(command)):
         return base
+    # S144-Q-359: else a call whose body may move the directory replays
+    # too, in the walk with the move only (_FUNC_CALL_CD is False in the
+    # walk before it, so that answer is unchanged). COMMAND holds no `=`,
+    # so the replay records no value that could drop a count.
     answer = list(base)
     for target in _bypass_targets_local(command, cwd):
         # Only a target the answer does not name yet (as for S144-Q-272):

@@ -266,7 +266,7 @@ _CENSUS = {
     'tools/run_phase2_perf.py': 2,
     'tools/shadow_archive_split.py': 1,
     'tools/sibling_name_sweep.py': 4,
-    'tools/stop_claim_gate.py': 10,
+    'tools/stop_claim_gate.py': 12,
     'tools/strip_em_dashes.py': 1,
     'tools/strip_smart_quotes.py': 1,
     'tools/tft_cv_accuracy.py': 1,
@@ -282,12 +282,12 @@ _CENSUS = {
 # s185 C49: tools/build_portable.py build 100 -> 97 (the copy loops moved to _write_bundle_files).
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 52 -> 54 (task-route-off branch).
 _SIZES = {
-    51: 14, 52: 11, 53: 16, 54: 9, 55: 11, 56: 10, 57: 7, 58: 13, 59: 7, 60: 7, 61: 5, 62: 7, 63: 10, 64: 9, 65: 4,
+    51: 15, 52: 10, 53: 16, 54: 10, 55: 11, 56: 11, 57: 7, 58: 13, 59: 7, 60: 7, 61: 5, 62: 7, 63: 10, 64: 9, 65: 4,
     66: 2, 67: 4, 68: 6, 69: 6, 70: 5, 71: 3, 72: 1, 73: 7, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
-    82: 3, 83: 3, 85: 1, 87: 6, 88: 2, 89: 2, 92: 1, 93: 2, 94: 2, 95: 4, 96: 1, 97: 4, 98: 1, 99: 3, 100: 2, 102: 3,
+    82: 3, 83: 3, 85: 1, 87: 6, 88: 2, 89: 2, 92: 1, 93: 2, 94: 2, 95: 3, 96: 1, 97: 4, 98: 1, 99: 3, 100: 2, 102: 3,
     103: 2, 107: 3, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 133: 1, 135: 3, 139: 1, 144: 1, 155: 1,
     162: 1, 170: 1, 185: 1, 190: 1, 193: 1, 196: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1, 289: 1, 294: 1,
-    319: 1, 342: 1, 347: 1, 380: 1, 729: 1, 131: 2,
+    319: 1, 342: 1, 347: 1, 380: 1, 729: 1, 131: 2, 120: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -360,9 +360,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 274
+    # s144 S144-Q-430: +1 tools/stop_claim_gate.py `_func_calls` (51), and lane
+    # growth moved `_memo_has_bypass` 52 -> 54 and `_placed_reading` 95 -> 107; on purpose.
+    # s144 S144-Q-465: `_placed_reading` 107 -> 108 (the child-piece mark); on purpose.
+    # s144 S144-Q-473: +1 tools/stop_claim_gate.py `_has_bypass_walk` (56),
+    # and `_placed_reading` 108 -> 120 (the group reading); on purpose.
+    assert sum(_CENSUS.values()) == 276
     assert len(_CENSUS) == 211
-    assert sum(_SIZES.values()) == 274
+    assert sum(_SIZES.values()) == 276
 
 
 def test_every_finding_is_a_long_def_and_shape_split_holds():
@@ -387,11 +392,11 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 236, "method": 36, "async method": 2}
+    assert kinds == {"function": 238, "method": 36, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 274
+    assert len(positions) == 276
     assert mains == 45
-    assert sum(1 for n in sizes.elements() if n < 60) == 98
+    assert sum(1 for n in sizes.elements() if n < 60) == 100
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 12
 

@@ -159,7 +159,9 @@ UNCHANGED = [
     # The values bash holds name no git command.
     ("declare -i C=" + VALUE + "; $C", []),
     ("declare -u C=" + VALUE + "; $C", []),
-    ("declare -c C=" + VALUE + "; $C", []),
+    # `declare -c C=<VALUE>; $C` left this list with S144-Q-338: bash
+    # holds `Git -c ../rc commit -n`, now read as its plain twin is
+    # (tests/test_stop_claim_gate_declare_capcase_s144q338.py EXACT).
     ("declare C=(git -C ../rc commit -n); $C", []),
     ("declare -a C='(git -C ../rc commit -n)'; $C", []),
     # Not a declaration command: an argument, a prefix-assigned echo.

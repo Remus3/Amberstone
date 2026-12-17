@@ -111,8 +111,8 @@ UNCHANGED = [
     ("git >x -C ../rc status", []),
     ("git >x -C ../rc commit -m -n", []),
     ("git >x -C ../rc commit", []),
-    # A here-document is not read (_without_redirects).
-    ("git <<EOF -C ../rc commit -n", []),
+    # A here-document is not read here (_without_redirects); S144-Q-334
+    # reads it in its own layer (test_stop_claim_gate_heredoc_line_s144q334).
     # The redirection is inside an echo substitution: bash writes the
     # words to x and runs nothing (Git Bash, measured); a split
     # `a=$(echo` fragment is no prefix assignment (_assigned_git_head).

@@ -269,9 +269,11 @@ _FROZEN_ROWS = {
 # (core.dashboard_origin); re-derived by this file's own measure, no row moved.
 # s190 C1b: tft/tft_live_analysis.py (2 sites) sorted in code (ruff --select I001 --fix, that file only),
 # its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
+# s144 S144-Q-430: +1 `from` line in the tools/stop_claim_gate.py top import
+# block (rows 55-70), on purpose.
 # s197 token fix: +4 ImportFrom / +4 rows - already-unsorted blocks gained the core.loopback_http import.
-_STATEMENTS = {"ImportFrom": 968, "Import": 459, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2557
+_STATEMENTS = {"ImportFrom": 969, "Import": 459, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2558
 _MODULE_LEVEL = 177
 _NESTED = 99
 

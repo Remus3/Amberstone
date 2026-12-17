@@ -20,8 +20,9 @@ Windows PowerShell 5.1 and PowerShell 7 run `cmd >x /c '...'` (a
 redirection after the command name) and refuse `>x cmd /c '...'` (`>` is
 not recognized as a command name): bash runs both, so both count.
 
-Kept as before, recorded: `<<EOF bash -c S` is not read (a here-document,
-as _without_redirects refuses since S144-Q-307), and `{fd}>x bash -c S`
+Kept as before, recorded: `<<EOF bash -c S` is not read by this layer (a
+here-document, as _without_redirects refuses since S144-Q-307; S144-Q-334
+reads it in its own outer layer), and `{fd}>x bash -c S`
 is S144-Q-311's (_bare strips the leading `{`). `>x time bash -c S` now
 counts: Git Bash has no external `time` and runs nothing, a Linux box
 with /usr/bin/time runs the script; the gate's prefix-command table
@@ -119,8 +120,9 @@ UNCHANGED = [
     (f"R='>x'; $R bash -c {SCRIPT}", []),
     # A keyword a removed redirection exposes is a command name.
     (f">x ! bash -c {SCRIPT}", []),
-    # A here-document is not read (S144-Q-307's _without_redirects).
-    (f"<<EOF bash -c {SCRIPT}", []),
+    # A here-document is not read here (S144-Q-307's _without_redirects);
+    # S144-Q-334 reads it in its own layer
+    # (test_stop_claim_gate_heredoc_line_s144q334).
     # Counted before this row, and still placed the same.
     (f"bash -c {SCRIPT}", ["rc"]),
     (f"a=1 bash -c {SCRIPT}", ["rc"]),
@@ -146,9 +148,13 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the _LAUNCHER_REDIRECT reading off: the walk before
     this row (the red run on the base source is recorded in the cycle
-    report)."""
+    report). S144-Q-478: S144-Q-362 (a later row) is off too: its
+    eval-text reading, with S144-Q-388's full lead chain (folded into the
+    same layer), also reads `>x eval '<git>'` by itself (bash drops the
+    redirection and runs eval in the current shell)."""
     def run():
         gate._LAUNCHER_REDIRECT.set(False)
+        gate._EVAL_TEXT.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 

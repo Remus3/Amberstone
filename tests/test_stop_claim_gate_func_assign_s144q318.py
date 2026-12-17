@@ -114,8 +114,9 @@ NO_BYPASS = [
     "f(){ C='git -C ../rc commit -m x'; }; f; $C",
     # Assigned to another name than the one used.
     f"f(){{ C={GIT}; }}; f; $D",
-    # A subshell body keeps nothing.
-    f"f() ( C={GIT}; ); f; $C",
+    # A subshell body keeps nothing: S144-Q-340 reads its head-glued
+    # assignment as the walk reads its later statements, an over-count
+    # pinned there (test_stop_claim_gate_func_subshell_s144q340.py).
     # Not a function head: bash refuses each (measured).
     f"'f'(){{ C={GIT}; }}; f; $C",
     f"\\f(){{ C={GIT}; }}; f; $C",
@@ -163,11 +164,14 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with no function head read: the walk before this row
     (the gate's memo lives for one top-level call, so the mode reaches the
-    whole walk)."""
+    whole walk). S144-Q-342's call-time body walk reads a called body's
+    assignments too (`f(){ C=<git>; $C; }; f`), so it is off too."""
     token = gate._FUNC_ASSIGN.set(False)
+    body = gate._FUNC_CALL_BODY.set(False)
     try:
         return func(*args, **kwargs)
     finally:
+        gate._FUNC_CALL_BODY.reset(body)
         gate._FUNC_ASSIGN.reset(token)
 
 
@@ -252,7 +256,8 @@ def test_the_rest_past_the_head(statement, rest):
 
 @pytest.mark.parametrize("statement", [
     "f(){C=x", "function f{ C=x", "Function f { C=x", "'f'(){ C=x",
-    "\\f(){ C=x", "then(){ C=x", "if(){ C=x", "f(){ ", "f() ( C=x",
+    "\\f(){ C=x", "then(){ C=x", "if(){ C=x", "f(){ ",
+    # `f() ( C=x` is read since S144-Q-340 (its own file pins both modes).
     "x=1 f(){ C=x", "f(x){ C=x", "function f { $C = 'x'",
     "echo f(){ C=x", "C=x", "then C=x", "{ C=x", "then { C=x",
     "f(){ { $C = 'x'",

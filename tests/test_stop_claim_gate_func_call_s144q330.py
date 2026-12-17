@@ -39,10 +39,12 @@ DECISIONS (recorded in the commit):
   f; $C` runs nothing). `declare -g`, `export` and `readonly` are.
 - Calls bash never runs in this shell are still read as calls where the
   walk splits them into their own statement: `f | cat`, `f &`, `f ||
-  $C` (a `$C` bash skips when f succeeds), a call after `unset -f f`,
-  and a body that returns before its assignment. Over-counts, fail
-  closed (OVER_COUNTS). Reverses if: the walk gains a pipeline /
-  background / exit-status model.
+  $C` (a `$C` bash skips when f succeeds) and a call after `unset -f
+  f`. Over-counts, fail closed (OVER_COUNTS). Reverses if: the walk
+  gains a pipeline / background / exit-status model. A body that
+  returns before its assignment was one too, until S144-Q-344 stopped
+  the replay at an unconditional `return` (NO_BYPASS since:
+  tests/test_stop_claim_gate_func_return_s144q344.py).
 
 The fix is a mode (_FUNC_CALL): True replays, False never (the walk
 before this row); it is the OUTERMOST layer of both readers. A replayed
@@ -126,6 +128,8 @@ NO_BYPASS = [
     # A held value that is no bypass, or only printed.
     "f(){ C='git -C ../rc commit -m x'; }; C=x; f; $C",
     f"f(){{ C={_GIT}; }}; C=x; f; echo $C",
+    # A return before the assignment (S144-Q-344; an over-count before).
+    f"f(){{ return; C={_GIT}; }}; C=x; f; $C",
 ]
 OTHER_ONLY = [
     "f(){ C='git -C ../other commit -n'; }; C=x; f; $C",
@@ -146,7 +150,6 @@ OVER_COUNTS = [
     f"f(){{ C={_GIT}; }}; C=x; f || $C",
     f"f(){{ C={_GIT}; }}; C=x; f & wait; $C",
     f"f(){{ C={_GIT}; }}; unset -f f; C=x; f; $C",
-    f"f(){{ return; C={_GIT}; }}; C=x; f; $C",
 ]
 
 

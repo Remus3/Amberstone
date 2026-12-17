@@ -33,7 +33,8 @@ Kept as decided (each with its Reverses-if):
 - `declare -c` (capitalize) is still refused by _DECLARE_OPTIONS though
   bash 5.2 takes it (`declare -c G=gIT` held `Git`, measured): a
   separate root cause, filed by this cycle rather than widened here.
-  Reverses if: that row ships.
+  Reverses if: that row ships. (Shipped by S144-Q-338: `declare -c` is
+  now read, tests/test_stop_claim_gate_declare_capcase_s144q338.py.)
 """
 from __future__ import annotations
 
@@ -138,9 +139,12 @@ def _lower_names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the any-case prechecks off: the walk before this
     row (the red run on the base source is recorded in the cycle
-    report)."""
+    report). S144-Q-350's joined git-word admission, read later, is off
+    too: it also admits `G=GIT; $G ...` (a `G` piece and a `$` use), and
+    the walk's head reading then lower-cases GIT."""
     def run():
         gate._GIT_WORD_ANY_CASE.set(False)
+        gate._GIT_JOINED.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 

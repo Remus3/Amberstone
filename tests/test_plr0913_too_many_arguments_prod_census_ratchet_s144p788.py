@@ -326,8 +326,10 @@ _CENSUS = {
 # widened 17->18 (state_root).
 # WA9 s185 C49: no new site; four update_cycle.py defs widened by state_root
 # (_make_ctx 15->16, _ctx_kw 17->18, resume_cycle 19->20, run_cycle 22->23).
+# s144 S144-Q-430: tools/stop_claim_gate.py `_raw_words_bypass` gained a
+# keyword-only argument (6 -> 7), on purpose.
 _SIZES = {
-    6: 153, 7: 90, 8: 44, 9: 32, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 1, 16: 2, 17: 4, 18: 7, 19: 2, 20: 3,
+    6: 152, 7: 91, 8: 44, 9: 32, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 1, 16: 2, 17: 4, 18: 7, 19: 2, 20: 3,
     21: 3, 22: 1, 23: 2, 24: 1, 27: 2, 29: 2, 30: 1, 31: 1, 33: 1, 34: 1, 36: 1, 40: 1, 47: 2, 48: 1, 52: 2, 57: 2,
     64: 1,
 }
@@ -442,7 +444,7 @@ def test_every_finding_is_a_wide_def_and_shape_split_holds():
     assert dict(sizes) == _SIZES
     # s185 C49: _make_ctx / _ctx_kw gained a defaulted state_root (no_default 91 -> 89).
     assert defaults == {"no_default": 89, "has_default": 338}
-    assert keyword_only == {"no_kwonly": 201, "has_kwonly": 226}
+    assert keyword_only == {"no_kwonly": 200, "has_kwonly": 227}
     assert len(positions) == 427
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 

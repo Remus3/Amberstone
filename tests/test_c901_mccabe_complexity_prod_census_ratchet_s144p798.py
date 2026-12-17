@@ -510,10 +510,14 @@ _CENSUS = {
 # s185 C45a: tools/run_packaged_smoke.py check_launcher_from_unpacked 16 -> 15 (WA9 file checks moved to a helper).
 # s185 C49: tools/build_portable.py build 25 -> 24 (the copy loops moved to _write_bundle_files).
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
+# s144 S144-Q-430: lane/queue gate growth moved two tools/stop_claim_gate.py
+# scores (buckets 17 and 32 down one each, 19 and 37 up one each), on purpose.
+# s144 S144-Q-473: the group reading moved two tools/stop_claim_gate.py
+# scores (_has_bypass_walk 19 -> 20, _placed_reading 37 -> 40), on purpose.
 _SIZES = {
-    21: 16, 18: 25, 12: 105, 13: 98, 11: 142, 14: 66, 17: 44, 22: 15, 23: 11, 41: 1, 20: 22, 78: 1, 29: 6,
-    16: 45, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 54, 24: 13, 19: 19, 25: 9, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
-    44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
+    21: 16, 18: 25, 12: 105, 13: 98, 11: 142, 14: 66, 17: 43, 22: 15, 23: 11, 41: 1, 20: 23, 78: 1, 29: 6,
+    16: 45, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 54, 24: 13, 19: 19, 25: 9, 30: 1, 31: 3, 50: 1, 39: 2, 32: 2,
+    44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 3, 42: 1, 35: 2, 152: 1, 27: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)

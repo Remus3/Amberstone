@@ -831,6 +831,7 @@ _CENSUS = {
     'tools/bytecode_hygiene.py': 4,
     'tools/capture_amberstone_demo_shots.py': 1,
     'tools/caveman_default.py': 1,
+    'tools/census_pins_for.py': 2,
     'tools/champ_select_shadow_report.py': 19,
     'tools/champion_loadout_align.py': 7,
     'tools/champion_loadout_autogen.py': 12,
@@ -1063,7 +1064,7 @@ _CENSUS = {
     'tools/start_daemon_slayer.py': 5,
     'tools/stamp_version.py': 4,
     'tools/start_ds_matchdb_mcp.py': 4,
-    'tools/stop_claim_gate.py': 275,
+    'tools/stop_claim_gate.py': 522,
     'tools/strip_em_dashes.py': 4,
     'tools/strip_smart_quotes.py': 2,
     'tools/strip_u2500.py': 2,
@@ -1097,9 +1098,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 932, 'FunctionDef': 6202, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7408, 'r"""': 84}
-_COLUMNS = {0: 932, 4: 6121, 8: 439}
+_OWNERS = {'Module': 933, 'FunctionDef': 6450, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7655, 'r"""': 86}
+_COLUMNS = {0: 933, 4: 6369, 8: 439}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1175,13 +1176,53 @@ def test_census_totals():
     # C45a +10 (WA9); C47 2c +1 tools/build_portable.py backend_pin; re-derived on the merged tree.
     # s185 C55 merge: C56 +3 (two new module docstrings, one hotkey_listener function).
     # s194 merge: W50-RC-1 +1 scripts/data_commit_prefix.py (new module docstring, re-derived).
-    assert sum(_CENSUS.values()) == 7492
-    assert len(_CENSUS) == 1032
+    # s144 S144-Q-430: +201 tools/stop_claim_gate.py, the lane/queue S144-Q gate
+    # rows' new function docstrings (repo style D212), moved on purpose.
+    # s144 S144-Q-431: +2 tools/census_pins_for.py (module + _run docstrings).
+    # s144 S144-Q-437: +3 tools/stop_claim_gate.py (_paren_closed_here,
+    # _assigned_in_scope, _func_closed_line; repo style D212), on purpose.
+    # s144 S144-Q-428: +10 tools/stop_claim_gate.py: +5 inherited from
+    # S144-Q-429 (1410b3de12 moved no pin) and +5 for S144-Q-428's
+    # _func_redef_record, _func_redef_view, _func_self_redef_hint,
+    # _func_redef_note, _func_redef_apply (repo style D212), on purpose.
+    # s144 S144-Q-427: +3 tools/stop_claim_gate.py (_func_args_glob,
+    # _func_args_param_word, _func_args_param_hint; repo style D212), on
+    # purpose.
+    # s144 S144-Q-449: +2 tools/stop_claim_gate.py (_func_all_default_word,
+    # _func_all_default_piece; repo style D212), on purpose.
+    # s144 S144-Q-451: +1 tools/stop_claim_gate.py (_call_default_span;
+    # repo style D212), on purpose.
+    # s144 S144-Q-454: +2 tools/stop_claim_gate.py (_func_word_unknown,
+    # _func_args_unread; repo style D212), on purpose.
+    # s144 S144-Q-447: +4 tools/stop_claim_gate.py (_func_set_words,
+    # _func_set_lost, _func_set_value, _func_set_text; repo style D212),
+    # on purpose.
+    # s144 S144-Q-455: +1 tools/stop_claim_gate.py (_func_set_kept; repo
+    # style D212), on purpose.
+    # s144 S144-Q-445: +1 tools/stop_claim_gate.py (_func_sub_redefs;
+    # repo style D212), on purpose.
+    # s144 S144-Q-463: +2 tools/stop_claim_gate.py (_func_redef_runner,
+    # _func_redef_ran; repo style D212), on purpose.
+    # s144 S144-Q-464: +2 tools/stop_claim_gate.py (_func_redef_callees,
+    # _func_redef_effect; repo style D212), on purpose.
+    # s144 S144-Q-465: +1 tools/stop_claim_gate.py (_func_child_piece;
+    # repo style D212), on purpose.
+    # s144 S144-Q-465 (a): +5 tools/stop_claim_gate.py (_func_redef_copy,
+    # _func_redef_install, _func_redef_rec_now, _func_rec_bodies,
+    # _func_records_swap; repo style D212), on purpose.
+    # s144 S144-Q-470: +5 tools/stop_claim_gate.py (_call_close_at,
+    # _call_close_words, _func_group_heads, _func_group_snap,
+    # _func_group_scope; repo style D212), on purpose.
+    # s144 S144-Q-473: +4 tools/stop_claim_gate.py (_group_words_hint,
+    # _group_words_scan, _group_words_text, _group_tail_ok; repo style
+    # D212), on purpose.
+    assert sum(_CENSUS.values()) == 7741
+    assert len(_CENSUS) == 1033
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
-    assert max(_CENSUS.values()) == 275
-    assert _CENSUS["tools/stop_claim_gate.py"] == 275
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 272
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1839
+    assert max(_CENSUS.values()) == 522
+    assert _CENSUS["tools/stop_claim_gate.py"] == 522
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 273
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2088
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 254
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2113
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -1239,7 +1280,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7492
+    assert total == 7741
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

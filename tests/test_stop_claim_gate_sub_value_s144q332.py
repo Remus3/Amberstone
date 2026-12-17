@@ -32,9 +32,10 @@ DECISIONS (recorded in the commit):
   substitution whose output is a word over-counts: `R=$(echo a=b); $R
   bash -c ..` counts (bash runs `a=b`, not found), fail closed. Reverses
   if: the gate learns a substitution's output.
-- Not read: a PowerShell `$R = $(...)` value (PowerShell has no backtick
-  substitution; its `$null` argument drop is S144-Q-320's). Filed in the
-  cycle report. Reverses if: that filing ships.
+- Not read here: a PowerShell `$R = $(...)` value (PowerShell has no
+  backtick substitution; its `$null` argument drop is S144-Q-320's). It
+  shipped as S144-Q-346 under this same mode
+  (tests/test_stop_claim_gate_ps_sub_value_s144q346.py).
 
 The fix is a mode (_SUB_VALUE): True reads it, False never (the walk
 before this row); it is the OUTERMOST layer of both readers, so it needs
