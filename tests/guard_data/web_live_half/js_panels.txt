@@ -61,7 +61,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
-45554d2a21bc2a17cc6053db57b91fabae0aeb3912c033aa1a0dffa5c4440887  web/js/panels/map_state.js
+b9d9a1401ae018619e17863a140fa1a4a6b7b2d13dea5d0376b7f54292145e4b  web/js/panels/map_state.js
 
 761f79b434212c4d04b0c69e09dae639c2c67b2e930aa4c9adc4ecfd52c619ae  web/js/panels/minimap_rect.js
 

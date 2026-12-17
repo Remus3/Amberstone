@@ -130,11 +130,15 @@ function _bubbleKernel(d2) {
 // drops body[data-zone]. Adding .hidden alone kept the last call ("DEEP
 // ENEMY") on the static pill and in its aria-live region, and the
 // no-positions return kept the pill lit and the red zone tint on.
+// S144-U-983: the zone pill's words and class are written only on change
+// (a same-value write is still a mutation every tick in an aria-live pill).
+const _putText = (n, w) => { if (n.textContent !== w) n.textContent = w; };
+const _putClass = (n, c) => { if (n.className !== c) n.className = c; };
 function _clearZone() {
   delete document.body.dataset.zone;
   const zonePill = el("zone-pill"), zoneLabel = el("zone-label");
-  if (zonePill) zonePill.className = "zone-pill hidden";
-  if (zoneLabel) zoneLabel.textContent = "-";
+  if (zonePill) _putClass(zonePill, "zone-pill hidden");
+  if (zoneLabel) _putText(zoneLabel, "-");
   // S144-U-245: the ?debug=1 readout explains the pill, so it goes with it.
   const dbg = el("zoi-debug");
   if (dbg) {
@@ -241,23 +245,23 @@ function _updateZone(p, allies, enemies, myTeam, selfKey, selfPos) {
   }
   const zonePill = el("zone-pill"), zoneLabel = el("zone-label");
   if (zonePill && zoneLabel) {
-    zonePill.classList.remove("hidden");
+    // S144-U-983: each branch's className drops .hidden; no separate remove.
     if (netAtSelf < -ZOI.deadband) {
       // Deep-enemy-territory escalation: < -3*DB is the "you are
       // clearly deeper than just adjacent to enemy influence" bar.
       // Empirically: sr_gank_scenario (3 enemies stacked, 1 isolated ally)
       // clears the bar; teamfight (5v5) does NOT.
       const deep = netAtSelf < -ZOI.deadband * 3;
-      zoneLabel.textContent = deep ? "\u26D4 DEEP ENEMY" : "\u26A0 ENEMY ZONE";
-      zonePill.className = "zone-pill zone-enemy" + (deep ? " zone-deep" : "");
+      _putText(zoneLabel, deep ? "\u26D4 DEEP ENEMY" : "\u26A0 ENEMY ZONE");
+      _putClass(zonePill, "zone-pill zone-enemy" + (deep ? " zone-deep" : ""));
       document.body.dataset.zone = deep ? "deep" : "enemy";
     } else if (netAtSelf > ZOI.deadband) {
-      zoneLabel.textContent = "\u2713 SAFE";
-      zonePill.className = "zone-pill zone-safe";
+      _putText(zoneLabel, "\u2713 SAFE");
+      _putClass(zonePill, "zone-pill zone-safe");
       document.body.dataset.zone = "safe";
     } else {
-      zoneLabel.textContent = "- DMZ";
-      zonePill.className = "zone-pill zone-dmz";
+      _putText(zoneLabel, "- DMZ");
+      _putClass(zonePill, "zone-pill zone-dmz");
       document.body.dataset.zone = "dmz";
     }
   }

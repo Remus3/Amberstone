@@ -1418,6 +1418,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     setTimeout(() => burst.remove(), 1600);
   }
 
+  // S144-U-983: the header pills write words and classes only on change (a
+  // same-value write is still a mutation every tick; classList.toggle with a
+  // force argument is a no-op when the class is already where it should be).
+  const _putText = (n, w) => { w = String(w); if (n.textContent !== w) n.textContent = w; };
+  const _putClass = (n, c) => { if (n.className !== c) n.className = c; };
+
   function renderHeader(p) {
     // In lobby / matchmaking / champ-select / aftergame (state.mode === "client")
     // there's no live game; in-game pills (CS/KDA/level/gold/vision/ult/game-time)
@@ -1445,9 +1451,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       ];
       for (const id of inGamePills) {
         const e = el(id);
-        if (e) e.classList.add("hidden");
+        if (e) e.classList.toggle("hidden", true);
       }
-      if (gameTime) gameTime.textContent = "";
+      if (gameTime) _putText(gameTime, "");
       return;
     }
     // S144-U-726: the live feed's clock first (the overlay's source), the
@@ -1456,29 +1462,29 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // the Active Match subtitle (active_match.js amGameClockSeconds).
     const _gts = amGameClockSeconds(p, state.latest && state.latest.liveclient);
     if (_gts !== null) {
-      gameTime.textContent = _fmtMMSS(_gts);
+      _putText(gameTime, _fmtMMSS(_gts));
     } else if (p.game_time != null) {
-      gameTime.textContent = safe(p.game_time);
+      _putText(gameTime, safe(p.game_time));
     } else if (typeof p.game_time_s === "number") {
-      gameTime.textContent = _fmtMMSS(p.game_time_s);  // non-finite: "-"
+      _putText(gameTime, _fmtMMSS(p.game_time_s));  // non-finite: "-"
     }
     const lvlPill = el("lvl-pill"), lvlVal = el("lvl-val");
     const visPill = el("vis-pill"), visVal = el("vis-val");
     if (lvlPill && lvlVal) {
       if (typeof p.level === "number") {
-        lvlVal.textContent = p.level;
-        lvlPill.classList.remove("hidden");
+        _putText(lvlVal, p.level);
+        lvlPill.classList.toggle("hidden", false);
         // Power-spike highlight at 6, 11, 16 (classic caster/tank spikes).
         // RM-2164: never in a distributed build (Overwolf bars power-spike alerts).
         lvlPill.classList.toggle("spike", !isDistribution()
           && (p.level === 6 || p.level === 11 || p.level === 16));
-      } else lvlPill.classList.add("hidden");
+      } else lvlPill.classList.toggle("hidden", true);
     }
     if (visPill && visVal) {
       if (typeof p.vision_score === "number") {
-        visVal.textContent = p.vision_score;
-        visPill.classList.remove("hidden");
-      } else visPill.classList.add("hidden");
+        _putText(visVal, p.vision_score);
+        visPill.classList.toggle("hidden", false);
+      } else visPill.classList.toggle("hidden", true);
     }
     // RM-2164: the own-ult cooldown pill is deleted (no producer ever fed it,
     // and an ultimate timer is the forbidden class).
@@ -1486,30 +1492,29 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (csPill && csVal) {
       if (typeof p.cs === "number" || typeof p.minions_killed === "number") {
         const cs = Math.round(p.cs ?? p.minions_killed);
-        csVal.textContent = cs;
-        csPill.classList.remove("hidden");
+        // S144-U-983: one write of the final words (the bare count used to
+        // be written first and replaced by the CS/m words in every tick).
+        let csText = String(cs);
+        csPill.classList.toggle("hidden", false);
         // CS/m suffix when we have a game clock. ~7-8 CS/m is solid mid-game.
         if (typeof p.game_time_s === "number" && p.game_time_s > 60) {
           const cspm = (cs / (p.game_time_s / 60));
-          csVal.textContent = cs + " \u00b7 " + cspm.toFixed(1) + "/m";
+          csText = cs + " \u00b7 " + cspm.toFixed(1) + "/m";
           // Color-code by benchmark.
-          csPill.className = "cs-pill cs-" + (
+          _putClass(csPill, "cs-pill cs-" + (
             cspm >= 8 ? "excellent" :
             cspm >= 6 ? "good" :
             cspm >= 4 ? "fair" : "low"
-          );
+          ));
         }
-      } else csPill.classList.add("hidden");
+        _putText(csVal, csText);
+      } else csPill.classList.toggle("hidden", true);
     }
     // Mode-sensitive visibility: KDA/CS are hidden in TFT (no individual
     // K/D/A + creep score in that mode).
     const isTft = state.mode === "tft";
-    if (isTft) {
-      kdaEl.classList.add("hidden");
-      if (csPill) csPill.classList.add("hidden");
-    } else {
-      kdaEl.classList.remove("hidden");
-    }
+    kdaEl.classList.toggle("hidden", isTft);
+    if (isTft && csPill) csPill.classList.toggle("hidden", true);
     let kdaRatioClass = "";
     if (p.kda != null) {
       // KDA pill shows only the raw x/y/z. Ratio is still computed for
@@ -1538,10 +1543,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (evt) kdaEl.classList.add("kda-evt-" + evt);
         if (evt) showKdaBurst(evt);
       }
-      kdaEl.textContent = newText;
-      // Apply KDA ratio band class.
-      kdaEl.classList.remove("kda-carry", "kda-even", "kda-struggle");
-      if (kdaRatioClass) kdaEl.classList.add(kdaRatioClass);
+      _putText(kdaEl, newText);
+      // Apply KDA ratio band class (S144-U-983: toggles, so a kept band is not re-written).
+      for (const c of ["kda-carry", "kda-even", "kda-struggle"]) kdaEl.classList.toggle(c, c === kdaRatioClass);
     }
     // Live win probability pill - hidden if state doesn't provide it.
     // S144-U-702: only a finite 0..100 value is a win probability (the
@@ -1555,20 +1559,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const wp = p.win_pct;
       if (typeof wp === "number" && Number.isFinite(wp) && wp >= 0 && wp <= 100) {
         const v = Math.round(wp);
-        winVal.textContent = v + "%";
-        winPill.classList.remove("hidden");
+        _putText(winVal, v + "%");
         // AUDIT 2026-04-28 (proposal 3.5): 5-band gradient instead of 4
         // so a 26% loss reads visibly different from a 12% loss.
-        winPill.className = "win-pill win-" + (
+        // S144-U-983: the band className also drops .hidden (no separate remove).
+        _putClass(winPill, "win-pill win-" + (
           v >= 70 ? "strong" :   // green
           v >= 55 ? "lead"   :   // lime
           v >= 45 ? "even"   :   // amber
           v >= 30 ? "behind" :   // orange
                     "losing"      // red
-        );
+        ));
       } else {
-        winVal.textContent = "-";
-        winPill.className = "win-pill hidden";
+        _putText(winVal, "-");
+        _putClass(winPill, "win-pill hidden");
       }
     }
 
