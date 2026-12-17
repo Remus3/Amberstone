@@ -1697,7 +1697,10 @@
              already has its top-level one). -->
         <div class="replay-main-pane" role="region" aria-label="Selected match">
           <div class="replay-meta-row">
-            <div class="replay-meta" id="replay-meta">Select a match from the list &lt;-</div>
+            <!-- S144-U-963: a polite status line, so a screen reader hears
+                 what a pick did (loading, loaded, could not load). -->
+            <div class="replay-meta" id="replay-meta"
+                 role="status" aria-atomic="true">Select a match from the list &lt;-</div>
             <div class="replay-clock" id="replay-clock">-</div>
           </div>
           <!-- S144-U-730: named; dev.js sets aria-valuetext to the frame's

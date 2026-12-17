@@ -8832,3 +8832,20 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - A new set after the clear: the next Tab lands on chip A.
   - Ruling: focus is not moved. The next control is the overlay settings select, where an arrow key would change a setting, and a tabindex=-1 landing would add an unnamed stop for no keyboard gain.
 - Reverses if: the note is replaced by a new node per render (then the live region must move to a stable parent), or the mock path stops sharing the live path's notes. For the S144-U-954 closure: a browser engine that drops the focus navigation starting point on removal.
+
+### S144-U-963 - the Replay meta line is a polite status line, so a screen reader hears what a match pick did (s144 uiux cycle 900)
+
+- Row: the cycle 899 NEXT CANDIDATE ("loading <id>..." in #replay-meta changes in place with no live region).
+- Defect, measured headless on the prior tree (Replay view, 1920x920, the live /api path with the ui_mock replay fixture's rows as replies): `#replay-meta` (web/index.html) was a plain `<div>`. `_replayLoadMatch` (web/js/panels/dev.js) rewrites its text in place on every pick: "loading <id>...", then "<id> - <queue> - <duration> - patch <p> (W)", or "could not load <id> - pick it again to retry" (S144-U-184). Focus stays on the picked row, so a screen reader user heard nothing: not that the match loaded, and not that it failed and wants a retry.
+- Fix: `#replay-meta` carries `role="status"` (implicit aria-live polite) and `aria-atomic="true"`. No script change: the three dev.js writers already change the text on the same node.
+- Ruling: one polite line for the pick outcome, on the line that already shows it. A pick now speaks "loading <id>...", then the loaded line or the retry line; the Timeline note (S144-U-962) may add its own loading line. Polite lines queue behind the reader, and each is a change the user caused, so it is not chatter. A view re-entry does not rewrite the line (measured: 0 mutations), so it never re-speaks a match nobody picked.
+- Left as is, ruled: `#replay-events-hint` (the "cannot jump yet" hint) stays a plain paragraph. It shows while a pick is out and hides when the match lands, so a live region would only add a line the meta line already covers; each disabled row's title already says why it cannot jump (S144-U-189).
+- Guard: `tests/snapshot_panels/test_replay_meta_status_s144u963.py`. Cases:
+  - Chromium's own accessibility tree (CDP `Accessibility.getPartialAXTree`) gives the node role status, live polite, atomic true.
+  - A held pick's loading line and its loaded line are both exposed as status text, on the SAME node (a marker set before the pick is still on it after).
+  - A failed pick (404) exposes the retry line as status text on that node.
+  - Control: leaving the view (#home) and coming back records 0 mutations on the line and the same text.
+  - 3 red on the prior tree (role None; the loading and retry lines not exposed as status), the control and the ASCII check green before and after.
+- The live-half digest row for web/index.html is re-captured (markup text changed, no glyph).
+- 5-phase audit (headless, ?ui_mock=1#replay, MOCK_NORMAL_DRAFT_WIN loaded, 1920x920, 1920x1080 and 920x1280, measured with and without the two attributes on the same page): STRUCTURE the line's box identical with and without (420,146 1265x22 at 1920 wide; 265x65 at 920), no sideways page overflow at any size; TYPOGRAPHY 18 px, the same computed ink; HIT-TARGETS none added; ASCII 0 non-ASCII bytes added, 0 CR in the touched files; HIERARCHY unchanged (no stylesheet keys on role=status or aria-atomic). No MUST-FIX.
+- Reverses if: a writer starts replacing the meta node instead of its text (then the live region must move to a stable parent), or the view starts rewriting the line on re-entry (then the region would re-speak and the write must be skipped when the text is unchanged).
