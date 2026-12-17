@@ -4397,15 +4397,28 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // most" comparison across the top champs.
     const host = document.getElementById("home-week-list");
     if (!host) return;
-    host.innerHTML = "";
-    if (!rows || !rows.length) {
-      host.innerHTML = '<div class="home-empty">no games this week</div>';
-      return;
-    }
     // Round 2: top 3 (operator ruling, matches RECENT 3) - backend
     // already [:3]s; clamp guards stale/mock payloads, and maxGames
     // scales the bars over the shown set only.
-    const shown = rows.slice(0, 3);
+    const shown = Array.isArray(rows) ? rows.slice(0, 3) : [];
+    // S144-U-990: the Home tick re-paints from the same rows every 20 s.
+    // The chart is rebuilt only when the shown rows change; a reading
+    // position inside it survives a still tick. Any other writer of the
+    // list (the did-not-load line) replaces its first child, which re-arms
+    // the rebuild. A sig that cannot be taken rebuilds.
+    // Guard: tests/snapshot_panels/test_home_week_write_once_s144u990.py.
+    let sig = null;
+    try { sig = JSON.stringify(shown); } catch (_) { sig = null; }
+    if (sig !== null && host.firstChild && host.__rcWeekSig === sig
+        && host.__rcWeekFirst === host.firstChild) return;
+    host.__rcWeekSig = null;
+    host.innerHTML = "";
+    if (!shown.length) {
+      host.innerHTML = '<div class="home-empty">no games this week</div>';
+      host.__rcWeekSig = sig;
+      host.__rcWeekFirst = host.firstChild;
+      return;
+    }
     const maxGames = Math.max(1, ...shown.map(r => r.games || 0));
     for (const r of shown) {
       const row = document.createElement("div");
@@ -4460,6 +4473,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       row.append(name, games, kda, cs, grade);
       host.appendChild(row);
     }
+    host.__rcWeekSig = sig;
+    host.__rcWeekFirst = host.firstChild;
   }
   // R30: recent-form momentum verdict for the idle home headline - the
   // DIRECTION read home was missing (the old fallback was a decorative
