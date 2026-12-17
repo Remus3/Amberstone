@@ -3958,6 +3958,14 @@ _FUNC_OPEN = re.compile(
 _FUNC_LONE = re.compile(
     r"(?:function[ \t]+(" + _FUNC_NAME + r")(?:[ \t]*\([ \t]*\))?|("
     + _FUNC_NAME + r")[ \t]*\([ \t]*\))[ \t]*")
+# s197: _FUNC_LONE for a scan of a whole command. The same matches: every name
+# character can start a name, so a `NAME()` head is always found from its
+# word's first character. The lookbehind says so; without it a scan retried
+# each character of a long word (quadratic: 2.4 s for a 17000-character one).
+_FUNC_LONE_SCAN = re.compile(
+    r"(?:function[ \t]+(" + _FUNC_NAME + r")(?:[ \t]*\([ \t]*\))?|"
+    r"(?<!" + _FUNC_NAME[:-1] + r")("
+    + _FUNC_NAME + r")[ \t]*\([ \t]*\))[ \t]*")
 # S144-Q-331: a `{` group opener at the start of a statement.
 _GROUP_OPEN = re.compile(r"\{(?:[ \t]+|$)")
 # S144-Q-331: a statement-leading `}` that closes a group or a body.
@@ -4940,7 +4948,7 @@ def _func_self_redef_hint(command: str) -> bool:
     if _FUNC_SELF_REDEF.get() is not True:
         return False
     names = [match.group(1) or match.group(2)
-             for match in _FUNC_LONE.finditer(command)]
+             for match in _FUNC_LONE_SCAN.finditer(command)]
     return len(names) != len(set(names))
 
 
