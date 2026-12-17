@@ -397,3 +397,130 @@ test("S144-T-904: a fetch that throws synchronously degrades and never pins the 
     dom.restore();
   }
 });
+
+// --- S144-U-953: a mode with no answer yet paints its loading line --------
+
+function parked() {
+  const held = [];
+  const responder = (call) => new Promise((resolve, reject) => {
+    held.push({ call, resolve, reject });
+  });
+  return { held, responder };
+}
+
+test("S144-U-953: a mode pressed with its answer out paints its own loading line, aria-busy, not the left mode's chart", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const p = parked();
+  const f = stubFetch((call) => (call.url.includes("mode=sr") ? p.responder(call)
+    : reply(body())));
+  try {
+    mod.renderOpScore();
+    await settle();
+    assert.match(dom.mount.innerHTML, /op-svg/);
+    clickMode(dom.mount, "sr");
+    await settle();
+    assert.strictEqual(f.calls.length, 2, "SR is asked for once");
+    const html = dom.mount.innerHTML;
+    assert.match(html, /data-op-mode="sr" role="tab" aria-selected="true"/);
+    assert.doesNotMatch(html, /op-svg/, "the ARAM chart must not stay under the SR tab");
+    assert.doesNotMatch(html, /n=40/, "nor the ARAM caption");
+    assert.match(html, /aria-labelledby="bi-opscore-tab-sr" aria-busy="true"/);
+    assert.match(html, /class="op-empty op-loading">Loading SR OP-Score stats\.\.\.</);
+    p.held[0].resolve({ ok: true, status: 200, json: () => Promise.resolve(body({ mode: "sr" })) });
+    await settle();
+    assert.match(dom.mount.innerHTML, /op-svg/, "the SR answer replaces the loading line");
+    assert.doesNotMatch(dom.mount.innerHTML, /aria-busy|op-loading/);
+  } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-953: the first open paints the loading line, not a blank mount", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const p = parked();
+  const f = stubFetch(p.responder);
+  try {
+    mod.renderOpScore();
+    assert.match(dom.mount.innerHTML, /data-op-mode="aram" role="tab" aria-selected="true"/);
+    assert.match(dom.mount.innerHTML, /Loading ARAM OP-Score stats\.\.\./);
+    assert.match(dom.mount.innerHTML, /aria-busy="true"/);
+    const before = dom.mount.innerHTML;
+    mod.renderOpScore();
+    assert.strictEqual(f.calls.length, 1, "in flight: not stacked");
+    assert.strictEqual(dom.mount.innerHTML, before, "a repeat render keeps the loading line");
+    p.held[0].reject(new Error("net"));
+    await settle();
+    assert.match(dom.mount.innerHTML, /OP-Score stats unavailable\./, "a failure replaces the loading line");
+    assert.doesNotMatch(dom.mount.innerHTML, /aria-busy|op-loading/);
+  } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-953: a mode pressed back while its answer is still out paints loading again, without a second ask", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const p = parked();
+  const f = stubFetch((call) => (call.url.includes("mode=sr") ? p.responder(call)
+    : reply(body())));
+  try {
+    mod.renderOpScore();
+    await settle();
+    clickMode(dom.mount, "sr");
+    clickMode(dom.mount, "aram");
+    await settle();
+    assert.match(dom.mount.innerHTML, /data-op-mode="aram" role="tab" aria-selected="true"/);
+    assert.match(dom.mount.innerHTML, /op-svg/);
+    clickMode(dom.mount, "sr");
+    await settle();
+    assert.strictEqual(f.calls.filter((c) => c.url.includes("mode=sr")).length, 1);
+    assert.match(dom.mount.innerHTML, /data-op-mode="sr" role="tab" aria-selected="true"/);
+    assert.match(dom.mount.innerHTML, /Loading SR OP-Score stats\.\.\./);
+    assert.doesNotMatch(dom.mount.innerHTML, /op-svg/);
+  } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-953: a mode whose answer is past the TTL paints that answer while its refresh is out", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const savedNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  const p = parked();
+  let parkAram = false;
+  const f = stubFetch((call) => {
+    if (call.url.includes("mode=sr")) {
+      return reply(body({ mode: "sr", n_games: 77 }));
+    }
+    return parkAram ? p.responder(call) : reply(body());
+  });
+  try {
+    mod.renderOpScore();
+    await settle();
+    clickMode(dom.mount, "sr");
+    await settle();
+    assert.match(dom.mount.innerHTML, /n=77/);
+    now += 6 * 60 * 1000;
+    parkAram = true;
+    clickMode(dom.mount, "aram");
+    await settle();
+    assert.strictEqual(f.calls.filter((c) => !c.url.includes("mode=sr")).length, 2,
+      "the stale ARAM answer is refreshed");
+    const html = dom.mount.innerHTML;
+    assert.match(html, /data-op-mode="aram" role="tab" aria-selected="true"/);
+    assert.match(html, /op-svg/);
+    assert.match(html, /n=40/, "ARAM's own (stale) answer, not SR's n=77");
+    assert.doesNotMatch(html, /n=77|aria-busy|op-loading/);
+  } finally {
+    Date.now = savedNow;
+    f.restore();
+    dom.restore();
+  }
+});

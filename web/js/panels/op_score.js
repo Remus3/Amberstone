@@ -45,6 +45,15 @@
 // is aborted after _FETCH_TIMEOUT_MS, and a fetch that throws synchronously is
 // a failure, so neither can pin the in-flight flag for the page lifetime
 // (S144-T-904).
+//
+// Loading state (s144 uiux, S144-U-953, the S144-U-693 Game Length step).
+// A mode with no answer yet paints the strip (its tab selected) over
+// "Loading <MODE> OP-Score stats..." in an aria-busy tabpanel while its
+// request is out, and a mode whose answer is past the TTL paints that answer
+// while the refresh is out. Before, renderOpScore painted only a fresh
+// answer, so a pressed mode kept the LEFT mode's chart, caption and n under
+// the LEFT mode's selected tab until (if) the answer landed - up to the 20 s
+// timeout - and the first open was a blank mount for the same wait.
 
 import { escHtml, releaseBody } from '../lib/helpers.js';
 
@@ -159,9 +168,11 @@ function _modeBar() {
 // caption, or the empty / unavailable line - is the one tabpanel the mode
 // tabs control, labelled by the selected tab (a mode swaps the panel's
 // content; it does not show another panel).
-function _panel(inner) {
+// S144-U-953: a panel whose answer is still out says so (aria-busy).
+function _panel(inner, busy) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_mode}"` +
+    `${busy ? ' aria-busy="true"' : ''}>${inner}</div>`;
 }
 
 function _pickMode(v) {
@@ -356,6 +367,16 @@ function _degraded(key) {
   _show(_modeBar() + _panel(`<div class="op-empty">OP-Score stats unavailable.</div>`));
 }
 
+// S144-U-953: the line a mode with no answer yet paints while its request is
+// out. It shares the empty / unavailable lines' look (.op-empty) and is told
+// apart by .op-loading. The repaint gate is its own markup, so a repeat
+// render skips the rebuild and the answer (or the degraded line) replaces it.
+function _loading() {
+  _show(_modeBar() + _panel(
+    `<div class="op-empty op-loading">Loading ${_esc(_mode.toUpperCase())} ` +
+    `OP-Score stats...</div>`, true));
+}
+
 /** Render the OP Score tab. Idempotent - safe on every tab activation. */
 export function renderOpScore() {
   const mount = document.getElementById(_MOUNT);
@@ -363,8 +384,19 @@ export function renderOpScore() {
   const key = _key();
   const now = Date.now();
   const cached = _CACHE[key];
-  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) { _paint(cached); return; }
-  if (_INFLIGHT[key]) return;
+  // S144-U-953: an answer past the TTL still paints (the repaint gate skips
+  // an unchanged rebuild) while its refresh is out, so a mode pressed back to
+  // never shows the mode it left under its own selected tab.
+  if (cached) _paint(cached);
+  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
+  if (!_INFLIGHT[key]) _ask(key);
+  // S144-U-953: a mode with no answer paints now, not when (if) one lands,
+  // and a mode pressed back to while its answer is still out paints it too.
+  if (!cached) _loading();
+}
+
+// One request for `key` (the mode on screen when it was asked for).
+function _ask(key) {
   _INFLIGHT[key] = true;
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), _FETCH_TIMEOUT_MS) : null;
