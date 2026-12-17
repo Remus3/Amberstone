@@ -208,7 +208,11 @@ function _hideEmptyStatRows() {
 function renderStats(p) {
   if (!p) return;
   const $ = id => el(id);
-  const setv = (id, v) => { const e = $(id); if (e) e.textContent = v == null || v === "" ? "-" : v; };
+  // S144-U-980: write only changed words (every tick re-set ~90 plain-text spans).
+  const setv = (id, v) => {
+    const e = $(id), t = v == null || v === "" ? "-" : String(v);
+    if (e && e.textContent !== t) e.textContent = t;
+  };
   // LANING PHASE
   // Level row: "Ln - need X xp"
   if (p.level != null && p.xp_to_next != null) {
