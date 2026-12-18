@@ -82,18 +82,44 @@ _WAIT_TFT_FIELD = (
     " && document.body.dataset.ovxGame === 'tft'; }"
 )
 
+# S144-U-1026: the Comp Book card is the last TFT widget up. Its book is a fetch
+# of its own, and a ResizeObserver then fits its names to the slot in the frame
+# that first draws it (overlay_tft_comps.js _watchFit). A read between the two
+# gets no card, or one 11 to 14 px too tall; neither is ever drawn. Two frames
+# after the card is shown, that frame is over.
+_CARD_SHOWN = (
+    "() => { const w = document.getElementById('ovt-planner');"
+    " const c = w && w.querySelector('.ovc-card');"
+    " return !!c && !w.hidden && !c.hidden; }"
+)
+_TWO_FRAMES = (
+    "() => new Promise((r) =>"
+    " requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+)
+
+
+def wait_comp_book_fitted(page) -> None:
+    """Return once the Comp Book pick card is shown and fitted to its slot."""
+    page.wait_for_function(_CARD_SHOWN, timeout=10_000)
+    page.evaluate("() => document.fonts.ready.then(() => true)")
+    page.evaluate(_TWO_FRAMES)
+
+
 _VITALS_JS = """() => Object.fromEntries(Array.from(
   document.querySelectorAll('#ovt-hud .ovt-cell[data-k]')).map(c =>
   [c.dataset.k, c.querySelector('.ovt-val').textContent]))"""
 
 
 def _open(pw_browser, mock_server, mode: str, scale: str = "1080p",
-          health: list | None = None, states: list | None = None):
+          health: list | None = None, states: list | None = None,
+          init: str | None = None):
     viewport, extra = _SCALES[scale]
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport=viewport)
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if init is not None:
+        page.add_init_script(init)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     if health is not None:
@@ -129,7 +155,7 @@ def _open(pw_browser, mock_server, mode: str, scale: str = "1080p",
         timeout=10_000,
     )
     page.wait_for_function(_WAIT_TFT_FIELD, timeout=10_000)
-    page.evaluate("() => document.fonts.ready.then(() => true)")
+    wait_comp_book_fitted(page)
     return ctx, page, errors
 
 
@@ -224,6 +250,40 @@ def test_tft_overlay_mock_states_share_one_geometry(
     assert set(boxes["tft"]) == _TFT_FIELD, boxes
     assert all(r[2] > r[0] and r[3] > r[1] for r in boxes["tft"].values())
     assert boxes["tft"] == boxes["tft_live"], json.dumps(boxes)
+
+
+# S144-U-1026: the Comp Book fetch answered 600 ms late, so the card is shown
+# long after the vitals are. Without the opener's own wait that gap is a few
+# ms wide, which is why the geometry test above was red on about half its runs.
+_LATE_BOOK = """(() => {
+  const real = window.fetch;
+  window.fetch = (url, ...rest) => String(url).includes('tft_compbook.json')
+    ? new Promise((ok) => setTimeout(ok, 600)).then(() => real(url, ...rest))
+    : real(url, ...rest);
+})()"""
+
+
+@pytest.mark.parametrize("scale", sorted(_SCALES))
+def test_the_opener_returns_a_shown_and_fitted_comp_book_card(
+    scale, mock_server, pw_browser
+):
+    """S144-U-1026: a card that lands late is still read shown and fitted."""
+    ctx, page, errors = _open(pw_browser, mock_server, "tft", scale, init=_LATE_BOOK)
+    try:
+        assert set(page.evaluate(_VISIBLE_WIDGETS_JS)) == _TFT_FIELD
+        m = page.evaluate(
+            "(sel) => { const w = document.querySelector(sel);"
+            " return { over: w.scrollHeight - w.clientHeight,"
+            "          cut: w.querySelectorAll('.ovc-cut:not([hidden])').length }; }",
+            _PLANNER)
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
+    # cut >= 1: this comp has more names than the slot holds in the stub font,
+    # so an unfitted card would run over - the check cannot pass idle
+    assert m["over"] <= 0, m
+    assert m["cut"] >= 1, m
 
 
 def test_tft_overlay_round_feed_paints_the_lobby_widget(mock_server, pw_browser):

@@ -9541,3 +9541,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Guard: tests/snapshot_panels/test_overlay_aram_grid_tight_rows_s144u1025.py, 9 of its 11 cases red on the old code; the mark's rule is pinned in web/js/lib/overlay_layout.test.mjs.
 - 5-phase audit (old code against new, 1280x720, 1366x768, 1920x920, 1920x1080 and 2560x1440; sr, arena and two ARAM rosters; real Segoe UI): STRUCTURE - only the grid's bottom edge moved, up; no page or grid overflow, no page errors. TYPOGRAPHY - sizes, weights and colours unchanged. HIT-TARGETS - the grid has no control. ASCII - no non-ASCII byte added; the css_panels and js_lib digests were re-captured. HIERARCHY - checked on a capture of the grid: each champion still reads as one row, and the triangle leads each chip.
 - Reverses if: a chip's type size or label grows so that compact rows no longer fit 388 px, the bottom-row cues move, or the operator prefers boxed chips over seeing every row.
+
+### S144-U-1026 (s144 uiux cycle 955, 2026-12-18) - two TFT overlay tests read the Comp Book card before it was fitted
+
+- Filed by cycle 954: test_tft_overlay_active_match.py's one-geometry test was red on about half its runs, with the Comp Book card ending at y 1050, 1053 or 1064.
+- Cause: the test, not the card. The card's book is a fetch of its own, so it is shown a few ms after the vitals the opener waited for. A ResizeObserver then fits its names to the slot (S144-U-1017) in the frame that first draws it. A read before that gets no card, or one at the full 228 px slot (y 1064).
+- The player should never see the unfitted card. Sampled after layout and just before paint (headless Chromium, 1920x1080 and 2560x1440, 80 loads, half in the stub font and half in Segoe UI): no sampled frame held an unfitted card, and each font and size always settled at one height. In the stub font those are 1053 and 1050. In Segoe UI they are 1050 and 1064, where every name fits at 2560x1440.
+- Fix (tests only): `wait_comp_book_fitted` waits for the card to be shown, then for two frames. The shared opener uses it, and so does test_tft_unavailable_mock_none_block_s144u811.py, which had the same early read.
+- Measured, old wait: the one-geometry test failed 6 of 12 and the s144u811 overlay test 6 of 40. New wait: 0 of 40 each.
+- Guard: test_the_opener_returns_a_shown_and_fitted_comp_book_card answers the book 600 ms late, so it fails on the old opener every time (12 of 12).
+- Ruling: a test that reads the TFT overlay's boxes waits for the Comp Book card as well as the vitals.
+- Reverses if: the card's book stops being a separate fetch, or a fitted card is measured changing height after it is drawn.
