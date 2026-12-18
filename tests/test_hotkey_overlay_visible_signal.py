@@ -71,10 +71,13 @@ def test_signal_writes_advancing_epoch(tmp_path, monkeypatch):
     assert second >= first, "epoch must not go backwards on a second press"
 
 
-def test_signal_never_raises_on_bad_path(monkeypatch):
+def test_signal_never_raises_on_bad_path(tmp_path, monkeypatch, caplog):
+    # A file as the parent folder fails the write on every OS.
+    blocker = tmp_path / "blocker"
+    blocker.write_text("", encoding="ascii")
     monkeypatch.setattr(
-        hk,
-        "VISIBLE_TOGGLE_SIGNAL_FILE",
-        str(Path("Z:/nonexistent/overlay_visible_toggle.txt")),
+        hk, "VISIBLE_TOGGLE_SIGNAL_FILE", str(blocker / "overlay_visible_toggle.txt")
     )
-    hk.signal_overlay_visible_toggle()  # must not raise
+    with caplog.at_level("WARNING", logger="rc.hotkey"):
+        hk.signal_overlay_visible_toggle()  # must not raise
+    assert "signal failed" in caplog.text

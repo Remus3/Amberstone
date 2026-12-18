@@ -40,12 +40,16 @@ def test_signal_writes_advancing_epoch(tmp_path, monkeypatch):
     assert second >= first, "epoch must not go backwards on a second press"
 
 
-def test_signal_never_raises_on_bad_path(monkeypatch):
-    # Point at an unwritable directory path -> swallowed, no raise.
+def test_signal_never_raises_on_bad_path(tmp_path, monkeypatch, caplog):
+    # A file as the parent folder fails the write on every OS.
+    blocker = tmp_path / "blocker"
+    blocker.write_text("", encoding="ascii")
     monkeypatch.setattr(
-        hk, "PANEL_CYCLE_SIGNAL_FILE", str(Path("Z:/nonexistent/overlay_panel_cycle.txt"))
+        hk, "PANEL_CYCLE_SIGNAL_FILE", str(blocker / "overlay_panel_cycle.txt")
     )
-    hk.signal_overlay_panel_cycle()  # must not raise
+    with caplog.at_level("WARNING", logger="rc.hotkey"):
+        hk.signal_overlay_panel_cycle()  # must not raise
+    assert "signal failed" in caplog.text
 
 
 def test_panel_cycle_hotkey_registered():
