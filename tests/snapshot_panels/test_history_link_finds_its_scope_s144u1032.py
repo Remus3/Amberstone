@@ -258,9 +258,9 @@ def test_a_scope_picked_while_the_link_is_looking_wins(history):
     _, match = _newest(scopes, "prior_season")
     view = history(scopes)
     view.hold.add("season")
-    view.open(_TS_KEY, match["timestamp"])
+    # Listen before opening: the page may ask for the season before open() is back.
     with view.page.expect_request("**/api/history?scope=season"):
-        pass
+        view.open(_TS_KEY, match["timestamp"])
     view.page.click("#history-scope-tabs .view-tab[data-scope='all']")
     view.wait(_OLD[:10], "#history-session-list")
     for route in view.held:
