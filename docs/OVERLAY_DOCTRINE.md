@@ -311,6 +311,8 @@ block; `overlayPhaseFromState`):
   with no feed is then still the game (`nextOverlayPhase`, `liveFeedHeld`). The
   widgets that draw from the block keep its last reading for 15 s (`liveFeedBlock`),
   also when the phase drops on the same tick.
+  TFT has no feed: when the LCU read drops, the last round file (board, lobby,
+  placement) is kept for the same 15 s (`holdTftRound`).
 - post-game: `WaitingForStats`, `PreEndOfGame`, `EndOfGame`, `TerminatedInError`. It
   holds across an LCU blink while the feed still answers (`nextOverlayPhase`).
 - unknown: no phase and no feed. Gates nothing, so a late poll never blinks a panel

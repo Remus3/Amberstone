@@ -104,7 +104,7 @@ import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
-import { noteLiveFeed, liveFeedBlock, liveMatchPhase } from './lib/live_directive_gate.js';
+import { noteLiveFeed, liveFeedBlock, liveMatchPhase, holdTftRound } from './lib/live_directive_gate.js';
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -9064,7 +9064,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           onHealth({ type: "health", source: "health-http", payload: hp });
         }
         if (stResp.ok) {
-          const st = await stResp.json();
+          const st = holdTftRound(await stResp.json());  // S144-U-1010: a TFT LCU blink
           const fileMode = st.mode_key || "client";
           // The "coach" sub-object is the state envelope's payload -
           // contains action, immediate, kda, augments, item_build, etc.
@@ -9141,7 +9141,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       } catch (_) { return; }
       es.onmessage = (ev) => {
         try {
-          const st = JSON.parse(ev.data);
+          const st = holdTftRound(JSON.parse(ev.data));  // S144-U-1010
           if (!st) return;
           state.lastSseTs = Date.now();
           if (!sseGate.changed(ev.data)) return;  // identical heartbeat/dupe
@@ -9195,7 +9195,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const init = ctl ? { cache: "no-store", signal: ctl.signal }
                        : { cache: "no-store" };
       const r = await fetch("/api/state", init).then(releaseUnlessOk);  // RM-2174
-      return r.ok ? await r.json() : null;
+      return r.ok ? holdTftRound(await r.json()) : null;  // S144-U-1010
     } finally {
       if (timer !== null) clearTimeout(timer);
     }

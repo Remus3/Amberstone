@@ -187,6 +187,60 @@ function liveFeedBlock(state, nowMs = Date.now()) {
   return liveFeedHeld(state) || _blinkHeld(state, nowMs) ? _feedBlock : raw;
 }
 
+// S144-U-1010 - the coach keys the server fills from the TFT round file, the
+// mirror of _TFT_STANDALONE_COACH_FILL in dashboard/_state_builder.py.
+const TFT_ROUND_KEYS = Object.freeze(["health", "hp", "game_time_s", "game_time",
+  "standing", "board_size", "board_str", "players_alive", "tft_board",
+  "tft_players", "tft_as_of"]);
+let _tftRow = null;  // { liveclient, coach, atMs } of the last row with a round file
+
+const _isRow = (v) => _isNonEmptyObject(v) && !Array.isArray(v);
+const _hasRows = (v) => Array.isArray(v) && v.length > 0;
+const _isBlankValue = (v) => v === null || v === undefined || v === "" || v === 0
+  || (typeof v === "object" && Object.keys(v).length === 0);
+
+/**
+ * S144-U-1010 - the /api/state row the page draws. TFT has no :2999: the server
+ * builds its live block from the round file only while the LCU snapshot says a
+ * TFT match is running, so one dropped snapshot served liveclient {} and the raw
+ * coach file. The board, the lobby and the placement went away mid-game and the
+ * dashboard said the client had not written its first round yet.
+ * A TFT row with a blank phase and no live block is answered with the last round
+ * file for FEED_HOLD_MS. A fresh coach value wins, as on the server; a coach file
+ * the server had called stale stays out. coach.tft_live and the phase stay as
+ * served. A definite phase with no live block ends the hold. main.js passes every
+ * /api/state row through here first; any other row comes back as it is.
+ * Guards: tft_round_hold.test.mjs, tests/snapshot_panels/
+ * test_tft_round_file_rides_out_lcu_blink_s144u1010.py.
+ *
+ * @param {object|null} st - one /api/state envelope; never mutated.
+ * @param {number} [nowMs] - the clock, for tests.
+ * @returns {object|null}
+ */
+function holdTftRound(st, nowMs = Date.now()) {
+  if (!_isRow(st)) return st;
+  const tft = st.mode_key === "tft";
+  if (tft && _isRow(st.liveclient)) {
+    const lc = st.liveclient;
+    _tftRow = _hasRows(lc.board) || _hasRows(lc.players)
+      ? { liveclient: lc, coach: _isRow(st.coach) ? st.coach : {}, atMs: nowMs } : null;
+    return st;
+  }
+  if (!_blankPhase(st)) {
+    _tftRow = null;
+    return st;
+  }
+  const age = _tftRow ? nowMs - _tftRow.atMs : -1;
+  if (!tft || age < 0 || age >= FEED_HOLD_MS) return st;
+  const held = _tftRow.coach;
+  const coach = { ...(held.coach_stale || !_isRow(st.coach) ? held : st.coach) };
+  for (const k of TFT_ROUND_KEYS) {
+    if (_isBlankValue(coach[k]) && !_isBlankValue(held[k])) coach[k] = held[k];
+  }
+  if (_isRow(st.coach) && "tft_live" in st.coach) coach.tft_live = st.coach.tft_live;
+  return { ...st, liveclient: _tftRow.liveclient, coach };
+}
+
 /**
  * True when a game is actually running.
  *
@@ -261,9 +315,9 @@ function directivesAllowed(state) {
 // browser, CommonJS for the node-run test. The browser never sees `module`.
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { isLiveGame, directivesAllowed, withoutLiveDirectives,
-    noteLiveFeed, liveFeedHeld, liveFeedBlock, liveMatchPhase, FEED_HOLD_MS,
+    noteLiveFeed, liveFeedHeld, liveFeedBlock, liveMatchPhase, holdTftRound, FEED_HOLD_MS,
     GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };
 }
 export { isLiveGame, directivesAllowed, withoutLiveDirectives,
-  noteLiveFeed, liveFeedHeld, liveFeedBlock, liveMatchPhase, FEED_HOLD_MS,
+  noteLiveFeed, liveFeedHeld, liveFeedBlock, liveMatchPhase, holdTftRound, FEED_HOLD_MS,
   GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };
