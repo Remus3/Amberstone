@@ -88,6 +88,9 @@ MISSED_POLL_GAP_S = 1.9
 MAX_POLL_GAP_S = 0.3
 LAT_SLACK_S = 0.25
 NEW_CAPTURE_DEADLINE_S = 3.0
+# An epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses most
+# times outside it, Linux converts them, so the check is explicit (RM-2211).
+_EPOCH_MAX_S = 32_503_680_000.0
 
 _LOG = _REPO / "logs" / "lcu_agent.log"
 _CMD_RE = re.compile(
@@ -96,14 +99,21 @@ _CMD_RE = re.compile(
 
 def parse_bench_swap_events(log_text: str) -> list[dict]:
     """Every ``[cmd] bench_swap`` / ``[cmd-exc] bench_swap`` line as
-    {"t": epoch seconds (local asctime), "ok": bool, "result": raw text}."""
+    {"t": epoch seconds (local asctime), "ok": bool, "result": raw text}.
+
+    A line whose stamp is not a real time, or is outside 1970-3000, is dropped."""
     out = []
     for line in log_text.splitlines():
         m = _CMD_RE.match(line.strip("\r"))
         if not m:
             continue
         stamp, ms, result = m.groups()
-        t = time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M:%S")) + int(ms) / 1000.0
+        try:
+            t = time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M:%S")) + int(ms) / 1000.0
+        except (OverflowError, ValueError):
+            continue
+        if not 0 <= t < _EPOCH_MAX_S:
+            continue
         out.append({"t": t, "ok": "'ok': True" in result, "result": result})
     return out
 

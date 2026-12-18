@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import time
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 from tools import gated_bench_swap_probe as p
 
@@ -38,6 +40,36 @@ class TestParse(unittest.TestCase):
         ev = p.parse_bench_swap_events(
             "2026-10-25 03:00:00,000 INFO   [cmd] bench_swap -> {'ok': True}\r\n")
         self.assertEqual(len(ev), 1)
+
+
+class TestMalformedStamp(unittest.TestCase):
+    """S144-Q-510: one bad stamp drops its own line, never the whole report."""
+
+    GOOD = "2026-10-25 03:00:00,250 INFO   [cmd] bench_swap -> {'ok': True, 'err': None}"
+
+    @staticmethod
+    def _line(stamp):
+        return f"{stamp},000 INFO   [cmd] bench_swap -> {{'ok': True, 'err': None}}"
+
+    def test_a_bad_stamp_drops_only_its_own_line(self):
+        want = p.parse_bench_swap_events(self.GOOD)
+        self.assertEqual(len(want), 1)
+        for stamp in ("2026-13-45 00:00:00", "2026-02-30 10:00:00", "0000-01-01 00:00:00",
+                      "0001-01-01 00:00:00", "1960-01-01 00:00:00", "9999-12-31 23:59:59"):
+            with self.subTest(stamp=stamp):
+                bad = self._line(stamp)
+                self.assertIsNotNone(p._CMD_RE.match(bad), "the fixture line must parse")
+                text = "\n".join([bad, self.GOOD, bad])
+                self.assertEqual(p.parse_bench_swap_events(text), want)
+
+    def test_the_epoch_window_is_the_tools_own(self):
+        # RM-2211: Linux converts what Windows refuses, so the stub accepts anything.
+        for epoch, kept in ((-1e10, 0), (-1.0, 0), (0.0, 1), (1_793_000_000.0, 1),
+                            (32_503_679_999.0, 1), (32_503_680_000.0, 0), (1e11, 0)):
+            stub = SimpleNamespace(mktime=lambda _t, e=epoch: e, strptime=time.strptime)
+            with self.subTest(epoch=epoch), mock.patch.object(p, "time", stub):
+                ev = p.parse_bench_swap_events(self._line("2026-10-25 03:00:00"))
+                self.assertEqual([e["t"] for e in ev], [epoch] * kept)
 
 
 class TestCaptureRows(unittest.TestCase):
