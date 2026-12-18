@@ -101,6 +101,11 @@ Pointers: open work -> `ROADMAP.md` + `BACKLOG.md`; recent sessions -> `WAKEUP_N
 
 ---
 
+2142. DONE 2026-12-17 (s198 + /done) - **Session 198: read the s197 push and dispatch CI, filed each red as an RM row.**
+ - Push ci 50034234926 had 1 red; dispatched full ci 50034256033 had 3 reds. Filed RM-2210 (tests/test_token_stays_on_loopback_s197.py collection error on Linux: module-level ctypes.WinDLL in tools/hotkey_listener.py; the ONLY push-run red), RM-2211 (3 platform time-range failures), RM-2212 (21 hosted-Linux layout / contrast failures), RM-2213 (7 tooltip_child_under_pointer failures). Nothing fixed, no _KNOWN_BROKEN baseline touched (ROADMAP commit `1fd35aef11`).
+ - bot_merge_check clean (0 commits since 633fefc65b). Inbox: 0 pending ORDER / FIX / RULING; MAIN still has not replied to RM-2137 or the gitlock / claims-log FIXes.
+ - /done: ROADMAP.md read 96 percent of budget; 13 closed [x] rows moved VERBATIM to docs/ROADMAP_HISTORY.md (now 89.8 percent). Decision (main, recorded): the next session fixes RM-2210 forward first (only push-run red), root cause first and TDD, then triages RM-2211..RM-2213.
+
 2141. DONE 2026-12-17 (s197 + /done) - **Session 197: kit v38 adopted, lanes restarted, 944 commits landed on main, token leak fixed, RM-2205 read out.**
  - Operator words: "continue headless background lanes" (2026-12-15); "frozen yes" (2026-12-16), which approves `core/moon_proxy.py` for the token fix only. The DS halt question was put to the operator and not answered, so S144_DS_STOP stays.
  - Kit v38 `d1c9f94a92` (RM-2206 closed), with the RM id pin `2a32e799db` and the CLI pin `282419746e` (2.1.348, later 2.1.351). ONE ANSWER delivered to MAIN 1/1, sha256 0b051ee4d9c9884a3b5806377331b885120f8a73ee372089ae0f6b695426e321, tracked copy `f431e8c9ac`.
