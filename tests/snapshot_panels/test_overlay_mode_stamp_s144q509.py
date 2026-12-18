@@ -11,9 +11,14 @@ below now serve the mode and wait for the stamp (_mock_mode.py).
 Each case runs one sweep's own loader and reads the stamp as the loader closes
 its page, so the stamp is the one the sweep's read saw.
 """
+import inspect
+
 import pytest
 from playwright.sync_api import BrowserContext, Page
 
+from tests.snapshot_panels import (
+    test_overlay_aram_balance_contrast as aram_balance,
+)
 from tests.snapshot_panels import (
     test_overlay_build_delta_contrast as build_delta,
 )
@@ -30,6 +35,7 @@ from tests.snapshot_panels import (
 from tests.snapshot_panels import (
     test_overlay_hotkey_hint_contrast as hotkey_hint,
 )
+from tests.snapshot_panels import test_overlay_hotkey_hints as hotkey_hints
 from tests.snapshot_panels import (
     test_overlay_hidden_display_contract as hidden_display,
 )
@@ -108,3 +114,53 @@ def test_the_inside_frame_sweep_reads_a_stamped_page(
     inside_frame.test_no_widget_content_overhangs_its_frame(
         mock_server, pw_browser, mode)
     assert stamps == [stamp], (mode, stamps)
+
+
+@pytest.mark.parametrize(("state", "overlay"), [("loaded", True),
+                                                ("unavailable", True),
+                                                ("loaded", False)])
+def test_the_aram_balance_sweep_reads_a_stamped_page(
+        state, overlay, stamps, mock_server, pw_browser):
+    aram_balance._measure(mock_server, pw_browser, "hextech", state, overlay)
+    assert stamps == ["aram"], (state, overlay, stamps)
+
+
+@pytest.mark.parametrize("mode", ["sr", "aram", "arena", "tft"])
+def test_the_hotkey_hint_field_read_is_stamped(
+        mode, stamps, mock_server, pw_browser):
+    hotkey_hints.test_every_interactive_widget_shows_its_hotkey(
+        mode, mock_server, pw_browser)
+    assert stamps == [mode], (mode, stamps)
+
+
+# Every other page test of that file opens one Summoner's Rift page.
+_HINT_PAGE_TESTS = [
+    name for name, fn in vars(hotkey_hints).items()
+    if name.startswith("test_") and name != "test_hint_audit_capture"
+    and list(inspect.signature(fn).parameters) == ["mock_server",
+                                                   "pw_browser"]]
+
+
+def test_the_hotkey_hint_page_tests_were_found():
+    assert "test_field_init_hydrates_from_the_shell" in _HINT_PAGE_TESTS
+    assert "test_hint_obeys_the_doctrine_tiers" in _HINT_PAGE_TESTS
+
+
+@pytest.mark.parametrize("name", _HINT_PAGE_TESTS)
+def test_the_hotkey_hint_page_tests_read_a_stamped_page(
+        name, stamps, mock_server, pw_browser):
+    getattr(hotkey_hints, name)(mock_server, pw_browser)
+    assert stamps == ["sr"], (name, stamps)
+
+
+def test_the_hotkey_hint_audit_reads_stamped_pages(
+        stamps, mock_server, pw_browser):
+    hotkey_hints.test_hint_audit_capture(mock_server, pw_browser)
+    assert stamps == ["sr", "aram", "arena", "tft"], stamps
+
+
+def test_the_hotkey_hint_panel_set_sweep_reads_a_stamped_page(
+        stamps, mock_server, pw_browser):
+    hotkey_hints.test_panel_sets_change_no_widget(
+        "build", mock_server, pw_browser)
+    assert stamps == ["sr"], stamps

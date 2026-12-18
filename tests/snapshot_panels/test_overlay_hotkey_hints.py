@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_view import SCREENSHOTS, _open_overlay
 
@@ -81,6 +82,16 @@ _READ_HINT = """
 """
 
 
+def _open_stamped(pw_browser, mock_server, mode="sr", extra=""):
+    """_open_overlay on one mode's fixture, stamped with that mode (S144-Q-526).
+    The mock page stamps tft by itself; a League page needs the state."""
+    ctx, page, errors = _open_overlay(
+        pw_browser, mock_server, query=f"?ui_mock=1&mode={mode}&overlay=1{extra}",
+        state=None if mode == "tft" else mode_state(mode))
+    wait_for_mode(page, mode)
+    return ctx, page, errors
+
+
 def _authority():
     """The bindings as the authorities spell them, read off disk."""
     state = SHELL_STATE.read_text(encoding="utf-8")
@@ -127,9 +138,7 @@ def test_every_interactive_widget_shows_its_hotkey(mode, mock_server, pw_browser
     """The ACCEPT line, per game family fixture. Reads the field; a widget with
     controls and no hint fails, whichever list it was left off."""
     want = _authority()
-    ctx, page, errors = _open_overlay(
-        pw_browser, mock_server, query=f"?ui_mock=1&mode={mode}&overlay=1"
-    )
+    ctx, page, errors = _open_stamped(pw_browser, mock_server, mode)
     try:
         page.wait_for_selector("#w-launcher > .ovx-hotkey-hint", state="attached", timeout=5_000)
         if mode == "tft":
@@ -189,7 +198,7 @@ def test_every_interactive_widget_shows_its_hotkey(mode, mock_server, pw_browser
 def test_field_init_hydrates_from_the_shell(mock_server, pw_browser):
     """The default path: a shell bridge present at boot, nothing called by hand.
     The test above drives the map; this one drives initOverlayLayout's own wire."""
-    mock_server._store["data"] = {}
+    mock_server._store["data"] = mode_state("sr")
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080}
     )
@@ -203,6 +212,7 @@ def test_field_init_hydrates_from_the_shell(mock_server, pw_browser):
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=sr&overlay=1",
                   wait_until="domcontentloaded", timeout=15_000)
+        wait_for_mode(page, "sr")
         page.wait_for_function(
             "(document.querySelector('#w-launcher > .ovx-hotkey-hint') || {}).textContent"
             " === 'Ctrl+Alt+Q'",
@@ -217,7 +227,7 @@ def test_field_init_hydrates_from_the_shell(mock_server, pw_browser):
 def test_a_registered_widget_names_its_hotkey(mock_server, pw_browser):
     """The registerOverlayWidget call is the TFT-14 planner's hook; an extra with controls
     declares its reminder, and an unknown action gets none."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         result = page.evaluate(
             """async () => {
@@ -243,7 +253,7 @@ def test_a_registered_widget_names_its_hotkey(mock_server, pw_browser):
 def test_a_control_added_to_a_listed_out_widget_reddens_the_detector(mock_server, pw_browser):
     """Positive control for the guard above: the detector must SEE a new control,
     or an empty detection would pass it for ever."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         page.evaluate(
             "() => { const b = document.createElement('button');"
@@ -261,7 +271,7 @@ def test_a_control_added_to_a_listed_out_widget_reddens_the_detector(mock_server
 def test_hint_survives_a_renderer_rebuild(mock_server, pw_browser):
     """Renderers rebuild these mounts (innerHTML), which drops the hint exactly as
     it drops the drag handle; the place pass re-adds one, never two."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         page.wait_for_selector("#am-pane-ovds > .ovx-hotkey-hint", state="attached", timeout=10_000)
         page.evaluate(
@@ -299,7 +309,7 @@ def test_hint_survives_a_renderer_rebuild(mock_server, pw_browser):
 def test_hint_never_takes_a_click_and_never_grows_a_target(mock_server, pw_browser):
     """HIT-TARGETS + click-through: pointer-events none, not a zone, and the
     launcher square keeps its 34x34 box with the hint beside it."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         page.wait_for_selector("#w-launcher > .ovx-hotkey-hint", state="attached", timeout=5_000)
         for sel in ("#w-launcher", "#view-active-match .am-pane-build"):
@@ -328,7 +338,7 @@ def test_hint_obeys_the_doctrine_tiers(mock_server, pw_browser):
     """TYPOGRAPHY + HIERARCHY: the overlay's own small token, neutral ink dimmer
     than a head, no motion, no red. Rule 3 + section 6: no text to read in a fight,
     so the widget-level hint sheds, and the chip keys stay."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         page.wait_for_selector(
             "#view-active-match .am-pane-build > .ovx-hotkey-hint", state="attached", timeout=10_000
@@ -358,7 +368,7 @@ def test_hint_obeys_the_doctrine_tiers(mock_server, pw_browser):
 def test_hint_reads_the_live_binding_from_the_bridge(mock_server, pw_browser):
     """The hint is not a literal: a binding the shell reports is what paints, so a
     future rebind reaches it. A garbage reply keeps the fallback."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         page.wait_for_selector("#w-launcher > .ovx-hotkey-hint", state="attached", timeout=5_000)
         result = page.evaluate(
@@ -400,7 +410,7 @@ def test_a_rebind_reaches_every_reminder_and_the_menu(mock_server, pw_browser):
     from tests.snapshot_panels.test_overlay_launcher_menu import _MENU_READY, _TAP_LAUNCHER
 
     old = _authority()
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         page.wait_for_selector("#w-launcher > .ovx-hotkey-hint", state="attached", timeout=5_000)
         page.wait_for_selector("#ovset #ovset-panelset", state="attached", timeout=10_000)
@@ -456,9 +466,8 @@ def test_panel_sets_change_no_widget(panelset, mock_server, pw_browser):
     body[data-panelset] and no CSS rule keys off it, so the panes the sets once
     gated paint in every set. If a set ever gates a widget again this goes red, and
     the key earns its row back."""
-    ctx, page, errors = _open_overlay(
-        pw_browser, mock_server, query=f"?ui_mock=1&mode=sr&overlay=1&panelset={panelset}"
-    )
+    ctx, page, errors = _open_stamped(
+        pw_browser, mock_server, extra=f"&panelset={panelset}")
     try:
         # Positive control: the parameter really landed.
         assert page.evaluate("document.body.dataset.panelset") == panelset
@@ -496,7 +505,7 @@ def test_launcher_menu_lists_the_bindings(mock_server, pw_browser):
     want = _authority()
     from tests.snapshot_panels.test_overlay_launcher_menu import _MENU_READY, _TAP_LAUNCHER
 
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_stamped(pw_browser, mock_server)
     try:
         page.wait_for_selector("#w-launcher", timeout=5_000)
         assert page.evaluate(_TAP_LAUNCHER) is True
@@ -555,11 +564,8 @@ def test_hint_audit_capture(mock_server, pw_browser):
     the launcher's stays in its gap (above the ON/OFF icon at design y 72, left of
     the TFT vitals at design x 70). ASCII. HIERARCHY: it covers no widget text."""
     captures = {}
-    for label, query in (("sr", "?ui_mock=1&mode=sr&overlay=1"),
-                         ("aram", "?ui_mock=1&mode=aram&overlay=1"),
-                         ("arena", "?ui_mock=1&mode=arena&overlay=1"),
-                         ("tft", "?ui_mock=1&mode=tft&overlay=1")):
-        ctx, page, errors = _open_overlay(pw_browser, mock_server, query=query)
+    for label in ("sr", "aram", "arena", "tft"):
+        ctx, page, errors = _open_stamped(pw_browser, mock_server, label)
         try:
             page.wait_for_selector("#w-launcher > .ovx-hotkey-hint", state="attached", timeout=5_000)
             if label != "tft":
