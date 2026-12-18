@@ -775,14 +775,34 @@ _ITEM_FETCHES = frozenset({"get", "pop", "popleft", "popitem", "setdefault",
 _VIEW_METHODS = frozenset({"values", "items", "keys", "copy"})
 _COPY_CALLS = frozenset({"list", "tuple", "set", "frozenset", "sorted", "reversed",
                          "iter", "enumerate", "zip", "dict", "deque",
-                         "OrderedDict", "copy", "deepcopy"})
+                         "OrderedDict", "copy", "deepcopy", "chain"})
 _KEYWORD_CTORS = frozenset({"dict", "OrderedDict"})
-_COPY_MODULES = frozenset({"builtins", "collections", "copy"})
+_COPY_MODULES = frozenset({"builtins", "collections", "copy", "itertools"})
 
 
 def _either(exprs):
     """S144-Q-502: one expression that may be any of `exprs`."""
     return exprs[0] if len(exprs) == 1 else ast.BoolOp(op=ast.Or(), values=exprs)
+
+
+def _item_fetch(call):
+    """S144-Q-502: what an item fetch `call` hands back, as an expression: an
+    element of its container or its default (`d.get(k, v)`, `xs.pop()` and
+    `d.setdefault(k, v)` are `d[0] or v`, `next(it, v)` is `it[0] or v`), the
+    key or index not read. S144-Q-503: one called off a container class
+    (`dict.get(d, k, v)`) takes its container first; the class itself is
+    still read too, as it may be a local or attribute of that spelling.
+    None for any other expression."""
+    if not isinstance(call, ast.Call):
+        return None
+    f, args = call.func, call.args
+    if isinstance(f, ast.Attribute) and f.attr in _ITEM_FETCHES:
+        if _is_container_class(f.value) and args:
+            return _either([_element_of(f.value), _element_of(args[0]), *args[1:3]])
+        return _either([_element_of(f.value), *args[1:2]])
+    if isinstance(f, ast.Name) and f.id == "next" and args:
+        return _either([_element_of(args[0]), *args[1:2]])
+    return None
 
 
 def _fetched(expr):
@@ -792,16 +812,18 @@ def _fetched(expr):
     a view of `xs` is `xs` itself.
 
     - `(p := v)` is `v`;
-    - `d.get(k, v)`, `xs.pop()`, `d.setdefault(k, v)` are `d[0] or v`, the key
-      or index not read, and `next(it, v)` is `it[0] or v`;
-    - `d.values()`, `d.items()`, `xs.copy()` are the receiver;
+    - an item fetch is an element or the default (`_item_fetch`);
+    - `d.values()`, `d.items()`, `xs.copy()` are the receiver (S144-Q-503:
+      `dict.values(d)` is `d`);
     - `list(xs)`, `enumerate(xs)`, `zip(xs, ys)`, `copy.copy(xs)` are `xs`
-      (or `ys`), and `dict(xs, a=v)` is `xs or [v]`.
+      (or `ys`), and `dict(xs, a=v)` is `xs or [v]`;
+    - S144-Q-503: `chain(xs, ys)` is `xs or ys`, `filter(g, xs)` is `xs`, and
+      a `map` of a fetch method (`map(d.get, ks)`) holds elements of `d`.
 
     Anything else, and a copy of nothing (`list()`), is `expr` itself. The
     names are read as spelled, so a local `list` is read as the builtin: the
-    safe side. Residuals: `filter`, `map`, `itertools.chain` and a value a
-    helper's `return` hands back."""
+    safe side. Residuals: any other `map`, an alias of a fetch method
+    (`g = d.get; g('a')`) and a value a helper's `return` hands back."""
     while True:
         if isinstance(expr, ast.NamedExpr):
             expr = expr.value
@@ -809,13 +831,25 @@ def _fetched(expr):
         if not isinstance(expr, ast.Call):
             return expr
         f, args = expr.func, expr.args
-        if isinstance(f, ast.Attribute) and f.attr in _ITEM_FETCHES:
-            return _either([_element_of(f.value), *args[1:2]])
-        if isinstance(f, ast.Attribute) and f.attr in _VIEW_METHODS and not args:
-            expr = f.value
-            continue
-        if isinstance(f, ast.Name) and f.id == "next" and args:
-            return _either([_element_of(args[0]), *args[1:2]])
+        item = _item_fetch(expr)
+        if item is not None:
+            return item
+        if isinstance(f, ast.Attribute) and f.attr in _VIEW_METHODS:
+            if not args:
+                expr = f.value
+                continue
+            if len(args) == 1 and _is_container_class(f.value):    # S144-Q-503
+                expr = args[0]
+                continue
+        if isinstance(f, ast.Name) and f.id in ("filter", "map") and len(args) > 1:
+            # S144-Q-503: what `filter` keeps, or what a fetch method gives.
+            if f.id == "filter":
+                expr = args[1]
+                continue
+            if isinstance(args[0], ast.Attribute) and args[0].attr in _ITEM_FETCHES:
+                expr = args[0].value
+                continue
+            return expr
         if not (isinstance(f, ast.Name) or (isinstance(f, ast.Attribute)
                                             and isinstance(f.value, ast.Name)
                                             and f.value.id in _COPY_MODULES)):
@@ -1143,7 +1177,11 @@ def _retaint(stmt, tainted, late=frozenset()) -> None:
         # S144-Q-497: an augmented assignment puts what its value holds
         # into the target's object, or re-binds it to one holding that
         # too (`xs += [log.info]`, `t += (lg,)`, `self.fs += fns`).
-        attr_marks |= _fill_marks(stmt.target, value, tainted)
+        # S144-Q-503: the target's aliases hold it only where the object
+        # is changed in place (`_in_place_targets`).
+        in_place = _in_place_targets(stmt.target, stmt)
+        attr_marks |= _fill_marks(stmt.target, value, tainted,
+                                  tainted if in_place else frozenset())
     tainted |= attr_marks
     # RM-1794: the object marks the binding makes, judged before it ends
     # the targets' own marks (`a = a.q` still reaches what `a` did).
@@ -1398,7 +1436,12 @@ def _alias_roots(value):
     when the value IS the root's object (a bare name), False when it is a
     part of it. A call, a literal, an operator or a slice makes a new
     object (`list(m)`, `[m]`, `m + n`, `m[:]`): none. Residual: a slice of
-    an object whose slice is a view (a numpy array) is one too."""
+    an object whose slice is a view (a numpy array) is one too.
+    S144-Q-503: an item fetch hands back a part of its container, or its
+    default (`_item_fetch`: `q = d.setdefault('a', [])` is a part of `d`)."""
+    item = _item_fetch(value)
+    if item is not None:
+        return _alias_roots(item)
     if isinstance(value, ast.IfExp):
         return _alias_roots(value.body) | _alias_roots(value.orelse)
     if isinstance(value, ast.BoolOp):
@@ -1910,18 +1953,35 @@ _CONTAINER_CLASSES = frozenset({"list", "dict", "set", "bytearray", "deque",
                                 "OrderedDict", "defaultdict", "Counter"})
 
 
-def _unbound_container(call) -> bool:
-    """S144-Q-499: `call` is a `_MUTATORS` method called off a
-    `_CONTAINER_CLASSES` name (`list.append(xs, v)`) with a first
-    positional argument that is not starred, the object it fills."""
-    f = call.func
-    if not (isinstance(f, ast.Attribute) and f.attr in _MUTATORS
-            and call.args and not isinstance(call.args[0], ast.Starred)):
-        return False
-    recv = f.value
+def _is_container_class(recv) -> bool:
+    """S144-Q-499: `recv` is spelled as a `_CONTAINER_CLASSES` name, bare or
+    as the last name of a chain (`collections.deque`)."""
     name = (recv.id if isinstance(recv, ast.Name)
             else recv.attr if isinstance(recv, ast.Attribute) else None)
     return name in _CONTAINER_CLASSES
+
+
+def _spliced(args):
+    """S144-Q-503: the positional arguments `args` with every starred literal
+    tuple or list spliced in, as the call receives them: `*[xs, v]` is
+    `xs, v`. Any other starred argument stays as it is."""
+    out = []
+    for arg in args:
+        if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.Tuple, ast.List)):
+            out.extend(_spliced(arg.value.elts))
+        else:
+            out.append(arg)
+    return out
+
+
+def _unbound_container(call) -> bool:
+    """S144-Q-499: `call` is a `_MUTATORS` method called off a
+    `_CONTAINER_CLASSES` name (`list.append(xs, v)`) with a first
+    positional argument that is not starred, the object it fills
+    (S144-Q-503: `_spliced`, so `list.append(*[xs, v])` fills `xs`)."""
+    f, args = call.func, _spliced(call.args)
+    return (isinstance(f, ast.Attribute) and f.attr in _MUTATORS and bool(args)
+            and not isinstance(args[0], ast.Starred) and _is_container_class(f.value))
 
 
 def _mutated_exprs(call):
@@ -1932,18 +1992,18 @@ def _mutated_exprs(call):
     `_MUTATORS` method called off a container class (`_unbound_container`:
     `list.append(xs, v)`) fills its first argument as well as the
     receiver."""
-    f = call.func
+    f, args = call.func, _spliced(call.args)
     out = []
     if isinstance(f, ast.Attribute) and f.attr in _MUTATORS:
-        unbound = f.attr in _FIRST_ARG_MUTATORS and len(call.args) == 3
+        unbound = f.attr in _FIRST_ARG_MUTATORS and len(args) == 3
         if unbound:
-            out.append(call.args[0])
+            out.append(args[0])
         else:
             out.append(f.value)
             if _unbound_container(call):
-                out.append(call.args[0])
-    elif isinstance(f, ast.Name) and f.id == "setattr" and call.args:
-        out.append(call.args[0])
+                out.append(args[0])
+    elif isinstance(f, ast.Name) and f.id == "setattr" and args:
+        out.append(args[0])
     return out
 
 
@@ -1982,7 +2042,7 @@ def _bind_setattr_marks(call, seen, tainted, late=frozenset()) -> None:
     order. S144-Q-499: so does a `__setattr__` call, bound
     (`o.__setattr__('cb', h)`: the receiver is the object) or called off
     a class (`object.__setattr__(o, 'cb', h)`: the first argument is)."""
-    f, args = call.func, call.args
+    f, args = call.func, _spliced(call.args)
     if (isinstance(f, ast.Attribute) and f.attr == "__setattr__"
             and len(args) == 2):
         args = [f.value, *args]
@@ -1999,34 +2059,86 @@ def _bind_setattr_marks(call, seen, tainted, late=frozenset()) -> None:
                                      seen, late)
 
 
-def _fill_root_marks(recv, holds, obj, wrappers=frozenset()):
+def _filled_objects(recv):
+    """S144-Q-503: the name and attribute expressions whose object a value
+    put INTO `recv` may land in. The marks have no index, so an element of a
+    container is the container (`xs[0].append(...)` fills `xs`); so is an
+    item fetch (`_item_fetch`: `d.setdefault('a', []).append(...)` fills `d`,
+    `d.get('a', ys).append(...)` `ys` too), and a walrus is its target. A
+    conditional or boolean operation may be any of its arms. A copy or view
+    is a new container, so a fill of one reaches nothing
+    (`list(xs).append(...)`), but an element of it is the element itself
+    (`next(iter(xs)).append(...)` fills `xs`). Anything else (a literal,
+    another call's result) is not tracked."""
+    out, todo = [], [(recv, False)]
+    while todo:
+        expr, item = todo.pop()
+        fetch = _item_fetch(expr)
+        if fetch is None and item:
+            fetch = _fetched(expr)
+        if isinstance(expr, ast.Subscript):
+            todo.append((expr.value, True))
+        elif isinstance(expr, ast.NamedExpr):
+            todo.append((expr.target, item))
+        elif isinstance(expr, ast.IfExp):
+            todo += [(expr.body, item), (expr.orelse, item)]
+        elif isinstance(expr, ast.BoolOp):
+            todo += [(v, item) for v in expr.values]
+        elif isinstance(expr, ast.Name) or (isinstance(expr, ast.Attribute)
+                                            and not _builtin_receiver(expr.value)):
+            out.append(expr)
+        elif fetch is not None and fetch is not expr:
+            todo.append((fetch, item))
+    return out
+
+
+def _alias_names(name, view, *, whole=False):
+    """S144-Q-503: `name` and every name the `_ALIAS` marks in `view` reach
+    from it, transitively, as `_taint_aliases` reads them. `whole` follows
+    only the marks that go both ways, between two names of ONE object, not
+    from a part to what it was read out of."""
+    edges = {}
+    pairs = set(_alias_edges(view))
+    for src, dst in pairs:
+        if not whole or (dst, src) in pairs:
+            edges.setdefault(src, set()).add(dst)
+    return _alias_closure({name}, edges)
+
+
+def _fill_root_marks(recv, holds, obj, wrappers=frozenset(), view=frozenset()):
     """S144-Q-497: the marks putting a value INTO the object `recv`
     evaluates to makes, when the value holds a logging function (`holds`)
-    or a logger object (`obj`). The marks have no index, so an element of
-    a container is the container (`xs[0].append(...)` fills `xs`), and a
-    walrus is its target. A name takes `_LOGELT` / `_LOGOBJ`, an attribute
+    or a logger object (`obj`), for every object it may land in
+    (`_filled_objects`). A name takes `_LOGELT` / `_LOGOBJ`, an attribute
     (never off a literal display) `_LOGELTATTR` / `_LOGOBJATTR`, the marks
     a display bound to it makes (`xs = [log.info]`, `self.fs = [lg]`).
-    Anything else (a call's result, a literal) is not tracked.
     S144-Q-500: `wrappers` is the `_SINKELT` / `_MUTELT` marks of the
     wrappers and mutating helpers the value holds, made for a placeholder
     name (`_held_marks_for`); they are re-keyed onto `recv`'s name, or
-    attribute (`_SINKELTATTR` / `_MUTELTATTR`)."""
-    while isinstance(recv, ast.Subscript):
-        recv = recv.value
-    if isinstance(recv, ast.NamedExpr):
-        recv = recv.target
-    if isinstance(recv, ast.Name):
-        elt, objm, key, on_attr = _LOGELT, _LOGOBJ, recv.id, False
-    elif isinstance(recv, ast.Attribute) and not _builtin_receiver(recv.value):
-        elt, objm, key, on_attr = _LOGELTATTR, _LOGOBJATTR, recv.attr, True
-    else:
-        return set()
-    marks = {m + key for m, on in ((elt, holds), (objm, obj)) if on}
-    for name_mark, attr_mark in ((_SINKELT, _SINKELTATTR), (_MUTELT, _MUTELTATTR)):
-        prefix = name_mark + _FILL_KEY + " "
-        marks.update((attr_mark if on_attr else name_mark) + key + " " + e[len(prefix):]
-                     for e in wrappers if e.startswith(prefix))
+    attribute (`_SINKELTATTR` / `_MUTELTATTR`).
+    S144-Q-503: a filled name's aliases in `view` hold the value too
+    (`ys = xs; ys.append(log.info)` fills `xs`: `_alias_names`). `_LOGOBJ`
+    says the object itself may be a logger, so it goes to the names of the
+    WHOLE object only: a logger put into `hs = o.loggers` does not make
+    `o.error(url)` a log call. Residuals: that logger read back through the
+    owner (`q = d['a']; q.append(lg); d['a'][0].info(url)`), and an object an
+    attribute holds (`self.fs = xs; xs.append(log.info)`, `ys = self.fs;
+    ys.append(log.info)`), whose marks are kept by attribute name."""
+    marks = set()
+    if not (holds or obj or wrappers):
+        return marks
+    for filled in _filled_objects(recv):
+        on_attr = isinstance(filled, ast.Attribute)
+        names = {filled.attr} if on_attr else _alias_names(filled.id, view)
+        whole = names if on_attr else _alias_names(filled.id, view, whole=True)
+        if holds:
+            marks |= {(_LOGELTATTR if on_attr else _LOGELT) + n for n in names}
+        if obj:
+            marks |= {(_LOGOBJATTR if on_attr else _LOGOBJ) + n for n in whole}
+        for name_mark, attr_mark in ((_SINKELT, _SINKELTATTR), (_MUTELT, _MUTELTATTR)):
+            prefix = name_mark + _FILL_KEY + " "
+            marks.update((attr_mark if on_attr else name_mark) + n + " " + e[len(prefix):]
+                         for e in wrappers if e.startswith(prefix) for n in names)
     return marks
 
 
@@ -2035,13 +2147,15 @@ def _fill_root_marks(recv, holds, obj, wrappers=frozenset()):
 _FILL_KEY = "<fill>"
 
 
-def _fill_marks(recv, held, tainted):
+def _fill_marks(recv, held, tainted, view=None):
     """S144-Q-497: `_fill_root_marks` for putting what the container
     `held` holds into `recv`, judged with `tainted` as it stands.
-    S144-Q-500: a wrapper or mutating helper among it too."""
+    S144-Q-500: a wrapper or mutating helper among it too. S144-Q-503:
+    `recv`'s aliases are read from `view`, else from `tainted`."""
     return _fill_root_marks(recv, _holds_log_callable(held, tainted),
                             _is_logger_expr(held, tainted),
-                            _held_marks_for(_FILL_KEY, held, tainted))
+                            _held_marks_for(_FILL_KEY, held, tainted),
+                            tainted if view is None else view)
 
 
 def _filled_values(call):
@@ -2061,7 +2175,7 @@ def _filled_values(call):
     if (not isinstance(f, ast.Attribute) or f.attr not in _MUTATORS
             or f.attr == "__setattr__"):
         return []
-    recv, args = f.value, list(call.args)
+    recv, args = f.value, _spliced(call.args)
     kws = [kw.value for kw in call.keywords]
     if f.attr in _FIRST_ARG_MUTATORS and len(args) == 3:
         recv, args = args[0], args[1:]
@@ -2071,15 +2185,17 @@ def _filled_values(call):
     return out
 
 
-def _bind_fill_marks(call, seen, tainted) -> None:
+def _bind_fill_marks(call, seen, tainted, recv=None) -> None:
     """S144-Q-497: a mutator call that puts a logging function or a logger
     object into a container (`xs.append(log.info)`, `d.update(a=lg)`,
     `self.fs.extend(fns)`) makes the marks a display of it bound there
     makes (`_fill_marks`), so `xs[0](m)` is a sink. Add-only, as every
     fill is; judged with the view `_call_views` gives it, in
-    `_bind_in_order`'s order."""
-    for recv, held in _filled_values(call):
-        tainted |= _fill_marks(recv, held, seen)
+    `_bind_in_order`'s order. S144-Q-503: the aliases of the object filled
+    are read where it was (`_operand_view`), as `_bind_mutators` reads them."""
+    for target, held in _filled_values(call):
+        tainted |= _fill_marks(target, held, seen,
+                               _operand_view(call, target, recv, seen))
 
 
 # RM-1557: the binding forms this walk added - `for` targets, `with ... as`
@@ -2203,7 +2319,7 @@ def _bind_in_order(nodes, tainted, late=frozenset(), *, drop=True,
             _bind_mutators(sub, seen, tainted, late, recv)
             _bind_mut_calls(sub, seen, tainted, late, recv)
             _bind_setattr_marks(sub, seen, tainted, late)    # S144-Q-96
-            _bind_fill_marks(sub, seen, tainted)    # S144-Q-497
+            _bind_fill_marks(sub, seen, tainted, recv)    # S144-Q-497
             if drop and seen is tainted:
                 tainted |= _call_held_marks(sub, seen)    # S144-Q-113 (c)
     return ended
@@ -2256,6 +2372,16 @@ def _maybe_skipped(node, out, maybe=False) -> None:
 _PASSTHROUGH_CMS = frozenset({"nullcontext", "closing"})
 
 
+def _passed_through(expr):
+    """S144-Q-503: the object a `_PASSTHROUGH_CMS` manager hands its `as`
+    target (`nullcontext(x)`, `closing(x)`, `nullcontext(enter_result=x)`:
+    `x`), or None for any other manager."""
+    if not (isinstance(expr, ast.Call) and _call_name(expr) in _PASSTHROUGH_CMS):
+        return None
+    args = [*_spliced(expr.args), *(kw.value for kw in expr.keywords)]
+    return args[0] if args else None
+
+
 def _with_target_found(item, tainted, late=frozenset()) -> bool:
     """RM-1557: a `with ... as m` target is the context manager's __enter__
     result, usually an OBJECT (`with open_consented(req) as r:` must leave
@@ -2264,11 +2390,26 @@ def _with_target_found(item, tainted, late=frozenset()) -> bool:
     RM-1558), and the attribute rule covers `.url` / `.geturl` on it. The passthroughs
     (`nullcontext(x)`, `closing(x)`) hand `x` itself back, so they taint it.
     The binding only ever ADDS taint (see the `with` arm of `_Flow.stmt`)."""
-    expr = item.context_expr
-    if not (isinstance(expr, ast.Call) and _call_name(expr) in _PASSTHROUGH_CMS):
-        return False
-    args = list(expr.args) + [kw.value for kw in expr.keywords]
-    return any(_is_tainted(a, tainted, late) for a in args)
+    entered = _passed_through(item.context_expr)
+    return entered is not None and _is_tainted(entered, tainted, late)
+
+
+def _passthrough_marks(target, value, tainted, late=frozenset()):
+    """S144-Q-503: the marks `target = value` would make, for a `with` target
+    a passthrough manager hands `value` itself (`_passed_through`): a logging
+    function, logger object, wrapper or mutating helper, a container holding
+    one (`with nullcontext([log.info]) as xs`), an attribute or element store
+    and the `_ALIAS` marks. Judged with `tainted` before the binding ends the
+    target's own marks; add-only, as every `with` binding is."""
+    marks = _elt_marks(target, value, tainted, late)
+    marks |= _attr_bindings(target, value, tainted, late)
+    marks |= _new_alias_marks([target], value, tainted)
+    for name, is_alias, is_obj in _alias_bindings(target, value, tainted):
+        _bind_log_alias(name, is_alias, marks, is_obj)
+    for judge, mark in ((_value_wrapper_specs, _SINKFN), (_value_mut_specs, _MUTFN)):
+        for name, specs in _wrapper_bindings(target, value, tainted, late, judge):
+            marks |= {f"{mark}{name} {spec}" for spec in specs}
+    return marks
 
 
 def _bind_objects(target, tainted) -> None:
@@ -4329,7 +4470,14 @@ class _Flow:
                     # S144-Q-78: a target entered off a logger object may be
                     # one (`with get_logger() as lg`), judged before binding.
                     is_obj = _is_logger_expr(item.context_expr, state)
+                    # S144-Q-503: what a passthrough hands back is bound as
+                    # `=` binds it.
+                    entered = _passed_through(item.context_expr)
+                    passed = (_passthrough_marks(item.optional_vars, entered,
+                                                 state, self.ever)
+                              if entered is not None else set())
                     _drop_target_aliases(item.optional_vars, state)    # RM-1794
+                    state |= passed
                     _bind_names(item.optional_vars,
                                 _with_target_found(item, state, self.ever),
                                 state, clear=False)
@@ -8167,6 +8315,252 @@ _CHECKER_SAMPLES = (
      "def f(url):\n    xs = [log.info]\n    ys = shop.list(xs)\n    ys[0](url)\n", False),
     ("S144-Q-502 keep-green view method with args",
      "def f(url):\n    d = {'a': log.info}\n    for h in d.items(1):\n        h(url)\n", False),
+    # S144-Q-503: a fill through a fetch, an arm or an alias, a passthrough `with`,
+    # a starred first argument, an unbound fetch, filter, chain and map of a fetch.
+    ("S144-Q-503 a logging function: fill setdefault",
+     "def f(url, d):\n    d.setdefault('a', []).append(log.info)\n    d['a'][0](url)\n", True),
+    ("S144-Q-503 a logging function: fill setdefault bound",
+     "def f(url, d):\n    q = d.setdefault('a', [])\n    q.append(log.info)\n"
+     "    d['a'][0](url)\n", True),
+    ("S144-Q-503 a logging function: fill alias",
+     "def f(url, xs):\n    ys = xs\n    ys.append(log.info)\n    xs[0](url)\n", True),
+    ("S144-Q-503 a logging function: fill alias source",
+     "def f(url):\n    xs = []\n    ys = xs\n    xs.append(log.info)\n    ys[0](url)\n", True),
+    ("S144-Q-503 a logging function: fill alias store",
+     "def f(url, xs):\n    ys = xs\n    ys[0] = log.info\n    xs[0](url)\n", True),
+    ("S144-Q-503 a logging function: fill alias augmented",
+     "def f(url, xs):\n    ys = xs\n    ys += [log.info]\n    xs[0](url)\n", True),
+    ("S144-Q-503 a logging function: with nullcontext",
+     "def f(url):\n    with nullcontext([log.info]) as xs:\n        xs[0](url)\n", True),
+    ("S144-Q-503 a logging function: with nullcontext value",
+     "def f(url):\n    with nullcontext(log.info) as h:\n        h(url)\n", True),
+    ("S144-Q-503 a logging function: starred first",
+     "def f(url, xs):\n    list.append(*[xs, log.info])\n    xs[0](url)\n", True),
+    ("S144-Q-503 a logging function: map fetch",
+     "def f(url, ys):\n    d = {'a': log.info}\n    ks = map(d.get, ys)\n    next(ks)(url)\n", True),
+    ("S144-Q-503 a logging function: filter",
+     "def f(url):\n    xs = [log.info]\n    for h in filter(None, xs):\n        h(url)\n", True),
+    ("S144-Q-503 a logging function: chain",
+     "def f(url, ys):\n    xs = [log.info]\n    for h in chain(ys, xs):\n        h(url)\n", True),
+    ("S144-Q-503 a logging function: unbound get",
+     "def f(url):\n    d = {'a': log.info}\n    dict.get(d, 'a')(url)\n", True),
+    ("S144-Q-503 a wrapper: fill setdefault",
+     "def f(url, d):\n    d.setdefault('a', []).append(lambda m: log.info(m))\n"
+     "    d['a'][0](url)\n", True),
+    ("S144-Q-503 a wrapper: fill setdefault bound",
+     "def f(url, d):\n    q = d.setdefault('a', [])\n    q.append(lambda m: log.info(m))\n"
+     "    d['a'][0](url)\n", True),
+    ("S144-Q-503 a wrapper: fill alias",
+     "def f(url, xs):\n    ys = xs\n    ys.append(lambda m: log.info(m))\n    xs[0](url)\n", True),
+    ("S144-Q-503 a wrapper: fill alias source",
+     "def f(url):\n    xs = []\n    ys = xs\n    xs.append(lambda m: log.info(m))\n"
+     "    ys[0](url)\n", True),
+    ("S144-Q-503 a wrapper: fill alias store",
+     "def f(url, xs):\n    ys = xs\n    ys[0] = lambda m: log.info(m)\n    xs[0](url)\n", True),
+    ("S144-Q-503 a wrapper: fill alias augmented",
+     "def f(url, xs):\n    ys = xs\n    ys += [lambda m: log.info(m)]\n    xs[0](url)\n", True),
+    ("S144-Q-503 a wrapper: with nullcontext",
+     "def f(url):\n    with nullcontext([lambda m: log.info(m)]) as xs:\n"
+     "        xs[0](url)\n", True),
+    ("S144-Q-503 a wrapper: with nullcontext value",
+     "def f(url):\n    with nullcontext(lambda m: log.info(m)) as h:\n        h(url)\n", True),
+    ("S144-Q-503 a wrapper: starred first",
+     "def f(url, xs):\n    list.append(*[xs, lambda m: log.info(m)])\n    xs[0](url)\n", True),
+    ("S144-Q-503 a wrapper: map fetch",
+     "def f(url, ys):\n    d = {'a': lambda m: log.info(m)}\n    ks = map(d.get, ys)\n"
+     "    next(ks)(url)\n", True),
+    ("S144-Q-503 a wrapper: filter",
+     "def f(url):\n    xs = [lambda m: log.info(m)]\n    for h in filter(None, xs):\n"
+     "        h(url)\n", True),
+    ("S144-Q-503 a wrapper: chain",
+     "def f(url, ys):\n    xs = [lambda m: log.info(m)]\n    for h in chain(ys, xs):\n"
+     "        h(url)\n", True),
+    ("S144-Q-503 a wrapper: unbound get",
+     "def f(url):\n    d = {'a': lambda m: log.info(m)}\n    dict.get(d, 'a')(url)\n", True),
+    ("S144-Q-503 a logger object: fill setdefault",
+     "def f(url, d):\n    d.setdefault('a', []).append(logging.getLogger())\n"
+     "    d['a'][0].info(url)\n", True),
+    ("S144-Q-503 a logger object: fill alias",
+     "def f(url, xs):\n    ys = xs\n    ys.append(logging.getLogger())\n"
+     "    xs[0].info(url)\n", True),
+    ("S144-Q-503 a logger object: fill alias source",
+     "def f(url):\n    xs = []\n    ys = xs\n    xs.append(logging.getLogger())\n"
+     "    ys[0].info(url)\n", True),
+    ("S144-Q-503 a logger object: fill alias store",
+     "def f(url, xs):\n    ys = xs\n    ys[0] = logging.getLogger()\n    xs[0].info(url)\n", True),
+    ("S144-Q-503 a logger object: fill alias augmented",
+     "def f(url, xs):\n    ys = xs\n    ys += [logging.getLogger()]\n    xs[0].info(url)\n", True),
+    ("S144-Q-503 a logger object: with nullcontext",
+     "def f(url):\n    with nullcontext([logging.getLogger()]) as xs:\n"
+     "        xs[0].info(url)\n", True),
+    ("S144-Q-503 a logger object: with nullcontext value",
+     "def f(url):\n    with nullcontext(logging.getLogger()) as h:\n        h.info(url)\n", True),
+    ("S144-Q-503 a logger object: starred first",
+     "def f(url, xs):\n    list.append(*[xs, logging.getLogger()])\n    xs[0].info(url)\n", True),
+    ("S144-Q-503 a logger object: map fetch",
+     "def f(url, ys):\n    d = {'a': logging.getLogger()}\n    ks = map(d.get, ys)\n"
+     "    next(ks).info(url)\n", True),
+    ("S144-Q-503 a logger object: filter",
+     "def f(url):\n    xs = [logging.getLogger()]\n    for h in filter(None, xs):\n"
+     "        h.info(url)\n", True),
+    ("S144-Q-503 a logger object: chain",
+     "def f(url, ys):\n    xs = [logging.getLogger()]\n    for h in chain(ys, xs):\n"
+     "        h.info(url)\n", True),
+    ("S144-Q-503 a logger object: unbound get",
+     "def f(url):\n    d = {'a': logging.getLogger()}\n    dict.get(d, 'a').info(url)\n", True),
+    ("S144-Q-503 fill get",
+     "def f(url, d):\n    d.get('a').append(log.info)\n    d['a'][0](url)\n", True),
+    ("S144-Q-503 fill get default",
+     "def f(url, d, ys):\n    d.get('a', ys).append(log.info)\n    ys[0](url)\n", True),
+    ("S144-Q-503 fill attribute fetch",
+     "def f(self, url):\n    self.d.setdefault('a', []).append(log.info)\n"
+     "    self.d['a'][0](url)\n", True),
+    ("S144-Q-503 fill next",
+     "def f(url, xs):\n    next(iter(xs)).append(log.info)\n    xs[0][0](url)\n", True),
+    ("S144-Q-503 fill unbound fetch",
+     "def f(url, d):\n    dict.setdefault(d, 'a', []).append(log.info)\n    d['a'][0](url)\n", True),
+    ("S144-Q-503 fill or second",
+     "def f(url, g, xs):\n    (g or xs).append(log.info)\n    xs[0](url)\n", True),
+    ("S144-Q-503 fill conditional",
+     "def f(url, xs, ys, c):\n    (xs if c else ys).append(log.info)\n    ys[0](url)\n", True),
+    ("S144-Q-503 fill conditional body",
+     "def f(url, xs, ys, c):\n    (xs if c else ys).append(log.info)\n    xs[0](url)\n", True),
+    ("S144-Q-503 fill walrus fetch",
+     "def f(url, d):\n    (q := d.setdefault('a', [])).append(log.info)\n"
+     "    d['a'][0](url)\n", True),
+    ("S144-Q-503 fill alias of an element",
+     "def f(url, d):\n    q = d['a']\n    q.append(log.info)\n    d['a'][0](url)\n", True),
+    ("S144-Q-503 fill alias chain",
+     "def f(url, xs):\n    ys = xs\n    zs = ys\n    zs.append(log.info)\n    xs[0](url)\n", True),
+    ("S144-Q-503 fill alias before a walrus",
+     "def f(url, xs, n):\n    ys = xs\n    ys.append((ys := n) and log.info)\n"
+     "    xs[0](url)\n", True),
+    ("S144-Q-503 fill held",
+     "def f(url, k):\n    a = [k]\n    k.append(log.info)\n    a[0][0](url)\n", True),
+    ("S144-Q-503 with closing",
+     "def f(url):\n    with closing([log.info]) as xs:\n        xs[0](url)\n", True),
+    ("S144-Q-503 with nullcontext keyword",
+     "def f(url):\n    with nullcontext(enter_result=[log.info]) as xs:\n"
+     "        xs[0](url)\n", True),
+    ("S144-Q-503 with nullcontext tuple",
+     "def f(url):\n    with nullcontext((fetch, log.info)) as (g, h):\n        h(url)\n", True),
+    ("S144-Q-503 with nullcontext attribute",
+     "def f(self, url):\n    with nullcontext(log.info) as self.p:\n        self.p(url)\n", True),
+    ("S144-Q-503 with nullcontext alias",
+     "def f(url, xs):\n    with nullcontext(xs) as ys:\n        ys.append(log.info)\n"
+     "    xs[0](url)\n", True),
+    ("S144-Q-503 with nullcontext alias value",
+     "def f(url, q):\n    with nullcontext(q) as r:\n        r.append(url)\n    raise E(q)\n", True),
+    ("S144-Q-503 with nullcontext mutating helper",
+     "def f(url, q):\n    with nullcontext(lambda r, v: r.append(v)) as h:\n"
+     "        h(q, url)\n    raise E(q)\n", True),
+    ("S144-Q-503 with nullcontext mutating helper held",
+     "def f(url, q):\n    with nullcontext([lambda r, v: r.append(v)]) as hs:\n"
+     "        hs[0](q, url)\n    raise E(q)\n", True),
+    ("S144-Q-503 starred first tuple",
+     "def f(url, xs):\n    list.append(*(xs, log.info))\n    xs[0](url)\n", True),
+    ("S144-Q-503 starred first nested",
+     "def f(url, xs):\n    list.append(*[*[xs], log.info])\n    xs[0](url)\n", True),
+    ("S144-Q-503 starred setattr",
+     "def f(self, url):\n    setattr(*[self, 'p', log.info])\n    self.p(url)\n", True),
+    ("S144-Q-503 starred first value",
+     "def f(url, q):\n    list.append(*[q, url])\n    raise E(q)\n", True),
+    ("S144-Q-503 unbound values",
+     "def f(url):\n    d = {'a': log.info}\n    for h in dict.values(d):\n        h(url)\n", True),
+    ("S144-Q-503 unbound get default",
+     "def f(url, d):\n    dict.get(d, 'a', log.info)(url)\n", True),
+    ("S144-Q-503 attribute named dict",
+     "def f(self, url):\n    self.dict.get('a', log.info)(url)\n", True),
+    ("S144-Q-503 itertools chain",
+     "def f(url, ys):\n    xs = [log.info]\n    for h in itertools.chain(ys, xs):\n"
+     "        h(url)\n", True),
+    ("S144-Q-503 value through a bound fetch",
+     "def f(url, d):\n    q = d.setdefault('a', [])\n    q.append(url)\n    raise E(d)\n", True),
+    ("S144-Q-503 value through a called fetch",
+     "def f(url, d):\n    d.setdefault('a', []).append(url)\n    raise E(d)\n", True),
+    ("S144-Q-503 attribute named dict holds it",
+     "def f(self, url):\n    self.dict = {'a': log.info}\n    self.dict.get('a')(url)\n", True),
+    ("S144-Q-503 starred dunder store value",
+     "def f(url, o):\n    object.__setattr__(*[o, 'u', url])\n    raise E(o)\n", True),
+    # S144-Q-503 keep-greens.
+    ("S144-Q-503 keep-green a logging function: fill of a copy",
+     "def f(url, xs):\n    list(xs).append(log.info)\n    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a logging function: fill of a bound copy",
+     "def f(url, xs):\n    ys = list(xs)\n    ys.append(log.info)\n    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a logging function: fill of a slice copy",
+     "def f(url, xs):\n    ys = xs[:]\n    ys.append(log.info)\n    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a logging function: fill after a rebind",
+     "def f(url, xs):\n    ys = xs\n    ys = []\n    ys.append(log.info)\n    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a logging function: fill of another",
+     "def f(url, d, e):\n    e.setdefault('a', []).append(log.info)\n    d['a'][0](url)\n", False),
+    ("S144-Q-503 keep-green a logging function: with a manager",
+     "def f(url):\n    with lock([log.info]) as xs:\n        xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a logging function: filter function",
+     "def f(url, ys):\n    for h in filter(log.info, ys):\n        h(url)\n", False),
+    ("S144-Q-503 keep-green a logging function: map function",
+     "def f(url, ys):\n    for h in map(log.info, ys):\n        h(url)\n", False),
+    ("S144-Q-503 keep-green a logging function: unbound get clean",
+     "def f(url, d):\n    e = {'a': log.info}\n    dict.get(d, 'a')(url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: fill of a copy",
+     "def f(url, xs):\n    list(xs).append(lambda m: log.info(m))\n    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: fill of a bound copy",
+     "def f(url, xs):\n    ys = list(xs)\n    ys.append(lambda m: log.info(m))\n"
+     "    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: fill of a slice copy",
+     "def f(url, xs):\n    ys = xs[:]\n    ys.append(lambda m: log.info(m))\n"
+     "    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: fill after a rebind",
+     "def f(url, xs):\n    ys = xs\n    ys = []\n    ys.append(lambda m: log.info(m))\n"
+     "    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: fill of another",
+     "def f(url, d, e):\n    e.setdefault('a', []).append(lambda m: log.info(m))\n"
+     "    d['a'][0](url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: with a manager",
+     "def f(url):\n    with lock([lambda m: log.info(m)]) as xs:\n        xs[0](url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: filter function",
+     "def f(url, ys):\n    for h in filter(lambda m: log.info(m), ys):\n        h(url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: map function",
+     "def f(url, ys):\n    for h in map(lambda m: log.info(m), ys):\n        h(url)\n", False),
+    ("S144-Q-503 keep-green a wrapper: unbound get clean",
+     "def f(url, d):\n    e = {'a': lambda m: log.info(m)}\n    dict.get(d, 'a')(url)\n", False),
+    ("S144-Q-503 keep-green a logger object: fill of a copy",
+     "def f(url, xs):\n    list(xs).append(logging.getLogger())\n    xs[0].info(url)\n", False),
+    ("S144-Q-503 keep-green a logger object: fill of a bound copy",
+     "def f(url, xs):\n    ys = list(xs)\n    ys.append(logging.getLogger())\n"
+     "    xs[0].info(url)\n", False),
+    ("S144-Q-503 keep-green a logger object: fill of a slice copy",
+     "def f(url, xs):\n    ys = xs[:]\n    ys.append(logging.getLogger())\n"
+     "    xs[0].info(url)\n", False),
+    ("S144-Q-503 keep-green a logger object: fill after a rebind",
+     "def f(url, xs):\n    ys = xs\n    ys = []\n    ys.append(logging.getLogger())\n"
+     "    xs[0].info(url)\n", False),
+    ("S144-Q-503 keep-green a logger object: fill of another",
+     "def f(url, d, e):\n    e.setdefault('a', []).append(logging.getLogger())\n"
+     "    d['a'][0].info(url)\n", False),
+    ("S144-Q-503 keep-green a logger object: filter function",
+     "def f(url, ys):\n    for h in filter(logging.getLogger(), ys):\n        h.info(url)\n", False),
+    ("S144-Q-503 keep-green a logger object: unbound get clean",
+     "def f(url, d):\n    e = {'a': logging.getLogger()}\n    dict.get(d, 'a').info(url)\n", False),
+    ("S144-Q-503 keep-green fill key of a fetch",
+     "def f(url, d, ks):\n    d.setdefault(ks, []).append(log.info)\n    ks[0](url)\n", False),
+    ("S144-Q-503 keep-green part with a logger leaves its owner's methods",
+     "def f(url, o):\n    hs = o.loggers\n    hs.append(logging.getLogger())\n"
+     "    o.error(url)\n", False),
+    ("S144-Q-503 keep-green fill tuple augmented alias",
+     "def f(url):\n    xs = (fetch,)\n    ys = xs\n    ys += (log.info,)\n    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green with nullcontext container called",
+     "def f(url):\n    with nullcontext([log.info]) as xs:\n        xs(url)\n", False),
+    ("S144-Q-503 keep-green with nullcontext nothing",
+     "def f(url):\n    with nullcontext() as xs:\n        xs[0](url)\n", False),
+    ("S144-Q-503 keep-green starred clean",
+     "def f(url, xs, ys):\n    list.append(*[ys, log.info])\n    xs[0](url)\n", False),
+    ("S144-Q-503 keep-green map of no fetch",
+     "def f(url, ys):\n    d = {'a': log.info}\n    for h in map(d.count, ys):\n"
+     "        h(url)\n", False),
+    ("S144-Q-503 keep-green other module chain",
+     "def f(url):\n    xs = [log.info]\n    for h in shop.chain(xs):\n        h(url)\n", False),
+    ("S144-Q-503 keep-green view method with a container argument",
+     "def f(url, d):\n    xs = [log.info]\n    for h in d.items(xs):\n        h(url)\n", False),
 )
 
 
