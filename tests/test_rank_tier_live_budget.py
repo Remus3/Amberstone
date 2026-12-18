@@ -1103,6 +1103,13 @@ _MUT_ALWAYS = "*"
 # too, marked `_ALIAS + k + " " + a` (`_held_marks`), so a value put into
 # `k` later is in `a`.
 _ALIAS = "alias:"
+# S144-Q-505: the object an ATTRIBUTE holds is a node of that graph too,
+# spelled `.fs` (no identifier starts with a dot), so `self.fs = xs` marks
+# `xs` and `.fs` both ways and `ys = self.d['a']` makes `ys` a part of `.d`.
+# As with the attribute marks the receiver is not read and no store ends one.
+# Only a fill with a logging function, logger or helper follows these marks
+# (`_fill_root_marks`); a tainted value does not (`_taint_aliases`).
+_ATTR_NODE = "."
 
 
 def _object_only(name, tainted) -> bool:
@@ -1207,8 +1214,9 @@ def _retaint(stmt, tainted, late=frozenset()) -> None:
         pairs = [p for t in targets for p in _held_pairs(t, value, bound)]
     else:
         bound = set()
-        pairs = [(_chain_root(sub), _held_roots(value), False)
-                 for sub in _in_place_targets(stmt.target, stmt)]
+        pairs = [(node, _held_roots(value), False)
+                 for sub in _in_place_targets(stmt.target, stmt)
+                 for node in _chain_nodes(sub)]
     early = set()
     for container, held, after in pairs:
         if not after:
@@ -1537,7 +1545,9 @@ def _alias_roots(value):
     object (`list(m)`, `[m]`, `m + n`, `m[:]`): none. Residual: a slice of
     an object whose slice is a view (a numpy array) is one too.
     S144-Q-503: an item fetch hands back a part of its container, or its
-    default (`_item_fetch`: `q = d.setdefault('a', [])` is a part of `d`)."""
+    default (`_item_fetch`: `q = d.setdefault('a', [])` is a part of `d`).
+    S144-Q-505: the object an attribute holds is one too (`_attr_node`:
+    `m.q` and `m.q[0]` reach `.q`, the first as the whole object)."""
     item = _item_fetch(value)
     if item is not None:
         return _alias_roots(item)
@@ -1551,8 +1561,9 @@ def _alias_roots(value):
         # A slice is a new list / str / tuple (`out = items[:]`); an
         # element of one (`m[1:][0]`) is still a part of `m`.
         return set()
-    root = _chain_root(value)
-    return {(root, isinstance(value, ast.Name))} if root is not None else set()
+    return {(node, isinstance(value, ast.Attribute if node.startswith(_ATTR_NODE)
+                              else ast.Name))
+            for node in _chain_nodes(value)}
 
 
 def _alias_pairs(target, value):
@@ -1560,9 +1571,12 @@ def _alias_pairs(target, value):
     `target = value` makes. A tuple target is paired element by element
     with a tuple value of the same length and no starred part
     (`a, b = m, n`); any other unpacking binds each name to a PART of the
-    value. A starred target is a new list: none."""
+    value. A starred target is a new list: none. S144-Q-505: an attribute
+    target is paired as a name is, by its node (`self.fs = xs`)."""
     if isinstance(target, ast.Name):
         return [(target.id, _alias_roots(value))]
+    if isinstance(target, ast.Attribute):
+        return [(node, _alias_roots(value)) for node in _attr_node(target)]
     if not isinstance(target, (ast.Tuple, ast.List)):
         return []
     elts = target.elts
@@ -1668,11 +1682,8 @@ def _held_marks(container, held):
     container holds is a PART of it, so a value put into it later is in
     the container (`a.append(k); k.append(url)` fills `a`). One-way, as a
     part read out is: a value put into the container does not reach what
-    it holds. A container that hangs off no name (`f().append(k)`) gets
-    no mark: no name could reach it (a guard against a mark to `None`,
-    which no program can read)."""
-    if container is None:
-        return set()
+    it holds. A container that hangs off no name (`f().append(k)`) has no
+    node (`_chain_nodes`), so it gets no mark: no name could reach it."""
     return {_alias_mark(r, container) for r in held if r != container}
 
 
@@ -1697,8 +1708,8 @@ def _held_pairs(target, value, bound):
         bound.add(target.id)
         return [(target.id, _contained_roots(value), True)]
     if isinstance(target, (ast.Attribute, ast.Subscript)):
-        root = _chain_root(target)
-        return [(root, _held_roots(value), root in bound)]
+        held = _held_roots(value)
+        return [(node, held, node in bound) for node in _chain_nodes(target)]
     if not isinstance(target, (ast.Tuple, ast.List)):
         return []
     elts = target.elts
@@ -1719,8 +1730,7 @@ def _held_pairs(target, value, bound):
         elif isinstance(t, ast.Name):
             bound.add(t.id)
         elif isinstance(t, (ast.Attribute, ast.Subscript)):
-            root = _chain_root(t)
-            out.append((root, held, root in bound))
+            out.extend((node, held, node in bound) for node in _chain_nodes(t))
     for t in elts:
         walk(t)
     return out
@@ -1743,20 +1753,30 @@ def _call_held_marks(call, view):
     new object, so a fill of the old one is missed (so is a display that
     re-binds its own element: `a = [k, (k := [])]`); and a destination
     passed starred from a display (`h(*[a], k)`) hangs off no name, so
-    it gets no mark."""
+    it gets no mark. S144-Q-505: a `setattr` with a literal name binds the
+    attribute as `o.x = k` does (`_literal_setattr`, `_new_alias_marks`)."""
     marks = set()
+    stored = _literal_setattr(call)
+    if stored is not None:
+        attr, recv, value = stored
+        target = ast.Attribute(value=recv, attr=attr, ctx=ast.Store())
+        marks |= _new_alias_marks([target], value, view)
+        marks = marks.union(*(_held_marks(container, held) for container, held, _
+                              in _held_pairs(target, value, set())))
     targets = _mutated_exprs(call)
     if targets:
         held = set().union(*(_held_roots(a) for a in
                              (*call.args, *(kw.value for kw in call.keywords))))
         for target in targets:
-            marks |= _held_marks(_chain_root(target), held)
+            for node in _chain_nodes(target):
+                marks |= _held_marks(node, held)
     for dst, src in _mut_pairs(call, view):
         if src == _MUT_ALWAYS:
             continue
         held = set().union(*(_held_roots(a) for a in _spec_args(call, {src})))
         for arg in _spec_args(call, {dst}):
-            marks |= _held_marks(_chain_root(arg), held)
+            for node in _chain_nodes(arg):
+                marks |= _held_marks(node, held)
     return marks
 
 
@@ -1795,12 +1815,26 @@ def _shadow_aliases(entries, names):
     `names` (the same object when nothing is dropped). S144-Q-108: what
     reached a hidden name still reaches what it reached (`a = m; b = a;
     def h(a): b.append(url)` fills `m`), so the chains through `names` are
-    bridged (`_alias_bridges`), as `_drop_aliases` bridges a re-binding."""
+    bridged (`_alias_bridges`), as `_drop_aliases` bridges a re-binding.
+    S144-Q-505: a mark about an attribute's node never crosses a def's edge,
+    in or out: every def may name one attribute, so its marks gave each
+    nested def a new entry state per enclosing pass, and the walks grew about
+    4x per level (RM-1656). Residuals: a def that ties an attribute to an
+    object another def fills by name (`ys = self.fs; def g():
+    ys.append(log.info)`)."""
     drop = {e for e in entries if e.startswith(_ALIAS)
             and not names.isdisjoint(e[len(_ALIAS):].split(" ", 1))}
-    if not drop:
-        return entries
-    return (entries - drop) | _alias_bridges(_alias_edges(drop), names)
+    if drop:
+        entries = (entries - drop) | _alias_bridges(_alias_edges(drop), names)
+    local = {e for e in entries if _on_attr_node(e)}
+    return entries - local if local else entries
+
+
+def _on_attr_node(entry) -> bool:
+    """S144-Q-505: `entry` is an `_ALIAS` mark to or from an attribute's
+    node (`_ATTR_NODE`)."""
+    return entry.startswith(_ALIAS) and any(
+        n.startswith(_ATTR_NODE) for n in entry[len(_ALIAS):].split(" ", 1))
 
 
 def _alias_bridges(edges, hidden):
@@ -1836,13 +1870,17 @@ def _taint_aliases(expr, tainted, view=None) -> None:
     store reads (`_call_views`: a lambda parameter or comprehension target
     has none of the enclosing marks), else from `tainted`. The late view is
     never added: it still holds the marks a re-binding ended (`a = m;
-    a = []`), and a def body walked from it gets its marks in its entry."""
+    a = []`), and a def body walked from it gets its marks in its entry.
+    S144-Q-505: a chain through an attribute's node is not followed, as its
+    marks are kept by attribute name whatever the receiver is (residual:
+    `self.fs = xs; self.fs.append(url); log.info(xs)`)."""
     root = _chain_root(expr)
     if root is None:
         return
     edges = {}
     for src, dst in _alias_edges(tainted if view is None else view):
-        edges.setdefault(src, set()).add(dst)
+        if not dst.startswith(_ATTR_NODE):
+            edges.setdefault(src, set()).add(dst)
     if edges:
         tainted |= _alias_closure({root}, edges) - {root}
 
@@ -2131,6 +2169,27 @@ def _bind_mutators(sub, seen, tainted, late=frozenset(), recv=None) -> None:
                                _operand_view(sub, target, recv, seen))
 
 
+def _literal_setattr(call):
+    """S144-Q-505: (attribute name, object, value) of a `setattr` or
+    `__setattr__` call with a literal name, as `_bind_setattr_marks` reads
+    it, or None for any other call."""
+    f, args = call.func, _spliced(call.args)
+    if (isinstance(f, ast.Attribute) and f.attr == "__setattr__"
+            and len(args) == 2):
+        args = [f.value, *args]
+    elif not ((isinstance(f, ast.Name) and f.id == "setattr")
+              or (isinstance(f, ast.Attribute) and f.attr == "__setattr__")):
+        return None
+    if (len(args) == 3
+            and not call.keywords
+            and not any(isinstance(a, ast.Starred) for a in args)
+            and isinstance(args[1], ast.Constant)
+            and isinstance(args[1].value, str)
+            and args[1].value.isidentifier()):
+        return args[1].value, args[0], args[2]
+    return None
+
+
 def _bind_setattr_marks(call, seen, tainted, late=frozenset()) -> None:
     """S144-Q-96: `setattr(o, 'cb', h)` with a literal name stores `h` on
     an attribute as `o.cb = h` does, so it makes the same marks
@@ -2141,21 +2200,9 @@ def _bind_setattr_marks(call, seen, tainted, late=frozenset()) -> None:
     order. S144-Q-499: so does a `__setattr__` call, bound
     (`o.__setattr__('cb', h)`: the receiver is the object) or called off
     a class (`object.__setattr__(o, 'cb', h)`: the first argument is)."""
-    f, args = call.func, _spliced(call.args)
-    if (isinstance(f, ast.Attribute) and f.attr == "__setattr__"
-            and len(args) == 2):
-        args = [f.value, *args]
-    elif not ((isinstance(f, ast.Name) and f.id == "setattr")
-              or (isinstance(f, ast.Attribute) and f.attr == "__setattr__")):
-        return
-    if (len(args) == 3
-            and not call.keywords
-            and not any(isinstance(a, ast.Starred) for a in args)
-            and isinstance(args[1], ast.Constant)
-            and isinstance(args[1].value, str)
-            and args[1].value.isidentifier()):
-        tainted |= _attr_store_marks(args[1].value, args[0], args[2],
-                                     seen, late)
+    stored = _literal_setattr(call)
+    if stored is not None:
+        tainted |= _attr_store_marks(*stored, seen, late)
 
 
 def _filled_objects(recv):
@@ -2219,26 +2266,36 @@ def _fill_root_marks(recv, holds, obj, wrappers=frozenset(), view=frozenset()):
     (`ys = xs; ys.append(log.info)` fills `xs`: `_alias_names`). `_LOGOBJ`
     says the object itself may be a logger, so it goes to the names of the
     WHOLE object only: a logger put into `hs = o.loggers` does not make
-    `o.error(url)` a log call. Residuals: that logger read back through the
-    owner (`q = d['a']; q.append(lg); d['a'][0].info(url)`), and an object an
-    attribute holds (`self.fs = xs; xs.append(log.info)`, `ys = self.fs;
-    ys.append(log.info)`), whose marks are kept by attribute name."""
+    `o.error(url)` a log call. Residual: that logger read back through the
+    owner (`q = d['a']; q.append(lg); d['a'][0].info(url)`).
+    S144-Q-505: an attribute is filled by its node (`_attr_node`), so one
+    and the names of the object it holds fill each other (`self.fs = xs;
+    xs.append(log.info)`, `ys = self.fs; ys.append(log.info)`)."""
     marks = set()
     if not (holds or obj or wrappers):
         return marks
     for filled in _filled_objects(recv):
-        on_attr = isinstance(filled, ast.Attribute)
-        names = {filled.attr} if on_attr else _alias_names(filled.id, view)
-        whole = names if on_attr else _alias_names(filled.id, view, whole=True)
+        node = (_ATTR_NODE + filled.attr if isinstance(filled, ast.Attribute)
+                else filled.id)
+        names = _alias_names(node, view)
         if holds:
-            marks |= {(_LOGELTATTR if on_attr else _LOGELT) + n for n in names}
+            marks |= {_node_mark(n, _LOGELT, _LOGELTATTR) for n in names}
         if obj:
-            marks |= {(_LOGOBJATTR if on_attr else _LOGOBJ) + n for n in whole}
+            marks |= {_node_mark(n, _LOGOBJ, _LOGOBJATTR)
+                      for n in _alias_names(node, view, whole=True)}
         for name_mark, attr_mark in ((_SINKELT, _SINKELTATTR), (_MUTELT, _MUTELTATTR)):
             prefix = name_mark + _FILL_KEY + " "
-            marks.update((attr_mark if on_attr else name_mark) + n + " " + e[len(prefix):]
+            marks.update(_node_mark(n, name_mark, attr_mark) + " " + e[len(prefix):]
                          for e in wrappers if e.startswith(prefix) for n in names)
     return marks
+
+
+def _node_mark(node, name_mark, attr_mark):
+    """S144-Q-505: `name_mark` on the name `node`, or `attr_mark` on the
+    attribute it stands for (`_ATTR_NODE`)."""
+    if node.startswith(_ATTR_NODE):
+        return attr_mark + node[len(_ATTR_NODE):]
+    return name_mark + node
 
 
 # S144-Q-500: the placeholder name `_fill_marks` makes held marks for; an
@@ -3233,7 +3290,8 @@ def _add_alias_edges(node, edges) -> None:
     `node` makes into `edges` (name -> the names a value put into its
     object reaches), as `_new_alias_marks` makes them. S144-Q-102: a
     walrus makes them too, wherever it stands (flow-insensitive, as the
-    edges are: the safe side for flow-out)."""
+    edges are: the safe side for flow-out). S144-Q-505: none to or from an
+    attribute's node, as `_taint_aliases` follows none."""
     if isinstance(node, ast.Assign):
         targets, value = node.targets, node.value
     elif (isinstance(node, ast.AnnAssign) and node.value is not None) or isinstance(node, ast.NamedExpr):
@@ -3243,7 +3301,7 @@ def _add_alias_edges(node, edges) -> None:
     for target in targets:
         for name, roots in _alias_pairs(target, value):
             for root, whole in roots:
-                if root == name:
+                if root == name or _ATTR_NODE in {root[:1], name[:1]}:
                     continue
                 edges.setdefault(name, set()).add(root)
                 if whole:
@@ -3276,6 +3334,24 @@ def _chain_root(expr):
     if isinstance(expr, ast.NamedExpr):
         expr = expr.target
     return expr.id if isinstance(expr, ast.Name) else None
+
+
+def _attr_node(expr):
+    """S144-Q-505: the `_ATTR_NODE` node of the attribute an element chain
+    hangs off (`.fs` for `self.fs`, `self.fs[0]`), as a set: empty if it
+    hangs off none, or off one of a literal display (`_builtin_receiver`)."""
+    while isinstance(expr, ast.Subscript):
+        expr = expr.value
+    if isinstance(expr, ast.Attribute) and not _builtin_receiver(expr.value):
+        return {_ATTR_NODE + expr.attr}
+    return set()
+
+
+def _chain_nodes(expr):
+    """S144-Q-505: the `_ALIAS` graph's nodes for the object `expr` is, or
+    is a part of: its `_chain_root` and its `_attr_node`."""
+    root = _chain_root(expr)
+    return _attr_node(expr) | (set() if root is None else {root})
 
 
 def _mutated_containers(fn):
@@ -4013,7 +4089,9 @@ def _readable(entries, names):
     S144-Q-108: an `_ALIAS` chain from a name the scope reads runs on
     through names it does not (`b -> a -> k`, the scope reading only `b`),
     so every `_ALIAS` mark from a name reachable from one it reads is kept
-    (`_alias_closure`): a value the scope puts into `b` still reaches `k`."""
+    (`_alias_closure`): a value the scope puts into `b` still reaches `k`.
+    S144-Q-505: an attribute's node is no identifier, so a mark from one is
+    always kept, and a chain from it starts at the attribute's name."""
     out = set()
     for entry in entries:
         name = _entry_name(entry)
@@ -4023,7 +4101,8 @@ def _readable(entries, names):
     for src, dst in _alias_edges(entries):
         edges.setdefault(src, set()).add(dst)
     if edges:
-        reach = _alias_closure({s for s in edges if s in names}, edges)
+        reach = _alias_closure(
+            {s for s in edges if s.removeprefix(_ATTR_NODE) in names}, edges)
         out |= {e for e in entries
                 if e.startswith(_ALIAS) and _entry_name(e) in reach}
     return frozenset(out)
@@ -4282,6 +4361,12 @@ def _class_attr_marks(body, out, cls_name=""):
             marks.add(_LOGOBJATTR + name)
         if _LOGELT + name in out:    # S144-Q-495
             marks.add(_LOGELTATTR + name)
+        # S144-Q-505: what the body leaves the name sharing an object with
+        # (`fs = xs`), the attribute shares.
+        for src, dst in _alias_edges(out):
+            if name in {src, dst}:
+                marks.add(_alias_mark(*(_ATTR_NODE + n if n == name else n
+                                        for n in (src, dst))))
         # S144-Q-500: a container of wrappers or mutating helpers.
         for elt_mark, attr_mark in ((_SINKELT, _SINKELTATTR), (_MUTELT, _MUTELTATTR)):
             prefix = elt_mark + name + " "
@@ -8988,6 +9073,205 @@ _CHECKER_SAMPLES = (
     ("S144-Q-504 keep-green partial with a starred argument past the sink",
      "def g(a, m, b):\n    log.info(a)\ndef f(url, xs):\n"
      "    p = partial(g, 1, *xs)\n    p(url)\n", False),
+    ("S144-Q-505 attribute's object: logger put into the attribute, read by the name",
+     "def f(self, url):\n    xs = []\n    self.ls = xs\n"
+     "    self.ls.append(logging.getLogger())\n    xs[0].info(url)\n", True),
+    ("S144-Q-505 attribute's object: unpack into an element",
+     "def f(self, url):\n    ps = get()\n    self.d['a'], n = ps\n"
+     "    ps[0].append(log.info)\n    self.d['a'][0](url)\n", True),
+    ("S144-Q-505 attribute's object: class body reads the attribute, a second name read after",
+     "xs = []\nys = xs\no.fs = xs\nclass C:\n    o.fs.append(log.info)\n"
+     "def f(url):\n    ys[0](url)\n", True),
+    ("S144-Q-505 attribute's object: fill by name",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs.append(log.info)\n"
+     "    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: fill by alias",
+     "def f(self, url):\n    ys = self.fs\n    ys.append(log.info)\n"
+     "    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: fill the attribute, read the name",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n"
+     "    self.fs.append(log.info)\n    xs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: two aliases",
+     "def f(self, url):\n    ys = self.fs\n    zs = self.fs\n"
+     "    ys.append(log.info)\n    zs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: two attributes",
+     "def f(self, url):\n    xs = []\n    self.a = xs\n    self.b = xs\n"
+     "    self.a.append(log.info)\n    self.b[0](url)\n", True),
+    ("S144-Q-505 attribute's object: name re-bound",
+     "def f(self, url):\n    xs = []\n    self.a = xs\n    ys = xs\n    xs = []\n"
+     "    ys.append(log.info)\n    self.a[0](url)\n", True),
+    ("S144-Q-505 attribute's object: wrapper",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n"
+     "    xs.append(lambda m: log.info(m))\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: mutating helper",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n"
+     "    xs.append(lambda q, v: q.append(v))\n    o = []\n"
+     "    self.fs[0](o, url)\n    log.info(o)\n", True),
+    ("S144-Q-505 attribute's object: logger",
+     "def f(self, url):\n    xs = []\n    self.ls = xs\n"
+     "    xs.append(logging.getLogger())\n    self.ls[0].info(url)\n", True),
+    ("S144-Q-505 attribute's object: logger by alias",
+     "def f(self, url):\n    ys = self.ls\n    ys.append(logging.getLogger())\n"
+     "    self.ls[0].info(url)\n", True),
+    ("S144-Q-505 attribute's object: element store",
+     "def f(self, url):\n    d = {}\n    self.d = d\n    d['a'] = log.info\n"
+     "    self.d['a'](url)\n", True),
+    ("S144-Q-505 attribute's object: augmented",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs += [log.info]\n"
+     "    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: augmented attribute",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n"
+     "    self.fs += [log.info]\n    xs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: part",
+     "def f(self, url):\n    ys = self.d['a']\n    ys.append(log.info)\n"
+     "    self.d['a'][0](url)\n", True),
+    ("S144-Q-505 attribute's object: fetched part",
+     "def f(self, url):\n    ys = self.d.setdefault('a', [])\n"
+     "    ys.append(log.info)\n    self.d['a'][0](url)\n", True),
+    ("S144-Q-505 attribute's object: stored in an element",
+     "def f(self, url):\n    xs = []\n    self.d['a'] = xs\n"
+     "    xs.append(log.info)\n    self.d['a'][0](url)\n", True),
+    ("S144-Q-505 attribute's object: held in a display",
+     "def f(self, url):\n    xs = []\n    self.d = [xs]\n    xs.append(log.info)\n"
+     "    self.d[0][0](url)\n", True),
+    ("S144-Q-505 attribute's object: appended",
+     "def f(self, url):\n    xs = []\n    self.d.append(xs)\n"
+     "    xs.append(log.info)\n    self.d[0][0](url)\n", True),
+    ("S144-Q-505 attribute's object: augmented hold",
+     "def f(self, url):\n    xs = []\n    self.d += [xs]\n"
+     "    xs.append(log.info)\n    self.d[0][0](url)\n", True),
+    ("S144-Q-505 attribute's object: attribute held by a name",
+     "def f(self, url):\n    xs = [self.fs]\n    self.fs.append(log.info)\n"
+     "    xs[0][0](url)\n", True),
+    ("S144-Q-505 attribute's object: setattr",
+     "def f(self, url):\n    xs = []\n    setattr(self, 'fs', xs)\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: setattr filled the other way",
+     "def f(self, url):\n    xs = []\n    setattr(self, 'fs', xs)\n"
+     "    self.fs.append(log.info)\n    xs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: setattr held",
+     "def f(self, url):\n    xs = []\n    setattr(self, 'd', [xs])\n"
+     "    xs.append(log.info)\n    self.d[0][0](url)\n", True),
+    ("S144-Q-505 attribute's object: object setattr",
+     "def f(self, url):\n    xs = []\n    object.__setattr__(self, 'fs', xs)\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: walrus",
+     "def f(self, url):\n    g((ys := self.fs))\n    ys.append(log.info)\n"
+     "    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: tuple",
+     "def f(self, url):\n    xs = []\n    self.fs, n = xs, 1\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: conditional",
+     "def f(self, url):\n    xs = []\n    self.fs = xs if n else []\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: or",
+     "def f(self, url):\n    ys = self.fs or []\n    ys.append(log.info)\n"
+     "    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: other receiver",
+     "def f(o, url, xs):\n    o.fs = xs\n    xs.append(log.info)\n"
+     "    o.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: method to method",
+     "class C:\n    def __init__(self, xs):\n        self.fs = xs\n"
+     "        xs.append(log.info)\n    def f(self, url):\n"
+     "        self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: method alias",
+     "class C:\n    def a(self):\n        ys = self.fs\n"
+     "        ys.append(log.info)\n    def f(self, url):\n"
+     "        self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: helper stores",
+     "def h(q, v):\n    q.append(v)\ndef f(self, url):\n    xs = []\n"
+     "    h(self.d, xs)\n    xs.append(log.info)\n    self.d[0][0](url)\n", True),
+    ("S144-Q-505 attribute's object: class body",
+     "xs = []\nclass C:\n    fs = xs\nxs.append(log.info)\ndef f(url):\n"
+     "    C.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: class body other way",
+     "xs = []\nclass C:\n    fs = xs\nC.fs.append(log.info)\ndef f(url):\n"
+     "    xs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: class body held",
+     "xs = []\nclass C:\n    d = [xs]\nxs.append(log.info)\ndef f(url):\n"
+     "    C.d[0][0](url)\n", True),
+    ("S144-Q-505 attribute's object: attribute to attribute",
+     "def f(self, url):\n    self.a = o.b\n    self.a.append(log.info)\n"
+     "    o.b[0](url)\n", True),
+    ("S144-Q-505 attribute's object: with passthrough",
+     "def f(self, url):\n    with nullcontext(self.fs) as ys:\n"
+     "        ys.append(log.info)\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: chain deep",
+     "def f(self, url):\n    xs = []\n    self.o.fs = xs\n"
+     "    xs.append(log.info)\n    self.o.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: call receiver",
+     "def f(self, url):\n    ys = get().fs\n    ys.append(log.info)\n"
+     "    get().fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: branch",
+     "def f(self, url):\n    xs = []\n    if n:\n        self.fs = xs\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 attribute's object: swap",
+     "def f(self, url):\n    xs = []\n    self.fs, xs = xs, []\n    ys = self.fs\n"
+     "    ys.append(log.info)\n    self.fs[0](url)\n", True),
+    ("S144-Q-505 keep-green attribute's object: another object's attribute of the name, tainted",
+     "def f(url, a, b):\n    xs = []\n    a.fs = xs\n    ys = b.fs\n"
+     "    ys.append(url)\n    log.info(xs)\n", False),
+    ("S144-Q-505 keep-green attribute's object: helper over another object's attribute, tainted",
+     "def h(q, v):\n    a.fs = q\n    r = b.fs\n    r.append(v)\ndef f(url):\n"
+     "    xs = []\n    h(xs, url)\n    log.info(xs)\n", False),
+    ("S144-Q-505 keep-green attribute's object: helper's own name re-bound, its object on an attribute",
+     "def f(url):\n    q = 'x'\n    def h(q):\n        a.fs = q\n"
+     "        r = b.fs\n        r.append(1)\n        q = url\n    h(q)\n"
+     "    log.info(q)\n", False),
+    ("S144-Q-505 keep-green attribute's object: logger in a part does not mark the attribute",
+     "def f(self, url):\n    q = o.d['a']\n    q.append(logging.getLogger())\n"
+     "    o.d.error(url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: name fill, other attribute",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs.append(log.info)\n"
+     "    self.gs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: re-bound before the fill",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs = []\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: alias re-bound",
+     "def f(self, url):\n    ys = self.fs\n    ys = []\n    ys.append(log.info)\n"
+     "    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: copy",
+     "def f(self, url):\n    xs = []\n    self.fs = list(xs)\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: slice",
+     "def f(self, url):\n    ys = self.fs[:]\n    ys.append(log.info)\n"
+     "    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: method result",
+     "def f(self, url):\n    ys = self.fs()\n    ys.append(log.info)\n"
+     "    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: clean fill",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs.append(fetch)\n"
+     "    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: clean value",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs.append(log.info)\n"
+     "    self.fs[0]('x')\n    fetch(url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: container called",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs.append(log.info)\n"
+     "    self.fs(url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: logger part does not mark the owner",
+     "def f(self, url):\n    hs = o.loggers\n    hs.append(logging.getLogger())\n"
+     "    o.error(url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: logger in a stored list does not mark the owner",
+     "def f(self, url):\n    xs = []\n    o.ls = xs\n"
+     "    xs.append(logging.getLogger())\n    o.error(url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: literal receiver",
+     "def f(self, url):\n    ys = '{}'.fs\n    ys.append(log.info)\n"
+     "    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: setattr unknown name",
+     "def f(self, url):\n    xs = []\n    setattr(self, n, xs)\n"
+     "    xs.append(log.info)\n    self.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: local of the attribute's name",
+     "def f(self, url):\n    xs = []\n    self.fs = xs\n    xs.append(log.info)\n"
+     "    fs = [fetch]\n    fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: class body re-bound",
+     "xs = []\nclass C:\n    fs = xs\n    fs = []\nxs.append(log.info)\n"
+     "def f(url):\n    C.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: class method local",
+     "class C:\n    def g(self):\n        fs = xs\nxs.append(log.info)\n"
+     "def f(url):\n    C.fs[0](url)\n", False),
+    ("S144-Q-505 keep-green attribute's object: attribute holder not its held name",
+     "def f(self, url):\n    xs = []\n    self.d = [xs]\n"
+     "    self.d.append(log.info)\n    xs[0](url)\n", False),
 )
 
 
@@ -9060,6 +9344,37 @@ def test_defect_f_leak_checker_walks_grow_linearly_with_def_nesting(tmp_path, mo
         counts[depth] = len(runs)
     assert counts[10] > 0, counts
     assert counts[20] <= 2.2 * counts[10], counts
+
+
+def test_defect_f_attribute_aliases_do_not_multiply_the_walks(tmp_path, monkeypatch):
+    """S144-Q-505: nested defs that each tie an attribute to a name and fill
+    it. While an attribute's alias marks crossed a def's edge, every level
+    re-walked the ones inside it about 4x (4212 walks at depth 5)."""
+    walks = []
+    real = _walk_scope_uncached
+
+    def counted(*args, **kwargs):
+        walks.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setitem(globals(), "_walk_scope_uncached", counted)
+
+    def level(d, ind):
+        body = ind + "    "
+        inner = [*level(d + 1, body), f"{body}g{d + 1}(c, a{d})"] if d < depth else []
+        return [f"{ind}def g{d}(a{d}, b{d}):", f"{body}self.s{d} = b{d}",
+                f"{body}c = self.s{d}", f"{body}c.append(log.debug)", *inner,
+                f"{body}b{d} = a{d}"]
+
+    counts = []
+    for depth in (3, 6):
+        p = tmp_path / f"d{depth}.py"
+        p.write_text("\n".join(["def f(url):", *level(1, "    ")]) + "\n",
+                     encoding="utf-8")
+        walks.clear()
+        _message_leak_sites(p)
+        counts.append(len(walks))
+    assert counts[1] <= counts[0] * 3, counts
 
 
 def test_defect_f_an_always_storing_helper_keeps_a_wrapper_sink_parameter(tmp_path):
