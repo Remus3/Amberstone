@@ -98,7 +98,6 @@ const TITLE = "Comp Book";
 const LIST_MAX = 8;
 const BRIEF_MAX = 3;
 const ITEM_SLOTS = 3;
-const TRAIT_MAX = 3;
 const LABEL_MAX = 40;
 const NAME_MAX = 28;
 const ID_MAX = 48;
@@ -229,7 +228,10 @@ function _selectedModel(c, label, sample) {
     stages[key] = _stageNames(c, key);
     stageText[key] = stages[key].length ? stages[key].join(", ") : DASH;
   }
-  const traits = _traits(c).slice(0, TRAIT_MAX);
+  const traits = _traits(c);
+  const units = _obj(c.units);
+  const lateCosts = (Array.isArray(_obj(c.boards).late) ? c.boards.late : [])
+    .map((api) => _int(_obj(units[api]).cost, 1, 9) || 0);
   return {
     comp_id: _ascii(c.comp_id, ID_MAX),
     label: _label(c),
@@ -239,6 +241,7 @@ function _selectedModel(c, label, sample) {
     inferred: _inferred(c),
     stages,
     stage_text: stageText,
+    late_costs: lateCosts,
     traits,
     traits_text: traits.length ? traits.join(", ") : DASH,
   };
@@ -424,16 +427,15 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-stages { margin: 0; display: flex; flex-direction: column; gap: 1px; }",
   P + ".ovc-stage { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 4px; align-items: start; }",
   // the Final (late) board is the target: the stage label stays small, the unit
-  // names it carries are 13px; capped to 3 lines with a "+N" the model computes
+  // names it carries are 13px. S144-U-1017: no line clamp here or on the traits -
+  // _fitLines drops whole names and counts them ("+N"), it never cuts one
   P + ".ovc-stage-lab { margin: 0; color: rgba(var(--ovx-gold), 0.85); font-size: var(--fs-ov-head);",
   "  font-weight: 700; line-height: 1.3; }",
   P + ".ovc-stage-names { margin: 0; color: rgba(var(--ovx-text), 0.92); font-size: var(--fs-ov-chip);",
-  "  line-height: 1.22; overflow-wrap: anywhere;",
-  "  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }",
-  P + ".ovc-stage-names[data-stage=\"early\"] { -webkit-line-clamp: 1; }",
+  "  line-height: 1.22; overflow-wrap: anywhere; }",
   P + ".ovc-traits { color: rgba(var(--ovx-cyan), 0.92); font-size: var(--fs-ov-chip);",
-  "  line-height: 1.25; font-variant-numeric: tabular-nums;",
-  "  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }",
+  "  line-height: 1.25; font-variant-numeric: tabular-nums; }",
+  P + ".ovc-cut { color: rgba(var(--ovx-text), 0.80); font-weight: 700; white-space: nowrap; }",
   P + ".ovc-brief { display: flex; flex-direction: column; gap: 3px; }",
   // s182 C5 S4: a nested 0.9 backing so the brief head clears contrast over
   // bright game pixels (on the bare 0.58 frame it read 3.25:1 over white)
@@ -629,15 +631,14 @@ function _build(doc, body, handlers) {
   for (const [key, text] of CARD_STAGES) {
     const row = _el(doc, "div", "ovc-stage");
     row.appendChild(_el(doc, "dt", "ovc-stage-lab", text));
-    const names = _el(doc, "dd", "ovc-stage-names", DASH);
-    names.setAttribute("data-stage", key);
-    stages[key] = names;
-    row.appendChild(names);
+    stages[key] = _nameLine(doc, "dd", "ovc-stage-names");
+    stages[key].el.setAttribute("data-stage", key);
+    row.appendChild(stages[key].el);
     stagesEl.appendChild(row);
   }
   card.appendChild(stagesEl);
-  const traits = _el(doc, "div", "ovc-traits", DASH);
-  card.appendChild(traits);
+  const traits = _nameLine(doc, "div", "ovc-traits");
+  card.appendChild(traits.el);
   root.appendChild(card);
 
   // PASSIVE, no pick: a short brief
@@ -684,7 +685,105 @@ function _build(doc, body, handlers) {
     root, head, title, headInf, status, card, cardBadge, cardInf, cardWords, cardLabel, cardSample,
     carryName, carryCost, carryNote, calcWords, items,
     stages, traits, brief, briefHead, briefRows, list, clear, rowsEl, more, rows: new Map(), doc,
+    fit: null, fitKey: "",
   };
+}
+
+// -- whole names (S144-U-1017) -----------------------------------------------------------
+// The card is click-through in a game, so nothing can open a title: a name the
+// eye cannot read is lost. A line shows whole names and counts the rest ("+2").
+// A screen reader skips the count and hears the dropped names instead.
+
+function _nameLine(doc, tag, cls) {
+  const el = _el(doc, tag, cls);
+  const names = _el(doc, "span", "ovc-names", DASH);
+  const cut = _el(doc, "span", "ovc-cut", "");
+  cut.setAttribute("aria-hidden", "true");
+  const rest = _el(doc, "span", "ovc-sr ovc-rest", "");
+  for (const n of [names, cut, rest]) el.appendChild(n);
+  _setHidden(cut, true);
+  _setHidden(rest, true);
+  return { el, names, cut, rest };
+}
+
+function _paintNames(line, all, drop) {
+  const kept = all.filter((_n, i) => !drop.has(i));
+  const gone = all.filter((_n, i) => drop.has(i));
+  _setText(line.names, kept.join(", ") || DASH);
+  _setText(line.cut, gone.length ? ` +${gone.length}` : "");
+  _setText(line.rest, gone.length ? `, ${gone.join(", ")}` : "");
+  _setHidden(line.cut, !gone.length);
+  _setHidden(line.rest, !gone.length);
+}
+
+// Drops whole names in `order` until fits() holds; the last name always stays.
+function _dropUntil(line, all, order, fits) {
+  const drop = new Set();
+  _paintNames(line, all, drop);
+  for (const i of order) {
+    if (drop.size >= all.length - 1 || fits()) break;
+    drop.add(i);
+    _paintNames(line, all, drop);
+  }
+  return drop;
+}
+
+// The order Final gives its units up in: first the ones the card names
+// elsewhere (the Start line as painted, the carry), then the rest; the cheaper
+// unit first in each group, the later one on a tie.
+export function finalDropOrder(names, costs, named) {
+  return names.map((_n, i) => i).sort((a, b) => (named.has(names[b]) - named.has(names[a]))
+    || ((costs[a] || 0) - (costs[b] || 0)) || (b - a));
+}
+
+const _fromEnd = (all) => all.map((_n, i) => i).reverse();
+
+// Start and the traits hold to one line each while Final takes the height the
+// slot has left, two lines at the least. Room still spare after that gives
+// Start, then the traits, their dropped names back. Runs when the pick or the
+// slot's size changes, so a later state tick writes nothing. With no layout to
+// read (hidden, or the node tests) every name stays.
+function _fitLines(dom) {
+  const s = dom.fit;
+  if (!s) return;
+  const w = typeof dom.root.closest === "function" ? dom.root.closest(".ovx-widget") : null;
+  const wide = w && !dom.card.hidden ? w.clientWidth : 0;
+  const key = JSON.stringify([s.stages, s.late_costs, s.traits, s.carry, s.label, s.sample_text,
+    s.source_label, s.inferred, wide, wide ? getComputedStyle(w).maxHeight : "", wide ? dom.card.offsetHeight : 0]);
+  if (key === dom.fitKey) return;
+  const none = new Set();
+  const start = s.stages.early;
+  const late = s.stages.late;
+  _paintNames(dom.stages.early, start, none);
+  _paintNames(dom.stages.late, late, none);
+  _paintNames(dom.traits, s.traits, none);
+  if (!wide) {
+    dom.fitKey = key;
+    return;
+  }
+  const lines = (l) => l.el.offsetHeight / parseFloat(getComputedStyle(l.el).lineHeight);
+  const one = (l) => () => lines(l) < 1.5;
+  const fits = () => w.scrollHeight <= w.clientHeight;
+  const gone = _dropUntil(dom.stages.early, start, _fromEnd(start), one(dom.stages.early));
+  const goneTraits = _dropUntil(dom.traits, s.traits, _fromEnd(s.traits), one(dom.traits));
+  const named = new Set(start.filter((_n, i) => !gone.has(i)));
+  named.add(s.carry.name);
+  _dropUntil(dom.stages.late, late, finalDropOrder(late, s.late_costs, named),
+    () => fits() || lines(dom.stages.late) < 2.5);
+  for (const [line, all, drop] of [[dom.stages.early, start, gone], [dom.traits, s.traits, goneTraits]]) {
+    if (!drop.size) continue;
+    _paintNames(line, all, none);
+    if (!fits()) _paintNames(line, all, drop);
+  }
+  dom.fitKey = JSON.stringify([...JSON.parse(key).slice(0, -1), dom.card.offsetHeight]);
+}
+
+// The panel is painted while still hidden and un-hidden after (overlay_tft.js),
+// and a face can load late: fit again when the card's own size changes, before
+// the frame is shown.
+function _watchFit(dom) {
+  if (typeof ResizeObserver !== "function") return;
+  new ResizeObserver(() => _fitLines(dom)).observe(dom.card);
 }
 
 function _buildRow(dom, compId, handlers) {
@@ -789,8 +888,8 @@ function _paint(dom, m, handlers) {
     _setHidden(dom.cardInf, !s.inferred);
     _setText(dom.cardWords, compSourceWords(s));
     _setText(dom.cardLabel, s.label);
-    // the label and the Final board are clamped to bound the card (M1); keep
-    // the whole text on title so a clamped line is never silently lost
+    // the label is clamped and the name lines count what they drop, to bound
+    // the card (M1); the whole text stays on title
     _setAttr(dom.cardLabel, "title", s.label);
     // an UNTESTED comp's badge already says it; the slot then stays empty
     _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.sample_text);
@@ -810,12 +909,9 @@ function _paint(dom, m, handlers) {
       _setHidden(slot.mark, !calc);
       _setHidden(slot.words, !calc);
     }
-    for (const [key] of CARD_STAGES) {
-      _setText(dom.stages[key], s.stage_text[key]);
-      _setAttr(dom.stages[key], "title", s.stage_text[key]);
-    }
-    _setText(dom.traits, s.traits_text);
-    _setAttr(dom.traits, "title", s.traits_text);
+    for (const [key] of CARD_STAGES) _setAttr(dom.stages[key].el, "title", s.stage_text[key]);
+    _setAttr(dom.traits.el, "title", s.traits_text);
+    dom.fit = s;
   }
   for (let i = 0; i < dom.briefRows.length; i += 1) {
     const r = m.brief[i];
@@ -837,6 +933,7 @@ function _paint(dom, m, handlers) {
   _setAttr(dom.clear, "data-rc-zone", showClear ? "1" : "");
   _setText(dom.more, m.more > 0 ? `${m.more} more not shown` : "");
   _setHidden(dom.more, !(showList && m.more > 0));
+  _fitLines(dom);
 }
 
 // -- controller: fetch schedule, pick, paint ------------------------------------------------
@@ -1042,6 +1139,7 @@ export function createCompsController(deps = {}) {
     if (!S.dom || S.body !== bodyEl) {
       _ensureStyle(doc);
       S.dom = _build(doc, bodyEl, handlers);
+      _watchFit(S.dom);
       S.body = bodyEl;
     }
     _paint(S.dom, m, handlers);
