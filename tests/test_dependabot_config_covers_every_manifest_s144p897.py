@@ -37,6 +37,9 @@ _ECOSYSTEMS = {"github-actions", "pip", "npm"}
 _ALLOWED_KEYS = {"package-ecosystem", "directory", "directories", "schedule", "commit-message", "groups", "ignore"}
 _PIP_MANIFEST = re.compile(r"(?:requirements[^/]*\.(?:in|txt)|pyproject\.toml)$")
 _PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)==([0-9][0-9A-Za-z.]*)", re.MULTILINE)
+# A bare name line in a requirements*.in (an unpinned tool the hashed .txt next to it locks, e.g. ruff in
+# .github/ci/requirements-ci.in): a real dependency, pin unknown here, so a range is not checked against it.
+_BARE = re.compile(r"^([A-Za-z][A-Za-z0-9_.\-]*)\s*$", re.MULTILINE)
 _DEP_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 
 
@@ -110,6 +113,8 @@ def declared_names(entry: dict, paths: list[str]) -> dict:
         if entry["package-ecosystem"] == "pip" and re.fullmatch(r"requirements[^/]*\.in", base):
             for name, version in _PIN.findall(text):
                 names[name.lower().replace("_", "-")] = _version_tuple(re.match(r"[0-9]+(?:\.[0-9]+)*", version).group(0))
+            for name in _BARE.findall(text):
+                names.setdefault(name.lower().replace("_", "-"), None)
         elif entry["package-ecosystem"] == "npm" and base == "package.json":
             doc = json.loads(text)
             for sec in _DEP_SECTIONS:
