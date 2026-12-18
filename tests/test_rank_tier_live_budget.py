@@ -1266,7 +1266,10 @@ def _value_wrapper_specs(value, tainted, late=frozenset(), mark=None):
     of a mutating helper (`_value_mut_specs`). S144-Q-500: an element of
     a container holding one (`xs[0]`) has the specs of every callable it
     holds (`_held_wrapper_specs`). S144-Q-502: so has a fetch of one
-    (`_fetched`: `d.get('a')`), and any operand of a boolean operation."""
+    (`_fetched`: `d.get('a')`), and any operand of a boolean operation.
+    S144-Q-504: so has a method mark read off an attribute (`h = self.w`:
+    `_bound_method_specs`) and a partial over any of them, less what it
+    binds (`p = partial(h, 1)`: `_partial_specs`)."""
     mark = mark or _SINKFN
     value = _fetched(value)
     inner = _method_wrapped(value)
@@ -1286,7 +1289,97 @@ def _value_wrapper_specs(value, tainted, late=frozenset(), mark=None):
     if isinstance(value, ast.BoolOp):    # S144-Q-502
         return set().union(*(_value_wrapper_specs(v, tainted, late, mark)
                              for v in value.values))
+    if isinstance(value, ast.Attribute):    # S144-Q-504
+        return _bound_method_specs(value, tainted, late, mark)
+    built = _partial_call(value)
+    if built is not None:
+        specs = _value_wrapper_specs(built.func, tainted, late, mark)
+        return _partial_specs(built, specs, tainted, late, mark)
     return set()
+
+
+def _partial_call(value):
+    """S144-Q-504: `partial(h, 1, m=v)` as the call `h(1, m=v)` whose
+    arguments it binds, a starred literal spliced in (`_spliced`), or None
+    if `value` is no partial over a callable. The name is read as spelled,
+    so a local def named `partial` is read as the functools one too: the
+    safe side. Residual: `partialmethod` is not read."""
+    if not (isinstance(value, ast.Call) and _call_name(value) == "partial"):
+        return None
+    args = _spliced(value.args)
+    if not args or isinstance(args[0], ast.Starred):
+        return None
+    return ast.Call(func=args[0], args=args[1:], keywords=value.keywords)
+
+
+def _is_placeholder(arg) -> bool:
+    """S144-Q-504: `functools.Placeholder` (Python 3.14), a bound position
+    a call of the partial still fills."""
+    return (arg.id if isinstance(arg, ast.Name) else
+            arg.attr if isinstance(arg, ast.Attribute) else "") == "Placeholder"
+
+
+def _unbound_specs(spec, args):
+    """S144-Q-504: sink spec `spec` of a callable as a call of a partial
+    that binds the positional arguments `args` sees it: a position moves
+    down by the ones bound before it, and a bound one is gone (its argument
+    is judged where the partial is built: `_log_args`, `_partial_specs`). A
+    `_is_placeholder` argument binds nothing. A starred argument binds any
+    number, so a position at or after it may be any one from there down: the
+    safe side. A keyword stays: a call may override one the partial bound."""
+    if not spec.startswith(("pos:", "star:")):
+        return {spec}
+    kind, at = spec.split(":")
+    at = int(at)
+    starred = [i for i, a in enumerate(args) if isinstance(a, ast.Starred)]
+    if starred and at >= starred[0]:
+        low = sum(_is_placeholder(a) for a in args[:starred[0]])
+        if kind == "star":
+            return {f"star:{low}"}
+        bound = sum(not _is_placeholder(a) for a in args[:starred[0]])
+        return {f"pos:{i}" for i in range(low, at - bound + 1)}
+    if kind == "pos" and at < len(args) and not _is_placeholder(args[at]):
+        return set()
+    return {f"{kind}:{at - sum(not _is_placeholder(a) for a in args[:at])}"}
+
+
+def _partial_specs(built, specs, tainted, late=frozenset(), mark=None):
+    """S144-Q-504: the specs of the partial that binds the arguments of
+    `built` (`_partial_call`) to a callable with `specs`. With `mark=_MUTFN`
+    they are pairs: a source the partial binds to a tainted argument makes
+    the always pair `dst>*` (`partial(h, v=url)`). Residual: a destination
+    the partial binds (`partial(h, q)(url)`) is the bound object, which no
+    spec can name, so its pair is dropped."""
+    if mark != _MUTFN:
+        return set().union(*(_unbound_specs(s, built.args) for s in specs))
+    pairs = set()
+    for pair in specs:
+        dst, src = pair.split(">", 1)
+        srcs = {src} if src == _MUT_ALWAYS else _unbound_specs(src, built.args)
+        if any(_is_tainted(a, tainted, late) for a in _spec_args(built, {src})):
+            srcs = srcs | {_MUT_ALWAYS}
+        pairs |= {f"{d}>{s}" for d in _unbound_specs(dst, built.args) for s in srcs}
+    return pairs
+
+
+def _bound_method_specs(f, tainted, late=frozenset(), mark=None):
+    """S144-Q-504: the specs of the method attribute `f` fetches
+    (`h = self.w`, `xs = [C().w]`), read for how a call off `f` binds the
+    first parameter (`_attr_specs`, `_attr_pairs`). That parameter is the
+    receiver, held inside the bound method, so no later argument reaches it:
+    as a mutating helper's source it counts if the receiver is tainted
+    (`dst>*`). Residuals: a receiver that is itself the value logged
+    (`h = o.g; h()` with `def g(self): log.info(self)`) and one the method
+    stores into (`h = self.add; h(url); log.info(self)`) are not seen."""
+    if mark != _MUTFN:
+        return _attr_specs(f, tainted) - {_RECV}
+    pairs = set()
+    for dst, src in _attr_pairs(f, tainted):
+        always = src == _RECV and _is_tainted(f.value, tainted, late)
+        held = _MUT_ALWAYS if always else src
+        if _RECV not in (dst, held):
+            pairs.add(f"{dst}>{held}")
+    return pairs
 
 
 def _value_mut_specs(value, tainted, late=frozenset()):
@@ -1332,7 +1425,9 @@ def _value_kinds(value):
     conditional or (S144-Q-502) a boolean operation the union of its arms.
     S144-Q-502: a walrus gives its value's, and an element of a container
     (`d[0]`, `d.get('a')`: `_fetched`) may be any kind, as the container's
-    mark has none: every kind, the safe side."""
+    mark has none: every kind, the safe side. S144-Q-504: a partial binds no
+    receiver (`static`), and an attribute is a bound method (`static`) or a
+    plain function off a class (`inst`), so both."""
     value = _fetched(value)
     inner = _method_wrapped(value)
     if inner is not None:
@@ -1350,6 +1445,10 @@ def _value_kinds(value):
         return set().union(*(k for k, _ in arms)), set().union(*(n for _, n in arms))
     if isinstance(value, ast.Subscript):
         return {"inst", *_METHOD_KIND.values()}, set()
+    if isinstance(value, ast.Attribute):    # S144-Q-504
+        return {"inst", "static"}, set()
+    if _partial_call(value) is not None:
+        return {"static"}, set()
     return set(), set()
 
 
@@ -2984,13 +3083,20 @@ def _log_args(call, tainted=frozenset()):
     RM-1562: a call THROUGH a logging function - an alias `p(m)`, a
     partial called later `p = partial(log.info, '%s'); p(m)` or in place
     `partial(log.info, '%s')(m)` - is a sink for its own arguments too.
-    RM-1563: so is a call through a local wrapper (`_wrapper_args`)."""
+    RM-1563: so is a call through a local wrapper (`_wrapper_args`).
+    S144-Q-504: a partial over a wrapper is the sink for what it binds to
+    the wrapper's sink parameters, judged where it is built, as (d) is."""
     if _is_log_callable(call.func, tainted):
         return list(call.args) + [kw.value for kw in call.keywords]
     if (_call_name(call) == "partial" and call.args
             and _is_log_callable(call.args[0], tainted)):
         return list(call.args[1:]) + [kw.value for kw in call.keywords]
-    return _wrapper_args(call, tainted)
+    args = _wrapper_args(call, tainted)
+    built = _partial_call(call)
+    if built is not None:
+        bound = _wrapper_args(built, tainted)
+        args = args if bound is None else bound + (args or [])
+    return args
 
 
 def _default_bindings(fn, state, late=frozenset()):
@@ -3255,20 +3361,28 @@ def _mut_pairs(call, view):
             dst, src = pair.split(">", 1)
             pairs.add((dst, src))
     else:
-        prefix = _MUTATTR + f.attr + " "
-        for entry in view:
-            if not entry.startswith(prefix):
-                continue
-            kind, pair = entry[len(prefix):].split(" ", 1)
-            dst, src = pair.split(">", 1)
-            for way in _attr_ways(kind, f.value):
-                if way == "cls":
-                    dsts, srcs = _bound_specs(dst), _bound_specs(src) - {_RECV}
-                elif way == "bound":
-                    dsts, srcs = _bound_specs(dst), _bound_specs(src)
-                else:
-                    dsts, srcs = {dst}, {src}
-                pairs |= {(d, s) for d in dsts for s in srcs}
+        pairs = _attr_pairs(f, view)
+    return pairs
+
+
+def _attr_pairs(f, view):
+    """RM-1790: the (dst spec, src spec) pairs of every `_MUTATTR` mark
+    of attribute `f`, as a call off it reads them (`_mut_pairs`)."""
+    pairs = set()
+    prefix = _MUTATTR + f.attr + " "
+    for entry in view:
+        if not entry.startswith(prefix):
+            continue
+        kind, pair = entry[len(prefix):].split(" ", 1)
+        dst, src = pair.split(">", 1)
+        for way in _attr_ways(kind, f.value):
+            if way == "cls":
+                dsts, srcs = _bound_specs(dst), _bound_specs(src) - {_RECV}
+            elif way == "bound":
+                dsts, srcs = _bound_specs(dst), _bound_specs(src)
+            else:
+                dsts, srcs = {dst}, {src}
+            pairs |= {(d, s) for d in dsts for s in srcs}
     return pairs
 
 
@@ -8561,6 +8675,319 @@ _CHECKER_SAMPLES = (
      "def f(url):\n    xs = [log.info]\n    for h in shop.chain(xs):\n        h(url)\n", False),
     ("S144-Q-503 keep-green view method with a container argument",
      "def f(url, d):\n    xs = [log.info]\n    for h in d.items(xs):\n        h(url)\n", False),
+    # S144-Q-504: a partial over a wrapper or mutating helper, and a method
+    # read off an attribute and held by a name or container.
+    ("S144-Q-504 partial over a wrapper bound to a name",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(h, 1)\n"
+     "    p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper in a container",
+     "def f(url):\n    xs = [partial(lambda m: log.info(m))]\n    xs[0](url)\n", True),
+    ("S144-Q-504 partial over a wrapper called in place",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    partial(h, 1)(url)\n", True),
+    ("S144-Q-504 partial over a wrapper off functools",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n"
+     "    p = functools.partial(h, 1)\n    p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper given the value when built",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n"
+     "    p = partial(h, 1, url)\n    p()\n", True),
+    ("S144-Q-504 partial over a wrapper given the value by keyword when built",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(h, m=url)\n"
+     "    p(1)\n", True),
+    ("S144-Q-504 partial over a wrapper called by keyword",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(h, 1)\n"
+     "    p(m=url)\n", True),
+    ("S144-Q-504 partial over a wrapper overriding a bound keyword",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n"
+     "    p = partial(h, 1, m='x')\n    p(m=url)\n", True),
+    ("S144-Q-504 partial over a partial over a wrapper",
+     "def f(url):\n    h = lambda a, b, m: log.info(m)\n"
+     "    p = partial(partial(h, 1), 2)\n    p(url)\n", True),
+    ("S144-Q-504 partial over a bound partial by name",
+     "def f(url):\n    h = lambda a, b, m: log.info(m)\n    p = partial(h, 1)\n"
+     "    q = partial(p, 2)\n    q(url)\n", True),
+    ("S144-Q-504 partial over a wrapper def",
+     "def g(n, m):\n    raise E(m)\ndef f(url):\n    p = partial(g, 1)\n"
+     "    p(url)\n", True),
+    ("S144-Q-504 partial over a star wrapper",
+     "def g(n, *ms):\n    log.info(ms)\ndef f(url):\n    p = partial(g, 1, 2)\n"
+     "    p(url)\n", True),
+    ("S144-Q-504 partial over a late star wrapper",
+     "def g(a, b, c, *ms):\n    log.info(ms)\ndef f(url):\n"
+     "    p = partial(g, 1)\n    p(2, 3, url)\n", True),
+    ("S144-Q-504 partial over a dstar wrapper",
+     "def g(n, **kw):\n    log.info(kw)\ndef f(url):\n    p = partial(g, 1)\n"
+     "    p(a=url)\n", True),
+    ("S144-Q-504 partial with a starred bound argument",
+     "def g(a, b, m):\n    log.info(m)\ndef f(url, xs):\n"
+     "    p = partial(g, *xs)\n    p(url)\n", True),
+    ("S144-Q-504 partial with a starred bound argument, star wrapper",
+     "def g(a, b, c, *ms):\n    log.info(ms)\ndef f(url, xs):\n"
+     "    p = partial(g, *xs)\n    p(url)\n", True),
+    ("S144-Q-504 partial with a starred bound argument, value after a clean one",
+     "def g(a, b, m):\n    log.info(m)\ndef f(url, xs):\n"
+     "    p = partial(g, *xs)\n    p(1, url)\n", True),
+    ("S144-Q-504 partial with a starred literal",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(*[h, 1])\n"
+     "    p(url)\n", True),
+    ("S144-Q-504 partial with a starred value when built",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    xs = [1, url]\n"
+     "    p = partial(h, *xs)\n", True),
+    ("S144-Q-504 partial with a placeholder",
+     "def f(url):\n    h = lambda m, n: log.info(m)\n"
+     "    p = partial(h, Placeholder, 1)\n    p(url)\n", True),
+    ("S144-Q-504 partial with a placeholder off functools, later position",
+     "def f(url):\n    h = lambda a, b, m: log.info(m)\n"
+     "    p = partial(h, functools.Placeholder, 1)\n    p(2, url)\n", True),
+    ("S144-Q-504 partial with a placeholder, star wrapper",
+     "def g(a, b, *ms):\n    log.info(ms)\ndef f(url):\n"
+     "    p = partial(g, Placeholder, 1, Placeholder, 2)\n    p(1, url)\n", True),
+    ("S144-Q-504 partial over a wrapper stored on self",
+     "def f(self, url):\n    h = lambda n, m: log.info(m)\n"
+     "    self.p = partial(h, 1)\n    self.p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper stored on a class",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    C.p = partial(h, 1)\n"
+     "    C().p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper a class body binds",
+     "def g(n, m):\n    log.info(m)\nclass C:\n    p = partial(g, 1)\n"
+     "    def f(self, url):\n        self.p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper either arm",
+     "def f(url, b):\n    h = lambda n, m: log.info(m)\n"
+     "    p = partial(h, 1) if b else fetch\n    p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper in a loop",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n"
+     "    for p in (partial(h, 1),):\n        p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper as a default",
+     "def g(n, m):\n    log.info(m)\ndef f(url, p=partial(g, 1)):\n    p(url)\n", True),
+    ("S144-Q-504 partial over a wrapper in a wrapper",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n"
+     "    k = lambda v: partial(h, 1)(v)\n    k(url)\n", True),
+    ("S144-Q-504 partial over an element",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    xs = [h]\n"
+     "    p = partial(xs[0], 1)\n    p(url)\n", True),
+    ("S144-Q-504 partial over a method",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        p = partial(self.w)\n        p(url)\n", True),
+    ("S144-Q-504 partial over a method given the value when built",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        p = partial(self.w, url)\n        p()\n", True),
+    ("S144-Q-504 partial over an unbound method",
+     "class C:\n    def w(self, m):\n        log.info(m)\ndef f(url, o):\n"
+     "    p = partial(C.w, o)\n    p(url)\n", True),
+    ("S144-Q-504 partial over a mutating helper",
+     "def h(q, v):\n    q.append(v)\ndef f(url):\n    p = partial(h)\n"
+     "    xs = []\n    p(xs, url)\n    log.info(xs)\n", True),
+    ("S144-Q-504 partial over a mutating helper, value bound",
+     "def h(v, q):\n    q.append(v)\ndef f(url):\n    p = partial(h, url)\n"
+     "    xs = []\n    p(xs)\n    log.info(xs)\n", True),
+    ("S144-Q-504 partial over a mutating helper, value bound by keyword",
+     "def h(q, v):\n    q.append(v)\ndef f(url):\n    p = partial(h, v=url)\n"
+     "    xs = []\n    p(xs)\n    log.info(xs)\n", True),
+    ("S144-Q-504 partial over a mutating helper, shifted",
+     "def h(n, q, v):\n    q.append(v)\ndef f(url):\n    p = partial(h, 1)\n"
+     "    xs = []\n    p(xs, url)\n    log.info(xs)\n", True),
+    ("S144-Q-504 partial over an always storing helper",
+     "def f(url):\n    def h(n, q):\n        q.append(url)\n"
+     "    p = partial(h, 1)\n    xs = []\n    p(xs)\n    log.info(xs)\n", True),
+    ("S144-Q-504 partial over a mutating helper in a container",
+     "def h(n, q, v):\n    q.append(v)\ndef f(url):\n    fs = [partial(h, 1)]\n"
+     "    xs = []\n    fs[0](xs, url)\n    log.info(xs)\n", True),
+    ("S144-Q-504 bound method bound to a name",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h(url)\n", True),
+    ("S144-Q-504 bound method in a container",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        xs = [self.w]\n        xs[0](url)\n", True),
+    ("S144-Q-504 bound method in a dict, fetched",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        d = {'a': self.w}\n"
+     "        d.get('a')(url)\n", True),
+    ("S144-Q-504 bound method off an instance",
+     "class C:\n    def w(self, m):\n        log.info(m)\ndef f(url):\n"
+     "    h = C().w\n    h(url)\n", True),
+    ("S144-Q-504 method off its class bound to a name",
+     "class C:\n    def w(self, m):\n        log.info(m)\ndef f(url, o):\n"
+     "    h = C.w\n    h(o, url)\n", True),
+    ("S144-Q-504 static method bound to a name",
+     "class C:\n    @staticmethod\n    def w(m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h(url)\n", True),
+    ("S144-Q-504 class method bound to a name",
+     "class C:\n    @classmethod\n    def w(cls, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h(url)\n", True),
+    ("S144-Q-504 bound method called by keyword",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h(m=url)\n", True),
+    ("S144-Q-504 bound method either arm",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url, b):\n        h = self.w if b else fetch\n"
+     "        h(url)\n", True),
+    ("S144-Q-504 bound method in a loop",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        for h in (self.w, fetch):\n"
+     "            h(url)\n", True),
+    ("S144-Q-504 bound method unpacked",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h, k = self.w, 1\n        h(url)\n", True),
+    ("S144-Q-504 bound method stored on self",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        self.k = self.w\n        self.k(url)\n", True),
+    ("S144-Q-504 bound method stored on another object",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url, o):\n        o.k = self.w\n        o.k(url)\n", True),
+    ("S144-Q-504 bound method as a default",
+     "class C:\n    def w(self, m):\n        log.info(m)\ndef f(url, h=C().w):\n"
+     "    h(url)\n", True),
+    ("S144-Q-504 bound method a wrapper calls",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        k = lambda v: h(v)\n"
+     "        k(url)\n", True),
+    ("S144-Q-504 wrapper attribute bound to a name",
+     "def f(self, url):\n    self.g = lambda m: log.info(m)\n    h = self.g\n"
+     "    h(url)\n", True),
+    ("S144-Q-504 method another class body binds",
+     "class C:\n    def w(self, m):\n        log.info(m)\nclass D:\n"
+     "    k = C.w\n    def f(self, url):\n        self.k(url)\n", True),
+    ("S144-Q-504 instance's method a class body binds",
+     "class C:\n    def w(self, m):\n        log.info(m)\nclass D:\n"
+     "    k = C().w\n    def f(self, url):\n        self.k(url)\n", True),
+    ("S144-Q-504 bound mutating method bound to a name",
+     "class C:\n    def h(self, q, v):\n        q.append(v)\n"
+     "    def f(self, url):\n        k = self.h\n        xs = []\n"
+     "        k(xs, url)\n        log.info(xs)\n", True),
+    ("S144-Q-504 bound mutating method in a container",
+     "class C:\n    def h(self, q, v):\n        q.append(v)\n"
+     "    def f(self, url):\n        ks = [self.h]\n        xs = []\n"
+     "        ks[0](xs, url)\n        log.info(xs)\n", True),
+    ("S144-Q-504 partial with a placeholder and a starred argument, star wrapper",
+     "def g(a, *ms):\n    log.info(ms)\ndef f(url, xs):\n"
+     "    p = partial(g, 1, Placeholder, *xs)\n    p(url)\n", True),
+    ("S144-Q-504 partial re-wrapped in a loop",
+     "def f(url, xs):\n    p = lambda a, b, m: log.info(m)\n    for x in xs:\n"
+     "        p = partial(p, 1)\n    p(url)\n", True),
+    ("S144-Q-504 partial a class-level for binds",
+     "def g(n, m):\n    log.info(m)\nclass C:\n    for p in (partial(g, 1),):\n"
+     "        pass\n    def f(self, url):\n        self.p(url)\n", True),
+    ("S144-Q-504 bound mutating method whose receiver is the value",
+     "class C:\n    def h(self, q):\n        q.append(self)\ndef f(url):\n"
+     "    k = url.h\n    xs = []\n    k(xs)\n    log.info(xs)\n", True),
+    ("S144-Q-504 local def named partial keeps its own sink",
+     "def partial(a, b, m):\n    log.info(m)\ndef f(url):\n"
+     "    h = lambda q: log.info(q)\n    partial(h, 'x', url)\n", True),
+    ("S144-Q-504 partial with a starred bound argument, none bound",
+     "def g(a, b, m):\n    log.info(m)\ndef f(url, xs):\n    p = partial(g, *xs)\n"
+     "    p(1, 2, url)\n", True),
+    ("S144-Q-504 partial with two placeholders before a starred argument",
+     "def g(a, m, b, c=0):\n    log.info(m)\ndef f(url, xs):\n"
+     "    p = partial(g, Placeholder, Placeholder, 1, *xs)\n    p(1, url)\n", True),
+    ("S144-Q-504 partial with a starred argument past a star wrapper",
+     "def g(a, *ms):\n    log.info(ms)\ndef f(url, xs):\n"
+     "    p = partial(g, 1, 2, Placeholder, *xs)\n    p(url)\n", True),
+    ("S144-Q-504 keep-green partial with a starred argument, value past the sink",
+     "def g(a, b, m, c):\n    log.info(m)\ndef f(url, xs):\n"
+     "    p = partial(g, 1, *xs)\n    p(2, 3, url)\n", False),
+    ("S144-Q-504 keep-green partial with a placeholder before a starred star wrapper",
+     "def g(a, b, *ms):\n    log.info(ms)\ndef f(url, xs):\n"
+     "    p = partial(g, Placeholder, 1, *xs)\n    p(url)\n", False),
+    ("S144-Q-504 keep-green method that logs its receiver, stored on another object",
+     "class C:\n    def g(self):\n        log.info(self)\n    def f(self, url):\n"
+     "        o = D(url)\n        o.k = self.g\n        o.k()\n", False),
+    ("S144-Q-504 keep-green bound mutating method whose receiver is clean",
+     "class C:\n    def h(self, q):\n        q.append(self)\ndef f(url, o):\n"
+     "    k = o.h\n    xs = []\n    k(xs)\n    log.info(xs)\n    fetch(url)\n", False),
+    ("S144-Q-504 keep-green method that fills its receiver, stored on another object",
+     "class C:\n    def add(self, v):\n        self.q = v\n    def f(self, url, o):\n"
+     "        o.k = self.add\n        o.k(url)\n        log.info(o)\n", False),
+    ("S144-Q-504 keep-green partial over a wrapper, value at a clean parameter",
+     "def f(url):\n    h = lambda m, n: log.info(m)\n    p = partial(h, 1)\n"
+     "    p(url)\n", False),
+    ("S144-Q-504 keep-green partial over a wrapper, value bound at a clean parameter",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(h, url)\n"
+     "    p(1)\n", False),
+    ("S144-Q-504 keep-green partial over a wrapper, value bound by a clean keyword",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(h, n=url)\n"
+     "    p(m=1)\n", False),
+    ("S144-Q-504 keep-green partial over a wrapper, value past the sink",
+     "def f(url):\n    h = lambda a, m, b: log.info(m)\n    p = partial(h, 1)\n"
+     "    p(2, url)\n", False),
+    ("S144-Q-504 keep-green partial over a wrapper, sanitized",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(h, 1)\n"
+     "    p(_safe_url(url))\n", False),
+    ("S144-Q-504 keep-green partial over a wrapper takes the value at build time",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    v = 'x'\n"
+     "    p = partial(h, 1, v)\n    v = url\n    p()\n", False),
+    ("S144-Q-504 keep-green partial over a clean callable",
+     "def f(url):\n    h = lambda n, m: fetch(m)\n    p = partial(h, 1)\n"
+     "    p(url)\n", False),
+    ("S144-Q-504 keep-green partial re-bound",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = partial(h, 1)\n"
+     "    p = fetch\n    p(url)\n", False),
+    ("S144-Q-504 keep-green partial with a placeholder, value at the clean one",
+     "def f(url):\n    h = lambda m, n: log.info(n)\n"
+     "    p = partial(h, Placeholder, 1)\n    p(url)\n", False),
+    ("S144-Q-504 keep-green partial with two placeholders, value at the clean one",
+     "def g(a, b, m):\n    log.info(m)\ndef f(url):\n"
+     "    p = partial(g, Placeholder, 1, Placeholder)\n    p(url, 2)\n", False),
+    ("S144-Q-504 keep-green partial over a late star wrapper, value before it",
+     "def g(a, b, c, *ms):\n    log.info(ms)\ndef f(url):\n"
+     "    p = partial(g, 1)\n    p(2, url)\n", False),
+    ("S144-Q-504 keep-green partial container itself called",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    xs = [partial(h, 1)]\n"
+     "    xs(url)\n", False),
+    ("S144-Q-504 keep-green partial of nothing",
+     "def f(url):\n    p = partial()\n    p(url)\n", False),
+    ("S144-Q-504 keep-green partial stored on a class takes no receiver",
+     "def f(url):\n    h = lambda n, m: log.info(n)\n    C.p = partial(h, 1)\n"
+     "    C.p(url)\n", False),
+    ("S144-Q-504 keep-green partial a class body binds takes no receiver",
+     "def g(a, m, b):\n    log.info(m)\nclass C:\n    p = partial(g, 1)\n"
+     "    def f(self, url):\n        self.p(2, url)\n", False),
+    ("S144-Q-504 keep-green partial over a method, value at a clean parameter",
+     "class C:\n    def w(self, n, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        p = partial(self.w)\n        p(url)\n", False),
+    ("S144-Q-504 keep-green partial over a mutating helper, clean value",
+     "def h(q, v):\n    q.append(v)\ndef f(url):\n    p = partial(h, v='x')\n"
+     "    xs = []\n    p(xs)\n    log.info(xs)\n", False),
+    ("S144-Q-504 keep-green partial over a mutating helper, value bound at a clean parameter",
+     "def h(n, q, v):\n    q.append(v)\ndef f(url):\n    p = partial(h, url)\n"
+     "    xs = []\n    p(xs, 'x')\n    log.info(xs)\n", False),
+    ("S144-Q-504 keep-green another callable handed a wrapper",
+     "def f(url):\n    h = lambda n, m: log.info(m)\n    p = timeit(h, 1)\n"
+     "    p(url)\n", False),
+    ("S144-Q-504 keep-green bound method, value at a clean parameter",
+     "class C:\n    def w(self, n, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h(url)\n", False),
+    ("S144-Q-504 keep-green bound method of another name",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.other\n        h(url)\n", False),
+    ("S144-Q-504 keep-green bound method called, not bound",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w('x')\n        h(url)\n", False),
+    ("S144-Q-504 keep-green bound method re-bound",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h = fetch\n"
+     "        h(url)\n", False),
+    ("S144-Q-504 keep-green bound method off a literal",
+     "class C:\n    def format(self, m):\n        log.info(m)\ndef f(url):\n"
+     "    h = '{}'.format\n    h(url)\n", False),
+    ("S144-Q-504 keep-green static method bound to a name, value past the sink",
+     "class C:\n    @staticmethod\n    def w(m, n):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h(1, url)\n", False),
+    ("S144-Q-504 keep-green bound method container itself called",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        xs = [self.w]\n        xs(url)\n", False),
+    ("S144-Q-504 keep-green bound mutating method, clean value",
+     "class C:\n    def h(self, q, v):\n        q.append(v)\n"
+     "    def f(self, url):\n        k = self.h\n        xs = []\n"
+     "        k(xs, 'x')\n        log.info(xs)\n", False),
+    ("S144-Q-504 keep-green bound method a clean value reaches",
+     "class C:\n    def w(self, m):\n        log.info(m)\n"
+     "    def f(self, url):\n        h = self.w\n        h('x')\n"
+     "        fetch(url)\n", False),
+    ("S144-Q-504 keep-green partial with a placeholder before a starred argument, value at the clean one",
+     "def g(a, *ms):\n    log.info(ms)\ndef f(url, xs):\n"
+     "    p = partial(g, Placeholder, *xs)\n    p(url)\n", False),
+    ("S144-Q-504 keep-green partial with a starred argument past the sink",
+     "def g(a, m, b):\n    log.info(a)\ndef f(url, xs):\n"
+     "    p = partial(g, 1, *xs)\n    p(url)\n", False),
 )
 
 
