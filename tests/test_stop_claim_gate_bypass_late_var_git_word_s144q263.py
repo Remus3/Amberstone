@@ -15,12 +15,11 @@ prefix of the new one.
 """
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo. Each names the
@@ -113,9 +112,21 @@ def test_a_variable_use_runs_the_late_pass(tmp_path):
                                   "G=git; $G commit -n; sudo -u $G $G "
                                   "commit -n; ", "$a $b $c "])
 def test_many_variable_uses_stay_cheap(unit, tmp_path):
+    """The late pass stays linear in the command length. Read as the
+    19000/4750 character time ratio (s199 measured 3.0-4.2 over the four
+    units; linear about 4, quadratic about 16), bound 8, not a seconds bar:
+    the old fixed 2.0 s bar sat at the measured 2.4-2.7 s of the third unit
+    and failed on any slow box with no slowdown in the gate. A big run under
+    50 ms is cheap whatever its ratio (timer noise). A uniform slowdown the
+    ratio cannot see is held by an absolute ceiling well under the Stop
+    hook's 30 s timeout (ops/claude_settings.example.json)."""
     caller, _rc_common = _repos(tmp_path)
-    command = (unit * (19000 // len(unit)))[:19000]
-    assert len(command) <= gate.COMMAND_PARSE_MAX
-    start = time.perf_counter()
-    gate._bypass_targets(command, caller)
-    assert time.perf_counter() - start < fleet_test_guard.budget(2.0)
+
+    def run(size):
+        command = (unit * (size // len(unit)))[:size]
+        assert len(command) <= gate.COMMAND_PARSE_MAX
+        return lambda: gate._bypass_targets(command, caller)
+
+    t_small, t_big = best_pair(run(4750), run(19000))
+    assert t_big < min(fleet_test_guard.budget(15.0), 25.0), (t_small, t_big)
+    assert t_big < 0.05 or scaling_ratio(t_small, t_big) < 8.0, (t_small, t_big)
