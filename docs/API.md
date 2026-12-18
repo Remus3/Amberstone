@@ -287,10 +287,11 @@ to the `:8890` supervisor. Nothing answering there is 502 JSON
 line, never the upstream body. `/api/minimap-crop` answers 204 in both cases.
 A profile that runs no Phase 3 (`RC_PHASE3_SERVICE=off`, the packaged profile) forwards
 nothing: every proxy path is answered in the dashboard process
-(`dashboard/_phase3_local.py`). The `coaches.adaptation_hint` reads give the `:8890`
-reply, the paths that need the Phase 3 scheduler give its empty shape
-(`/api/task/<id>` is 404 `task not found`), `/api/minimap-crop` is 204, and a path
-under a proxy prefix that names no route is 503 JSON `phase3_not_in_profile`.
+(`dashboard/_phase3_local.py`). The `coaches.adaptation_hint` reads and
+`/api/locked-champion` give the `:8890` reply, the paths that need the Phase 3
+scheduler give its empty shape (`/api/task/<id>` is 404 `task not found`),
+`/api/minimap-crop` is 204, and a path under a proxy prefix that names no route is 503
+JSON `phase3_not_in_profile`.
 
 The stdlib `http.server` answers some requests itself, with an HTML body, not JSON (a
 HEAD gets the headers alone): 501 for a method with no handler (`PUT`, `DELETE`,

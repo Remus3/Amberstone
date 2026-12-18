@@ -11,16 +11,17 @@ badge were dead (measured by C53 on the cb7fe9e5a4 install).
 
 A profile without Phase 3 says so with ``RC_PHASE3_SERVICE=off`` (services.json
 profile env; the dashboard is main.py under the supervisor and inherits it).
-Then nothing is forwarded and :func:`local_answer` replies in-process:
+Then nothing is forwarded and :func:`local_answer` replies in-process. This
+module never imports the Phase 3 tree under ``agents/``: no packaged bundle
+carries it (``tools/build_portable.py`` ``R_PHASE3``), and the bundle's
+import-closure check refuses a build that needs it.
 
 - ``/api/trending`` is a stateless read, so it calls the SAME helper the
   ``:8890`` handler calls (``coaches.adaptation_hint.kda_trends``) with the
   same query parsing and clamps - real data, not a stub.
-- ``/api/locked-champion`` answers ``{"champion": null, "source": null}``:
-  its ``:8890`` helper (``agents/agent5_ui/champion_fallback.py``) lives in
-  the Phase 3 tree, which no packaged bundle carries (``tools/build_portable.py``
-  ``R_PHASE3``; importing it here fails the bundle's import-closure check).
-  The champion pill's primary source, the live client, is unaffected.
+- ``/api/locked-champion`` (RM-2176) calls the ``:8890`` helper too
+  (``core/champion_fallback.py``): the LCU pick, else the last game. Its third
+  source, the Phase 3 queue log, does not exist in such a profile.
 - ``/api/activity``, ``/api/advisories`` and ``/api/env`` read the Phase 3
   supervisor's in-memory scheduler / warm session / latency buffer. Without
   Phase 3 none of those exist, so the answer is the shape ``:8890`` gives with
@@ -49,6 +50,8 @@ import os
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
+
+from core import champion_fallback
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -222,10 +225,9 @@ def _task(path: str) -> dict[str, Any]:
     raise _RefusedError(404, "task not found")
 
 
-def _locked_champion(_qs: Mapping[str, list[str]]) -> dict[str, Any]:
-    # Never import agents/ here: a packaged bundle does not ship it (see the
-    # module doc), and the bundle builder refuses a closure that needs it.
-    return {"champion": None, "source": None, "phase3": False}
+def _locked_champion(qs: Mapping[str, list[str]]) -> dict[str, Any]:
+    fresh = (qs.get("fresh") or ["0"])[0] in {"1", "true"}
+    return champion_fallback.current_champion(force_fresh=fresh)
 
 
 _ROUTES = {

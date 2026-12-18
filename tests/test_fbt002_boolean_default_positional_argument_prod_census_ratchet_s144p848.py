@@ -56,7 +56,6 @@ _CENSUS = {
     "agents/agent2_backend/backfill_kda.py": 2,
     "agents/agent2_backend/migration_rewind.py": 2,
     "agents/agent4_coach_mentor/analyzer.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/daemon_slayer/_ad_axis_ability.py": 2,
     "agents/daemon_slayer/_effects_types.py": 2,
     "agents/daemon_slayer/_item_general_dr.py": 1,
@@ -96,6 +95,7 @@ _CENSUS = {
     "coaches/tft_coach.py": 1,
     "core/archetype_picks.py": 1,
     "core/build_order.py": 1,
+    "core/champion_fallback.py": 1,
     "core/config_validator.py": 1,
     "core/edge_watcher.py": 1,
     "core/laning_scenario_precompute.py": 1,
@@ -275,8 +275,8 @@ def test_census_totals():
     assert max(_CENSUS.values()) == 86
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 29
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 88
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 23
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 30
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 24
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 31
     assert sum(1 for rel in _CENSUS if rel.startswith("agents/daemon_slayer/")) == 31
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/daemon_slayer/")) == 281
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 7

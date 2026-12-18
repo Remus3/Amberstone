@@ -1179,7 +1179,7 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
         qs = parse_qs(urlparse(self.path).query)
         force = (qs.get("fresh") or ["0"])[0] in ("1", "true")
         try:
-            from agents.agent5_ui.champion_fallback import current_champion
+            from core.champion_fallback import current_champion
         except Exception as e:  # noqa: BLE001
             log.exception("champion_fallback import failed: %s", e)
             self._send_error(500, "internal error - see supervisor log")

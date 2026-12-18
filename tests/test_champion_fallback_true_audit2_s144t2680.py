@@ -1,4 +1,4 @@
-"""agents/agent5_ui/champion_fallback.py - second s144 true-audit pass.
+"""core/champion_fallback.py - second s144 true-audit pass.
 
 First pass: tests/test_champion_fallback_true_audit_s144.py (RM-1966..1973).
 Each group below held at least one test RED against the module before this
@@ -27,7 +27,7 @@ import os
 
 import pytest
 
-from agents.agent5_ui import champion_fallback as cf
+from core import champion_fallback as cf
 
 
 def _dd(path, champs):

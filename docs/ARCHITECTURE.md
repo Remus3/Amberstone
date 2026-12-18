@@ -184,6 +184,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `core/cc_threat.py` | deterministic hard-CC threat / tenacity nudge |
 | `core/champ_select_advisor_deterministic.py` | deterministic champ-select pick-advisor |
 | `core/champ_select_shadow.py` | champ-select pick-advisor shadow writer |
+| `core/champion_fallback.py` | champion-pill fallback (LCU pick, last game, user note) |
 | `core/champion_info_overrides.py` | curated DDragon info.attack/magic overrides for damage-type classification |
 | `core/coaching_payload.py` | pydantic v2 schemas for per-mode coaching JSON payloads |
 | `core/comp_coverage.py` | closed-axis comp coverage + shared-vulnerability facts |

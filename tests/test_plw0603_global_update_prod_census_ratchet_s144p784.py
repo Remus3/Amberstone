@@ -64,7 +64,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _CENSUS = {
     "agents/_supervisor_common.py": 7,
     "agents/agent0_gatekeeper/evaluator.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/daemon_slayer/_registries.py": 6,
     "agents/daemon_slayer/abilities.py": 2,
     "agents/daemon_slayer/burst.py": 2,
@@ -98,6 +97,7 @@ _CENSUS = {
     "core/build_planner/kit_synergy.py": 8,
     "core/build_planner/replan.py": 1,
     "core/build_planner/situational.py": 1,
+    "core/champion_fallback.py": 1,
     "core/champion_movespeed.py": 4,
     "core/coaching_data_lock.py": 17,
     "core/coaching_payload.py": 2,

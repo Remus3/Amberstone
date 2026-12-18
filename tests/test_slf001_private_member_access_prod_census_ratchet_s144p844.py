@@ -53,7 +53,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count (one per private attribute reached on another object).
 _CENSUS = {
     "agents/_supervisor_http.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/daemon_slayer/server.py": 2,
     "app/_game_lifecycle.py": 96,
     "app/_health_monitor.py": 7,
@@ -63,6 +62,7 @@ _CENSUS = {
     "coaches/arena_coach.py": 4,
     "coaches/brawl_coach.py": 4,
     "core/build_order_precompute.py": 5,
+    "core/champion_fallback.py": 1,
     "core/comp_coverage.py": 4,
     "core/feature_policy.py": 4,
     "core/hotkeys.py": 1,

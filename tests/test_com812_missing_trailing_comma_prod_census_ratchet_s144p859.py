@@ -67,7 +67,6 @@ _CENSUS = {
     "agents/agent2_backend/ws_server.py": 2,
     "agents/agent4_coach_mentor/analyzer.py": 3,
     "agents/agent4_coach_mentor/ui_applier.py": 12,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/agent7_context/ui_feedback.py": 2,
     "agents/agent7_context/warm_session.py": 4,
     "agents/daemon_slayer/_ability_amp_overrides.py": 1,
@@ -181,6 +180,7 @@ _CENSUS = {
     "core/build_order_variants.py": 2,
     "core/build_planner_legality.py": 1,
     "core/cc_conditional_impact_context.py": 1,
+    "core/champion_fallback.py": 1,
     "core/coach_choices.py": 2,
     "core/config_validator.py": 11,
     "core/daemon_slayer_client.py": 7,
@@ -449,7 +449,7 @@ _FROZEN = {
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
 _DIRECTORY_FINDINGS = {
-    "agents": 598, "tools": 407, "core": 195, "ops": 76, "coaches": 47, "docs": 28, "dashboard": 24, "scripts": 21,
+    "agents": 597, "tools": 407, "core": 196, "ops": 76, "coaches": 47, "docs": 28, "dashboard": 24, "scripts": 21,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }

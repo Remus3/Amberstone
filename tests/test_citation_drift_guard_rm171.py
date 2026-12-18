@@ -882,6 +882,17 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         ("BACKLOG.md", "tests/snapshot_panels/test_view_head_font_swap.py:117-118"),
     )
 ) + (
+    # RM-2176 moved the champion-pill fallback into core/, so a packaged bundle
+    # can carry it. RM-2023 is an OPEN row and its code is unchanged at the new
+    # path; a queue lane may not edit BACKLOG.md, so the merger re-points the
+    # row and deletes this entry.
+    (
+        "BACKLOG.md",
+        "agents/agent5_ui/champion_fallback.py:197-198",
+        "DELETED",
+        "RM-2023 cites the helper at its old path; RM-2176 moved it to "
+        "core/champion_fallback.py with no shim left behind.",
+    ),
     # S144-P-1113 and S144-P-1231 (lane repo) removed dead readers and four
     # dead profile defaults above _maybe_write_summary, so the file now ends
     # before the range the RM-193 SHIPPED row cites. The research lane owns

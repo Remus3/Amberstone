@@ -12,11 +12,11 @@ nothing ever listens on ``:8890`` and those panels were dead.
 
 Fix: the packaged profile exports ``RC_PHASE3_SERVICE=off``; with it the
 dashboard forwards nothing and answers in-process (``dashboard/_phase3_local.py``):
-trending from the same helper ``:8890`` calls, locked-champion / activity /
-advisories / env as the honest empty Phase-3-less shapes (the champion fallback
-lives in the Phase 3 tree, which no packaged bundle ships - the first C56 build
-was refused by the bundle's import-closure check when this module imported it,
-so a guard below pins that it never does). The dev profile is
+trending and (since RM-2176) locked-champion from the same helpers ``:8890``
+calls, activity / advisories / env as the honest empty Phase-3-less shapes. No
+packaged bundle ships the Phase 3 tree - the first C56 build was refused by the
+bundle's import-closure check when this module imported it - so a guard below
+pins that it never does. The dev profile is
 unchanged - a dead ``:8890`` there is still a real outage and still a 502.
 """
 from __future__ import annotations
@@ -99,8 +99,9 @@ def closed_supervisor(monkeypatch):
 
 @pytest.fixture
 def stub_helpers(monkeypatch):
-    """Never read the real mode DBs."""
+    """Never read the real mode DBs, match DB or League client."""
     import coaches.adaptation_hint as ah
+    from core import champion_fallback as cf
     calls: dict[str, list] = {"trends": []}
 
     def _trends(mode, n=3):
@@ -109,6 +110,8 @@ def stub_helpers(monkeypatch):
 
 
     monkeypatch.setattr(ah, "kda_trends", _trends)
+    monkeypatch.setattr(cf, "current_champion",
+                        lambda force_fresh=False: {"champion": "Jinx", "fresh": force_fresh})
     return calls
 
 
@@ -183,7 +186,7 @@ def test_the_local_shapes_match_what_the_pollers_read(served, closed_supervisor,
     assert json.loads(body)["hot"] == [{"champion": "Vayne"}]
     assert stub_helpers["trends"] == [("aram", 3)]
     _, _, body = _get(served, "/api/locked-champion?fresh=1")
-    assert json.loads(body) == {"champion": None, "source": None, "phase3": False}
+    assert json.loads(body) == {"champion": "Jinx", "fresh": True}
 
 
 def test_the_local_module_never_imports_the_phase3_tree():
@@ -199,7 +202,8 @@ def test_the_local_module_never_imports_the_phase3_tree():
             mods.update(a.name for a in node.names)
     assert not any(m == "agents" or m.startswith("agents.") for m in mods), mods
     from tools import build_portable as bp
-    assert bp.exclusion_reason("agents/agent5_ui/champion_fallback.py") == bp.R_PHASE3
+    assert bp.exclusion_reason("agents/_supervisor_http.py") == bp.R_PHASE3
+    assert bp.exclusion_reason("core/champion_fallback.py") is None
     assert bp.exclusion_reason("dashboard/_phase3_local.py") is None
 
 

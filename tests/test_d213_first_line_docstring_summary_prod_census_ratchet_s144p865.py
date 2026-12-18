@@ -73,7 +73,6 @@ _CENSUS = {
     'agents/agent4_coach_mentor/cold_streak_detector.py': 6,
     'agents/agent4_coach_mentor/insight_detector.py': 6,
     'agents/agent4_coach_mentor/ui_applier.py': 5,
-    'agents/agent5_ui/champion_fallback.py': 9,
     'agents/agent7_context/input_parser.py': 11,
     'agents/agent7_context/ui_feedback.py': 5,
     'agents/agent7_context/warm_session.py': 14,
@@ -283,6 +282,7 @@ _CENSUS = {
     'core/cc_threat.py': 4,
     'core/champ_select_advisor_deterministic.py': 9,
     'core/champ_select_shadow.py': 4,
+    'core/champion_fallback.py': 9,
     'core/champion_info_overrides.py': 3,
     'core/champion_movespeed.py': 9,
     'core/claude_project.py': 3,
@@ -1235,8 +1235,8 @@ def test_census_totals():
     assert _CENSUS["tools/stop_claim_gate.py"] == 522
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 273
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2088
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 254
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2111
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 255
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2120
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 

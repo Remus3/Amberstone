@@ -24,6 +24,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 import core.http_host_gate as host_gate
+from core import champion_fallback
 from dashboard import _phase3_local
 from dashboard._handler import SUPERVISOR_PROXY_PATHS, Handler
 
@@ -138,7 +139,10 @@ _BARE = {"/api/task": "/api/task/t-1", "/api/insight-card": "/api/insight-card?c
 
 
 @pytest.mark.parametrize("prefix", SUPERVISOR_PROXY_PATHS)
-def test_no_proxy_path_is_refused_as_not_in_profile(prefix, served, mode_dbs):
+def test_no_proxy_path_is_refused_as_not_in_profile(prefix, served, mode_dbs, monkeypatch):
+    # The champion pill's helper asks the League client and the live match DB.
+    monkeypatch.setattr(champion_fallback, "current_champion",
+                        lambda force_fresh=False: {"champion": None, "source": "none"})
     status, _, body = _get(served, _BARE.get(prefix, prefix))
     want = {"/api/minimap-crop": 204, "/api/task": 404}.get(prefix, 200)
     assert status == want, body

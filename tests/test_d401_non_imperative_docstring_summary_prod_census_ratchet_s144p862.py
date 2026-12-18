@@ -78,7 +78,6 @@ _CENSUS = {
     "agents/agent4_coach_mentor/cold_streak_detector.py": 5,
     "agents/agent4_coach_mentor/insight_detector.py": 4,
     "agents/agent4_coach_mentor/ui_applier.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 3,
     "agents/agent7_context/input_parser.py": 5,
     "agents/agent7_context/ui_feedback.py": 2,
     "agents/agent7_context/warm_session.py": 4,
@@ -181,6 +180,7 @@ _CENSUS = {
     "core/carry_share.py": 2,
     "core/champ_select_advisor_deterministic.py": 3,
     "core/champ_select_shadow.py": 2,
+    "core/champion_fallback.py": 3,
     "core/champion_info_overrides.py": 1,
     "core/champion_movespeed.py": 2,
     "core/claude_project.py": 1,
@@ -697,7 +697,7 @@ _CENSUS = {
 _TOTAL = 1959
 _FILES = 628
 _TOP_DIRS = {
-    "core": 597, "tools": 519, "dashboard": 214, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 600, "tools": 519, "dashboard": 214, "ops": 176, "tft": 155, "agents": 111, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
     "docstring_node": 1959, "function": 1958, "async_function": 1, "module_level": 1878,
