@@ -197,7 +197,7 @@ def test_the_shortcut_list_and_the_run_take_turns(open_run):
     run.page.keyboard.press("?")
     assert "run Analyze Now" in toast.text_content()
     assert _DONE not in toast.text_content()
-    run.page.clock.run_for(4_000)
+    run.page.clock.run_for(16_000)
     assert toast.text_content() == ""
 
 

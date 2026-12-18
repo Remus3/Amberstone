@@ -89,7 +89,7 @@ def test_it_lists_only_keys_that_act_here(view, open_page):
         "F toggle fullscreen",
         "A run Analyze Now",
         "Shift+R reset saved prefs",
-        "? or H show this",
+        "? or H show or hide this",
     ]
 
 
@@ -117,18 +117,19 @@ def test_it_is_a_status_region_that_is_empty_unless_shown(open_page):
         page.keyboard.press("?")
         page.wait_for_function(_SHOWN, timeout=5_000)
         assert "Keybinds" in toast.text_content()
+        page.keyboard.press("?")
         page.wait_for_function(
             "document.getElementById('keybinds-toast').textContent === ''",
             timeout=10_000)
         assert "show" not in toast.get_attribute("class")
 
 
-def test_a_repeat_press_does_not_write_the_words_again(open_page):
+def test_a_held_key_does_not_write_the_words_again(open_page):
     page = open_page("home")
-    page.keyboard.press("?")
+    page.keyboard.down("?")
     page.wait_for_function(_SHOWN, timeout=5_000)
     page.evaluate("""() => { window.__head =
       document.querySelector('#keybinds-toast b'); }""")
-    page.keyboard.press("?")
+    page.keyboard.down("?")
     assert page.evaluate(
         "window.__head === document.querySelector('#keybinds-toast b')")

@@ -966,6 +966,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // focus is dropped next. Guard:
     // tests/snapshot_panels/test_view_change_closes_layers.py.
     try { dismissStrandedLayers(); } catch (_) {}
+    _hideKeybindsList();
     _viewDropStrandedFocus();
     _viewUpdateTitleLabel(viewId);
     _viewUpdateMenuActive(viewId);
@@ -8905,8 +8906,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // RM-1322: a held key is one press. Each single-shot shortcut below (a
     // reload, a kickoff, a toggle) skips its ACTION on an autorepeat; the
     // branches that call preventDefault still call it. The autorepeat Escape
-    // never gets here unconsumed (escape_layers.js); Ctrl+K and the keybind
-    // toast are safe to repeat.
+    // never gets here unconsumed (escape_layers.js); Ctrl+K is safe to
+    // repeat.
     // Shift+R resets saved preferences (_resetSavedPrefs: zen, header
     // lock, dev mock-data flag) + reloads. The zoom key
     // was retired in UI scale v2 (2026-05-23); body { zoom } is gone
@@ -8991,10 +8992,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         input.focus(); input.select(); e.preventDefault();
       }
     }
-    // "?" or "H" shows a brief keybind hint toast.
+    // "?" or "H" opens the shortcuts list, and closes it again.
     if ((e.key === "?" || e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (_letterShortcutsYield(e.target)) return;
-      showKeybindsToast();
+      if (e.repeat) return;
+      if (_keybindsListShown()) _hideKeybindsList();
+      else showKeybindsToast();
     }
   });
   // S144-U-1039: an empty status region from boot (the overlay shell makes it
@@ -9014,30 +9017,45 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   if (document.body.dataset.shell !== "overlay") _keybindsToast();
   function showKeybindsToast() {
     const toast = _keybindsToast();
-    if (!toast.firstElementChild) {
-      // Only keys that act: Ctrl+K while it has a prompt to focus (RM-1421),
-      // Z while the grid it rearranges is rendered.
-      const grid = document.querySelector(".coaching-grid");
-      const zen = !!grid && grid.getClientRects().length > 0;
-      toast.innerHTML = `
-        <b>Keybinds</b>
-        <div><kbd>Esc</kbd> close menu or pop-up</div>
-        <div data-key="ctrl-k"${_promptRendered() ? "" : " hidden"}><kbd>Ctrl</kbd>+<kbd>K</kbd> focus prompt</div>
-        <div><kbd>F</kbd> toggle fullscreen</div>
-        <div><kbd>A</kbd> run Analyze Now</div>
-        <div><kbd>Shift</kbd>+<kbd>R</kbd> reset saved prefs</div>
-        <div data-key="zen"${zen ? "" : " hidden"}><kbd>Z</kbd> toggle Zen (hide side panels)</div>
-        <div><kbd>?</kbd> or <kbd>H</kbd> show this</div>
-      `;
-    }
-    _showToast(toast, true);
+    // Only keys that act: Ctrl+K while it has a prompt to focus (RM-1421),
+    // Z while the grid it rearranges is rendered.
+    const grid = document.querySelector(".coaching-grid");
+    const zen = !!grid && grid.getClientRects().length > 0;
+    toast.innerHTML = `
+      <b>Keybinds</b>
+      <div><kbd>Esc</kbd> close menu or pop-up</div>
+      <div data-key="ctrl-k"${_promptRendered() ? "" : " hidden"}><kbd>Ctrl</kbd>+<kbd>K</kbd> focus prompt</div>
+      <div><kbd>F</kbd> toggle fullscreen</div>
+      <div><kbd>A</kbd> run Analyze Now</div>
+      <div><kbd>Shift</kbd>+<kbd>R</kbd> reset saved prefs</div>
+      <div data-key="zen"${zen ? "" : " hidden"}><kbd>Z</kbd> toggle Zen (hide side panels)</div>
+      <div><kbd>?</kbd> or <kbd>H</kbd> show or hide this</div>
+    `;
+    _showToast(toast, 15000);
   }
+  // S144-U-1042: the list stays 15 s, and ? / H, Escape or a view change (its
+  // rows are the old view's) closes it sooner. None of them closes plain words.
+  function _keybindsListShown() {
+    const toast = document.getElementById("keybinds-toast");
+    return !!toast && toast.classList.contains("show") && !!toast.firstElementChild;
+  }
+  function _hideKeybindsList() {
+    if (_keybindsListShown()) _hideToast(_keybindsToast());
+  }
+  registerEscapeLayer({
+    name: "shortcuts-list",
+    el: () => document.getElementById("keybinds-toast"),
+    isOpen: _keybindsListShown,
+    close: _hideKeybindsList,
+  });
   // Plain words in the same toast, so it never covers the shortcuts list or is
-  // covered by it. Without `fades` they stay until the next words.
+  // covered by it. Without `fades` they stay until the next words, and come
+  // back when a list opened over them closes.
   function _sayInToast(words, fades) {
     const toast = _keybindsToast();
+    toast._stays = fades ? "" : words;
     toast.textContent = words;
-    _showToast(toast, fades);
+    _showToast(toast, fades ? 3500 : 0);
   }
   // POST /api/analyze answers one mode's summary, or {per_mode: {...}} where a
   // mode may carry `error`, or `skipped` (it has no store). "" = nothing ran.
@@ -9047,14 +9065,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     return runs.some((r) => !r || r.error)
       ? "Analyze Now is done, but not for every mode" : "Analyze Now is done";
   }
-  function _showToast(toast, fades) {
+  // Up for `ms`; 0 = until something else is said.
+  function _showToast(toast, ms) {
     toast.classList.add("show");
     clearTimeout(toast._t);
-    if (!fades) return;
-    toast._t = setTimeout(() => {
-      toast.classList.remove("show");
-      toast._t = setTimeout(() => { toast.textContent = ""; }, 250);
-    }, 3500);
+    if (ms) toast._t = setTimeout(() => _hideToast(toast), ms);
+  }
+  function _hideToast(toast) {
+    if (toast._stays) { _sayInToast(toast._stays, false); return; }
+    clearTimeout(toast._t);
+    toast.classList.remove("show");
+    toast._t = setTimeout(() => { toast.textContent = ""; }, 250);
   }
 
   // -- Auto-hide cursor after idle ---------------------------------

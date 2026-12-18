@@ -9702,3 +9702,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280, 960x460, 360x640, 320x256): STRUCTURE - the longest words are whole inside the window. TYPOGRAPHY - 16 px. HIT-TARGETS - none, the toast takes no pointer. ASCII - none added. HIERARCHY - no style changed; the toast is a status region, so the words are also spoken.
 - Guard: tests/snapshot_panels/test_analyze_now_says_what_it_did_s144u1041.py.
 - Reverses if: the operator shows the button and its footer text again (they then say it), or retires the key.
+
+### S144-U-1042 (s144 uiux cycle 968, 2026-12-18) - the shortcuts list stays long enough to read, and closes when asked
+
+- Found as the S144-U-1039 FUTURE "it shows for 3.5 s, which is short for five rows".
+- Defect (headless, ui_mock): the list opened by ? or H faded after 3.5 s. Nothing closed it sooner: a second ? only restarted the 3.5 s, Escape left it up and turned Zen off behind it when Zen was on, and a view change left the old view's rows up.
+- Fix, web/js/main.js: the list stays 15 s. A second ? or H, Escape, or a view change closes it. Its last row now says "show or hide this". A held key opens it once.
+- Escape goes through the shared dispatcher (lib/escape_layers.js, layer "shortcuts-list"), so one press closes only what is painted on top: the view menu first, then the list, and Zen only after both.
+- The list shares its toast with the Analyze Now words (S144-U-1041). Those keep their own times: "is running" stays until the reply, a result 3.5 s. None of the three closers touches them, and "is running" comes back when a list opened over it closes.
+- Ruling: 15 s, not "until closed". The dashboard can sit on a second monitor with nobody at the keyboard, and a list left open there would cover the corner for good.
+- Rejected: a close button. The toast takes no pointer, so it never blocks what is under it, and only the keyboard opens it.
+- 5-phase audit (headless, nine sizes from 1920x920 to 320x256): STRUCTURE - the list is whole at every size with the longer last row. TYPOGRAPHY - 16 px throughout. HIT-TARGETS - none, it takes no pointer. ASCII - none added. HIERARCHY - no style changed.
+- Guard: tests/snapshot_panels/test_shortcuts_list_stays_and_closes_s144u1042.py.
+- Reverses if: the list gains controls of its own (it then needs a pointer close), or the operator wants it to stay until closed.

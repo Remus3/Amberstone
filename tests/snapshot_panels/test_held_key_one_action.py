@@ -30,8 +30,8 @@ focused <select> through its type-ahead. The verifier measured that, hence the
 per-branch guard. RM-1323 then gave a focused select its letters outright
 (tests/snapshot_panels/test_hotkey_letter_owners.py), so
 test_a_held_hotkey_stays_out_of_a_focused_select now pins that a hold changes
-the select and fires no shortcut. Held H is left alone on purpose: it only
-re-arms the keybind toast's hide timer.
+the select and fires no shortcut. Held H opens the shortcuts list once
+(tests/snapshot_panels/test_shortcuts_list_stays_and_closes_s144u1042.py).
 """
 import pytest
 
