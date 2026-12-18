@@ -2165,7 +2165,7 @@ export function renderActiveMatch(payload, ctx) {
       // S144-U-892: the feed's gameMode names a Mayhem game.
       const _lc = ctx && ctx.liveclient;
       const _gm = (_lc && typeof _lc === "object") ? _lc.game_mode : null;
-      _subWords = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc), _gm);
+      _subWords = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc, mode), _gm);
     } else {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
@@ -3141,8 +3141,41 @@ export function amGameClockSeconds(p, lc) {
   return p && ok(p.game_time_s) ? p.game_time_s : null;
 }
 
-function _amSubClock(p, lc) {
+// S144-U-1004: the game clock never runs backwards inside one game. The
+// server serves an EMPTY liveclient summary whenever the relay's last frame
+// is over 5 s old (dashboard/_liveclient.py liveclient_summary, `age_s > 5`),
+// so a relay stall mid-game dropped the header pill and the subtitle back to
+// the coach's game_time_s, the clock of its last write: a row that read
+// 18:30 from the feed read 18:27 on the next tick, then jumped forward again
+// when the feed came back. The last live clock is held per mode; a tick with
+// no live clock shows the coach clock only once it has caught up with it.
+// The hold is forgotten between games (renderHeader on a "client" row) and
+// never crosses modes. No mode (the idle-line probe, the pure helper's own
+// tests) means no hold. Guard: tests/snapshot_panels/
+// test_game_clock_never_runs_back_s144u1004.py.
+let _amHeldClock = null;
+
+export function amHeldGameClockSeconds(p, lc, mode) {
   const s = amGameClockSeconds(p, lc);
+  if (typeof mode !== "string" || !mode) return s;
+  const live = !!lc && typeof lc === "object" && !Array.isArray(lc)
+    && typeof lc.game_time_s === "number" && Number.isFinite(lc.game_time_s);
+  if (live) {
+    _amHeldClock = { mode, s };
+    return s;
+  }
+  if (s !== null && _amHeldClock && _amHeldClock.mode === mode && s < _amHeldClock.s) {
+    return _amHeldClock.s;
+  }
+  return s;
+}
+
+export function amForgetHeldGameClock() {
+  _amHeldClock = null;
+}
+
+function _amSubClock(p, lc, mode) {
+  const s = amHeldGameClockSeconds(p, lc, mode);
   if (s !== null) {
     const t = Math.max(0, Math.floor(s));
     return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");

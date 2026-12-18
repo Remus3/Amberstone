@@ -44,7 +44,7 @@ import { handleChampSelect, renderChampSelectView, csMockFixtureUrl } from './pa
 import { csAdaptationRequest } from './lib/cs_adaptation.js';
 import { renderTeamContext } from './panels/team_context.js';
 import { renderScreenRead } from './panels/screen_read.js';
-import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl, amGameClockSeconds } from './panels/active_match.js';
+import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl, amHeldGameClockSeconds, amForgetHeldGameClock } from './panels/active_match.js';
 import { wirePillSpeech } from './lib/header_pill_say.js';
 import { renderAramBalance } from './panels/aram_balance.js';
 // HZ-D1 Phase 4: overlay-only DS fight-model pane. Piggybacks every
@@ -1469,6 +1469,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (e) e.classList.toggle("hidden", true);
       }
       if (gameTime) _putText(gameTime, "");
+      // S144-U-1004: between games the held live clock is forgotten, so the
+      // next game's first clock-less tick never shows the last game's time.
+      if (state.mode === "client") amForgetHeldGameClock();
       // S144-U-999: this return skipped the title line at the end, so off
       // Active Match the tab kept its last in-game words ("RC . Jinx . SR .
       // 5:30") while the clock moved on and the header beside it showed no
@@ -1485,7 +1488,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // the Active Match subtitle (active_match.js amGameClockSeconds).
     // S144-U-991: the words are kept in _clock so the tab title below names
     // the same clock as the pill.
-    const _gts = amGameClockSeconds(p, state.latest && state.latest.liveclient);
+    // S144-U-1004: held per mode, so a tick whose live summary is empty (a
+    // relay stall) never runs the clock back to the coach's last write.
+    const _gts = amHeldGameClockSeconds(p, state.latest && state.latest.liveclient, state.mode);
     let _clock = null;
     if (_gts !== null) {
       _clock = _fmtMMSS(_gts);
