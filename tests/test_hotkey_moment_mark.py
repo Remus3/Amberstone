@@ -25,9 +25,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-if sys.platform != "win32":
-    pytest.skip("Windows-only Win32 hotkey listener", allow_module_level=True)
-
 import tools.hotkey_listener as hk  # noqa: E402
 from tests._timing_budget import fleet_test_guard  # noqa: E402
 

@@ -368,6 +368,13 @@ def report(root: Path, data_root: Path, samples: int, interval: float, need: int
             "data_root": str(data_root), "read_at": _iso(time.time())}
 
 
+# A --since / mtime stamp is an epoch second between 1970-01-01 and 3000-01-01
+# (UTC). Windows enforced this window by raising OSError; Linux converts any
+# year, so the bound is explicit (RM-2211).
+_SINCE_MIN_S = 0.0
+_SINCE_MAX_S = 32_503_680_000.0
+
+
 def _iso(ts: float | None) -> str | None:
     return None if ts is None else datetime.fromtimestamp(ts).isoformat(timespec="seconds")
 
@@ -381,12 +388,14 @@ def _parse_since(text: str | None) -> float | None:
     """
     if not text:
         return None
+    msg = f"--since {text!r} is not a usable ISO local time"
     try:
         ts = datetime.fromisoformat(text).timestamp()
-        _iso(ts)  # the report prints it back; Windows refuses years outside 1970-3000
+        _iso(ts)  # the report prints it back; still guarded against an OS refusal
     except (ValueError, OverflowError, OSError) as exc:
-        msg = f"--since {text!r} is not a usable ISO local time"
         raise Refused(msg) from exc
+    if not _SINCE_MIN_S <= ts < _SINCE_MAX_S:
+        raise Refused(msg)
     return ts
 
 

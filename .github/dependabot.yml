@@ -92,6 +92,15 @@ updates:
       # pin to 2.14.2, a security release; the range sat below the pin.)
       - dependency-name: "json5"
         versions: [">0.15.0,<=0.17.3"]
+      # PR #39 (ruff 0.17.7, declined 2026-12-17, its playwright 1.66.0 bump
+      # applied): under 0.17.7 `ruff check .` gains F402 at
+      # tools/daemon_slayer_extract.py and six ratchet tests go red (AIR003
+      # preview warning in test_ratchet_rules_union_s144q238, the RUF050 /
+      # RUF070 baseline, the ARG001/ARG002, PLR0913 and PLR0917 census
+      # ratchets). Held until those are re-measured on one tree and the F402
+      # loop variable is renamed. Drop the entry when that lands.
+      - dependency-name: "ruff"
+        versions: [">0.17.6,<=0.17.7"]
 
   # npm: every tracked package.json that declares dependencies.
   # package-lock.json is gitignored repo-wide EXCEPT rc-shell/package-lock.json,

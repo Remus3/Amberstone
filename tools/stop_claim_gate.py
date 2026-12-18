@@ -10361,6 +10361,22 @@ CHECK_WALKS_MAX = 64
 # command left gets the one walk with every reading on (_checks_spent).
 _SCAN_CHARS = contextvars.ContextVar("_SCAN_CHARS", default=None)
 SCAN_CHARS_MAX = 8_000_000
+# RM-2208: the fixed part a walk inside a _bypass_targets call charges that
+# budget on top of its characters: a _has_bypass walk, then a target walk
+# (_note). Those commands are short, so characters alone priced them far too
+# low: one of 68 characters ran 16397 target walks and 250282 _has_bypass
+# walks (71 s on a full box) for 9.3M characters, one of 135 ran 4096 (19 s)
+# for 0.5M.
+TARGET_WALK_CHARS = (500, 4000)
+# And how often a target walk is charged each character of its command: at
+# 1000 characters one took 25 ms, at 4800 characters 107 ms, at 135 under 5.
+TARGET_WALK_READS = 24
+
+
+# A target walk found its scan's budget spent (_charge_target_walk). Not in
+# _SCAN_ERRORS, and caught by _bypass_targets only.
+class _ScanSpentError(Exception):
+    pass
 
 
 def _lexical_memo(func):
@@ -17265,14 +17281,25 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     return found
 
 
+# RM-2208: inside a _bypass_targets call _note charges the scan a fixed part
+# too (TARGET_WALK_CHARS).
 def _note(key: object, size: int = 0) -> None:
     """Count one walk, of SIZE characters, against the budgets for KEY."""
     memo = _BYPASS_MEMO.get()
     if memo is not None:
         memo[key] = memo.get(key, 0) + 1
     scan = _SCAN_CHARS.get()
-    if scan is not None:
-        scan[0] += size
+    if scan is None:
+        return
+    scan[0] += size
+    if memo is not None and _WALKS in memo:
+        scan[0] += TARGET_WALK_CHARS[key is _WALKS]
+
+
+def _scan_spent() -> bool:
+    """Whether a scan is open and has used its budget (RM-2208)."""
+    scan = _SCAN_CHARS.get()
+    return scan is not None and scan[0] >= SCAN_CHARS_MAX
 
 
 # s197: the _has_bypass layers double like the _bypass_targets ones
@@ -17290,9 +17317,7 @@ def _checks_spent() -> bool:
     memo = _BYPASS_MEMO.get() or {}
     if _WALKS in memo:
         return False
-    scan = _SCAN_CHARS.get() or [0]
-    return (scan[0] >= SCAN_CHARS_MAX
-            or memo.get(_CHECKS, 0) >= CHECK_WALKS_MAX)
+    return _scan_spent() or memo.get(_CHECKS, 0) >= CHECK_WALKS_MAX
 
 
 def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
@@ -20157,9 +20182,18 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-473 exactly), then, for a COMMAND
     _group_words_hint names that the walk reading it as bash does counts,
     each target that walk places that it does not name yet: `(git -C <rc>
-    commit -n) 2>&1` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_counted,
-                       _comment_free(command), cwd)
+    commit -n) 2>&1` -> [<rc>].
+
+    RM-2208: every walk charges the open scan's budget (_SCAN_CHARS), and
+    once it is spent the answer is [None] (placed nowhere, fail closed).
+    Outside a scan the answer is the one above."""
+    if _scan_spent():
+        return [None]
+    try:
+        return _memo_scope(_bypass_targets_counted,
+                           _comment_free(command), cwd)
+    except _ScanSpentError:
+        return [None]
 
 
 def _bypass_targets_counted(command: str, cwd: str) -> list:
@@ -22300,7 +22334,8 @@ def _appended(targets, walked):
 # s197: each layer whose reading may move COMMAND runs every layer under it
 # twice, so N such layers ran 2 ** N walks, and `f() ( x=$(echo a; echo b);
 # local C='git -C <rc> commit -n'; $C ); f` ran for minutes; it now takes
-# about 45 s, still past the Stop hook's 30 s (S144-Q-438 stays open). A call
+# about 45 s, still past the Stop hook's 30 s (S144-Q-438 stays open; in the
+# hook the scan's budget ends it sooner, _charge_target_walk). A call
 # of up to TARGET_WALKS_MAX walks answers exactly as before. The largest
 # pinned shape that answers needs all 16384: a budget of 4096 moved the
 # answers of two pinned shapes, and 128 moved 18 (S144-Q-438). Past it a
@@ -22313,10 +22348,18 @@ def _walks_spent() -> bool:
     return memo is not None and memo.get(_WALKS, 0) >= TARGET_WALKS_MAX
 
 
+# RM-2208: an exception and not a [None] answer, because a layer may merge
+# its own answer with an inner one's, or drop a None the inner one placed.
+def _charge_target_walk(command: str) -> None:
+    _note(_WALKS, TARGET_WALK_READS * len(command))
+    if _scan_spent():
+        raise _ScanSpentError
+
+
 def _bypass_targets_once(command, cwd):
     """One _bypass_targets walk, with or without the S144-Q-262 cut
     bodies as _CUT_BODIES says."""
-    _note(_WALKS)
+    _charge_target_walk(command)
     if len(command) > COMMAND_PARSE_MAX:
         return [None]
     if not _has_bypass(command):
@@ -22475,11 +22518,15 @@ def subagent_evidence(transcript_path, session_start=None):
         return None
     if not files:
         return None
-    token = _SCAN_CHARS.set([0])
+    scan = [0]
+    token = _SCAN_CHARS.set(scan)
     try:
-        return _scan_subagent_files(files, session_start)
+        total = _scan_subagent_files(files, session_start)
     finally:
         _SCAN_CHARS.reset(token)
+    # RM-2208: _bypass_findings goes on from what this scan used.
+    total["scan_chars"] = scan[0]
+    return total
 
 
 def _scan_subagent_files(files: list, session_start: object) -> dict:
@@ -22567,9 +22614,21 @@ def _rc_common_dir():
 def _bypass_findings(sub, session_cwd=None, rc_common=None):
     """ADVISORY subagent_hook_bypass findings, one per distinct command that
     EXECUTED and targets RC (see _REFUSAL / _bypass_hits_rc). A call's own
-    row cwd wins; SESSION_CWD (the Stop payload's) stands in when absent."""
+    row cwd wins; SESSION_CWD (the Stop payload's) stands in when absent.
+    RM-2208: placing them goes on from the budget SUB's scan used, and past
+    it each command left is reported unplaced (fail closed)."""
     if rc_common is None:
         rc_common = _rc_common_dir()
+    token = _SCAN_CHARS.set([sub.get("scan_chars", 0)])
+    try:
+        return _bypass_findings_placed(sub, session_cwd, rc_common)
+    finally:
+        _SCAN_CHARS.reset(token)
+
+
+def _bypass_findings_placed(sub: dict, session_cwd: "str | None",
+                            rc_common: "str | None") -> list:
+    """Return _bypass_findings inside its scan budget (RM-2208)."""
     findings, seen = [], set()
     for label, command, cwd, tid in sub["bypass"]:
         if command in seen:

@@ -101,6 +101,19 @@ Pointers: open work -> `ROADMAP.md` + `BACKLOG.md`; recent sessions -> `WAKEUP_N
 
 ---
 
+2143. DONE 2026-12-18 (s199 + /done) - **Session 199: every red filed from the s197 CI is fixed forward, and the full suite now runs in 6 shards.**
+ - Landed (source -> main): RM-2211 `e723f2cf0b`; RM-2210 `aae8a98231` `3f50ca714a` `3823705d4c` `bceb9605d6`; RM-2213 `fbeb150635` (two source commits folded, message corrected: the first one blamed Chromium 159); RM-2209 `42cca487f0`; RM-2212 `f6439aa161` `f437933736` `034ebf7777` `f05c5c6a2f`; CI-TIME `45eae225e8`; RM-2208 `8d62bf3c7e`; stop-gate timing tests `a6b4fdf038` `1bd17b4596`; DEPS `66fad3ed30` `f1c2265a47` `e65ba2a849` `214b876d7d` (two source commits folded, message corrected) `9aada4b438`. SLIDER (RM-2219) `45dadf24f3` `ce293bbf76` `706e69984d` `749d7aef3c`.
+ - RM-2208: the Stop hook on the two slow commands went from 101.1 s to 4.8 s (30 s timeout); the verifier's 657 commands lost no report. Side effect: a spent budget also reports harmless commands.
+ - RM-2213 was a launch flag and a real product defect: with Blink's BoundaryEventDispatchTracksNodeRemoval on, as it is for users, the tooltip outlived its control.
+ - RM-2212 corrected: 16 ids in the log, not 21. Three families are font width, one is a race.
+ - RM-2036 re-opened: its reversal condition was met by the cut-off run; the shards are the lasting fix it named. Ruling: three hosted full runs, each with every shard under 76 min, close it again; rejected: closing on the estimate, and no condition at all.
+ - Stop-gate timing tests: two tests read a time ratio plus a 15-25 s ceiling, not a fixed 2.0 s. With n^2 steps added to a scratch gate all 9 cases fail (5 of 5, 4 of 4); the thinnest one was sharpened from 10.6 against 8 to 31 against 16.
+ - DEPS: codeql-action 4.39.6, Playwright 1.66.0, rc-shell semver 7.8.6 / 6.3.2 / 5.7.3 (alert 177, GHSA-rfgr-cjwv-66j6). ruff 0.17.7 DECLINED, held at 0.17.6: F402 at `tools/daemon_slayer_extract.py:1833` plus six red ratchet tests; the hold lifts when the rename lands and the ratchets are re-measured.
+ - After the push: one-line closing comments on PRs #38 and #39, then close them; alert 177 should clear by itself (read it back). Not done when this entry was written.
+ - RM-2219 slider: a rebuilt launcher menu shows the live value and Alt+Shift+R repaints an open menu; the spoken value is read from the element, because Chromium 159 changed only the CDP field.
+ - Filed: RM-2214 (stale Windows-only hotkey limits), RM-2215 (OS-dependent timestamp refusals), RM-2216 (gap chip graded only in SR), RM-2217 (unmeasured fixed time limits in stop-gate tests), RM-2218 (snapshot tests that fail now and then), RM-2220 (reset during a slider drag).
+ - Gated whole suite on the final tree: runs on the commit that adds this entry, so its result is in the hand-off, not here. Hosted CI: PENDING; no Linux result is claimed here.
+
 2142. DONE 2026-12-17 (s198 + /done) - **Session 198: read the s197 push and dispatch CI, filed each red as an RM row.**
  - Push ci 50034234926 had 1 red; dispatched full ci 50034256033 had 3 reds. Filed RM-2210 (tests/test_token_stays_on_loopback_s197.py collection error on Linux: module-level ctypes.WinDLL in tools/hotkey_listener.py; the ONLY push-run red), RM-2211 (3 platform time-range failures), RM-2212 (21 hosted-Linux layout / contrast failures), RM-2213 (7 tooltip_child_under_pointer failures). Nothing fixed, no _KNOWN_BROKEN baseline touched (ROADMAP commit `1fd35aef11`).
  - bot_merge_check clean (0 commits since 633fefc65b). Inbox: 0 pending ORDER / FIX / RULING; MAIN still has not replied to RM-2137 or the gitlock / claims-log FIXes.

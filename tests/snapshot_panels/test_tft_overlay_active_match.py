@@ -30,9 +30,11 @@ Drive path: /?ui_mock=1&mode=<tft|tft_live>&overlay=1 with an empty
 of the N9 contract is test_overlay_tft_view.py.
 """
 import json
+import sys
 
 import pytest
 
+from tests.snapshot_panels import _webfont_stub
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_tft_view import _VISIBLE_WIDGETS_JS
 
@@ -520,6 +522,27 @@ def _worst_book(src: str) -> dict:
     book = json.loads(json.dumps(_WORST_BOOK))
     book["book"]["comps"][0].update(json.loads(json.dumps(_WORST_SOURCES[src])))
     return book
+
+
+# RM-2212: the hosted Linux runner draws the stub's 13 px text at whole 7 px
+# advances, where Windows draws 6.37. The "*calc" key then dropped under the
+# last carry item, the card grew 15 px and the slot clipped 5 (CI run
+# 50034256033; CI's driver and Chromium 159 do not clip on Windows). 538 units is 6.99 px at 13 px: on Windows it gives the runner's
+# widths (measured on the old CSS: the same clip of 5 in the same two cases).
+# 560 units is 4 percent wider again, the slack this card keeps. Off Windows
+# the host's own advance already rounds up, so the face is left alone.
+_ADVANCES = {"host": None, "linux7px": 538, "wider": 560}
+
+
+@pytest.mark.parametrize("face", sorted(_ADVANCES))
+@pytest.mark.parametrize("src", sorted(_WORST_SOURCES))
+def test_overlay_comp_card_fits_the_slot_on_a_wider_face(
+        src, face, mock_server, pw_browser, monkeypatch):
+    """RM-2212: the PASSIVE card keeps real slack for wider text."""
+    if _ADVANCES[face] and sys.platform == "win32":
+        monkeypatch.setattr(_webfont_stub, "ADVANCE", _ADVANCES[face])
+    test_overlay_comp_card_fits_the_slot_and_reads_at_13px(
+        False, src, mock_server, pw_browser)
 
 
 @pytest.mark.parametrize("src", sorted(_WORST_SOURCES))

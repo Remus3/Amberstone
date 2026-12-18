@@ -12,6 +12,9 @@ import ast
 import http.server
 import importlib.util
 import logging
+import os
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -112,6 +115,32 @@ def _fresh(name: str):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+# The ctypes names CPython defines on Windows only.
+_NO_WIN32_CTYPES = """
+import ctypes, sys
+for name in ("WinDLL", "OleDLL", "windll", "oledll", "WINFUNCTYPE", "HRESULT",
+             "FormatError", "GetLastError", "WinError", "get_last_error",
+             "set_last_error"):
+    if hasattr(ctypes, name):
+        delattr(ctypes, name)
+sys.path.insert(0, ".")
+import tests.test_token_stays_on_loopback_s197 as mod
+print("no win32:", mod.hotkey_listener._user32 is None)
+"""
+
+
+def test_this_file_imports_where_ctypes_has_no_win32(tmp_path):
+    # RM-2210: the hosted Linux runner died collecting this file, so none of
+    # the token assertions below ran there.
+    env = dict(os.environ, RC_STATE_ROOT=str(tmp_path / "state"))
+    env.setdefault("RC_VISION_TOKEN", "t" * 32)
+    out = subprocess.run([sys.executable, "-c", _NO_WIN32_CTYPES], cwd=str(_ROOT),
+                         env=env, capture_output=True, text=True, timeout=120,
+                         check=False)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert out.stdout.strip() == "no win32: True", out.stdout
 
 
 # One call per sender: aim it at BASE, then make it send once.

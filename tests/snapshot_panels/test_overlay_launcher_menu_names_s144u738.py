@@ -29,6 +29,14 @@ Accessibility domain) on the real ?overlay=1 page, League and TFT menus:
   ("op" / "sz") so a voice user can still say what they see;
 - every slider value reads with its unit ("<n>%"), and follows a keyboard
   change.
+
+Where the value text is read from: the aria-valuetext attribute of the element
+behind each slider node, not the node's CDP "valuetext" property. Measured
+2026-12-17 on one static page: up to Chromium 147 that property carried
+aria-valuetext; on 156 (Electron 45) and 159 it repeats a range input's raw
+value ("100") and is empty for a div role=slider. Only the CDP field changed:
+read through Windows UI Automation and MSAA, the slider still says "100%" on
+147, 156 and 160, so assistive technology gets the attribute's text.
 """
 import pytest
 
@@ -54,9 +62,21 @@ _ROWS = """
 """
 
 
+def _value_text(cdp, node):
+    """The value text a slider node announces: aria-valuetext on the node's own
+    element, None when it has none (see the module docstring for why not the
+    CDP "valuetext" property)."""
+    attrs = cdp.send("DOM.describeNode", {
+        "backendNodeId": node["backendDOMNodeId"],
+    })["node"].get("attributes", [])
+    return dict(zip(attrs[::2], attrs[1::2], strict=True)).get("aria-valuetext")
+
+
 def _ax(page, cdp, selector, role=None):
     """Chromium's accessibility nodes for `selector` (role=None: the node
-    itself) or for every node of `role` inside it, in document order."""
+    itself) or for every node of `role` inside it, in document order. A slider
+    node also carries its "valuetext"; no other role does, because a number
+    field ignores aria-valuetext."""
     obj = cdp.send("Runtime.evaluate", {
         "expression": f"document.querySelector({selector!r})",
     })["result"]
@@ -74,12 +94,15 @@ def _ax(page, cdp, selector, role=None):
         if n.get("ignored"):
             continue
         props = {p["name"]: p["value"].get("value") for p in n.get("properties", [])}
-        out.append({
+        entry = {
             "role": (n.get("role") or {}).get("value"),
             "name": (n.get("name") or {}).get("value"),
             "value": (n.get("value") or {}).get("value"),
             "props": props,
-        })
+        }
+        if entry["role"] == "slider":
+            entry["valuetext"] = _value_text(cdp, n)
+        out.append(entry)
     return out
 
 
@@ -152,9 +175,12 @@ def _assert_menu_named(page, cdp, head):
             assert vis in name.split(" ") or f"({vis})" in name, (
                 f"slider {name!r} must keep its visible label {vis!r}"
             )
-            assert s["props"].get("valuetext") == f"{val}%", (
+            assert s["value"] == int(val), (
+                f"slider {name!r} must expose its live value {val}, got {s['value']!r}"
+            )
+            assert s["valuetext"] == f"{val}%", (
                 f"slider {name!r} must read its value with a unit ({val}%), "
-                f"got {s['props'].get('valuetext')!r}"
+                f"got {s['valuetext']!r}"
             )
     return rows
 
@@ -197,6 +223,116 @@ def test_toggle_pressed_state_and_slider_value_text_follow_the_keyboard(
         page.wait_for_timeout(120)
         stepped = _assert_menu_named(page, cdp, head)
         assert stepped[0]["op"] == "95", stepped[0]
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+_REPAINT = """
+([ctl, phase]) => {
+  window.__oldCtl = document.querySelector(ctl);
+  document.body.setAttribute('data-ovx-phase', phase);
+}
+"""
+_REPAINTED = "() => !window.__oldCtl.isConnected"
+_FOCUSED = "ctl => document.activeElement === document.querySelector(ctl)"
+
+
+def _ctl(kind, target):
+    return f'#ovx-launcher-menu [data-ovx-ctl="{kind}:{target}"]'
+
+
+def test_field_reset_repaints_the_open_menu_at_once(mock_server, pw_browser):
+    """Alt+Shift+R (the __rcOverlayReset hook) with the menu open: the focused
+    slider is back on the reset value in the same task, number and text
+    agreeing, focus still on it, and a later repaint does not bring the old
+    value back."""
+    ctx, page, errors, head = _open_league(pw_browser, mock_server)
+    try:
+        cdp = ctx.new_cdp_session(page)
+        target = _assert_menu_named(page, cdp, head)[0]["target"]
+        for kind, key, moved in (("op", "ArrowLeft", "95"), ("sz", "ArrowRight", "110")):
+            ctl = _ctl(kind, target)
+            page.locator(ctl).press(key)
+            assert page.locator(ctl).input_value() == moved
+            got = page.evaluate(
+                """ctl => {
+                  window.__rcOverlayReset();
+                  const e = document.querySelector(ctl);
+                  return [e.value, e.getAttribute('aria-valuetext'),
+                          document.activeElement === e];
+                }""", ctl,
+            )
+            assert got == ["100", "100%", True], (ctl, got)
+            page.evaluate(_REPAINT, [ctl, f"repaint-{kind}"])
+            page.wait_for_function(_REPAINTED, timeout=5_000)
+            assert page.evaluate(_FOCUSED, ctl), f"the repaint dropped focus from {ctl}"
+            rows = _assert_menu_named(page, cdp, head)
+            assert rows[0][kind] == "100", (ctl, rows[0])
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_field_reset_leaves_a_closed_menu_closed(mock_server, pw_browser):
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        page.evaluate(_TAP_LAUNCHER)
+        page.evaluate("() => window.__rcOverlayReset()")
+        assert page.evaluate(
+            "() => document.querySelector('#ovx-launcher-menu.ovx-menu-open')"
+        ) is None
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_a_held_arrow_key_keeps_its_value_across_a_repaint(mock_server, pw_browser):
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        ctl = _ctl("op", page.evaluate(_ROWS)[0]["target"])
+        page.locator(ctl).focus()
+        page.keyboard.down("ArrowLeft")
+        page.keyboard.down("ArrowLeft")  # auto-repeat: 100 -> 95 -> 90
+        assert page.locator(ctl).input_value() == "90"
+        page.evaluate(_REPAINT, [ctl, "repaint-held"])
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == "90", "the repaint lost the chosen value"
+        page.keyboard.down("ArrowLeft")  # still held: the new node takes it
+        page.keyboard.up("ArrowLeft")
+        assert page.locator(ctl).input_value() == "85"
+        assert page.locator(ctl).get_attribute("aria-valuetext") == "85%"
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_a_pointer_drag_keeps_its_value_across_a_repaint(mock_server, pw_browser):
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        ctl = _ctl("op", page.evaluate(_ROWS)[0]["target"])
+        box = page.locator(ctl).bounding_box()
+        y = box["y"] + box["height"] / 2
+        page.mouse.move(box["x"] + box["width"] * 0.8, y)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] * 0.5, y, steps=4)
+        mid = page.locator(ctl).input_value()
+        assert 30 < int(mid) < 100, mid
+        # The observer runs before the next task, so this repaint is decided by
+        # the time the second evaluate looks: the dragged node must survive it.
+        page.evaluate(_REPAINT, [ctl, "repaint-drag"])
+        assert page.evaluate("() => window.__oldCtl.isConnected"), (
+            "the repaint destroyed the slider under the pointer"
+        )
+        assert page.locator(ctl).input_value() == mid
+        page.mouse.move(box["x"] + box["width"] * 0.3, y, steps=4)
+        page.mouse.up()
+        end = page.locator(ctl).input_value()
+        assert int(end) < int(mid), ("the drag stopped following", mid, end)
+        page.evaluate(_REPAINT, [ctl, "repaint-after-drag"])
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == end, "the repaint lost the dragged value"
+        assert page.locator(ctl).get_attribute("aria-valuetext") == f"{end}%"
         assert errors == [], errors
     finally:
         ctx.close()

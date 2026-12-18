@@ -3777,7 +3777,9 @@ def test_known_real_sites_classify_as_documented():
     assert verdicts("tests/test_ds_live_route_gate.py") == {CAPABILITY}
     assert verdicts("tests/test_coach_choices_trigger_render.py") == {CAPABILITY}
     assert verdicts("tests/test_loop_concurrency.py") == {CAPABILITY}
-    assert verdicts("tests/test_hotkey_lowlevel_decoder.py") == {CAPABILITY}
+    # win32. Was tests/test_hotkey_lowlevel_decoder.py until RM-2210 lifted its
+    # skip: hotkey_listener now imports off Windows.
+    assert verdicts("tests/test_console_flash_detector_run_lifetime_s144p356.py") == {CAPABILITY}
     assert verdicts("tests/test_pro_match_index.py") == {CAPABILITY}
     # A sixth anchor sat here on
     # agents/daemon_slayer/tests/test_changelog_tracks_engine_version.py, whose

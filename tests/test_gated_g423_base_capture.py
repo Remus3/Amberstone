@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import inspect
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -306,6 +307,28 @@ def test_refs_report_survives_an_out_of_range_meta_ts(tmp_path, capsys, ts):
     args = argparse.Namespace(cmd="refs", root=str(tmp_path))
     assert g423.run(args, sampler=lambda: _s(0, False, True, refs)) == 0   # S144-T-2410
     assert _strict(capsys.readouterr().out)["stills"][0]["written"] is None
+
+
+class _LenientDatetime(datetime):
+    """A datetime whose fromtimestamp accepts any ts, as a 64-bit time_t does."""
+
+    @classmethod
+    def fromtimestamp(cls, _ts, _tz=None):
+        return cls(1653, 2, 10, 6, 13, 20)
+
+
+@pytest.mark.parametrize("ts", [-1e10, -1.0, 1e11, 1e20])
+def test_iso_refuses_an_out_of_window_ts_without_the_os(monkeypatch, ts):
+    # RM-2211: Windows raised OSError for these, Linux converted them; the
+    # refusal is an explicit range check, so a lenient converter changes nothing.
+    monkeypatch.setattr(g423, "datetime", _LenientDatetime)
+    assert g423._iso(ts) is None
+
+
+@pytest.mark.parametrize("ts", [0.0, T0, g423._TS_MAX_S - 1])
+def test_iso_keeps_an_in_window_ts(monkeypatch, ts):
+    monkeypatch.setattr(g423, "datetime", _LenientDatetime)
+    assert g423._iso(ts) == "1653-02-10T06:13:20"
 
 
 def test_deeply_nested_meta_and_health_json_read_as_unreadable(tmp_path):
