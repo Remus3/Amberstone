@@ -559,7 +559,14 @@ here:
   - test_replay_grid_scroll_stop_named_s144u880: flips data-theme in-page,
     then adds the same sheet before it reads the scoreboard box's ring. The
     box runs nothing on swap, focus or blur without it: belt and braces.
-This module pins all ninety-five verdicts at runtime with each test's own opener,
+Audit (2026-12-18, s144 queue cycle 599), the S144-Q-517 module, landed with
+no row here:
+  - test_screen_read_active_match_mount_s144q517: boot-stamped (?theme=),
+    never swaps in-page; it re-classes the read pill through its three states
+    inside the evaluate. Its opener adds the transitions- and animations-off
+    sheet; with it dropped nothing runs at the read nor on a re-class (all six
+    themes), so it is belt and braces.
+This module pins all ninety-six verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -648,7 +655,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The ninety-five modules audited above, keyed by file name.
+# The ninety-six modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -722,6 +729,7 @@ _COVERED = {
     "test_pgr_text_contrast.py",
     "test_replay_grid_scroll_stop_named_s144u880.py",
     "test_replay_match_row_text_contrast.py",
+    "test_screen_read_active_match_mount_s144q517.py",
     "test_session_hygiene_inert_contrast.py",
     "test_session_text_contrast.py",
     "test_settings_checkbox_hit_targets.py",
@@ -2780,3 +2788,38 @@ def test_replay_scoreboard_ring_reads_are_settled(mock_server, pw_browser):
         _check(page, ".replay-grid-wrap", True, "replay scoreboard box")
     finally:
         _close(ctx, page)
+
+
+def _screen_read_run(mock_server, pw_browser, theme, **opts):
+    from tests.snapshot_panels import (
+        test_screen_read_active_match_mount_s144q517 as m517,
+    )
+
+    rec = {"reads": 0, "running": [], "reclass": None, "measure": None,
+           "dropped": 0, "drop_sheet": m517._STILL, **opts}
+    with m517._Page(mock_server, _ProbeBrowser(pw_browser, rec),
+                    doc=m517._doc("ok", m517._NOTE),
+                    query=f"?theme={theme}") as p:
+        p.wait_pill("is-ok")
+        got = p.page.evaluate(
+            _RECLASS_RUNNING,
+            [["rn-sr-pill", ["is-pending", "is-ok", "is-error"]]])
+    assert rec["dropped"] == rec["reads"] == got["n"] == 1, (rec, got)
+    return rec["running"] + got["running"]
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+def test_screen_read_button_and_pill_reads_are_settled(
+        mock_server, pw_browser, theme):
+    # S144-Q-517, with its sheet dropped: the sheet is belt and braces, so a
+    # new transition on the button or the pill fails here; re-audit then.
+    assert _screen_read_run(mock_server, pw_browser, theme) == []
+
+
+def test_screen_read_probe_sees_a_transition(mock_server, pw_browser):
+    # Not blind: given a colour transition on the pill, the re-class shows it.
+    running = _screen_read_run(
+        mock_server, pw_browser, "hextech",
+        inject=("#rn-sr-pill { transition: color 2s linear !important; }",))
+    assert any("rn-sr-pill" in r and r.endswith(":: color")
+               for r in running), running
