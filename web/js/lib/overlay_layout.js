@@ -1587,10 +1587,7 @@ function _renderMenu(menu) {
   reset.className = "ovx-menu-row ovx-menu-reset";
   reset.setAttribute(CTL_ATTR, _ctlKey("reset"));
   reset.textContent = "Reset all panels";
-  reset.addEventListener("click", () => {
-    resetOverlayLayout();
-    _renderMenu(menu);
-  });
+  reset.addEventListener("click", resetOverlayLayout); // repaints the open menu
   menu.appendChild(reset);
 
   const done = document.createElement("button");
@@ -1851,6 +1848,7 @@ export function resetOverlayLayout() {
   _placeAll();
   _ensureLauncher(); // restore the launcher to its default corner + keep it shown
   _persist();
+  if (_menuOpen()) _renderMenu(_menuEl); // an open menu shows the reset values at once
 }
 
 // Exported for unit tests (pure helpers + the registry + the hide-affordance

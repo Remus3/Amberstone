@@ -228,37 +228,111 @@ def test_toggle_pressed_state_and_slider_value_text_follow_the_keyboard(
         ctx.close()
 
 
-def test_rebuilt_focused_slider_shows_and_says_the_live_value(mock_server, pw_browser):
-    """The menu repaints itself on a game phase change. A focused slider whose
-    panel was reset meanwhile (the Alt+Shift+R hook, which leaves an open menu
-    as it was) must come back on the panel's live value, text and number
-    agreeing, not on the value it had before the reset."""
+_REPAINT = """
+([ctl, phase]) => {
+  window.__oldCtl = document.querySelector(ctl);
+  document.body.setAttribute('data-ovx-phase', phase);
+}
+"""
+_REPAINTED = "() => !window.__oldCtl.isConnected"
+_FOCUSED = "ctl => document.activeElement === document.querySelector(ctl)"
+
+
+def _ctl(kind, target):
+    return f'#ovx-launcher-menu [data-ovx-ctl="{kind}:{target}"]'
+
+
+def test_field_reset_repaints_the_open_menu_at_once(mock_server, pw_browser):
+    """Alt+Shift+R (the __rcOverlayReset hook) with the menu open: the focused
+    slider is back on the reset value in the same task, number and text
+    agreeing, focus still on it, and a later repaint does not bring the old
+    value back."""
     ctx, page, errors, head = _open_league(pw_browser, mock_server)
     try:
         cdp = ctx.new_cdp_session(page)
         target = _assert_menu_named(page, cdp, head)[0]["target"]
-        for kind, key, moved, live in (
-            ("op", "ArrowLeft", "95", "100"), ("sz", "ArrowRight", "110", "100"),
-        ):
-            ctl = f'#ovx-launcher-menu [data-ovx-ctl="{kind}:{target}"]'
+        for kind, key, moved in (("op", "ArrowLeft", "95"), ("sz", "ArrowRight", "110")):
+            ctl = _ctl(kind, target)
             page.locator(ctl).press(key)
             assert page.locator(ctl).input_value() == moved
-            page.evaluate("() => window.__rcOverlayReset()")
-            page.evaluate(
-                """([ctl, phase]) => {
-                  window.__oldCtl = document.querySelector(ctl);
-                  document.body.setAttribute('data-ovx-phase', phase);
-                }""",
-                [ctl, f"repaint-{kind}"],
+            got = page.evaluate(
+                """ctl => {
+                  window.__rcOverlayReset();
+                  const e = document.querySelector(ctl);
+                  return [e.value, e.getAttribute('aria-valuetext'),
+                          document.activeElement === e];
+                }""", ctl,
             )
-            page.wait_for_function("() => !window.__oldCtl.isConnected", timeout=5_000)
-            assert page.evaluate(
-                "ctl => document.activeElement === document.querySelector(ctl)", ctl,
-            ), f"the repaint dropped focus from {ctl}"
+            assert got == ["100", "100%", True], (ctl, got)
+            page.evaluate(_REPAINT, [ctl, f"repaint-{kind}"])
+            page.wait_for_function(_REPAINTED, timeout=5_000)
+            assert page.evaluate(_FOCUSED, ctl), f"the repaint dropped focus from {ctl}"
             rows = _assert_menu_named(page, cdp, head)
-            assert rows[0][kind] == live, (
-                f"{ctl} must show the panel's live value {live}, got {rows[0][kind]}"
-            )
+            assert rows[0][kind] == "100", (ctl, rows[0])
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_field_reset_leaves_a_closed_menu_closed(mock_server, pw_browser):
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        page.evaluate(_TAP_LAUNCHER)
+        page.evaluate("() => window.__rcOverlayReset()")
+        assert page.evaluate(
+            "() => document.querySelector('#ovx-launcher-menu.ovx-menu-open')"
+        ) is None
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_a_held_arrow_key_keeps_its_value_across_a_repaint(mock_server, pw_browser):
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        ctl = _ctl("op", page.evaluate(_ROWS)[0]["target"])
+        page.locator(ctl).focus()
+        page.keyboard.down("ArrowLeft")
+        page.keyboard.down("ArrowLeft")  # auto-repeat: 100 -> 95 -> 90
+        assert page.locator(ctl).input_value() == "90"
+        page.evaluate(_REPAINT, [ctl, "repaint-held"])
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == "90", "the repaint lost the chosen value"
+        page.keyboard.down("ArrowLeft")  # still held: the new node takes it
+        page.keyboard.up("ArrowLeft")
+        assert page.locator(ctl).input_value() == "85"
+        assert page.locator(ctl).get_attribute("aria-valuetext") == "85%"
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_a_pointer_drag_keeps_its_value_across_a_repaint(mock_server, pw_browser):
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        ctl = _ctl("op", page.evaluate(_ROWS)[0]["target"])
+        box = page.locator(ctl).bounding_box()
+        y = box["y"] + box["height"] / 2
+        page.mouse.move(box["x"] + box["width"] * 0.8, y)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] * 0.5, y, steps=4)
+        mid = page.locator(ctl).input_value()
+        assert 30 < int(mid) < 100, mid
+        # The observer runs before the next task, so this repaint is decided by
+        # the time the second evaluate looks: the dragged node must survive it.
+        page.evaluate(_REPAINT, [ctl, "repaint-drag"])
+        assert page.evaluate("() => window.__oldCtl.isConnected"), (
+            "the repaint destroyed the slider under the pointer"
+        )
+        assert page.locator(ctl).input_value() == mid
+        page.mouse.move(box["x"] + box["width"] * 0.3, y, steps=4)
+        page.mouse.up()
+        end = page.locator(ctl).input_value()
+        assert int(end) < int(mid), ("the drag stopped following", mid, end)
+        page.evaluate(_REPAINT, [ctl, "repaint-after-drag"])
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == end, "the repaint lost the dragged value"
+        assert page.locator(ctl).get_attribute("aria-valuetext") == f"{end}%"
         assert errors == [], errors
     finally:
         ctx.close()
