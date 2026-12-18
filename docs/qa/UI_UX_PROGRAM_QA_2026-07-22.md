@@ -9494,3 +9494,19 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Guard: tests/snapshot_panels/test_item_lists_whole_names_s144u1022.py (two lists, five widths, the stub face and the installed one); 23 of its 44 cases are red on the old code. Four older guards read the comma or the new parts.
 - 5-phase audit (old files against new, 1920 / 1440 / 1280 / 923 / 360, real Segoe UI): STRUCTURE - no page overflow, page height unchanged, the board box stays 252 px, no page errors; the Usual line grows by one line at 360 with six items. TYPOGRAPHY - 16 px, weights unchanged. HIT-TARGETS - neither list has a control. ASCII - no non-ASCII byte added; css_panels and js_panels digests re-captured. HIERARCHY - colours unchanged.
 - Reverses if: the tile's text width or type changes (then re-measure the line counts), or icons replace the item names.
+
+### S144-U-1023 (s144 uiux cycle 952, 2026-12-18) - the A/B choices never paint on the DS Controls pane on a small screen
+
+- Found while measuring cycle 949's NEXT CANDIDATE 1 (next buy and the callouts pinch by 14 px on a 1600 px field), with the data-gated cues painted through their own renderers.
+- Defect (headless Chromium, `?ui_mock=1&overlay=1&ovscale=0.8`, stub font, design px). S144-U-820 slides a middle-third default left on a field under 1920x1080. w-ovds (x 490..750) is near third and does not move, so w-choices slid onto it: 50 px wide at 1440x900, 96 at 1366x768, 150 at 1280x720 and 1280x1024, each 194 to 221 px tall. w-lead did the same (24, 70 and 124 px wide, 75 tall). At 1920x1080 neither touches it.
+- When it shows: champ select. The phase table places w-choices and w-ovds together there, and the B4 gate lets choices paint before a game. Read from the code, not seen in a live client. The lead pill is live-only by phase and a live feed blanks it, so its overlap needs both the phase and the feed to be unknown.
+- Why the S144-U-820 guard missed it: it compares displayed widgets, and no ui_mock fixture carries choices or a lead.
+- Ruling: a registry entry may carry `minX`, the x an unmoved default never slides under. w-choices and w-lead carry 760, 10 px right of w-ovds. An operator's drop is kept, and nothing moves at the design size or above.
+- Cost: on a small field the choices now cross next buy's column (40 to 140 px wide). The two never paint together: next buy needs the live feed, and a live feed, or its hold, blanks the coach cues. This replaces S144-U-820's "choices and next buy keep their design gap".
+- The 14 px pinch of next buy and the callouts is closed as not a defect, for the same reason.
+- Rejected: moving the whole row right instead (the callouts would go 200 px onto the minimap at 1280x720), and moving w-ovds (w-build ends 8 px to its left).
+- Also corrected: two height budgets in tests/test_overlay_default_layout_collision.py were estimates under the real height (choices 150 against 219 measured, lead 48 against 111). The design layout still has no overlap with the real ones.
+- Guard: tests/snapshot_panels/test_overlay_coach_cues_clear_ds_controls_s144u1023.py; 17 of its 19 cases are red on the old code. The other two pin the operator drop and the next buy rule.
+- 5-phase audit (old code against new, four small screens and 1920x1080, sr and aram): STRUCTURE - only these two widgets moved, no page overflow, no page errors. TYPOGRAPHY - unchanged (chips 22 px). HIT-TARGETS - chips 58 px tall, unchanged. ASCII - no non-ASCII byte added; the js_lib digest was re-captured. HIERARCHY - the urgent pick no longer shares pixels with an ambient pane.
+- Left: on a 1600 px field the ARAM grid still overlaps w-ovds by 20 px (the S144-U-820 exception; the row is 10 px wider than the field allows).
+- Reverses if: w-ovds changes place or width, the choices are allowed to paint during a live game, or the overlay moves to a layout solver.

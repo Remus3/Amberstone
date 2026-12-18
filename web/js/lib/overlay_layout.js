@@ -61,9 +61,16 @@ const WIDGETS = [
   // --ovx-w, else the .ovx-widget 210 px default); _fitDefault needs it to tell
   // which third of the field a box sits in. tests/snapshot_panels/
   // test_overlay_league_defaults_on_small_field_s144u820.py pins it to the CSS.
-  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, w: 210, tier: "ambient", label: "Macro Lead" },
+  // S144-U-1023: `minX` is the x an unmoved default never slides under on a
+  // field smaller than design (_posFor). w-lead and w-choices are middle third
+  // and slid left into w-ovds (x 490..750), which stays put: on a 1600 px field
+  // the A/B choices covered 150 px of it in champ select. 760 is 10 px right of
+  // its edge. w-choices then crosses w-nextbuy's column there, but the two never
+  // paint together (next buy needs the live feed that blanks the coach cues).
+  // tests/snapshot_panels/test_overlay_coach_cues_clear_ds_controls_s144u1023.py
+  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, w: 210, minX: 760, tier: "ambient", label: "Macro Lead" },
   { id: "w-call", sel: "#view-active-match .am-pane-call", x: 180, y: 130, w: 210, tier: "primary", label: "Coach Call" },
-  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, w: 210, tier: "urgent", label: "A/B Choices" },
+  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, w: 210, minX: 760, tier: "urgent", label: "A/B Choices" },
   { id: "w-callouts", sel: "#rn-callouts", x: 1486, y: 780, w: 210, tier: "ambient", label: "Callouts" },
   // w-threat (Threat / CDs, .am-pane-cd) removed 2026-07-05 (operator): the enemy
   // CD ledger guessed at cooldowns the Live Client API does not expose - not needed.
@@ -707,9 +714,9 @@ function _fieldWH() {
 // unchanged, a far-third (right / bottom) box keeps its gap to the far edge,
 // and a middle-third box keeps its offset from the field's centre (half the
 // shift). The middle zone is what keeps a row of cues apart: the League bottom
-// row is w-choices (centre 865), w-nextbuy (1175) and w-callouts (1591), and
-// moving next buy the whole shift while the A/B choices stayed put laid one
-// over the other; two middle boxes keep their gap exactly. Every field at or
+// row is w-choices (centre 865), w-nextbuy (1165) and w-callouts (1591); two
+// middle boxes keep their gap exactly, unless one has a `minX` floor (the A/B
+// choices, S144-U-1023: they never share the screen with next buy). Every field at or
 // above design is returned unchanged. Pure, so it is unit-testable.
 function _fitDefault(v, size, design, field) {
   if (!Number.isFinite(v) || !Number.isFinite(field) || !(field < design)) return v;
@@ -733,7 +740,12 @@ function _posFor(w) {
   if (!Number.isFinite(saved.x) || !Number.isFinite(saved.y)) {
     const f = _fieldWH();
     const k = Number.isFinite(saved.scale) && saved.scale > 0 ? saved.scale : 1;
-    if (!Number.isFinite(saved.x)) x = _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W);
+    if (!Number.isFinite(saved.x)) {
+      x = _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W);
+      // S144-U-1023: not under the registry floor, unless the box would then
+      // run off the field's far edge.
+      if (Number.isFinite(w.minX)) x = Math.max(x, Math.min(w.minX, Math.floor(f.W - (w.w || 0) * k)));
+    }
     // S144-U-821: an entry with a registry `h` (a widget whose painted height
     // is capped) is classed by its box centre; every other y by its top edge.
     if (!Number.isFinite(saved.y) && !TALL_IDS.has(w.id)) y = _fitDefault(w.y, (w.h || 0) * k, DESIGN_H, f.H);
