@@ -261,14 +261,11 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   text-overflow: ellipsis;
   max-width: 100%;
 }
-/* Round 2 no-reflow: the 1-2-games-today state hides the verdict TEXT
- * but keeps its line box, so tabs with different day-samples share one
- * hero height ([hidden] would otherwise display:none + collapse). */
-.home-hero-headline[hidden] {
-  display: block;
-  visibility: hidden;
-  min-height: calc(var(--fs-xl) * 1.2);
-}
+/* S144-U-1034: no [hidden] rule here. The headline is hidden for good (the
+ * snapshot card has its words, web/index.html), so it takes no room on any
+ * tab and the hero keeps one height. A reserved line box left an empty line
+ * above Find Match. Guard: tests/snapshot_panels/
+ * test_home_hidden_headline_takes_no_room_s144u1034.py. */
 .home-hero-headline.up    { color: var(--good); }
 .home-hero-headline.down  { color: var(--bad); }
 .home-hero-headline.flat  { color: var(--text-dim); }
@@ -1121,7 +1118,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     text-align: left;
     font-size: var(--fs-lg);
   }
-  .home-hero-headline[hidden] { min-height: calc(var(--fs-lg) * 1.2); }
   /* Operator (round 2): keep the champion motif VISIBLE now that the
    * chips occupy the hero's right edge - anchor it left of the chips
    * column and lift the opacity a notch so it reads through the narrow
