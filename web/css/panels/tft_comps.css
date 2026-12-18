@@ -266,10 +266,11 @@ body[data-shell="overlay"] .tft-compbook-host {
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
-/* S144-U-839: one inline-block per sample part, so the line breaks only
- * between parts ("... -" | "insufficient sample"), never inside one; a part
- * wider than its row still wraps inside itself rather than overflow. */
-.tft-compbook .tcb-sample > .tcb-seg {
+/* S144-U-839: one inline-block per part of a line, so it breaks only between
+ * parts ("... -" | "insufficient sample"), never inside one; a part wider
+ * than its row still wraps inside itself rather than overflow. S144-U-1020:
+ * unit, trait, item and carry names and the label are parts too. */
+.tft-compbook .tcb-seg {
   display: inline-block;
   max-width: 100%;
 }

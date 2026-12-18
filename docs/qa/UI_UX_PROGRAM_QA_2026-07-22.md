@@ -9467,3 +9467,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Ruling: a test that needs the host's face opens on `pw_browser._browser` or loads it with `local()`, and proves it got a real face.
 - A grep of tests/ for "Segoe UI" found no third case; the other hits are comments.
 - Reverses if: the stub stops registering itself as "Segoe UI".
+
+### S144-U-1020 / -1021 (s144 uiux cycle 950, 2026-12-18) - the dashboard Comp Book never splits a name, and says "No item data yet" once
+
+- Found by cycle 948's NEXT CANDIDATE: the dashboard twin of the Comp Book, read over the eight comps the engine builds from the tracked set-18 data. Until now it had only been read on the fixture book.
+- Defect 1 (S144-U-1020; headless Chromium, every row open, the host's Segoe UI). Board, trait, item and carry lines were one run of text and broke at any space or hyphen: "Vanguard" / "2", "Lux" / "(Coven)", "Master" / "Yi", "(4-" / "cost)". Splits on the set-18 book: 0 at 1920, 2 at 1280, 6 at 920, 18 at 360. On the fixture book: 0, 2, 7, 12. Nothing was cut; a split trait count or unit variant just reads as two things.
+- Defect 2 (S144-U-1021). A carry with no item data read "-, -, - (no item data yet)". All eight set-18 comps are that case.
+- Ruling 1: a name is one part of its line and carries its own comma, so a line breaks only between names. It reuses S144-U-839's `.tcb-seg` (an inline-block, at most as wide as the line). A name wider than its whole column still wraps inside itself. The comp label breaks after its "+", and "(4-cost)" stays whole.
+- Ruling 2: no item at all reads "No item data yet". A carry with one or two items keeps its "-" for the open slot, as `tft/engine/compbook.py` documents.
+- Rejected: `white-space: nowrap` on each name (a name wider than a 360 px window's column would run off the card).
+- Checked and left: the foot line ("3-star targets: ...", notes) still wraps as prose, so a two-word name there can split.
+- Guard: tests/snapshot_panels/test_tft_compbook_whole_names_s144u1020.py (two books, four widths, the stub face and the installed one); 20 of its 42 cases are red on the old card. One node case covers items arriving and leaving in place.
+- 5-phase audit (old card against new, the four widths, real Segoe UI): STRUCTURE - no page overflow, no page errors; row heights are the same at 1920 and 1280, and at 920 and 360 a row grows by one line at most. TYPOGRAPHY - unchanged (18 px values, 16 px labels). HIT-TARGETS - no button under 42 px. ASCII - no non-ASCII byte added; css_panels and js_panels digests re-captured. HIERARCHY - weights and colours unchanged.
+- Reverses if: the rows stop being text lines (for example unit icons replace the names), or the engine starts giving set-data comps items.
