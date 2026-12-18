@@ -141,11 +141,14 @@ def _close(ctx, page, errors):
 
 
 # The page is live: League names the champion in the sub line with phase
-# InProgress; TFT shows its HUD.
+# InProgress; TFT shows its HUD. League also waits for the fight-model knobs:
+# they are built only once the champion index has loaded, so on a busy box the
+# sub line went live up to 0.6 s before them and the kinds were read too early.
 _LIVE = dict.fromkeys(
     LEAGUE,
     "() => { const s = document.getElementById('am-sub');"
-    " return !!s && s.dataset.amState === 'live'; }")
+    " return !!s && s.dataset.amState === 'live'"
+    " && !!document.getElementById('ovds-armor'); }")
 _LIVE["tft"] = ("() => { const h = document.getElementById('ovt-hud');"
                 " return !!h && !h.hidden; }")
 # What moves with the stream: the League sub line carries the clock; the TFT

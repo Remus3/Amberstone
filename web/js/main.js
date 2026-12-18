@@ -16,7 +16,7 @@
 import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk } from './lib/helpers.js';
 import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW, VIEW_NAV_EVENT } from './lib/state.js';
 import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell } from './lib/items_index.js';
-import { makeStreamGate } from './lib/idempotent_render.js';
+import { makeStreamGate, rawPushSuperseded } from './lib/idempotent_render.js';
 import { applyTheme, resolveBootTheme } from './lib/theme.js';
 import {
   armScrollAway, dismissStrandedLayers, layerOpened, modalClosing,
@@ -8447,13 +8447,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     ws.onmessage = (evt) => {
       let env;
       try { env = JSON.parse(evt.data); } catch (e) { return; }
+      // S144-U-1011: a raw coach file never draws over a fresh /api/state row.
+      // Not a frame either, so it cannot hold the HTTP fallback off.
+      if (env.type === "state" && rawPushSuperseded(state)) return _pulseStatus();
       state.frames += 1;
       frameCountEl.textContent = state.frames + " frames";
       if (env.type === "heartbeat") {
-        // 12hr AM/PM clock (user 2026-04-29). Wider than 24h compact
-        // but matches the rest of the wall-clock displays in the app.
-        // S144-U-758: only the clock is written; the heart stays in the
-        // markup and _hbSpeak names the link for a screen reader.
+        // 12hr AM/PM clock (user 2026-04-29), as on every wall clock in the app.
+        // S144-U-758: only the clock is written; _hbSpeak names the link.
         const hbT = new Date((env.t || Date.now()/1000) * 1000);
         _hbBeat(_to12(hbT));
         hbEl.classList.remove("hb-pulse");
@@ -8464,9 +8465,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (env.type === "health") { _pulseStatus(); return onHealth(env); }
       if (env.type === "state")  { _pulseStatus(); return onState(env); }
       // s162: lcu envelope - drives the lobby view + champ-select overlay.
-      // Live operation gets lcu via the SSE/HTTP /api/state.lcu path
-      // (handleChampSelect is called there). Sim mode delivers it through
-      // the WS path so a fixture can preview the lobby/champ-select flow.
+      // Live operation gets lcu via the SSE/HTTP /api/state.lcu path; sim
+      // mode delivers it here so a fixture can preview the flow.
       if (env.type === "lcu")    { _pulseStatus(); return handleLcuEnvelope(env.payload); }
       // Unknown envelope - log raw.
       logLine("ws", JSON.stringify(env).slice(0, 200));
@@ -9065,9 +9065,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         }
         if (stResp.ok) {
           const st = holdTftRound(await stResp.json());  // S144-U-1010: a TFT LCU blink
+          state.lastStateHttpTs = Date.now();  // S144-U-1011
           const fileMode = st.mode_key || "client";
-          // The "coach" sub-object is the state envelope's payload -
-          // contains action, immediate, kda, augments, item_build, etc.
+          // The "coach" sub-object is the state envelope's payload.
           const coachPayload = st.coach || st;
           // 2026-05-25 item 201 fix: stamp the top-level /api/state
           // siblings into state.latest BEFORE onState() so renderActiveMatch

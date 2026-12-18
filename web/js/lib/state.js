@@ -11,6 +11,7 @@ export const state = {
   },
   latest: Object.create(null), // mode -> latest coaching payload cache
   lastSseTs: 0,        // ms timestamp of last SSE event (dedup vs. HTTP fallback)
+  lastStateHttpTs: 0,  // ms timestamp of the last /api/state row the HTTP fallback drew
   // /api/state.mode_key is the canonical preflip/in-game resolver
   // (resolve_mode_key + cs_retention). onState records it here so
   // onHealth can defer to it instead of flapping body[data-mode] when
