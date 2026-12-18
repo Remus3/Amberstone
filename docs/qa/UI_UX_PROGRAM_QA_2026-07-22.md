@@ -9644,3 +9644,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (old sheet against new, 1920 / 1280 / 923 / 640 / 360 x 920): STRUCTURE - page overflow 0, nothing in the hero cut or outside it, no page errors. TYPOGRAPHY - no size changed. HIT-TARGETS - Find Match stays 192.6 x 44 and takes focus. ASCII - no non-ASCII byte added; the home.css digest was re-captured. HIERARCHY - no colour changed; Find Match is at the middle of the hero at 1920 and 1280.
 - Trap for the next cut-text scan: a hidden element can still measure as cut. Check visibility first.
 - Reverses if: the headline is shown again on some days and not on others (then its line needs a reserve again).
+
+### S144-U-1035 (s144 uiux cycles 962 and 963, 2026-12-18) - Shift+Tab on Active Match never parks a control under the BUILD head
+
+- Defect: the BUILD pane scrolls under a head that stays pinned (RM-1770). Going backwards, the browser scrolls a control just to the edge of the scroller, which is where the head sits, so the head covered it (WCAG 2.4.11).
+- Example (headless, ui_mock sr, 1920x920, Shift+Tab from the end of the page): five build order tiles, next buy included, start 40 px above the bottom of the head. Printed by the guard's `1920-920-sr-page` case on the sheet before this change.
+- Fix, web/css/panels/active_match.css: the scroller keeps the head's height plus 8 px clear at its top (scroll-padding-top). From 721 px up the scroller is the pane; at 720 and under it is the view.
+- Ruling: the head stays pinned, as RM-1770 chose. Rejected: a scroll margin on each control, because every new control in the pane would have to carry it.
+- Not changed: the overlay shell.
+- FUTURE (S144-U-1036): at 320x256 (400% zoom) the view is too short for the head and a control together, so this change does not help there.
+- Guard: tests/snapshot_panels/test_build_pane_focus_clears_head_s144u1035.py.
+- Reverses if: the BUILD head is no longer pinned, or its height stops being one line (then the room has to follow it).

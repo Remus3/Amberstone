@@ -112,6 +112,15 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* S144-U-1035: a control focused by Shift+Tab is scrolled just to the edge of
+ * the scroller, which is where the pinned head sits, so the head covered it.
+ * Keep the head's height clear (20px padding + one 1.2 line + 1px border) plus
+ * 8px for the focus ring. In the stacked layout below, the view is the
+ * scroller, so it keeps the same room there.
+ * Guard: tests/snapshot_panels/test_build_pane_focus_clears_head_s144u1035.py. */
+body:not([data-shell="overlay"]) #view-active-match .am-pane-build {
+  scroll-padding-top: calc(1.2 * var(--fs-xs) + 29px);
+}
 body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-head {
   position: sticky;
   top: 0;
@@ -163,6 +172,9 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   body:not([data-shell="overlay"]) #view-active-match .am-pane-build {
     overflow-x: clip;
     overflow-y: visible;
+  }
+  body[data-view="active-match"]:not([data-shell="overlay"]) #view-active-match {
+    scroll-padding-top: calc(1.2 * var(--fs-xs) + 29px);
   }
   /* The head wraps through the shared narrow-head rule in header.css
    * (RM-1774; at 360 and 320 the sub line ran 37 px past the view). */
