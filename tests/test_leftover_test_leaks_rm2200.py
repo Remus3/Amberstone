@@ -1,4 +1,4 @@
-"""RM-2200: four test sites let go of what they started.
+"""RM-2200 and S144-Q-511: five test sites let go of what they started.
 
 Each one left a live resource behind, so Python raised a ResourceWarning at a
 later garbage collection, often inside another test:
@@ -9,7 +9,9 @@ later garbage collection, often inside another test:
   and never told the Popen object, which then read as still running;
 - ``_reap`` in test_proc_tree_kill.py killed its worker without waiting for it;
 - the dead-lock-holder test in test_loop_concurrency.py never closed the output
-  pipe of the controller it started.
+  pipe of the controller it started;
+- the four callers of ``_make_wr_db`` in test_spell_autopush_e6.py never closed
+  the in-memory database it opened for them (S144-Q-511).
 
 These are checks of test code. The loopback 404 sockets of the same row are
 covered by tests/test_httperror_close_p3.py.
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import gc
 import os
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -28,6 +31,7 @@ import pytest
 from tests import test_carry_benchmarks as carry
 from tests import test_loop_concurrency as loops
 from tests import test_proc_tree_kill as tree
+from tests import test_spell_autopush_e6 as spells
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SLEEPER = "import time; time.sleep(120)"
@@ -132,3 +136,27 @@ def test_loop_controller_pipe_is_closed(tmp_path):
     leaks = _leaks_from(
         lambda: loops.test_controller_reclaims_a_lock_held_by_a_dead_pid(tmp_path))
     assert leaks == []
+
+
+def test_positive_control_an_unclosed_database_is_seen():
+    leaks = _leaks_from(lambda: sqlite3.connect(":memory:").execute("SELECT 1"))
+    assert [m for m in leaks if "unclosed database" in m], leaks
+
+
+@pytest.mark.parametrize("case, opens", [
+    (spells.HighestWrPairTests, 3), (spells.WrDataExposedTests, 1)])
+def test_spell_winrate_databases_are_closed(monkeypatch, case, opens):
+    opened = []
+    real = spells._make_wr_db
+
+    def counted(*args):
+        opened.append(1)
+        return real(*args)
+
+    monkeypatch.setattr(spells, "_make_wr_db", counted)
+    result = unittest.TestResult()
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(case)
+    leaks = _leaks_from(lambda: suite.run(result))
+    assert result.wasSuccessful(), result.errors + result.failures
+    assert len(opened) >= opens, "the tests no longer open a database: this check is empty"
+    assert [m for m in leaks if "unclosed database" in m] == []

@@ -221,10 +221,12 @@ class RememberedPairAppliedTests(_TmpPrefsMixin, unittest.TestCase):
 # (c) HIGHEST-WR pair on first lock (no remembered pref)
 # ===========================================================================
 
-def _make_wr_db(rows):
+def _make_wr_db(case, rows):
     """In-memory sqlite with one sr_player_stats table holding (champion_name,
-    spell1_id, spell2_id, team_result) rows. Mirrors the postgame schema."""
+    spell1_id, spell2_id, team_result) rows. Mirrors the postgame schema.
+    Closed when the test `case` ends, pass or fail."""
     conn = sqlite3.connect(":memory:")
+    case.addCleanup(conn.close)
     conn.execute(
         "CREATE TABLE sr_player_stats ("
         " champion_name TEXT, spell1_id INTEGER, spell2_id INTEGER,"
@@ -256,7 +258,7 @@ class HighestWrPairTests(_TmpPrefsMixin, unittest.TestCase):
             [("Caitlyn", _FLASH, _TELEPORT, "WIN")] * 4 +
             [("Caitlyn", _FLASH, _TELEPORT, "LOSS")] * 1
         )
-        conn = _make_wr_db(rows)
+        conn = _make_wr_db(self, rows)
         best = self.ras.best_wr_spell_pair(conn, "Caitlyn", "SR", min_n=3)
         self.assertEqual(best, (_FLASH, _TELEPORT))
 
@@ -267,12 +269,12 @@ class HighestWrPairTests(_TmpPrefsMixin, unittest.TestCase):
             [("Caitlyn", _FLASH, _TELEPORT, "WIN")] * 5 +
             [("Caitlyn", _FLASH, _TELEPORT, "LOSS")] * 5
         )
-        conn = _make_wr_db(rows)
+        conn = _make_wr_db(self, rows)
         best = self.ras.best_wr_spell_pair(conn, "Caitlyn", "SR", min_n=4)
         self.assertEqual(best, (_FLASH, _TELEPORT))
 
     def test_no_wr_data_returns_none(self):
-        conn = _make_wr_db([])
+        conn = _make_wr_db(self, [])
         best = self.ras.best_wr_spell_pair(conn, "Caitlyn", "SR", min_n=3)
         self.assertIsNone(best)
 
@@ -313,7 +315,7 @@ class WrDataExposedTests(unittest.TestCase):
             [("Caitlyn", _FLASH, _TELEPORT, "WIN")] * 6 +
             [("Caitlyn", _FLASH, _TELEPORT, "LOSS")] * 4
         )
-        conn = _make_wr_db(rows)
+        conn = _make_wr_db(self, rows)
         out = self.ras.compute_champ_spell_winrates(
             conn, "Caitlyn", "SR", min_n=1)
         self.assertIsInstance(out, list)
