@@ -155,3 +155,16 @@ def test_wrong_typed_fields_keep_the_shape(doc):
     assert set(out) == _KEYS
     assert isinstance(out["stale"], bool)
     assert ascii(out) == repr(out)
+
+
+# mypy reads `_patch_pair`'s second match as possibly None (RM-2196): it never is, since a canonical patch is by
+# definition one the same pattern accepts in full.
+@pytest.mark.parametrize("value", [
+    "16.22", " 16.22.1\n", "999.999.9999", "0.0", "16.22.", "16.22.1.1", "1234.1", "", "\u0661\u0666.1", None, 16.22,
+])
+def test_patch_pair_is_none_exactly_when_the_patch_is_not_canonical(value):
+    canon = f._canon_patch(value)
+    pair = f._patch_pair(value)
+    assert (pair is None) == (canon is None)
+    if canon is not None:
+        assert pair == tuple(int(part) for part in canon.split(".")[:2])
