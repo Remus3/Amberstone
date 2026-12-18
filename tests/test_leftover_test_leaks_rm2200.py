@@ -143,7 +143,7 @@ def test_positive_control_an_unclosed_database_is_seen():
     assert [m for m in leaks if "unclosed database" in m], leaks
 
 
-@pytest.mark.parametrize("case, opens", [
+@pytest.mark.parametrize(("case", "opens"), [
     (spells.HighestWrPairTests, 3), (spells.WrDataExposedTests, 1)])
 def test_spell_winrate_databases_are_closed(monkeypatch, case, opens):
     opened = []
