@@ -37,6 +37,8 @@ coaches/adaptation_hint_aggregates.kda_trends shape. Champion names are
 DDragon static names, not player data. Text-first: hit counts, the
 panel's status / champion line and the hot streak row. No pixels; no game,
 match or player id anywhere (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and each test also runs with every answer kept back 1500 ms ("held").
 """
 import copy
 import json
@@ -45,6 +47,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    settle_routes,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -52,6 +59,8 @@ _SR = json.loads((ROOT / "tests" / "snapshot_panels" / "fixtures" / "sr.json")
                  .read_text(encoding="utf-8"))
 _ME = _SR["coach"]["champion"]          # "Jinx"
 _OTHER = "Ahri"
+
+_HOLD_MS = 1500
 
 _READ = """() => {
   const t = (id) => {
@@ -90,21 +99,24 @@ _GOOD = "61 games"
 class _Page:
     """One dashboard page on the HTTP poll. adapt / trend list the answers
     in ask order ("ok" | "fail" | "neterr" | "hang" | "park"); past the
-    list every ask is answered ok. quiet=True refuses /api/state once the
+    list every ask is answered ok. hold_ms keeps back every answer but a
+    parked one. quiet=True refuses /api/state once the
     first adaptation ask is seen (no further tick; the page also reads
     /api/state outside the poll, so a count of state answers would not
     do)."""
 
     def __init__(self, mock_server, pw_browser, adapt=(), trend=(),
-                 quiet=False):
+                 quiet=False, hold_ms=0):
         self.adapt = tuple(adapt)
         self.trend = tuple(trend)
         self.quiet = quiet
+        self.hold_ms = hold_ms
         self.state = copy.deepcopy(_SR)
         self.state_hits = 0
         self.adapt_champs: list[str] = []
         self.trend_hits = 0
-        self.parked: list = []
+        # Route part -> {ordinal of the page's request: (route, body)}.
+        self.parked = {"/api/adaptation": {}, "/api/trending": {}}
         self.errors: list[str] = []
         mock_server._store["data"] = {}
         self.ctx = pw_browser.new_context(
@@ -112,6 +124,7 @@ class _Page:
         page = self.page = self.ctx.new_page()
         page.clock.install()
         page.add_init_script(_WS_STUB)
+        page.add_init_script(WATCH_ANSWERS)
         page.on("pageerror", lambda err: self.errors.append(str(err)))
         # String-glob matchers, one call each (RM-1506).
         page.route("**/api/state-stream*", lambda route, _r: route.abort())
@@ -133,11 +146,13 @@ class _Page:
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(self.state))
 
-    def _verdict(self, route, verdicts, n, body):
+    def _verdict(self, part, route, verdicts, n, body):
         verdict = verdicts[n - 1] if n <= len(verdicts) else "ok"
         if verdict in ("hang", "park"):
-            self.parked.append((route, body))   # never fulfilled by itself
+            self.parked[part][n - 1] = (route, body)  # not answered here
             return
+        if self.hold_ms:
+            self.page.wait_for_timeout(self.hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -151,48 +166,60 @@ class _Page:
     def _adaptation(self, route, request):
         champ = parse_qs(urlsplit(request.url).query).get("champion", [""])[0]
         self.adapt_champs.append(champ)
-        self._verdict(route, self.adapt, len(self.adapt_champs),
-                      _adapt_body(champ))
+        self._verdict("/api/adaptation", route, self.adapt,
+                      len(self.adapt_champs), _adapt_body(champ))
 
     def _trending(self, route, request):
         self.trend_hits += 1
         mode = parse_qs(urlsplit(request.url).query).get("mode", [""])[0]
-        self._verdict(route, self.trend, self.trend_hits, _trend_body(mode))
+        self._verdict("/api/trending", route, self.trend, self.trend_hits,
+                      _trend_body(mode))
+
+    def settle(self, quiet_ms=100):
+        # The state poll is what asks the two routes, so its own answer is
+        # waited for too.
+        settle_routes(self.page, {"/api/state": (), **self.parked}, quiet_ms)
 
     def release_parked(self):
-        for route, body in self.parked:
-            route.fulfill(status=200, content_type="application/json",
-                          body=body)
-        self.parked = []
-        self.page.wait_for_timeout(500)
+        for left in self.parked.values():
+            for route, body in left.values():
+                route.fulfill(status=200, content_type="application/json",
+                              body=body)
+            left.clear()
+        self.settle()
 
     def step(self, ms):
         # 1 s slices, so each timer's promise chain settles before the next
         # one is due.
         for _ in range(ms // 1000):
             self.page.clock.run_for(1000)
-            self.page.wait_for_timeout(20)
-        self.page.wait_for_timeout(500)
+            self.settle(quiet_ms=20)
+        self.settle()
 
     def read(self):
         status, champ, hot = self.page.evaluate(_READ)
         return len(self.adapt_champs), self.trend_hits, status, champ, hot
 
     def close(self):
-        try:
-            self.page.close()
-        finally:
-            self.ctx.close()
+        close_watched(self.ctx, self.page,
+                      [route for left in self.parked.values()
+                       for route, _body in left.values()])
 
 
 def _champ_line(champion):
     return f"{champion}  (sr_ranked)"
 
 
+@pytest.fixture(scope="module", params=[0, _HOLD_MS], ids=["at_once", "held"])
+def hold_ms(request):
+    return request.param
+
+
 # ---- a healthy supervisor -------------------------------------------------
 
-def test_a_healthy_route_paints_both_and_asks_once(mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser)
+def test_a_healthy_route_paints_both_and_asks_once(
+        hold_ms, mock_server, pw_browser):
+    pg = _Page(mock_server, pw_browser, hold_ms=hold_ms)
     try:
         reads = [pg.read()]
         pg.step(4_000)               # two more ticks inside the 8 s refresh
@@ -215,34 +242,35 @@ def measured():
     return {}
 
 
-def _first(measured, mock_server, pw_browser, kind):
+def _first(measured, mock_server, pw_browser, kind, hold_ms):
     # One page load per case, kept even when it raised, so a red case costs
     # one load, not one per test.
-    if kind not in measured:
+    case = (kind, hold_ms)
+    if case not in measured:
         pg = None
         try:
             pg = _Page(mock_server, pw_browser, adapt=(kind,),
-                       trend=(kind,), quiet=True)
+                       trend=(kind,), quiet=True, hold_ms=hold_ms)
             reads = [pg.read()]
             for ms in (8_000, 27_000):     # t = 13 s, then t = 40 s
                 pg.step(ms)
                 reads.append(pg.read())
             # Raised below; an assert here reads as swallowed by the except.
-            measured[kind] = AssertionError(pg.errors[:3]) if pg.errors else reads
+            measured[case] = AssertionError(pg.errors[:3]) if pg.errors else reads
         except Exception as exc:  # noqa: BLE001 - re-raised per test below
-            measured[kind] = exc
+            measured[case] = exc
         finally:
             if pg is not None:
                 pg.close()
-    if isinstance(measured[kind], Exception):
-        raise measured[kind]
-    return measured[kind]
+    if isinstance(measured[case], Exception):
+        raise measured[case]
+    return measured[case]
 
 
 @pytest.mark.parametrize("kind", _FIRST)
 def test_a_failed_or_hung_first_answer_is_not_re_asked_inside_the_back_off(
-        measured, mock_server, pw_browser, kind):
-    reads = _first(measured, mock_server, pw_browser, kind)
+        measured, hold_ms, mock_server, pw_browser, kind):
+    reads = _first(measured, mock_server, pw_browser, kind, hold_ms)
     assert reads[0][:2] == (1, 1), reads
     assert reads[1][:2] == (1, 1), (
         f"{kind}: asked again inside the 15 s window: {reads}")
@@ -251,8 +279,8 @@ def test_a_failed_or_hung_first_answer_is_not_re_asked_inside_the_back_off(
 
 @pytest.mark.parametrize("kind", ["fail", "neterr"])
 def test_a_failed_answer_paints_a_friendly_status_not_a_raw_error(
-        measured, mock_server, pw_browser, kind):
-    reads = _first(measured, mock_server, pw_browser, kind)
+        measured, hold_ms, mock_server, pw_browser, kind):
+    reads = _first(measured, mock_server, pw_browser, kind, hold_ms)
     assert reads[1][2] == "unavailable", (
         f"{kind}: the panel status must read 'unavailable', never an http "
         f"code or a fetch error: {reads}")
@@ -260,8 +288,8 @@ def test_a_failed_answer_paints_a_friendly_status_not_a_raw_error(
 
 @pytest.mark.parametrize("kind", _FIRST)
 def test_both_ask_again_and_paint_on_a_quiet_page(
-        measured, mock_server, pw_browser, kind):
-    reads = _first(measured, mock_server, pw_browser, kind)
+        measured, hold_ms, mock_server, pw_browser, kind):
+    reads = _first(measured, mock_server, pw_browser, kind, hold_ms)
     assert reads[2] == (2, 2, _GOOD, _champ_line(_ME), _HOT), (
         f"{kind}: expected exactly one re-ask each and a painted panel by "
         f"40 s with no state tick: {reads}")
@@ -270,9 +298,9 @@ def test_both_ask_again_and_paint_on_a_quiet_page(
 # ---- (c): a busy page re-asking a failed answer ---------------------------
 
 def test_ticks_inside_the_back_off_do_not_re_ask_a_failed_answer(
-        mock_server, pw_browser):
+        hold_ms, mock_server, pw_browser):
     pg = _Page(mock_server, pw_browser, adapt=("fail", "fail"),
-               trend=("fail", "fail"))
+               trend=("fail", "fail"), hold_ms=hold_ms)
     try:
         pg.step(12_000)              # six 2 s state ticks after the fail
         reads = [pg.read()]
@@ -284,8 +312,10 @@ def test_ticks_inside_the_back_off_do_not_re_ask_a_failed_answer(
         f"each tick re-asked the failed answer with no back-off: {reads}")
 
 
-def test_a_hung_answer_on_a_busy_page_is_asked_again(mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser, adapt=("hang",), trend=("hang",))
+def test_a_hung_answer_on_a_busy_page_is_asked_again(
+        hold_ms, mock_server, pw_browser):
+    pg = _Page(mock_server, pw_browser, adapt=("hang",), trend=("hang",),
+               hold_ms=hold_ms)
     try:
         pg.step(35_000)              # t = 40 s
         reads = [pg.read()]
@@ -295,11 +325,12 @@ def test_a_hung_answer_on_a_busy_page_is_asked_again(mock_server, pw_browser):
     assert reads == [(2, 2, _GOOD, _champ_line(_ME), _HOT)], reads
 
 
-def test_retries_stop_after_three_failures_in_a_row(mock_server, pw_browser):
+def test_retries_stop_after_three_failures_in_a_row(
+        hold_ms, mock_server, pw_browser):
     # Every ask fails on a quiet page: the first ask plus 3 self-retries,
     # then the panel waits for a tick instead of asking every 15 s.
     pg = _Page(mock_server, pw_browser, adapt=("fail",) * 10,
-               trend=("fail",) * 10, quiet=True)
+               trend=("fail",) * 10, quiet=True, hold_ms=hold_ms)
     try:
         pg.step(100_000)
         reads = [pg.read()]
@@ -312,8 +343,8 @@ def test_retries_stop_after_three_failures_in_a_row(mock_server, pw_browser):
 # ---- (d): a champion change while a request is in flight ------------------
 
 def test_a_champion_change_is_asked_while_the_old_request_hangs(
-        mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser, adapt=("hang",))
+        hold_ms, mock_server, pw_browser):
+    pg = _Page(mock_server, pw_browser, adapt=("hang",), hold_ms=hold_ms)
     try:
         pg.state["coach"]["champion"] = _OTHER
         pg.step(4_000)
@@ -326,8 +357,9 @@ def test_a_champion_change_is_asked_while_the_old_request_hangs(
     assert reads[0][2:4] == (_GOOD, _champ_line(_OTHER)), reads
 
 
-def test_the_old_champions_late_answer_does_not_paint(mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser, adapt=("park",))
+def test_the_old_champions_late_answer_does_not_paint(
+        hold_ms, mock_server, pw_browser):
+    pg = _Page(mock_server, pw_browser, adapt=("park",), hold_ms=hold_ms)
     try:
         pg.state["coach"]["champion"] = _OTHER
         pg.step(4_000)
