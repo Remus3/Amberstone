@@ -37,7 +37,11 @@ with it). Such a drive waits from Python, in real time:
     settle_answers(page, '/api/player-profile', parked)
 
 parked holds the ordinals (0 = the page's first request to that route) of the
-requests the test keeps open; every other one must be answered.
+requests the test keeps open; every other one must be answered. A drive whose
+routes set each other off (one answer renders, and the render asks another
+route) waits for all of them at once:
+
+    settle_routes(page, {'/api/ds-preview': parked, '/api/cs-archetype-pick': ()})
 """
 import time
 
@@ -109,18 +113,53 @@ def settle_answers(page, part, parked=(), quiet_ms=100):
     parked is read again on every poll: the route handler that parks a request
     runs after the page has sent it. Raises after 10 s.
     """
+    settle_routes(page, {part: parked}, quiet_ms)
+
+
+def settle_routes(page, routes, quiet_ms=100):
+    """settle_answers for several routes, quiet together; routes maps each url
+    part to its parked ordinals."""
     t0 = time.monotonic()
     quiet_since = None
     while True:
-        still_open = page.evaluate("(p) => window.__rcOpen(p)", part)
-        late = [i for i in still_open if i not in parked]
+        still_open = page.evaluate(
+            "(parts) => parts.map((p) => window.__rcOpen(p))", list(routes))
+        late = {part: left for (part, parked), ordinals
+                in zip(routes.items(), still_open, strict=True)
+                if (left := [i for i in ordinals if i not in parked])}
         now = time.monotonic()
         if late:
             quiet_since = None
             if now - t0 > _LIMIT_S:
-                raise AssertionError(f"requests {late} open for {part}")
+                raise AssertionError(f"requests still open: {late}")
         elif quiet_since is None:
             quiet_since = now
         elif (now - quiet_since) * 1000 >= quiet_ms:
             return
         page.wait_for_timeout(_POLL_MS)
+
+
+def close_watched(ctx, page, parked):
+    """Close a page that may still have requests open; parked holds the routes
+    the test never answered. Left unanswered, each would log an error from its
+    dropped handler in some later test."""
+    try:
+        for route in parked:
+            route.abort()
+        page.unroute_all(behavior="ignoreErrors")
+        ctx.unroute_all(behavior="ignoreErrors")
+        page.close()
+    finally:
+        ctx.close()
+
+
+def render_champ_select(page):
+    """Make champ select render once more with nothing in the draft changed,
+    the way a landed item dictionary does, and wait until it has."""
+    page.evaluate("""() => {
+      document.getElementById('view-champ-select').dataset.csvSig = 'asked';
+      document.dispatchEvent(new CustomEvent('rc:lol-descriptions-ready'));
+    }""")
+    page.wait_for_function("""() => !['', 'asked'].includes(
+      document.getElementById('view-champ-select').dataset.csvSig)""",
+                           timeout=15_000)
