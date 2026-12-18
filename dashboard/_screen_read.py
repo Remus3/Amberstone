@@ -61,6 +61,17 @@ _PROMPT = (
     'code fence: {"note": "<your one-liner>"}'
 )
 
+# The rules every prompt but the League one ends with. An open shop is not
+# listed: in these modes it is a decision the player is making.
+_RULES = (
+    "Speak as strategic judgement only, like a coach talking "
+    "over the player's shoulder. Do NOT describe key presses, input "
+    "macros, or step-by-step automation. If the screen is not a live game "
+    "(loading, lobby, menu), say that briefly instead. Respond with ONLY "
+    "compact JSON, no prose, no code fence: "
+    '{"note": "<your one-liner>"}'
+)
+
 # S144-Q-521: TFT needs its own text. _PROMPT tells the model to read the
 # minimap and the lane, and calls an open shop "not a live game". Same
 # compliance and JSON rules. No set facts: a set rotates, so the model may
@@ -75,13 +86,47 @@ _TFT_PROMPT = (
     "the single highest-value thing right now. Name only units, items, "
     "traits and augments you can read on the screen, never from memory. If "
     "the screen shows another player's board, do not treat it as the "
-    "player's own. Speak as strategic judgement only, like a coach talking "
-    "over the player's shoulder. Do NOT describe key presses, input "
-    "macros, or step-by-step automation. If the screen is not a live game "
-    "(loading, lobby, menu), say that briefly instead. Respond with ONLY "
-    "compact JSON, no prose, no code fence: "
-    '{"note": "<your one-liner>"}'
+    "player's own. " + _RULES
 )
+
+# S144-Q-522: _PROMPT asks for recall timing, the lane and objectives, which
+# ARAM and Arena do not have. ARAM Mayhem shares the "aram" key, and one of
+# its augments grants recall (the fountain rule in coaches/aram_coach.py).
+_ARAM_PROMPT = (
+    "You are a League of Legends ARAM coach watching the player's own "
+    "screen during their live game on the Howling Abyss. Give ONE concise "
+    "tactical observation and recommendation for THIS exact moment (max ~22 "
+    "words). Read the HP and mana bars, gold, level, the minion wave, "
+    "towers, health packs, who is alive, and any visible threats; advise on "
+    "poke or engage, spacing, health packs, wave and tower pressure, "
+    "safety, or what to buy while dead - the single highest-value thing "
+    "right now. The player cannot recall to heal or shop unless an augment "
+    "on the screen grants it. Name only items and augments you can read on "
+    "the screen, never from memory. " + _RULES
+)
+
+# Team size and round schedule change between Arena seasons, so the text
+# states neither.
+_ARENA_PROMPT = (
+    "You are a League of Legends Arena coach watching the player's own "
+    "screen during their live game: small teams fight in rounds. Give ONE "
+    "concise tactical observation and recommendation for THIS exact moment "
+    "(max ~22 words). Read the round or shop phase, the HP and mana bars, "
+    "team health, gold, level, items, augments, any anvil choice, the ring, "
+    "and any visible threats; advise on target choice, engage or kite, "
+    "staying with teammates, positioning against the ring, or the shop, "
+    "augment or anvil choice on offer - the single highest-value thing "
+    "right now. Name only items and augments you can read on the screen, "
+    "never from memory. " + _RULES
+)
+
+# Dashboard mode key -> prompt. Every other mode plays on a map with lanes
+# and recall, or is not known yet: it gets _PROMPT.
+_MODE_PROMPTS = {
+    "aram": _ARAM_PROMPT,
+    "arena": _ARENA_PROMPT,
+    "tft": _TFT_PROMPT,
+}
 
 # In-flight guard: the operator may double-click; one Sonnet pass at a
 # time. The pending marker is written synchronously before the worker
@@ -148,8 +193,11 @@ class ScreenReadVision(GameVisionReader):
 
 
 def _prompt_for(mode_key: str) -> str:
-    """Return the prompt for a dashboard mode key; all but TFT is League."""
-    return _TFT_PROMPT if mode_key == "tft" else _PROMPT
+    """Return the prompt for a dashboard mode key; League when it has none."""
+    # A damaged health.json can hold a mode that is no string (unhashable).
+    if not isinstance(mode_key, str):
+        return _PROMPT
+    return _MODE_PROMPTS.get(mode_key, _PROMPT)
 
 
 def _live_mode_key() -> str:
