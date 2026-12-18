@@ -49,7 +49,7 @@ def _nth(n):
 # web/data/ui_mock/history.json scopes["14d"]: date -> (games, played time
 # the row names from time_played_s, S144-U-467).
 SESSIONS = [
-    ("2026-05-22", 4, "2h 3m"),
+    ("2026-05-22", 4, "1h 31m"),
     ("2026-05-20", 3, "1h 8m"),
     ("2026-05-18", 5, "2h 17m"),
     ("2026-05-15", 1, "28m"),

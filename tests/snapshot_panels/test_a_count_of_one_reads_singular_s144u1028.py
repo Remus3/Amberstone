@@ -115,7 +115,7 @@ def test_the_party_mastery_points(points, words, mock_server, pw_browser):
     assert not errors, errors[:3]
 
 
-@pytest.mark.parametrize(("champ", "n", "word"), [("Caitlyn", 1, "1 match"), ("Jinx", 3, "3 matches")])
+@pytest.mark.parametrize(("champ", "n", "word"), [("Senna", 1, "1 match"), ("Jinx", 3, "3 matches")])
 def test_the_history_filter_heading(champ, n, word, mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server, "history.json", _fixture("history.json"), "history")
     try:

@@ -9617,3 +9617,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Guard: tests/snapshot_panels/test_history_link_finds_its_scope_s144u1032.py, 15 cases.
 - 5-phase audit (old script against new, 1920 / 1280 / 923 / 640 / 360 x 920, five link cases): STRUCTURE - with no link, or a link the 14-day scope holds, every measured box is the same; page overflow 0, the new lines are not clipped, no page errors. TYPOGRAPHY - the new lines are 18 px. HIT-TARGETS - the scope tabs stay 42 px high. ASCII - no non-ASCII byte added; the js_main digest was re-captured. HIERARCHY - the new lines use the empty-line colour, and the marked tab is the brightest of the four.
 - Reverses if: the server gains a route that names the scope holding a match, or the operator wants a link to stay on the scope in force.
+
+### S144-U-1033 (s144 uiux cycle 960, 2026-12-18) - every mock Home card is a match the mock History holds
+
+- Found by: the FUTURE line of S144-U-1032.
+- Defect (headless Chromium, ?ui_mock=1). The server builds Home and History from one match store, but home.json and history.json were written apart. None of the three Home cards was a row in the mock History, so a click on any of them read "that match is not in History". The page was right and the fixtures were wrong.
+- Fix, fixtures only: the newest mock History session (2026-05-22) is now the session Home shows. Its four games are the three cards plus a Jinx ARAM Mayhem game, 12/3/8, graded S, which is what Home's "today" block holds beyond the cards. The scopes were rebuilt by the real `_build_history`.
+- The Kai'Sa card is now a loss. That keeps the session at 2W-2L and the whole store at 15-10, so no win rate moved. In the History last-20 block the third and fourth results trade places. The store's average KDA goes from 5.44 to 5.51, and the session's played time from 2h 3m to 1h 31m.
+- Rejected: cutting the cards from the old History rows. Its three newest were all SR, so Home would have lost its ARAM and Arena cards, and the item tests that read them.
+- Four test pins named the old session and were re-pointed: its played time in three places, and Caitlyn, who is no longer in the 14-day scope (Senna takes that case).
+- FUTURE: the Home THIS WEEK rows and the Home last-20 pips are still not what the mock History rows add up to. Nothing on either page links them.
+- FUTURE: at 360 px the Home headline "4 games, 4.67 avg KDA" is cut off, before and after this change (S144-U-1034).
+- Guard: tests/snapshot_panels/test_mock_home_cards_are_mock_history_rows_s144u1033.py, 5 cases, all red before the fix.
+- 5-phase audit (old fixtures against new, 1920 / 1280 / 923 / 640 / 360 x 920, Home and the newest session in History): STRUCTURE - page overflow 0, no new clipping, no page errors; Home measures the same; at 1280 two match rows take two lines (71 px, 42 before) and at 360 three rows grow (101 to 120 px, 71 before), because "ARENA" and "ARAM MAYHEM" are longer than "SR" and wrap whole. TYPOGRAPHY - nothing measured under 16 px. HIT-TARGETS - no control touched, rows 42 px or more. ASCII - no non-ASCII byte added. HIERARCHY - no style changed.
+- Reverses if: the mock pages are served by the real builders from one mock store (then the two files go away).
