@@ -33,6 +33,7 @@ same chain without the ink.
 """
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_overlay_hotkey_hint_contrast import _worst
@@ -103,8 +104,8 @@ _DASH = """(dsel) => {
 }"""
 
 
-def _open(mock_server, pw_browser, url, height):
-    mock_server._store["data"] = {}
+def _open(mock_server, pw_browser, url, height, state=None):
+    mock_server._store["data"] = state or {}
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": height})
     page = ctx.new_page()
@@ -124,10 +125,12 @@ def measured():
 def _measure(mock_server, pw_browser, theme, mode):
     ctx, page, errors = _open(
         mock_server, pw_browser,
-        f"/?ui_mock=1&mode={mode}&overlay=1&theme={theme}", 1080)
+        f"/?ui_mock=1&mode={mode}&overlay=1&theme={theme}", 1080,
+        mode_state(mode))
     try:
         page.wait_for_function(
             "() => document.body.dataset.shell === 'overlay'", timeout=10_000)
+        wait_for_mode(page, mode)
         page.wait_for_selector(f"{_W} {_DELTA}", state="visible",
                                timeout=10_000)
         page.add_style_tag(content=_SHEET)

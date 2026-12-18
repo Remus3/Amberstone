@@ -35,6 +35,7 @@ import json
 
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_build_grown_fit import (
     _BUILD_PLAN,
@@ -74,7 +75,7 @@ def _fulfil_with(body):
 
 def _run(mock_server, pw_browser, mode, vp, query, grown, act):
     """Load the overlay, let it settle, run act(page) and return its read."""
-    mock_server._store["data"] = {}
+    mock_server._store["data"] = mode_state(mode)
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
@@ -95,6 +96,7 @@ def _run(mock_server, pw_browser, mode, vp, query, grown, act):
             "() => document.body.dataset.shell === 'overlay'"
             " && document.body.classList.contains('ovx-ready')",
             timeout=10_000)
+        wait_for_mode(page, mode)
         page.wait_for_function(
             """([wsel, want]) => {
               const b = document.querySelector(wsel + ' #am-build-body');

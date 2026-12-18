@@ -30,6 +30,7 @@ models that path and keeps the grown box clear of w-call.
 """
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MODES = ["sr", "aram", "mayhem", "arena", "brawl"]
@@ -85,7 +86,7 @@ def measured():
 
 
 def _measure(mock_server, pw_browser, mode, height):
-    mock_server._store["data"] = {}
+    mock_server._store["data"] = mode_state(mode)
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": height})
     page = ctx.new_page()
@@ -99,6 +100,7 @@ def _measure(mock_server, pw_browser, mode, height):
             "() => document.body.dataset.shell === 'overlay'"
             " && document.body.classList.contains('ovx-ready')",
             timeout=10_000)
+        wait_for_mode(page, mode)
         # The THREATS strip is the build body's last paint.
         page.wait_for_selector(f"{_W} .threat-strip .threat-row",
                                state="attached", timeout=10_000)

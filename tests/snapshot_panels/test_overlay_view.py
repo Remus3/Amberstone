@@ -66,8 +66,10 @@ def _css(page, selector, prop):
 
 
 def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1",
-                  *, quiet_state=False):
+                  *, quiet_state=False, state=None):
     """Open the overlay shell on the ui_mock fixture.
+
+    state is the /api/state answer to serve (default: empty).
 
     quiet_state=True refuses the page's own /api/state and /api/state-stream
     requests before it loads. The page re-runs its whole mock dispatch (stats
@@ -82,7 +84,7 @@ def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1",
     # Empty SSE state - the overlay shell must not depend on a live
     # envelope to compose itself (the Electron window can open before
     # the first coach tick).
-    mock_server._store["data"] = {}
+    mock_server._store["data"] = state or {}
 
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080}

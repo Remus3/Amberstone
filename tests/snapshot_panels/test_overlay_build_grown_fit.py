@@ -35,6 +35,7 @@ import json
 
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _W = '.ovx-widget[data-ovx-id="w-build"]'
@@ -156,7 +157,7 @@ def _fulfil_with(body):
 
 
 def _measure(mock_server, pw_browser, mode, vp, query):
-    mock_server._store["data"] = {}
+    mock_server._store["data"] = mode_state(mode)
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
@@ -175,6 +176,7 @@ def _measure(mock_server, pw_browser, mode, vp, query):
             "() => document.body.dataset.shell === 'overlay'"
             " && document.body.classList.contains('ovx-ready')",
             timeout=10_000)
+        wait_for_mode(page, mode)
         # All three data sections are in the DOM (shown or dropped).
         page.wait_for_function(
             """(wsel) => {

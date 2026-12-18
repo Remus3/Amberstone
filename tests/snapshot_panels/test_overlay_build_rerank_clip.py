@@ -39,6 +39,7 @@ same chain without the ink.
 """
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_overlay_hotkey_hint_contrast import _worst
@@ -113,7 +114,7 @@ def measured():
 
 
 def _measure(mock_server, pw_browser, theme, mode):
-    mock_server._store["data"] = {}
+    mock_server._store["data"] = mode_state(mode)
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
     page = ctx.new_page()
@@ -126,6 +127,7 @@ def _measure(mock_server, pw_browser, theme, mode):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "() => document.body.dataset.shell === 'overlay'", timeout=10_000)
+        wait_for_mode(page, mode)
         # The note is the shaper strip's last paint; the rerank rows and
         # the fight-model pane are on the page before it.
         page.wait_for_selector(f"{_W} .bm-shaper-note", state="attached",

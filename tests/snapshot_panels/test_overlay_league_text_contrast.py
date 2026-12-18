@@ -66,6 +66,7 @@ import re
 
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB, WEB_DIR
 from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_overlay_hotkey_hint_contrast import _worst
@@ -107,11 +108,6 @@ _GAP = {"applies": True, "top_gap": "anti_tank", "verdict": _GAP_VERDICT}
 # BUILD dragged out of w-call's column: no floor over it, so the chip has room
 # in every mode (test_overlay_capgap_yields_bottom_anchored_build.py).
 _GAP_LAYOUT = {"w-build": {"x": 700, "y": 800}}
-# The mode_key a live game of each mode is served with (Mayhem is an ARAM
-# game). The page stamps it on body[data-mode]; with no state a ui_mock page
-# has no data-mode, so a rule scoped to one mode would never apply.
-_MODE_KEY = {"aram": "aram", "mayhem": "aram", "arena": "arena",
-             "brawl": "brawl"}
 
 # One synchronous read per idle state: every visible widget, every visible
 # element holding a text node (SVG text by its fill and fill-opacity).
@@ -167,8 +163,7 @@ def measured():
 
 
 def _measure(mock_server, pw_browser, theme, mode, serve_gap=False):
-    mock_server._store["data"] = (
-        {"mode_key": _MODE_KEY[mode]} if serve_gap else {})
+    mock_server._store["data"] = mode_state(mode)
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
     page = ctx.new_page()
@@ -189,6 +184,7 @@ def _measure(mock_server, pw_browser, theme, mode, serve_gap=False):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "() => document.body.dataset.shell === 'overlay'", timeout=10_000)
+        wait_for_mode(page, mode)
         page.wait_for_selector(
             '.ovx-widget[data-ovx-id="w-call"] #am-call-body > div',
             state="visible", timeout=10_000)
@@ -223,10 +219,6 @@ def _measure(mock_server, pw_browser, theme, mode, serve_gap=False):
                 " return !!g && !g.hidden && g.checkVisibility()"
                 " && !!g.querySelector('.capability-gap-verdict'); }",
                 timeout=10_000)
-        if serve_gap:
-            page.wait_for_function(
-                "(want) => document.body.dataset.mode === want",
-                arg=_MODE_KEY[mode], timeout=10_000)
         page.add_style_tag(content=_SHEET)
         got = {"live": page.evaluate(_READ, 0),
                "idle": page.evaluate(_READ, 1)}
