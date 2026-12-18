@@ -4083,28 +4083,96 @@ def _entry_name(entry):
     return entry
 
 
+# S144-Q-506: what stands for the part of the `_ALIAS` graph a scope cannot
+# see, one fixed node per name `x` it can: `=x` for the hidden names of the
+# object `x` is, `+x` for every hidden name a value put into `x` reaches,
+# `-x` for the hidden names tied to `x` (`_hide_aliases`). No identifier
+# starts with one of these.
+_SAME, _ONTO, _FROM = _HIDDEN_NODES = ("=", "+", "-")
+
+
+def _hide_aliases(entries, names):
+    """S144-Q-506: the `_ALIAS` marks in `entries` as a scope whose strings
+    are `names` can tell them apart: (marks, what each hidden node stands
+    for). A mark between two names it reads is kept. A chain through names it
+    does not read (`b -> a -> k`, only `b` read) is cut down to what the body
+    can find out about it: which read names it ends at (a bridging mark, as
+    `_alias_bridges` makes) and whether it ends at hidden ones (a `_SAME` /
+    `_ONTO` / `_FROM` node). So the marks do not depend on how many hidden
+    names there are, or how they are tied. An attribute's node counts as read.
+
+    Each node stands for a pair: the hidden names a mark ties the read name to
+    directly, and all the hidden names reached (`_unhide`). Two names that
+    reach each other only through hidden PARTS are bridged both ways, so they
+    are read as one object (the safe side)."""
+    edges = set(_alias_edges(entries))
+    marks, hidden = set(), {}
+    if not edges:
+        return marks, hidden
+
+    def read(node):
+        return node in names or node.startswith(_ATTR_NODE)
+
+    whole, onto = {}, {}
+    for src, dst in edges:
+        onto.setdefault(src, set()).add(dst)
+        if (dst, src) in edges:
+            whole.setdefault(src, set()).add(dst)
+
+    def reach(start, adj):
+        seen, todo = set(), [start]
+        while todo:
+            for d in adj.get(todo.pop(), ()):
+                if d not in seen:
+                    seen.add(d)
+                    if not read(d):
+                        todo.append(d)
+        return seen
+
+    for node in {n for edge in edges for n in edge if read(n)}:
+        out = reach(node, onto)
+        marks |= {_alias_mark(node, d) for d in out if read(d) and d != node}
+        same = {d for d in reach(node, whole) if not read(d)}
+        rest = {d for d in out if not read(d)}
+        froms = {s for s, d in edges if d == node and not read(s)}
+        if same:
+            hidden[_SAME + node] = (whole[node] & same, same)
+            marks |= {_alias_mark(node, _SAME + node), _alias_mark(_SAME + node, node)}
+        if rest:
+            hidden[_ONTO + node] = (onto[node] & rest, rest)
+            marks.add(_alias_mark(node, _ONTO + node))
+        if froms:
+            hidden[_FROM + node] = (froms, froms)
+            marks.add(_alias_mark(_FROM + node, node))
+    return marks, hidden
+
+
+def _unhide(entry, hidden):
+    """S144-Q-506: `entry`, made by a walk that started from `_hide_aliases`
+    marks, with the real names back in place of each hidden node. A mark is
+    tied to the names the read one was tied to directly (the marks between
+    hidden names never left the caller's state); any other entry is about
+    every hidden name the node stands for."""
+    if entry.startswith(_ALIAS):
+        (src, dst), = _alias_edges([entry])
+        return {_alias_mark(s, d) for s in hidden.get(src, ({src},))[0]
+                for d in hidden.get(dst, ({dst},))[0] if s != d}
+    name = _entry_name(entry)
+    return {entry.replace(name, n, 1) for n in hidden[name][1]}
+
+
 def _readable(entries, names):
     """The entries a scope whose strings are `names` can read. An entry whose
-    name is not an identifier is an unknown shape and is always kept.
-    S144-Q-108: an `_ALIAS` chain from a name the scope reads runs on
-    through names it does not (`b -> a -> k`, the scope reading only `b`),
-    so every `_ALIAS` mark from a name reachable from one it reads is kept
-    (`_alias_closure`): a value the scope puts into `b` still reaches `k`.
-    S144-Q-505: an attribute's node is no identifier, so a mark from one is
-    always kept, and a chain from it starts at the attribute's name."""
-    out = set()
+    name is not an identifier is an unknown shape and is always kept, unless
+    it is about a node that hides names (S144-Q-506). S144-Q-108: an `_ALIAS`
+    chain from a name the scope reads runs on through names it does not;
+    S144-Q-506: the marks are the ones `_hide_aliases` makes of them."""
+    out = _hide_aliases(entries, names)[0]
     for entry in entries:
         name = _entry_name(entry)
-        if name in names or not name.isidentifier():
+        if not entry.startswith(_ALIAS) and (name in names or not (
+                name.isidentifier() or name.startswith(_HIDDEN_NODES))):
             out.add(entry)
-    edges = {}
-    for src, dst in _alias_edges(entries):
-        edges.setdefault(src, set()).add(dst)
-    if edges:
-        reach = _alias_closure(
-            {s for s in edges if s.removeprefix(_ATTR_NODE) in names}, edges)
-        out |= {e for e in entries
-                if e.startswith(_ALIAS) and _entry_name(e) in reach}
     return frozenset(out)
 
 
@@ -4121,10 +4189,18 @@ def _walk_scope(body, entry, report, late=frozenset()):
     recorded and replayed into `report` on every call. Without this, each
     enclosing pass re-walked a nested def with a state that differed only in
     names the def never reads, and the scan grew about 4x per level of def
-    nesting (depth 9 took minutes)."""
+    nesting (depth 9 took minutes).
+
+    S144-Q-506: the `_ALIAS` marks rode in the key whole, hidden names and
+    all, so nested defs that alias plain names still multiplied the walks
+    (12, 52, 212 and 828 at depths 1 to 4 with the aliasing in a loop; now
+    12, 30, 48 and 66). They are keyed by what the body can tell apart
+    (`_hide_aliases`), and the hidden names are put back into every state
+    (`_unhide`)."""
     names = _scope_names(body)
     seen_entry = _readable(entry, names)
     seen_late = _readable(late, names)
+    hidden = _hide_aliases(entry, names)[1]
     key = (id(body), seen_entry, seen_late)
     hit = _WALK_CACHE.get(key)
     if hit is None or hit[0] is not body:
@@ -4139,10 +4215,18 @@ def _walk_scope(body, entry, report, late=frozenset()):
     _, out, returns, inside, hands_back, sites = hit
     for expr, found in sites:
         report(expr, found)
-    rest = set(entry) - seen_entry
-    return (None if out is None else set(out) | rest,
-            [set(s) | rest for s in returns],
-            [frozenset(s | rest) for s in inside], hands_back)
+    # What the walk never saw: entries about hidden names only.
+    rest = {e for e in entry - seen_entry if not e.startswith(_ALIAS)
+            or names.isdisjoint(e[len(_ALIAS):].split(" ", 1))}
+
+    def put_back(state):
+        ours = {e for e in state if not hidden.keys().isdisjoint(
+            _alias_edges([e])[0] if e.startswith(_ALIAS) else (_entry_name(e),))}
+        return (state - ours).union(rest, *(_unhide(e, hidden) for e in ours))
+
+    return (None if out is None else set(put_back(out)),
+            [set(put_back(s)) for s in returns],
+            [put_back(s) for s in inside], hands_back)
 
 
 _WALK_CACHE = {}
@@ -9272,6 +9356,62 @@ _CHECKER_SAMPLES = (
     ("S144-Q-505 keep-green attribute's object: attribute holder not its held name",
      "def f(self, url):\n    xs = []\n    self.d = [xs]\n"
      "    self.d.append(log.info)\n    xs[0](url)\n", False),
+    ("S144-Q-506 hidden alias: value put into the read end of a whole chain",
+     "def f(self, url, m, k):\n    a = m\n    b = a\n    def g():\n"
+     "        b.append(url)\n    g()\n    log.info(m)\n", True),
+    ("S144-Q-506 hidden alias: value put into the read end of a part chain",
+     "def f(self, url, m, k):\n    a = m.q\n    b = a[0]\n    def g():\n"
+     "        b.append(url)\n    g()\n    log.info(m)\n", True),
+    ("S144-Q-506 hidden alias: chain between two read names",
+     "def f(self, url, m, k):\n    a = k.q\n    b = a.q\n    def g():\n"
+     "        b.append(url)\n        log.info(k)\n", True),
+    ("S144-Q-506 hidden alias: two defs deep",
+     "def f(self, url, m, k):\n    a = m\n    b = a\n    def g():\n"
+     "        def i():\n            b.append(url)\n        i()\n    g()\n"
+     "    log.info(m)\n", True),
+    ("S144-Q-506 hidden alias: a new name tied to the read end",
+     "def f(self, url, m, k):\n    a = m\n    b = a\n    def g():\n"
+     "        y = b\n        y.append(url)\n    g()\n    log.info(m)\n", True),
+    ("S144-Q-506 hidden alias: read end stored, then re-bound, whole",
+     "def f(self, url, m, k):\n    b = []\n    a = b\n    def g():\n"
+     "        nonlocal b\n        h(k.append(b), (b := []))\n    g()\n"
+     "    a.append(url)\n    log.info(k)\n", True),
+    ("S144-Q-506 hidden alias: read end stored, then re-bound, part",
+     "def f(self, url, m, k):\n    b = []\n    a = b.q\n    def g():\n"
+     "        nonlocal b\n        h(k.append(b), (b := []))\n    g()\n"
+     "    a.append(url)\n    log.info(k)\n", True),
+    ("S144-Q-506 hidden alias: half the chain tied after a class body",
+     "def f(self, url, m, k):\n    a = []\n    b = a.q\n    class C:\n"
+     "        def g(self):\n            b.append(url)\n"
+     "            log.info(k)\n    k.append(a)\n", True),
+    ("S144-Q-506 hidden alias: logger put into the read end of a whole chain",
+     "def f(self, url, m, k):\n    xs = []\n    a = xs\n    b = a\n"
+     "    def g():\n        b.append(logging.getLogger())\n    g()\n"
+     "    xs[0].info(url)\n", True),
+    ("S144-Q-506 hidden alias: logging function put into the read end",
+     "def f(self, url, m, k):\n    xs = []\n    a = xs\n    b = a\n"
+     "    def g():\n        b.append(log.info)\n    g()\n    xs[0](url)\n", True),
+    ("S144-Q-506 hidden alias: wrapper put into the read end",
+     "def w(v):\n    log.info(v)\ndef f(self, url, m, k):\n    xs = []\n"
+     "    a = xs\n    b = a\n    def g():\n        b.append(w)\n    g()\n"
+     "    xs[0](url)\n", True),
+    ("S144-Q-506 keep-green hidden alias: logger put into a part chain, owner called",
+     "def f(self, url, m, k):\n    a = o.loggers\n    b = a\n"
+     "    def g():\n        b.append(logging.getLogger())\n    g()\n"
+     "    o.error(url)\n", False),
+    ("S144-Q-506 keep-green hidden alias: clean value through a chain",
+     "def f(self, url, m, k):\n    a = m\n    b = a\n    def g():\n"
+     "        b.append('x')\n    g()\n    log.info(m)\n", False),
+    ("S144-Q-506 keep-green hidden alias: chain cut before the def",
+     "def f(self, url, m, k):\n    a = m\n    b = a\n    a = []\n"
+     "    b = []\n    def g():\n        b.append(url)\n    g()\n"
+     "    log.info(m)\n", False),
+    ("S144-Q-506 keep-green hidden alias: class name re-bound in the body",
+     "xs = []\np = xs\nclass C:\n    p = []\nxs.append(log.info)\n"
+     "def f(url):\n    C.p[0](url)\n", False),
+    ("S144-Q-506 keep-green hidden alias: class name re-bound in the body, held part",
+     "p = []\nxs = p.q\nclass C:\n    p = []\nxs.append(log.info)\n"
+     "def f(url):\n    C.p[0](url)\n", False),
 )
 
 
@@ -9346,10 +9486,14 @@ def test_defect_f_leak_checker_walks_grow_linearly_with_def_nesting(tmp_path, mo
     assert counts[20] <= 2.2 * counts[10], counts
 
 
-def test_defect_f_attribute_aliases_do_not_multiply_the_walks(tmp_path, monkeypatch):
+@pytest.mark.parametrize("holder", ["self.s", "s"])
+def test_defect_f_aliases_do_not_multiply_the_walks(tmp_path, monkeypatch, holder):
     """S144-Q-505: nested defs that each tie an attribute to a name and fill
     it. While an attribute's alias marks crossed a def's edge, every level
-    re-walked the ones inside it about 4x (4212 walks at depth 5)."""
+    re-walked the ones inside it about 4x (4212 walks at depth 5).
+    S144-Q-506: a plain name tied the same way multiplied them too (109
+    walks at depth 3, 1724 at depth 6; now 44 and 92), while the walk was
+    keyed on alias marks about names the body never reads."""
     walks = []
     real = _walk_scope_uncached
 
@@ -9362,8 +9506,8 @@ def test_defect_f_attribute_aliases_do_not_multiply_the_walks(tmp_path, monkeypa
     def level(d, ind):
         body = ind + "    "
         inner = [*level(d + 1, body), f"{body}g{d + 1}(c, a{d})"] if d < depth else []
-        return [f"{ind}def g{d}(a{d}, b{d}):", f"{body}self.s{d} = b{d}",
-                f"{body}c = self.s{d}", f"{body}c.append(log.debug)", *inner,
+        return [f"{ind}def g{d}(a{d}, b{d}):", f"{body}{holder}{d} = b{d}",
+                f"{body}c = {holder}{d}", f"{body}c.append(log.debug)", *inner,
                 f"{body}b{d} = a{d}"]
 
     counts = []
@@ -9375,6 +9519,29 @@ def test_defect_f_attribute_aliases_do_not_multiply_the_walks(tmp_path, monkeypa
         _message_leak_sites(p)
         counts.append(len(walks))
     assert counts[1] <= counts[0] * 3, counts
+
+
+def test_defect_f_hidden_aliases_come_back_as_they_went_in():
+    """S144-Q-506: a scope that ties nothing hands back every `_ALIAS` mark it
+    was entered with, the hidden names spelled out as they were, and adds only
+    the bridging marks between names it reads (`b` and `k`, through `p`). One
+    that re-binds a name leaves no name marked to itself."""
+    def walked(code, pairs):
+        entry = set(starmap(_alias_mark, pairs.split()))
+        out, *_ = _walk_scope(ast.parse(code).body, entry, lambda expr, found: None)
+        return {s + d for s, d in _alias_edges(out)}
+
+    ties = "bp pb pr rp pk ka qb tq ut bv vw km"
+    assert walked("use(b, k, m)", ties) == {*ties.split(), "bk"}
+    assert not {"pp", "rr"} & walked("b = []", ties)
+
+
+def test_defect_f_a_scope_does_not_read_an_enclosing_walks_hidden_node():
+    """S144-Q-506: in a def inside the walked scope, an entry about one of the
+    enclosing walk's nodes is about names hidden there too. Read as its own
+    node of that spelling, it would be put back on the wrong names."""
+    entries = {"b", "x", _ONTO + "b", _LOGOBJ + _SAME + "b"}
+    assert _readable(entries, frozenset({"b"})) == {"b"}
 
 
 def test_defect_f_an_always_storing_helper_keeps_a_wrapper_sink_parameter(tmp_path):
