@@ -130,6 +130,10 @@ def _open(pw_browser, mock_server, size=(1920, 920), query=""):
     page.route(
         "**/api/ds-shape*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(_SHAPE_OK))
     )
+    # RM-2193: a quiet stream. From 4 s on, main.js pollIfStale would render
+    # the fixture's own tick over the one a test rendered (a buy, an empty
+    # tick), so a slow run lost it.
+    page.route("**/api/state", lambda route, _request: route.abort())
     try:
         page.goto(
             mock_server.url + f"/?ui_mock=1&mode=sr{query}#active-match", wait_until="domcontentloaded", timeout=15_000

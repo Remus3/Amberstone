@@ -16,7 +16,7 @@ stays hidden (what a pending profile paints) and never paints a raw error.
 Drive path: /?ui_mock=1&mode=sr#active-match (the pane that mounts the
 card), with the real renderDsProfileForChampSelect driven into the card's
 live mount seven times 150 ms apart for a synthetic locked champion (id
-222), and /api/ds-profile routed to a 503, then (fresh module state) to a
+51), and /api/ds-profile routed to a 503, then (fresh module state) to a
 400, to a 200 HTML body, and to an honest 200 answer as the control that
 the same drive paints. The same read covers the 5-phase audit numbers: page
 overflow, the card's own sideways overflow, computed font size, controls.
@@ -25,13 +25,16 @@ Synthetic values only: no game, match or player id.
 import json
 
 from tests.snapshot_panels._champ_names import wait_for_champ_names
+from tests.snapshot_panels._page_rerender import rerender_every_frame
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOUNT = "csv-sugg-ds-profile"
-_CS = {"my_champion": 222, "their_team": []}
+# RM-2193: not the ui_mock fixture's own champion (222). The page asks for
+# that one itself, so its requests could not be told from this test's.
+_CS = {"my_champion": 51, "their_team": []}
 
 _GOOD = {
-    "ok": True, "champion": "Jinx", "mode": "SR",
+    "ok": True, "champion": "Caitlyn", "mode": "SR",
     "axes": [
         {"key": "mobility", "label": "Mobility", "score": 2.1, "pct": 34,
          "tier": "LOW", "detail": "1 dash"},
@@ -59,9 +62,9 @@ _RENDER = """async ([id, cs]) => {
     m.renderDsProfileForChampSelect(cs, id);
     await new Promise((r) => setTimeout(r, 150));
   }
+  // RM-2193: read in the same step as this render; the page renders its own
+  // champion into the mount whenever it likes.
   m.renderDsProfileForChampSelect(cs, id);
-  await new Promise((r) => requestAnimationFrame(
-    () => requestAnimationFrame(() => r())));
   const title = host.querySelector('.dsp-head-title');
   const out = {
     hidden: host.hidden,
@@ -109,7 +112,8 @@ def test_ds_profile_card_backs_off_a_failed_route(mock_server, pw_browser):
             timeout=10_000)
         # The champion index must resolve the id (the card hides until the
         # operator's champion resolves, and asks for nothing until then).
-        wait_for_champ_names(page, [222])
+        wait_for_champ_names(page, [51])
+        rerender_every_frame(page)
         for kind in _ANSWERS:
             current["kind"] = kind
             hits.clear()
@@ -124,7 +128,7 @@ def test_ds_profile_card_backs_off_a_failed_route(mock_server, pw_browser):
     assert not errors, errors[:3]
     for kind, card in got.items():
         mine = sorted(n for (k, url), n in card["hits"].items()
-                      if k == kind and "champion=Jinx" in url)
+                      if k == kind and "champion=Caitlyn" in url)
         # One request for the seven renders: a failure backs off, an answer
         # is fresh.
         assert mine == [1], (kind, card["hits"])
