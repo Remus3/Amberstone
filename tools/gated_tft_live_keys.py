@@ -388,14 +388,14 @@ def _parse_since(text: str | None) -> float | None:
     """
     if not text:
         return None
+    msg = f"--since {text!r} is not a usable ISO local time"
     try:
         ts = datetime.fromisoformat(text).timestamp()
-        if not _SINCE_MIN_S <= ts < _SINCE_MAX_S:
-            raise ValueError(ts)  # noqa: TRY301 - one refusal path below
         _iso(ts)  # the report prints it back; still guarded against an OS refusal
     except (ValueError, OverflowError, OSError) as exc:
-        msg = f"--since {text!r} is not a usable ISO local time"
         raise Refused(msg) from exc
+    if not _SINCE_MIN_S <= ts < _SINCE_MAX_S:
+        raise Refused(msg)
     return ts
 
 

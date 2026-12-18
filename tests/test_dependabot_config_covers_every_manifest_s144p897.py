@@ -232,7 +232,7 @@ def _ci_entry() -> dict:
 
 
 def test_bare_name_takes_its_pin_from_the_hashed_lock():
-    """ruff is a bare name in requirements-ci.in; its pin is the hashed requirements-ci.txt line, never None."""
+    """A bare name (ruff in requirements-ci.in): its pin is the hashed requirements-ci.txt line, never None."""
     declared = declared_names(_ci_entry(), _tracked())
     lock = (REPO_ROOT / ".github" / "ci" / "requirements-ci.txt").read_text(encoding="utf-8")
     want = _version_tuple(re.search(r"^ruff==([0-9][0-9.]*)", lock, re.MULTILINE).group(1))
@@ -252,4 +252,3 @@ def test_bare_name_counts_only_when_the_lock_pins_it():
     got = bare_names_with_pins("pytest\nruff\nrufff\n# comment\n-r other.in\n", lock)
     assert got == {"ruff": (0, 17, 6)}
     assert "rufff" not in got and "pytest" not in got
-

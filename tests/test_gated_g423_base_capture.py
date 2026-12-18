@@ -313,7 +313,7 @@ class _LenientDatetime(datetime):
     """A datetime whose fromtimestamp accepts any ts, as a 64-bit time_t does."""
 
     @classmethod
-    def fromtimestamp(cls, ts, tz=None):
+    def fromtimestamp(cls, _ts, _tz=None):
         return cls(1653, 2, 10, 6, 13, 20)
 
 

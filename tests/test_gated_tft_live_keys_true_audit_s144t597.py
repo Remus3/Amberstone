@@ -100,7 +100,7 @@ class _LenientDatetime(datetime):
         return (self - epoch).total_seconds()
 
     @classmethod
-    def fromtimestamp(cls, ts, tz=None):
+    def fromtimestamp(cls, _ts, _tz=None):
         return cls(2000, 1, 1)
 
 
