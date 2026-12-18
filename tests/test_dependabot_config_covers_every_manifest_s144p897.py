@@ -37,8 +37,8 @@ _ECOSYSTEMS = {"github-actions", "pip", "npm"}
 _ALLOWED_KEYS = {"package-ecosystem", "directory", "directories", "schedule", "commit-message", "groups", "ignore"}
 _PIP_MANIFEST = re.compile(r"(?:requirements[^/]*\.(?:in|txt)|pyproject\.toml)$")
 _PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)==([0-9][0-9A-Za-z.]*)", re.MULTILINE)
-# A bare name line in a requirements*.in (an unpinned tool the hashed .txt next to it locks, e.g. ruff in
-# .github/ci/requirements-ci.in): a real dependency, pin unknown here, so a range is not checked against it.
+# A bare name line in a requirements*.in (an unpinned tool, e.g. ruff in .github/ci/requirements-ci.in): its pin is
+# the ``name==X.Y.Z`` line of the hashed .txt generated from that .in, so ignore ranges are still checked against it.
 _BARE = re.compile(r"^([A-Za-z][A-Za-z0-9_.\-]*)\s*$", re.MULTILINE)
 _DEP_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 
@@ -101,6 +101,14 @@ def range_is_live(spec: str, pin: tuple) -> bool:
     return upper[0] > pin
 
 
+def bare_names_with_pins(in_text: str, lock_text: str) -> dict:
+    """Return {name: pin tuple} for each bare name line of a requirements*.in that its hashed lock pins; others drop out."""
+    pins = {n.lower().replace("_", "-"): _version_tuple(re.match(r"[0-9]+(?:\.[0-9]+)*", v).group(0))
+            for n, v in _PIN.findall(lock_text)}
+    bare = (n.lower().replace("_", "-") for n in _BARE.findall(in_text))
+    return {n: pins[n] for n in bare if n in pins}
+
+
 def declared_names(entry: dict, paths: list[str]) -> dict:
     """Return {dependency name: pin tuple or None} declared by the manifests in the directories of ``entry``."""
     names: dict = {}
@@ -113,8 +121,10 @@ def declared_names(entry: dict, paths: list[str]) -> dict:
         if entry["package-ecosystem"] == "pip" and re.fullmatch(r"requirements[^/]*\.in", base):
             for name, version in _PIN.findall(text):
                 names[name.lower().replace("_", "-")] = _version_tuple(re.match(r"[0-9]+(?:\.[0-9]+)*", version).group(0))
-            for name in _BARE.findall(text):
-                names.setdefault(name.lower().replace("_", "-"), None)
+            lock = REPO_ROOT / (p.rsplit(".", 1)[0] + ".txt")
+            if lock.is_file():
+                for name, pin in bare_names_with_pins(text, lock.read_text(encoding="utf-8")).items():
+                    names.setdefault(name, pin)
         elif entry["package-ecosystem"] == "npm" and base == "package.json":
             doc = json.loads(text)
             for sec in _DEP_SECTIONS:
@@ -215,3 +225,31 @@ def test_scanners_are_live():
         pass
     else:
         raise AssertionError("an unparsed range shape must fail loud")
+
+
+def _ci_entry() -> dict:
+    return next(e for e in _config()["updates"] if e["package-ecosystem"] == "pip")
+
+
+def test_bare_name_takes_its_pin_from_the_hashed_lock():
+    """ruff is a bare name in requirements-ci.in; its pin is the hashed requirements-ci.txt line, never None."""
+    declared = declared_names(_ci_entry(), _tracked())
+    lock = (REPO_ROOT / ".github" / "ci" / "requirements-ci.txt").read_text(encoding="utf-8")
+    want = _version_tuple(re.search(r"^ruff==([0-9][0-9.]*)", lock, re.MULTILINE).group(1))
+    assert declared["ruff"] == want
+
+
+def test_a_dead_range_on_a_bare_name_is_rejected():
+    """PR #29 mistake: a range sitting below the pin never matches anything; the guard must see it for ruff too."""
+    pin = declared_names(_ci_entry(), _tracked())["ruff"]
+    assert not range_is_live(">0.0.1,<=0.1.0", pin)
+    assert range_is_live(f">{'.'.join(map(str, pin))},<=99.0.0", pin)
+
+
+def test_bare_name_counts_only_when_the_lock_pins_it():
+    """A bare name the hashed lock does not pin (a misspelling, a dropped tool) is not declared."""
+    lock = "ruff==0.17.6 \\\n    --hash=sha256:00\nplaywright==1.66.0 \\\n    --hash=sha256:11\n"
+    got = bare_names_with_pins("pytest\nruff\nrufff\n# comment\n-r other.in\n", lock)
+    assert got == {"ruff": (0, 17, 6)}
+    assert "rufff" not in got and "pytest" not in got
+
