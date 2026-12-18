@@ -82,9 +82,14 @@ def _assert_named(page, cdp):
     assert op["name"] == "Overlay opacity", (
         f"the overlay opacity slider must say what it sets, got {op['name']!r}"
     )
-    assert op["props"].get("valuetext") == f"{vals['opacity']}%", (
+    assert op["value"] == int(vals["opacity"]), (
+        f"the opacity slider must expose its live value {vals['opacity']}, "
+        f"got {op['value']!r}"
+    )
+    # The element's own text, not the CDP property: see _value_text in S144-U-738.
+    assert op["valuetext"] == f"{vals['opacity']}%", (
         f"the opacity slider must read its value with a unit "
-        f"({vals['opacity']}%), got {op['props'].get('valuetext')!r}"
+        f"({vals['opacity']}%), got {op['valuetext']!r}"
     )
 
     rev = _ax(page, cdp, "#ovset", role="spinbutton")

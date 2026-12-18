@@ -93,15 +93,17 @@ column above to the real parse of `ci.yml` so it cannot say that again.
 
 CI is still not two commands: there are **twelve** pytest invocation sites
 across the two workflows that run pytest (a third, `patch-day-ddragon-sync.yml`,
-runs none): `ci.yml:251`, `:509`, `:525`, `:540`, `:572`, `:596`, `:658`,
-`:672`, `:703`, `:838` (`:572` and `:596` are `RC_REQUIRE_*=1 pytest`
-env-prefixed forms that a naive grep for a line starting with `pytest` will
-miss; `:703` is a `python -m pytest` form, which the same naive grep also
-misses), plus `docs-guards.yml:160` (a `python -m pytest` form fed by `xargs`)
-and `:166`. Not counted: the two `--collect-only` probes embedded in
-`python -c` at `ci.yml:657` and `:671`, which exist to prove a step collected
-something rather than to run tests. Re-derived 2026-11-08; these line numbers
-move whenever a workflow is edited - re-derive them, do not inherit them.
+runs none). Ten are in `ci.yml`: the `full-suite-shard` job's suite step (one
+site, run as six parallel shards since 2026-12-17; `check` only reads their
+verdict), and in `check` the fleet-kit ruff step, the two authored-source
+hygiene calls, the docs-guard step, the hook-gate step, the build-order-table
+step, the two orphan-tree steps and the push impact slice. Three of those are
+`RC_REQUIRE_*=1 pytest` env-prefixed forms and the slice is a `python -m pytest`
+form; a naive grep for a line starting with `pytest` misses all four. Two are in
+`docs-guards.yml`, one of them a `python -m pytest` form fed by `xargs`. Not
+counted: the `--collect-only` probes embedded in `python -c` in the orphan-tree
+steps, which exist to prove a step collected something rather than to run tests.
+Re-derived 2026-12-17.
 
 Until RM-170 the repo's habitual green bar was quietly one of the narrow two,
 and the trees outside it had gone red without anyone seeing it:

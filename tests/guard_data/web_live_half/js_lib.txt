@@ -53,7 +53,7 @@ ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/ove
 
 31b02487b0a6687724d32dbafb46a20f64f1d90d6ad1eabf680dda8c5f6b9df2  web/js/lib/overlay_item_radial.js
 
-02a9291779559c5d70c162bf76a83ed1a16a9f67a487dae4acaaa7bc267b30a4  web/js/lib/overlay_layout.js
+59ffc4350d11cec2dbce5da495544a7b9e365bb53b1c01ebf0ef8b51135a145b  web/js/lib/overlay_layout.js
 
 086bb9496d63c89d75089706c9b4960dc1b53a14a7f2b1ffc9db10711fae07d2  web/js/lib/overlay_phase.js
 
@@ -61,9 +61,9 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 
 37fd8f2cb2b98585b623b20aa2f3b9c065cb3430b0d5ab0f6be9804263e37d50  web/js/lib/overlay_settings.js
 
-9c993417e68d47698a236399383e42838c7b089140c57fbdb59c35357848d57a  web/js/lib/overlay_tft.js
+fcb8318d985e9371a77a02457f2cf2f2c822b27ce10da784e0575c1ac3932c68  web/js/lib/overlay_tft.js
 
-acc09b9738d2f108082f13742b7ae129221a9c44d57674ee393306dd4e236f69  web/js/lib/overlay_tft_comps.js
+cbc522a44d50e06e3df0fcb87b3aacea422897840534a9bc3cbf47a4f4615474  web/js/lib/overlay_tft_comps.js
 
 7aaccad7203994d1bd42d679cf4f86b6a473215fcb5f44fd13b95ab8d5161317  web/js/lib/overlay_tooltip.js
 

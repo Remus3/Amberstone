@@ -29,10 +29,10 @@ _SR_FIXTURE = _REPO / "web" / "data" / "ui_mock" / "active_match_sr.json"
 
 
 def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1",
-                  picks=None, hide_ddragon=False):
-    """``picks`` replaces the page's own mock fixture picks: main.js re-renders
-    the ui_mock fixture (5 picks) on its own timers, so a render the test made
-    by hand can be painted over before it is read (RC-1: CI run 41253461425,
+                  picks=None, hide_ddragon=False, action=None):
+    """``picks`` / ``action`` replace the page's own mock fixture picks / coach
+    ACTION words: main.js re-renders the ui_mock fixture (5 picks) on its own
+    timers, so a render the test made by hand can be painted over before it is read (RC-1: CI run 41253461425,
     "got 5"; the absent ddragon mirror was measured NOT to be the cause, the
     image fallback keeps every cell). ``hide_ddragon`` gives any box the
     image-less state the CI runner has."""
@@ -42,9 +42,12 @@ def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1",
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080}
     )
-    if picks is not None:
+    if picks is not None or action is not None:
         fx = json.loads(_SR_FIXTURE.read_text(encoding="utf-8"))
-        fx["coach"]["daemon_slayer_picks"] = picks
+        if picks is not None:
+            fx["coach"]["daemon_slayer_picks"] = picks
+        if action is not None:
+            fx["coach"]["action"] = action
         body = json.dumps(fx)
         ctx.route(
             "**/data/ui_mock/active_match_sr.json",
@@ -80,28 +83,30 @@ _TABLE_ACTION = (
 )
 
 
-def _render_action(page, action):
-    page.evaluate(
-        """async ({action}) => {
-            const m = await import('/js/panels/active_match.js');
-            m.renderActiveMatch(
-                {champion:'Jinx', game_time:'18:20', level:13, action:action,
-                 immediate:'Back off - Yi respawn 47s', objective:'Drake 0:45',
-                 next:'Baron soon'},
-                {mode:'sr', lcuPhase:'InProgress'});
+def _open_with_action(pw_browser, mock_server, action, words):
+    """Open the overlay on a fixture whose ACTION is ``action``; wait until the
+    CALL pane shows ``words``. RM-2209: a render made by hand was painted over
+    by the page's own fixture repaint (main.js pollIfStale, every 2 s) when a
+    poll landed in the 150 ms before the read. Here every repaint paints the
+    same words, so when it lands cannot matter."""
+    ctx, page, errors = _open_overlay(pw_browser, mock_server, action=action)
+    page.wait_for_function(
+        """(w) => {
+            const el = document.querySelector(
+                '#am-call-body > div[data-call-line="action"]');
+            return !!el && el.textContent.includes(w);
         }""",
-        {"action": action},
-    )
-    page.wait_for_timeout(150)
+        arg=words, timeout=10_000)
+    return ctx, page, errors
 
 
 def test_coach_markdown_table_renders_as_clean_rows(mock_server, pw_browser):
     """A leaked `| FIELD | DECISION |` table in the ACTION field renders as clean
     label:value sub-rows - no raw pipes, no |---| scaffolding - with the ACTION
     band glyph preserved on the headline verb, and bounded in height (not a wall)."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_with_action(
+        pw_browser, mock_server, _TABLE_ACTION, "FIGHT RULE")
     try:
-        _render_action(page, _TABLE_ACTION)
         info = page.eval_on_selector(
             '#am-call-body > div[data-call-line="action"]',
             """el => {
@@ -158,9 +163,10 @@ def test_coach_markdown_table_renders_as_clean_rows(mock_server, pw_browser):
 def test_plain_coach_action_unchanged(mock_server, pw_browser):
     """Guard: a normal (non-table) ACTION string still renders on the plain path -
     no table markup, band glyph intact, verb text present."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_with_action(
+        pw_browser, mock_server, "Push mid and roam bot for Dragon",
+        "Push mid and roam")
     try:
-        _render_action(page, "Push mid and roam bot for Dragon")
         info = page.eval_on_selector(
             '#am-call-body > div[data-call-line="action"]',
             """el => ({

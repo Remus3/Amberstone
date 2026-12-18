@@ -44,12 +44,11 @@ Kept as decided (each with its Reverses-if):
 from __future__ import annotations
 
 import contextvars
-import time
 from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -275,16 +274,26 @@ def test_the_memo_key_reads_the_mode():
     "f(){ $G${I}t; }; f -n; ", "if [ -t 1 ]; then echo $x -n; fi; ",
 ])
 def test_long_admitted_commands_stay_cheap(unit, tmp_path):
-    """A long command the hint admits is walked once per reader, within
-    the budget the S144-Q-262 cheapness tests hold."""
+    """A long command the hint admits is walked once per reader, so the
+    cost is linear in its length. Read as the 19000/4750 character time
+    ratio (s199 measured 3.6-4.5 over the five units; linear about 4,
+    quadratic about 16), bound 8, not a seconds bar: the old fixed 2.0 s
+    bar sat at the measured time (2.0 s for the `f(){` unit alone) and
+    failed on a busy box with no slowdown in the gate. A uniform slowdown
+    the ratio cannot see is held by an absolute ceiling well under the
+    Stop hook's 30 s timeout (ops/claude_settings.example.json)."""
     caller, rc_common = _repos(tmp_path)
-    command = (unit * (19000 // len(unit)))[:19000]
-    assert len(command) <= gate.COMMAND_PARSE_MAX
-    assert gate._git_joined_hint(command)
-    start = time.perf_counter()
-    gate._bypass_targets(command, caller)
-    gate._bypass_hits_rc(command, caller, rc_common)
-    assert time.perf_counter() - start < fleet_test_guard.budget(2.0)
+
+    def run(size):
+        command = (unit * (size // len(unit)))[:size]
+        assert len(command) <= gate.COMMAND_PARSE_MAX
+        assert gate._git_joined_hint(command)
+        return lambda: (gate._bypass_targets(command, caller),
+                        gate._bypass_hits_rc(command, caller, rc_common))
+
+    t_small, t_big = best_pair(run(4750), run(19000))
+    assert t_big < min(fleet_test_guard.budget(15.0), 25.0), (t_small, t_big)
+    assert scaling_ratio(t_small, t_big) < 8.0, (t_small, t_big)
 
 
 def test_the_seeded_body_walk_reads_the_mode(monkeypatch):

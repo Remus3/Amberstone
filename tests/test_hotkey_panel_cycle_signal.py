@@ -14,15 +14,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
-
-# tools.hotkey_listener binds user32 via ctypes.WinDLL at import (Windows-only)
-if sys.platform != "win32":
-    pytest.skip("Windows-only Win32 hotkey listener", allow_module_level=True)
 
 import tools.hotkey_listener as hk  # noqa: E402
 
@@ -46,12 +40,16 @@ def test_signal_writes_advancing_epoch(tmp_path, monkeypatch):
     assert second >= first, "epoch must not go backwards on a second press"
 
 
-def test_signal_never_raises_on_bad_path(monkeypatch):
-    # Point at an unwritable directory path -> swallowed, no raise.
+def test_signal_never_raises_on_bad_path(tmp_path, monkeypatch, caplog):
+    # A file as the parent folder fails the write on every OS.
+    blocker = tmp_path / "blocker"
+    blocker.write_text("", encoding="ascii")
     monkeypatch.setattr(
-        hk, "PANEL_CYCLE_SIGNAL_FILE", str(Path("Z:/nonexistent/overlay_panel_cycle.txt"))
+        hk, "PANEL_CYCLE_SIGNAL_FILE", str(blocker / "overlay_panel_cycle.txt")
     )
-    hk.signal_overlay_panel_cycle()  # must not raise
+    with caplog.at_level("WARNING", logger="rc.hotkey"):
+        hk.signal_overlay_panel_cycle()  # must not raise
+    assert "signal failed" in caplog.text
 
 
 def test_panel_cycle_hotkey_registered():

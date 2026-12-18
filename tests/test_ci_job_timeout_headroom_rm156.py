@@ -124,7 +124,12 @@ _DS_TREE = "agents/daemon_slayer/tests/"
 # percent headroom through about +10 percent more growth (127.5 min of tail)
 # and stops only past +29 percent. Step = 150 + 10 = 160 (see
 # _SUMMARY_SLACK_MIN); job = 160 + 15 = 175 (guard floor 172).
-_MIN_SUITE_STEP_CEILING_MIN = 160
+# 2026-12-17 UPDATE (s199): dispatch 50034256033 hit the 150-min stop at 96
+# percent, so the suite is now SHARDED (ci.yml `full-suite-shard`) and these
+# floors are PER SHARD: session 90, step 90 + 10 = 100, job 100 + 15 = 115.
+# That N shards of 90 min hold the whole suite with headroom is pinned by
+# tests/test_ci_full_suite_shards.py; a floor here alone cannot say it.
+_MIN_SUITE_STEP_CEILING_MIN = 100
 
 # RM-2036: pytest itself must stop BEFORE the step ceiling, or a slow run is
 # killed mid-stream and prints no failure summary. pytest-timeout's
@@ -141,7 +146,7 @@ _MIN_SUITE_STEP_CEILING_MIN = 160
 # that plus _SUMMARY_SLACK_MIN for fixture teardown, xdist node teardown and
 # printing the failure list. Not a `timeout -s INT` wrapper: every ci.yml guard
 # derives the suite step from a line that STARTS with `pytest`.
-_MIN_SESSION_TIMEOUT_MIN = 150
+_MIN_SESSION_TIMEOUT_MIN = 90
 _SUMMARY_SLACK_MIN = 5
 
 # MEASURED 2026-08-04: `Install Playwright Chromium` took 10m33s on run
@@ -186,9 +191,8 @@ def _jobs(doc):
 def _dual_suite_steps(doc):
     """Every step that pytest-runs BOTH trees, derived from its `run:` body.
 
-    Deliberately not matched on step name: the two steps that do this today are
-    called "full dual suite (RM-119 ...)" and "Full Dual Suite", and a third
-    could be added under any name at all.
+    Deliberately not matched on step name: `full-suite-shard` is the one job
+    that does this today, and another could be added under any name at all.
     """
     found = []
     for job_name, job in _jobs(doc).items():
@@ -503,25 +507,25 @@ def test_dual_suite_steps_stop_pytest_before_their_step_ceiling():
 _GOOD_RUN = (
     "# a comment naming --session-timeout=1 must not count\n"
     "pytest tests/ agents/daemon_slayer/tests/ -q --tb=short --timeout=300 \\\n"
-    "  -n auto --dist loadfile --max-worker-restart=0 --session-timeout=9000\n"
+    "  -n auto --dist loadfile --max-worker-restart=0 --session-timeout=5400\n"
 )
 
 
 @pytest.mark.parametrize(
     ("step", "expect_ok"),
     [
-        ({"timeout-minutes": 160, "run": _GOOD_RUN}, True),
+        ({"timeout-minutes": 100, "run": _GOOD_RUN}, True),
         # NEGATIVE CONTROLS: the shape this module must reject.
-        ({"timeout-minutes": 160, "run": _GOOD_RUN.replace(" --session-timeout=9000", "")}, False),
+        ({"timeout-minutes": 100, "run": _GOOD_RUN.replace(" --session-timeout=5400", "")}, False),
         (
-            {"timeout-minutes": 160, "run": _GOOD_RUN.replace(" --session-timeout=9000", "  # --session-timeout=9000")},
+            {"timeout-minutes": 100, "run": _GOOD_RUN.replace(" --session-timeout=5400", "  # --session-timeout=5400")},
             False,
         ),
-        ({"timeout-minutes": 159, "run": _GOOD_RUN}, False),
-        ({"timeout-minutes": 160, "run": _GOOD_RUN.replace("--timeout=300", "--timeout=600")}, False),
-        ({"timeout-minutes": 160, "run": _GOOD_RUN.replace("9000", "3000")}, False),
-        ({"timeout-minutes": 160, "run": _GOOD_RUN.replace(" --timeout=300", "")}, False),
-        ({"timeout-minutes": 160, "run": _GOOD_RUN.replace("--session-timeout=9000", "--session-timeout 9000")}, True),
+        ({"timeout-minutes": 99, "run": _GOOD_RUN}, False),
+        ({"timeout-minutes": 100, "run": _GOOD_RUN.replace("--timeout=300", "--timeout=600")}, False),
+        ({"timeout-minutes": 100, "run": _GOOD_RUN.replace("5400", "3000")}, False),
+        ({"timeout-minutes": 100, "run": _GOOD_RUN.replace(" --timeout=300", "")}, False),
+        ({"timeout-minutes": 100, "run": _GOOD_RUN.replace("--session-timeout=5400", "--session-timeout 5400")}, True),
     ],
 )
 def test_pytest_stop_probe_rejects_a_missing_or_late_stop(step, expect_ok):

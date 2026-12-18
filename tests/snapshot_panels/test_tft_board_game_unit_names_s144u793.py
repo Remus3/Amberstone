@@ -13,10 +13,12 @@ and the 252 px box. The names are taken from the producer, so a later
 rename in the set data re-measures here.
 """
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels import _webfont_stub
 from tests.snapshot_panels import test_tft_board_unit_names_whole as whole
 from tests.snapshot_panels.conftest import _WS_STUB
 from tft import tft_standalone as ts
@@ -168,6 +170,20 @@ def test_overlay_board_paints_every_game_unit_name_whole_but_the_recorded(
     assert cut == _OVERLAY_CUT, sorted(cut)
     assert all(r["label"] == f"{r['name']}, 3 star" for r in rows), [
         r for r in rows if r["label"] != f"{r['name']}, 3 star"]
+
+
+@pytest.mark.parametrize("advance", [538, 550])
+def test_overlay_board_names_stay_whole_on_a_wider_face(
+        advance, mock_server, pw_browser, monkeypatch):
+    """RM-2212: the hosted Linux runner draws 13 px stub text at whole 7 px
+    advances (Windows: 6.37), and "Lux (Blackthorn)" needed 117 px of a 112 px
+    name box (CI run 50034256033). 538 units is 6.99 px at 13 px, the runner's
+    width on Windows; 550 is past it, so the fit is slack and not a tie. Off
+    Windows the host's own advance already rounds up: the face is left alone."""
+    if sys.platform == "win32":
+        monkeypatch.setattr(_webfont_stub, "ADVANCE", advance)
+    test_overlay_board_paints_every_game_unit_name_whole_but_the_recorded(
+        mock_server, pw_browser)
 
 
 def test_baseline_control_keeps_five_columns_and_the_box(
