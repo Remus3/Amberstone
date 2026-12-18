@@ -9601,3 +9601,19 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Guard: tests/snapshot_panels/test_history_shows_the_session_you_picked_s144u1029.py, 8 of its 11 cases red on the old code.
 - 5-phase audit (old script against new, 1920 / 1280 / 923 / 640 / 360 x 920, full and empty 14-day scope): STRUCTURE - a scope with games is the same in every box measured; the shorter empty line makes the card 21 px shorter at 1280 and 640 and 43 px at 360; page overflow 0, nothing clipped, no page errors. TYPOGRAPHY - sizes unchanged, the line is 18 px. HIT-TARGETS - no control touched. ASCII - no non-ASCII byte added; the js_main digest was re-captured. HIERARCHY - colours unchanged.
 - Reverses if: the server gives a session an id of its own (key on that), or the operator wants a pick to survive a scope that does not hold it.
+
+### S144-U-1032 (s144 uiux cycle 959, 2026-12-18) - a link into History opens a scope that holds its match
+
+- Found by: the FUTURE line of S144-U-1031.
+- Defect (headless Chromium, live route with the ui_mock fixture's rows). A Home card, the Tonight's Pick name and the Post Game Review name open History on a match or a champion, but History opened on the scope in force, 14 Days at first, whatever the link named. An older match opened the latest session instead, with the champion's name in its heading when the link named one. With an empty scope it opened nothing.
+- How often, read from the local match store without writing (354 games): the 14-day and 90-day scopes are both empty and the five newest games are all in Prior Season, so every Home card opened an empty History.
+- Also fixed: the champion link compared names as written, so "MissFortune" never found the store's "Miss Fortune". Both sides now compare by display name, letters and digits only.
+- Fix: web/js/main.js `_historyFindScope`. A link tries the scope in force, then 14 Days, Whole Season, Prior Season and Whole DB, and opens the first that holds what it names, with that tab marked. Only the last reply is painted.
+- Ruling: when no scope holds it, the scope stays, nothing is picked, and the card reads "that match is not in History" or "no Teemo match in History". This replaces the S144-U-1031 fallbacks to a session of the same date and to the latest session, because either one shows a different match as the one asked for.
+- Ruling: a scope that does not load ends the search with the did-not-load line and keeps the link for the next visit, since the match may be in it. A scope picked by hand while the link is looking wins and drops the link.
+- Rejected: working the scope out from the match's date and the browser clock (the scope edges are the server's, and the two would disagree at an edge); opening Whole DB for every miss (a three-week-old match would land in a list of every game).
+- Cost: a link reads one scope when the first holds its match and four at most. A visit with no link reads one, as before.
+- FUTURE: the three Home cards in web/data/ui_mock/home.json name matches that web/data/ui_mock/history.json does not hold, so under ?ui_mock=1 a card now reads "that match is not in History" (S144-U-1033).
+- Guard: tests/snapshot_panels/test_history_link_finds_its_scope_s144u1032.py, 15 cases.
+- 5-phase audit (old script against new, 1920 / 1280 / 923 / 640 / 360 x 920, five link cases): STRUCTURE - with no link, or a link the 14-day scope holds, every measured box is the same; page overflow 0, the new lines are not clipped, no page errors. TYPOGRAPHY - the new lines are 18 px. HIT-TARGETS - the scope tabs stay 42 px high. ASCII - no non-ASCII byte added; the js_main digest was re-captured. HIERARCHY - the new lines use the empty-line colour, and the marked tab is the brightest of the four.
+- Reverses if: the server gains a route that names the scope holding a match, or the operator wants a link to stay on the scope in force.

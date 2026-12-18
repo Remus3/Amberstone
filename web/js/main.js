@@ -15,7 +15,7 @@
 
 import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk } from './lib/helpers.js';
 import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW, VIEW_NAV_EVENT } from './lib/state.js';
-import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell } from './lib/items_index.js';
+import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell, champDisplayName } from './lib/items_index.js';
 import { makeStreamGate, rawPushSuperseded } from './lib/idempotent_render.js';
 import { applyTheme, resolveBootTheme } from './lib/theme.js';
 import {
@@ -2632,23 +2632,87 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     set("history-detail-head", "SELECT A SESSION");
     set("history-filter-count", "");
   }
+  // S144-U-1032: a link into History, stored by the control that opened it: a
+  // Home card names a match by its timestamp, the Tonight's Pick and Post Game
+  // Review names a champion. It stays stored until its answer is painted, so a
+  // fetch that fails can look again; picking a scope by hand drops it.
+  const _HISTORY_LINK_TS = "rc-history-focus-ts", _HISTORY_LINK_CHAMP = "rc-history-focus-champion";
+  // A champion as one key, so the store's "Miss Fortune" answers "MissFortune".
+  const _historyChampKey = (v) => champDisplayName(_textOf(v)).toLowerCase().replace(/[^a-z0-9]/g, "");
+  // The link pending: its kind, whether a match is one it names, and the line
+  // to show when no scope holds one. Null when there is none.
+  function _historyPendingLink() {
+    let ts = "", champ = "";
+    try {
+      ts = _textOf(sessionStorage.getItem(_HISTORY_LINK_TS));
+      champ = _textOf(sessionStorage.getItem(_HISTORY_LINK_CHAMP));
+    } catch (_) {}
+    if (ts) {
+      return { ts, champ: "", names: (m) => _textOf(m.timestamp) === ts, none: "that match is not in History" };
+    }
+    if (!champ) return null;
+    const key = _historyChampKey(champ);
+    return { ts: "", champ: champDisplayName(champ), names: (m) => _historyChampKey(m.champion) === key,
+      none: `no ${champDisplayName(champ)} match in History` };
+  }
+  function _historyDropLink() {
+    try {
+      sessionStorage.removeItem(_HISTORY_LINK_TS);
+      sessionStorage.removeItem(_HISTORY_LINK_CHAMP);
+    } catch (_) {}
+  }
+  // The newest session holding a match the link names, or -1.
+  const _historyLinkedSession = (sessions, link) =>
+    sessions.findIndex((s) => (s.matches || []).some(link.names));
+  // The scope in force, for the fetch and for the tabs (S144-U-815:
+  // aria-pressed moves with .active, so it reaches assistive tech as a state).
+  function _historySetScope(scope) {
+    _HISTORY.scope = scope;
+    document.querySelectorAll("#history-scope-tabs .view-tab").forEach((x) => {
+      const on = x.dataset.scope === scope;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  // One scope's reply, or null when it did not load.
+  function _historyFetchScope(scope) {
+    return (_historyIsMock()
+      ? _historyMockLoad().then((p) => _historyMockSliceForScope(p, scope))
+      : fetch("/api/history?scope=" + encodeURIComponent(scope), { cache: "no-store" })
+          .then((r) => (r && r.ok ? r.json() : releaseBody(r))))
+      .catch(() => null);
+  }
+  // S144-U-1032: {scope, d} to paint. With a link pending it is the first scope
+  // that holds what the link names: the one in force, then the narrowest. When
+  // none does it is the scope in force. A scope that does not load ends the
+  // search (d is null), since the match may be in it. Guard:
+  // tests/snapshot_panels/test_history_link_finds_its_scope_s144u1032.py.
+  async function _historyFindScope(link, seq) {
+    const here = _HISTORY.scope;
+    const first = await _historyFetchScope(here);
+    if (!link) return { scope: here, d: first };
+    let scope = here, d = first;
+    for (const next of ["14d", "season", "prior_season", "all"].filter((x) => x !== here).concat("")) {
+      if (seq !== _HISTORY.fetchSeq || !d || !Array.isArray(d.sessions)) return { scope: here, d: null };
+      if (_historyLinkedSession(d.sessions, link) >= 0) return { scope, d };
+      if (next) { scope = next; d = await _historyFetchScope(next); }
+    }
+    return { scope: here, d: first };
+  }
   function _historyFetchAndRender() {
     // S144-U-211: only the newest request paints. A scope picked before
     // the previous reply landed used to let the older reply replace the
     // newer scope's sessions under the newer scope's tab.
     const seq = (_HISTORY.fetchSeq = (_HISTORY.fetchSeq || 0) + 1);
-    const promise = _historyIsMock()
-      ? _historyMockLoad().then((p) => _historyMockSliceForScope(p, _HISTORY.scope))
-      : fetch("/api/history?scope=" + encodeURIComponent(_HISTORY.scope), { cache: "no-store" })
-          .then((r) => (r && r.ok ? r.json() : releaseBody(r)));
-    // A rejected fetch reads as null here, so only a FETCH failure paints
-    // the did-not-load line; a throw while painting is swallowed below, as
-    // before, and never replaces sessions already painted.
-    promise
-      .catch(() => null)
-      .then((d) => {
+    const link = _historyPendingLink();
+    // A scope that did not load reads as null here, so only a FETCH failure
+    // paints the did-not-load line; a throw while painting is swallowed below,
+    // as before, and never replaces sessions already painted.
+    _historyFindScope(link, seq)
+      .then(({ scope, d }) => {
         if (seq !== _HISTORY.fetchSeq) return;
         if (!d || !Array.isArray(d.sessions)) { _historyFetchFailed(); return; }
+        if (scope !== _HISTORY.scope) _historySetScope(scope);
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
         set("history-session-count", (d.sessions || []).length + " session" + ((d.sessions||[]).length===1?"":"s"));
         const ul = document.getElementById("history-session-list");
@@ -2752,84 +2816,46 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _historyPopulateFilterOptions();
         _historyApplyFilters();
 
-        // s218 v7: deep-link focus by champion (clicked from Tonight's
-        // Pick on Home). Find the most recent session containing the
-        // champion, auto-select it, highlight all matching match rows.
-        let focusChamp = null;
-        try { focusChamp = sessionStorage.getItem("rc-history-focus-champion"); } catch (_) {}
-        if (focusChamp && ul) {
-          try { sessionStorage.removeItem("rc-history-focus-champion"); } catch (_) {}
-          const sessions = d.sessions || [];
-          const champLower = String(focusChamp).toLowerCase();
-          let targetIdx = sessions.findIndex(s =>
-            (s.matches || []).some(m => String(m.champion || "").toLowerCase() === champLower)
-          );
-          if (targetIdx < 0 && sessions.length > 0) targetIdx = 0;
-          if (targetIdx >= 0) {
-            const session = sessions[targetIdx];
-            _HISTORY.selectedSession = targetIdx;
-            _historyMarkSessionRow(ul, targetIdx);
-            _historyRenderMatches(session);
-            const head = document.getElementById("history-detail-head");
-            const wlLabel = _sessionWL(session).label;
-            if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""} \u00b7 ${focusChamp}`;
-            requestAnimationFrame(() => {
-              const matchUl = document.getElementById("history-match-list");
-              if (!matchUl) return;
-              const rows = matchUl.querySelectorAll(".history-match-row");
-              let firstMatch = null;
-              rows.forEach(row => {
-                const champText = row.querySelector("span:nth-child(2)");
-                const t = champText ? champText.textContent : "";
-                if (t.toLowerCase().includes(champLower)) {
-                  row.classList.add("is-focused");
-                  if (!firstMatch) firstMatch = row;
-                  setTimeout(() => row.classList.remove("is-focused"), 3500);
-                }
-              });
-              if (firstMatch) firstMatch.scrollIntoView({ behavior: "smooth", block: "center" });
-            });
+        // s218 v6 / v7: open what the link names. Pick the session that holds
+        // it, then scroll to and briefly highlight its rows: the one match of a
+        // Home card, every match on a linked champion. S144-U-1031: a session is
+        // found by its matches, never by its date, which is its first game's.
+        if (link && ul) {
+          _historyDropLink();
+          const matchUl = document.getElementById("history-match-list");
+          const head = document.getElementById("history-detail-head");
+          const targetIdx = _historyLinkedSession(_HISTORY._sessions, link);
+          _HISTORY.selectedSession = targetIdx < 0 ? null : targetIdx;
+          _historyMarkSessionRow(ul, _HISTORY.selectedSession);
+          if (targetIdx < 0) {
+            // S144-U-1032: no scope holds it. Another session would read as the
+            // one asked for, so the card says it is not there.
+            const li = document.createElement("li");
+            li.className = "home-empty";
+            li.textContent = link.none;
+            if (matchUl) matchUl.replaceChildren(li);
+            if (head) head.textContent = "MATCHES";
+            set("history-filter-count", "");
+            return;
           }
-        }
-        // s218 v6: deep-link focus from Recent 5 click on Home. The
-        // pending timestamp is "YYYY-MM-DD HH:MM:SS". Find the session that
-        // holds the match, auto-select it, then scroll + highlight the
-        // matching match row briefly. S144-U-1031: a session is dated by its
-        // first game, so the date alone misses a game after midnight and
-        // cannot tell two sessions of one day apart; it is the fallback.
-        let focusTs = null;
-        try { focusTs = sessionStorage.getItem("rc-history-focus-ts"); } catch (_) {}
-        if (focusTs && ul) {
-          try { sessionStorage.removeItem("rc-history-focus-ts"); } catch (_) {}
-          const dateStr = String(focusTs).split(" ")[0];
-          const sessions = d.sessions || [];
-          let targetIdx = sessions.findIndex((s) =>
-            (s.matches || []).some((m) => _textOf(m.timestamp) === focusTs));
-          if (targetIdx < 0) targetIdx = sessions.findIndex(s => s.date === dateStr);
-          if (targetIdx < 0 && sessions.length > 0) targetIdx = 0; // fallback: latest
-          if (targetIdx >= 0) {
-            const session = sessions[targetIdx];
-            _HISTORY.selectedSession = targetIdx;
-            _historyMarkSessionRow(ul, targetIdx);
-            _historyRenderMatches(session);
-            const head = document.getElementById("history-detail-head");
-            const wlLabel = _sessionWL(session).label;
-            if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
-            requestAnimationFrame(() => {
-              const matchUl = document.getElementById("history-match-list");
-              if (!matchUl) return;
-              const matchRow = matchUl.querySelector(`[data-match-ts="${CSS.escape(focusTs)}"]`);
-              if (matchRow) {
-                matchRow.classList.add("is-focused");
-                // S144-U-311: hand keyboard focus to the deep-linked row
-                // (role=button, tabindex=0), so a card opened from the
-                // keyboard lands on its match, not on <body>.
-                try { matchRow.focus({ preventScroll: true }); } catch (_) {}
-                matchRow.scrollIntoView({ behavior: "smooth", block: "center" });
-                setTimeout(() => matchRow.classList.remove("is-focused"), 3500);
-              }
+          const session = _HISTORY._sessions[targetIdx];
+          _historyRenderMatches(session);
+          const wlLabel = _sessionWL(session).label;
+          if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}${link.champ ? " \u00b7 " + link.champ : ""}`;
+          const rows = matchUl ? Array.from(matchUl.querySelectorAll(".history-match-row"))
+            .filter((_, i) => link.names(session.matches[i])) : [];
+          requestAnimationFrame(() => {
+            rows.forEach((row) => {
+              row.classList.add("is-focused");
+              setTimeout(() => row.classList.remove("is-focused"), 3500);
             });
-          }
+            if (!rows.length) return;
+            // S144-U-311: hand keyboard focus to the deep-linked row
+            // (role=button, tabindex=0), so a card opened from the keyboard
+            // lands on its match, not on <body>.
+            if (link.ts) { try { rows[0].focus({ preventScroll: true }); } catch (_) {} }
+            rows[0].scrollIntoView({ behavior: "smooth", block: "center" });
+          });
         }
       })
       .catch(() => {});
@@ -3092,17 +3118,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _historyWireOnce() {
     if (_HISTORY._wired) return;
     _HISTORY._wired = true;
-    // S144-U-815: aria-pressed moves with .active, so the scope in force
-    // reaches assistive tech as a state, not four identical buttons (the
-    // S144-U-346 pattern of the filter toggles below).
+    // S144-U-1032: a scope picked by hand wins over a link still looking.
     document.querySelectorAll("#history-scope-tabs .view-tab").forEach((b) => {
       b.addEventListener("click", () => {
-        document.querySelectorAll("#history-scope-tabs .view-tab")
-          .forEach((x) => {
-            x.classList.toggle("active", x === b);
-            x.setAttribute("aria-pressed", x === b ? "true" : "false");
-          });
-        _HISTORY.scope = b.dataset.scope;
+        _historyDropLink();
+        _historySetScope(b.dataset.scope);
         _historyFetchAndRender();
       });
     });
