@@ -7,7 +7,7 @@
 
 a9d8eb79d7fcf71b4a4a577e00ea31d19a75f2a5d3b5d485e4e3babfecdbb6dc  web/css/panels/augment_reco.css
 
-b4a3c46cb3e8d0f8eb2679d349846eb7b91343d04f4cbefc50be25401d4c364b  web/css/panels/base.css
+56c2fc4f3cce6024f253e897c22e1ea2d8d03cf3ff115f5596abd7645cfe3ffa  web/css/panels/base.css
 
 ae1e53e8629ead33558245353bc72c2dc43739c9dd04bc6a07e381301cd7c29e  web/css/panels/branch_review.css
 

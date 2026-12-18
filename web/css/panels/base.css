@@ -255,6 +255,35 @@ body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
   }
   /* Three times, to outweigh the list above. */
   :focus-visible:focus-visible:focus-visible { outline-color: Highlight !important; }
+
+  /* S144-U-1048: bars, segments, pips and dots are background fills, and every
+   * fill is painted in the page's own colour there. A fill or a lit part is
+   * solid text colour; its track or an unlit part is an empty outline, inside
+   * the edge so that nothing clips it.
+   * Guard: tests/snapshot_panels/test_bars_and_marks_in_high_contrast_s144u1048.py. */
+  :is(.pbw-bar, .dsp-track, .am-tft-lob-bar, .ps-bar-track, .plc-bar,
+      .gold-diff-track, .dsm-swing-track, .bi-seg, .pbw-seg, .rc-band-dot,
+      .home-recent-stripe.loss) {
+    outline: 1px solid CanvasText !important;
+    outline-offset: -1px !important;
+    opacity: 1 !important;
+  }
+  :is(.pbw-bar-fill, .pbw-usual-pip, .pbw-seg.is-on, .bi-seg.is-on, .dw-fill,
+      .se-fill, .dsp-fill, .dsr-bar-fill, .ps-bar-fill, .ds-layer-fill,
+      .sh-tilt-fill, .am-tft-lob-fill, .gold-diff-fill, .gold-diff-center,
+      .dsm-swing-marker, .dsm-swing-mid, .csv-tdmg-seg-ad, .plc-bar-mine,
+      .lm-chart-bar-fill, .home-wl-pip.is-win, .home-recent-stripe.win,
+      .lv-top8-dot-on, .rc-band-dot.filled,
+      .ovx-handle > span, .ovx-launcher-icon > span) {
+    background: CanvasText !important;
+    opacity: 1 !important;
+  }
+  /* The hue is the meaning, or it matches a chart line that keeps its own. */
+  .health-dot, .ar-rar, .gpi-match-swatch, .csv-pb168-head::before,
+  .op-legend-item::before, .pf-legend-item::before, .pwp-legend-item::before {
+    forced-color-adjust: none;
+  }
+  .health-dot, .ar-rar, .gpi-match-swatch { outline: 1px solid CanvasText; }
 }
 
 /* S144-U-1014: one ink for the hint inside every empty input. Fields with no

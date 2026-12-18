@@ -9772,3 +9772,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not checked: a picked coach choice, a picked overlay Comp Book row and the overlay panel-set buttons, because no ui_mock page shows one picked.
 - Guard: tests/snapshot_panels/test_selected_state_in_high_contrast_s144u1047.py.
 - Reverses if: the panels' own picked states gain a shape or a word that High Contrast keeps.
+
+### S144-U-1048 (s144 uiux cycle 973, 2026-12-18) - bars, segments, pips and dots are visible in Windows High Contrast
+
+- Found as the S144-U-1047 FUTURE about bars and meters.
+- Defect (headless, forced colors on, 1920x920): these marks are drawn by a background fill alone, and High Contrast paints every fill in the page's own colour. Bar fills on Champ Select, Build Insights and the Post Game Review looked like their tracks, lit confidence segments looked like unlit ones, and the online dot on the Lobby, the footer health dot and the chart legend swatches were gone (WCAG 1.4.11, Non-text Contrast).
+- Fix, web/css/panels/base.css: with forced colors on, a fill or a lit part is solid in the system text colour. Its track, or an unlit part, is an empty outline inside the edge. Nothing changes with forced colors off.
+- Ruling: in a two-part bar (AD / AP, you / opponent) the first part is solid and the rest is empty. The win and loss stripes on Home follow the win and loss pips beside them: solid for a win, empty for a loss. A match with no result draws no stripe.
+- Ruling: a mark whose hue is its meaning keeps that hue: the footer health dot, the augment rarity dot, the PICK and BAN dots and the chart legend swatches. The chart lines keep their own colours in High Contrast, so a swatch has to match them.
+- Also covered: the overlay menu button's three lines and the drag handle's dots, which were gone for the same reason.
+- Left out, with the reason in the guard: decorative rules between groups, and the well behind a missing champion icon.
+- Left out, because the number is printed beside it and High Contrast drops every gradient: the games line under a THIS WEEK name and the component ring on a build tile.
+- 5-phase audit (headless, forced colors on, 36 page cases at 1920x920 dark palette, 923x1280 and 480x230 light): STRUCTURE - an outline takes no room; no sideways page scroll, no page error, no mark lost. TYPOGRAPHY - no text changed, and the values printed on the Graph tab's bars keep the browser's own backing, so they stay readable. HIT-TARGETS - no size changed. ASCII - none added. HIERARCHY - the solid part is the value.
+- Read on a planted element only, because no ui_mock page shows them: the draft score bar, the TFT lobby HP bar, the item value bar, the DS profile and relative score bars, the snapshot card's bars, the tilt bars and the coach choice dots.
+- Guard: tests/snapshot_panels/test_bars_and_marks_in_high_contrast_s144u1048.py. It fails on a new fill, segment, pip, dot, stripe or swatch class that the rule does not name.
+- Reverses if: these marks are drawn as SVG or with a border that High Contrast keeps.
