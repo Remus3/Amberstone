@@ -29,6 +29,13 @@ Routing (synthetic numbers, RM-906). First answer, then every refetch:
 Time moves with Playwright's clock (installed before navigation);
 re-renders are forced by clearing data-csv-sig, which is what a real
 champ-select state change does.
+
+RM-2218: the refetch used to be read 300 ms after the re-render, landed or
+not, so on a busy box the slots still showed their first answers. _TRACK
+counts each answer once the panel has handled it and the read waits on
+that count. jump() moves the clock in one step and leaves it paused:
+run_for() walked the 70 s timer by timer, so the panel's own 8 s request
+timeout could run out while a real answer was still on its way.
 """
 import json
 
@@ -98,6 +105,65 @@ _RERENDER = """async () => {
   mod.renderChampSelectView(lcu);
 }"""
 
+# Counts /api/personal-vs per champion: `asked` when the panel calls fetch,
+# `landed` one task after it got the answer (for a 200, after its json()
+# resolved), so every promise step of the panel's own paint has run.
+# __SLOW__ holds each refetch back that many REAL ms: add this script before
+# clock.install(), which replaces setTimeout.
+_TRACK = """(() => {
+  const later = window.setTimeout.bind(window);
+  const real = window.fetch;
+  const wr = window.__wr = {asked: {}, landed: {}};
+  window.fetch = function (...args) {
+    const m = /[/]api[/]personal-vs[?]champ_id=([0-9]+)/.exec(String(args[0]));
+    if (!m) return real.apply(this, args);
+    const id = m[1];
+    const n = wr.asked[id] = (wr.asked[id] || 0) + 1;
+    const landed = () => {
+      const c = new MessageChannel();
+      c.port1.onmessage = () => {
+        wr.landed[id] = (wr.landed[id] || 0) + 1;
+        c.port1.close();
+      };
+      c.port2.postMessage(0);
+    };
+    const hold = n > 1 && __SLOW__
+      ? new Promise((go) => later(go, __SLOW__)) : null;
+    const p = hold ? hold.then(() => real.apply(this, args))
+                   : real.apply(this, args);
+    return p.then((r) => {
+      if (!r.ok) { landed(); return r; }
+      const json = r.json.bind(r);
+      r.json = () => json().finally(landed);
+      return r;
+    }, (err) => { landed(); throw err; });
+  };
+})();"""
+
+
+# A champ-select render every page second, as a landing card answer causes.
+_TICKER = """setInterval(() => document.dispatchEvent(
+  new Event('rc:champion-tags-ready')), 1000);"""
+
+
+def track(ctx, slow_ms=0):
+    """Count the personal-vs answers of ctx; call before clock.install()."""
+    ctx.add_init_script(_TRACK.replace("__SLOW__", str(slow_ms)))
+
+
+def jump(page, ms):
+    """Move the page clock on by ms in one step and leave it paused: each
+    due timer fires once, and no page timeout runs during a real answer."""
+    page.clock.pause_at((page.evaluate("Date.now()") + ms) / 1000)
+
+
+def wait_landed(page, champ_ids, n):
+    """Wait until the panel has handled answer n for every champion."""
+    page.wait_for_function(
+        "([ids, n]) => ids.every((i) => (window.__wr.landed[i] || 0) >= n)",
+        arg=[list(champ_ids), n], timeout=10_000)
+
+
 _ALL_PAINTED = """() => {
   const s = [...document.querySelectorAll(
     '#view-champ-select #csv-enemies-list .csv-enemy-wr-slot')]
@@ -110,7 +176,7 @@ def _cid(url):
     return int(url.split("champ_id=")[1].split("&")[0])
 
 
-def _measure(mock_server, pw_browser, theme):
+def _measure(mock_server, pw_browser, theme, slow_ms=0):
     hits: dict[int, int] = {}
 
     def _route(route):
@@ -127,9 +193,12 @@ def _measure(mock_server, pw_browser, theme):
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080}
     )
+    track(ctx, slow_ms)
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    if slow_ms:
+        page.add_init_script(_TICKER)
     page.route("**/api/personal-vs*", _route)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -145,9 +214,9 @@ def _measure(mock_server, pw_browser, theme):
         ) == theme, f"booted on the wrong theme, not {theme}"
         fresh = page.evaluate(_READ)
         # Past the 60 s success TTL: every champion refetches once.
-        page.clock.run_for(70_000)
+        jump(page, 70_000)
         page.evaluate(_RERENDER)
-        page.wait_for_timeout(300)
+        wait_landed(page, _LATER, 2)
         later = page.evaluate(_READ)
         counts = dict(hits)
     finally:
@@ -176,8 +245,7 @@ def test_every_champion_really_refetched(theme, measured, mock_server,
     f = m["fresh"]
     assert [f[k]["text"] for k in ("122", "157", "121", "145", "412")] == [
         "62%", "38%", "50%", "58%", "--"], f
-    for k in ("122", "157", "121", "145"):
-        assert m["hits"].get(int(k)) == 2, m["hits"]
+    assert m["hits"] == dict.fromkeys(_LATER, 2), m["hits"]
     # No slot is stale before any refresh has failed.
     assert not [k for k, v in f.items() if "is-stale" in v["cls"]], f
     assert all(v["fontStyle"] == "normal" for v in f.values()), f
@@ -224,6 +292,19 @@ def test_real_no_games_answer_still_reads_dashes(theme, measured,
         assert slot["fontStyle"] == "normal", slot
         assert "no games" in slot["title"], slot
         assert "refresh failed" not in slot["title"], slot
+
+
+def test_a_slow_refetch_is_read_after_it_lands(mock_server, pw_browser):
+    # RM-2218: each refetch is held back 600 ms, twice the old fixed wait,
+    # while the page renders once a second: a clock walked timer by timer
+    # refetches at 61 s and runs that request's 8 s timeout out by 69 s.
+    m = _measure(mock_server, pw_browser, "hextech", slow_ms=600)
+    assert m["hits"] == dict.fromkeys(_LATER, 2), m["hits"]
+    got = {k: (v["text"], "is-stale" in v["cls"])
+           for k, v in m["later"].items()}
+    assert got == {"122": ("62%", True), "157": ("38%", True),
+                   "121": ("50%", True), "145": ("--", False),
+                   "412": ("--", False)}, got
 
 
 @pytest.mark.parametrize("theme", _THEMES)

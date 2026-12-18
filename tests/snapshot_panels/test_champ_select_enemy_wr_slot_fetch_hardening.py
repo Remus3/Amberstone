@@ -24,6 +24,11 @@ import json
 import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
+from tests.snapshot_panels.test_champ_select_enemy_wr_slot_stale_cue import (
+    jump,
+    track,
+    wait_landed,
+)
 
 _OK = {"ok": True, "sample_n": 8, "wr_pct": 62, "wins": 5, "losses": 3,
        "days": 30, "champ_name": "Darius"}
@@ -50,11 +55,12 @@ _RERENDER = """async () => {
 }"""
 
 
-def _open(mock_server, pw_browser, route_fn):
+def _open(mock_server, pw_browser, route_fn, slow_ms=0):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080}
     )
+    track(ctx, slow_ms)
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
@@ -112,8 +118,9 @@ def hung(mock_server, pw_browser):
         # Past the failure back-off, a re-render asks the hung one again.
         page.clock.run_for(16_000)
         page.evaluate(_RERENDER)
-        page.wait_for_timeout(300)
-        retried = dict(hits)
+        # RM-2218: the panel asks inside the render, so its own count is
+        # complete here; the route handler's count can still be behind.
+        retried = page.evaluate("window.__wr.asked")
     finally:
         page.close()
         ctx.close()
@@ -137,14 +144,16 @@ def test_hung_request_settles_as_failed_after_timeout(hung):
 
 
 def test_hung_champion_is_retried_after_the_backoff(hung):
-    assert hung["retried"].get(412) == 2, (
+    assert hung["retried"].get("412") == 2, (
         f"a hung request blocked every later retry: {hung['retried']}")
     # The good answer was not refetched inside its 60 s TTL.
-    assert hung["retried"].get(122) == hung["first"].get(122), hung
+    assert hung["retried"].get("122") == hung["first"].get(122) == 1, hung
 
 
-@pytest.fixture(scope="module")
-def refetch_fails(mock_server, pw_browser):
+# RM-2218: "slow" holds each refetch back 600 ms, twice the fixed wait this
+# read used to make.
+@pytest.fixture(scope="module", params=[0, 600], ids=["prompt", "slow"])
+def refetch_fails(request, mock_server, pw_browser):
     """122 answers 62% once, then every refetch is a 503."""
     hits: dict[int, int] = {}
 
@@ -159,7 +168,8 @@ def refetch_fails(mock_server, pw_browser):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(_OK if cid == 122 else _EMPTY))
 
-    ctx, page, errors = _open(mock_server, pw_browser, _route)
+    ctx, page, errors = _open(mock_server, pw_browser, _route,
+                              slow_ms=request.param)
     try:
         first = _wait_slots(
             page, "(s) => Object.keys(s).length === 5"
@@ -167,10 +177,10 @@ def refetch_fails(mock_server, pw_browser):
         reads = []
         # Past the 60 s success TTL: the refetch fails. Then past the
         # 15 s failure back-off: it fails again.
-        for step in (70_000, 20_000):
-            page.clock.run_for(step)
+        for answer, step in ((2, 70_000), (3, 20_000)):
+            jump(page, step)
             page.evaluate(_RERENDER)
-            page.wait_for_timeout(300)
+            wait_landed(page, [122], answer)
             reads.append(page.evaluate(_SLOTS))
         refetches = hits.get(122, 0)
     finally:
