@@ -9666,3 +9666,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, old sheet against new, six modes at twelve sizes plus the overlay at three): STRUCTURE - page and view have no sideways overflow; nothing moved in a window over 560 px high, at 720 wide and under, or in the overlay. TYPOGRAPHY - no size changed. HIT-TARGETS - no control under 42 px. ASCII - none added; the sheet's digest was re-captured. HIERARCHY - CALL is first under the view head, at its full height.
 - Guard: tests/snapshot_panels/test_build_pane_in_short_window_s144u1036.py.
 - Reverses if: the panes get a minimum height of their own, or the BUILD head is no longer pinned.
+
+### S144-U-1039 (s144 uiux cycle 965, 2026-12-18) - the shortcuts toast (? or H)
+
+- Found by measuring every view but Active Match at seven window sizes down to 320x256 (400% zoom). Their panes hold up there. The toast did not, and it had never been audited.
+- Defects: the rows were 14 px and the heading and keys 12 px, under the 16 px floor. At 480x230 and 320x256 the heading and the first two rows sat above the window, and the toast cannot be scrolled. A screen reader was not told it had opened, and after the fade its words stayed in the page. It listed keys that do nothing: 1-9 and the arrow keys had no handler left, and Z moved no box on any of the eleven views.
+- Fix, web/js/main.js and web/css/panels/header.css: every word is --fs-xs. In a window under 360 px high the toast sits lower, over the footer, down to 8 px from the bottom edge. It is a status region, made empty at boot, filled while shown and emptied after the fade. The sim fixture rows are gone; the Z row shows only while .coaching-grid is rendered. The Esc row now says "close menu or pop-up".
+- Ruling: the toast lists a key only where it acts, the rule RM-1421 set for Ctrl+K.
+- Rejected: removing the Z key itself. Its rules still exist, so that is a separate decision.
+- 5-phase audit (headless, ten sizes, every theme): STRUCTURE - whole at every size, no sideways overflow. TYPOGRAPHY - 16 px throughout. HIT-TARGETS - none, it takes no pointer. ASCII - none added; its words are ASCII. HIERARCHY - the heading is 7.45:1 or better on the toast, the rows 14.66:1 or better.
+- FUTURE (no id): the toast does not list Alt+1 / 2 / 3 (pick a coach choice) or the Replay keys; it shows for 3.5 s, which is short for five rows; the advisory toast has 14, 12 and 11 px text, but its badge ships hidden, so nothing opens it.
+- Guard: tests/snapshot_panels/test_keybinds_toast_s144u1039.py.
+- Reverses if: a sim fixture key handler returns, or a view renders .coaching-grid again (the Z row then shows by itself).

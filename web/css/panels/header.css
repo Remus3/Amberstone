@@ -4170,12 +4170,13 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .keybinds-toast {
   position: fixed;
   right: 22px;
-  bottom: 80px;
+  /* S144-U-1039: lower in a short window. */
+  bottom: clamp(8px, 100vh - 280px, 80px);
   padding: 12px 16px;
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   box-shadow: var(--shadow-card);
   opacity: 0;
@@ -4190,7 +4191,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   margin-bottom: 6px;
   color: var(--info);
   letter-spacing: 0.1em;
-  font-size: 12px;
   text-transform: uppercase;
   font-weight: 700;
 }
@@ -4274,7 +4274,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   background: var(--surface-alt);
   border: 1px solid var(--border);
   font-family: "SF Mono", Consolas, monospace;
-  font-size: 12px;
   font-weight: 700;
   color: var(--text);
 }

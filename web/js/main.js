@@ -8985,32 +8985,45 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       showKeybindsToast();
     }
   });
-  function showKeybindsToast() {
+  // S144-U-1039: an empty status region from boot (the overlay shell makes it
+  // on the first press), filled while shown and emptied after the fade, so a
+  // screen reader hears it once and never finds it left behind.
+  function _keybindsToast() {
     let toast = document.getElementById("keybinds-toast");
     if (!toast) {
       toast = document.createElement("div");
       toast.id = "keybinds-toast";
       toast.className = "keybinds-toast";
+      toast.setAttribute("role", "status");
+      document.body.appendChild(toast);
+    }
+    return toast;
+  }
+  if (document.body.dataset.shell !== "overlay") _keybindsToast();
+  function showKeybindsToast() {
+    const toast = _keybindsToast();
+    if (!toast.firstElementChild) {
+      // Only keys that act: Ctrl+K while it has a prompt to focus (RM-1421),
+      // Z while the grid it rearranges is rendered.
+      const grid = document.querySelector(".coaching-grid");
+      const zen = !!grid && grid.getClientRects().length > 0;
       toast.innerHTML = `
         <b>Keybinds</b>
-        <div><kbd>Esc</kbd> close modal / dismiss toast</div>
-        <div data-key="ctrl-k"><kbd>Ctrl</kbd>+<kbd>K</kbd> focus prompt</div>
+        <div><kbd>Esc</kbd> close menu or pop-up</div>
+        <div data-key="ctrl-k"${_promptRendered() ? "" : " hidden"}><kbd>Ctrl</kbd>+<kbd>K</kbd> focus prompt</div>
         <div><kbd>F</kbd> toggle fullscreen</div>
         <div><kbd>A</kbd> run Analyze Now</div>
         <div><kbd>Shift</kbd>+<kbd>R</kbd> reset saved prefs</div>
-        <div><kbd>Z</kbd> toggle Zen (hide side panels)</div>
-        <div><kbd>1</kbd>-<kbd>9</kbd> switch sim fixture (dev mode only)</div>
-        <div><kbd>\u2190</kbd> <kbd>\u2192</kbd> cycle sim fixture (dev mode)</div>
+        <div data-key="zen"${zen ? "" : " hidden"}><kbd>Z</kbd> toggle Zen (hide side panels)</div>
         <div><kbd>?</kbd> or <kbd>H</kbd> show this</div>
       `;
-      document.body.appendChild(toast);
     }
-    // RM-1421: list Ctrl+K only while it has a prompt to focus.
-    const ctrlK = toast.querySelector('[data-key="ctrl-k"]');
-    if (ctrlK) ctrlK.hidden = !_promptRendered();
     toast.classList.add("show");
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => toast.classList.remove("show"), 3500);
+    toast._t = setTimeout(() => {
+      toast.classList.remove("show");
+      toast._t = setTimeout(() => { toast.textContent = ""; }, 250);
+    }, 3500);
   }
 
   // -- Auto-hide cursor after idle ---------------------------------
