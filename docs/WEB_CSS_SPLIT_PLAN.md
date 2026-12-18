@@ -263,7 +263,7 @@ status rules.
 - Target: `header_chips.css`
 - Start: `.mode-pill {`
 - Anchors: `self-spell`, `kda-burst`, `keybinds-toast`, `advisory-toast`, `rebuild-toast`
-- Coupled: none (re-derived in s150 for RM-1427 over the tracked tests and tools: none names header.css or header_chips.css with an anchor; test_escape_one_action.py did only through its digest stack case, which RM-1427 removed with the digest popout)
+- Coupled: `tests/snapshot_panels/test_self_spells_write_once_s144u985.py`
 - Views: `all`, `active-match`
 - UI audit: STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY on the views above, headless, before the commit. Focus: the header bar pills in game (mode, champion, spells, KDA, CS, level, vision, ult, zone, win), the toasts (the z-index stack is unchanged), and the pulse keyframes under prefers-reduced-motion.
 - Notes: 18,416 bytes at writing; RM-1427 (s150) then removed the digest popout rules from this range. The Start line has no comment banner: it is the first rule after the Settings block. The static widths of the same pills stay in the head (rule 1 forbids merging them in a move).
