@@ -80,5 +80,9 @@ from coaches.adaptation_hint_temporal import (
     time_of_day_analysis,
 )
 
+# The public name of the ``since`` parser, for a reader outside the split
+# modules (dashboard/_phase3_local.py, RM-2177).
+parse_since = _parse_since
+
 if __name__ == "__main__":
     raise SystemExit(main())

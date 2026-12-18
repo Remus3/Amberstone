@@ -145,7 +145,7 @@ _BASELINE = {
     "agents/daemon_slayer/scenario_matrix.py": 1,
     "agents/daemon_slayer/server.py": 1,
     "app/_game_lifecycle.py": 2,
-    "coaches/adaptation_hint.py": 33,
+    "coaches/adaptation_hint.py": 32,
     "core/log_setup.py": 2,
     "web_dashboard.py": 18,
 }

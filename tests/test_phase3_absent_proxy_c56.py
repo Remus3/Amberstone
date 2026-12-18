@@ -213,9 +213,9 @@ def test_trending_without_a_mode_maps_every_supported_mode(served, closed_superv
     assert {n for _, n in stub_helpers["trends"]} == {10}   # clamped like :8890
 
 
-def test_other_proxy_paths_are_503_and_minimap_stays_204(served, upstream, monkeypatch):
+def test_a_path_no_route_names_is_503_and_minimap_stays_204(served, upstream, monkeypatch):
     monkeypatch.setenv("RC_PHASE3_SERVICE", "off")
-    status, ctype, body = _get(served, "/api/session?since=today")
+    status, ctype, body = _get(served, "/api/session/nope?since=today")
     assert (status, ctype) == (503, "application/json")
     assert json.loads(body) == {"error": "phase3_not_in_profile"}
     status, _, _ = _get(served, "/api/minimap-crop?mode=sr")
