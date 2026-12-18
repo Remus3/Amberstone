@@ -1494,7 +1494,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     } else if (typeof p.game_time_s === "number") {
       _clock = _fmtMMSS(p.game_time_s);  // non-finite: "-"
     }
+    // S144-U-1003: the off-view branch above blanks the pill and adds
+    // .hidden; back on Active Match the pill is the clock or its static "-"
+    // placeholder (a live TFT row has no clock and read as an empty box
+    // until a reload), and the shown pill drops .hidden (a no-op toggle
+    // when absent, so no mutation). Guard: tests/snapshot_panels/
+    // test_header_clock_pill_on_return_s144u1003.py.
+    const _gtPill = el("game-time");
+    if (_gtPill) _gtPill.classList.toggle("hidden", false);
     if (_clock !== null) _putText(gameTime, _clock);
+    else if (gameTime && gameTime.textContent === "") _putText(gameTime, "-");
     const lvlPill = el("lvl-pill"), lvlVal = el("lvl-val");
     const visPill = el("vis-pill"), visVal = el("vis-val");
     if (lvlPill && lvlVal) {
