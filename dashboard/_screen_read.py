@@ -30,6 +30,7 @@ import logging
 import threading
 import time
 
+from dashboard._state_builder import current_mode_key
 from modes.shared_vision import SONNET_MODEL, GameVisionReader
 
 log = logging.getLogger("rc.web_dashboard")
@@ -58,6 +59,28 @@ _PROMPT = (
     "screen is not a live game (loading, shop, lobby, menu), say that "
     "briefly instead. Respond with ONLY compact JSON, no prose, no "
     'code fence: {"note": "<your one-liner>"}'
+)
+
+# S144-Q-521: TFT needs its own text. _PROMPT tells the model to read the
+# minimap and the lane, and calls an open shop "not a live game". Same
+# compliance and JSON rules. No set facts: a set rotates, so the model may
+# name only what the frame shows (the GROUND TRUTH rule in tft/tft_prompt.py).
+_TFT_PROMPT = (
+    "You are a Teamfight Tactics (TFT) coach watching the player's own "
+    "screen during their live game. Give ONE concise tactical observation "
+    "and recommendation for THIS exact moment (max ~22 words). Read the "
+    "stage and round, player HP, gold, level, the board, the bench, the "
+    "shop, items and active traits; advise on economy, leveling or "
+    "rolling, unit upgrades, item use, positioning, or comp direction - "
+    "the single highest-value thing right now. Name only units, items, "
+    "traits and augments you can read on the screen, never from memory. If "
+    "the screen shows another player's board, do not treat it as the "
+    "player's own. Speak as strategic judgement only, like a coach talking "
+    "over the player's shoulder. Do NOT describe key presses, input "
+    "macros, or step-by-step automation. If the screen is not a live game "
+    "(loading, lobby, menu), say that briefly instead. Respond with ONLY "
+    "compact JSON, no prose, no code fence: "
+    '{"note": "<your one-liner>"}'
 )
 
 # In-flight guard: the operator may double-click; one Sonnet pass at a
@@ -124,6 +147,20 @@ class ScreenReadVision(GameVisionReader):
         return raw if isinstance(raw, dict) else {}
 
 
+def _prompt_for(mode_key: str) -> str:
+    """Return the prompt for a dashboard mode key; all but TFT is League."""
+    return _TFT_PROMPT if mode_key == "tft" else _PROMPT
+
+
+def _live_mode_key() -> str:
+    """Return the live mode key, or "" when the lookup fails."""
+    try:
+        return current_mode_key()
+    except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
+        log.warning("screen_read: mode lookup failed: %s", exc)
+        return ""
+
+
 def _build_reader() -> GameVisionReader:
     """Construct the reader with the operator's Anthropic key (same key
     file the mode coaches use). Factored out as a seam so tests can
@@ -160,8 +197,10 @@ def _clean_note(value: object) -> str:
     return line[:_TEXT_CAP].rstrip()
 
 
-def run_screen_read(requested_ts: float = 0.0) -> dict:
+def run_screen_read(requested_ts: float = 0.0, mode_key: str = "") -> dict:
     """Capture from the relay, ask Sonnet, return a normalized result dict.
+
+    ``mode_key`` is the dashboard mode key; it picks the prompt.
 
     Never raises - every failure mode maps to a terse error code the pill
     renders. Reader outcomes:
@@ -177,6 +216,7 @@ def run_screen_read(requested_ts: float = 0.0) -> dict:
     except Exception as exc:  # noqa: BLE001
         log.warning("screen_read: reader build failed: %s", exc)
         return _result("error", error="no_api_key", requested_ts=requested_ts)
+    reader.PROMPT = _prompt_for(mode_key)
     try:
         raw = reader.read()
     except _NoApiKeyError:
@@ -207,7 +247,8 @@ def _write(doc: dict) -> None:
 def _worker(requested_ts: float) -> None:
     global _inflight
     try:
-        doc = run_screen_read(requested_ts=requested_ts)
+        doc = run_screen_read(requested_ts=requested_ts,
+                              mode_key=_live_mode_key())
         doc["requested_ts"] = requested_ts
         _write(doc)
     except Exception as exc:  # belt + braces - worker must never die silently  # noqa: BLE001

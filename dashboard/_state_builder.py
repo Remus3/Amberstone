@@ -371,6 +371,14 @@ def resolve_mode_key(health: dict, lcu_snapshot: dict | None) -> tuple[str, bool
     return (health.get("mode", "client"), False)
 
 
+# No apply_cs_retention here: it only holds a lobby mode across the loading
+# screen, and every live game is resolved before it.
+def current_mode_key() -> str:
+    """Return the mode key /api/state would serve now, without building it."""
+    return resolve_mode_key(read_json("ops/runtime/health.json"),
+                            _read_lcu_snapshot())[0]
+
+
 _TFT_CONTEXT_INACTIVE = {"active": False, "phase": None, "queue_id": None, "source": None}
 
 

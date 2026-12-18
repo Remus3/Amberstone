@@ -7,7 +7,7 @@ screen could not be started from the dashboard. It now sits in the Active
 Match view head, beside the status line.
 
 Pinned, in headless Chromium against the mock server:
-  - sr, aram and arena: the button shows, is at least 42 px high and takes
+  - sr, aram, arena and tft: the button shows, is at least 42 px high and takes
     the pointer; at rest it moves no pane and adds no head height;
   - one click sends one screen_read command, and a 22-word answer (the
     length the prompt asks for) moves neither the button nor a pane at
@@ -15,8 +15,8 @@ Pinned, in headless Chromium against the mock server:
   - the longest answer (280 characters) is never cut and never pushes the
     page sideways, from 1920 down to 360 px wide;
   - a read is kept until the next click, so the pill prints how old it is;
-  - no button and no pill in TFT (the prompt is a League coach) and none on
-    the overlay HUD;
+  - TFT has both since S144-Q-521 (the read got a TFT prompt);
+  - neither shows on the overlay HUD, League or TFT;
   - button and pill text reach 4.5:1 in all six themes.
 """
 from __future__ import annotations
@@ -125,7 +125,7 @@ class _Page:
             assert not self.errors, self.errors[:3]
 
 
-@pytest.mark.parametrize("fixture", ["sr", "aram", "arena"])
+@pytest.mark.parametrize("fixture", ["sr", "aram", "arena", "tft"])
 def test_the_button_shows_and_moves_nothing_at_rest(
         mock_server, pw_browser, fixture):
     with _Page(mock_server, pw_browser, fixture) as p:
@@ -143,9 +143,10 @@ def test_the_button_shows_and_moves_nothing_at_rest(
     assert with_btn == without
 
 
+@pytest.mark.parametrize("fixture", ["sr", "tft"])
 def test_one_click_reads_once_and_the_answer_moves_nothing(
-        mock_server, pw_browser):
-    with _Page(mock_server, pw_browser) as p:
+        mock_server, pw_browser, fixture):
+    with _Page(mock_server, pw_browser, fixture) as p:
         before, panes = p.read(), p.page.evaluate(_LAYOUT)
         p.page.click("#rn-sr-btn")
         p.wait_pill("is-pending")
@@ -184,12 +185,14 @@ def test_the_keyboard_reaches_the_button_with_a_drawn_ring(
     assert got == ["rn-sr-btn", "solid", "2px", True]
 
 
-@pytest.mark.parametrize("size", [
-    (1920, 920), (1280, 720), (1199, 720), (923, 1280), (721, 900),
-    (640, 460), (360, 740)])
+@pytest.mark.parametrize(("fixture", "size"), [
+    ("sr", (1920, 920)), ("sr", (1280, 720)), ("sr", (1199, 720)),
+    ("sr", (923, 1280)), ("sr", (721, 900)), ("sr", (640, 460)),
+    ("sr", (360, 740)), ("tft", (1920, 920)), ("tft", (923, 1280)),
+    ("tft", (360, 740))])
 def test_the_longest_answer_is_whole_at_every_width(
-        mock_server, pw_browser, size):
-    with _Page(mock_server, pw_browser, size=size,
+        mock_server, pw_browser, fixture, size):
+    with _Page(mock_server, pw_browser, fixture, size=size,
                doc=_doc("ok", _LONG)) as p:
         p.wait_pill("is-ok")
         got = p.read()
@@ -233,19 +236,15 @@ def test_an_old_read_prints_its_age(mock_server, pw_browser, status, cls):
         assert "ago" not in p.read()["pill"]["after"]
 
 
-def test_tft_and_the_overlay_show_neither(mock_server, pw_browser):
-    doc = _doc("ok", _NOTE)
-    with _Page(mock_server, pw_browser, "tft", doc=doc) as p:
-        p.wait_pill("is-ok")
-        tft = p.read()
-    with _Page(mock_server, pw_browser, "sr", doc=doc,
+@pytest.mark.parametrize("fixture", ["sr", "tft"])
+def test_the_overlay_shows_neither(mock_server, pw_browser, fixture):
+    with _Page(mock_server, pw_browser, fixture, doc=_doc("ok", _NOTE),
                query="?overlay=1") as p:
         p.wait_pill("is-ok")
         assert p.page.evaluate("document.body.dataset.shell") == "overlay"
         hud = p.read()
-    for name, got in (("tft", tft), ("overlay", hud)):
-        assert not got["btn"]["shown"], (name, got["btn"])
-        assert not got["pill"]["shown"], (name, got["pill"])
+    assert not hud["btn"]["shown"], hud["btn"]
+    assert not hud["pill"]["shown"], hud["pill"]
 
 
 @pytest.mark.parametrize("theme", _THEMES)

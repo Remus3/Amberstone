@@ -194,8 +194,6 @@
 @media (max-width: 720px) {
   .rn-sr-btn { margin: 4px 0 4px auto; }
 }
-/* The prompt is a League coach, so a TFT game offers no read. */
-body[data-mode="tft"] :is(.rn-sr-btn, .rn-sr-pill) { display: none; }
 .rn-sr-pill[hidden] { display: none; }
 .rn-sr-pill.is-pending {
   color: var(--signal-warn);

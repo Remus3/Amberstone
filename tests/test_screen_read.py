@@ -129,6 +129,7 @@ class TriggerScreenReadTests(unittest.TestCase):
     def test_worker_writes_result_and_clears_inflight(self):
         writes = []
         with mock.patch.object(_screen_read, "_write", side_effect=lambda d: writes.append(d)), \
+             mock.patch.object(_screen_read, "current_mode_key", return_value="sr"), \
              mock.patch.object(_screen_read, "run_screen_read",
                                return_value={"status": "ok", "text": "ward river",
                                              "error": None, "ts": 1.0,
@@ -239,6 +240,8 @@ class EndToEndFileContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "data" / "screen_read.json"
             with mock.patch("dashboard._writers.APP_DIR", Path(td)), \
+                 mock.patch.object(_screen_read, "current_mode_key",
+                                   return_value="sr"), \
                  mock.patch.object(_screen_read, "run_screen_read",
                                    return_value={"status": "ok",
                                                  "text": "recall - low HP",
