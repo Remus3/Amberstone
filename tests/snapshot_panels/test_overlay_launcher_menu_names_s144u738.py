@@ -29,6 +29,14 @@ Accessibility domain) on the real ?overlay=1 page, League and TFT menus:
   ("op" / "sz") so a voice user can still say what they see;
 - every slider value reads with its unit ("<n>%"), and follows a keyboard
   change.
+
+Where the value text is read from: the aria-valuetext attribute of the element
+behind each slider node, not the node's CDP "valuetext" property. Measured
+2026-12-17 on one static page: up to Chromium 147 that property carried
+aria-valuetext; on 156 (Electron 45) and 159 it repeats a range input's raw
+value ("100") and is empty for a div role=slider. Only the CDP field changed:
+read through Windows UI Automation and MSAA, the slider still says "100%" on
+147, 156 and 160, so assistive technology gets the attribute's text.
 """
 import pytest
 
@@ -54,9 +62,21 @@ _ROWS = """
 """
 
 
+def _value_text(cdp, node):
+    """The value text a slider node announces: aria-valuetext on the node's own
+    element, None when it has none (see the module docstring for why not the
+    CDP "valuetext" property)."""
+    attrs = cdp.send("DOM.describeNode", {
+        "backendNodeId": node["backendDOMNodeId"],
+    })["node"].get("attributes", [])
+    return dict(zip(attrs[::2], attrs[1::2], strict=True)).get("aria-valuetext")
+
+
 def _ax(page, cdp, selector, role=None):
     """Chromium's accessibility nodes for `selector` (role=None: the node
-    itself) or for every node of `role` inside it, in document order."""
+    itself) or for every node of `role` inside it, in document order. A slider
+    node also carries its "valuetext"; no other role does, because a number
+    field ignores aria-valuetext."""
     obj = cdp.send("Runtime.evaluate", {
         "expression": f"document.querySelector({selector!r})",
     })["result"]
@@ -74,12 +94,15 @@ def _ax(page, cdp, selector, role=None):
         if n.get("ignored"):
             continue
         props = {p["name"]: p["value"].get("value") for p in n.get("properties", [])}
-        out.append({
+        entry = {
             "role": (n.get("role") or {}).get("value"),
             "name": (n.get("name") or {}).get("value"),
             "value": (n.get("value") or {}).get("value"),
             "props": props,
-        })
+        }
+        if entry["role"] == "slider":
+            entry["valuetext"] = _value_text(cdp, n)
+        out.append(entry)
     return out
 
 
@@ -152,9 +175,12 @@ def _assert_menu_named(page, cdp, head):
             assert vis in name.split(" ") or f"({vis})" in name, (
                 f"slider {name!r} must keep its visible label {vis!r}"
             )
-            assert s["props"].get("valuetext") == f"{val}%", (
+            assert s["value"] == int(val), (
+                f"slider {name!r} must expose its live value {val}, got {s['value']!r}"
+            )
+            assert s["valuetext"] == f"{val}%", (
                 f"slider {name!r} must read its value with a unit ({val}%), "
-                f"got {s['props'].get('valuetext')!r}"
+                f"got {s['valuetext']!r}"
             )
     return rows
 
