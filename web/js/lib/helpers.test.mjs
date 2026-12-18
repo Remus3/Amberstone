@@ -269,14 +269,62 @@ test("releaseUnlessOk releases a non-ok body, passes an ok one through untouched
 // drop a Response unread - `r.ok ? r.json() : <anything but releaseBody>` and
 // `if (!r.ok) return|throw ...` with no releaseBody on that line or the next.
 // Response variables only (r / res / resp / response / mockResp), so a payload
-// check like `if (!data.ok)` is never read as one. Other shapes (a POST whose
-// reply is never read at all) were fixed by hand in the same sweep.
+// check like `if (!data.ok)` is never read as one. RM-2178 adds the shape that
+// sweep fixed by hand, a `fetch(...)` statement whose reply nobody takes, and
+// the classic-script page web/legacy_index.html. A reply bound to a name and
+// then ignored is not seen by any of the three.
 // ---------------------------------------------------------------------------
 const _RESP = "(?:r|res|resp|response|mockResp)";
 const _LEAK_TERNARY = new RegExp(
   `\\b(${_RESP})\\s*(?:&&\\s*\\1\\s*)?\\.ok\\s*\\?\\s*(?:await\\s+)?\\1\\.(?:json|text)\\(\\)\\s*:(?!\\s*\\(?releaseBody\\()`);
 const _LEAK_IF = new RegExp(
   `if\\s*\\(\\s*(?:!\\s*${_RESP}\\s*\\|\\|\\s*)?!\\s*${_RESP}\\.ok\\s*\\)`);
+
+// The index just past the `)` closing the `(` at `open`; strings and comments are
+// skipped.
+function _closeParen(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i++;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+    } else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return i + 1;
+  }
+  return text.length;
+}
+
+// 1-based lines of each `fetch(...)` statement with no `.then(` in its chain.
+function _bareFetchLines(text) {
+  const out = [];
+  for (const m of text.matchAll(/(?:^|[;{}])\s*(?:await\s+|void\s+)?fetch\(/gm)) {
+    const open = m.index + m[0].length - 1;
+    let end = _closeParen(text, open);
+    let taken = false;
+    for (let c; (c = /^(?:\s|\/\/.*)*\.\s*(\w+)\s*\(/.exec(text.slice(end)));) {
+      taken = taken || c[1] === "then";
+      end = _closeParen(text, end + c[0].length - 1);
+    }
+    if (!taken) out.push(text.slice(0, open).split("\n").length);
+  }
+  return out;
+}
+
+// 1-based lines of `text` that drop a Response unread, in any of the shapes.
+function _unreadLines(text) {
+  const bad = _bareFetchLines(text);
+  const lines = text.split("\n");
+  lines.forEach((l, i) => {
+    // A fetch already piped through releaseUnlessOk (the C53 pollers, up to
+    // three lines above) hands a non-ok Response on with its body released.
+    if (lines.slice(Math.max(0, i - 3), i + 1).join("\n").includes("releaseUnlessOk")) return;
+    if (_LEAK_TERNARY.test(l)) bad.push(i + 1);
+    if (_LEAK_IF.test(l) && !(l + (lines[i + 1] || "")).includes("releaseBody(")) bad.push(i + 1);
+  });
+  return bad.sort((a, b) => a - b);
+}
 
 test("the C56 leak patterns match the bad shapes and pass the released ones", () => {
   assert.ok(_LEAK_TERNARY.test(".then((r) => r.ok ? r.json() : null)"));
@@ -304,19 +352,87 @@ test("no web/js module drops a fetch Response unread (RM-2174 C56 sweep)", async
     }
   })(root);
   assert.ok(files.length > 50, `walk found only ${files.length} modules`);
-  const bad = [];
-  for (const f of files) {
-    const lines = fs.readFileSync(f, "utf8").split("\n");
-    lines.forEach((l, i) => {
-      const rel = path.relative(root, f).split(path.sep).join("/");
-      // A fetch already piped through releaseUnlessOk (the C53 pollers, up to
-      // three lines above) hands a non-ok Response on with its body released.
-      if (lines.slice(Math.max(0, i - 3), i + 1).join("\n").includes("releaseUnlessOk")) return;
-      if (_LEAK_TERNARY.test(l)) bad.push(`${rel}:${i + 1}`);
-      if (_LEAK_IF.test(l) && !(l + (lines[i + 1] || "")).includes("releaseBody(")) {
-        bad.push(`${rel}:${i + 1}`);
-      }
-    });
-  }
+  const bad = files.flatMap((f) => {
+    const rel = path.relative(root, f).split(path.sep).join("/");
+    return _unreadLines(fs.readFileSync(f, "utf8")).map((n) => `${rel}:${n}`);
+  });
   assert.deepStrictEqual(bad, [], `${bad.length} sites drop a non-ok body unread`);
+});
+
+test("a fetch statement whose reply nobody takes is an unread body (RM-2178)", () => {
+  const lines = (src) => _bareFetchLines(src);
+  assert.deepStrictEqual(lines("await fetch(u);"), [1]);
+  assert.deepStrictEqual(lines("a();\ntry {\n  await fetch(u, {method:'POST',\n    body: f(x)});\n} catch {}"), [3]);
+  assert.deepStrictEqual(lines("try { fetch(u).catch(() => {}); } catch (_) {}"), [1]);
+  assert.deepStrictEqual(lines("void fetch(')' + u);"), [1]);
+  assert.deepStrictEqual(lines("fetch(u)\n  .catch(g)\n  .then(releaseBody);"), []);
+  assert.deepStrictEqual(lines("await fetch(u, {body: f(x)}).then(releaseBody);"), []);
+  assert.deepStrictEqual(lines("fetch(u)\n  // isn't read (yet\n  .then(g);"), []);
+  assert.deepStrictEqual(lines("fetch(u, { // it's (one\n  a})\n  .then(g);"), []);
+  assert.deepStrictEqual(lines("const r = await fetch(u);"), []);
+  assert.deepStrictEqual(lines("return fetch(u);"), []);
+  assert.deepStrictEqual(lines("// fetch(u) is polled"), []);
+});
+
+test("the sweep reports each unread shape by line and passes the released twins (RM-2178)", () => {
+  assert.deepStrictEqual(_unreadLines([
+    "fetch(a);",
+    "go(r.ok ? r.json() : null);",
+    "if (!r.ok) throw e;",
+    "x();",
+  ].join("\n")), [1, 2, 3]);
+  assert.deepStrictEqual(_unreadLines([
+    "fetch(a).then(releaseBody);",
+    "go(r.ok ? r.json() : releaseBody(r));",
+    "if (!r.ok) { releaseBody(r); throw e; }",
+    "x();",
+  ].join("\n")), []);
+});
+
+// ---------------------------------------------------------------------------
+// RM-2178: web/legacy_index.html (served at ?ui=legacy and as the index
+// fallback) is a classic script outside web/js, so the sweep never read it.
+// lcuCmd never read its reply and postJSON threw past a non-2xx one.
+// ---------------------------------------------------------------------------
+const _legacyPage = async () => (await import("node:fs")).readFileSync(
+  new URL("../../legacy_index.html", import.meta.url), "utf8");
+
+test("web/legacy_index.html drops no fetch Response unread (RM-2178)", async () => {
+  const page = await _legacyPage();
+  assert.ok((page.match(/\bfetch\(/g) || []).length >= 5, "the page's fetch calls were not found");
+  assert.deepStrictEqual(_unreadLines(page), []);
+});
+
+test("the legacy page's POST helpers release the reply and keep their contract (RM-2178)", async () => {
+  const page = await _legacyPage();
+  const fn = (name) => {
+    const m = page.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`, "m"));
+    return m ? m[0] : "";
+  };
+  const src = ["releaseBody", "lcuCmd", "postJSON"].map(fn).join("\n");
+  const run = async (reply, call) => {
+    const toasts = [];
+    const api = new Function("fetch", "toast", `${src}; return {lcuCmd, postJSON};`)(
+      async () => { if (reply instanceof Error) throw reply; return reply; },
+      (msg) => { toasts.push(msg); });
+    let value, error;
+    try { value = await call(api); } catch (e) { error = e.message; }
+    await new Promise((res) => setTimeout(res, 0));
+    return { value, error, toasts };
+  };
+  const post = (api) => api.postJSON("/api/command", { command: "refresh" });
+  const lcu = (api) => api.lcuCmd({ cmd: "set_config" });
+
+  for (const status of [200, 502]) {
+    const r = new Response("{}", { status });
+    const got = await run(r, lcu);
+    assert.strictEqual(r.bodyUsed, true, `lcuCmd left a ${status} body unread`);
+    assert.deepStrictEqual(got, { value: undefined, error: undefined, toasts: [] });
+  }
+  assert.deepStrictEqual((await run(new Error("down"), lcu)).toasts, ["LCU cmd failed"]);
+
+  const bad = new Response("{}", { status: 502 });
+  assert.strictEqual((await run(bad, post)).error, "HTTP 502");
+  assert.strictEqual(bad.bodyUsed, true, "postJSON left a 502 body unread");
+  assert.deepStrictEqual((await run(new Response('{"ok":true}'), post)).value, { ok: true });
 });
