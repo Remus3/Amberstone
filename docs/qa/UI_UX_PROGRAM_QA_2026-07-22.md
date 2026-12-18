@@ -9729,3 +9729,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not changed: the Lobby's DUO PICKS row runs past a 320 px window, so the Lobby keeps its own sideways scroll. That row is RM-881, the queue lane's. Measured this cycle: every name in it is also cut at 1280x720. A tested fix is in this cycle's report.
 - Guard: tests/snapshot_panels/test_page_scrolls_whole_in_short_window_s144u1043.py.
 - Reverses if: the header and footer together get short enough to leave a view 200 px at 320x256.
+
+### S144-U-1045 (s144 uiux cycle 970, 2026-12-18) - keyboard focus is visible in Windows High Contrast
+
+- Found by asking which display modes had never been audited: nothing in web/css, the tests or this log named forced-colors.
+- Defect (headless, forced colors on, 1920x920): most focus rings are a box-shadow with `outline: none`, and High Contrast drops every box-shadow. A focused control then looked like any other on 11 of 14 pages: 97 of the controls Tab reached, among them all 32 on the overlay, 20 of 23 in Settings and 21 of 23 on Active Match (WCAG 2.4.7, Focus Visible).
+- Fix, web/css/panels/base.css: with forced colors on, every :focus-visible control draws a 2 px outline in the system colour Highlight, just inside its edge, where no scrolling pane cuts it off. A checkbox or radio keeps it outside, because a ticked one is filled with the same Highlight.
+- Ruling: one rule for every control, with !important, not a transparent outline added to each of the 60 or so `outline: none` rules. It also covers controls added later. Nothing changes with forced colors off.
+- 5-phase audit (headless, forced colors on, 1920x920 dark palette, 923x1280 and 480x230 light): STRUCTURE - an outline takes no room; no sideways page scroll, no page error. TYPOGRAPHY - no text changed. HIT-TARGETS - no size changed; the ring was read from the painted pixels on all four edges of every control Tab reached, except the cases in the next line. ASCII - none added. HIERARCHY - the ring is the only Highlight line on the page.
+- At 480x230 the Replay grid is taller than the window, so its top and bottom edges are off screen.
+- FUTURE (S144-U-1046): at 480x230 the tooltip that opens on focus covers the control it describes, with forced colors off too: all of a Settings checkbox, 14% of the first Home match card. At 1920x920 it covers neither.
+- FUTURE (no id, not measured): selected tabs, bars and meters that are told apart only by a background colour may also read alike in High Contrast.
+- Guard: tests/snapshot_panels/test_focus_ring_in_high_contrast_s144u1045.py.
+- Reverses if: the panels' own focus rules move from box-shadow to outline.

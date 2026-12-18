@@ -215,6 +215,21 @@ body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
   }
 }
 
+/* S144-U-1045: Windows High Contrast drops every box-shadow, and most focus
+ * rings here are one (--focus-ring with `outline: none`), so a focused control
+ * looked like any other. There, every control draws a system-colour outline.
+ * It sits inside the control's edge, where no scrolling pane can cut it off. A
+ * checkbox is filled with the same Highlight when it is ticked, so its ring
+ * sits outside. !important: the panels' own focus rules are more specific.
+ * Guard: tests/snapshot_panels/test_focus_ring_in_high_contrast_s144u1045.py. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px !important;
+  }
+  :is([type="checkbox"], [type="radio"]):focus-visible { outline-offset: 2px !important; }
+}
+
 /* S144-U-1014: one ink for the hint inside every empty input. Fields with no
  * rule of their own drew the browser's default grey (2.82 - 4.19:1 on our
  * wells) and --text-faint read 4.31 - 4.48:1 in four themes. Guard:
