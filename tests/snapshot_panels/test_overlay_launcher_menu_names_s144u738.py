@@ -226,3 +226,39 @@ def test_toggle_pressed_state_and_slider_value_text_follow_the_keyboard(
         assert errors == [], errors
     finally:
         ctx.close()
+
+
+def test_rebuilt_focused_slider_shows_and_says_the_live_value(mock_server, pw_browser):
+    """The menu repaints itself on a game phase change. A focused slider whose
+    panel was reset meanwhile (the Alt+Shift+R hook, which leaves an open menu
+    as it was) must come back on the panel's live value, text and number
+    agreeing, not on the value it had before the reset."""
+    ctx, page, errors, head = _open_league(pw_browser, mock_server)
+    try:
+        cdp = ctx.new_cdp_session(page)
+        target = _assert_menu_named(page, cdp, head)[0]["target"]
+        for kind, key, moved, live in (
+            ("op", "ArrowLeft", "95", "100"), ("sz", "ArrowRight", "110", "100"),
+        ):
+            ctl = f'#ovx-launcher-menu [data-ovx-ctl="{kind}:{target}"]'
+            page.locator(ctl).press(key)
+            assert page.locator(ctl).input_value() == moved
+            page.evaluate("() => window.__rcOverlayReset()")
+            page.evaluate(
+                """([ctl, phase]) => {
+                  window.__oldCtl = document.querySelector(ctl);
+                  document.body.setAttribute('data-ovx-phase', phase);
+                }""",
+                [ctl, f"repaint-{kind}"],
+            )
+            page.wait_for_function("() => !window.__oldCtl.isConnected", timeout=5_000)
+            assert page.evaluate(
+                "ctl => document.activeElement === document.querySelector(ctl)", ctl,
+            ), f"the repaint dropped focus from {ctl}"
+            rows = _assert_menu_named(page, cdp, head)
+            assert rows[0][kind] == live, (
+                f"{ctl} must show the panel's live value {live}, got {rows[0][kind]}"
+            )
+        assert errors == [], errors
+    finally:
+        ctx.close()
