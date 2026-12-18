@@ -744,14 +744,12 @@ header .pill-sr { text-transform: none; color: var(--text); }
 .view-section-sub {
   font-size: var(--fs-sm); color: var(--text-faint); letter-spacing: 0.04em;
 }
-/* s162 v14: bumped + recolored error variant. The "live" idle text is
- * suppressed in JS; this rule only fires when the panel falls into
- * an error/empty state (e.g. "awaiting LCU lobby data feed") and
- * needs to actually be read. RM-975: 15px -> --fs-sm, so it is never
- * smaller than the plain sub-line; color + weight set it apart. */
+/* s162 v14: the error / empty-state variant ("awaiting LCU lobby data
+ * feed"), so it has to be read. RM-975: --fs-sm, never smaller than the
+ * plain sub-line. S144-U-1013: the RM-1550 red-text lift (--bad 4.44:1). */
 .view-section-sub.is-error {
   font-size: var(--fs-sm);
-  color: var(--bad);
+  color: color-mix(in oklab, var(--bad) 70%, var(--text));
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -2022,7 +2020,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .lv-member-action:hover     { color: var(--info); border-color: var(--info); }
 .lv-member-action.is-copied { color: var(--good); border-color: var(--good); background: var(--good-soft); }
-.lv-member-action[data-action="kick"]:hover    { color: var(--bad); border-color: var(--bad); }
+/* S144-U-1013: the RM-1550 lift (--bad read 3.89:1); the border keeps --bad. */
+.lv-member-action[data-action="kick"]:hover    { color: color-mix(in oklab, var(--bad) 70%, var(--text)); border-color: var(--bad); }
 .lv-member-action[data-action="promote"]:hover { color: var(--clock); border-color: var(--clock); }
 .lv-member-action:disabled { opacity: 0.35; cursor: default; }
 /* RM-1249: party-row and Top 8 action buttons fell back to the UA ring
@@ -3109,14 +3108,13 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   background: var(--surface-alt); color: var(--text-dim);
 }
 .ub-btn-ghost:hover { background: var(--surface-2); color: var(--text); border-color: var(--clock); }
-/* S144-U-203: the Delete word takes the RM-1550 red-text lift (--bad
- * mixed 70% toward --text in oklab, as .lv-mc-result-loss): plain --bad
- * on the row surface measured 3.28:1 arcane, 3.31 moonlit, 3.66 hextech,
- * 3.79 ember and bloodmoon, under AA 4.5 for this 16 px / 700 label. The
- * border keeps plain --bad, and hover still fills --bad under --canvas.
+/* S144-U-203: the Delete word is --bad mixed toward --text (plain --bad on
+ * the row read 3.28:1 arcane, AA is 4.5). The border keeps plain --bad, and
+ * hover still fills --bad under --canvas. S144-U-1013: 55 percent, not 70,
+ * which read 4.02:1 on the gold wash of the row being edited.
  * Pinned by tests/snapshot_panels/test_user_builds_text_contrast.py. */
 .ub-btn-danger {
-  background: transparent; color: color-mix(in oklab, var(--bad) 70%, var(--text));
+  background: transparent; color: color-mix(in oklab, var(--bad) 55%, var(--text));
   border-color: var(--bad);
 }
 .ub-btn-danger:hover { background: var(--bad); color: var(--canvas); }

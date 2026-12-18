@@ -531,8 +531,9 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 .home-recent-grade-badge.A { color: var(--good);     border-color: var(--good-soft); }
 .home-recent-grade-badge.B { color: var(--info);     border-color: var(--info-soft); }
 .home-recent-grade-badge.C { color: var(--text-dim); }
-.home-recent-grade-badge.D { color: var(--advisory); border-color: var(--advisory-soft); }
-.home-recent-grade-badge.F { color: var(--bad);      border-color: var(--bad-soft); }
+/* S144-U-1013: D / F take the RM-1550 red-text lift; plain, they read 3.89:1 on a THIS WEEK row. */
+.home-recent-grade-badge.D { color: color-mix(in oklab, var(--advisory) 70%, var(--text)); border-color: var(--advisory-soft); }
+.home-recent-grade-badge.F { color: color-mix(in oklab, var(--bad) 70%, var(--text));      border-color: var(--bad-soft); }
 
 /* -- V3 combo row (2026-04-30 v2): only Tonight's Pick now (sparklines
  * moved into hero chips). Single column = full-width Tonight's Pick. */
@@ -609,9 +610,10 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 }
 /* Operator ruling (round 2, supersedes R30 row-hide): all three tip rows
  * always occupy their slots - a suppressed tip renders the dim "-"
- * sentinel (.is-empty) so the card height never shifts with sample size. */
+ * sentinel (.is-empty) so the card height never shifts with sample size.
+ * S144-U-1013: --text-dim, the S144-U-243 empty-state ink (faint 4.31:1). */
 .home-pick-tip-value.is-empty {
-  color: var(--text-faint);
+  color: var(--text-dim);
   font-style: normal;
 }
 /* (HOME_QA C1: the .home-pick-section-3 "Advisories" rules were removed with

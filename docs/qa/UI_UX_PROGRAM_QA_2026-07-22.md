@@ -9368,3 +9368,22 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless Chromium, 1920 / 1280 / 920 x 920, aram and arena, the old stylesheet against the new one): STRUCTURE - all 84 drawn elements, the map body below included, keep the same box and words, document overflow 0; the overlay shell does not draw the card. TYPOGRAPHY - sizes and weights unchanged, nothing under 16 px. HIT-TARGETS - the card has no controls. ASCII - 0 non-ASCII bytes and 0 CR in touched files. HIERARCHY - the pick's name stays the brightest word; headers keep their bold weight over the data. No page errors.
 - Also: the css_panels live-half digest re-captured for this one file.
 - Reverses if: the active tint is dropped or made opaque (then re-measure), or `--text-dim` is darkened in a theme.
+
+### S144-U-1013 (s144 uiux cycle 945, 2026-12-17) - six words that only show in one state reach AA
+
+- Found by cycle 944's NEXT CANDIDATE 1. At rest, 124 page loads (every served fixture in both shells, every `?ui_mock=1` view, arcane and moonlit) drew one pair under the floor: the greyed "WIN" placeholder S144-U-240 ruled on. Then each state class and `:hover` in the live stylesheets was forced on the elements that can carry it, 62 page loads in arcane. Most hits were class pairs no code builds; each one kept below was driven by the page's own code.
+- Defect (measured, headless Chromium, 1920x920, six themes; floor 4.5:1). Every theme but terminal failed at least three of these:
+  - Lobby with no lobby, "awaiting LCU lobby data feed" (`.view-section-sub.is-error`): 4.44 arcane, 4.48 moonlit.
+  - Lobby party kick glyph under the pointer: 3.89 arcane to 4.45 ember.
+  - User Builds Delete on the row being edited: 4.02 moonlit to 4.47 hextech. S144-U-203 measured the row at rest, not over the gold wash.
+  - Home grade letters D and F: 3.89 arcane to 4.45 ember on a THIS WEEK row, 4.44 to 4.49 on a RECENT card.
+  - Home Tonight's Pick "-" for a suppressed tip: 4.31 arcane to 4.48 moonlit.
+  - Arena champ select PRISMATIC while that round is being picked: 4.37 arcane to 4.42 moonlit.
+- Fix (header.css, home.css, champ_select_view.css; colours only): the red words take the RM-1550 lift (`--bad` or `--advisory` mixed 70 percent toward `--text` in oklab) and keep their plain red borders; Delete goes to 55 percent in both row states; the "-" takes `--text-dim`, the S144-U-243 empty-state ink; PRISMATIC is its violet mixed 80 percent toward `--text`. Lowest after, six themes: Delete 4.86 moonlit, PRISMATIC 5.19, kick and the THIS WEEK letters 5.78, the tip 6.37, the lobby line 6.60 arcane.
+- Ruling: the gold wash and the amber tint stay; they say which row or slot is live, so the ink moves. Rejected for Delete: a second colour for the editing row only, which would also have to undo itself on hover.
+- Checked and left: the view-title caret on hover (4.31) is a glyph beside a word that passes, floor 3:1; `.csv-pb168-cell.is-counter .csv-pb168-tag` (3.28) is a dead rule, because a ban cell draws no tag; the disabled Lobby toggles are inactive controls.
+- Limit: the forced sweep ran in arcane only and on the first two elements per rule, so it is a finder, not a proof that no other state fails.
+- Guard: tests/snapshot_panels/test_state_word_contrast_s144u1013.py (6 themes x 2 tests). Before the fix 5 of 6 AA cases were red; terminal passed.
+- 5-phase audit (headless Chromium, 1920 / 1280 / 920 x 920, moonlit, the old stylesheets against the new): STRUCTURE - every drawn element on the five pages keeps its box and words, overflow 0. TYPOGRAPHY - sizes and weights unchanged. HIT-TARGETS - no control box changed. ASCII - no non-ASCII byte added. HIERARCHY - the "-" now has a real tip's ink but not its italic. No page errors.
+- Also: three live-half digests re-captured (css_champ_select, css_header, css_panels). This guard and cycle 944's (S144-U-1012, which had left the inventory test red) joined `test_theme_swap_reads_settled.py`; with the transitions-off sheet dropped, both read mid-fade, so the sheet stays. header.css and champ_select_view.css stay under their size-ratchet rows because comments beside the changed rules were tightened.
+- Reverses if: the editing wash or the active-slot tint is made stronger (then re-measure), or `--bad`, `--advisory` or `--text` is changed in a theme.

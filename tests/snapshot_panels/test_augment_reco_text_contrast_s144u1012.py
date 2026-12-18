@@ -28,6 +28,7 @@ from tests.snapshot_panels.conftest import _WS_STUB, FIXTURE_DIR
 
 _THEMES = ("hextech", "terminal", "ember", "bloodmoon", "moonlit", "arcane")
 _AA = 4.5
+_SHEET = "*, *::before, *::after { transition: none !important; animation: none !important; }"
 
 _MEASURE = """async (payload) => {
   const mod = await import('/js/panels/augment_reco.js');
@@ -91,8 +92,8 @@ def _states() -> dict[str, dict]:
     return {"active": _coach(select=True), "idle": _coach(select=False), "empty": {"aug_reco": []}}
 
 
-@pytest.mark.parametrize("theme", _THEMES)
-def test_every_word_on_the_card_reaches_aa(theme, mock_server, pw_browser):
+def _measure(mock_server, pw_browser, theme):
+    """Return the card's text rows in each state."""
     mock_server.set_fixture("aram")
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
@@ -110,12 +111,18 @@ def test_every_word_on_the_card_reaches_aa(theme, mock_server, pw_browser):
             timeout=15_000,
         )
         # The tint fades in over 160 ms; read the end colour, not a frame of it.
-        page.add_style_tag(content="#ib-aug-reco-block, #ib-aug-reco-block * { transition: none !important; }")
+        page.add_style_tag(content=_SHEET)
         got = {name: page.evaluate(_MEASURE, payload) for name, payload in _states().items()}
     finally:
         page.close()
         ctx.close()
     assert not errors, f"JS errors: {errors[:3]}"
+    return got
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+def test_every_word_on_the_card_reaches_aa(theme, mock_server, pw_browser):
+    got = _measure(mock_server, pw_browser, theme)
     for name, m in got.items():
         assert "error" not in m, (name, m)
         assert m["theme"] == theme, (name, m["theme"])

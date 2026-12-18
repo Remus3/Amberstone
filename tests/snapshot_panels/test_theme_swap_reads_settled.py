@@ -579,7 +579,18 @@ inventory test below was red from cycle 892):
     class, so the sheet is LOAD-BEARING and the sleep is gone. Not in the
     contrast map: its opener takes the clipboard mode first, and the read
     clicks inside the test, which only the re-class probe sees.
-This module pins all ninety-six verdicts at runtime with each test's own opener,
+Audit (2026-12-17, s144 uiux cycle 945, S144-U-1013, the page-wide detector
+at each colour read, arcane, with and without each opener's sheet), two s144
+uiux modules; the first landed in cycle 944 with no row here (the inventory
+test below was red from that cycle):
+  - test_augment_reco_text_contrast_s144u1012: boot-stamped (?theme=), never
+    swaps in-page; its reads re-render the card between states, and with no
+    sheet the card's background and border fade DOES run at a read. It had a
+    card-only transitions-off sheet; now the page-wide one. LOAD-BEARING.
+  - test_state_word_contrast_s144u1013: boot-stamped, never swaps in-page;
+    with no sheet the Lobby mains tabs, Find Match and the tooltip DO still
+    fade at a read. LOAD-BEARING.
+This module pins all ninety-eight verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -668,11 +679,12 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The ninety-six modules audited above, keyed by file name.
+# The ninety-eight modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
     "test_am_map_roster_state_contrast.py",
+    "test_augment_reco_text_contrast_s144u1012.py",
     "test_build_insights_chart_text_contrast.py",
     "test_build_insights_sort_header_hover.py",
     "test_build_owned_next_s144u605.py",
@@ -746,6 +758,7 @@ _COVERED = {
     "test_session_hygiene_inert_contrast.py",
     "test_session_text_contrast.py",
     "test_settings_checkbox_hit_targets.py",
+    "test_state_word_contrast_s144u1013.py",
     "test_tab_bars_selected_state.py",
     "test_tft_active_match_theme_contrast.py",
     "test_tft_last_match_baseline_contrast.py",
@@ -1578,10 +1591,10 @@ def test_lobby_mains_recent_cell_reads_are_settled(
     assert running == [], f"{theme} {tab}: {running}"
 
 
-# The forty-five contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
+# The forty-seven contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
 # U-242, U-243, U-245, U-250, U-251, U-253, U-255, U-269, U-272, U-275,
 # U-277, U-278, U-279, U-280, U-281, U-288, U-293, U-295, U-296, U-297,
-# U-298, U-299, U-302, U-303, U-304, U-384):
+# U-298, U-299, U-302, U-303, U-304, U-384, U-1012, U-1013):
 # each one's _measure extra arguments after (mock_server, pw_browser, theme),
 # taken from its own constants (its first viewport, its first mode, the TFT
 # footer state, the mixed Session scenario, its first surface, its first size,
@@ -1589,6 +1602,7 @@ def test_lobby_mains_recent_cell_reads_are_settled(
 _CONTRAST = {
     "test_am_empty_line_contrast": ("mode", "vp"),
     "test_am_map_roster_state_contrast": (),
+    "test_augment_reco_text_contrast_s144u1012": (),
     "test_build_insights_chart_text_contrast": ("vp",),
     "test_champ_select_ban_phase_over_head_contrast": (),
     "test_champ_select_personal_build_contrast": (),
@@ -1624,6 +1638,7 @@ _CONTRAST = {
     "test_replay_match_row_text_contrast": (),
     "test_session_hygiene_inert_contrast": ("vp", "scenario"),
     "test_session_text_contrast": ("vp",),
+    "test_state_word_contrast_s144u1013": (),
     "test_tft_active_match_theme_contrast": ("mode",),
     "test_tft_last_match_baseline_contrast": (),
     "test_tft_last_match_merged_view": (),
@@ -1633,9 +1648,10 @@ _CONTRAST = {
     "test_user_builds_text_contrast": ("vp",),
     "test_zoi_debug_readout": ("vp",),
 }
-# The thirty-eight whose opener adds the sheet before its first interaction.
+# The forty whose opener adds the sheet before its first interaction.
 _CONTRAST_SHEETED = (
     "test_am_empty_line_contrast",
+    "test_augment_reco_text_contrast_s144u1012",
     "test_build_insights_chart_text_contrast",
     "test_champ_select_ban_phase_over_head_contrast",
     "test_champ_select_personal_build_contrast",
@@ -1667,6 +1683,7 @@ _CONTRAST_SHEETED = (
     "test_pgr_text_contrast",
     "test_replay_match_row_text_contrast",
     "test_session_hygiene_inert_contrast",
+    "test_state_word_contrast_s144u1013",
     "test_tft_active_match_theme_contrast",
     "test_tft_last_match_baseline_contrast",
     "test_tft_last_match_merged_view",
@@ -1678,6 +1695,8 @@ _CONTRAST_SHEETED = (
 # (S144-U-298: U-295 and U-296 also stop animations; the exact-sheet check
 # was red on the lane from their registration in cycle 289 until this map).
 _SHEET_EXTRA = {
+    "test_augment_reco_text_contrast_s144u1012": "animation: none !important;",
+    "test_state_word_contrast_s144u1013": "animation: none !important;",
     "test_tft_active_match_theme_contrast": "animation: none !important;",
     "test_tft_strip_hp_band_colour": "animation: none !important;",
 }
