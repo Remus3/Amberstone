@@ -23,11 +23,19 @@ game, match or player id is used. Icon requests are answered 404 so the
 test never reaches the DDragon CDN. The same read covers the 5-phase audit
 numbers: page and card sideways overflow, label / title font sizes,
 controls in the card.
+S144-Q-523: the drive waits for the answer it asked for, so a slow answer is
+tested and not missed. The held case keeps every rune answer back 1500 ms.
 """
+import pytest
+
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOUNT = "pgr-loadout-mount"
 _FAIL_TTL_MS = 30_000
+# The card's own requests. lol_descriptions.js asks the same route with a
+# back-off of its own, so its requests are not counted here.
+_MINE = ["/api/dictionary/runes", "pgr_loadout.js"]
 
 _TREES = (
     '[{"id": 8000, "name": "Precision", "icon": "perk-images/p.png",'
@@ -60,8 +68,9 @@ _READ = """(id) => {
 }"""
 
 # Render the card as last_match.js does (the loaded fixture payload) n times,
-# optionally with the page clock moved forward, then read it.
-_RENDER = """async ([id, n, skewMs]) => {
+# optionally with the page clock moved forward, then wait for the answer (the
+# clock stays moved until it is in: a failure is stamped when it lands).
+_RENDER = """async ([n, skewMs, mine]) => {
   const m = await import('/js/panels/pgr_loadout.js');
   const data = await (await fetch('/data/ui_mock/last_match_aram.json')).json();
   const realNow = Date.now;
@@ -71,7 +80,7 @@ _RENDER = """async ([id, n, skewMs]) => {
       m.renderPgrLoadout(data);
       await new Promise((r) => setTimeout(r, 30));
     }
-    await new Promise((r) => setTimeout(r, 300));
+    await window.__rcAllAnswered(...mine);
   } finally {
     Date.now = realNow;
   }
@@ -97,17 +106,25 @@ _AUDIT = """(id) => {
 }"""
 
 
-def test_pgr_loadout_retries_a_failed_rune_dictionary(mock_server, pw_browser):
+def _calls(page):
+    return page.evaluate("([part, by]) => window.__rcAsked(part, by)", _MINE)
+
+
+@pytest.mark.parametrize("hold_ms", [0, 1500], ids=["at_once", "held"])
+def test_pgr_loadout_retries_a_failed_rune_dictionary(
+        mock_server, pw_browser, hold_ms):
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
-    hits = {"runes": 0}
     current = {"runes": "fail"}
 
     def runes(route):
-        hits["runes"] += 1
-        if current["runes"] == "fail":
+        kind = current["runes"]
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
+        if kind == "fail":
             route.fulfill(status=500, content_type="application/json",
                           body='{"error": "read failed"}')
         else:
@@ -129,26 +146,28 @@ def test_pgr_loadout_retries_a_failed_rune_dictionary(mock_server, pw_browser):
             "(id) => { const h = document.getElementById(id);"
             " return h && !h.hidden && !!h.querySelector('.pld-card'); }",
             arg=_MOUNT, timeout=10_000)
-        page.wait_for_timeout(300)
+        page.evaluate("(mine) => window.__rcAllAnswered(...mine)", _MINE)
         failed = page.evaluate(_READ, _MOUNT)
-        hits_after_fail = hits["runes"]
+        hits_after_fail = _calls(page)
 
         # Inside the back-off: five renders, no new request.
-        page.evaluate(_RENDER, [_MOUNT, 5, 0])
+        page.evaluate(_RENDER, [5, 0, _MINE])
         backoff = page.evaluate(_READ, _MOUNT)
-        hits_in_backoff = hits["runes"]
+        hits_in_backoff = _calls(page)
 
-        # After the back-off: the route answers, the runes are named.
+        # After the back-off: the route answers, the runes are named. Held,
+        # the second render meets the first one's request still open.
         current["runes"] = "good"
-        page.evaluate(_RENDER, [_MOUNT, 1, _FAIL_TTL_MS + 1000])
+        page.evaluate(_RENDER, [2, _FAIL_TTL_MS + 1000, _MINE])
         landed = page.evaluate(_READ, _MOUNT)
-        hits_after_retry = hits["runes"]
+        hits_after_retry = _calls(page)
 
         # Kept: later renders do not ask again.
-        page.evaluate(_RENDER, [_MOUNT, 3, 10 * _FAIL_TTL_MS])
-        hits_kept = hits["runes"]
+        page.evaluate(_RENDER, [3, 10 * _FAIL_TTL_MS, _MINE])
+        hits_kept = _calls(page)
         audit = page.evaluate(_AUDIT, _MOUNT)
     finally:
+        page.unroute_all(behavior="ignoreErrors")
         page.close()
         ctx.close()
 
