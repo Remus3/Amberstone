@@ -271,7 +271,7 @@ def test_tft_ui_mock_round_feed_paints_board_and_lobby(mock_server, pw_browser):
         # RM-946: the chip line reads the game's item names, not the
         # client's "Component " category token.
         items = page.evaluate(_ITEMS_JS)
-        assert items[0] == "B.F. Sword / Guinsoo's Rageblade", items
+        assert items[0] == "B.F. Sword, Guinsoo's Rageblade", items
         assert not any("Component" in t for t in items), items
         lobby = page.evaluate(_LOBBY_JS)
         assert [r[0] for r in lobby] == _ROUND_LOBBY_HP

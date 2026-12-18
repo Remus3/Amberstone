@@ -69,8 +69,10 @@ _READ = """(state) => {
   const b = document.getElementById('csv-personal-build');
   const body = b.closest('.csv-card-body');
   const box = b.getBoundingClientRect();
+  // S144-U-1022 put each usual name in its own part, so the line that holds
+  // them is named here: both the line and its parts are read.
   const lines = [...b.querySelectorAll('*')]
-    .filter((e) => [...e.childNodes].some(
+    .filter((e) => e.matches('.pbw-usual-build') || [...e.childNodes].some(
       (n) => n.nodeType === 3 && n.textContent.trim()))
     .filter((e) => e.checkVisibility())
     .map((e) => {
@@ -154,7 +156,7 @@ def test_personal_build_card_shows_every_word(
     assert "items you win with (baseline" in got["head"], got["head"]
     boxes = [ln for ln in got["lines"] if not ln["inline"]]
     seen = {c for ln in boxes for c in ln["cls"].split()}
-    for want in ("pbw-head-sub", "pbw-usual-build", "pbw-row-name"):
+    for want in ("pbw-head-sub", "pbw-usual-build", "pbw-usual-item", "pbw-row-name"):
         assert want in seen, (want, sorted(seen))
     cut = [(ln["cls"], ln["text"], ln["cut"]) for ln in boxes
            if ln["cut"] > 0]

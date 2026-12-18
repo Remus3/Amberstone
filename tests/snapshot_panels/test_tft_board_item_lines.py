@@ -4,7 +4,7 @@ The TFT Active Match BOARD shows each unit's items whole (s144 lane uiux,
 S144-U-290, S144-U-291).
 
 A board chip (web/js/panels/active_match.js _amTftBoardNode) is the unit name
-on one line and its items joined by " / " below it. That line was one nowrap,
+on one line and its items joined by ", " (" / " before S144-U-1022) below it. That line was one nowrap,
 ellipsised line (web/css/panels/active_match.css .am-tft-unit-items) in a
 chip with 142 px of text at the baseline. S144-U-290 made it wrap, clamped
 at three lines, in a box reserving three item lines (212 px). Measured
@@ -51,7 +51,7 @@ _ROUND = (Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock"
           / "active_match_tft_round.json")
 
 _RECORDED_ITEMS = [
-    "B.F. Sword / Guinsoo's Rageblade", "no items", "no items",
+    "B.F. Sword, Guinsoo's Rageblade", "no items", "no items",
     "Guinsoo's Rageblade", "Bramble Vest", "no items", "no items",
 ]
 
@@ -211,7 +211,7 @@ def test_full_three_item_board_is_whole_at_the_baseline(
     # Whisper / Guinsoo's Rageblade", four lines each in a 142 px chip.
     m, _ = _measure(pw_browser, mock_server, 1920, 920,
                     _board(lambda i: _FULL_ITEMS))
-    want = " / ".join(_FULL_ITEMS)
+    want = ", ".join(_FULL_ITEMS)
     assert [u["text"] for u in m["units"]] == [want] * 10, m["units"]
     for u in m["units"]:
         _assert_whole(u, "1920x920 full board")
@@ -232,7 +232,7 @@ def test_a_chip_past_four_lines_is_whole_and_the_board_scrolls(
         _board(lambda i: _RADIANT_ITEMS if i == 0 else _FULL_ITEMS),
         scroll_end=True)
     first = m["units"][0]
-    assert first["text"] == " / ".join(_RADIANT_ITEMS), first
+    assert first["text"] == ", ".join(_RADIANT_ITEMS), first
     assert first["lines"] > 4, f"not a past-four-lines chip: {first}"
     for u in m["units"]:
         _assert_whole(u, "1920x920 radiant board")

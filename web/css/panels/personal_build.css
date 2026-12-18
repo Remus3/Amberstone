@@ -92,6 +92,13 @@
   color: var(--faint);
 }
 
+/* S144-U-1022: one inline-block per name, so the line breaks between names; a
+ * name wider than the card still wraps inside itself. */
+.pbw-usual-item {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .pbw-insight {
   font-size: var(--fs-xs);
   color: var(--text);

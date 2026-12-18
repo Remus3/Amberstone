@@ -63,8 +63,8 @@ def test_longest_served_names_paint_whole(mock_server, pw_browser):
     m, _ = _measure(pw_browser, mock_server, 1920, 920,
                     _board(lambda i: longest if i == 0 else restored))
     texts = [u["text"] for u in m["units"]]
-    assert texts[0] == " / ".join(longest), texts[0]
-    assert texts[1:] == [" / ".join(restored)] * 9, texts
+    assert texts[0] == ", ".join(longest), texts[0]
+    assert texts[1:] == [", ".join(restored)] * 9, texts
     for u in m["units"]:
         _assert_whole(u, "1920x920 own-row board")
     _assert_baseline_geometry(m)

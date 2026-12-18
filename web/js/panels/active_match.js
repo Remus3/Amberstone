@@ -1985,7 +1985,16 @@ function _amTftBoardNode(board, emptyText, asOf) {
     const items = document.createElement("div");
     items.className = "am-tft-unit-items";
     if (!u.items.length) items.classList.add("is-empty");
-    items.textContent = u.items.length ? u.items.join(" / ") : "no items";
+    // S144-U-1022: each item is one part with its own comma, so the line
+    // breaks between items, never inside a name that fits the tile.
+    if (!u.items.length) items.textContent = "no items";
+    u.items.forEach((it, i) => {
+      if (i) items.appendChild(document.createTextNode(" "));
+      const part = document.createElement("span");
+      part.className = "am-tft-unit-item";
+      part.textContent = i < u.items.length - 1 ? it + "," : it;
+      items.appendChild(part);
+    });
     items.setAttribute("aria-hidden", "true");
     li.appendChild(top);
     li.appendChild(items);

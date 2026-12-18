@@ -1,7 +1,7 @@
 # Live-half digests for web/css/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-c92f5d55a2a71b9bf8f1371fd8899cfb54a9fb7de342733a330d576f5cf7dfc7  web/css/panels/active_match.css
+ab9de8e7157fbea697ece7a9e36f99f3301598a01cc88e60dd5b92a37ea56996  web/css/panels/active_match.css
 
 49dbc9604d10dbfb33084465593f1132029e44892e58292004cb8a3577addb5c  web/css/panels/aram_balance.css
 
@@ -87,7 +87,7 @@ eaec5bc1f984bbdfe64bbaa52661829445c4fd8286e5d3573aa550fa4b0fb82c  web/css/panels
 
 1c55e0b85eeca522c9667959f24166795fe3b4c18b3aba88f8c8e70616896300  web/css/panels/perf_curve.css
 
-fc86a5a09ef0eb89cccdcaed837914fab6aec30255cb441e5dc6595ccb404063  web/css/panels/personal_build.css
+ff5062286d07e92fb6552d9fafd89398c2151dbba2a045b0c862446e5c25a098  web/css/panels/personal_build.css
 
 605e2f7d0b0e631d125ae85b8842454e420e7f1c330c20347f45613815e140b4  web/css/panels/personal_context.css
 

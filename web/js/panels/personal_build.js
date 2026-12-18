@@ -250,10 +250,13 @@ export function renderPersonalBuild(blockEl, payload) {
   if (usual.size) {
     const nameById = Object.create(null);
     for (const it of items) nameById[String(it.item_id)] = it.name || it.item_id;
+    // S144-U-1022: each name is one part with its own comma, so the line
+    // breaks between names, never inside one that fits the card.
     const names = (payload.most_common_build || [])
-      .map((id) => _esc(nameById[String(id)] || id));
+      .map((id, i, all) => `<span class="pbw-usual-item">${_esc(nameById[String(id)] || id)}`
+        + `${i < all.length - 1 ? "," : ""}</span>`);
     usualLine = `<div class="pbw-usual-build">`
-      + `<span class="pbw-usual-label">Usual</span> ${names.join(", ")}</div>`;
+      + `<span class="pbw-usual-label">Usual</span> ${names.join(" ")}</div>`;
   }
 
   const insight = _usualBuildInsight(payload);

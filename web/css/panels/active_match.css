@@ -609,6 +609,12 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
 #view-active-match .am-tft-unit-items.is-empty {
   font-style: italic;
 }
+/* S144-U-1022: one inline-block per item, so the line breaks between items; a
+ * name wider than the tile still wraps inside itself. */
+#view-active-match .am-tft-unit-item {
+  display: inline-block;
+  max-width: 100%;
+}
 #view-active-match .am-tft-lobby {
   list-style: none;
   margin: 0;
