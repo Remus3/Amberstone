@@ -1394,31 +1394,44 @@ function _ctlKey(kind, id) {
   return id ? kind + ":" + id : kind;
 }
 
-// True while a range thumb is under an active pointer drag. A rebuild mid-drag
+// The range input under an active pointer drag, or null. A rebuild mid-drag
 // would destroy the input the browser is tracking, which both kills the drag and
 // discards the in-progress value - so _renderMenu declines to repaint until the
 // pointer is released. Window-level release tracking (via _winOn/_winOff) because
 // the pointer routinely leaves the 42px row before it comes up.
-let _menuRangeBusy = false;
+let _menuRangeBusy = null;
+// RM-2220: a repaint was declined during the drag, so the drag's end owes it.
+let _menuRepaintOwed = false;
+
+// Only the drag's own slider ends it: pressing one slider blurs the one that had
+// focus, and that late blur must not end the new drag. The owed repaint waits one
+// turn, so the browser has finished the release (or the focus move) that ended
+// the drag and the repaint keeps the focus where it landed.
+function _endRangeDrag(input) {
+  if (_menuRangeBusy !== input) return;
+  _menuRangeBusy = null;
+  if (!_menuRepaintOwed) return;
+  setTimeout(() => {
+    if (_menuOpen()) _renderMenu(_menuEl);
+  }, 0);
+}
 
 function _installRangeBusy(input) {
   try {
     if (typeof input.addEventListener !== "function") return;
     input.addEventListener("pointerdown", () => {
-      _menuRangeBusy = true;
+      _menuRangeBusy = input;
       const clear = () => {
-        _menuRangeBusy = false;
         _winOff("pointerup", clear);
         _winOff("pointercancel", clear);
+        _endRangeDrag(input);
       };
       _winOn("pointerup", clear);
       _winOn("pointercancel", clear);
     });
     // A keyboard-driven range (arrow keys) never repaints the menu, but a blur
     // is still the honest end of any interaction with it.
-    input.addEventListener("blur", () => {
-      _menuRangeBusy = false;
-    });
+    input.addEventListener("blur", () => _endRangeDrag(input));
   } catch (_e) {
     // locked-down node: the rebuild guard degrades to "not busy", which is the
     // pre-existing behaviour and never worse than it.
@@ -1440,7 +1453,6 @@ function _captureMenuFocus(menu) {
     const st = Number(menu.scrollTop);
     return {
       key,
-      busy: _menuRangeBusy && a.type === "range",
       scrollTop: Number.isFinite(st) ? st : 0,
     };
   } catch (_e) {
@@ -1563,12 +1575,17 @@ function _menuPanelRow(menu, w) {
 // operator manages each one here (hide / reposition / opacity / scale).
 function _renderMenu(menu) {
   if (!menu) return;
+  // Never repaint out from under a live range drag: it would kill the drag and
+  // discard the in-progress value (same law as _applySettingsToDom, above).
+  // _endRangeDrag runs the repaint once the drag is over.
+  if (_menuRangeBusy) {
+    _menuRepaintOwed = true;
+    return;
+  }
+  _menuRepaintOwed = false;
   // Capture BEFORE the repaint - the focused node is about to be destroyed, so
   // only its stable data-ovx-ctl key survives (see _captureMenuFocus).
   const snap = _captureMenuFocus(menu);
-  // Never repaint out from under a live range drag: it would kill the drag and
-  // discard the in-progress value (same law as _applySettingsToDom, above).
-  if (snap && snap.busy) return;
   menu.innerHTML = "";
   const head = document.createElement("div");
   head.className = "ovx-menu-head";
