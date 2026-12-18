@@ -7,8 +7,9 @@ RM-1780 fixed 720 px and under).
 
 Measured before the fix (ui_mock mode=aram, headless Chromium, spell icons
 drawn): the row was a grid `14px 1fr auto auto`, so its meta column was what
-the spells and items left over, while the badge inside it is a fixed 200 px
-and the keystone strip a fixed 130 px. In the one-track 1200 px reflow the
+the spells and items left over, while the badge inside it was a fixed 200 px
+(a 200 px minimum since S144-U-878) and the keystone strip a fixed 130 px.
+In the one-track 1200 px reflow the
 meta was 51 px at 721, 90 at 760 and 130 at 800, and in the narrowest
 three-track layout 177 px at 1201: the badge (and at 721-760 the keystone
 strip) reached into the spells and items there (4 icons covered at 721, 3 at
@@ -32,10 +33,9 @@ Contract pinned here at 722 to 1920 wide, mode aram:
     the items go to a line of their own, 6 px under the meta's line, and
     the spells stay on the meta's line.
 """
-import sys
-
 import pytest
 
+from tests.snapshot_panels import _webfont_stub
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_champ_select_narrow_reflow import (
     _SETTLE,
@@ -55,6 +55,11 @@ _READ = """() => {
   const shown = (e) => getComputedStyle(e).display !== "none"
     && getComputedStyle(e).visibility !== "hidden"
     && e.getBoundingClientRect().width > 0;
+  const textW = (e) => {
+    const g = document.createRange();
+    g.selectNodeContents(e);
+    return g.getBoundingClientRect().width;
+  };
   const box = (e) => {
     const r = e.getBoundingClientRect();
     return {l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width,
@@ -80,6 +85,7 @@ _READ = """() => {
           .filter(shown).map((k) => ({
             cls: String(k.className).slice(0, 40), ...box(k),
             sw: k.scrollWidth, cw: k.clientWidth, n: k.textContent.length,
+            textW: textW(k),
             authW: parseFloat(getComputedStyle(k)
               .getPropertyValue("--csv-badge-w"))})) : [],
         spells: Array.from(row.querySelectorAll(".csv-build-spell"))
@@ -132,30 +138,35 @@ def _by(row):
     return {p["cls"]: p for p in row["parts"]}
 
 
-# RM-2041: whether the ui_mock label "Lethal Tempo (On-Hit)" fits its badge is
-# a text-width fact of the host, not of this layout. The badge is a fixed
-# --csv-badge-w (200 px) box with 10 px padding and a 1 px border, so 178 px of
-# content; the 21 characters in the RM-1078 stub face at 16 px with 0.04em
-# letter-spacing take 21 x (7.84 + 0.64) = 178.1 px at the fractional glyph
-# advances Windows draws, and scrollWidth reads 198 = clientWidth. The hosted
-# Linux runner draws the stub at whole-pixel advances (8 px), 181.4 px: CI runs
-# 42427610342 and 42427673121 read clientWidth 198 against scrollWidth 201 at
-# every size. A 500-unit stub (8 px at 16 px) on Windows reproduces exactly
-# that 198 / 201. So the label-fits pin holds on Windows, where it was measured;
-# on every host the layout claim behind it is checked: the badge keeps its
-# whole authored --csv-badge-w, so nothing in the row squeezes the label; the
-# token itself is the authored 200 px; and the label runs past its box by no
-# more than whole-pixel advances can add (rounding adds at most 0.5 px a
-# glyph: 10.5 px for these 21 characters, where the runner read 3 px), so a
-# bigger font or a longer label still fails off Windows.
-# web/css/panels/champ_select_view.css:2089 `--csv-badge-w: 200px;` (the
-# operator's 2026-05-23 130 -> 200 bump so full variant names read in full).
+# RM-2212: the badge's contract since S144-U-878 is a MINIMUM width: 200 px
+# (--csv-badge-w), growing to one line for a label that needs more while the
+# meta holds it, and wrapping inside (never eliding) past that. This file still
+# pinned the older fixed 200 px. That held on Windows only because the ui_mock
+# label "Lethal Tempo (On-Hit)" needs 200.1 px there: 21 characters of the stub
+# face at 16 px, 7.84 px advance + 0.64 px letter-spacing, + 22 px of padding
+# and border. The hosted Linux runner draws whole-pixel 8 px advances, so the
+# label needs 203.45 px and the badge grew to it, as designed (CI run
+# 50034256033, all 12 sizes; CI's driver and Chromium 159 pass on Windows).
+# The label is whole on every host, so that claim is no longer pinned on
+# Windows only (RM-2041).
+# web/css/panels/champ_select_view.css `--csv-badge-w: 200px;` and
+# `.csv-build-meta > .csv-build-badge`.
 _AUTHORED_BADGE_W = 200
-_ROUNDING_PX_PER_GLYPH = 0.5
+# 10 px padding + 1 px border on each side.
+_BADGE_EDGES = 22
 
 
-def _label_fits_is_pinned():
-    return sys.platform == "win32"
+def _check_badge(size, badge, meta):
+    assert "csv-build-badge" in badge["cls"], (size, badge)
+    assert abs(badge["authW"] - _AUTHORED_BADGE_W) < 0.5, (size, badge)
+    assert badge["n"] > 0 and badge["textW"] > 0, (size, badge)
+    # Never under the authored width (or its column, where that is narrower).
+    assert badge["w"] >= min(badge["authW"], meta["w"]) - 0.5, (size, badge)
+    # Wider only by what the label itself needs: a bigger pill is a defect.
+    need = badge["textW"] + _BADGE_EDGES
+    assert badge["w"] <= max(badge["authW"], need) + 0.5, (size, badge)
+    # The whole label is shown, never elided.
+    assert badge["cw"] + 0.5 >= badge["sw"], (size, badge)
 
 
 @pytest.mark.parametrize("size", _SIZES, ids=_IDS)
@@ -166,20 +177,24 @@ def test_meta_parts_stay_inside_the_meta(rows, size):
         for k in row["metaKids"]:
             assert k["l"] >= meta["l"] - 0.5, (size, k, meta)
             assert k["r"] <= meta["r"] + 0.5, (size, k, meta)
-        badge = row["metaKids"][0]
-        assert "csv-build-badge" in badge["cls"], (size, badge)
-        # The badge token is its authored width, and the badge is never
-        # narrower than it (every host).
-        assert abs(badge["authW"] - _AUTHORED_BADGE_W) < 0.5, (size, badge)
-        assert abs(badge["w"] - badge["authW"]) < 0.5, (size, badge)
-        # The label overruns its box by no more than whole-pixel advances
-        # add (every host) ...
-        assert badge["n"] > 0, (size, badge)
-        assert badge["sw"] <= badge["cw"] + 0.5 + (
-            _ROUNDING_PX_PER_GLYPH * badge["n"]), (size, badge)
-        # ... and on the measured host the whole label is shown, never elided.
-        if _label_fits_is_pinned():
-            assert badge["cw"] + 0.5 >= badge["sw"], (size, badge)
+        _check_badge(size, row["metaKids"][0], meta)
+
+
+@pytest.mark.parametrize("size", [_SIZES[0], _SIZES[7], _SIZES[-1]],
+                         ids=[_IDS[0], _IDS[7], _IDS[-1]])
+def test_a_label_over_200_px_grows_the_badge_inside_the_meta(
+        mock_server, pw_browser, monkeypatch, size):
+    """RM-2212: the hosted Linux widths, on every host. A 500-unit stub draws
+    the 8 px advance at 16 px on Windows; on Linux 8 px is already whole."""
+    monkeypatch.setattr(_webfont_stub, "ADVANCE", 500)
+    mock_server._store["data"] = {}
+    for row in _read(pw_browser, mock_server.url, size):
+        meta, badge = _by(row)["csv-build-meta"], row["metaKids"][0]
+        _check_badge(size, badge, meta)
+        # Anchor: the label really is over the minimum, and the pill grew.
+        assert badge["textW"] + _BADGE_EDGES > _AUTHORED_BADGE_W + 1, badge
+        assert badge["w"] > _AUTHORED_BADGE_W + 1, (size, badge)
+        assert badge["r"] <= meta["r"] + 0.5, (size, badge, meta)
 
 
 @pytest.mark.parametrize("size", _SIZES, ids=_IDS)
