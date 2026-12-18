@@ -3,7 +3,7 @@
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
 ab9de8e7157fbea697ece7a9e36f99f3301598a01cc88e60dd5b92a37ea56996  web/css/panels/active_match.css
 
-49dbc9604d10dbfb33084465593f1132029e44892e58292004cb8a3577addb5c  web/css/panels/aram_balance.css
+4ce1e43e71e9bec09ea9590f8256c8a71dfd3a8ba10f4e599a9245f1b0b15ff6  web/css/panels/aram_balance.css
 
 a9d8eb79d7fcf71b4a4a577e00ea31d19a75f2a5d3b5d485e4e3babfecdbb6dc  web/css/panels/augment_reco.css
 

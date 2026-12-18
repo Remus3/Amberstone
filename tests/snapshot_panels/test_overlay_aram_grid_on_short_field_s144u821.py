@@ -105,7 +105,8 @@ def test_a_populated_aram_grid_overlaps_no_widget_on_a_short_field(
         g = shown.get(GRID)
         assert g, f"the ARAM grid is not displayed at {w}x{h}: {res}"
         # A populated grid, not the 62 px failure line.
-        assert g["b"] - g["t"] > 300 * res["z"], g
+        # S144-U-1025: these rows are compact here, 267 px in all.
+        assert g["b"] - g["t"] > 200 * res["z"], g
         assert g["l"] >= -0.5 and g["t"] >= -0.5 and g["r"] <= res["iw"] + 0.5 \
             and g["b"] <= res["ih"] + 0.5, f"grid off the {w}x{h} window: {g}"
         hits = sorted(k for k, v in shown.items()

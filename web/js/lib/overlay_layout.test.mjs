@@ -278,6 +278,30 @@ test("only the ARAM grid is a room-capped widget", () => {
   assert.deepStrictEqual([...ROOM_IDS], ["w-arambalance"]);
 });
 
+// S144-U-1025: compact rows only while the full rows run past the room cap.
+test("_fitTight marks a box whose full content runs past its cap, and only then", () => {
+  const { _fitTight } = _internals;
+  const box = (full, cap, { hidden = false, tight = false } = {}) => {
+    const attrs = new Set(tight ? ["data-ovx-tight"] : []);
+    return {
+      attrs,
+      classList: { contains: (c) => hidden && c === "ovx-hidden" },
+      setAttribute: (k) => attrs.add(k),
+      removeAttribute: (k) => attrs.delete(k),
+      clientHeight: cap,
+      // Compact rows take less room, so a fit read while they are on is not
+      // the question: the mark must come off before the measure.
+      get scrollHeight() { return attrs.has("data-ovx-tight") ? cap : full; },
+    };
+  };
+  const run = (...a) => { const b = box(...a); return [_fitTight(b), b.attrs.size]; };
+  assert.deepStrictEqual(run(568, 477), [true, 1]);
+  assert.deepStrictEqual(run(568, 477, { tight: true }), [true, 1]);
+  assert.deepStrictEqual(run(435, 435, { tight: true }), [false, 0]);
+  assert.deepStrictEqual(run(436, 435), [false, 0]); // rounding, not overflow
+  assert.deepStrictEqual(run(568, 477, { hidden: true, tight: true }), [false, 0]);
+});
+
 test("S144-U-977: only a record that adds or removes an element schedules a re-place", () => {
   const { _recordMovesElements } = _internals;
   const text = { nodeType: 3 };

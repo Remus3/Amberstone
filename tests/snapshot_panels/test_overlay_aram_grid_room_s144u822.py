@@ -32,7 +32,8 @@ Contract, headless Chromium, the real overlay page, the grid populated:
   2. on every field (design and the three S144-U-821 short fields) the
      overlay cap is exactly the room above the nearest bottom-row cue it
      spans less 12 px, never under 320, and the heavy roster's box ends
-     there (red at HEAD: cap 320, room 478 at design);
+     above that cue with no row left under a scroll (red at HEAD: cap 320,
+     room 478 at design; the compact rows of S144-U-1025 made it fit);
   3. a cue the operator drops under the grid re-caps it at once, and a cue
      the operator hides frees its room;
   4. the dashboard grid keeps its 320 px cap.
@@ -161,9 +162,8 @@ def test_the_overlay_cap_is_the_room_above_the_bottom_row(
         assert g["maxh"] == pytest.approx(int(want), abs=1), (
             f"overlay cap {g['maxh']} != room {want} at {w}x{h}: {crossed}")
         assert g["maxh"] >= H_FLOOR, g
-        # The heavy roster overflows any room here, so the box fills its cap
-        # and ends GAP above the nearest cue it spans.
-        assert g["sh"] > g["ch"], g
+        # S144-U-1025: the heavy roster takes the compact rows and fits.
+        assert g["sh"] <= g["ch"] + 1, g
         assert g["bottom"] <= min(crossed.values()) - GAP + 0.5, (g, crossed)
         assert g["bottom"] <= res["ih"] / res["z"] + 0.5, (g, res["ih"])
     finally:

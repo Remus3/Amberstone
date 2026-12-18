@@ -375,11 +375,12 @@ function _placedBoxes(id, W, H, z) {
 // it is placed now. Called by _applyPos for the widget itself and, after any
 // other widget moves, for every room widget, so a cue dropped under the grid
 // re-caps it at once.
-function _applyRoom(el, w) {
+function _applyRoom(el, w, refit) {
   if (!el || !w) return;
   const p = _posFor(w);
   if (el.dataset.ovxAnchor !== "top") {
     el.style.removeProperty("--ovx-roomh");
+    el.removeAttribute("data-ovx-tight");
     return;
   }
   const z = _bodyZoom() || 1;
@@ -390,14 +391,33 @@ function _applyRoom(el, w) {
   const avail = H - c.y - 16;
   const room = _roomBelow(c.x, c.x + p.w * s, c.y, _placedBoxes(w.id, W, H, z));
   const cap = Math.max(w.h * s, Math.min(avail, room === null ? avail : room));
-  el.style.setProperty("--ovx-roomh", Math.floor(cap / s) + "px");
+  const roomh = Math.floor(cap / s) + "px";
+  const moved = el.style.getPropertyValue("--ovx-roomh") !== roomh;
+  if (moved) el.style.setProperty("--ovx-roomh", roomh);
+  if (refit || moved) _fitTight(el);
 }
 
-function _refreshRooms() {
+// S144-U-1025: rows past the room cap are rows the player never sees (the field
+// is click-through), so a room widget whose content runs past its cap takes the
+// compact rows its sheet paints under [data-ovx-tight]
+// (web/css/panels/aram_balance.css). Measured from scratch each time, so the
+// full rows come back as soon as they fit. 1 px of slack absorbs the rounding
+// of scrollHeight against clientHeight.
+function _fitTight(el) {
+  el.removeAttribute("data-ovx-tight");
+  if (el.classList.contains("ovx-hidden")) return false;
+  if (!(el.scrollHeight - el.clientHeight > 1)) return false;
+  el.setAttribute("data-ovx-tight", "");
+  return true;
+}
+
+// `placed` is the widget _applyPos just placed: a room widget re-fits its rows
+// when it is the one placed, or when the move of another changed its cap.
+function _refreshRooms(placed) {
   for (const w of WIDGETS) {
     if (!ROOM_IDS.has(w.id)) continue;
     const el = document.querySelector(w.sel);
-    if (el && el.dataset.ovxId === w.id) _applyRoom(el, w);
+    if (el && el.dataset.ovxId === w.id) _applyRoom(el, w, el === placed);
   }
 }
 
@@ -857,7 +877,7 @@ function _applyPos(el, p) {
   el.classList.toggle("ovx-hidden", p.hidden || p.modeOff === true || p.phaseOff === true);
   if (isTall) _fitDropGroups(el);
   // S144-U-822: this widget, or one placed under it, may change a room cap.
-  _refreshRooms();
+  _refreshRooms(el);
 }
 
 function _bodyZoom() {
@@ -1250,7 +1270,9 @@ function _placeAll() {
     _makeHandle(el, w);
     _makeHideMenu(el, w);
     _makeHotkeyHint(el, w);
-    if (TALL_IDS.has(w.id)) _watchTall(el, w);
+    // S144-U-1025: the room widget re-fits its rows the same way, before the
+    // frame that would paint a new roster past the cap.
+    if (TALL_IDS.has(w.id) || ROOM_IDS.has(w.id)) _watchTall(el, w);
   }
 }
 
@@ -1930,6 +1952,7 @@ export const _internals = {
   _tallFloorTop,
   ROOM_IDS,
   _roomBelow,
+  _fitTight,
   _fitDropGroups,
   _dropOrder,
   _dropsFirstAt,

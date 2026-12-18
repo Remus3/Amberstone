@@ -150,6 +150,22 @@
 #aram-balance-panel .ab-chip.ab-good::before { border-bottom: 7px solid var(--good); }
 #aram-balance-panel .ab-chip.ab-bad::before  { border-top: 7px solid var(--bad); }
 
+/* S144-U-1025: compact rows, in-game overlay only. overlay_layout.js _fitTight
+ * stamps data-ovx-tight while the full rows run past the room cap: that field
+ * is click-through, so a row under the scroll is a row the player never sees.
+ * The chip box and the vertical pads go; every word, size, ink and triangle
+ * stays, and the chips stand --space-3 apart in place of the box. A one-line
+ * row is 22 px, not 40, and more chips fit beside the name.
+ * Pin: tests/snapshot_panels/test_overlay_aram_grid_tight_rows_s144u1025.py. */
+#aram-balance-panel[data-ovx-tight] .ab-grid { gap: 2px; }
+#aram-balance-panel[data-ovx-tight] .ab-row {
+  row-gap: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+#aram-balance-panel[data-ovx-tight] .ab-deltas { gap: 0 var(--space-3); }
+#aram-balance-panel[data-ovx-tight] .ab-chip { padding: 0; border: 0; }
+
 #aram-balance-panel .ab-neutral {
   font-size: var(--fs-xs);
   color: var(--text-faint);

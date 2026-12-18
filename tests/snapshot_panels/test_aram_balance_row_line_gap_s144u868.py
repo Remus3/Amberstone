@@ -30,6 +30,8 @@ S144-U-746 roster on both surfaces:
      each surface (an empty set would pass vacuously);
   3. every one-line row keeps its height (40px) and its 8px name-to-chips
      column gap: the change only touches wrapped rows.
+S144-U-1025: the overlay case gives the grid room for its full rows
+(FULL_ROWS); short of room it paints compact ones.
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ import pytest
 
 from tests.snapshot_panels.test_aram_balance_display_names_s144u746 import (
     _ROSTER,
+    FULL_ROWS,
     _open,
 )
 
@@ -67,7 +70,8 @@ _ROWS = """
 
 
 def _rows(pw_browser, mock_server, overlay):
-    ctx, page, errors, _ = _open(pw_browser, mock_server, overlay=overlay)
+    ctx, page, errors, _ = _open(pw_browser, mock_server, overlay=overlay,
+                                 layout=FULL_ROWS if overlay else None)
     try:
         page.wait_for_function(
             "document.querySelectorAll('#aram-balance-panel .ab-row').length"
