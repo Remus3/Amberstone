@@ -99,13 +99,15 @@ def _evolve(base, i):
     return d
 
 
-def _open(pw_browser, mock_server, family, swap=None):
+def _open(pw_browser, mock_server, family, swap=None, index_after=0):
     """The real overlay page fed by an envelope stream. SWAP(i, envelope) may
-    rewrite envelope I (the positive control's champion change). Returns
-    (ctx, page, errors, sent) where sent["n"] counts envelopes served."""
+    rewrite envelope I (the positive control's champion change). INDEX_AFTER
+    holds champions_index.json back until that many envelopes are served.
+    Returns (ctx, page, errors, sent) where sent["n"] counts envelopes served."""
     base = _base(family)
     mock_server._store["data"] = base
     sent = {"n": 0}
+    held = []
 
     def stream(route):
         sent["n"] += 1
@@ -116,6 +118,8 @@ def _open(pw_browser, mock_server, family, swap=None):
                       headers={"Content-Type": "text/event-stream",
                                "Cache-Control": "no-cache"},
                       body=f"retry: {_RETRY_MS}\ndata: {json.dumps(env)}\n\n")
+        while held and sent["n"] >= index_after:
+            held.pop().continue_()
 
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 1080})
     page = ctx.new_page()
@@ -123,12 +127,18 @@ def _open(pw_browser, mock_server, family, swap=None):
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/state-stream*", stream)
+    if index_after:
+        page.route("**/champions_index.json*", lambda route: held.append(route))
     page.goto(mock_server.url + "/?overlay=1", wait_until="domcontentloaded",
               timeout=15_000)
     page.wait_for_function(
         "() => document.body.classList.contains('ovx-ready')",
         timeout=15_000)
     page.wait_for_function(_LIVE[family], timeout=15_000)
+    if family in LEAGUE:
+        # The sub line goes live on the first envelope; the fight-model strip
+        # also needs champions_index.json, so it can mount an envelope later.
+        page.wait_for_selector("#ovds-armor", timeout=15_000)
     page.mouse.move(0, 0)
     page.keyboard.press("Shift")  # keyboard modality, as a Tab user has
     return ctx, page, errors, sent
@@ -283,6 +293,22 @@ def test_the_open_launcher_menu_survives_the_stream(
     assert removed == [], f"{family}: the stream rebuilt the menu: {removed}"
     assert lost == [], f"{family}: the stream took focus off the menu: {lost}"
     assert still_open, f"{family}: the stream closed the launcher menu"
+
+
+@pytest.mark.parametrize("family", LEAGUE)
+def test_the_field_is_read_whole_when_the_champion_index_lands_late(
+        family, mock_server, pw_browser):
+    """The fight-model strip needs the champion index, which races the first
+    envelope on every page load. Forced late here, so _open must wait for the
+    strip and never hand a test a field that is still missing its knobs."""
+    ctx, page, errors, sent = _open(pw_browser, mock_server, family, index_after=3)
+    try:
+        kinds = page.evaluate(_KINDS)
+        served = sent["n"]
+    finally:
+        _close(ctx, page, errors)
+    assert set(kinds) >= OVERLAY_KINDS, (family, OVERLAY_KINDS - set(kinds))
+    assert served >= 3, ("the index was not held back", served)
 
 
 def test_a_typed_knob_value_survives_the_stream(mock_server, pw_browser):
