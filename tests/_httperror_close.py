@@ -47,7 +47,7 @@ def close_httperrors_between_tests():
     tracker = Tracker()
     tracker.install()
     try:
-        yield
+        yield tracker
     finally:
         tracker.uninstall()
         tracker.close_all()

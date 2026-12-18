@@ -76,6 +76,15 @@ def _kill(pid):
         p.wait(10)
 
 
+def _end(proc):
+    """End a child of this test through its Popen, so the object knows it is gone."""
+    try:
+        proc.kill()
+        proc.wait(30)
+    finally:
+        proc.stdout.close()
+
+
 @contextlib.contextmanager
 def _child(code, *argv):
     """Run python -c code; yield (proc, first stdout line); always reaped."""
@@ -84,8 +93,7 @@ def _child(code, *argv):
         line = proc.stdout.readline().strip()
         yield proc, line
     finally:
-        _kill(proc.pid)
-        proc.stdout.close()
+        _end(proc)
 
 
 def _short_budgets(tmp_path, **over):
@@ -428,8 +436,7 @@ def _serve(tmp_path, *extra):
         assert ready.exists(), "the fake loop never became ready"
         yield json.loads(ready.read_text(encoding="ascii"))
     finally:
-        _kill(proc.pid)
-        proc.stdout.close()
+        _end(proc)
 
 
 def test_fake_loop_serves_the_live_client_routes_over_http(tmp_path):

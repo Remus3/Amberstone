@@ -164,6 +164,7 @@ def _reap(pid, ctime, proc, job=None):
         proc.kill()
     if job is not None:
         job.close(kill=True)
+    proc.wait(timeout=15)
 
 
 @win_only
@@ -263,6 +264,7 @@ def test_kill_tree_without_a_job_is_the_old_taskkill_path(tmp_path):
     finally:
         if proc.poll() is None:
             proc.kill()
+            proc.wait(timeout=15)
 
 
 def test_adopt_refuses_a_stand_in_without_a_process_handle():
