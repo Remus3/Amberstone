@@ -108,10 +108,11 @@ def test_a_variable_use_runs_the_late_pass(tmp_path):
     assert _names(gate._late_targets(shape, caller)) == ["rc"]
 
 
-@pytest.mark.parametrize("unit", ["$G log -n 1 ", "F=-n; git commit $F; ",
-                                  "G=git; $G commit -n; sudo -u $G $G "
-                                  "commit -n; ", "$a $b $c "])
-def test_many_variable_uses_stay_cheap(unit, tmp_path):
+@pytest.mark.parametrize(("unit", "small"), [
+    ("$G log -n 1 ", 4750), ("F=-n; git commit $F; ", 4750),
+    ("G=git; $G commit -n; sudo -u $G $G commit -n; ", 2375),
+    ("$a $b $c ", 4750)])
+def test_many_variable_uses_stay_cheap(unit, small, tmp_path):
     """The late pass stays linear in the command length. Read as the
     19000/4750 character time ratio (s199 measured 3.0-4.2 over the four
     units; linear about 4, quadratic about 16), bound 8, not a seconds bar:
@@ -119,7 +120,11 @@ def test_many_variable_uses_stay_cheap(unit, tmp_path):
     and failed on any slow box with no slowdown in the gate. A big run under
     50 ms is cheap whatever its ratio (timer noise). A uniform slowdown the
     ratio cannot see is held by an absolute ceiling well under the Stop
-    hook's 30 s timeout (ops/claude_settings.example.json)."""
+    hook's 30 s timeout (ops/claude_settings.example.json).
+
+    The third unit's linear cost is by far the largest, so it hides a
+    quadratic one longest: its SMALL run is 2375 characters. The bound is
+    twice the size step for every unit (8 for 4750, 16 for 2375)."""
     caller, _rc_common = _repos(tmp_path)
 
     def run(size):
@@ -127,6 +132,7 @@ def test_many_variable_uses_stay_cheap(unit, tmp_path):
         assert len(command) <= gate.COMMAND_PARSE_MAX
         return lambda: gate._bypass_targets(command, caller)
 
-    t_small, t_big = best_pair(run(4750), run(19000))
+    t_small, t_big = best_pair(run(small), run(19000))
     assert t_big < min(fleet_test_guard.budget(15.0), 25.0), (t_small, t_big)
-    assert t_big < 0.05 or scaling_ratio(t_small, t_big) < 8.0, (t_small, t_big)
+    bound = 2 * 19000 / small
+    assert t_big < 0.05 or scaling_ratio(t_small, t_big) < bound, (t_small, t_big)
