@@ -574,19 +574,30 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         brawl: "brawl", tft: null, client: null,
       };
       const mode = modeMap[modeTag] || null;
+      // S144-U-1041: the button and its footer text are hidden on every view,
+      // so the toast says the run started and how it ended. The bound covers
+      // the body read and sits past the route's own 30 s.
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 35000);
+      let said = "Analyze Now gave no result";
+      _sayInToast("Analyze Now is running", false);
       try {
         const body = mode ? { mode } : {};
         const resp = await fetch("/api/analyze", {
           method: "POST",
+          signal: ctl.signal,
           headers: { "Content-Type": "application/json", ...(localStorage.getItem("rc_dash_token") ? {"X-RC-Token": localStorage.getItem("rc_dash_token")} : {}) },
           body: JSON.stringify(body),
-        });
-        releaseBody(resp); if (resp.ok) {  // RM-2174: the reply is never read
+        }).then(releaseUnlessOk);  // RM-2174
+        if (resp.ok) {
           refreshEnv();  // surface last_run_ago
+          said = _analyzeOutcome(await resp.json()) || said;
         }
       } catch (_e) {
         // non-fatal; env poll will catch up
       } finally {
+        clearTimeout(timer);
+        _sayInToast(said, true);
         setTimeout(() => { ANLZ.btn.disabled = false; }, 1500);
       }
     });
@@ -8910,7 +8921,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       _resetSavedPrefs();
       return;
     }
-    // A triggers the ANALYZE NOW footer button - quick kickoff.
+    // A triggers the ANALYZE NOW footer button - quick kickoff. The button is
+    // hidden; the toast says what the run did (S144-U-1041).
     if ((e.key === "a" || e.key === "A") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (_letterShortcutsYield(e.target)) return;
       const btn = el("analyze-now");
@@ -9018,8 +9030,27 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         <div><kbd>?</kbd> or <kbd>H</kbd> show this</div>
       `;
     }
+    _showToast(toast, true);
+  }
+  // Plain words in the same toast, so it never covers the shortcuts list or is
+  // covered by it. Without `fades` they stay until the next words.
+  function _sayInToast(words, fades) {
+    const toast = _keybindsToast();
+    toast.textContent = words;
+    _showToast(toast, fades);
+  }
+  // POST /api/analyze answers one mode's summary, or {per_mode: {...}} where a
+  // mode may carry `error`, or `skipped` (it has no store). "" = nothing ran.
+  function _analyzeOutcome(reply) {
+    const runs = Object.values((reply && reply.per_mode) || [reply]);
+    if (!runs.some((r) => r && !r.error && !r.skipped)) return "";
+    return runs.some((r) => !r || r.error)
+      ? "Analyze Now is done, but not for every mode" : "Analyze Now is done";
+  }
+  function _showToast(toast, fades) {
     toast.classList.add("show");
     clearTimeout(toast._t);
+    if (!fades) return;
     toast._t = setTimeout(() => {
       toast.classList.remove("show");
       toast._t = setTimeout(() => { toast.textContent = ""; }, 250);

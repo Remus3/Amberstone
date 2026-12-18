@@ -9690,3 +9690,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit: nothing drawn changes (no CSS, no markup). STRUCTURE, TYPOGRAPHY, HIT-TARGETS and HIERARCHY are unchanged; ASCII - none added.
 - Guard: tests/snapshot_panels/test_coach_choice_hotkey_needs_a_shown_choice_s144u1040.py.
 - Reverses if: a dashboard view shows the chips again (the key then acts there by itself).
+
+### S144-U-1041 (s144 uiux cycle 967, 2026-12-18) - the A shortcut says what Analyze Now did
+
+- Found while following up S144-U-1040: does A also act on something that is not on screen?
+- Defect (headless, ui_mock): A clicks #analyze-now, which is hidden on every view, as is the footer text that names the run (operator request 2026-04-29). On all eleven views and the overlay the press sent POST /api/analyze and no word about it appeared, whether the run ended, failed or never answered.
+- Fix, web/js/main.js: the shortcuts toast says "Analyze Now is running" until the reply lands, then "is done", "is done, but not for every mode" (a mode failed) or "gave no result", and fades. The page now reads the reply, and stops waiting after 35 s; the server route itself stops after 30 s.
+- Ruling: A stays. The request hid the button and kept it wired, the shortcuts list names the key, and it is the page's only way to start a run. So this is not the Alt+1 / 2 / 3 case, where the key acted on a choice another window shows. The button stays hidden.
+- Wording: "gave no result", not "failed", because the analyzer may still be working when the page or the route stops waiting. A mode that has no match store is skipped, not failed.
+- Rejected: a second toast (it would sit on top of the shortcuts list in the same corner), and showing the button or footer text again (the operator hid them).
+- 5-phase audit (headless, 1920x920, 923x1280, 960x460, 360x640, 320x256): STRUCTURE - the longest words are whole inside the window. TYPOGRAPHY - 16 px. HIT-TARGETS - none, the toast takes no pointer. ASCII - none added. HIERARCHY - no style changed; the toast is a status region, so the words are also spoken.
+- Guard: tests/snapshot_panels/test_analyze_now_says_what_it_did_s144u1041.py.
+- Reverses if: the operator shows the button and its footer text again (they then say it), or retires the key.
