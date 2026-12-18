@@ -83,11 +83,31 @@ test("a blank phase with the feed up is the match, for as long as the feed answe
 
 test("a definite phase is returned as it is, feed or not, and garbage is blank", () => {
   arm();
-  for (const phase of ["InProgress", "Reconnect", "ChampSelect", "EndOfGame", "None", "Future"]) {
+  for (const phase of ["InProgress", "ChampSelect", "EndOfGame", "None", "Future"]) {
     assert.strictEqual(liveMatchPhase(st({ phase }, FEED), T0 + 1), phase);
     assert.strictEqual(liveMatchPhase(st({ phase }, {}), T0 + 1), phase);
   }
   for (const junk of [null, undefined, 7, "x", {}]) {
     assert.strictEqual(liveMatchPhase(junk, T0 + 1), "");
+  }
+});
+
+// S144-U-1009: the match is still running in "Reconnect"; the feed says whether
+// the operator is in it.
+test("Reconnect is the match while the feed answers or is bridged, then itself", () => {
+  const at = (lc, mode, now) => liveMatchPhase(st({ phase: "Reconnect" }, lc, mode), now);
+  for (const mode of FEED_MODE_KEYS) {
+    noteLiveFeed(st({ phase: "Lobby" }, {}), T0);
+    assert.strictEqual(at({}, mode, T0), "Reconnect", "no feed seen in this match");
+    assert.strictEqual(at(FEED, mode, T0), "InProgress", mode);
+    arm(mode);
+    noteLiveFeed(st({ phase: "Reconnect" }, {}, mode), T0 + 1);
+    assert.strictEqual(at({}, mode, T0 + FEED_HOLD_MS - 1), "InProgress", mode);
+    assert.strictEqual(at({}, mode, T0 + FEED_HOLD_MS), "Reconnect", mode);
+    assert.strictEqual(at({}, mode === "sr" ? "aram" : "sr", T0 + 1), "Reconnect", "another mode");
+  }
+  // No :2999 feed to ask: active_match.js amTftReconnectPhase reads the TFT client.
+  for (const mode of ["tft", "client", null]) {
+    assert.strictEqual(at(FEED, mode, T0 + 1), "Reconnect", String(mode));
   }
 });

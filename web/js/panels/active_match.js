@@ -1584,6 +1584,19 @@ export function amStickyPhase(memo, mode, phase) {
   return ph;
 }
 
+/**
+ * S144-U-1009: the LCU phase a TFT game renders by. "Reconnect" is still the
+ * match, and TFT has no :2999 feed to say whether the operator is in it, so the
+ * server's tft_live block answers: the TFT client is up and the match is live.
+ * The League modes get this from live_directive_gate.js liveMatchPhase.
+ */
+export function amTftReconnectPhase(mode, phase, payload) {
+  if (phase !== "Reconnect" || String(mode || "").toLowerCase() !== "tft") return phase;
+  const t = payload && payload.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return phase;
+  return t.live_api === true || t.source === "tft_standalone" ? "InProgress" : phase;
+}
+
 const _AM_PHASE_MEMO = {};
 
 // S144-U-830: the #am-sub line between games (any LCU phase but InProgress).
@@ -2111,7 +2124,8 @@ export function renderActiveMatch(payload, ctx) {
 
   // S134 T1: a live game with no :2999 feed (TFT, or a mode RC has not
   // resolved) gets the honest no-feed panes instead of the League scaffold.
-  const fb = amLiveFallbackModel(mode, amStickyPhase(_AM_PHASE_MEMO, mode, phase), p);
+  const fb = amLiveFallbackModel(mode,
+    amStickyPhase(_AM_PHASE_MEMO, mode, amTftReconnectPhase(mode, phase, p)), p);
   if (fb) {
     _amRenderLiveFallback(fb, p, ctx);
     return;
@@ -2155,7 +2169,9 @@ export function renderActiveMatch(payload, ctx) {
   // one. Treat anything other than phase=InProgress as "between games"
   // and clear the coach panes so the operator isn't misled.
   const isLive = (phase === "InProgress");
-  if (!isLive) clearItemOverrides();  // D3: drop per-match item overrides between games
+  // D3: drop per-match item overrides between games. S144-U-1009: Reconnect is
+  // the same match, so they stay.
+  if (!isLive && phase !== "Reconnect") clearItemOverrides();
 
   const sub = _AM.sub();
   if (sub) {
@@ -2198,6 +2214,7 @@ export function renderActiveMatch(payload, ctx) {
       _amPaintCall(call, [["RIGHT NOW",
         phase === "ChampSelect" ? "champ select - no in-game prompts yet"
         : phase === "GameStart" ? "loading screen - game starts soon"
+        : phase === "Reconnect" ? "reconnecting - no in-game prompts yet"
         : "no in-game session - waiting for next game", null]]);
       return;
     }

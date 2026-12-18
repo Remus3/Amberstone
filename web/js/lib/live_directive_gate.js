@@ -133,8 +133,13 @@ function _feedFresh(nowMs) {
 // proof of a match, so only a fresh block bridges it; past FEED_HOLD_MS the
 // row is no claim again, and no next match can start inside it.
 function _blinkHeld(state, nowMs) {
-  return !!state && typeof state === "object" && state.mode_key === _feedSeenMode
-    && _blankPhase(state) && _feedFresh(nowMs);
+  return !!state && typeof state === "object" && _blankPhase(state)
+    && _feedBridged(state, nowMs);
+}
+
+// This mode's feed answered under FEED_HOLD_MS ago, in this match.
+function _feedBridged(state, nowMs) {
+  return state.mode_key === _feedSeenMode && _feedFresh(nowMs);
 }
 
 /**
@@ -143,6 +148,8 @@ function _blinkHeld(state, nowMs) {
  * session" and dropped their item overrides. In a :2999 mode a blank phase is
  * "InProgress" while the feed answers or is held; a definite phase is returned
  * as it is. TFT has no feed here: active_match.js amStickyPhase holds it.
+ * S144-U-1009: "Reconnect" is the one definite phase that asks the feed too. The
+ * match is still running, so a feed that answers means the operator is in it.
  * Guards: live_feed_blank_phase_hold.test.mjs, tests/snapshot_panels/
  * test_live_feed_and_phase_drop_together_s144u1007.py.
  *
@@ -152,10 +159,11 @@ function _blinkHeld(state, nowMs) {
  */
 function liveMatchPhase(state, nowMs = Date.now()) {
   if (!state || typeof state !== "object") return "";
-  if (!_blankPhase(state)) return state.lcu.phase;
+  const phase = _blankPhase(state) ? "" : state.lcu.phase;
+  if (phase && phase !== "Reconnect") return phase;
   const up = FEED_MODE_KEYS.indexOf(state.mode_key) !== -1
-    && (_isNonEmptyObject(state.liveclient) || _blinkHeld(state, nowMs));
-  return up ? "InProgress" : "";
+    && (_isNonEmptyObject(state.liveclient) || _feedBridged(state, nowMs));
+  return up ? "InProgress" : phase;
 }
 
 /**

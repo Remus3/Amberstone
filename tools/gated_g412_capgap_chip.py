@@ -35,9 +35,10 @@ Facts measured at source (s144 lane gated c72) that shape the check:
   call otherwise, so the chip keeps its LAST paint (a post-game page can still
   show the previous game's gap). Only a capture inside a live game counts, and
   live here is ``/api/state`` ``lcu.phase == "InProgress"`` exactly. The client
-  also paints through a blank phase while the feed answers or is held
-  (``live_directive_gate.js liveMatchPhase``, S144-U-1007), but such a capture
-  has no phase to prove the game by, so it stays NO_GAME (S144-T-2066).
+  also paints through a blank phase (S144-U-1007) or ``Reconnect`` (S144-U-1009)
+  while the feed answers or is held (``live_directive_gate.js liveMatchPhase``),
+  but neither phase proves the operator is in the game, so such a capture stays
+  NO_GAME (S144-T-2066).
 
 Sub-commands (READ-ONLY: reads the files named; no network, no write, no tick):
 
