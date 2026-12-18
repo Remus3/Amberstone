@@ -9568,3 +9568,21 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (old scripts against new, en-US and de-DE, 1920 / 1280 / 923 x 920, the four surfaces): STRUCTURE - every measured box is the same, page overflow 0. TYPOGRAPHY - sizes unchanged, 16 px or more. HIT-TARGETS - no control touched. ASCII - no non-ASCII byte added, and the Swedish no-break space and minus no longer reach the page. HIERARCHY - unchanged. No page errors.
 - Also: the live-half digests of js_panels were re-captured.
 - Reverses if: the dashboard is translated (then one shared formatter should follow the page's language, not the browser's).
+
+### S144-U-1028 (s144 uiux cycle 957, 2026-12-18) - a count of one never reads as a plural
+
+- Found by: a scan of web/js for a value joined to a fixed plural noun, a class this ledger had only met one panel at a time (S144-U-693 and others wrote "under 1 game").
+- Defect (headless Chromium, ui_mock fixtures with the count set to 1). Six reads printed the plural:
+  - Lobby YOUR MAINS games cell "1 Games", and its copied line "1 Games All-Time".
+  - Lobby PARTY MAINS "1 points", on the row and in its copied line.
+  - History heading "FILTERED - 1 matches" (drawn with a middle dot), beside its own readout "1 match".
+  - History hint "Filter across all 1 matches above".
+  - Post Game Review meta line "baseline - 1 prior games".
+  - Post Game Review carry line "12 kills, 1 deaths", written by dashboard/builders_last_match.py.
+- Same fault, read from the code and pinned by the scan or a node test, not rendered: the branch review item count, the win probability and phase event counts, the draft score pair title, the live enemy count in the build caption, the Adaptation games count and the item build status.
+- Also fixed: 999,500 to 999,999 mastery points rounded to "1000 K points". They now read "1 M points".
+- Ruling: a count picks its noun, so one reads "1 game". The hint for one match is "Filter the 1 match above, or click a session for its detail."
+- Not changed: counts that cannot be one, listed with the reason in the guard's `_NEVER_ONE`.
+- Guard: tests/snapshot_panels/test_a_count_of_one_reads_singular_s144u1028.py, and one new case in each of branch_review.test.mjs, pgr_winprob.test.mjs and post_game_phases.test.mjs. The scan reads one line and the two above it, so a noun chosen further away would be reported, and a noun outside its list is not seen.
+- 5-phase audit (old scripts against new, 1920 / 1280 / 923 / 640 / 360 x 920, the two Lobby tabs, History and the Post Game Review, read once the layout held still): STRUCTURE - page overflow 0, nothing clipped, no page errors; the review meta line is 8 px narrower, and at 360 the party row that said "1000 K points" takes one line, not two. TYPOGRAPHY - sizes unchanged, 16 px or more. HIT-TARGETS - no control touched. ASCII - no non-ASCII byte added; the js_main and js_panels digests were re-captured. HIERARCHY - colours unchanged.
+- Reverses if: the dashboard is translated (a language may have more than two forms).

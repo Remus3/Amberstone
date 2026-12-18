@@ -412,3 +412,10 @@ test("S144-T-1835: a trained model with n_samples still prints it", () => {
   const { foot } = render(payload([phase()], { model: "trained", model_version: 2, n_samples: 1200 }));
   assert.strictEqual(foot.textContent, "48 events analyzed - model v2 (n=1200)");
 });
+
+test("S144-U-1028: one event reads '1 event analyzed', never '1 events analyzed'", () => {
+  for (const [n, words] of [[1, "1 event analyzed"], [2, "2 events analyzed"], [null, "? events analyzed"]]) {
+    const { foot } = render(payload([phase()], { event_count: n }), 100);
+    assert.strictEqual(foot.textContent, `${words} - fallback estimator`);
+  }
+});

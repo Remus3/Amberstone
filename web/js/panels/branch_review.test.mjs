@@ -429,3 +429,14 @@ test("S144-U-774 the list hides with no rows and shows with rows", async () => {
     assert.strictEqual(dom.listHidden(), true);
   } finally { dom.restore(); }
 });
+
+test("S144-U-1028 one item reads '1 item', never '1 items'", async () => {
+  const dom = fakeDom();
+  try {
+    const m = await fresh();
+    for (const [n, words] of [[0, "0 items"], [1, "1 item"], [2, "2 items"]]) {
+      m.renderBranchReview(payload({ game_run_id: `u1028-${n}`, branches: [branch({ item_count: n })] }));
+      assert.match(dom.html(), new RegExp(`\\b${words}\\b(?!s)`), words);
+    }
+  } finally { dom.restore(); }
+});

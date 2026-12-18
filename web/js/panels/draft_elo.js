@@ -162,7 +162,7 @@ function _contribRow(c, slugLookup, ver, nameLookup) {
     + `<span class="de-contrib-kind">${kindLabel}</span>`
     + portA + portB
     + `<span class="de-contrib-delta ${cls}">${sign}${Math.round(Math.abs(delta))}</span>`
-    + `<span class="de-contrib-n" title="${n} games">n=${n}</span>`
+    + `<span class="de-contrib-n" title="${n} game${n === 1 ? "" : "s"}">n=${n}</span>`
     + `</div>`
   );
 }

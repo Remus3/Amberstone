@@ -2171,7 +2171,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     if (adaptPanel) adaptPanel.classList.remove("adapt-empty");
-    AD.status.textContent = `${data.games_played} games`;
+    AD.status.textContent = `${data.games_played} game${data.games_played === 1 ? "" : "s"}`;
     AD.champ.textContent = `${data.champion}  (${data.mode})`;
     AD.baseline.textContent = `${(data.win_rate * 100).toFixed(1)}%  ${data.wins}W-${data.losses}L`;
     // Trend arrow: recent vs baseline WR - glance read for hot/cold streak.
@@ -3027,7 +3027,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         // R30 page-5: advertise that the filters above query GLOBALLY across
         // every match in the scope, not only within a clicked session.
         const n = (_HISTORY.allMatches || []).length;
-        ul.innerHTML = `<li class="home-empty">Filter across all ${n} matches above, or click a session for its detail.</li>`;
+        const which = n === 1 ? "the 1 match" : `across all ${n} matches`;
+        ul.innerHTML = `<li class="home-empty">Filter ${which} above, or click a session for its detail.</li>`;
         if (head) head.textContent = "SELECT A SESSION";
       }
       return;
@@ -3051,7 +3052,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     ul.innerHTML = "";
     subset.forEach((m) => { ul.appendChild(_historyMatchRowEl(m)); });
     if (!ul.children.length) ul.innerHTML = '<li class="home-empty">no matches match these filters</li>';
-    if (head) head.textContent = `FILTERED \u00b7 ${subset.length} matches`;
+    if (head) head.textContent = `FILTERED \u00b7 ${subset.length} match${subset.length === 1 ? "" : "es"}`;
     if (cnt) cnt.textContent = `${subset.length} match${subset.length === 1 ? "" : "es"}`;
     // R30 page-5: turn the filter into matchup analysis - SEASON STATS now
     // reflects the filtered subset (games / win-rate / avg-KDA / most-played),
@@ -5798,9 +5799,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
 
   function _fmtMasteryPoints(pts) {
     const n = pts | 0;
-    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + " M points";
+    // From 999,500 up the K form would round to "1000 K".
+    if (n >= 999500) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + " M points";
     if (n >= 1000)    return Math.round(n / 1000) + " K points";
-    return n + " points";
+    return n + (n === 1 ? " point" : " points");
   }
   function _fmtK(n) {
     const v = n | 0;
@@ -6011,8 +6013,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (!total) {
       return '<span class="lv-mc-games">-</span>';
     }
+    const said = total + (total === 1 ? ' Game' : ' Games');
     if (!modes) {
-      return '<span class="lv-mc-games">' + total + ' Games</span>';
+      return '<span class="lv-mc-games">' + said + '</span>';
     }
     const cell = (g, w) => {
       const games = g | 0;
@@ -6042,7 +6045,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // Encode HTML for the data-tt-html attribute. The tooltip renderer
     // uses innerHTML when this attr is set; keep the markup self-contained.
     const safeTip = tip.replace(/"/g, "&quot;");
-    return '<span class="lv-mc-games" data-tt-html="' + safeTip + '">' + total + ' Games</span>';
+    return '<span class="lv-mc-games" data-tt-html="' + safeTip + '">' + said + '</span>';
   }
   // s162 v10: 5-tier KP% color bands. Numbers reflect what aggregator B /
   // aggregator A / aggregator D consensus on what's a "carry-engaged" vs
@@ -6157,7 +6160,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const wr = (games > 0) ? Math.round((wins / games) * 100) : null;
         // E11: self copy string drops the (absent) mastery term.
         // "Summoner - Champion - ## Games All-Time - ##% WR"
-        const txt = `${selfName || "-"} - ${c.name} - ${games} Games All-Time${wr != null ? " - " + wr + "% WR" : ""}`;
+        const said = `${games} ${games === 1 ? "Game" : "Games"}`;
+        const txt = `${selfName || "-"} - ${c.name} - ${said} All-Time${wr != null ? " - " + wr + "% WR" : ""}`;
         _lvCopyText(btn, txt);
       });
     });

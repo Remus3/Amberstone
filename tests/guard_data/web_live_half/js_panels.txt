@@ -1,7 +1,7 @@
 # Live-half digests for web/js/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-1ad403e4165936a68c57edc0d7a3e6d572a14368a2a1736208ebf8786909ea2f  web/js/panels/active_match.js
+733b15bf6fe72ea03074dd0bdfaa8e08b996b1a08c3a831825caa2be1ef79f45  web/js/panels/active_match.js
 
 eb96d7c8afbfb23f5d4120b430094001c95c6c8dfe19b7e1672f44b662cfa15d  web/js/panels/aram_balance.js
 
@@ -9,7 +9,7 @@ eb96d7c8afbfb23f5d4120b430094001c95c6c8dfe19b7e1672f44b662cfa15d  web/js/panels/
 
 1d8f7e2c7caaf9371a72c91267f6708b28aba16199e8889174acef8c8039e32c  web/js/panels/augment_reco.js
 
-79942a83a60353e45f374e206b02fe01258825b35731b447aae0f778d8863755  web/js/panels/branch_review.js
+8cef283446306548eca6e4ed9cce8040b05d1c8d1047813a284b5cb5e2087062  web/js/panels/branch_review.js
 
 0d440ce07db709a5e37eeef7080c44f19894b352f4ec87b9b131aa08dabe7120  web/js/panels/build_insights.js
 
@@ -29,7 +29,7 @@ da7935397d50325950a83f01a00538020728830daa7fc0213759bafc0a5fd70a  web/js/panels/
 
 954f3dc7433d644b86be5dbf280e3fe119153c1fe8a765787e8c605e0612bc43  web/js/panels/dev.js
 
-f679ca837cfc82c7efd199ab633ba8660c3810ba2f3f630b1cafae8c46c2790d  web/js/panels/draft_elo.js
+a403959a807a6d76e21cfcea9175a90fc067befdf7ca0836a3388acd31d3351c  web/js/panels/draft_elo.js
 
 09bb9f5921638612d9dba12a3aec66d46e0741a2e18de2442296318600b84222  web/js/panels/draft_score.js
 
@@ -55,9 +55,9 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 13d6c2733f26401b95877dd50c0d55cb5b486e32f8c260c8d1f19920eb5f5a56  web/js/panels/historical_pgr.js
 
-119751ee2a51e18c99392b079565e7e52f43154fde93ce38393d3291f5ba6181  web/js/panels/item_build.js
+6467e2723896943d467f900bc7d92737b5183cc4860b6d500436b537dfa783f3  web/js/panels/item_build.js
 
-5eb7e88edfeaa13644e0d00660d11edd66d4a562df0eb6bd0701c233a57634b4  web/js/panels/last_match.js
+e3765faadfa7aece752a95411b6e757883068f4ab9a9846a9e3e75ee16d031c0  web/js/panels/last_match.js
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
@@ -95,7 +95,7 @@ db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/
 
 9f09c0a9adece589bfa2c3f86197e3837e10e1acda8d0b173f9cffae9c6d725a  web/js/panels/pgr_loadout.js
 
-0b1e9968ce372a85e1cb9255e77a2d07485f40dca3dcf3c2ab7e999550aeedc2  web/js/panels/pgr_winprob.js
+fcd19a26c00a7d090829495d49f7802a2c43b9e941a31fe095952586f398bbc0  web/js/panels/pgr_winprob.js
 
 6cae6d41f8741ce6388984c8225c7ee9f1125038a180b1acebdd8c9a408e5df1  web/js/panels/player_gpi.js
 
@@ -103,7 +103,7 @@ db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/
 
 02030d06a1237e49399a4e94e8845732439b61609761f33cc4e52b21e8f4c8c7  web/js/panels/playstyle_labels.js
 
-0242c1566fe7d83976c37fe526a76c2dcce018e0621a375cab92d38cd2b3c996  web/js/panels/post_game_phases.js
+b694984855e6abe26330489433000d1bc21474c57a606ecc0e3a83bb05f5945f  web/js/panels/post_game_phases.js
 
 ed562c1e615b733405417feb2a77d2b176b85349599709d3b0ecb770eb9da193  web/js/panels/replay_events.js
 

@@ -346,3 +346,15 @@ test("fail-soft: a non-array events field hides the panel without throwing", () 
     dom.restore();
   }
 });
+
+test("S144-U-1028: one event reads '1 event', never '1 events'", () => {
+  const dom = installDom();
+  try {
+    for (const [n, words] of [[1, " 1 event . "], [2, " 2 events . "]]) {
+      const html = W._cardHtml({ ok: true, events: [ev(0, 0.5), ev(600, 0.7)], event_count: n }, 100);
+      assert.ok(html.includes(words), html);
+    }
+  } finally {
+    dom.restore();
+  }
+});

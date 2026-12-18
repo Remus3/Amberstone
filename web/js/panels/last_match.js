@@ -807,7 +807,7 @@ function _setMeta(m, historyCount, enriched) {
   if (!meta) return;
   const parts = [_modeWord(m, enriched), _matchAgo(m.timestamp)];
   if (typeof historyCount === "number" && historyCount > 0) {
-    parts.push(`baseline - ${historyCount} prior games`);
+    parts.push(`baseline - ${historyCount} prior game${historyCount === 1 ? "" : "s"}`);
   }
   meta.textContent = parts.filter(Boolean).join(" - ");
 }

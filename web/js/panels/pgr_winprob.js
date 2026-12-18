@@ -326,7 +326,7 @@ function _cardHtml(payload, operatorTeam) {
     `<div class="pwp-card">` +
     `<div class="pwp-head">` +
     `<span class="pwp-title">WIN PROBABILITY - PHASES THAT MATTERED</span>` +
-    `<span class="pwp-sub">${_escHtml(sideNote)} over the match . ${_escHtml(evCount)} events . ${_escHtml(modelTag)}</span>` +
+    `<span class="pwp-sub">${_escHtml(sideNote)} over the match . ${_escHtml(evCount)} event${evCount === 1 ? "" : "s"} . ${_escHtml(modelTag)}</span>` +
     `</div>` +
     `<div class="pwp-chart pwp-${side ? "sided" : "neutral"}">` +
     svg +

@@ -141,7 +141,7 @@ function _footText(payload) {
     modelTag = `model v${version === null ? "?" : version}`
       + (n === null ? "" : ` (n=${n})`);
   }
-  return `${evCount === null ? "?" : evCount} events analyzed - ${modelTag}`;
+  return `${evCount === null ? "?" : evCount} event${evCount === 1 ? "" : "s"} analyzed - ${modelTag}`;
 }
 
 /**
