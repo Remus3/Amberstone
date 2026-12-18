@@ -31,6 +31,7 @@ S144-T-2541  post_choice never closed an HTTPError (its response socket stayed
 """
 from __future__ import annotations
 
+import ast
 import io
 import logging
 import math
@@ -47,6 +48,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 import tools.hotkey_listener as hk  # noqa: E402
 from tests._module_view import bind_urlopen  # noqa: E402
+from tests._repo_walk import iter_repo_files  # noqa: E402
 
 _TOKEN = "tok-abc123"
 _PREFIX = "/api/decisions/"
@@ -314,3 +316,80 @@ def test_main_refuses_without_win32_before_any_thread_or_hook(monkeypatch, caplo
     assert code == 2
     assert [r.getMessage() for r in caplog.records] == [
         "hotkey_listener needs Windows: no Win32 keyboard hook on this platform"]
+
+
+# -- RM-2214: the listener imports on every host, so no test hides it by platform
+
+_PLATFORM_READS = {"sys.platform", "os.name", "platform.system"}
+
+
+def _platform_gated_listener_lines(src: str) -> list[int]:
+    """Lines where a platform test decides whether a hotkey_listener check runs.
+
+    Reads a decorator, an ``if`` and a conditional expression, each also through
+    a name bound to a platform test. Not read: a gate inside a helper function,
+    on a ctypes feature (``hasattr(ctypes, ...)``, ``hk._HAS_WIN32``), or on a name
+    from ``from sys import platform``.
+    """
+    tree = ast.parse(src)
+    aliases = {a.asname or a.name for n in ast.walk(tree)
+               if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names
+               if a.name.endswith("hotkey_listener")}
+    flags: set[str] = set()
+
+    def on_platform(node: ast.AST) -> bool:
+        return any((isinstance(n, ast.Attribute) and ast.unparse(n) in _PLATFORM_READS)
+                   or (isinstance(n, ast.Name) and n.id in flags) for n in ast.walk(node))
+
+    def on_listener(nodes: list) -> bool:
+        return any("hotkey_listener" in ast.unparse(top)
+                   or any(isinstance(n, ast.Name) and n.id in aliases for n in ast.walk(top))
+                   for top in nodes)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and on_platform(node.value):
+            flags |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+    hits = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            gated = any(on_platform(d) for d in node.decorator_list) and on_listener(node.body)
+        elif isinstance(node, ast.If):
+            skips = aliases and "pytest.skip(" in ast.unparse(node)
+            gated = on_platform(node.test) and (skips or on_listener(node.body + node.orelse))
+        elif isinstance(node, ast.IfExp):
+            gated = on_platform(node.test) and on_listener([node.body, node.orelse])
+        else:
+            continue
+        if gated:
+            hits.append(node.lineno)
+    return sorted(hits)
+
+
+@pytest.mark.parametrize(("src", "lines"), [
+    ("@pytest.mark.skipif(os.name != 'nt', reason='x')\n"
+     "def test_a():\n    run('import tools.hotkey_listener as hk')\n", [2]),
+    ("if sys.platform == 'win32':\n    from tools import hotkey_listener as hk\n", [1]),
+    ("import tools.hotkey_listener as hk\nWIN = pytest.mark.skipif(os.name != 'nt')\n"
+     "@WIN\ndef test_a():\n    hk.post_choice('d', 'c')\n", [4]),
+    ("import tools.hotkey_listener as hk\nif sys.platform != 'win32':\n"
+     "    pytest.skip('x', allow_module_level=True)\n", [2]),
+    ("win = os.name == 'nt'\ncode = 'import tools.hotkey_listener' if win else ''\n", [2]),
+    ("import tools.hotkey_listener as hk\n@pytest.mark.skipif(os.name != 'nt')\n"
+     "def test_a():\n    job_object()\ndef test_b():\n    hk.post_choice('d', 'c')\n", []),
+    ("@pytest.mark.skipif(shutil.which('node') is None)\n"
+     "def test_a():\n    run('hotkey_listener')\n", []),
+])
+def test_the_gate_reader_sees_each_shape(src, lines):
+    assert _platform_gated_listener_lines(src) == lines
+
+
+def test_no_listener_check_is_limited_to_windows():
+    # A check that really needs the keyboard hook would be added here by name.
+    read, gated = 0, []
+    for path in iter_repo_files(_PROJECT_ROOT / "tests"):
+        src = path.read_text(encoding="utf-8")
+        if "hotkey_listener" in src:
+            read += 1
+            gated += [f"{path.name}:{n}" for n in _platform_gated_listener_lines(src)]
+    assert read > 5, "the walk must reach the listener's own tests"
+    assert gated == []

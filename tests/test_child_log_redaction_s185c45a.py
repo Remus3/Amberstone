@@ -20,8 +20,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
 SECRET = "c0ffee" * 10 + "abcd"   # 64 hex chars: no key / bearer shape
 
@@ -71,7 +69,6 @@ def test_lcu_agent_redacts(tmp_path):
     _assert_redacted(state / "logs" / "lcu_agent.log")
 
 
-@pytest.mark.skipif(os.name != "nt", reason="the hotkey listener binds user32 at import")
 def test_hotkey_listener_redacts(tmp_path):
     state = _run(tmp_path, "import tools.hotkey_listener as hk\n"
                            "hk.log.warning('LEAKCHECK %s', SECRET)\n")
