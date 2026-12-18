@@ -71,7 +71,7 @@
   /* Width is content-driven since JS wraps at 6 words per line. max-width
    * is just a safety ceiling for very long words (no break-word - a long
    * item name should never split mid-word). */
-  max-width: 480px;
+  max-width: min(480px, calc(100vw - 12px));
   padding: 10px 16px;
   border-radius: 8px;
   background: var(--surface-alt);
@@ -100,6 +100,16 @@
   white-space: pre-wrap;
 }
 .app-tooltip.show { opacity: 1; }
+/* S144-U-1046: a focus tooltip with no room above or below its control at
+ * full size (main.js place). Guard:
+ * tests/snapshot_panels/test_focus_tooltip_clear_of_its_control_s144u1046.py */
+.app-tooltip.compact {
+  max-width: calc(100vw - 12px);
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+  line-height: 1.25;
+  letter-spacing: 0;
+}
 
 /* s213: richer tooltip surface for LoL item/keystone descriptions.
  * The tooltip receives innerHTML when an element has `data-tt-html` -

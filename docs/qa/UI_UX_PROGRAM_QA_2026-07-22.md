@@ -9742,3 +9742,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (no id, not measured): selected tabs, bars and meters that are told apart only by a background colour may also read alike in High Contrast.
 - Guard: tests/snapshot_panels/test_focus_ring_in_high_contrast_s144u1045.py.
 - Reverses if: the panels' own focus rules move from box-shadow to outline.
+
+### S144-U-1046 (s144 uiux cycle 971, 2026-12-18) - a focus tooltip never covers the control it describes
+
+- Found as the S144-U-1045 FUTURE.
+- Defect (headless, ui_mock, every Tab stop on 13 pages): with no room above or below its control, the tooltip was painted over it. In Settings that was 3 controls at 768x368 and 8 at 480x230; at 320x256 it was 13 controls across Settings, Home, Lobby and Post Game Review. Some tips also ran out of the window, because a tip was measured at 480 px wide and then painted narrower and taller.
+- Also found: a screen reader was never given 18 of these tooltips (counted at 480x230). Their words sit in data-tt, or on the label around the control.
+- Fix, web/js/main.js and web/css/panels/base.css: a focus tip with no room takes a small form (16 px, rows as wide as the window). With no room for that either, it is not painted, and a scroll that makes room brings it back. It stays clear of the label's words too. No tip is wider than the window.
+- Fix, web/js/main.js: while a control has keyboard focus, the words are its aria-description. A control with a title or a description of its own is left alone.
+- Ruling: leave the tip out, do not scroll the page to make room. The browser has already scrolled to the control, and a second move would lose the reader's place.
+- Cost: in Settings 6 of 10 tips are left out at 480x230 and at 320x256, and 1 of 4 on Home at 320x256. A sighted keyboard user there must scroll the control to an edge, or zoom out, to read them.
+- Unchanged: a mouse hover keeps its place at the pointer, and can still cover a control in a small window.
+- 5-phase audit (headless, 13 pages at 1920x920, 768x368, 480x230 and 320x256): STRUCTURE - no tip covers its control or leaves the window, no sideways page scroll, no page error. TYPOGRAPHY - 18 px, 16 px in the small form; every tip at 1920x920 keeps 18 px. HIT-TARGETS - none, a tip takes no pointer. ASCII - none added. HIERARCHY - the control and its label stay readable while the tip is up.
+- FUTURE (no id): shorter Settings words would fit more often; the longest is 383 characters.
+- Guard: tests/snapshot_panels/test_focus_tooltip_clear_of_its_control_s144u1046.py.
+- Reverses if: the Settings explanations become visible text on the page.

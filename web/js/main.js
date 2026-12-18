@@ -9914,6 +9914,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const MARGIN = 6;        // viewport-edge breathing room
     const OFFSET = 6;        // gap between cursor and tip (small -> "just beneath cursor")
     let cursorX = 0, cursorY = 0;
+    let plainWords = null;   // S144-U-1046: the tip's unwrapped words
     const TT_SEL = "[title], [data-tt], [data-tt-html]";
 
     // S144-U-851: a hover lifts the native title (so the browser's own
@@ -9998,7 +9999,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               const t = el.getAttribute("title") ||
                         el.getAttribute("data-tt") || "";
               if (t) {
-                tip.textContent = wrapSixWords(t);
+                setWords(t);
                 requestAnimationFrame(place);
               }
             }
@@ -10024,7 +10025,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           !el.hasAttribute("data-tt-html")) {
         const t = el.getAttribute("data-tt") || "";
         if (t) {
-          tip.textContent = wrapSixWords(t);
+          setWords(t);
           requestAnimationFrame(place);
         } else {
           hide();
@@ -10099,6 +10100,42 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     function wrapSixWords(text) {
       return wrapTooltipText(text);
     }
+    function setWords(text) {
+      plainWords = text;
+      tip.textContent = wrapSixWords(text);
+    }
+    // S144-U-1046: the small form, for a focus tip with no room at full
+    // size. Its rows fill the window's width instead of breaking at six
+    // words (.app-tooltip.compact in base.css).
+    function setCompact(on) {
+      if (tip.classList.contains("compact") === on) return;
+      tip.classList.toggle("compact", on);
+      if (plainWords !== null) {
+        tip.textContent = on ? plainWords : wrapSixWords(plainWords);
+      }
+    }
+    // The box a focus tip stays clear of: the control with the tip words
+    // and, when it sits in a label, the label's own words (they name it).
+    function anchorBox(el) {
+      const r = el.getBoundingClientRect();
+      const box = { left: r.left, top: r.top, bottom: r.bottom };
+      const label = el.closest("label");
+      for (const n of label && label !== el ? label.children : []) {
+        const c = n.getBoundingClientRect();
+        if (!c.height) continue;
+        box.top = Math.min(box.top, c.top);
+        box.bottom = Math.max(box.bottom, c.bottom);
+      }
+      return box;
+    }
+    // The top for a focus tip `h` high: under the control, else above it,
+    // else null. It is never painted over the control it describes.
+    function clearTop(ar, h) {
+      const below = ar.bottom + OFFSET;
+      if (below + h <= window.innerHeight - MARGIN) return below;
+      const above = ar.top - OFFSET - h;
+      return above >= MARGIN ? above : null;
+    }
     // Placement (2026-04-24 rewrite): tooltip always sits immediately
     // below-right of the cursor, with viewport-edge clamping that pulls
     // it back inside if the natural position would clip. Previous build
@@ -10112,7 +10149,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     function place() {
       if (byFocus && !(activeEl && activeEl.isConnected)) { hide(); return; }
       tip.style.left = "-9999px"; tip.style.top = "-9999px";
-      const tr = tip.getBoundingClientRect();
+      setCompact(false);
+      let tr = tip.getBoundingClientRect();
+      // S144-U-849: a focus tip sits under its control's left edge, or
+      // above it when the viewport has no room below. S144-U-1046: with
+      // room on neither side it takes the small form, and with no room for
+      // that either it is not painted (a later scroll may make room).
+      let ar = null, clear = null;
+      if (byFocus) {
+        ar = anchorBox(activeEl);
+        clear = clearTop(ar, tr.height);
+        if (clear === null) {
+          setCompact(true);
+          tr = tip.getBoundingClientRect();
+          clear = clearTop(ar, tr.height);
+        }
+      }
+      tip.style.visibility = byFocus && clear === null ? "hidden" : "";
       const trW = tr.width;
       const trH = tr.height;
       const vw  = window.innerWidth;
@@ -10121,14 +10174,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       let left = cursorX + OFFSET;
       let top  = cursorY + OFFSET;
       if (byFocus) {
-        // S144-U-849: under the focused control's left edge; above it
-        // when the viewport has no room below.
-        const ar = activeEl.getBoundingClientRect();
         left = ar.left;
-        top  = ar.bottom + OFFSET;
-        if (top + trH > vh - MARGIN && ar.top - OFFSET - trH >= MARGIN) {
-          top = ar.top - OFFSET - trH;
-        }
+        if (clear !== null) top = clear;
       }
       // Edge clamp: if the natural position runs off the right or bottom,
       // pull back inside the viewport. Reading order is preserved (still
@@ -10158,9 +10205,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       byFocus = !!focus;
       watchTitle(el);  // S144-U-856: a new title re-reads the shown tip
       if (html) {
+        plainWords = null;
         renderTooltipHtml(tip, html);
       } else {
-        tip.textContent = wrapSixWords(text);
+        setWords(text);
       }
       tip.classList.add("show");
       requestAnimationFrame(place);
@@ -10253,6 +10301,47 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, 80);
     });
+    // S144-U-1046: words held in data-tt (or on an ancestor) are drawn for
+    // the eye only: a screen reader never got them, and a tip with no room
+    // is not drawn at all. Put them on the focused control, as its
+    // aria-description, while it has focus. A control with a title or a
+    // description of its own is left alone.
+    let described = null;    // { el, src }: src holds the words
+    const reworded = (typeof MutationObserver === "function")
+      ? new MutationObserver(() => { if (described) sayWords(); })
+      : null;
+    function sayWords() {
+      const { el, src } = described;
+      let t = src.getAttribute("title") || src.getAttribute("data-tt") || "";
+      if (src.getAttribute("data-tt-html")) {
+        // Rich markup: the words show() has just drawn, one space between
+        // its blocks. (innerText is empty while the tip is not painted.)
+        const bits = [];
+        const walk = document.createTreeWalker(tip, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) bits.push(walk.currentNode.data);
+        t = bits.join(" ");
+      }
+      const words = t.split(/\s+/).filter(Boolean).join(" ");
+      if (words) el.setAttribute("aria-description", words);
+      else el.removeAttribute("aria-description");
+    }
+    function undescribe() {
+      if (!described) return;
+      if (reworded) reworded.disconnect();
+      described.el.removeAttribute("aria-description");
+      described = null;
+    }
+    function describe(el, src) {
+      undescribe();
+      if (el.getAttribute("title") || el.hasAttribute("aria-description") ||
+          el.hasAttribute("aria-describedby")) return;
+      described = { el, src };
+      sayWords();
+      if (reworded && !src.getAttribute("data-tt-html")) {
+        reworded.observe(src, { attributes: true, attributeFilter: ["title", "data-tt"] });
+      }
+    }
+    document.addEventListener("focusout", undescribe);
     // S144-U-849: keyboard focus. Only a :focus-visible focus shows the
     // tip, so a mouse click that focuses a control adds no second one.
     document.addEventListener("focusin", e => {
@@ -10262,7 +10351,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (!el) return;
       // S144-U-876: a Tab onto a control with no words lets the last
       // focus tip go (the focusout hide stays armed).
-      if (show(el, true)) clearTimeout(hideTimer);
+      if (show(el, true)) {
+        clearTimeout(hideTimer);
+        describe(t, el);
+      }
     });
     document.addEventListener("focusout", () => {
       if (!byFocus) return;
