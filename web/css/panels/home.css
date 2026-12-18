@@ -893,16 +893,22 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 
 /* -- V2 this-week mini-chart (suggestion #5) ------------------------ */
 .home-week-chart {
-  display: flex; flex-direction: column; gap: var(--space-2);
+  /* S144-U-1016: the list owns the columns and each row is a subgrid of it,
+   * so they line up top-to-bottom (s218 v2) and still fit the widest value.
+   * Each width is a floor: a longer name or "12 games" widens its column for
+   * every row, and the card grows with it instead of cutting the text. Guard:
+   * tests/snapshot_panels/test_home_week_row_whole_s144u1016.py. */
+  display: grid;
+  grid-template-columns:
+    minmax(max-content, 1fr) max-content
+    minmax(150px, max-content) minmax(150px, max-content) max-content;
+  gap: var(--space-2) var(--panel-gap-tight);
   list-style: none; margin: 0; padding: 0;
 }
+.home-week-chart > * { grid-column: 1 / -1; }
 .home-week-bar-row {
   display: grid;
-  /* s218 v2: fixed widths so every row's columns line up top-to-bottom
-   * regardless of content length. Was auto-sized which let KDA-string
-   * width drift shift the CS + grade cells laterally per row. */
-  grid-template-columns: minmax(100px, 1fr) 72px 150px 150px 44px;
-  gap: var(--panel-gap-tight);
+  grid-template-columns: subgrid;
   align-items: center;
   padding: var(--space-1) var(--space-3);
   /* Round-2 fold fix: week rows carry NO click handler (audit phase 3) -
@@ -941,7 +947,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   font-size: var(--fs-sm); font-weight: 700; color: var(--text);
   letter-spacing: 0.02em;
   padding: var(--space-1) 0;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
   border-radius: 0;
   /* HOME round-2 (M5): the games-share bar is de-duped from a full-
    * height info wash to a 3px Hextech underline; --bar-pct stays JS-fed
@@ -954,6 +960,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 }
 .home-week-bar-games {
   /* s218: bumped from text-faint -> text-dim + weight 700 for legibility. */
+  min-width: 72px;
   font-size: var(--fs-sm); color: var(--text-dim); font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
@@ -1186,6 +1193,18 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   }
 }
 
+/* THIS WEEK row (RM-1431): the cells wrap onto a second line instead of
+ * holding five columns; name keeps the free width on the first line.
+ * S144-U-1016: from 800 px, where the longest row stops fitting one line. */
+@media (max-width: 800px) {
+  .home-week-chart { display: flex; flex-direction: column; }
+  .home-week-bar-row {
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: var(--space-1) var(--panel-gap-tight);
+  }
+  .home-week-bar-name { flex: 1 1 100px; }
+}
+
 /* RM-1431: narrow windows and high zoom (300% of the 1920x920 baseline is
  * 640 wide, 400% is 480; WCAG 1.4.10 reflows at 320). Below 720px the
  * 1200px block above still ran the document sideways: the RECENT / THIS
@@ -1214,13 +1233,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   .home-hero-bg { right: 0; }
   /* (The RECENT card's two-row layout moved to @container home-recent
    * above: every window under 720 gives a card under 760, S144-U-310.) */
-  /* THIS WEEK row: the cells wrap onto a second line instead of holding
-   * five fixed columns; name keeps the free width on the first line. */
-  .home-week-bar-row {
-    display: flex; flex-wrap: wrap; align-items: center;
-    gap: var(--space-1) var(--panel-gap-tight);
-  }
-  .home-week-bar-name { flex: 1 1 100px; min-width: 0; }
   /* Launcher: 3 / 2 / 1 even columns as the width allows. */
   .home-actions {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
