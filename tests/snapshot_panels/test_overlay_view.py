@@ -618,7 +618,7 @@ def test_overlay_callouts_lead_whitelist(mock_server, pw_browser):
         assert page.locator("#rn-callouts .rc-co-row").is_visible()
         # The 1920-grid coach chrome stays hidden in the overlay shell.
         assert _display(page, "#rn-action") == "none", "#rn-action should hide"
-        assert _display(page, "#right-now .rn-screenread") == "none", (
+        assert not page.locator("#rn-sr-btn").is_visible(), (
             "screen-read button should hide in overlay"
         )
     finally:

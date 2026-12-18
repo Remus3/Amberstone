@@ -16,8 +16,8 @@ are the two hero mode tags, hidden on purpose (last_match.css, s-PGR-S2).
 Inside it:
   - #item-build and #adaptation, whole, show nowhere;
   - #right-now only wraps its three overlay widgets (#rn-lead, #rn-choices,
-    #rn-callouts); its own lines, the SCREEN READ button and the personal
-    context cards show nowhere.
+    #rn-callouts); its own lines and the personal context cards show
+    nowhere. (The SCREEN READ button moved out: S144-Q-517.)
 
 _ORPHANS is a ledger of that debt, not a licence. A new id here means a
 panel nobody can see: mount it in a view section instead. When a listed
@@ -51,8 +51,6 @@ _ORPHANS = {
     "rn-risk": {"rn-risk"},
     "rn-fight-rule": {"rn-fight-rule"},
     "rn-reset": {"rn-reset"},
-    "rn-sr-btn": {"rn-sr-btn"},
-    "rn-sr-pill": {"rn-sr-pill"},
     "personal-context-section": {
         "personal-context-section", "personal-context-list",
         "personal-context-empty", "personal-context-rolegrade",

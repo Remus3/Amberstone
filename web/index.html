@@ -482,14 +482,6 @@
         <div class="kv">
           <span>Base</span><span id="rn-reset">-</span>
         </div>
-        <!-- s240: on-demand VLM coach. One click -> one Sonnet pass over
-             the frame RC already holds -> a tactical one-liner on the
-             dedicated pill below (does NOT clobber #rn-immediate). -->
-        <div class="rn-screenread">
-          <button type="button" id="rn-sr-btn" class="rn-sr-btn"
-                  title="Ask the VLM coach: one Sonnet pass over the current game screen, one tactical one-liner. Needs a live game (uses the frame RC already holds - no new capture).">SCREEN READ</button>
-          <span class="rn-sr-pill" id="rn-sr-pill" hidden></span>
-        </div>
         <!-- Personal context: top-3 recurring death patterns from
              rewind_history.db, mined by scripts/postmortem_analyze.py
              and surfaced here so the operator sees what the mode coaches
@@ -2301,6 +2293,14 @@
       <div class="view-section-head">
         <h2 id="am-view-title">ACTIVE MATCH</h2>
         <span class="view-section-sub" id="am-sub">Waiting for in-game data</span>
+        <!-- s240 on-demand VLM coach (panels/screen_read.js): one click, one
+             Sonnet pass over the frame RC already holds, one line of advice
+             in the pill. S144-Q-517: it sat in the RIGHT NOW panel, which
+             every view hides. Not shown in TFT or on the overlay HUD
+             (right_now.css, overlay.css). -->
+        <button type="button" id="rn-sr-btn" class="rn-sr-btn"
+                title="Ask the VLM coach: one Sonnet pass over the current game screen, one tactical one-liner. Needs a live game (uses the frame RC already holds - no new capture).">SCREEN READ</button>
+        <span class="rn-sr-pill" id="rn-sr-pill" role="status" hidden></span>
       </div>
       <div class="view-section-body am-grid">
         <!-- RC Overlay Doctrine w-trinket: movable position-fixed cue widget.

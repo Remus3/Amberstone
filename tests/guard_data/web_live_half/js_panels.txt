@@ -115,7 +115,7 @@ b1b54bd1aad79f870e68563bd0bd453e67b8c4e4e79e8fe59ff09ececfb76e03  web/js/panels/
 
 a4047e054007e831e41123a1d542f13d79a018e7dcb5558ac27c120f4dec38ed  web/js/panels/right_now.js
 
-36090bbdbe1770602e0e3c8af8c090b2622cb8d8384b91e457f8b0ef074903df  web/js/panels/screen_read.js
+e4bce717cfa65d6bca8cb7d1c5df6cd70d0313737f7d3b3c9b0c08ff0ab7bfe7  web/js/panels/screen_read.js
 
 b07368128e679af6dde1ed95f3eb3ae50151ccf73cd30488f47fdaa42cccfcec  web/js/panels/session_hygiene.js
 
