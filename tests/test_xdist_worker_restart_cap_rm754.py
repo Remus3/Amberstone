@@ -63,8 +63,11 @@ def _pytest_steps(doc: dict):
 def _offenders(doc: dict) -> tuple[int, list[str]]:
     seen, bad = 0, []
     for job_id, name, run in _pytest_steps(doc):
+        # Comment lines go first: the shard step's own comment spells the flag,
+        # which hid a missing cap on the command below it (s199).
+        code = "\n".join(ln for ln in run.splitlines() if not ln.lstrip().startswith("#"))
         # A shell line continuation splits one command over two lines.
-        cmd = run.replace("\\\n", " ")
+        cmd = code.replace("\\\n", " ")
         if not _XDIST.search(cmd):
             continue
         seen += 1
@@ -99,6 +102,14 @@ def test_the_detector_flags_a_step_without_the_cap():
     assert _offenders(no_cap) == (1, ["j / s"])
     assert _offenders(capped) == (1, [])
     assert _offenders(serial) == (0, [])
+    # s199: a comment that names the flag is not the cap, and a comment that
+    # names `-n` is not an xdist run.
+    commented = {"jobs": {"j": {"steps": [
+        {"name": "s", "run": f"# {FLAG} (RM-754)\npytest tests/ -n auto\n"}]}}}
+    assert _offenders(commented) == (1, ["j / s"])
+    prose = {"jobs": {"j": {"steps": [
+        {"name": "s", "run": "# not -n auto here\npytest tests/test_x.py -q\n"}]}}}
+    assert _offenders(prose) == (0, [])
     # A different restart budget is not the cap.
     other = {"jobs": {"j": {"steps": [
         {"name": "s", "run": "pytest tests/ -n 4 --max-worker-restart=1\n"}]}}}
