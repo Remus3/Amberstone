@@ -714,7 +714,12 @@ jobs:
             exit 1
           fi
 
+      # `!cancelled()` (RM-2197): without it a red test step above SKIPS this one
+      # (run 48697043634), and the run holds no type-check report at all.
+      # `continue-on-error` covers this step's own failure, not an earlier one.
+      # The last line it prints is the count: `Found N errors in M files`.
       - name: mypy gradual typing
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: mypy
 

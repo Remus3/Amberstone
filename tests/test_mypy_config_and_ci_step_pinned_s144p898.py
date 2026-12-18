@@ -23,12 +23,20 @@ gate is a decision, not a drive-by), mypy is a CI dependency, and the strictness
 (tightening ``disallow_untyped_defs`` would turn 100s of core functions red at once; that row is the operator's).
 ``test_scanners_are_live`` runs each reader on bad probes and the scan floors, since an empty scan passes for any
 reason.
+
+RM-2197: a step with no status function in its ``if:`` gets GitHub's implicit ``success()``, so one red test step
+SKIPPED the mypy step and the run's log held no mypy line (run 48697043634: "full dual suite" failure, mypy skipped;
+run 50181252719, all green: 540 errors in 128 files). ``continue-on-error`` does not change that: it covers the step's
+own failure, not an earlier one. Every ``continue-on-error`` step in every workflow must therefore still run after a
+red step.
 """
 from __future__ import annotations
 
 import configparser
 import re
 import subprocess
+
+import pytest
 
 from tests._repo_walk import REPO_ROOT
 
@@ -44,6 +52,7 @@ _EXPECTED_KEYS = {
 _FLOOR = re.compile(r"--python-version\s+(\d+\.\d+)")
 _CI_MYPY_STEP = re.compile(r"^(?P<indent>\s*)- name: [^\n]*\n(?P<body>(?:(?P=indent)  [^\n]*\n)+)", re.MULTILINE)
 _RUN_MYPY = re.compile(r"^\s*run:\s*(mypy\b.*)$", re.MULTILINE)
+_RUNS_AFTER_RED = re.compile(r"!\s*cancelled\(\)|\balways\(\)")
 
 
 def _tracked() -> list[str]:
@@ -76,6 +85,26 @@ def ci_mypy_commands(text: str) -> list[str]:
 def ci_mypy_step_blocks(text: str) -> list[str]:
     """Return the body of every workflow step whose ``run:`` is a mypy command."""
     return [m.group("body") for m in _CI_MYPY_STEP.finditer(text) if _RUN_MYPY.search(m.group("body"))]
+
+
+def runs_after_a_red_step(condition: object) -> bool:
+    """Return True when a step's ``if:`` lets it run after an earlier step of its job failed."""
+    text = str(condition or "").strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2]
+    # An `||` can make a status function optional, so every side must carry one.
+    return all(_RUNS_AFTER_RED.search(side) for side in text.split("||"))
+
+
+def report_only_steps(text: str) -> list[tuple[str, str, object]]:
+    """Return ``(job, step name, if)`` of every ``continue-on-error`` step of a workflow."""
+    yaml = pytest.importorskip("yaml", reason="PyYAML absent - CI pins it in requirements-ci.txt")
+    return [
+        (job_name, str(step.get("name") or step.get("uses")), step.get("if"))
+        for job_name, job in yaml.safe_load(text)["jobs"].items()
+        for step in job.get("steps") or []
+        if step.get("continue-on-error")
+    ]
 
 
 def _ini() -> dict[str, dict[str, str]]:
@@ -120,6 +149,26 @@ def test_ci_mypy_step_is_bare_and_non_blocking():
     )
 
 
+def test_the_mypy_step_still_reports_after_a_red_test_step():
+    text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    steps = [(name, cond) for job, name, cond in report_only_steps(text) if job == "check" and "mypy" in name]
+    assert len(steps) == 1, steps
+    assert runs_after_a_red_step(steps[0][1]), (
+        f"the mypy step's `if:` is {steps[0][1]!r}: a red test step skips it and the run holds no mypy output"
+    )
+
+
+def test_every_report_only_step_runs_after_a_red_step():
+    files = [p for p in _tracked() if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", p)]
+    assert len(files) >= 5, files
+    found = [
+        (path, *step) for path in files for step in report_only_steps((REPO_ROOT / path).read_text(encoding="utf-8"))
+    ]
+    assert found, "no continue-on-error step found: the scan is dead"
+    lost = [step for step in found if not runs_after_a_red_step(step[3])]
+    assert not lost, f"report-only steps that vanish when an earlier step fails: {lost}"
+
+
 def test_mypy_is_a_ci_dependency():
     names = {
         line.split("#")[0].strip().split("==")[0].lower()
@@ -149,3 +198,12 @@ def test_scanners_are_live():
     assert "continue-on-error: true" in ci_mypy_step_blocks(good)[0]
     assert "continue-on-error" not in ci_mypy_step_blocks(bad)[0]
     assert ci_mypy_step_blocks(other) == []
+    # step conditions: no `if:` means success(), and a status function on one side of `||` only is not enough
+    assert runs_after_a_red_step("${{ !cancelled() }}")
+    assert runs_after_a_red_step("always() && github.event_name == 'push'")
+    assert not runs_after_a_red_step(None)
+    assert not runs_after_a_red_step("github.event_name == 'push'")
+    assert not runs_after_a_red_step("${{ cancelled() }}")
+    assert not runs_after_a_red_step("!cancelled() && x == 'a' || y == 'b'")
+    assert report_only_steps("jobs:\n  check:\n" + good) == [("check", "mypy gradual typing", None)]
+    assert report_only_steps("jobs:\n  check:\n" + other) == []
