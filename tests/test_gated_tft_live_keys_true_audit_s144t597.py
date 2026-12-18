@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,35 @@ def test_main_refuses_an_unusable_since_with_exit_3(tmp_path, monkeypatch, capsy
     _clean_census(monkeypatch)
     assert g.main(["--data-root", str(tmp_path), "--since", since]) == 3
     assert "--since" in capsys.readouterr().err
+
+
+class _LenientDatetime(datetime):
+    """A datetime whose epoch conversions never raise, as on a 64-bit time_t."""
+
+    def timestamp(self):
+        epoch = datetime(1970, 1, 1, tzinfo=self.tzinfo)
+        return (self - epoch).total_seconds()
+
+    @classmethod
+    def fromtimestamp(cls, ts, tz=None):
+        return cls(2000, 1, 1)
+
+
+@pytest.mark.parametrize("since", ["0001-01-01T00:00", "1969-12-31T00:00",
+                                   "9999-12-31T23:59", "9999-12-31T23:59+00:00"])
+def test_since_range_is_checked_not_left_to_the_os(tmp_path, monkeypatch, capsys, since):
+    # RM-2211: Windows raised OSError for these, Linux converted them (exit 1).
+    _clean_census(monkeypatch)
+    monkeypatch.setattr(g, "datetime", _LenientDatetime)
+    assert g.main(["--data-root", str(tmp_path), "--since", since]) == 3
+    assert "--since" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("since", ["1970-01-02T00:00", "2026-10-27T18:00",
+                                   "2999-12-31T00:00+00:00"])
+def test_since_range_keeps_a_plausible_value(since, monkeypatch):
+    monkeypatch.setattr(g, "datetime", _LenientDatetime)
+    assert g._SINCE_MIN_S <= g._parse_since(since) < g._SINCE_MAX_S
 
 
 def test_argparse_errors_exit_3_not_the_fail_code(tmp_path, monkeypatch, capsys):
