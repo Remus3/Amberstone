@@ -700,7 +700,7 @@ header .pill-sr { text-transform: none; color: var(--text); }
 
 /* s162 v5: per-member username color palette. Self = lavender (--info).
  * Party members 1-4 cycle through good / gold / teal / coral so each
- * party-panel row matches its PARTY MAINS card's username color. */
+ * party-panel row matches its PARTY MAINS card. S144-U-1015: mixed for AA. */
 [data-color-idx="0"] .lobby-member-name,
 [data-color-idx="0"] .lv-mc-summoner-name { color: var(--info); }
 [data-color-idx="1"] .lobby-member-name,
@@ -708,9 +708,9 @@ header .pill-sr { text-transform: none; color: var(--text); }
 [data-color-idx="2"] .lobby-member-name,
 [data-color-idx="2"] .lv-mc-summoner-name { color: var(--gold); }
 [data-color-idx="3"] .lobby-member-name,
-[data-color-idx="3"] .lv-mc-summoner-name { color: var(--accent-2); }
+[data-color-idx="3"] .lv-mc-summoner-name { color: color-mix(in oklab, var(--info), var(--good)); }
 [data-color-idx="4"] .lobby-member-name,
-[data-color-idx="4"] .lv-mc-summoner-name { color: var(--bad); }
+[data-color-idx="4"] .lv-mc-summoner-name { color: color-mix(in oklab, var(--bad) 70%, var(--text)); }
 
 /* s162 v5: My Top 8 row gets a light tint when the entry is currently
  * in the party. When they leave, the tint clears.
@@ -1461,7 +1461,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
    * 6-9 where they line up with the row above. */
   grid-column: 1 / 6;
 }
-.lv-top8-search-input::placeholder { color: var(--text-faint); }
 /* RM-979: `outline: none` above left a focused search box with no ring
  * at all; same affordance as .settings-filter-input. */
 .lv-top8-search-input:focus-visible {
@@ -3404,7 +3403,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .ub-field input[readonly] {
   cursor: default; background: var(--surface);
-  color: var(--text-dim); border-color: var(--border-soft);
+  border-color: var(--border-soft);
 }
 
 .ub-sp-chooser, .ub-rp-builder {

@@ -173,6 +173,12 @@ body {
  * have been simplified to plain CSS pixels. */
 body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
 
+/* S144-U-1014: one ink for the hint inside every empty input. Fields with no
+ * rule of their own drew the browser's default grey (2.82 - 4.19:1 on our
+ * wells) and --text-faint read 4.31 - 4.48:1 in four themes. Guard:
+ * tests/snapshot_panels/test_input_hint_contrast_s144u1014.py */
+::placeholder { color: var(--text-dim); opacity: 1; }
+
 /* Game-phase theming - JS sets body[data-phase] from game_time_s:
  * early  <15:00  calm blue tint
  * mid    15-25   engaged gold tint

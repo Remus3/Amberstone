@@ -1,5 +1,5 @@
 # Live-half digests for web/css/panels/header.css - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-301a43469bfa3e745bcd2cecc02eab552b131dbe4df6bfd0bbf1bbfafd959db3  web/css/panels/header.css
+26cb7014d8e4730c70487e3b5ad0d3ff1e1074715d6620bb48977ccc2cc9049a  web/css/panels/header.css
 

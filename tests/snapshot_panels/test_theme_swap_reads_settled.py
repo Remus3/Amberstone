@@ -590,7 +590,14 @@ test below was red from that cycle):
   - test_state_word_contrast_s144u1013: boot-stamped, never swaps in-page;
     with no sheet the Lobby mains tabs, Find Match and the tooltip DO still
     fade at a read. LOAD-BEARING.
-This module pins all ninety-eight verdicts at runtime with each test's own opener,
+Audit (2026-12-17, s144 uiux cycle 946, S144-U-1014 and -1015, the page-wide
+detector at each colour read, arcane, with and without each opener's sheet),
+two s144 uiux modules, both boot-stamped (?theme=), neither swaps in-page:
+  - test_input_hint_contrast_s144u1014: with no sheet the Build Insights tabs
+    DO still fade at a read. LOAD-BEARING.
+  - test_lobby_full_party_name_contrast_s144u1015: with no sheet the Lobby
+    mains tabs and Find Match DO still fade at a read. LOAD-BEARING.
+This module pins all one hundred verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -679,7 +686,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The ninety-eight modules audited above, keyed by file name.
+# The one hundred modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -717,11 +724,13 @@ _COVERED = {
     "test_home_history_nav_focus_ring.py",
     "test_home_muted_text_contrast.py",
     "test_home_pick_name_contrast.py",
+    "test_input_hint_contrast_s144u1014.py",
     "test_item_value_bar_relocated.py",
     "test_last_match_build_wpa_contrast.py",
     "test_last_match_review_nav_hover.py",
     "test_lm_hero_stats_disclosure.py",
     "test_lobby_copy_buttons_tell_the_truth_s144u955.py",
+    "test_lobby_full_party_name_contrast_s144u1015.py",
     "test_lobby_lane_popup_keyboard.py",
     "test_lobby_mains_placeholder_contrast.py",
     "test_lobby_mains_recent_cell.py",
@@ -1591,10 +1600,10 @@ def test_lobby_mains_recent_cell_reads_are_settled(
     assert running == [], f"{theme} {tab}: {running}"
 
 
-# The forty-seven contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
+# The forty-nine contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
 # U-242, U-243, U-245, U-250, U-251, U-253, U-255, U-269, U-272, U-275,
 # U-277, U-278, U-279, U-280, U-281, U-288, U-293, U-295, U-296, U-297,
-# U-298, U-299, U-302, U-303, U-304, U-384, U-1012, U-1013):
+# U-298, U-299, U-302, U-303, U-304, U-384, U-1012 to U-1015):
 # each one's _measure extra arguments after (mock_server, pw_browser, theme),
 # taken from its own constants (its first viewport, its first mode, the TFT
 # footer state, the mixed Session scenario, its first surface, its first size,
@@ -1613,8 +1622,10 @@ _CONTRAST = {
     "test_home_find_match_picker_contrast": (),
     "test_home_muted_text_contrast": ("vp",),
     "test_home_pick_name_contrast": ("vp",),
+    "test_input_hint_contrast_s144u1014": (),
     "test_item_value_bar_relocated": ("vp",),
     "test_last_match_build_wpa_contrast": (),
+    "test_lobby_full_party_name_contrast_s144u1015": (),
     "test_lobby_mains_placeholder_contrast": (),
     "test_lobby_mode_menu_current_contrast": (),
     "test_lobby_queue_fill_text_contrast": (),
@@ -1648,7 +1659,7 @@ _CONTRAST = {
     "test_user_builds_text_contrast": ("vp",),
     "test_zoi_debug_readout": ("vp",),
 }
-# The forty whose opener adds the sheet before its first interaction.
+# The forty-two whose opener adds the sheet before its first interaction.
 _CONTRAST_SHEETED = (
     "test_am_empty_line_contrast",
     "test_augment_reco_text_contrast_s144u1012",
@@ -1659,8 +1670,10 @@ _CONTRAST_SHEETED = (
     "test_header_placeholder_pill_contrast",
     "test_home_find_match_picker_contrast",
     "test_home_pick_name_contrast",
+    "test_input_hint_contrast_s144u1014",
     "test_item_value_bar_relocated",
     "test_last_match_build_wpa_contrast",
+    "test_lobby_full_party_name_contrast_s144u1015",
     "test_lobby_mains_placeholder_contrast",
     "test_lobby_mode_menu_current_contrast",
     "test_lobby_queue_fill_text_contrast",
@@ -1696,6 +1709,8 @@ _CONTRAST_SHEETED = (
 # was red on the lane from their registration in cycle 289 until this map).
 _SHEET_EXTRA = {
     "test_augment_reco_text_contrast_s144u1012": "animation: none !important;",
+    "test_input_hint_contrast_s144u1014": "animation: none !important;",
+    "test_lobby_full_party_name_contrast_s144u1015": "animation: none !important;",
     "test_state_word_contrast_s144u1013": "animation: none !important;",
     "test_tft_active_match_theme_contrast": "animation: none !important;",
     "test_tft_strip_hp_band_colour": "animation: none !important;",

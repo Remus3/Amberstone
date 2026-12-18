@@ -7,7 +7,7 @@ c92f5d55a2a71b9bf8f1371fd8899cfb54a9fb7de342733a330d576f5cf7dfc7  web/css/panels
 
 a9d8eb79d7fcf71b4a4a577e00ea31d19a75f2a5d3b5d485e4e3babfecdbb6dc  web/css/panels/augment_reco.css
 
-9ee09fcd0dcdafb3d849c06bd7768c222e3da52e7a7b1a8403de0ecd2c320a0d  web/css/panels/base.css
+5ebc4286b469bdc4b2878b4d217181c2e520206ff080d667ff0637266d89967a  web/css/panels/base.css
 
 ae1e53e8629ead33558245353bc72c2dc43739c9dd04bc6a07e381301cd7c29e  web/css/panels/branch_review.css
 
@@ -59,7 +59,7 @@ c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels
 
 b44408f81b536a8a6deefff3ebc0ab62c8ff6e42afc7ad4c26fe1163ec36600f  web/css/panels/home.css
 
-51cf9d8233f82493f2f6dd78fbd449335f2ebd68bd2029c0d3c7f018f68a727b  web/css/panels/input_activity.css
+010e141f090103cf79e927af4aa489bc42b3474adeb4e20e0783be126d217bc8  web/css/panels/input_activity.css
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 

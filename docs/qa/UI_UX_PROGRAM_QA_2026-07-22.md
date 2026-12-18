@@ -9387,3 +9387,31 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless Chromium, 1920 / 1280 / 920 x 920, moonlit, the old stylesheets against the new): STRUCTURE - every drawn element on the five pages keeps its box and words, overflow 0. TYPOGRAPHY - sizes and weights unchanged. HIT-TARGETS - no control box changed. ASCII - no non-ASCII byte added. HIERARCHY - the "-" now has a real tip's ink but not its italic. No page errors.
 - Also: three live-half digests re-captured (css_champ_select, css_header, css_panels). This guard and cycle 944's (S144-U-1012, which had left the inventory test red) joined `test_theme_swap_reads_settled.py`; with the transitions-off sheet dropped, both read mid-fade, so the sheet stays. header.css and champ_select_view.css stay under their size-ratchet rows because comments beside the changed rules were tightened.
 - Reverses if: the editing wash or the active-slot tint is made stronger (then re-measure), or `--bad`, `--advisory` or `--text` is changed in a theme.
+
+### S144-U-1014 (s144 uiux cycle 946, 2026-12-17) - the hint inside an empty input reaches AA
+
+- Found by cycle 945's NEXT CANDIDATE 1, the forced-state sweep run in moonlit, ember and hextech, with placeholders, SVG text and `::before` / `::after` words added to what it reads. A placeholder is not a text node, so every earlier contrast sweep passed over it.
+- Defect (measured, headless Chromium, 1920x920, six themes, 14 fields; floor 4.5:1). Most fields had no hint colour of their own and drew the browser's default grey, which no theme changes:
+  - User Builds champion box, build label, items and notes, and the Build Insights Duration champion box: 2.82 arcane to 3.60 terminal.
+  - Settings filter, and the Daemon Slayer stat check "auto" / "0": 3.34 arcane to 3.94 terminal.
+  - User Builds "pick below" on the three rune fields: 3.81 arcane to 4.19 terminal.
+  - Lobby search (`--text-faint`): 4.31 arcane to 4.48 moonlit; terminal and bloodmoon passed.
+- Fix: one rule in web/css/panels/base.css, `::placeholder { color: var(--text-dim); opacity: 1; }`. The two `--text-faint` rules (Lobby search, Ask Agent 7) are gone. Lowest after, six themes: 5.54:1 arcane.
+- Fix, same slice: a picked rune in the three read-only User Builds fields was drawn in `--text-dim`, the ink the hint now takes, so "pick below" and a picked rune would have looked the same. Those fields drop their own ink and a picked rune reads in `--text`. The field still says read-only by its fill, its softer border and its cursor.
+- Ruling: a hint is never as bright as typed text. The guard holds it to 80 percent of the typed text's contrast; it measures 51 percent at most.
+- Not drawn by any mock page, so covered by the rule but not measured: the Build module knobs (`.bm-knob`) and the Ask Agent 7 box, which is hidden.
+- Guard: tests/snapshot_panels/test_input_hint_contrast_s144u1014.py (6 themes x 2 tests; the AA case was red in 6 of 6 before the fix).
+- 5-phase audit: shared with S144-U-1015 below.
+- Reverses if: an input well is made lighter or `--text-dim` darker in a theme (then re-measure).
+
+### S144-U-1015 (s144 uiux cycle 946, 2026-12-17) - every name in a full party reaches AA
+
+- Found by the same sweep. Each party member has a name colour, shared by the PARTY row and the PARTY MAINS card. The Lobby mock holds three players, so the colours of the third and fourth friend were never drawn by a test.
+- Defect (measured, party filled to five; floor 4.5:1): the fourth friend (`--bad`) read 3.28 arcane to 3.79 ember; the third friend (`--accent-2`) 2.56 bloodmoon, 2.60 ember, 2.77 arcane. Terminal passed.
+- Fix (web/css/panels/header.css, colours only): the third friend is `--info` and `--good` mixed half and half in oklab; the fourth is `--bad` mixed 70 percent toward `--text`, the RM-1550 lift. After, six themes: third friend 5.73 ember or better, fourth 4.88 arcane or better. The lowest name of all five is the unchanged second friend, 4.53 arcane.
+- Ruling: the third friend is teal in every theme, which is what the palette's own comment always said. Rejected: lifting `--accent-2`. It is a red in ember and bloodmoon, and lifted it lands within a few steps of the lifted `--bad`, so two friends would share one colour. The closest pair is now 40 apart in RGB (moonlit, you and the third friend).
+- Checked and left: the disabled Lobby toggles and the hidden win pill (both ruled on before); `.csv-team-cell.me` role text (4.39), whose role chip is drawn on the enemy list only, where no cell is yours; `[data-spk-legend]` on the spike curve (4.39, 9 px), an attribute no code sets. The overlay in its idle recede, arcane only, every served fixture, over a white and a black game pixel: nothing under the floor except one class pair no code builds.
+- Guard: tests/snapshot_panels/test_lobby_full_party_name_contrast_s144u1015.py (6 themes x 3 tests; the AA case was red in 5 of 6 before the fix). It also holds each card to its row's colour and the five names at least 30 apart.
+- 5-phase audit, both units (headless Chromium, 1920 / 1280 / 920 x 920, moonlit, the old stylesheets against the new; Lobby with a full party, User Builds with its editor open, Settings, Active Match, Build Insights Duration): STRUCTURE - every drawn element keeps its box and words, overflow 0. TYPOGRAPHY - sizes and weights unchanged; no hint or name under 16 px. HIT-TARGETS - no control box changed, every field with a hint is 42 px or taller. ASCII - no non-ASCII byte added. HIERARCHY - typed text stays at about twice the hint's contrast. No page errors.
+- Also: live-half digests of css_header and css_panels re-captured; both guards joined `test_theme_swap_reads_settled.py`, where their transitions-off sheet is load-bearing. header.css stays under its size-ratchet row.
+- Reverses if: `--info`, `--good`, `--bad` or `--text` is changed in a theme (then re-measure), or the party palette is redesigned.
