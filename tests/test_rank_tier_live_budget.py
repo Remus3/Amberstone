@@ -921,6 +921,20 @@ _LOGOBJATTR = "logobjattr:"
 _LOGELT = "logelt:"
 _LOGELTATTR = "logeltattr:"
 _ELT = "elt"
+# S144-Q-500: a name bound to a CONTAINER holding a wrapper (`_SINKFN`) or a
+# mutating helper (`_MUTFN`) - a display, a comprehension, a starred unpack
+# target, a default, a fill - is held as `_SINKELT + name + " " + spec` /
+# `_MUTELT + name + " " + pair`, in the grammar of the mark it holds; an
+# attribute (or a class body's own name) as `_SINKELTATTR` / `_MUTELTATTR`
+# (`_held_wrapper_specs`). Like `_LOGELT` the mark has no index and no
+# depth: an element of it (`xs[0]`, `self.fs[0]`), a `for` / comprehension
+# target over it and a non-literal unpack of it (`h, k = xs`) are read as
+# each of the callables it holds, the safe side. An element binds no first
+# parameter (`self.fs[0](m)` is a plain call), so the mark has no kind.
+_SINKELT = "sinkelt:"
+_MUTELT = "mutelt:"
+_SINKELTATTR = "sinkeltattr:"
+_MUTELTATTR = "muteltattr:"
 # RM-1786: a WRAPPER (`_SINKFN`) the class body binds at its own level - a
 # def, a lambda, or a staticmethod / classmethod over one - is a method, held
 # as `_SINKATTR + name + " " + kind + " " + spec` (`_class_attr_marks`), and a
@@ -1028,6 +1042,10 @@ def _retaint(stmt, tainted, late=frozenset()) -> None:
     muts = ([b for t in targets
              for b in _wrapper_bindings(t, value, tainted, late, _value_mut_specs)]
             if plain else [])
+    # S144-Q-500: a container holding either (`xs = [lambda m: log.info(m)]`,
+    # `h, *k = xs`) marks the names it binds (`_elt_marks`).
+    elt_marks = (set().union(*(_elt_marks(t, value, tainted, late) for t in targets))
+                 if plain else set())
     # RM-1563: `self.p = log.info` stores the alias in an attribute, as a
     # class body's `p = log.info` does, so it makes the same mark. Add-only:
     # one store does not replace what another instance or the class holds.
@@ -1105,6 +1123,7 @@ def _retaint(stmt, tainted, late=frozenset()) -> None:
         _bind_wrapper(name, specs, tainted)
     for name, pairs in muts:
         _bind_mut(name, pairs, tainted)
+    tainted |= elt_marks
 
 
 _METHOD_WRAPPERS = ("staticmethod", "classmethod")
@@ -1126,11 +1145,15 @@ def _value_wrapper_specs(value, tainted, late=frozenset(), mark=None):
     a wrapper (`h = g`, and `g = staticmethod(g)` through the wrapper call)
     and either arm of a conditional. Empty for any other value.
     S144-Q-96: with `mark=_MUTFN` the same read gives the `_MUTFN` pairs
-    of a mutating helper (`_value_mut_specs`)."""
+    of a mutating helper (`_value_mut_specs`). S144-Q-500: an element of
+    a container holding one (`xs[0]`) has the specs of every callable it
+    holds (`_held_wrapper_specs`)."""
     mark = mark or _SINKFN
     inner = _method_wrapped(value)
     if inner is not None:
         return _value_wrapper_specs(inner, tainted, late, mark)
+    if isinstance(value, ast.Subscript):
+        return _held_wrapper_specs(value.value, tainted, late, mark)
     if isinstance(value, ast.Lambda):
         judge = _mut_specs if mark == _MUTFN else _sink_specs
         return set(judge(value, tainted, late))
@@ -1172,6 +1195,9 @@ def _attr_store_marks(attr, recv, value, tainted, late=frozenset()):
             marks.update(f"{attr_mark}{attr} {kind} {spec}"
                          for kind in _attr_store_kinds(recv, value)
                          for spec in specs)
+    # S144-Q-500: a container holding a wrapper or mutating helper
+    # (`self.fs = [lambda m: log.info(m)]`).
+    marks |= _held_marks_for(attr, value, tainted, late, attr=True)
     return marks
 
 
@@ -1879,7 +1905,7 @@ def _bind_setattr_marks(call, seen, tainted, late=frozenset()) -> None:
                                      seen, late)
 
 
-def _fill_root_marks(recv, holds, obj):
+def _fill_root_marks(recv, holds, obj, wrappers=frozenset()):
     """S144-Q-497: the marks putting a value INTO the object `recv`
     evaluates to makes, when the value holds a logging function (`holds`)
     or a logger object (`obj`). The marks have no index, so an element of
@@ -1887,25 +1913,41 @@ def _fill_root_marks(recv, holds, obj):
     walrus is its target. A name takes `_LOGELT` / `_LOGOBJ`, an attribute
     (never off a literal display) `_LOGELTATTR` / `_LOGOBJATTR`, the marks
     a display bound to it makes (`xs = [log.info]`, `self.fs = [lg]`).
-    Anything else (a call's result, a literal) is not tracked."""
+    Anything else (a call's result, a literal) is not tracked.
+    S144-Q-500: `wrappers` is the `_SINKELT` / `_MUTELT` marks of the
+    wrappers and mutating helpers the value holds, made for a placeholder
+    name (`_held_marks_for`); they are re-keyed onto `recv`'s name, or
+    attribute (`_SINKELTATTR` / `_MUTELTATTR`)."""
     while isinstance(recv, ast.Subscript):
         recv = recv.value
     if isinstance(recv, ast.NamedExpr):
         recv = recv.target
     if isinstance(recv, ast.Name):
-        elt, objm, key = _LOGELT, _LOGOBJ, recv.id
+        elt, objm, key, on_attr = _LOGELT, _LOGOBJ, recv.id, False
     elif isinstance(recv, ast.Attribute) and not _builtin_receiver(recv.value):
-        elt, objm, key = _LOGELTATTR, _LOGOBJATTR, recv.attr
+        elt, objm, key, on_attr = _LOGELTATTR, _LOGOBJATTR, recv.attr, True
     else:
         return set()
-    return {m + key for m, on in ((elt, holds), (objm, obj)) if on}
+    marks = {m + key for m, on in ((elt, holds), (objm, obj)) if on}
+    for name_mark, attr_mark in ((_SINKELT, _SINKELTATTR), (_MUTELT, _MUTELTATTR)):
+        prefix = name_mark + _FILL_KEY + " "
+        marks.update((attr_mark if on_attr else name_mark) + key + " " + e[len(prefix):]
+                     for e in wrappers if e.startswith(prefix))
+    return marks
+
+
+# S144-Q-500: the placeholder name `_fill_marks` makes held marks for; an
+# angle bracket is never in an identifier, so it is no real name.
+_FILL_KEY = "<fill>"
 
 
 def _fill_marks(recv, held, tainted):
     """S144-Q-497: `_fill_root_marks` for putting what the container
-    `held` holds into `recv`, judged with `tainted` as it stands."""
+    `held` holds into `recv`, judged with `tainted` as it stands.
+    S144-Q-500: a wrapper or mutating helper among it too."""
     return _fill_root_marks(recv, _holds_log_callable(held, tainted),
-                            _is_logger_expr(held, tainted))
+                            _is_logger_expr(held, tainted),
+                            _held_marks_for(_FILL_KEY, held, tainted))
 
 
 def _filled_values(call):
@@ -1985,6 +2027,7 @@ def _bind_walrus(sub, seen, tainted, late=frozenset(), *, drop=True,
     is_obj = _is_logger_expr(sub.value, seen)
     wrapper = _value_wrapper_specs(sub.value, seen, late)
     muts = _value_mut_specs(sub.value, seen, late)    # S144-Q-96
+    held = _held_marks_for(sub.target.id, sub.value, seen, late)    # S144-Q-500
     joined = (_new_alias_marks([sub.target], sub.value, tainted)
               if join and seen is tainted else set())    # S144-Q-102
     if drop:
@@ -1997,6 +2040,7 @@ def _bind_walrus(sub, seen, tainted, late=frozenset(), *, drop=True,
     # the walrus binding. S144-Q-96: so does `(k := h)` a mutating helper.
     _bind_wrapper(sub.target.id, wrapper, tainted)
     _bind_mut(sub.target.id, muts, tainted)
+    tainted |= held
 
 
 def _bind_in_order(nodes, tainted, late=frozenset(), *, drop=True,
@@ -2558,9 +2602,12 @@ def _wrapper_bindings(target, value, tainted, late=frozenset(),
     tuple / list target is paired BY POSITION with a literal value of the
     same length and no starred element (`h, k = g, fetch` makes only `h` a
     wrapper), and any other split of a literal value gives EVERY name the
-    union of its leaves' specs: the safe side. A non-literal value
-    (`h, k = pair()`) is not tracked (residual). S144-Q-96: `judge` reads
-    the specs (`_value_mut_specs` for a mutating helper's pairs)."""
+    union of its leaves' specs: the safe side. S144-Q-500: a tuple / list
+    target over a non-literal value (`h, k = xs`) unpacks an element of
+    it (`_unpacked_leaves`), read as `xs[0]` is (`_held_wrapper_specs`);
+    a call's result (`h, k = pair()`) is still not tracked (residual).
+    S144-Q-96: `judge` reads the specs (`_value_mut_specs` for a mutating
+    helper's pairs)."""
     if isinstance(target, ast.Name):
         return [(target.id, judge(value, tainted, late))]
     if (isinstance(target, (ast.Tuple, ast.List))
@@ -2570,7 +2617,7 @@ def _wrapper_bindings(target, value, tainted, late=frozenset(),
                         for e in target.elts + value.elts)):
         return [b for t, v in zip(target.elts, value.elts)
                 for b in _wrapper_bindings(t, v, tainted, late, judge)]
-    leaves = _literal_elts(value)
+    leaves = _unpacked_leaves(target, value)    # S144-Q-500
     if not leaves:
         return []
     specs = set().union(*(judge(e, tainted, late) for e in leaves))
@@ -2582,9 +2629,102 @@ def _iter_wrapper_bindings(target, iterable, tainted, late=frozenset(),
     """RM-1563: what a `for` or comprehension target binds as a wrapper
     from each item of a literal iterable (`for h in (g,)`), unioned over the
     items as `_iter_alias_bindings` does (S144-Q-79: `_iter_item_views`).
-    Non-literal: not tracked."""
+    S144-Q-500: any other iterable (`for h in xs`) yields an element of
+    itself (`_element_of`), read as `xs[0]` is (`_held_wrapper_specs`)."""
+    if not isinstance(iterable, (ast.List, ast.Tuple, ast.Set, ast.Dict)
+                      + _COMPREHENSIONS):
+        return _wrapper_bindings(target, _element_of(iterable), tainted, late, judge)
     return [b for item, view in _iter_item_views(iterable, tainted, late)
             for b in _wrapper_bindings(target, item, view, late, judge)]
+
+
+def _held_wrapper_specs(expr, tainted, late=frozenset(), mark=None):
+    """S144-Q-500: the `_SINKFN` specs (with `mark=_MUTFN` the `_MUTFN`
+    pairs) of every wrapper or mutating helper an element of container
+    `expr` may be, read as `_holds_log_callable` reads a logging function:
+    a display or comprehension holding one or holding such a container
+    (`_held_views`: `[lambda m: log.info(m)]`, `{'a': h}`, `[*xs]`), a name
+    or attribute marked as one (`_SINKELT` / `_MUTELT`, `_SINKELTATTR` /
+    `_MUTELTATTR`, never off a literal display), an element of one (the
+    mark has no depth), and any operand of a conditional, a boolean or a
+    binary operation. Empty for anything else (a call's result)."""
+    mark = mark or _SINKFN
+    sink = mark != _MUTFN
+    if isinstance(expr, ast.BinOp):
+        return (_held_wrapper_specs(expr.left, tainted, late, mark)
+                | _held_wrapper_specs(expr.right, tainted, late, mark))
+    held = _held_views(expr, tainted)
+    if held is not None:
+        return set().union(*(_value_wrapper_specs(e, view, late, mark)
+                             | _held_wrapper_specs(e, view, late, mark)
+                             for e, view in held))
+    if isinstance(expr, ast.Name):
+        prefix = (_SINKELT if sink else _MUTELT) + expr.id + " "
+    elif isinstance(expr, ast.Attribute) and not _builtin_receiver(expr.value):
+        prefix = (_SINKELTATTR if sink else _MUTELTATTR) + expr.attr + " "
+    elif isinstance(expr, ast.Subscript):
+        return _held_wrapper_specs(expr.value, tainted, late, mark)
+    elif isinstance(expr, ast.IfExp):
+        return (_held_wrapper_specs(expr.body, tainted, late, mark)
+                | _held_wrapper_specs(expr.orelse, tainted, late, mark))
+    elif isinstance(expr, ast.BoolOp):
+        return set().union(*(_held_wrapper_specs(v, tainted, late, mark)
+                             for v in expr.values))
+    else:
+        return set()
+    return {e[len(prefix):] for e in tainted if e.startswith(prefix)}
+
+
+def _held_marks_for(name, value, tainted, late=frozenset(), *, attr=False):
+    """S144-Q-500: the marks binding `name` to container `value` makes:
+    `_SINKELT` / `_MUTELT` (with `attr`, `_SINKELTATTR` / `_MUTELTATTR`)
+    per spec of a wrapper or mutating helper it holds."""
+    marks = set()
+    for mark, name_mark, attr_mark in ((_SINKFN, _SINKELT, _SINKELTATTR),
+                                       (_MUTFN, _MUTELT, _MUTELTATTR)):
+        held_mark = attr_mark if attr else name_mark
+        marks.update(f"{held_mark}{name} {spec}"
+                     for spec in _held_wrapper_specs(value, tainted, late, mark))
+    return marks
+
+
+def _elt_marks(target, value, tainted, late=frozenset()):
+    """S144-Q-500: the `_SINKELT` / `_MUTELT` marks binding `target` from
+    `value` makes, split as `_attr_bindings` splits an attribute: a bare
+    name takes the whole value, a tuple / list target is paired BY
+    POSITION with a literal of the same length and no starred element, and
+    any other split gives every name the union of what `_unpacked_leaves`
+    gives (`h, k = xs` reads `xs[0]`), the safe side; a starred name binds
+    a LIST of those leaves, so it holds each of them (`h, *k = g, w`)."""
+    if isinstance(target, ast.Name):
+        return _held_marks_for(target.id, value, tainted, late)
+    if (isinstance(target, (ast.Tuple, ast.List))
+            and isinstance(value, (ast.Tuple, ast.List))
+            and len(target.elts) == len(value.elts)
+            and not any(isinstance(e, ast.Starred)
+                        for e in target.elts + value.elts)):
+        return set().union(*(_elt_marks(t, v, tainted, late)
+                             for t, v in zip(target.elts, value.elts)))
+    leaves = _unpacked_leaves(target, value)
+    plain = {id(n) for n in _target_names(target)}
+    marks = set()
+    for n in _target_names(target, held=True):
+        for leaf in leaves:
+            held = leaf if id(n) in plain else ast.List(elts=[leaf], ctx=ast.Load())
+            marks |= _held_marks_for(n.id, held, tainted, late)
+    return marks
+
+
+def _iter_elt_marks(target, iterable, tainted, late=frozenset()):
+    """S144-Q-500: the `_elt_marks` a `for` or comprehension target makes,
+    unioned over a literal's or a comprehension's items
+    (`_iter_item_views`), or from one element of any other iterable
+    (`for h in xs` over a container of containers)."""
+    if isinstance(iterable, (ast.List, ast.Tuple, ast.Set, ast.Dict)
+                  + _COMPREHENSIONS):
+        return set().union(*(_elt_marks(target, item, view, late)
+                             for item, view in _iter_item_views(iterable, tainted, late)))
+    return _elt_marks(target, _element_of(iterable), tainted, late)
 
 
 def _log_args(call, tainted=frozenset()):
@@ -2631,6 +2771,8 @@ def _default_bindings(fn, state, late=frozenset()):
         bound.update(f"{_SINKFN}{arg.arg} {spec}" for spec in _value_wrapper_specs(default, state, late))
         # S144-Q-96: and a mutating helper's pairs (`def f(r, k=h)`).
         bound.update(f"{_MUTFN}{arg.arg} {pair}" for pair in _value_mut_specs(default, state, late))
+        # S144-Q-500: and a container of either (`def f(m, fs=[h])`).
+        bound |= _held_marks_for(arg.arg, default, state, late)
     return bound
 
 
@@ -2642,6 +2784,8 @@ def _default_bindings(fn, state, late=frozenset()):
 # entries carry no value; a call through the name is a sink for the
 # arguments those parameters bind (`_wrapper_args`).
 _SINKFN = "sinkfn:"
+# The name marks spelled `<mark><name> <spec>` (RM-1563, RM-1790, S144-Q-500).
+_NAME_SPEC_MARKS = (_SINKFN, _MUTFN, _SINKELT, _MUTELT)
 
 
 def _def_locals(fn):
@@ -2814,7 +2958,8 @@ def _mutated_containers(fn):
 _LOCALS_CACHE = {}
 # The class attribute marks are about an ATTRIBUTE, which a local of the same
 # spelling does not hold, so they always flow out of a def.
-_ATTR_MARKS = (_LOGATTR, _LOGOBJATTR, _SINKATTR, _MUTATTR, _LOGELTATTR)
+_ATTR_MARKS = (_LOGATTR, _LOGOBJATTR, _SINKATTR, _MUTATTR, _LOGELTATTR,
+               _SINKELTATTR, _MUTELTATTR)
 
 
 def _drop_locals(state, names):
@@ -2826,14 +2971,14 @@ def _drop_locals(state, names):
 
 def _drop_wrapper(name, tainted) -> None:
     """A re-binding of `name` replaces whatever wrapper (RM-1790: or
-    mutating helper) it named."""
-    prefixes = (_SINKFN + name + " ", _MUTFN + name + " ")
+    mutating helper; S144-Q-500: or container of either) it named."""
+    prefixes = tuple(m + name + " " for m in _NAME_SPEC_MARKS)
     for entry in [e for e in tainted if e.startswith(prefixes)]:
         tainted.discard(entry)
 
 
 def _has_mut_marks(view) -> bool:
-    return any(e.startswith((_MUTFN, _MUTATTR)) for e in view)
+    return any(e.startswith((_MUTFN, _MUTATTR, _MUTELT, _MUTELTATTR)) for e in view)
 
 
 def _mut_pairs(call, view):
@@ -2853,10 +2998,11 @@ def _mut_pairs(call, view):
             if entry.startswith(prefix):
                 dst, src = entry[len(prefix):].split(">", 1)
                 pairs.add((dst, src))
-    elif isinstance(f, ast.Lambda):
+    elif isinstance(f, (ast.Lambda, ast.Subscript)):
         # S144-Q-96: a lambda called in place is judged where it stands,
-        # as `_wrapper_args` judges a wrapper.
-        for pair in _mut_specs(f, view):
+        # as `_wrapper_args` judges a wrapper. S144-Q-500: an element of a
+        # container holding mutating helpers has all their pairs.
+        for pair in _value_mut_specs(f, view):
             dst, src = pair.split(">", 1)
             pairs.add((dst, src))
     elif isinstance(f, ast.Attribute):
@@ -2982,7 +3128,7 @@ def _param_base(fn, names, state, late):
 
     def shadowed(entry):
         return (entry in names or any(entry == m + n for m in marks for n in names)
-                or any(entry.startswith((_SINKFN + n + " ", _MUTFN + n + " "))
+                or any(entry.startswith(tuple(m + n + " " for m in _NAME_SPEC_MARKS))
                        for n in names))
 
     # RM-1656: only the entries the body can read decide the answer (see
@@ -2993,7 +3139,7 @@ def _param_base(fn, names, state, late):
     own = names if isinstance(fn, ast.Lambda) else names | _def_locals(fn)
     base = frozenset(e for e in _shadow_aliases(base, own) if not shadowed(e))
     return base | {e for e in _default_bindings(fn, state, late)
-                   if e.startswith((_LOGFN, _LOGOBJ, _LOGELT, _SINKFN, _MUTFN))}
+                   if e.startswith((_LOGFN, _LOGOBJ, _LOGELT) + _NAME_SPEC_MARKS)}
 
 
 def _mut_specs(fn, state, late=frozenset()):
@@ -3134,6 +3280,9 @@ def _wrapper_args(call, tainted=frozenset()):
         specs = _sink_specs(f, tainted)
     elif isinstance(f, ast.Attribute):
         specs = _attr_specs(f, tainted)
+    elif isinstance(f, ast.Subscript):
+        # S144-Q-500: an element of a container holding wrappers.
+        specs = _value_wrapper_specs(f, tainted)
     else:
         return None
     if not specs:
@@ -3259,7 +3408,9 @@ def _comp_bind(gen, view, late):
     # `_bind_in_order` adds the same marks to the enclosing state
     # (`_bind_gen_stores`).
     attr_marks = _iter_attr_bindings(gen.target, gen.iter, view, late)
-    inner = set(view) | attr_marks
+    # S144-Q-500: a name an item holding wrappers binds, inside only.
+    elt_marks = _iter_elt_marks(gen.target, gen.iter, view, late)
+    inner = set(view) | attr_marks | elt_marks
     # RM-1794: the target is the comprehension's own name.
     _drop_target_aliases(gen.target, inner)
     _bind_names(gen.target, found, inner, clear=False)
@@ -3489,7 +3640,8 @@ def _entry_name(entry):
     for mark in (_OBJ, _LOGFN, _LOGOBJ, _LOGELT, _LOGATTR, _LOGOBJATTR, _LOGELTATTR):
         if entry.startswith(mark):
             return entry[len(mark):]
-    for mark in (_SINKFN, _SINKATTR, _MUTFN, _MUTATTR, _ALIAS):
+    for mark in (_SINKFN, _SINKATTR, _MUTFN, _MUTATTR, _ALIAS,
+                 _SINKELT, _MUTELT, _SINKELTATTR, _MUTELTATTR):    # S144-Q-500
         if entry.startswith(mark):
             return entry[len(mark):].split(" ", 1)[0]
     return entry
@@ -3764,6 +3916,10 @@ def _class_attr_marks(body, out, cls_name=""):
             marks.add(_LOGOBJATTR + name)
         if _LOGELT + name in out:    # S144-Q-495
             marks.add(_LOGELTATTR + name)
+        # S144-Q-500: a container of wrappers or mutating helpers.
+        for elt_mark, attr_mark in ((_SINKELT, _SINKELTATTR), (_MUTELT, _MUTELTATTR)):
+            prefix = elt_mark + name + " "
+            marks.update(attr_mark + e[len(elt_mark):] for e in out if e.startswith(prefix))
     kinds = _class_method_kinds(body)
     # RM-1790: a mutating helper (`_MUTFN`) left bound is a `_MUTATTR`
     # method mark, kind for kind as a wrapper is.
@@ -4149,6 +4305,8 @@ class _Flow:
         # S144-Q-496: an attribute target (`for self.p in (log.info,)`)
         # makes the marks a store of each item makes, add-only.
         attr_marks = _iter_attr_bindings(stmt.target, stmt.iter, state, self.ever)
+        # S144-Q-500: and a name an item holding wrappers binds.
+        attr_marks |= _iter_elt_marks(stmt.target, stmt.iter, state, self.ever)
 
         def run_pass(entry):
             # The target is assigned once per item, so a sink in it
@@ -7447,6 +7605,128 @@ _CHECKER_SAMPLES = (
      "def f(o, url):\n    object.__setattr__(o, 'p', fetch)\n    o.p(url)\n", False),
     ("bound __setattr__ stores on another attribute",
      "def f(o, url):\n    o.__setattr__('p', log.info)\n    o.q(url)\n", False),
+    # S144-Q-500: a container holding a wrapper or a mutating helper
+    # (`_SINKELT` / `_MUTELT`, `_held_wrapper_specs`).
+    ("element of a container holding a wrapper",
+     "def f(url):\n    xs = [lambda m: log.info(m)]\n    xs[0](url)\n", True),
+    ("for over a container holding a wrapper",
+     "def f(url):\n    xs = [lambda m: log.info(m), g]\n    for h in xs:\n        h(url)\n",
+     True),
+    ("comprehension over a container holding a wrapper",
+     "def f(url):\n    xs = [lambda m: log.info(m), g]\n    return [h(url) for h in xs]\n",
+     True),
+    ("non-literal unpack of a container holding a wrapper",
+     "def f(url):\n    xs = [lambda m: log.info(m), g]\n    h, k = xs\n    h(url)\n", True),
+    ("starred unpack of a container holding a wrapper",
+     "def f(url):\n    xs = [lambda m: log.info(m), g]\n    h, *k = xs\n    h(url)\n", True),
+    ("starred unpack target holds the wrappers",
+     "def f(url):\n    xs = [g, lambda m: log.info(m)]\n    h, *k = xs\n    k[0](url)\n", True),
+    ("starred literal unpack target holds the wrappers",
+     "def f(url):\n    h, *k = g, lambda m: log.info(m)\n    k[0](url)\n", True),
+    ("unpack of a name bound to a tuple holding a wrapper",
+     "def f(url):\n    t = (lambda m: log.info(m), g)\n    h, k = t\n    h(url)\n", True),
+    ("container holding a local def wrapper",
+     "def f(url):\n    def w(m):\n        log.info(m)\n    xs = [w, g]\n    h, k = xs\n"
+     "    h(url)\n", True),
+    ("dict holding a wrapper",
+     "def f(url):\n    d = {'a': lambda m: log.info(m)}\n    d['a'](url)\n", True),
+    ("nested container holding a wrapper",
+     "def f(url):\n    xs = [[lambda m: log.info(m)]]\n    xs[0][0](url)\n", True),
+    ("comprehension of wrappers",
+     "def f(url, ys):\n    xs = [lambda m: log.info(m) for y in ys]\n    xs[0](url)\n", True),
+    ("alias of a container holding a wrapper",
+     "def f(url):\n    xs = [lambda m: log.info(m)]\n    ys = xs\n    ys[0](url)\n", True),
+    ("container wrapper keyword parameter",
+     "def f(url):\n    xs = [lambda *, m: log.info(m)]\n    xs[0](m=url)\n", True),
+    ("for over a container of pairs holding a wrapper",
+     "def f(url):\n    xs = [(lambda m: log.info(m), 1)]\n    for h, n in xs:\n        h(url)\n",
+     True),
+    ("attribute holding a container of wrappers",
+     "class C:\n    def f(self, url):\n        self.fs = [lambda m: log.info(m)]\n"
+     "        self.fs[0](url)\n", True),
+    ("for over an attribute holding wrappers",
+     "class C:\n    def f(self, url):\n        self.fs = [lambda m: log.info(m)]\n"
+     "        for h in self.fs:\n            h(url)\n", True),
+    ("class-level container of wrappers",
+     "class C:\n    fs = [lambda m: log.info(m)]\n    def f(self, url):\n"
+     "        self.fs[0](url)\n", True),
+    ("wrapper appended into a container",
+     "def f(url, xs):\n    xs.append(lambda m: log.info(m))\n    xs[0](url)\n", True),
+    ("wrapper stored as an element",
+     "def f(url, d):\n    d['a'] = lambda m: log.info(m)\n    d['a'](url)\n", True),
+    ("wrappers added in place",
+     "def f(url, xs):\n    xs += [lambda m: log.info(m)]\n    xs[0](url)\n", True),
+    ("walrus bound to a container holding a wrapper",
+     "def f(url):\n    if (xs := [lambda m: log.info(m)]):\n        xs[0](url)\n", True),
+    ("default holding a container of wrappers",
+     "def f(url, fs=[lambda m: log.info(m)]):\n    fs[0](url)\n", True),
+    ("element of a container holding a mutating helper",
+     "def f(url, q):\n    xs = [lambda r, v: r.append(v)]\n    xs[0](q, url)\n    raise E(q)\n",
+     True),
+    ("unpack of a container holding a mutating helper",
+     "def f(url, q):\n    xs = [lambda r, v: r.append(v), g]\n    h, k = xs\n    h(q, url)\n"
+     "    raise E(q)\n", True),
+    ("for over a container holding a mutating helper",
+     "def f(url, q):\n    xs = [lambda r, v: r.append(v), g]\n    for h in xs:\n"
+     "        h(q, url)\n    raise E(q)\n", True),
+    ("attribute holding a container of mutating helpers",
+     "class C:\n    def f(self, url, q):\n        self.hs = [lambda r, v: r.append(v)]\n"
+     "        self.hs[0](q, url)\n        raise E(q)\n", True),
+    ("for over a container of containers of wrappers",
+     "def f(url):\n    xs = [[lambda m: log.info(m)]]\n    for ys in xs:\n        ys[0](url)\n",
+     True),
+    ("comprehension over a container of containers of wrappers",
+     "def f(url):\n    xs = [[lambda m: log.info(m)]]\n    return [ys[0](url) for ys in xs]\n",
+     True),
+    ("concatenation holds a wrapper",
+     "def f(url, ys):\n    xs = ys + [lambda m: log.info(m)]\n    xs[0](url)\n", True),
+    ("conditional holds a wrapper",
+     "def f(url, c):\n    xs = [lambda m: log.info(m)] if c else []\n    xs[0](url)\n", True),
+    ("boolean operation holds a wrapper",
+     "def f(url, ys):\n    xs = ys or [lambda m: log.info(m)]\n    xs[0](url)\n", True),
+    ("def hands its parameter to a container's mutating helper",
+     "def f(url, q):\n    xs = [lambda r, v: r.append(v)]\n    def w(r, v):\n        xs[0](r, v)\n"
+     "    w(q, url)\n    raise E(q)\n", True),
+    ("attribute container of wrappers stored in another method",
+     "class C:\n    def s(self):\n        fs = 1\n        self.fs = [lambda m: log.info(m)]\n"
+     "    def f(self, url):\n        self.fs[0](url)\n", True),
+    ("wrapper appended into an attribute container",
+     "class C:\n    def f(self, url):\n        self.fs.append(lambda m: log.info(m))\n"
+     "        self.fs[0](url)\n", True),
+    ("wrapper def whose default holds a container of wrappers",
+     "def f(url):\n    def g(m, fs=[lambda n: log.info(n)]):\n        fs[0](m)\n    g(url)\n",
+     True),
+    # S144-Q-500 keep-greens.
+    ("container holding a clean lambda",
+     "def f(url):\n    xs = [lambda m: fetch(m)]\n    xs[0](url)\n", False),
+    ("element of a container holding a wrapper called clean",
+     "def f(url):\n    xs = [lambda m: log.info(m)]\n    xs[0]('x')\n", False),
+    ("another container than the one holding a wrapper",
+     "def f(url, ys):\n    xs = [lambda m: log.info(m)]\n    ys[0](url)\n", False),
+    ("container of wrappers re-bound clean",
+     "def f(url):\n    xs = [lambda m: log.info(m)]\n    xs = [fetch]\n    xs[0](url)\n", False),
+    ("container of wrappers is no wrapper itself",
+     "def f(url):\n    xs = [lambda m: log.info(m)]\n    xs(url)\n", False),
+    ("container wrapper non-sink position",
+     "def f(url):\n    xs = [lambda a, m: log.info(m)]\n    xs[0](url, 'x')\n", False),
+    ("container of mutating helpers called clean",
+     "def f(url, q):\n    xs = [lambda r, v: r.append(v)]\n    xs[0](q, 'x')\n    raise E(q)\n",
+     False),
+    ("container of mutating helpers fills only its destination",
+     "def f(url, q, p):\n    xs = [lambda r, v: r.append(v)]\n    xs[0](q, url)\n    raise E(p)\n",
+     False),
+    ("another attribute than the one holding wrappers",
+     "class C:\n    def f(self, url):\n        self.fs = [lambda m: log.info(m)]\n"
+     "        self.gs[0](url)\n", False),
+    ("a def's local container of wrappers stays inside it",
+     "def f(url):\n    def inner():\n        xs = [lambda m: log.info(m)]\n    xs[0](url)\n",
+     False),
+    ("an attribute of a literal display holds no container of wrappers",
+     "class C:\n    def f(self, url):\n        self.fs = [lambda m: log.info(m)]\n"
+     "        '{}'.fs[0](url)\n", False),
+    ("a parameter shadows an enclosing container of wrappers",
+     "def f(url):\n    xs = [lambda m: log.info(m)]\n    def g(xs, m):\n        xs[0](m)\n"
+     "    g([fetch], url)\n", False),
 )
 
 
