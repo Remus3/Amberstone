@@ -35,7 +35,7 @@ d3e1672b5ced1abd8a887d6d87f19dadb7b44534f9da50a48c6fc9616052ea27  web/js/lib/gua
 
 6810355e366dc576303d381e605a8f0bbd526c15d9d0c2b61a72a6ae27b9a5f0  web/js/lib/items_index.js
 
-cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
+b027eb278f2eca845a86602e81ca0af11d79e06a3193ea9efab854ce1ec380ca  web/js/lib/live_directive_gate.js
 
 ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/local_cell.js
 
@@ -55,7 +55,7 @@ ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/ove
 
 e8a27ed196d0019872bc0ba2ec6a14ac29048d4c401c8e1eb31d2b7e0fff0489  web/js/lib/overlay_layout.js
 
-086bb9496d63c89d75089706c9b4960dc1b53a14a7f2b1ffc9db10711fae07d2  web/js/lib/overlay_phase.js
+a0fe2b9f21ca96efdf546805efd379a893dc215ae36e4a7b5ebae5c97c4886f5  web/js/lib/overlay_phase.js
 
 b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/overlay_priority.js
 

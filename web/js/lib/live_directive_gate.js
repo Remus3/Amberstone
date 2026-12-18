@@ -66,6 +66,44 @@ function _lcuInMatch(state) {
     && _IN_MATCH_PHASES.indexOf(lcu.phase) !== -1;
 }
 
+// S144-U-1005 - the feed hold. The server serves liveclient {} whenever the
+// relay's last frame is over 5 s old (dashboard/_liveclient.py
+// liveclient_summary), which in a feed mode is exactly what the loading screen
+// looks like. So a relay stall mid-game opened this gate and, through
+// lib/overlay_phase.js, stripped the overlay to its loading set. The hold
+// remembers the feed mode whose :2999 has answered in this match; an empty
+// block is then a stall while the LCU still reads in-match. Any definite phase
+// outside the match (GameStart, the next loading screen, included) drops it. A
+// blank phase is the LCU blink and is no claim either way.
+// Guards: live_directive_gate_feed_hold.test.mjs, tests/snapshot_panels/
+// test_live_feed_stall_holds_the_game_s144u1005.py.
+let _feedSeenMode = "";
+
+/**
+ * Note one /api/state tick for the feed hold. main.js onState calls it once
+ * per tick, before any renderer asks the gate.
+ *
+ * @param {object|null} state - as isLiveGame.
+ */
+function noteLiveFeed(state) {
+  if (!state || typeof state !== "object") return;
+  const lcu = state.lcu;
+  const phase = lcu && typeof lcu === "object" && typeof lcu.phase === "string"
+    ? lcu.phase : "";
+  if (phase && _IN_MATCH_PHASES.indexOf(phase) === -1) {
+    _feedSeenMode = "";
+  } else if (FEED_MODE_KEYS.indexOf(state.mode_key) !== -1
+      && _isNonEmptyObject(state.liveclient)) {
+    _feedSeenMode = state.mode_key;
+  }
+}
+
+/** True when this in-match tick's mode has had a live feed in this match. */
+function liveFeedHeld(state) {
+  return !!state && typeof state === "object" && _feedSeenMode !== ""
+    && state.mode_key === _feedSeenMode && _lcuInMatch(state);
+}
+
 /**
  * True when a game is actually running.
  *
@@ -77,6 +115,7 @@ function isLiveGame(state) {
   if (!state || typeof state !== "object") return false;
   if (GAME_MODE_KEYS.indexOf(state.mode_key) !== -1
       && _isNonEmptyObject(state.liveclient)) return true;
+  if (liveFeedHeld(state)) return true;  // S144-U-1005: a stall, not a loading screen
   // No :2999 feed (TFT, or a live game whose mode RC has not resolved).
   return FEED_MODE_KEYS.indexOf(state.mode_key) === -1 && _lcuInMatch(state);
 }
@@ -137,7 +176,9 @@ function directivesAllowed(state) {
 // browser, CommonJS for the node-run test. The browser never sees `module`.
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { isLiveGame, directivesAllowed, withoutLiveDirectives,
+    noteLiveFeed, liveFeedHeld,
     GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };
 }
 export { isLiveGame, directivesAllowed, withoutLiveDirectives,
+  noteLiveFeed, liveFeedHeld,
   GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };

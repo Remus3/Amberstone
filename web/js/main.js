@@ -104,6 +104,7 @@ import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
+import { noteLiveFeed } from './lib/live_directive_gate.js';
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -1850,6 +1851,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function onState(env) {
     const p = env.payload || {};
     state.latest[env.mode] = p;
+    noteLiveFeed(state.latest);  // S144-U-1005: before any renderer asks the B4 gate
 
     // Record the /api/state mode_key + when we saw it. mode_key is the
     // canonical preflip/in-game resolver (build_state.resolve_mode_key +
