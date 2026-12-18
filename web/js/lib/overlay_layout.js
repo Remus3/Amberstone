@@ -182,7 +182,14 @@ const WIDGETS = [
   // pins `h` to the dashboard cap. S144-U-822: in the overlay `h` is also the
   // FLOOR of the room cap (ROOM_IDS, _applyRoom); the fit still classes the y
   // by the 320 px box, and the grown box stops above the bottom row.
-  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, h: 320, tier: "ambient", label: "ARAM Balance" },
+  //
+  // S144-U-1024: `minW` lets a default box give up width instead of sliding
+  // under its `minX`. On a 1600 px field w-ovds ends at 750 and w-stats starts
+  // at 1350, so the 620 px grid covered 20 px of the DS Controls pane; there it
+  // paints 600 px wide, edge to edge with both. Cost, over the 132 champions of
+  // the shipped map: 2 rows (Segoe UI) wrap their chips one more line.
+  // tests/snapshot_panels/test_overlay_aram_grid_clears_ds_controls_s144u1024.py
+  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, h: 320, minX: 750, minW: 600, tier: "ambient", label: "ARAM Balance" },
 ];
 
 // TFT widget set (S134 N9, docs/TFT_PROGRAM.md 4.3). The WIDGETS above are the
@@ -359,7 +366,7 @@ function _placedBoxes(id, W, H, z) {
       if (!r || !(r.height >= 1)) continue;
       top = r.top / z;
     }
-    out.push({ left: c.x, right: c.x + (w.w || 0) * s, top });
+    out.push({ left: c.x, right: c.x + (p.w || 0) * s, top });
   }
   return out;
 }
@@ -381,7 +388,7 @@ function _applyRoom(el, w) {
   const s = Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1;
   const c = _clampXY(p.x, p.y, W, H);
   const avail = H - c.y - 16;
-  const room = _roomBelow(c.x, c.x + w.w * s, c.y, _placedBoxes(w.id, W, H, z));
+  const room = _roomBelow(c.x, c.x + p.w * s, c.y, _placedBoxes(w.id, W, H, z));
   const cap = Math.max(w.h * s, Math.min(avail, room === null ? avail : room));
   el.style.setProperty("--ovx-roomh", Math.floor(cap / s) + "px");
 }
@@ -728,8 +735,24 @@ function _fitDefault(v, size, design, field) {
   return Math.max(0, Math.round(v - d / 2));
 }
 
+// S144-U-1024: a default box held right of `minX`. With a `minW` it keeps its
+// design-scale right edge and takes the slot between the two, as long as the
+// slot holds `minW` at this panel scale; otherwise it is left as fitted. With no
+// `minW` it keeps its width and slides right (S144-U-1023), unless it would then
+// run off the field's far edge. Pure: returns {x, w}.
+function _floorDefault(e, x, scale, fieldW) {
+  const full = e.w || 0;
+  if (!Number.isFinite(e.minX) || x >= e.minX) return { x, w: e.w };
+  if (Number.isFinite(e.minW)) {
+    const slot = Math.floor((x + full - e.minX) / scale);
+    return slot >= e.minW ? { x: e.minX, w: Math.min(full, slot) } : { x, w: e.w };
+  }
+  return { x: Math.max(x, Math.min(e.minX, Math.floor(fieldW - full * scale))), w: e.w };
+}
+
 function _posFor(w) {
   const saved = _layout[w.id] || {};
+  let width = w.w;
   let x = Number.isFinite(saved.x) ? saved.x : w.x;
   let y = Number.isFinite(saved.y) ? saved.y : w.y;
   // S144-U-819 (TFT) + S144-U-820 (League): an axis still on its default is
@@ -741,10 +764,9 @@ function _posFor(w) {
     const f = _fieldWH();
     const k = Number.isFinite(saved.scale) && saved.scale > 0 ? saved.scale : 1;
     if (!Number.isFinite(saved.x)) {
-      x = _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W);
-      // S144-U-1023: not under the registry floor, unless the box would then
-      // run off the field's far edge.
-      if (Number.isFinite(w.minX)) x = Math.max(x, Math.min(w.minX, Math.floor(f.W - (w.w || 0) * k)));
+      const fit = _floorDefault(w, _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W), k, f.W);
+      x = fit.x;
+      width = fit.w;
     }
     // S144-U-821: an entry with a registry `h` (a widget whose painted height
     // is capped) is classed by its box centre; every other y by its top edge.
@@ -753,6 +775,7 @@ function _posFor(w) {
   return {
     x,
     y,
+    w: width,
     hidden: saved.hidden === true,
     scale: Number.isFinite(saved.scale) ? saved.scale : 1,
     // Per-panel opacity (operator 2026-06-28): a 0.3-1.0 multiplier so each cue
@@ -769,7 +792,14 @@ function _posFor(w) {
   };
 }
 
+// The fixed frame width: the registry `w` (the League set's matches its
+// overlay.css --ovx-w), or the narrower slot _floorDefault found for it.
+function _applyWidth(el, p) {
+  if (Number.isFinite(p.w) && p.w > 0) el.style.setProperty("--ovx-w", p.w + "px");
+}
+
 function _applyPos(el, p) {
+  _applyWidth(el, p);
   // CSS owns position:fixed; this sets only the dynamic values.
   // design-px viewport box (the field is design-px; the body zoom is ovscale).
   const z = _bodyZoom() || 1;
@@ -1209,16 +1239,14 @@ function _placeAll() {
     el.classList.add("ovx-widget");
     el.dataset.ovxId = w.id;
     el.dataset.ovxTier = w.tier;
-    // Registry-owned fixed width (TFT set + registered extras); the League set
-    // keeps its overlay.css --ovx-w map.
-    if (Number.isFinite(w.w) && w.w > 0) el.style.setProperty("--ovx-w", w.w + "px");
     // Zone widgets (operator 2026-06-28: the spell/CD panel) are interactive while
     // playing - mark them [data-rc-zone] so the rc-shell makes the window
     // interactive on hover in PASSIVE, no ACTIVE toggle needed. (A/B/C #rn-choices
     // is already a static zone in clickthrough_zones.js.)
     if (w.zone) el.setAttribute("data-rc-zone", "");
     // The drag owns a held widget's position; the drop re-applies it.
-    if (!_midDrag(el, w.id)) _applyPos(el, _posFor(w));
+    if (_midDrag(el, w.id)) _applyWidth(el, _posFor(w));
+    else _applyPos(el, _posFor(w));
     _makeHandle(el, w);
     _makeHideMenu(el, w);
     _makeHotkeyHint(el, w);
@@ -1917,6 +1945,7 @@ export const _internals = {
   MIN_VISIBLE,
   LS_KEY,
   _posFor,
+  _floorDefault,
   _readLayout,
   _isActiveMode,
   _hideWidget,

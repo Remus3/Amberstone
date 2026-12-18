@@ -33,9 +33,8 @@ screen (modelled from the registry and the overlay.css widths).
 
 Contract, headless Chromium, the real overlay page on the ui_mock fixtures:
   1. at each small shell field, in sr / aram / arena, every displayed League
-     widget lies wholly inside the window, and no two overlap (on a 1600 px
-     field the ARAM grid over w-ovds is the one geometric exception, see
-     NARROW_OVERLAP_OK);
+     widget lies wholly inside the window, and no two overlap (the ARAM grid
+     over w-ovds on a 1600 px field was excepted until S144-U-1024);
   2. at each small field every League registry widget - displayed or
      data-gated (w-lead, w-choices, w-callouts paint only on live data) - is
      placed so its CSS width lies inside the field, and next buy clears the
@@ -71,14 +70,6 @@ SMALL = [
     (1280, 1024, "&ovscale=0.8"),
 ]
 MODES = ["sr", "aram", "arena"]
-
-# A 1600 px wide field (1280x720, 1280x1024 at 0.8) cannot hold the ARAM row
-# without an overlap under ANY placement rule: w-ovds starts at x 490 (right
-# of w-build, 70..482) and w-ovds 260 + w-arambalance 620 + w-stats 240 is
-# 1120 px, past the 1110 px left of the field. That one pair is the measured,
-# expected overlap there (a FUTURE row: it needs a vertical move, not a fit);
-# any OTHER overlap fails. Fields 1707.5 px and wider allow none.
-NARROW_OVERLAP_OK = {("w-arambalance", "w-ovds")}
 
 # The minimap rect (w-mmrect) is placed from game.cfg, not from the registry,
 # so it is not a default this contract covers.
@@ -161,8 +152,6 @@ def test_every_displayed_league_widget_is_whole_on_a_small_field(
         ids = sorted(shown)
         hits = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]
                 if _overlap(shown[a], shown[b])]
-        if res["fw"] < 1700:
-            hits = [p for p in hits if p not in NARROW_OVERLAP_OK]
         assert hits == [], f"overlapping at {w}x{h} ({mode}): {hits} {shown}"
     finally:
         ctx.close()

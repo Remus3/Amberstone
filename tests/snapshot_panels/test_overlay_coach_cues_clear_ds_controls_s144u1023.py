@@ -13,7 +13,7 @@ w-choices over w-ovds: 50 px wide at 1440x900, 96 at 1366x768 and 150 at
 displayed widgets only, and these two paint only on coach data no ui_mock
 fixture carries.
 
-When it shows: champ select, where the phase table (lib/overlay_phase.js
+When it shows: champ select, where the phase table (web/js/lib/overlay_phase.js
 PHASE_WIDGETS) places both w-choices and w-ovds and the B4 gate lets choices
 paint. The lead pill is live-only by phase and blanked by a live feed, so it
 paints only while neither the phase nor the feed is known.
@@ -36,7 +36,6 @@ from tests.snapshot_panels.test_overlay_coach_widgets_contrast import (
     _LEAD,
 )
 from tests.snapshot_panels.test_overlay_league_defaults_on_small_field_s144u820 import (
-    NARROW_OVERLAP_OK,
     SMALL,
     _overlap,
     _registry,
@@ -121,8 +120,6 @@ def test_champ_select_widgets_never_overlap_on_a_small_field(
     assert {"w-choices", "w-ovds", "w-build", "w-call"} <= set(boxes), res
     assert not {"w-nextbuy", "w-callouts", "w-lead"} & set(boxes), res
     hits = _hits(boxes)
-    if res["fw"] < 1700:
-        hits = [p for p in hits if p not in NARROW_OVERLAP_OK]
     assert hits == [], f"overlapping: {hits} {boxes}"
     off = {k: v for k, v in boxes.items() if v["l"] < -0.5 or v["t"] < -0.5
            or v["r"] > res["iw"] + 0.5 or v["b"] > res["ih"] + 0.5}

@@ -221,6 +221,33 @@ test("League registry entries carry the width _fitDefault reads", () => {
   }
 });
 
+// S144-U-1024: the slot between a default's `minX` and its right edge.
+test("_floorDefault narrows the ARAM grid to its slot, and only when the slot holds minW", () => {
+  const { _floorDefault, WIDGETS } = _internals;
+  const grid = WIDGETS.find((w) => w.id === "w-arambalance");
+  // A 1600 px field fits the grid at x 730: 750..1350 is left.
+  assert.deepStrictEqual(_floorDefault(grid, 730, 1, 1600), { x: 750, w: 600 });
+  // Partway: a 1610 px field needs only 10 px back.
+  assert.deepStrictEqual(_floorDefault(grid, 740, 1, 1610), { x: 750, w: 610 });
+  // At or right of the floor nothing changes.
+  assert.deepStrictEqual(_floorDefault(grid, 750, 1, 1620), { x: 750, w: 620 });
+  assert.deepStrictEqual(_floorDefault(grid, 1050, 1, 1920), { x: 1050, w: 620 });
+  // A smaller panel scale fits the slot at full width, so it only slides.
+  assert.deepStrictEqual(_floorDefault(grid, 730, 0.9, 1600), { x: 750, w: 620 });
+  // A slot under minW (a bigger scale, a narrower field) leaves it as fitted.
+  assert.deepStrictEqual(_floorDefault(grid, 730, 1.1, 1600), { x: 730, w: 620 });
+  assert.deepStrictEqual(_floorDefault(grid, 729, 1, 1599), { x: 729, w: 620 });
+});
+
+test("_floorDefault with no minW slides to minX and never off the field (S144-U-1023)", () => {
+  const { _floorDefault, WIDGETS } = _internals;
+  const choices = WIDGETS.find((w) => w.id === "w-choices");
+  assert.deepStrictEqual(_floorDefault(choices, 600, 1, 1600), { x: 760, w: 210 });
+  assert.deepStrictEqual(_floorDefault(choices, 100, 1, 900), { x: 690, w: 210 });
+  assert.deepStrictEqual(_floorDefault({ x: 5, w: 210 }, 5, 1, 900), { x: 5, w: 210 });
+  assert.deepStrictEqual(WIDGETS.filter((w) => w.minW !== undefined).map((w) => w.id), ["w-arambalance"]);
+});
+
 // S144-U-822: the overlay room cap of a registry entry with an `h`.
 test("_roomBelow is the gap-less distance to the nearest box below in the column", () => {
   const { _roomBelow, TALL_FLOOR_GAP } = _internals;
