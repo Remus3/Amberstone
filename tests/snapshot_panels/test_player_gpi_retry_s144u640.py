@@ -28,17 +28,23 @@ Drive path: ?ui_mock=1#home, SR tab, the Home player-snapshot card's real
 #home-gpi-radar). Time moves with Playwright's clock. Text-first: hit
 counts, the radar's hidden flag, its message line and its caption mode. No
 pixels. Synthetic payloads only (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS, settle_answers
 from tests.snapshot_panels.test_home_snapshot_card import (
     _RANK_PAYLOAD,
     _SNAPSHOT_MODEL,
     _TABS_READY,
     FIXTURE,
 )
+
+_ROUTE = "/api/player-profile"
+_HOLD_MS = 1500
 
 _AXES = [
     {"key": k, "label": k.title(), "unit": "u", "scoring": "relative",
@@ -86,10 +92,11 @@ def _fulfill(route, verdict):
                   body=json.dumps(_body(route.request.url)))
 
 
-def _open(mock_server, pw_browser, answers):
+def _open(mock_server, pw_browser, answers, hold_ms=0):
     """Open Home on the SR tab with /api/player-profile answered by
     answers(hit_number, url) ("ok" | "fail" | "neterr" | "hang"); hung
-    routes are parked for the caller. Nothing is asked yet."""
+    routes are parked for the caller by request ordinal, every other answer
+    is kept back hold_ms. Nothing is asked yet."""
     from tests.snapshot_panels.conftest import _WS_STUB
 
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -97,14 +104,17 @@ def _open(mock_server, pw_browser, answers):
     home = json.dumps(fixture)
     mock_server._store["data"] = {}
     urls: list[str] = []
-    parked: list = []
+    parked: dict = {}
 
     def _answer(route, request):
+        ordinal = len(urls)
         urls.append(request.url)
-        verdict = answers(len(urls), request.url)
+        verdict = answers(ordinal + 1, request.url)
         if verdict == "hang":
-            parked.append(route)  # never fulfilled unless the test does it
+            parked[ordinal] = route  # fulfilled only if the test does it
             return
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         _fulfill(route, verdict)
 
     ctx = pw_browser.new_context(
@@ -112,6 +122,7 @@ def _open(mock_server, pw_browser, answers):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/data/ui_mock/home.json",
@@ -136,49 +147,59 @@ def _open(mock_server, pw_browser, answers):
     return ctx, page, urls, parked, errors
 
 
-def _view_profile(page):
+def _view_profile(page, parked):
     page.locator("#home-overlay .ps-viewprofile").first.click()
-    page.wait_for_timeout(600)
+    settle_answers(page, _ROUTE, parked)
 
 
-def _advance(page, ms):
+def _close(ctx, page):
+    page.unroute_all(behavior="ignoreErrors")
+    page.close()
+    ctx.close()
+
+
+def _advance(page, ms, parked):
     # 1 s slices, so each timer's promise chain settles before the next one
     # is due.
     for _ in range(ms // 1000):
         page.clock.run_for(1000)
-        page.wait_for_timeout(20)
-    page.wait_for_timeout(500)
+        settle_answers(page, _ROUTE, parked, quiet_ms=20)
+    settle_answers(page, _ROUTE, parked)
 
 
-def _run(mock_server, pw_browser, first):
-    """First ask answered `first`, every later ask good. Returns (hits,
+def _run(mock_server, pw_browser, kind, hold_ms=0):
+    """First ask answered as kind says ("fail-held": a 503 kept back
+    _HOLD_MS, as is every later answer), every later ask good. Returns (hits,
     reads): the hit count after the click / 5 s / a second click / 35 s,
     and the radar read at each of those points."""
-    ctx, page, urls, _parked, errors = _open(
+    first, _, held = kind.partition("-")
+    ctx, page, urls, parked, errors = _open(
         mock_server, pw_browser,
-        lambda n, _u: first if n == 1 else "ok")
+        lambda n, _u: first if n == 1 else "ok",
+        _HOLD_MS if held else hold_ms)
     hits, reads = [], []
     try:
-        _view_profile(page)
+        _view_profile(page, parked)
         hits.append(len(urls))
         reads.append(page.evaluate(_READ))
-        _advance(page, 5_000)
+        _advance(page, 5_000, parked)
         hits.append(len(urls))
         reads.append(page.evaluate(_READ))
-        _view_profile(page)  # a second click inside the back-off
+        _view_profile(page, parked)  # a second click inside the back-off
         hits.append(len(urls))
         reads.append(page.evaluate(_READ))
-        _advance(page, 30_000)
+        _advance(page, 30_000, parked)
         hits.append(len(urls))
         reads.append(page.evaluate(_READ))
     finally:
-        page.close()
-        ctx.close()
+        _close(ctx, page)
     assert not errors, errors[:3]
     return hits, reads
 
 
-_FIRSTS = ("fail", "neterr", "hang")
+_FIRSTS = ("fail", "neterr", "hang", "fail-held")
+_HOLDS = pytest.mark.parametrize("hold_ms", [0, _HOLD_MS],
+                                 ids=["at_once", "held"])
 
 
 @pytest.fixture(scope="module")
@@ -207,7 +228,7 @@ def test_a_failed_or_hung_first_answer_is_held_off(
         f"{first}: asked again inside the 15 s window: {hits}")
 
 
-@pytest.mark.parametrize("first", ["fail", "neterr"])
+@pytest.mark.parametrize("first", ["fail", "neterr", "fail-held"])
 def test_a_failed_answer_paints_the_unavailable_line_at_once(
         measured, mock_server, pw_browser, first):
     _hits, reads = _get(measured, mock_server, pw_browser, first)
@@ -223,31 +244,33 @@ def test_the_profile_is_asked_again_and_paints_without_a_click(
     assert reads[3] == _RADAR_SR, (first, reads)
 
 
-def test_a_healthy_route_is_asked_once_and_paints(mock_server, pw_browser):
-    hits, reads = _run(mock_server, pw_browser, "ok")
+@_HOLDS
+def test_a_healthy_route_is_asked_once_and_paints(
+        mock_server, pw_browser, hold_ms):
+    hits, reads = _run(mock_server, pw_browser, "ok", hold_ms)
     assert hits == [1, 1, 1, 1], hits
     assert reads == [_RADAR_SR] * 4, reads
 
 
+@_HOLDS
 def test_a_refresh_meeting_a_failure_keeps_the_painted_radar(
-        mock_server, pw_browser):
+        mock_server, pw_browser, hold_ms):
     """Past the 5 min TTL a second "View Profile" click asks again; a 503 on
     that refresh must leave the painted radar, not swap it for the
     unavailable line."""
-    ctx, page, urls, _parked, errors = _open(
+    ctx, page, urls, parked, errors = _open(
         mock_server, pw_browser,
-        lambda n, _u: "ok" if n == 1 else "fail")
+        lambda n, _u: "ok" if n == 1 else "fail", hold_ms)
     try:
-        _view_profile(page)
+        _view_profile(page, parked)
         assert len(urls) == 1 and page.evaluate(_READ) == _RADAR_SR
         page.clock.run_for(5 * 60 * 1000 + 1000)
-        page.wait_for_timeout(300)
-        _view_profile(page)
+        settle_answers(page, _ROUTE, parked)
+        _view_profile(page, parked)
         assert len(urls) == 2, f"the refresh was not asked: {urls}"
         assert page.evaluate(_READ) == _RADAR_SR, page.evaluate(_READ)
     finally:
-        page.close()
-        ctx.close()
+        _close(ctx, page)
     assert not errors, errors[:3]
 
 
@@ -261,17 +284,16 @@ def test_a_left_mode_answer_never_paints_over_the_mode_shown(
         mock_server, pw_browser,
         lambda _n, u: "hang" if "mode=aram" in u else "ok")
     try:
-        _view_profile(page)
+        _view_profile(page, parked)
         assert page.evaluate(_READ) == _RADAR_SR
         page.locator('#home-gpi-radar [data-gpi-mode="aram"]').click()
-        page.wait_for_timeout(400)
+        settle_answers(page, _ROUTE, parked)
         assert len(parked) == 1, urls
-        _view_profile(page)
+        _view_profile(page, parked)
         assert page.evaluate(_READ) == _RADAR_SR, page.evaluate(_READ)
-        _fulfill(parked[0], late)
-        page.wait_for_timeout(800)
+        _fulfill(parked.popitem()[1], late)
+        settle_answers(page, _ROUTE, parked)
         assert page.evaluate(_READ) == _RADAR_SR, (late, page.evaluate(_READ))
     finally:
-        page.close()
-        ctx.close()
+        _close(ctx, page)
     assert not errors, errors[:3]

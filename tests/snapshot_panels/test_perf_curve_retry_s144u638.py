@@ -35,6 +35,8 @@ Playwright's clock. Text-first: hit counts per (mode, metric), the mount's
 paint and its selected mode and metric buttons. No pixels. The good answers
 are the measured mock payloads (S144-U-566); no game, match or player id
 anywhere (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 import re
@@ -42,6 +44,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS, settle_answers
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +55,9 @@ _BODY = {
                    else f"perf_curve_{key}.json")).read_text(encoding="utf-8")
     for key in _KEYS
 }
+
+_ROUTE = "/data/ui_mock/perf_curve"
+_HOLD_MS = 1500
 
 # What the mount shows: "blank", "loading" (S144-U-694, its answer is out),
 # "degraded" (its "unavailable" line),
@@ -86,10 +92,11 @@ class _Tab:
     "park"); past the list every ask is answered ok. "park" holds the
     request for release_fail()."""
 
-    def __init__(self, mock_server, pw_browser, verdicts):
+    def __init__(self, mock_server, pw_browser, verdicts, hold_ms=0):
         self.verdicts = verdicts
+        self.hold_ms = hold_ms
         self.hits = dict.fromkeys(_KEYS, 0)
-        self.parked = []
+        self.parked = {}  # ordinal of the request -> its route
         self.errors: list[str] = []
         mock_server._store["data"] = {}
         self.ctx = pw_browser.new_context(
@@ -97,6 +104,7 @@ class _Tab:
         page = self.page = self.ctx.new_page()
         page.clock.install()
         page.add_init_script(_WS_STUB)
+        page.add_init_script(WATCH_ANSWERS)
         page.add_init_script(
             "document.addEventListener('rc:champs-ready', () => {"
             " window.__s144u638Ready = true; });")
@@ -111,18 +119,21 @@ class _Tab:
         page.wait_for_selector("#bi-tabs .bi-tab[data-bi-tab='flow']",
                                timeout=10_000)
         page.click("#bi-tabs .bi-tab[data-bi-tab='flow']")
-        self.settle_first("aram_gold")
+        self.settle_first()
 
     def _answer(self, route, request):
         key = _key_of(request.url)
+        ordinal = sum(self.hits.values())
         self.hits[key] += 1
         seq = self.verdicts.get(key, ())
         n = self.hits[key]
         verdict = seq[n - 1] if n <= len(seq) else "ok"
         if verdict in ("hang", "park"):
             # "hang" is never fulfilled; "park" waits for release_fail().
-            self.parked.append(route)
+            self.parked[ordinal] = route
             return
+        if self.hold_ms:
+            self.page.wait_for_timeout(self.hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -134,47 +145,50 @@ class _Tab:
         route.fulfill(status=200, content_type="application/json",
                       body=_BODY[key])
 
-    def settle_first(self, key):
-        for _ in range(150):
-            if self.hits[key] >= 1:
-                break
-            self.page.wait_for_timeout(100)
-        self.page.wait_for_timeout(500)
+    def settle(self, quiet_ms=100):
+        # Every answer but a parked one is in, and the page has taken it.
+        settle_answers(self.page, _ROUTE, self.parked, quiet_ms)
+
+    def settle_first(self):
+        self.page.wait_for_function(
+            "(part) => window.__rcAsked(part) >= 1", arg=_ROUTE,
+            timeout=15_000)
+        self.settle()
 
     def release_fail(self):
-        route = self.parked.pop(0)
+        route = self.parked.pop(min(self.parked))
         route.fulfill(status=503, content_type="application/json",
                       body=json.dumps({"ok": False, "error": "unavailable"}))
-        self.page.wait_for_timeout(500)
+        self.settle()
 
     def step(self, ms):
         # 1 s slices, so each timer's promise chain settles before the next
         # one is due.
         for _ in range(ms // 1000):
             self.page.clock.run_for(1000)
-            self.page.wait_for_timeout(20)
-        self.page.wait_for_timeout(500)
+            self.settle(quiet_ms=20)
+        self.settle()
 
     def jump(self, ms):
         # Move Date.now past a TTL without running every 1 s slice.
         self.page.clock.fast_forward(ms)
-        self.page.wait_for_timeout(300)
+        self.settle()
 
     def press_mode(self, mode):
         self.page.click(
             f"#bi-flow-mount .pf-mode-btn[data-pf-mode='{mode}']")
-        self.page.wait_for_timeout(300)
+        self.settle()
 
     def press_metric(self, metric):
         self.page.click(
             f"#bi-flow-mount .pf-metric-btn[data-pf-metric='{metric}']")
-        self.page.wait_for_timeout(300)
+        self.settle()
 
     def reactivate(self):
         self.page.click("#bi-tabs .bi-tab[data-bi-tab='items']")
-        self.page.wait_for_timeout(200)
+        self.settle()
         self.page.click("#bi-tabs .bi-tab[data-bi-tab='flow']")
-        self.page.wait_for_timeout(500)
+        self.settle()
 
     def read(self):
         paint, sel, met = self.page.evaluate(_PAINT)
@@ -182,6 +196,7 @@ class _Tab:
 
     def close(self):
         try:
+            self.page.unroute_all(behavior="ignoreErrors")
             self.page.close()
         finally:
             self.ctx.close()
@@ -189,7 +204,9 @@ class _Tab:
 
 # ---- (a) / (b): a failed or hung first answer ----------------------------
 
-_FIRST = ("fail", "neterr", "hang")
+_FIRST = ("fail", "neterr", "hang", "fail-held")
+_HOLDS = pytest.mark.parametrize("hold_ms", [0, _HOLD_MS],
+                                 ids=["at_once", "held"])
 
 
 @pytest.fixture(scope="module")
@@ -203,7 +220,9 @@ def _first(measured, mock_server, pw_browser, kind):
     if kind not in measured:
         tab = None
         try:
-            tab = _Tab(mock_server, pw_browser, {"aram_gold": (kind,)})
+            verdict, _, held = kind.partition("-")
+            tab = _Tab(mock_server, pw_browser, {"aram_gold": (verdict,)},
+                       hold_ms=_HOLD_MS if held else 0)
             reads = [tab.read()]
             for ms in (5_000, 30_000):
                 tab.step(ms)
@@ -244,8 +263,10 @@ def test_the_tab_asks_again_and_paints_without_a_revisit(
         f"{reads}")
 
 
-def test_a_healthy_route_is_asked_once_and_paints(mock_server, pw_browser):
-    tab = _Tab(mock_server, pw_browser, {})
+@_HOLDS
+def test_a_healthy_route_is_asked_once_and_paints(
+        mock_server, pw_browser, hold_ms):
+    tab = _Tab(mock_server, pw_browser, {}, hold_ms)
     try:
         reads = [tab.read()]
         tab.step(25_000)
@@ -301,10 +322,11 @@ def test_the_key_on_screen_still_says_when_its_own_answer_fails(
 
 # ---- (d): a failed refresh of a painted curve ----------------------------
 
-@pytest.fixture(scope="module")
-def refresh(mock_server, pw_browser):
-    # One page load for both (d) tests; kept even when it raised.
-    tab = _Tab(mock_server, pw_browser, {"aram_gold": ("ok", "fail")})
+@pytest.fixture(scope="module", params=[0, _HOLD_MS], ids=["at_once", "held"])
+def refresh(request, mock_server, pw_browser):
+    # One page load per case for both (d) tests.
+    tab = _Tab(mock_server, pw_browser, {"aram_gold": ("ok", "fail")},
+               hold_ms=request.param)
     try:
         reads = [tab.read()]
         tab.jump(301_000)            # the 5 min TTL runs out

@@ -29,7 +29,17 @@ none has been open for 100 ms (the page's own turn to take the answer), and
 throws after 10 s. The second text is optional: it picks the requests whose
 direct caller is that module, for a route several modules ask.
 window.__rcAsked(part, by) counts the same requests.
+
+S144-Q-524: __rcAllAnswered cannot serve a drive that leaves a request hanging
+on purpose, or that moves Playwright's clock (the page's own 10 s limit moves
+with it). Such a drive waits from Python, in real time:
+
+    settle_answers(page, '/api/player-profile', parked)
+
+parked holds the ordinals (0 = the page's first request to that route) of the
+requests the test keeps open; every other one must be answered.
 """
+import time
 
 WATCH_ANSWERS = """(() => {
   const real = window.fetch;
@@ -67,6 +77,9 @@ WATCH_ANSWERS = """(() => {
   const asked = (part, by) => log.filter(
     (e) => e.url.includes(part) && e.by.includes(by || ''));
   window.__rcAsked = (part, by) => asked(part, by).length;
+  // Ordinals of the requests still open, oldest first.
+  window.__rcOpen = (part, by) => asked(part, by).flatMap(
+    (e, i) => (e.open ? [i] : []));
   window.__rcAllAnswered = async (part, by) => {
     const t0 = performance.now();
     let quietSince = null;
@@ -84,3 +97,30 @@ WATCH_ANSWERS = """(() => {
     }
   };
 })();"""
+
+_POLL_MS = 10
+_LIMIT_S = 10.0
+
+
+def settle_answers(page, part, parked=(), quiet_ms=100):
+    """Wait until only the parked requests to part are open, and have been for
+    quiet_ms (the page's own turn to take the answer).
+
+    parked is read again on every poll: the route handler that parks a request
+    runs after the page has sent it. Raises after 10 s.
+    """
+    t0 = time.monotonic()
+    quiet_since = None
+    while True:
+        still_open = page.evaluate("(p) => window.__rcOpen(p)", part)
+        late = [i for i in still_open if i not in parked]
+        now = time.monotonic()
+        if late:
+            quiet_since = None
+            if now - t0 > _LIMIT_S:
+                raise AssertionError(f"requests {late} open for {part}")
+        elif quiet_since is None:
+            quiet_since = now
+        elif (now - quiet_since) * 1000 >= quiet_ms:
+            return
+        page.wait_for_timeout(_POLL_MS)
