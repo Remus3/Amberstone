@@ -103,6 +103,9 @@ MAX_GAP_S = 35.0
 MAX_DEAD_RUN_S = 120.0
 START_GT_MAX_S = 60.0
 MAX_INTERVAL_S = 3600.0
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+EPOCH_MAX_S = 32_503_680_000.0
 PROOF_MARK = "Arena state-debounce: signature unchanged"
 EXCUSE_MARKS = ("Arena coach error", "Arena: no fields parsed")
 # s144 true-audit S144-T-2525: ASCII digits only (a bare \d also takes Arabic-Indic
@@ -167,7 +170,11 @@ def _wall(s: Any) -> datetime | None:
     # One no local calendar date holds is unknown (None), never a traceback.
     try:
         t = datetime.fromisoformat(s["wall"])
-        return t if t.tzinfo is None else t.astimezone().replace(tzinfo=None)
+        if t.tzinfo is None:
+            return t
+        if not 0 <= t.timestamp() < EPOCH_MAX_S:  # RM-2215
+            return None
+        return t.astimezone().replace(tzinfo=None)
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None
 
@@ -187,6 +194,8 @@ def _back(end: datetime, seconds: float) -> datetime:
 def _from_ts(ts: float) -> datetime | None:
     # s144 true-audit S144-T-2524: local time of a trace ts, or None when no
     # calendar date holds it (OverflowError, or OSError / ValueError on Windows).
+    if not 0 <= ts < EPOCH_MAX_S:  # RM-2215: our window, not the platform's
+        return None
     try:
         return datetime.fromtimestamp(ts)
     except (OverflowError, OSError, ValueError):

@@ -268,7 +268,7 @@ def scan_log_lines(lines, since: float | None = None) -> list[dict[str, Any]]:
             km = rx.match(tail)
             if km:
                 ts = _stamp_epoch(m)
-                if since is None or ts >= since:
+                if 0 <= ts < _EPOCH_MAX_S and (since is None or ts >= since):
                     ev = {"kind": kind, "ts": ts, "iso": _iso(ts)}
                     if kind == "set_loaded":
                         ev["set"] = km.group(1)
@@ -373,6 +373,11 @@ _EXIT = {"PASS": 0, "PROPAGATED_LOG": 0, "SNAPSHOT": 0, "INCOMPLETE": 1, "NO_CHA
          "NO_LCU": 1, "FAIL": 2, "NO_LOG_SIGNAL": 2}
 
 
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+_EPOCH_MAX_S = 32_503_680_000.0
+
+
 def _verdict(res: dict, verdict: str, why: str) -> dict:
     res["verdict"], res["why"] = verdict, why
     return res
@@ -390,9 +395,14 @@ def _since(text: str | None) -> float | None:
     if not text:
         return None
     dt = datetime.fromisoformat(text)
-    if dt.tzinfo is None:
-        dt = dt.astimezone()
-    return dt.timestamp()
+    msg = "outside 1970-01-01 .. 3000-01-01"
+    try:
+        ts = (dt if dt.tzinfo else dt.astimezone()).timestamp()
+    except (OverflowError, OSError) as exc:  # Windows; main catches ValueError
+        raise ValueError(msg) from exc
+    if not 0 <= ts < _EPOCH_MAX_S:
+        raise ValueError(msg)
+    return ts
 
 
 def _print(res: dict, as_json: bool) -> None:

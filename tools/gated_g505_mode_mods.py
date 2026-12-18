@@ -86,6 +86,9 @@ from tools.gated_g717_arena_readback import (  # noqa: E402
 CALIBRATION_REL = Path("data") / "ds_calibration.jsonl"
 FLAG_KEY = "apply_mode_modifiers"
 MIN_LEVEL = 6
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+_EPOCH_MAX_S = 32_503_680_000.0
 # Axis -> (Live Client championStats key, DS stats key, smallest usable gap).
 AXES = {
     "hp": ("maxHealth", "hp", 10.0),
@@ -239,6 +242,8 @@ def row_time(row: Mapping[str, Any]) -> datetime | None:
     ts = row.get("ts")
     num = _num(ts)
     if num is not None:
+        if not 0 <= num < _EPOCH_MAX_S:
+            return None
         try:
             return datetime.fromtimestamp(num, tz=timezone.utc)
         except (OverflowError, OSError, ValueError):
