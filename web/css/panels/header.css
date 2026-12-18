@@ -1131,7 +1131,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lq-lane-empty {
   font-size: 19px; color: var(--text-faint); font-weight: 700; line-height: 1;
 }
-.lq-lane-pref.needs-pick .lq-lane-empty::before { content: "✕"; color: var(--bad); }
+.lq-lane-pref.needs-pick .lq-lane-empty::before { content: "\2715"; color: var(--bad); }
 .lq-lane-pref.needs-pick .lq-lane-empty { font-size: 17px; }
 
 /* ---- Cancel Queue (red filled, akin to Find Match green filled) ---- */
@@ -4322,12 +4322,12 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .advisory-badge[hidden],
 .digest-icon[hidden] { display: none !important; }
 /* HTML `hidden` attribute is normally a UA `display: none` rule, but
- * .advisory-badge / .digest-icon override it with explicit
+ * .advisory-badge / .digest-icon override it with
  * `display: inline-flex`. That left a 20px-tall pill in the footer
  * even with `<span hidden>`, varying footer height across views.
  * The !important above wins over the inline-flex class rules. */
 .advisory-badge::before {
-  content: "⚠ ";
+  content: "\26A0  ";
   font-weight: 900;
 }
 .advisory-badge:hover { filter: brightness(1.15); }
@@ -4355,7 +4355,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .digest-icon:hover { filter: brightness(1.15); }
 .digest-icon::before {
-  content: "⟳ ";
+  content: "\27F3  ";
   opacity: 0.85;
 }
 .digest-icon.warn  { background: var(--gold-soft); color: var(--gold); }

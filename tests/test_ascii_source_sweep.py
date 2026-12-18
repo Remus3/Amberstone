@@ -69,10 +69,9 @@ _BASELINE: dict[str, tuple[str, ...]] = {
     # tests/snapshot_panels/fixtures/tft.json left the baseline (S144-U-660):
     # the invented row with its star and middle-dot glyphs became the served
     # standalone TFT row, which is 7-bit ASCII.
-    "web/css/panels/header.css": ("U+26A0", "U+2715", "U+27F3"),
-    "web/css/panels/input_activity.css": ("U+203A",),
-    # map_state.css lost its U+2212 with the retired WHAT WENT view (S144-U-260).
-    "web/css/panels/map_state.css": ("U+27E8", "U+27E9"),
+    # web/css/panels/header.css, input_activity.css and map_state.css left the
+    # baseline (RM-2195): every web/css glyph is a CSS escape now (rendered
+    # text unchanged); tests/test_web_css_ascii_rm2195.py holds web/css flat.
     # web/index.html lost U+2715 when #ub-form-close took the &#x2715; entity
     # (S144-U-351), and U+2665 when the #heartbeat heart took the &#9829;
     # entity (S144-U-758).

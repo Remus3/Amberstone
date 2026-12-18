@@ -163,7 +163,7 @@ body[data-zen="1"] .panel-right-now .action { max-height: 210px; }
 /* Small "ZEN" tag in the corner of the Right Now header so the user
  * knows they're in focus-only mode. Press Z again to exit. */
 body[data-zen="1"] .panel-right-now .panel-head::after {
-  content: "ZEN ⟨Z⟩";
+  content: "ZEN \27E8Z\27E9";
   margin-left: auto;
   padding: 2px 8px;
   border-radius: 999px;
