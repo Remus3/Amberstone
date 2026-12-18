@@ -1547,7 +1547,10 @@ def _alias_roots(value):
     S144-Q-503: an item fetch hands back a part of its container, or its
     default (`_item_fetch`: `q = d.setdefault('a', [])` is a part of `d`).
     S144-Q-505: the object an attribute holds is one too (`_attr_node`:
-    `m.q` and `m.q[0]` reach `.q`, the first as the whole object)."""
+    `m.q` and `m.q[0]` reach `.q`, the first as the whole object).
+    S144-Q-506: so is an element or attribute of a fetch, a copy, a view or
+    a conditional (`d.get('a')[0]`, `list(m)[0]`): a part of what those
+    hold (`_item_alias_pairs`)."""
     item = _item_fetch(value)
     if item is not None:
         return _alias_roots(item)
@@ -1561,9 +1564,23 @@ def _alias_roots(value):
         # A slice is a new list / str / tuple (`out = items[:]`); an
         # element of one (`m[1:][0]`) is still a part of `m`.
         return set()
-    return {(node, isinstance(value, ast.Attribute if node.startswith(_ATTR_NODE)
-                              else ast.Name))
-            for node in _chain_nodes(value)}
+    roots = {(node, isinstance(value, ast.Attribute if node.startswith(_ATTR_NODE)
+                               else ast.Name))
+             for node in _chain_nodes(value)}
+    base = value
+    while isinstance(base, (ast.Attribute, ast.Subscript)):
+        base = base.value
+    if base is not value and not isinstance(base, ast.Name):    # S144-Q-506
+        roots |= _part_roots(base)
+    return roots
+
+
+def _part_roots(container):
+    """S144-Q-506: the roots an item of `container` is a part of, read as
+    the items of a `for` over it (`_item_alias_pairs`)."""
+    item = ast.Name(id=_FILL_KEY, ctx=ast.Store())
+    return {(root, False) for _, roots in _item_alias_pairs(item, container)
+            for root, _ in roots}
 
 
 def _alias_pairs(target, value):
@@ -1572,7 +1589,9 @@ def _alias_pairs(target, value):
     with a tuple value of the same length and no starred part
     (`a, b = m, n`); any other unpacking binds each name to a PART of the
     value. A starred target is a new list: none. S144-Q-505: an attribute
-    target is paired as a name is, by its node (`self.fs = xs`)."""
+    target is paired as a name is, by its node (`self.fs = xs`).
+    S144-Q-506: a part of a view or copy is one of its items
+    (`p, q = d.values()`: `_part_roots`)."""
     if isinstance(target, ast.Name):
         return [(target.id, _alias_roots(value))]
     if isinstance(target, ast.Attribute):
@@ -1583,8 +1602,88 @@ def _alias_pairs(target, value):
     if (isinstance(value, (ast.Tuple, ast.List)) and len(value.elts) == len(elts)
             and not any(isinstance(e, ast.Starred) for e in (*elts, *value.elts))):
         return [p for t, v in zip(elts, value.elts) for p in _alias_pairs(t, v)]
-    parts = {(root, False) for root, _ in _alias_roots(value)}
-    return [(name, parts) for t in elts for name, _ in _alias_pairs(t, value)]
+    parts = _part_roots(value)
+    return [(name, parts) for t in elts
+            for name, _ in _alias_pairs(t, ast.Constant(None))]
+
+
+def _item_alias_pairs(target, iterable):
+    """S144-Q-506: `_alias_pairs` for a `for` or comprehension target: an item
+    of `iterable` is a PART of it, so a value put into the item is in the
+    iterable (`for r in rows: r['u'] = url` fills `rows`).
+
+    - A copy, a view or a slice holds the same items (`_fetched`:
+      `for r in sorted(rows)`, `for k, r in d.items()`, `rows[1:]`).
+    - `zip` with a tuple target pairs each argument with its own target, and
+      the index `enumerate` adds is a part of nothing.
+    - A display gives each of its elements, as `=` would bind it, so
+      `for q in (a, b)` ties `q` to both, both ways. That ties `a` to `b` too,
+      as `q = a if c else b` does: the safe side.
+    - A comprehension gives its element (`_comp_alias_pairs`).
+    - A conditional, a boolean or a binary operation gives its operands', and
+      a walrus its target's too (`for r in (t := load())` fills `t`).
+
+    The items of any other call are new objects: none. Residuals: an element
+    of an element of a display (`for p in (('x', a),): p[1].append(url)`), an
+    element target (`for d['k'] in xs`), a `match` capture and a walrus in a
+    comprehension's element (`[(t := r).append(url) for r in rows]`); and a
+    root re-bound inside the loop is tied again in the next pass."""
+    if isinstance(target, (ast.Tuple, ast.List)) and isinstance(iterable, ast.Call):
+        elts, args = target.elts, iterable.args
+        name = iterable.func.id if isinstance(iterable.func, ast.Name) else None
+        if (name == "zip" and len(elts) == len(args)
+                and not any(isinstance(e, ast.Starred) for e in (*elts, *args))):
+            return [p for t, a in zip(elts, args) for p in _item_alias_pairs(t, a)]
+        if (name == "enumerate" and len(elts) == 2 and args
+                and not isinstance(elts[0], ast.Starred)):
+            return _item_alias_pairs(elts[1], args[0])
+    if isinstance(iterable, ast.NamedExpr):
+        named = {(iterable.target.id, False)}
+        return [*_item_alias_pairs(target, iterable.value),
+                *((name, named) for name, _ in _alias_pairs(target, ast.Constant(None)))]
+    expr = _fetched(iterable)
+    while isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice):
+        expr = _fetched(expr.value)
+    if isinstance(expr, _COMPREHENSIONS):
+        return _comp_alias_pairs(target, expr)
+    if isinstance(expr, (*_DISPLAYS, ast.Dict)):
+        held = (expr.elts if not isinstance(expr, ast.Dict)
+                else [e for e in (*expr.keys, *expr.values) if e is not None])
+        return [p for e in held
+                for p in (_item_alias_pairs(target, e.value)
+                          if isinstance(e, ast.Starred) else _alias_pairs(target, e))]
+    if isinstance(expr, ast.IfExp):
+        arms = [expr.body, expr.orelse]
+    elif isinstance(expr, ast.BoolOp):
+        arms = expr.values
+    elif isinstance(expr, ast.BinOp):
+        arms = [expr.left, expr.right]
+    else:
+        roots = {(root, False) for root, _ in _alias_roots(expr)}
+        return [(name, roots) for name, _ in _alias_pairs(target, ast.Constant(None))]
+    return [p for arm in arms for p in _item_alias_pairs(target, arm)]
+
+
+def _comp_alias_pairs(target, comp):
+    """S144-Q-506: `_item_alias_pairs` over a comprehension's items: its
+    element (a dict comprehension's key and value), with each of its own
+    target names read as what that target is tied to
+    (`for r in [x for x in rows]` ties `r` to `rows`, not to `x`)."""
+    own = {}
+
+    def outside(roots):
+        return {(far, whole and far_whole) for root, whole in roots
+                for far, far_whole in own.get(root, {(root, True)})}
+
+    for gen in comp.generators:
+        pairs = [(name, outside(roots))
+                 for name, roots in _item_alias_pairs(gen.target, gen.iter)]
+        own.update({n.id: set() for n in _target_names(gen.target, held=True)})
+        for name, roots in pairs:
+            own[name] = own.get(name, set()) | roots
+    elts = [comp.key, comp.value] if isinstance(comp, ast.DictComp) else [comp.elt]
+    return [(name, outside(roots)) for e in elts
+            for name, roots in _alias_pairs(target, e)]
 
 
 def _alias_edges(entries):
@@ -1609,21 +1708,28 @@ def _new_alias_marks(targets, value, tainted):
     the same binding (`a, b = b, a`) is read by its new name, so the two
     are marked to each other, as the plain taint of a swap is kept (the
     safe side)."""
+    return _pair_marks([p for target in targets for p in _alias_pairs(target, value)],
+                       tainted)
+
+
+def _pair_marks(pairs, tainted):
+    """RM-1794: the `_ALIAS` marks for (name, roots) `pairs`, as
+    `_new_alias_marks` describes them. S144-Q-506: `_item_alias_pairs`' for
+    a `for` or comprehension target too."""
     marks = set()
     edges = None
-    for target in targets:
-        for name, roots in _alias_pairs(target, value):
-            for root, whole in roots:
-                if root != name:
-                    marks.add(_alias_mark(name, root))
-                    if whole:
-                        marks.add(_alias_mark(root, name))
-                    continue
-                if edges is None:
-                    edges = _alias_edges(tainted)
-                marks |= {_alias_mark(name, d) for s, d in edges if s == name != d}
+    for name, roots in pairs:
+        for root, whole in roots:
+            if root != name:
+                marks.add(_alias_mark(name, root))
                 if whole:
-                    marks |= {_alias_mark(s, name) for s, d in edges if d == name != s}
+                    marks.add(_alias_mark(root, name))
+                continue
+            if edges is None:
+                edges = _alias_edges(tainted)
+            marks |= {_alias_mark(name, d) for s, d in edges if s == name != d}
+            if whole:
+                marks |= {_alias_mark(s, name) for s, d in edges if d == name != s}
     return marks
 
 
@@ -3291,21 +3397,23 @@ def _add_alias_edges(node, edges) -> None:
     object reaches), as `_new_alias_marks` makes them. S144-Q-102: a
     walrus makes them too, wherever it stands (flow-insensitive, as the
     edges are: the safe side for flow-out). S144-Q-505: none to or from an
-    attribute's node, as `_taint_aliases` follows none."""
+    attribute's node, as `_taint_aliases` follows none. S144-Q-506: a `for`
+    or comprehension target makes them too (`_item_alias_pairs`)."""
     if isinstance(node, ast.Assign):
-        targets, value = node.targets, node.value
+        pairs = [p for t in node.targets for p in _alias_pairs(t, node.value)]
     elif (isinstance(node, ast.AnnAssign) and node.value is not None) or isinstance(node, ast.NamedExpr):
-        targets, value = [node.target], node.value
+        pairs = _alias_pairs(node.target, node.value)
+    elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+        pairs = _item_alias_pairs(node.target, node.iter)
     else:
         return
-    for target in targets:
-        for name, roots in _alias_pairs(target, value):
-            for root, whole in roots:
-                if root == name or _ATTR_NODE in {root[:1], name[:1]}:
-                    continue
-                edges.setdefault(name, set()).add(root)
-                if whole:
-                    edges.setdefault(root, set()).add(name)
+    for name, roots in pairs:
+        for root, whole in roots:
+            if root == name or _ATTR_NODE in {root[:1], name[:1]}:
+                continue
+            edges.setdefault(name, set()).add(root)
+            if whole:
+                edges.setdefault(root, set()).add(name)
 
 
 def _alias_closure(found, edges):
@@ -3849,6 +3957,8 @@ def _comp_bind(gen, view, late):
     inner = set(view) | attr_marks | elt_marks
     # RM-1794: the target is the comprehension's own name.
     _drop_target_aliases(gen.target, inner)
+    # S144-Q-506: and an item is a part of what it is drawn from.
+    inner |= _pair_marks(_item_alias_pairs(gen.target, gen.iter), view)
     _bind_names(gen.target, found, inner, clear=False)
     for name, is_alias, is_obj in aliases:
         _bind_log_alias(name, is_alias, inner, is_obj)
@@ -4849,6 +4959,8 @@ class _Flow:
         attr_marks = _iter_attr_bindings(stmt.target, stmt.iter, state, self.ever)
         # S144-Q-500: and a name an item holding wrappers binds.
         attr_marks |= _iter_elt_marks(stmt.target, stmt.iter, state, self.ever)
+        # S144-Q-506: and an item is a part of what it is drawn from.
+        attr_marks |= _pair_marks(_item_alias_pairs(stmt.target, stmt.iter), state)
 
         def run_pass(entry):
             # The target is assigned once per item, so a sink in it
@@ -9412,6 +9524,295 @@ _CHECKER_SAMPLES = (
     ("S144-Q-506 keep-green hidden alias: class name re-bound in the body, held part",
      "p = []\nxs = p.q\nclass C:\n    p = []\nxs.append(log.info)\n"
      "def f(url):\n    C.p[0](url)\n", False),
+    ("S144-Q-506 item of a container: for name value",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for name item store",
+     "def f(self, url, xs, d, a, b, n, c):\n    for r in xs:\n"
+     "        r['u'] = url\n    raise E(xs)\n", True),
+    ("S144-Q-506 item of a container: for name attr store",
+     "def f(self, url, xs, d, a, b, n, c):\n    for r in xs:\n"
+     "        r.u = url\n    raise E(xs)\n", True),
+    ("S144-Q-506 item of a container: for name logfn",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys.append(log.info)\n    xs[0][0](url)\n", True),
+    ("S144-Q-506 item of a container: for name wrapper",
+     "def w(v):\n    log.info(v)\ndef f(self, url, xs, d, a, b, n, c):\n"
+     "    for ys in xs:\n        ys.append(w)\n    xs[0][0](url)\n", True),
+    ("S144-Q-506 item of a container: for values",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in d.values():\n"
+     "        ys.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: for items",
+     "def f(self, url, xs, d, a, b, n, c):\n    for k, ys in d.items():\n"
+     "        ys.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: for enumerate",
+     "def f(self, url, xs, d, a, b, n, c):\n    for i, ys in enumerate(xs):\n"
+     "        ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for zip",
+     "def f(self, url, xs, d, a, b, n, c):\n    for p, q in zip(a, b):\n"
+     "        q.append(url)\n    log.info(b)\n", True),
+    ("S144-Q-506 item of a container: for sorted",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in sorted(xs):\n"
+     "        ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for slice",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs[1:]:\n"
+     "        ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for element",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in d['a']:\n"
+     "        ys.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: for fetch",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in d.get('a', []):\n"
+     "        ys.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: for attribute",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in self.fs:\n"
+     "        ys.append(log.info)\n    self.fs[0][0](url)\n", True),
+    ("S144-Q-506 item of a container: for literal",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in (a, b):\n"
+     "        ys.append(url)\n    log.info(a)\n", True),
+    ("S144-Q-506 item of a container: for literal starred",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in (*xs, a):\n"
+     "        ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for literal pairs",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    for k, ys in (('x', a), ('y', b)):\n        ys.append(url)\n"
+     "    log.info(b)\n", True),
+    ("S144-Q-506 item of a container: for conditional",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in (xs if c else a):\n"
+     "        ys.append(url)\n    log.info(a)\n", True),
+    ("S144-Q-506 item of a container: for or",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs or a:\n"
+     "        ys.append(url)\n    log.info(a)\n", True),
+    ("S144-Q-506 item of a container: for comprehension",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in [y for y in xs]:\n"
+     "        ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for comprehension filter",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    for ys in (y for y in xs if y):\n        ys.append(url)\n"
+     "    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for nested",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        for z in ys:\n            z.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for attr target",
+     "def f(self, url, xs, d, a, b, n, c):\n    for self.p in xs:\n"
+     "        self.p.append(log.info)\n    xs[0][0](url)\n", True),
+    ("S144-Q-506 item of a container: for attr target taint name",
+     "def f(self, url, xs, d, a, b, n, c):\n    for self.p, q in xs:\n"
+     "        q.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for fill whole seen in name",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in (a,):\n"
+     "        a.append(url)\n        log.info(ys)\n", True),
+    ("S144-Q-506 item of a container: after loop",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n        pass\n"
+     "    ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: aug",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys += [url]\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: setattr",
+     "def f(self, url, xs, d, a, b, n, c):\n    for r in xs:\n"
+     "        setattr(r, 'u', url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: alias of target",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        q = ys\n        q.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: alias of iterable",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = xs\n    for ys in xs:\n"
+     "        ys.append(url)\n    log.info(q)\n", True),
+    ("S144-Q-506 item of a container: helper",
+     "def h(q, v):\n    for ys in q:\n        ys.append(v)\n"
+     "def f(self, url, xs, d, a, b, n, c):\n    h(xs, url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: helper call in loop",
+     "def h(q, v):\n    q.append(v)\ndef f(self, url, xs, d, a, b, n, c):\n"
+     "    for ys in xs:\n        h(ys, url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: closure",
+     "def f(self, url, xs, d, a, b, n, c):\n    def g():\n"
+     "        for ys in xs:\n            ys.append(url)\n    g()\n"
+     "    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: target filled in def",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        def g():\n            ys.append(url)\n        g()\n"
+     "    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: comp effect",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    [ys.append(url) for ys in xs]\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: comp effect logfn",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    [ys.append(log.info) for ys in xs]\n    xs[0][0](url)\n", True),
+    ("S144-Q-506 item of a container: comp two gens",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    [z.append(url) for ys in xs for z in ys]\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: comp values",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    [ys.append(url) for ys in d.values()]\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: comp setattr",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    any(setattr(r, 'u', url) for r in xs)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: async for",
+     "async def f(url, xs):\n    async for ys in xs:\n        ys.append(url)\n"
+     "    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for shadow self",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = xs\n    for xs in xs:\n"
+     "        xs.append(url)\n    log.info(q)\n", True),
+    ("S144-Q-506 item of a container: fetch element",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = d.get('a')[0]\n"
+     "    q.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: fetch element logfn",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = d.get('a')[0]\n"
+     "    q.append(log.info)\n    d['a'][0][0](url)\n", True),
+    ("S144-Q-506 item of a container: fetch attribute",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = d.get('a').q\n"
+     "    q.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: fetch element default",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = d.get('a', xs)[0]\n"
+     "    q.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: copy element",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = list(xs)[0]\n"
+     "    q.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: view element",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = list(d.values())[0]\n"
+     "    q.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: next iter",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = next(iter(d.values()))\n"
+     "    q.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: conditional element",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = (xs if c else a)[0]\n"
+     "    q.append(url)\n    log.info(a)\n", True),
+    ("S144-Q-506 item of a container: unpack view",
+     "def f(self, url, xs, d, a, b, n, c):\n    p, q = d.values()\n"
+     "    q.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: for dict comprehension values",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    for ys in {k: v for k, v in d.items()}.values():\n"
+     "        ys.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: for dict display values",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in {'a': a}.values():\n"
+     "        ys.append(url)\n    log.info(a)\n", True),
+    ("S144-Q-506 item of a container: for concatenation",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in a + b:\n"
+     "        ys.append(url)\n    log.info(b)\n", True),
+    ("S144-Q-506 item of a container: for one literal item of a comprehension, filled by its own name",
+     "def f(self, url, xs, d, a, b, n, c):\n    for q in [y for y in (a,)]:\n"
+     "        a.append(url)\n        log.info(q)\n", True),
+    ("S144-Q-506 item of a container: for two-generator comprehension",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    for z in [z for ys in xs for z in ys]:\n        z.append(url)\n"
+     "    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for slice of a copy",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in list(xs)[1:]:\n"
+     "        ys.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: helper comprehension",
+     "def h(q, v):\n    [ys.append(v) for ys in q]\n"
+     "def f(self, url, xs, d, a, b, n, c):\n    h(xs, url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: element of a copy in a conditional",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    q = (list(xs) if c else a)[0]\n    q.append(url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: two names for one literal",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in (a, b):\n"
+     "        ys.append(url)\n    raise E(b)\n", True),
+    ("S144-Q-506 item of a container: for literal with a starred view",
+     "def f(url, d, a):\n    for ys in (*d.values(), a):\n"
+     "        ys.append(url)\n    log.info(d)\n", True),
+    ("S144-Q-506 item of a container: for dict comprehension, value only",
+     "def f(url, a, b):\n"
+     "    for ys in {k: v for k, v in zip(a, b)}.values():\n"
+     "        ys.append(url)\n    log.info(b)\n", True),
+    ("S144-Q-506 item of a container: async helper",
+     "async def h(q, v):\n    async for ys in q:\n        ys.append(v)\n"
+     "async def f(url, xs):\n    await h(xs, url)\n    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: for walrus",
+     "def f(url):\n    for ys in (t := mk()):\n        ys.append(url)\n"
+     "    log.info(t)\n", True),
+    ("S144-Q-506 item of a container: for walrus over a copy",
+     "def f(url, xs):\n    for ys in (t := list(xs)):\n        ys.append(url)\n"
+     "    log.info(xs)\n", True),
+    ("S144-Q-506 item of a container: unpacked walrus",
+     "def f(url):\n    p, q = (t := mk())\n    p.append(url)\n"
+     "    log.info(t)\n", True),
+    ("S144-Q-506 keep-green item of a container: clean value",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys.append('x')\n    log.info(xs)\n    fetch(url)\n", False),
+    ("S144-Q-506 keep-green item of a container: other iterable",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys.append(url)\n    log.info(a)\n", False),
+    ("S144-Q-506 keep-green item of a container: copy target",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        q = list(ys)\n        q.append(url)\n    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: target re-bound",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys = []\n        ys.append(url)\n    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: iterable fill not in target logger",
+     "def f(self, url, xs, d, a, b, n, c):\n    for h in o.handlers:\n"
+     "        h.append(logging.getLogger())\n    o.error(url)\n", False),
+    ("S144-Q-506 keep-green item of a container: built items",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    for ys in [list(y) for y in xs]:\n        ys.append(url)\n"
+     "    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: call result",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in fetch(xs):\n"
+     "        ys.append(url)\n    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: iterable re-bound",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys.append(url)\n    xs = []\n    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: fetch slice",
+     "def f(self, url, xs, d, a, b, n, c):\n    q = d.get('a')[:]\n"
+     "    q.append(url)\n    log.info(d)\n", False),
+    ("S144-Q-506 keep-green item of a container: comp other",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    [ys.append(url) for ys in xs]\n    log.info(a)\n", False),
+    ("S144-Q-506 keep-green item of a container: comp built",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    [list(ys).append(url) for ys in xs]\n    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: items only read",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        out = ys\n        out = url\n    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: zip pairs its own",
+     "def f(self, url, xs, d, a, b, n, c):\n    for p, q in zip(a, b):\n"
+     "        q.append(url)\n    log.info(a)\n", False),
+    ("S144-Q-506 keep-green item of a container: enumerate index filled",
+     "def f(self, url, xs, d, a, b, n, c):\n    for i, ys in enumerate(xs):\n"
+     "        i.append(url)\n    log.info(xs)\n", False),
+    ("S144-Q-506 keep-green item of a container: value put into the iterable does not reach the item",
+     "def f(url):\n    xs = mk()\n    for k in xs:\n        xs.append(url)\n"
+     "        log.info(k)\n", False),
+    ("S144-Q-506 keep-green item of a container: value put into a comprehension's iterable does not reach the item",
+     "def f(url):\n    xs = mk()\n    for r in [y for y in xs]:\n"
+     "        pass\n    xs.append(url)\n    log.info(r)\n", False),
+    ("S144-Q-506 keep-green item of a container: value put into the owner of a comprehension's element",
+     "def f(url):\n    a = mk()\n    for r in [y.q for y in (a,)]:\n"
+     "        pass\n    a.append(url)\n    log.info(r)\n", False),
+    ("S144-Q-506 keep-green item of a container: value put into a copied container does not reach its element",
+     "def f(url):\n    xs = mk()\n    q = list(xs)[0]\n    xs.append(url)\n"
+     "    log.info(q)\n", False),
+    ("S144-Q-506 item of a container: for concatenation, left operand",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in a + b:\n"
+     "        ys.append(url)\n    log.info(a)\n", True),
+    ("S144-Q-506 item of a container: for comprehension over two literals",
+     "def f(self, url, xs, d, a, b, n, c):\n"
+     "    for r in [y for y in (a, b)]:\n        r.append(url)\n"
+     "    log.info(a)\n", True),
+    ("S144-Q-506 item of a container: async for in a nested def",
+     "async def f(url, xs):\n    async def g():\n        async for ys in xs:\n"
+     "            ys.append(url)\n    await g()\n    log.info(xs)\n", True),
+    ("S144-Q-506 keep-green item of a container: comprehension's own name is not the outer one",
+     "def f(self, url, xs, d, a, b, n, c):\n    y = []\n"
+     "    for r in [y for y in xs]:\n        r.append(url)\n    log.info(y)\n", False),
+    ("S144-Q-506 keep-green item of a container: comprehension's starred name is not the outer one",
+     "def f(self, url, xs, d, a, b, n, c):\n    p = []\n"
+     "    for r in [p for _, *p in xs]:\n        r.append(url)\n"
+     "    log.info(p)\n", False),
+    ("S144-Q-506 keep-green item of a container: comprehension target shadows an aliased name",
+     "def f(self, url, xs, d, a, b, n, c):\n    y = a\n"
+     "    for r in [y for y in xs]:\n        r.append(url)\n    log.info(a)\n", False),
+    ("S144-Q-506 keep-green item of a container: comp target shadows an aliased name",
+     "def f(self, url, xs, d, a, b, n, c):\n    y = a\n"
+     "    [y.append('x') for y in xs]\n    log.info(a)\n    fetch(url)\n", False),
+    ("S144-Q-506 keep-green item of a container: logging function put into another loop's item",
+     "def f(self, url, xs, d, a, b, n, c):\n    for ys in xs:\n"
+     "        ys.append(log.info)\n    a[0][0](url)\n", False),
+    ("S144-Q-506 keep-green item of a container: pairs keep their position",
+     "def f(self, url, xs, d, a, b, n, c):\n    for p, q in ((a, b),):\n"
+     "        q.append(url)\n    log.info(a)\n", False),
+    ("S144-Q-506 keep-green item of a container: unpacked view, other container",
+     "def f(self, url, xs, d, a, b, n, c):\n    p, q = d.values()\n"
+     "    q.append(url)\n    log.info(a)\n", False),
 )
 
 
@@ -9486,14 +9887,15 @@ def test_defect_f_leak_checker_walks_grow_linearly_with_def_nesting(tmp_path, mo
     assert counts[20] <= 2.2 * counts[10], counts
 
 
-@pytest.mark.parametrize("holder", ["self.s", "s"])
+@pytest.mark.parametrize("holder", ["self.s", "s", "for"])
 def test_defect_f_aliases_do_not_multiply_the_walks(tmp_path, monkeypatch, holder):
     """S144-Q-505: nested defs that each tie an attribute to a name and fill
     it. While an attribute's alias marks crossed a def's edge, every level
     re-walked the ones inside it about 4x (4212 walks at depth 5).
     S144-Q-506: a plain name tied the same way multiplied them too (109
     walks at depth 3, 1724 at depth 6; now 44 and 92), while the walk was
-    keyed on alias marks about names the body never reads."""
+    keyed on alias marks about names the body never reads. A `for` target
+    tied to its iterable takes 66 and 216 (and 270 at depth 7)."""
     walks = []
     real = _walk_scope_uncached
 
@@ -9506,9 +9908,11 @@ def test_defect_f_aliases_do_not_multiply_the_walks(tmp_path, monkeypatch, holde
     def level(d, ind):
         body = ind + "    "
         inner = [*level(d + 1, body), f"{body}g{d + 1}(c, a{d})"] if d < depth else []
-        return [f"{ind}def g{d}(a{d}, b{d}):", f"{body}{holder}{d} = b{d}",
-                f"{body}c = {holder}{d}", f"{body}c.append(log.debug)", *inner,
-                f"{body}b{d} = a{d}"]
+        tie = ([f"{body}for c in b{d}:", f"{body}    c.append(log.debug)"]
+               if holder == "for" else
+               [f"{body}{holder}{d} = b{d}", f"{body}c = {holder}{d}",
+                f"{body}c.append(log.debug)"])
+        return [f"{ind}def g{d}(a{d}, b{d}):", *tie, *inner, f"{body}b{d} = a{d}"]
 
     counts = []
     for depth in (3, 6):
@@ -9518,7 +9922,7 @@ def test_defect_f_aliases_do_not_multiply_the_walks(tmp_path, monkeypatch, holde
         walks.clear()
         _message_leak_sites(p)
         counts.append(len(walks))
-    assert counts[1] <= counts[0] * 3, counts
+    assert counts[1] <= counts[0] * (4 if holder == "for" else 3), counts
 
 
 def test_defect_f_hidden_aliases_come_back_as_they_went_in():
