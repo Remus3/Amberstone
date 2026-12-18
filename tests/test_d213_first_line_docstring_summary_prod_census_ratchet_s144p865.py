@@ -716,6 +716,7 @@ _CENSUS = {
     'ops/loop/scratch_root.py': 1,
     'ops/loop/slots.py': 5,
     'ops/loop/steer.py': 8,
+    'ops/loop/subagent_cli.py': 1,
     'ops/loop/usage_cause.py': 7,
     'ops/loop/winmutex.py': 2,
     'ops/migrate/e_move_helpers.py': 5,
@@ -1098,9 +1099,9 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 933, 'FunctionDef': 6448, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7653, 'r"""': 86}
-_COLUMNS = {0: 933, 4: 6370, 8: 436}
+_OWNERS = {'Module': 934, 'FunctionDef': 6448, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7654, 'r"""': 86}
+_COLUMNS = {0: 934, 4: 6370, 8: 436}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1228,9 +1229,11 @@ def test_census_totals():
     # style D212), on purpose.
     # s144 S144-Q-236 (queue cycle 537): +1 core/arena_augment_playline.py
     # (_rows; repo style D212), on purpose.
-    assert sum(_CENSUS.values()) == 7739
-    assert len(_CENSUS) == 1033
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 144
+    # RM-2222: +1 ops/loop/subagent_cli.py (its module docstring; repo
+    # style D212), on purpose.
+    assert sum(_CENSUS.values()) == 7740
+    assert len(_CENSUS) == 1034
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 145
     assert max(_CENSUS.values()) == 522
     assert _CENSUS["tools/stop_claim_gate.py"] == 522
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 273
@@ -1292,7 +1295,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7739
+    assert total == 7740
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

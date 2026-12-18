@@ -388,7 +388,7 @@ _CENSUS = {
     'ops/loop/adjudicator.py': 2,
     'ops/loop/done_sentinel.py': 1,
     'ops/loop/drain_waves_2_3.py': 7,
-    'ops/loop/executor.py': 2,
+    'ops/loop/executor.py': 3,
     'ops/loop/fleet_route.py': 4,
     'ops/loop/headless_env.py': 4,
     'ops/loop/inbox_tick.py': 5,
@@ -614,7 +614,7 @@ _CENSUS = {
     'tools/regen_arena_laning_table.py': 1,
     'tools/regen_ranged_marksman_builds_item213.py': 3,
     'tools/repair_mojibake.py': 1,
-    'tools/repin_subagent_cli.py': 2,
+    'tools/repin_subagent_cli.py': 3,
     'tools/replay_build_order_validate.py': 5,
     'tools/replay_chain_watch.py': 3,
     'tools/replay_laning_verdict_validate.py': 4,
@@ -667,9 +667,9 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1845,
+    "BLE001": 1846,
     "D401": 1,
-    "E402": 411,
+    "E402": 412,
     "E501": 1,
     "E731": 2,
     "F401": 31,
@@ -759,9 +759,10 @@ def test_census_totals():
     # RM-2017: -1 core/archetype_picks.py, -1 core/build_planner/kit_synergy.py (BLE001 pointer reads narrowed).
     # S144-Q-483: -1 core/build_order_precompute.py, -1 core/laning_scenario_precompute.py (resolve_patch narrowed).
     # S144-Q-488: +1 tools/gated_g5_focus_layout.py (E402, the is_patch_name import after its sys.path insert).
-    assert sum(_CENSUS.values()) == 2390  # s185 C45b: +2 tools/build_shell.py (re-derived)
+    # RM-2222: +1 ops/loop/executor.py (BLE001), +1 tools/repin_subagent_cli.py (E402, the shared FLAG import).
+    assert sum(_CENSUS.values()) == 2392  # s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 602
-    assert sum(_CODES.values()) == 2390 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2392 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

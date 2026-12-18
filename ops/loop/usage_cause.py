@@ -164,6 +164,15 @@ def last_tool_from_log(log_path):
     return last
 
 
+def cli_version_from_log(log_path: str | Path) -> str | None:
+    """Return the CLI version the run's first init line reports, or None."""
+    for ev in _events(log_path):
+        if ev.get("type") == "system" and ev.get("subtype") == "init":
+            version = ev.get("claude_code_version")
+            return _clean(version, TOOL_CAP) if _is_name(version) else None
+    return None
+
+
 def last_tool(result):
     """The last non-blank tool named in a json result record (its permission_denials),
     or None."""

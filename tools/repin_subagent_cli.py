@@ -1,7 +1,7 @@
-"""RM-795 - re-pin the CLI version in tests/test_subagent_prompt_flag.py, only on a pass.
+"""RM-795 - re-pin the CLI version in ops/loop/subagent_cli.py, only on a pass.
 
-`PINNED_CLI` there goes red whenever the CLI auto-updates, and the file's own
-rule says the pin moves only after the RM-684 canary passed on the new CLI.
+tests/test_subagent_prompt_flag.py goes red on `PINNED_CLI` whenever the CLI
+auto-updates, and the pin moves only after the RM-684 canary passed on the new CLI.
 This tool is that procedure as one command (it was an ad hoc script, re-typed
 on every re-pin). It runs the four controls IN ORDER, each a real headless run
 through the fleet kit's spawn() (FLEET item 10) via `ops/loop/fleet_route.spawn`
@@ -64,10 +64,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import polled_json  # noqa: E402 - needs ROOT on sys.path first
+from ops.loop.subagent_cli import FLAG  # noqa: E402 - needs ROOT on sys.path first
 
-PIN_FILE = ROOT / "tests" / "test_subagent_prompt_flag.py"
+PIN_FILE = ROOT / "ops" / "loop" / "subagent_cli.py"
 EVIDENCE_ROOT = ROOT / "ops" / "runtime" / "repin_cli"
-FLAG = "--append-subagent-system-prompt"
 UNKNOWN_FLAG = "--definitely-not-a-flag"
 CONTROLS = ("unknown", "canary", "neg", "leak")
 MODEL_RUNS = ("canary", "neg", "leak")

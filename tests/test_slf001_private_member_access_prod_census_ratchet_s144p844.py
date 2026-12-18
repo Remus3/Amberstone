@@ -164,7 +164,7 @@ _CENSUS = {
     "ops/audit/p7_arena_boots_regen.py": 1,
     "ops/launcher/update_cycle.py": 3,
     "ops/loop/drain_waves_2_3.py": 2,
-    "ops/loop/executor.py": 1,
+    "ops/loop/executor.py": 3,
     "ops/loop/fleet_route.py": 3,
     "ops/loop/intents.py": 1,
     "ops/loop/lanes.py": 3,
@@ -296,7 +296,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 725
+    # RM-2222: +2 ops/loop/executor.py (fleet_route's _load and _usage_cause, read by the CLI pin check).
+    assert sum(_CENSUS.values()) == 727
     assert len(_CENSUS) == 162
     assert max(_CENSUS.values()) == _CENSUS["app/_game_lifecycle.py"] == 96
     assert sum(_TOP_NAMES.values()) < 732
@@ -320,12 +321,12 @@ def test_every_site_reaches_a_single_private_attribute():
         receivers[_split(src[row - 1], start, end, name) == "h"] += 1
         names[name] += 1
         lines.add((rel, row))
-    assert sum(names.values()) == 725
-    assert len(names) == 188, "the sites no longer reach 192 distinct private names"
+    assert sum(names.values()) == 727
+    assert len(names) == 189, "the sites no longer reach 192 distinct private names"
     assert dict(names.most_common(6)) == _TOP_NAMES
     assert receivers[True] == _RECEIVER_H
-    assert receivers[False] == 725 - _RECEIVER_H
-    assert len(lines) == 696, "the sites no longer sit on 701 source lines"
+    assert receivers[False] == 727 - _RECEIVER_H
+    assert len(lines) == 698, "the sites no longer sit on 701 source lines"
 
 
 def test_rule_is_stable_and_not_selected_by_the_project_config():

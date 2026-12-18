@@ -1111,7 +1111,7 @@ def stall_recovery_directive(cycle):
 # template from disk every cycle, so a template edit is already live and
 # re-execing for it would be a restart that buys nothing.
 CODE_FILES = ("loop_controller.py", "executor.py", "adjudicator.py",
-              "slots.py", "winmutex.py")
+              "slots.py", "winmutex.py", "subagent_cli.py")
 
 
 def code_file_digests(src_dir=None) -> dict:

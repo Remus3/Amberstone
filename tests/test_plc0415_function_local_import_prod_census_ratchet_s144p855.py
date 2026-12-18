@@ -272,7 +272,7 @@ _CENSUS = {
     'ops/launcher/service_host.py': 19,
     'ops/launcher/updater.py': 4,
     'ops/loop/adjudicator.py': 1,
-    'ops/loop/executor.py': 5,
+    'ops/loop/executor.py': 6,
     'ops/loop/interrupt.py': 1,
     'ops/loop/proc_tree.py': 10,
     'ops/loop/slots.py': 1,
@@ -403,7 +403,7 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1267  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends); S144-Q-488: +1 tools/replay_pickban_validate.py
+_TOTAL = 1268  # RM-2222: +1 ops/loop/executor.py; s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends); S144-Q-488: +1 tools/replay_pickban_validate.py
 _FILES = 325
 _TOP_DIRS = {
     '<root>': 21,
@@ -417,15 +417,15 @@ _TOP_DIRS = {
     'lcu': 20,
     'lib': 8,
     'modes': 10,
-    'ops': 94,
+    'ops': 95,
     'scripts': 14,
     'tft': 93,
     'tools': 203,
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 247, "from": 1020, "relative": 60, "in_function": 1267, "method": 288, "nested": 5,
-    "async": 15, "under_try": 632, "under_if": 202, "multiline": 40,
+    "import": 247, "from": 1021, "relative": 60, "in_function": 1268, "method": 288, "nested": 5,
+    "async": 15, "under_try": 633, "under_if": 202, "multiline": 40,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

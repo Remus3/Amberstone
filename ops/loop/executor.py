@@ -38,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 
 
 def _fleet_route_module():
@@ -62,6 +63,16 @@ def _fleet_route_module():
             sys.modules[name] = mod
             spec.loader.exec_module(mod)
         return sys.modules[name]
+
+
+def _subagent_cli_module() -> ModuleType:
+    """`ops/loop/subagent_cli.py` (the flag and its CLI pin), by import or by path."""
+    try:
+        from ops.loop import subagent_cli as mod
+    except ModuleNotFoundError:
+        mod = _fleet_route_module()._load(
+            "rc_ops_loop_subagent_cli", Path(__file__).resolve().parent / "subagent_cli.py")
+    return mod
 
 
 # The checkout this module ships in (ops/loop/executor.py -> parents[2]).
@@ -152,7 +163,8 @@ def _budget_arg(raw: object, log: Callable[[str], object]) -> str | None:
 # version, accepted by the binary, propagation proven by canary with a negative
 # control - LEDGER 1147). It is a per-spawn token cost on every lane, so it stays
 # short: standing rules only, never a paste of CLAUDE.md.
-# Guarded by tests/test_subagent_prompt_flag.py - that file also owns the CLI pin.
+# Guarded by tests/test_subagent_prompt_flag.py. The flag and the CLI version it
+# was proven on live in ops/loop/subagent_cli.py (RM-2222).
 SUBAGENT_STANDING_RULES = (
     "RC standing rules. (1) 7-bit ASCII only: no em-dash, en-dash or smart "
     "quotes. (2) Verify before claiming: cite file:line, and never report a "
@@ -1382,7 +1394,7 @@ class SdkExecutor:
         # kill is deleting one key, not editing code mid-incident.
         subagent_prompt = str(self.cfg.get("subagent_prompt", "") or "").strip()
         if subagent_prompt:
-            extra += ["--append-subagent-system-prompt", subagent_prompt]
+            extra += [_subagent_cli_module().FLAG, subagent_prompt]
         budget = _budget_arg(self.cfg.get("cycle_budget_usd"), self.log)
         if budget is not None:
             extra += ["--max-budget-usd", budget]
@@ -1420,6 +1432,21 @@ class SdkExecutor:
                             k.pick_effort(SDK_NOTE, plan["effort"]), False, None,
                             plan["extra"], stdin=True, session_id=plan["session_id"],
                             resume=plan["resume"])
+
+    def _warn_on_cli_drift(self, cycle: int, plan: dict, fr: ModuleType, stream_log: str) -> None:
+        """Log a WARNING when this cycle's run was not on the pinned CLI."""
+        # RM-2222. The version is the one the run itself reported, so it names the
+        # exe the kit really picked and needs no second process. Only a run that
+        # carried the flag is judged, and a fault here never fails the cycle.
+        try:
+            cli = _subagent_cli_module()
+            if cli.FLAG not in plan["extra"]:
+                return
+            reason = cli.drift_reason(fr._usage_cause().cli_version_from_log(stream_log))
+        except Exception as exc:  # noqa: BLE001 - a warning never fails a cycle
+            reason = f"the CLI version check failed ({type(exc).__name__})"
+        if reason:
+            self.log(f"cycle {cycle}: WARNING - {reason}")
 
     def run(self, cycle: int, body: str, src: str) -> DoneRecord:
         import json as _json
@@ -1475,6 +1502,7 @@ class SdkExecutor:
             # reset the status; this only records the failed cycle.
             self.log(f"cycle {cycle}: sdk timeout after {timeout:.0f}s - "
                      "the kit killed the child tree")
+            self._warn_on_cli_drift(cycle, plan, fr, stream_log)
             # Every failure path stamps too, and into raw as well as onto the
             # record. A cycle that deviated and THEN failed is the case where the
             # director most needs to know its directive was corrected: it is about
@@ -1492,6 +1520,7 @@ class SdkExecutor:
         out = (getattr(proc, "stdout", None) or "") if proc is not None else ""
         err = (getattr(proc, "stderr", None) or "") if proc is not None else ""
         rc = getattr(proc, "returncode", None) if proc is not None else None
+        self._warn_on_cli_drift(cycle, plan, fr, stream_log)
 
         try:
             try:
