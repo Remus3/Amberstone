@@ -79,6 +79,12 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   background: var(--info-soft);
 }
 
+/* S144-U-1012: the quiet words here are --text-dim, not --text-faint: on the
+ * --info-soft tint above, faint reads 3.1 to 3.6:1 and the floor is 4.5:1. The
+ * shared label rule (item_build.css .build-label) is lifted for this card only.
+ * Guard: tests/snapshot_panels/test_augment_reco_text_contrast_s144u1012.py. */
+.ib-aug-reco-block .build-label { color: var(--text-dim); }
+
 /* -- Top pick headline -------------------------------------------- */
 .ib-aug-reco-block .ar-top {
   display: flex;
@@ -93,7 +99,7 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   font-weight: 900;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-dim);
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   background: var(--surface-alt);
@@ -141,7 +147,7 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-xs);
   font-weight: 700;
-  color: var(--text-faint);
+  color: var(--text-dim);
   white-space: nowrap;
 }
 /* Header cells reuse the column classes for alignment; this pins their
@@ -149,7 +155,7 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
 .ib-aug-reco-block .ar-head > span {
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-faint);
+  color: var(--text-dim);
   font-weight: 700;
 }
 
@@ -179,7 +185,7 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
 .ib-aug-reco-block .ar-rank {
   font-size: var(--fs-xs);
   font-weight: 700;
-  color: var(--text-faint);
+  color: var(--text-dim);
   text-align: center;
   /* Tabular-nums so the #1..#N rank digits stay column-aligned. */
   font-variant-numeric: tabular-nums;
@@ -238,7 +244,7 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   color: var(--text-dim);
 }
 .ib-aug-reco-block .ar-wr .ar-sep {
-  color: var(--text-faint);
+  color: var(--text-dim);
   padding: 0 3px;
 }
 
@@ -249,7 +255,8 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   text-align: right;
 }
 .ib-aug-reco-block .ar-syn.pos { color: var(--good); }
-.ib-aug-reco-block .ar-syn.neg { color: var(--bad); }
+/* S144-U-1012: lifted toward --text; bare --bad reads under 4.5:1 here. */
+.ib-aug-reco-block .ar-syn.neg { color: color-mix(in oklab, var(--bad) 55%, var(--text)); }
 
 /* -- Sample size (s189-S4) ------------------------------------------ */
 .ib-aug-reco-block .ar-n {
@@ -263,7 +270,7 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   white-space: nowrap;
   color: var(--text-dim);
 }
-.ib-aug-reco-block .ar-head .ar-n { display: block; color: var(--text-faint); }
+.ib-aug-reco-block .ar-head .ar-n { display: block; color: var(--text-dim); }
 
 /* "low" is the marker itself (text, so it never rests on colour alone);
  * the amber outline only repeats it. Below LOW_SAMPLE_N own games the
@@ -295,7 +302,7 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
 .ib-aug-reco-block .ar-meta {
   margin-top: 7px;
   font-size: var(--fs-xs);
-  color: var(--text-faint);
+  color: var(--text-dim);
   letter-spacing: 0.02em;
   /* Meta carries sample-density digits (n=N games) + minor stats;
    * tabular-nums keeps the digit run aligned in the footer line. */
