@@ -195,14 +195,12 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
 }
 /* S144-U-1036: at 320x256 (400% zoom) the view is 71px high inside, so the
  * pinned 40px head and a 42px control did not fit together. In a window this short
- * the head scrolls away with its pane, and only the focus ring needs room.
+ * the head scrolls away with its pane. Since S144-U-1043 (base.css) the
+ * whole page scrolls there and keeps room for the focus ring.
  * Guard: tests/snapshot_panels/test_build_pane_in_short_window_s144u1036.py. */
 @media (max-height: 360px) {
   body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-head {
     position: static;
-  }
-  body[data-view="active-match"]:not([data-shell="overlay"]) #view-active-match {
-    scroll-padding-top: 4px;
   }
 }
 

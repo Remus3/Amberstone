@@ -24,7 +24,8 @@ slot map, so a value arriving does not reflow the row.
 What is checked, on SR Active Match at 720x346, 640x307, 480x230 and
 320x256 (and TFT at 320x256):
 - the footer lies whole inside the window, and the view keeps a measured
-  floor of room;
+  floor of room (S144-U-1043: at 360px high or less the whole page scrolls,
+  so there the footer is the last thing on the page);
 - the header is no taller than its measured fixed height;
 - the pills are 34px, below the 43px trigger, and none clips its text;
 - the slot map is the same for the placeholders, short values and the
@@ -102,6 +103,7 @@ _PROBE = """
   }
   return {vw, vh, docOverflow: de.scrollWidth - vw,
           headerH: h.height, footTop: f.top, footBottom: f.bottom,
+          footLimit: vh <= 360 ? de.scrollHeight : vh,
           viewH: v.height, triggerH: t.height, pills};
 }
 """
@@ -134,9 +136,9 @@ def test_small_window_keeps_footer_and_view_room(vp, pw_browser, mock_server):
     cap, floor = _SMALL[vp]
     label = f"sr {vp[0]}x{vp[1]}"
     assert st["docOverflow"] <= 0, f"{label}: page scrolls sideways {st['docOverflow']}px"
-    assert st["footBottom"] <= st["vh"] + 0.5, (
-        f"{label}: the footer ends {st['footBottom'] - st['vh']:.0f}px below"
-        " the window")
+    assert st["footBottom"] <= st["footLimit"] + 0.5, (
+        f"{label}: the footer ends {st['footBottom'] - st['footLimit']:.0f}px"
+        " past the end of the page")
     assert st["headerH"] <= cap + 0.5, (
         f"{label}: the header is {st['headerH']:.0f}px tall (cap {cap})")
     assert st["viewH"] >= floor, (
@@ -179,7 +181,7 @@ def test_tft_small_window_keeps_footer(pw_browser, mock_server):
         st = _probe(page)
     finally:
         ctx.close()
-    assert st["footBottom"] <= st["vh"] + 0.5, "tft 320x256: footer below the window"
+    assert st["footBottom"] <= st["footLimit"] + 0.5, "tft 320x256: footer past the page"
     assert st["viewH"] >= 80, f"tft 320x256: the view keeps {st['viewH']:.0f}px"
 
 
@@ -194,4 +196,4 @@ def test_wider_windows_keep_the_desktop_slots(vp, pw_browser, mock_server):
         p = st["pills"][pid]
         assert abs(p["w"] - want) <= 0.5, f"{vp}: {pid} is {p['w']}px wide, want {want}"
         assert abs(p["h"] - 43) <= 0.5, f"{vp}: {pid} is {p['h']}px tall, want 43"
-    assert st["footBottom"] <= st["vh"] + 0.5
+    assert st["footBottom"] <= st["footLimit"] + 0.5

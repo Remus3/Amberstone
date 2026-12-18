@@ -9715,3 +9715,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, nine sizes from 1920x920 to 320x256): STRUCTURE - the list is whole at every size with the longer last row. TYPOGRAPHY - 16 px throughout. HIT-TARGETS - none, it takes no pointer. ASCII - none added. HIERARCHY - no style changed.
 - Guard: tests/snapshot_panels/test_shortcuts_list_stays_and_closes_s144u1042.py.
 - Reverses if: the list gains controls of its own (it then needs a pointer close), or the operator wants it to stay until closed.
+
+### S144-U-1043 (s144 uiux cycle 969, 2026-12-18) - a very short window scrolls as one page
+
+- Found as the candidate carried since S144-U-1036: at 400% zoom the header and footer stay pinned.
+- Defect (headless, ui_mock): at 480x230 and 320x256 the header takes 97 to 139 px and the footer 42 px, so each view scrolled inside a strip 87 or 113 px high, and 71 px on Active Match at 320x256 (WCAG 1.4.10, Reflow).
+- Fix, web/css/panels/base.css: in a window 360 px high or less the header, the view and the footer are one page, and the page scrolls. A view can then fill the window. web/js/main.js puts a new view at the top.
+- Ruling: both bars scroll away, not only the footer. The header is the taller one, and one scroll moves everything. The cost is that the view menu is at the top of the page there.
+- Ruling: 360 is the line S144-U-1036 already set for the BUILD head. At 368 px high (250% zoom) a view keeps 216 px or more, so nothing changes there.
+- The view-switch banner hangs under the header, so there it sits at the window's bottom edge. The header keeps its height while the page scrolls: main.js shortens it past 200 px, which would move the page under the reader.
+- Rejected: hiding the header on scroll down and showing it on scroll up (more moving parts, and it covers the focused control when it returns).
+- 5-phase audit (headless, twelve views at four sizes, then thirteen mode and view pairs at three sizes): STRUCTURE - no sideways page scroll, nothing overlaps, no page errors. TYPOGRAPHY - no size changed. HIT-TARGETS - no control changed; every control reached by Tab is whole, with its ring, and uncovered. ASCII - none added. HIERARCHY - same order, header first.
+- Not changed: the Lobby's DUO PICKS row runs past a 320 px window, so the Lobby keeps its own sideways scroll. That row is RM-881, the queue lane's. Measured this cycle: every name in it is also cut at 1280x720. A tested fix is in this cycle's report.
+- Guard: tests/snapshot_panels/test_page_scrolls_whole_in_short_window_s144u1043.py.
+- Reverses if: the header and footer together get short enough to leave a view 200 px at 320x256.

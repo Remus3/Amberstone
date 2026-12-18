@@ -173,6 +173,48 @@ body {
  * have been simplified to plain CSS pixels. */
 body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
 
+/* S144-U-1043: in a window 360px high or less (400% zoom of the baseline is
+ * 480x230; WCAG 1.4.10 reflows at 320x256) the dashboard scrolls as one page.
+ * The header (97px or more there) and the 42px footer stayed on screen and
+ * left the view 71 to 113px. Here the views stop scrolling inside themselves
+ * and the header and footer scroll away with them. The overlay shell is left
+ * out. Guard:
+ * tests/snapshot_panels/test_page_scrolls_whole_in_short_window_s144u1043.py. */
+@media (max-height: 360px) {
+  /* Room for a focus ring at the window's edge. */
+  html { scroll-padding-block: 8px; }
+  body:not([data-shell="overlay"]) {
+    height: auto;
+    min-height: 100%;
+    overflow: auto;
+  }
+  body:not([data-shell="overlay"]) :is(.view-section, .home-overlay) {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  /* The Lobby keeps its sideways scroll to itself: the DUO PICKS row runs
+   * past a 320px window (RM-881). It is as tall as its content. */
+  body:not([data-shell="overlay"]) #view-lobby { overflow-x: auto; }
+  /* main.js compresses the header past 200px of page scroll. It is out of
+   * sight by then, and a shorter one would move the page under the reader. */
+  body:not([data-shell="overlay"]) > header[data-compressed="1"] {
+    height: auto !important;
+    min-height: 0;
+  }
+  /* The view-switch banner hangs under the header, which may be scrolled
+   * away, so it sits at the window's bottom edge. */
+  body:not([data-shell="overlay"]) > header .view-banner {
+    position: fixed;
+    top: auto;
+    bottom: 8px;
+  }
+  /* The Replay scoreboard head sticks to the window, not to the view's
+   * padding edge (primitives.css). */
+  body:not([data-shell="overlay"]) #view-replay .replay-main-pane {
+    --replay-head-inset: 0px;
+  }
+}
+
 /* S144-U-1014: one ink for the hint inside every empty input. Fields with no
  * rule of their own drew the browser's default grey (2.82 - 4.19:1 on our
  * wells) and --text-faint read 4.31 - 4.48:1 in four themes. Guard:

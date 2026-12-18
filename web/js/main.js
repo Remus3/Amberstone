@@ -968,6 +968,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     try { dismissStrandedLayers(); } catch (_) {}
     _hideKeybindsList();
     _viewDropStrandedFocus();
+    // S144-U-1043: in a very short window the page scrolls, not the view
+    // (base.css), so a new view would open part-way down.
+    if (window.scrollY > 0) window.scrollTo(0, 0);
     _viewUpdateTitleLabel(viewId);
     _viewUpdateMenuActive(viewId);
     // S144-U-1000: renderHeader gates the clock / CS / WIN% pills and the

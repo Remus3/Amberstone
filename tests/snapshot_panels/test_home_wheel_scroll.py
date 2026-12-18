@@ -71,8 +71,9 @@ _STATE = """
 }
 """
 
-_SHORT = [(1366, 768), (1280, 720), (1024, 600), (960, 460),
-          (768, 368), (640, 307), (480, 230), (320, 256)]
+# S144-U-1043: at 360px high or less the page scrolls instead of the panel;
+# test_page_scrolls_whole_in_short_window_s144u1043.py holds those sizes.
+_SHORT = [(1366, 768), (1280, 720), (1024, 600), (960, 460), (768, 368)]
 _TALL = [(1920, 920), (923, 1280)]
 
 
@@ -148,6 +149,9 @@ _RING = """
   const port = {top: r.top + ov.clientTop, left: r.left + ov.clientLeft};
   port.bottom = port.top + ov.clientHeight;
   port.right = port.left + ov.clientWidth;
+  // S144-U-1043: at 360px high or less the window is the viewport.
+  port.top = Math.max(port.top, 0);
+  port.bottom = Math.min(port.bottom, innerHeight);
   const cs = getComputedStyle(el);
   const ext = cs.outlineStyle === 'none' ? 0
     : parseFloat(cs.outlineWidth) + Math.max(0, parseFloat(cs.outlineOffset) || 0);
