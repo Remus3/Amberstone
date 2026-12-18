@@ -644,23 +644,17 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-arambalance"] {
 }
 /* w-nextbuy (BACKLOG "Overlay HUD micro-lifts", 2026-07-23): same widen-to-fit
  * law. A row is the fixed 64px label column + an 8px gap + the value, and the
- * longest values are real item names - "Berserker's Greaves" / the trinket
- * rule's "Farsight Alteration" measure ~155px at the 17px value size. The
- * default --ovx-w:210px left ~164px of interior, which ellipsised the trinket
- * line to "Farsight Alte..." (measured 2026-07-23). 260px gives ~244px
- * interior: label + gap + ~172px of value. The rows are nowrap + ellipsis, so
- * an even longer name degrades by truncating - never by wrapping, which would
- * change the widget height mid-game. Tunable live via the SZ slider.
- * S144-U-698: 260px still cut the NEXT row's real item names - the ARAM
- * fixture's "Blade of The Ruined King" painted "Blade of The Rui..." (206px
- * in a 170px value box), and 18 - 19 of the names a Rift or ARAM shop sells
- * were cut (Ionian Boots of Lucidity, Locket of the Iron Solari, Rylai's
- * Crystal Scepter ...; the widest, ARAM's "Sword of Blossoming Dawn", is
- * 226px in Segoe UI Bold; measured headless 2026-12-04). 330px gives a 240px
- * value box; the box x 1010..1340 stays clear of every default. Pinned by
- * tests/snapshot_panels/test_overlay_next_buy_names_fit_s144u698.py. */
+ * longest values are real item names. The rows are nowrap + ellipsis, so a
+ * name past every real one degrades by truncating - never by wrapping, which
+ * would change the widget height mid-game. Tunable live via the SZ slider.
+ * The value box was 170px at 260 (S144-U-698: 19 Rift / ARAM names cut) and
+ * 240px at 330 (S144-U-1018: Arena's "Crown of the Shattered Queen" cut, 250px
+ * in Segoe UI Bold). 350px gives 260px, which holds every item name a Rift,
+ * ARAM or Arena shop sells. The box x 990..1340 stays clear of every default.
+ * Pinned by tests/snapshot_panels/
+ * test_overlay_next_buy_names_fit_s144u698.py. */
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-nextbuy"] {
-  --ovx-w: 330px;
+  --ovx-w: 350px;
 }
 /* w-ovds (S144-U-697): same widen-to-fit law. The DS controls pane was laid
  * out for the 460px dock; the default 210px frame leaves 164px of interior,

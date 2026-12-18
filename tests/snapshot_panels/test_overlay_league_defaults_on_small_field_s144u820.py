@@ -25,7 +25,8 @@ bottom-anchors it).
 Every field at or above design and every operator drop are untouched.
 
 Why three zones and not the TFT two-half rule: the bottom row is three cues
-side by side (w-choices x 760, w-nextbuy 1010, w-callouts 1486). The two-half
+side by side (w-choices x 760, w-nextbuy 1010, w-callouts 1486; S144-U-1018
+since moved w-nextbuy to 990, 350 px wide). The two-half
 rule moved w-nextbuy (centre 1175) the whole 212.5 px and left w-choices
 (centre 865) in place, laying next buy over the A/B choices on a 1366x768
 screen (modelled from the registry and the overlay.css widths).
@@ -38,8 +39,8 @@ Contract, headless Chromium, the real overlay page on the ui_mock fixtures:
   2. at each small field every League registry widget - displayed or
      data-gated (w-lead, w-choices, w-callouts paint only on live data) - is
      placed so its CSS width lies inside the field, the A/B choices and next
-     buy keep their 40 px gap, and next buy clears the callouts on fields
-     1707.5 px and wider;
+     buy keep their design gap (20 px since S144-U-1018, 40 before), and next
+     buy clears the callouts on fields 1707.5 px and wider;
   3. at 1920x1080 and 2560x1440 (ovscale 1.333) every League widget is placed
      at its registry default (nothing moves at or above design);
   4. a place the operator dropped (rc-overlay-layout in localStorage) is kept
@@ -181,14 +182,18 @@ def test_every_league_default_place_fits_its_width_on_a_small_field(
         wide = {k: (v["x"], reg[k]["w"]) for k, v in placed.items()
                 if not v["x"] + reg[k]["w"] <= fw + 0.5}
         assert wide == {}, f"default runs past the {fw} px field at {w}x{h}: {wide}"
-        # The bottom row: the two middle cues keep their 40 px design gap at
-        # every field. Next buy to callouts (middle to far) closes by half the
-        # shift, so it is clear on fields 1707.5 px and wider; on a 1600 px
-        # field it pinches by 14 px (FUTURE row, same as the ARAM row above).
+        # The bottom row: the two middle cues keep their design gap (read from
+        # the registry, never under 20 px) at every field. Next buy to
+        # callouts (middle to far) closes by half the shift, so it is clear
+        # on fields 1707.5 px and wider; on a 1600 px field it pinches by
+        # 14 px (FUTURE row, same as the ARAM row above).
         row = ["w-choices", "w-nextbuy", "w-callouts"]
         spans = [(placed[k]["x"], placed[k]["x"] + reg[k]["w"]) for k in row]
         where = f"at {w}x{h}: {dict(zip(row, spans))}"
-        assert spans[1][0] - spans[0][1] == pytest.approx(40, abs=1), where
+        gap = reg["w-nextbuy"]["x"] - (
+            reg["w-choices"]["x"] + reg["w-choices"]["w"])
+        assert gap >= 20, reg
+        assert spans[1][0] - spans[0][1] == pytest.approx(gap, abs=1), where
         if fw >= 1700:
             assert spans[1][1] <= spans[2][0] + 0.5, where
     finally:

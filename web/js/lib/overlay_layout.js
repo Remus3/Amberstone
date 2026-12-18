@@ -122,7 +122,9 @@ const WIDGETS = [
   // populated build module rendered straight through it. Moved to the free
   // low-centre-right strip, which is the side the in-game gold / shop readout
   // actually lives on and is above the ability bar.
-  { id: "w-nextbuy", sel: "#am-next-buy", x: 1010, y: 790, w: 330, tier: "ambient", label: "Next Buy" },
+  // S144-U-1018: 330 -> 350 wide for Arena's longest item name, grown to the
+  // left (x 1010 -> 990), so the right edge keeps its gap to w-callouts.
+  { id: "w-nextbuy", sel: "#am-next-buy", x: 990, y: 790, w: 350, tier: "ambient", label: "Next Buy" },
   // ARAM balance grid (panels/aram_balance.js). Promoted OUT of the BUILD pane
   // to its own widget 2026-07-20 (operator): once the champion-resolution fix
   // made it actually populate, its ~11 rows pushed META BUILD / the DS item row

@@ -9446,3 +9446,24 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (the old module against the new, the four sizes above): STRUCTURE - the card grows with its names, to the 228 px slot at most, and does not scroll; no page overflow. TYPOGRAPHY - names stay 13 px; "+N" is 13 px bold. HIT-TARGETS - the passive card still has no control. ASCII - no non-ASCII byte added; the js_lib live-half digest was re-captured. HIERARCHY - "+N" is dimmer than the names it follows on Start and Final. No page errors.
 - Checked and left: (1) the NEXT BUY name "Crown of the Shattered Queen" is cut by 13 px in Arena. S144-U-698 sized that cell for Rift and ARAM names and let Arena ones truncate; by letter count it is the one Arena shop name longer than any in that set. (2) The coach call's objective line clamps at three lines by the operator's own 2026-06-29 choice.
 - Reverses if: the slot's size or place changes, or the card gains or loses a row (then re-measure).
+
+### S144-U-1018 (s144 uiux cycle 949, 2026-12-18) - the overlay NEXT BUY cell holds every Arena item name
+
+- Found by cycle 948's sweep with the longest real names. S144-U-698 sized the cell for Rift and ARAM and let Arena names truncate.
+- Defect (measured, headless Chromium, the host's Segoe UI Bold 17 px, catalog 16.24.1): the value box was 240 px. Of the names the catalog sells on map 11, 12 or 30, two were cut: Arena's "Crown of the Shattered Queen" (250.1 px) and the Rift event variant "Veigar's Talisman of Ascension" (251.0 px).
+- How real: no build table RC serves today puts either name in NEXT (checked: the sr, aram and arena tables, every bucket). The fix covers a table refresh that does. Nothing a player sees today changes except the box width.
+- Ruling: w-nextbuy is 350 px wide, a 260 px value box. The 20 px are added on the left (x 1010 to 990), so the right edge stays at 1340. On a 1600 px field (1280x720 at 0.8) w-callouts already starts at x 1166, inside this widget's span, so growing to the right would have added to that. The gap to w-choices is 20 px (was 40), so the S144-U-820 guard now reads that gap from the registry, at 20 px or more, instead of a fixed 40.
+- Rejected: smaller type or a narrower label column (S144-U-698's reasons still hold), and restating the old ruling that Arena names may truncate (the room was free).
+- A widget the player has dragged keeps its saved place and takes the new width, so it ends 20 px further right there.
+- 5-phase audit (sr, aram, arena_live, mayhem, brawl and complete at 1920x1080, 2560x1440, and 1366x768 and 1280x720 at 0.8, real Segoe UI): STRUCTURE - no painted widget overlaps it, no page overflow, no page errors. TYPOGRAPHY - unchanged (17 px bold values). HIT-TARGETS - it has no control. ASCII - no non-ASCII byte added; css_other and js_lib digests re-captured. HIERARCHY - row heights unchanged (21.25 px).
+- Guard: tests/snapshot_panels/test_overlay_next_buy_names_fit_s144u698.py now reads all three shops, in aram and arena_live. 5 of its 7 cases were red on the old box.
+- Reverses if: the value type or label column changes, a catalog bump adds a longer name (the guard goes red), or a widget default moves into x 990..1340, y 790..872.
+
+### S144-U-1019 (s144 uiux cycle 949, 2026-12-18) - two guards that named Segoe UI were measuring the stub font
+
+- Found while measuring S144-U-1018: the "page font" and "Segoe UI" widths came out identical for every name, 8.6 px a letter.
+- Cause: since RM-2182 the snapshot harness registers its one-width stub font under the name "Segoe UI", so a test that asks for "Segoe UI" gets the stub. Two guards did: the item-name guard above, and the Segoe UI case of test_view_label_text_floor.py. Both were green without reading the real face.
+- Fix (tests only): the first opens its page without the stub, the second loads the installed bold face under a name of its own. Both now check that thin and wide letters differ in width. The header labels do fit in the real face, so that guard found no defect.
+- Ruling: a test that needs the host's face opens on `pw_browser._browser` or loads it with `local()`, and proves it got a real face.
+- A grep of tests/ for "Segoe UI" found no third case; the other hits are comments.
+- Reverses if: the stub stops registering itself as "Segoe UI".

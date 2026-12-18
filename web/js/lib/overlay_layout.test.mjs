@@ -173,10 +173,10 @@ test("_fitDefault keeps a far-half default's gap to the far edge on a small fiel
 // middle cues moves together and keeps its gaps exactly.
 test("_fitDefault keeps a middle-third default's offset from the centre on a small field", () => {
   const { _fitDefault } = _internals;
-  // w-nextbuy (x 1010, w 330, centre 1175) on W 1707.5: 1010 - 106.25 -> 904.
-  assert.strictEqual(_fitDefault(1010, 330, 1920, 1707.5), 904);
+  // w-nextbuy (x 990, w 350, centre 1165) on W 1707.5: 990 - 106.25 -> 884.
+  assert.strictEqual(_fitDefault(990, 350, 1920, 1707.5), 884);
   // w-choices (x 760, w 210, centre 865) -> 654; it ends at 864, the design
-  // gap of 40 to next buy kept.
+  // gap of 20 to next buy kept.
   assert.strictEqual(_fitDefault(760, 210, 1920, 1707.5), 654);
   // w-callouts (x 1486, w 210, centre 1591) is far-third: keeps its right gap.
   assert.strictEqual(_fitDefault(1486, 210, 1920, 1707.5), 1274);
@@ -225,10 +225,10 @@ test("League registry entries carry the width _fitDefault reads", () => {
 test("_roomBelow is the gap-less distance to the nearest box below in the column", () => {
   const { _roomBelow, TALL_FLOOR_GAP } = _internals;
   // The ARAM grid at design: x 1050..1670 from y 290; callouts 1486..1696 at
-  // 780, next buy 1010..1340 at 790, choices 760..970 at 815 (outside).
+  // 780, next buy 990..1340 at 790, choices 760..970 at 815 (outside).
   const boxes = [
     { left: 1486, right: 1696, top: 780 },
-    { left: 1010, right: 1340, top: 790 },
+    { left: 990, right: 1340, top: 790 },
     { left: 760, right: 970, top: 815 },
   ];
   assert.strictEqual(_roomBelow(1050, 1670, 290, boxes), 780 - TALL_FLOOR_GAP - 290);

@@ -86,28 +86,33 @@ _PROBE = """
 
 # Lays every label out in Segoe UI bold inside a clone of the real label
 # (same class, so the same width, padding and tracking) and returns the ones
-# whose name would be cut. null when Segoe UI is not installed (a family
-# that is absent measures the same as the generic it falls back to).
+# whose name would be cut, with the widths of eight thin and eight wide
+# letters. The harness registers its one-width stub font AS "Segoe UI"
+# (_webfont_stub.py, RM-2182), so the installed face is loaded under a name of
+# its own (S144-U-1019). null when it is not installed.
 _SEGOE = """
-(labels) => {
-  const probe = (fam) => {
+async (labels) => {
+  const face = new FontFace('RC Host Segoe',
+    "local('Segoe UI Bold'), local('SegoeUI-Bold')", {weight: '700'});
+  try { await face.load(); } catch (e) { return null; }
+  document.fonts.add(face);
+  const probe = (text) => {
     const s = document.createElement('span');
-    s.style.cssText = 'position:absolute;visibility:hidden;font:700 40px ' + fam;
-    s.textContent = 'POST GAME REVIEW (ARCHIVE) wmWM';
+    s.style.cssText = 'position:absolute;visibility:hidden;'
+      + "font:700 40px 'RC Host Segoe'";
+    s.textContent = text;
     document.body.appendChild(s);
     const w = s.getBoundingClientRect().width;
     s.remove();
     return w;
   };
-  if (probe('"Segoe UI", monospace') === probe('monospace')
-      && probe('"Segoe UI", serif') === probe('serif')) return null;
   const src = document.getElementById('view-current-label');
   const host = src.parentElement;
   const cut = [];
   for (const [pre, name] of labels) {
     const c = src.cloneNode(false);
     c.removeAttribute('id');
-    c.style.fontFamily = '"Segoe UI"';
+    c.style.fontFamily = "'RC Host Segoe'";
     c.style.visibility = 'hidden';
     const n = document.createElement('span');
     n.className = 'title-current-name';
@@ -129,7 +134,7 @@ _SEGOE = """
     }
     c.remove();
   }
-  return cut;
+  return {cut, thin: probe('iiiiiiii'), wide: probe('MMMMMMMM')};
 }
 """
 
@@ -194,10 +199,13 @@ def test_every_label_fits_in_the_segoe_ui_fallback(mock_server, pw_browser):
             labels.append([_PREFIX, name])
     ctx, page, errors = _open(pw_browser, mock_server, (1920, 920), "home")
     try:
-        cut = page.evaluate(_SEGOE, labels)
+        got = page.evaluate(_SEGOE, labels)
     finally:
         page.close()
         ctx.close()
-    assert cut is not None, "Segoe UI is missing on a Windows host"
+    assert got is not None, "Segoe UI is missing on a Windows host"
+    # Anchor: a real face, not the stub, whose letters are all one width.
+    assert got["wide"] > 2 * got["thin"] > 0, got
     assert not errors, f"JS errors: {errors[:3]}"
-    assert cut == [], f"labels cut in Segoe UI bold at the pinned width: {cut}"
+    assert got["cut"] == [], (
+        f"labels cut in Segoe UI bold at the pinned width: {got['cut']}")

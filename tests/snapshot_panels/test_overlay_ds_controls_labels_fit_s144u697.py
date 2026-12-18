@@ -23,7 +23,7 @@ value or placeholder width (canvas measureText in the input's own computed
 font) against its content box.
 
 The fix widens w-ovds to 260 px (the overlay's widen-to-fit law, as
-w-nextbuy 330 / w-stats 240 / w-objgauges 288). The default box x 490..750
+w-nextbuy 350 / w-stats 240 / w-objgauges 288). The default box x 490..750
 stays left of w-choices (x 760); tests/test_overlay_default_layout_collision
 .py pins the box.
 """
