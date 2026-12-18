@@ -2582,6 +2582,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       r.setAttribute("aria-pressed", on ? "true" : "false");
     });
   }
+  // S144-U-1029: the index in `sessions` of the session `was`, or -1. A
+  // session is the same one while its first or its last game is: a new game
+  // moves last_at, and the edge of a scope cuts started_at. Its date names it
+  // only when a row carries neither, because one day can hold two sessions.
+  // Guard: tests/snapshot_panels/test_history_shows_the_session_you_picked_s144u1029.py.
+  function _historyFindSession(sessions, was) {
+    if (!was) return -1;
+    const first = _textOf(was.started_at), last = _textOf(was.last_at), date = _textOf(was.date);
+    return sessions.findIndex((s) => (first || last)
+      ? !!((first && _textOf(s.started_at) === first) || (last && _textOf(s.last_at) === last))
+      : !!date && _textOf(s.date) === date);
+  }
   // S144-U-211: a History fetch that fails (an HTTP error, a rejected
   // fetch, a body that is not JSON, a reply with no sessions array) says
   // the sessions did not load. An HTTP error used to return without
@@ -2640,16 +2652,22 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
         set("history-session-count", (d.sessions || []).length + " session" + ((d.sessions||[]).length===1?"":"s"));
         const ul = document.getElementById("history-session-list");
+        // S144-U-1029: the pick follows its session, not its place in the
+        // list. A scope without that session has no pick.
+        const old = _HISTORY._sessions || [];
+        const kept = _HISTORY.selectedSession == null ? -1
+          : _historyFindSession(d.sessions, old[_HISTORY.selectedSession]);
+        _HISTORY.selectedSession = kept < 0 ? null : kept;
         if (ul) {
           // S144-U-342: a reply landing while keyboard focus is on a
           // session row (a scope picked, then Tab into the list before the
-          // reply) would throw focus to <body> with the rebuild. Capture a
-          // stable key - the session date, else the position - and re-focus
-          // the rebuilt row; focus outside the list is never taken.
+          // reply) would throw focus to <body> with the rebuild. Re-focus
+          // the rebuilt row of the same session, else the row at its place;
+          // focus outside the list is never taken.
           const ae = document.activeElement;
           const refocus = (ae && ae.parentElement && ae.parentElement.parentElement === ul
             && ae.classList.contains("history-session-row"))
-            ? { date: ae.dataset.sessionDate || "", idx: ae.dataset.sessionIdx }
+            ? Number(ae.dataset.sessionIdx) || 0
             : null;
           ul.innerHTML = "";
           (d.sessions || []).forEach((s, idx) => {
@@ -2708,10 +2726,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           // The session the MATCHES card goes on showing (_historyApplyFilters
           // re-renders the kept selectedSession) stays the pressed row.
           _historyMarkSessionRow(ul, _HISTORY.selectedSession);
-          if (refocus) {
-            const rows = Array.from(ul.querySelectorAll(".history-session-row"));
-            const back = rows.find((r) => refocus.date && r.dataset.sessionDate === refocus.date)
-              || rows[Math.min(Number(refocus.idx) || 0, rows.length - 1)];
+          if (refocus !== null) {
+            const rows = ul.querySelectorAll(".history-session-row");
+            const back = rows[_historyFindSession(d.sessions, old[refocus])]
+              || rows[Math.min(refocus, rows.length - 1)];
             if (back) { try { back.focus({ preventScroll: true }); } catch (_) {} }
           }
         }
@@ -2774,16 +2792,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           }
         }
         // s218 v6: deep-link focus from Recent 5 click on Home. The
-        // pending timestamp is "YYYY-MM-DD HH:MM:SS". Find the session
-        // whose date prefix matches, auto-select it, then scroll +
-        // highlight the matching match row briefly.
+        // pending timestamp is "YYYY-MM-DD HH:MM:SS". Find the session that
+        // holds the match, auto-select it, then scroll + highlight the
+        // matching match row briefly. S144-U-1031: a session is dated by its
+        // first game, so the date alone misses a game after midnight and
+        // cannot tell two sessions of one day apart; it is the fallback.
         let focusTs = null;
         try { focusTs = sessionStorage.getItem("rc-history-focus-ts"); } catch (_) {}
         if (focusTs && ul) {
           try { sessionStorage.removeItem("rc-history-focus-ts"); } catch (_) {}
           const dateStr = String(focusTs).split(" ")[0];
           const sessions = d.sessions || [];
-          let targetIdx = sessions.findIndex(s => s.date === dateStr);
+          let targetIdx = sessions.findIndex((s) =>
+            (s.matches || []).some((m) => _textOf(m.timestamp) === focusTs));
+          if (targetIdx < 0) targetIdx = sessions.findIndex(s => s.date === dateStr);
           if (targetIdx < 0 && sessions.length > 0) targetIdx = 0; // fallback: latest
           if (targetIdx >= 0) {
             const session = sessions[targetIdx];
@@ -3026,10 +3048,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       } else {
         // R30 page-5: advertise that the filters above query GLOBALLY across
         // every match in the scope, not only within a clicked session.
+        // S144-U-1030: a scope with no games has nothing to filter or select.
         const n = (_HISTORY.allMatches || []).length;
         const which = n === 1 ? "the 1 match" : `across all ${n} matches`;
-        ul.innerHTML = `<li class="home-empty">Filter ${which} above, or click a session for its detail.</li>`;
-        if (head) head.textContent = "SELECT A SESSION";
+        ul.innerHTML = n
+          ? `<li class="home-empty">Filter ${which} above, or click a session for its detail.</li>`
+          : '<li class="home-empty">no matches in scope</li>';
+        if (head) head.textContent = n ? "SELECT A SESSION" : "MATCHES";
       }
       return;
     }
@@ -3051,7 +3076,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
 
     ul.innerHTML = "";
     subset.forEach((m) => { ul.appendChild(_historyMatchRowEl(m)); });
-    if (!ul.children.length) ul.innerHTML = '<li class="home-empty">no matches match these filters</li>';
+    if (!ul.children.length) {
+      ul.innerHTML = `<li class="home-empty">${_HISTORY.allMatches.length
+        ? "no matches match these filters" : "no matches in scope"}</li>`;
+    }
     if (head) head.textContent = `FILTERED \u00b7 ${subset.length} match${subset.length === 1 ? "" : "es"}`;
     if (cnt) cnt.textContent = `${subset.length} match${subset.length === 1 ? "" : "es"}`;
     // R30 page-5: turn the filter into matchup analysis - SEASON STATS now
