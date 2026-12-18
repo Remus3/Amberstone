@@ -18,6 +18,18 @@ focused control that is moved loses focus (focusout, activeElement =
 body), so a focus-shown tip goes too. No defect; this file pins it, so a
 change to the mouseout / focusout paths cannot bring the limit back.
 
+THAT HELD ONLY WITH ONE BLINK FEATURE OFF, AND IT HID A DEFECT (RM-2213).
+Playwright driver 1.59.0 launches the browser with
+BoundaryEventDispatchTracksNodeRemoval disabled; driver 1.65.3 leaves it
+on (Chromium 147 and 159 measure the same). With it on there is no mouseout
+on a moved or removed control, and no mouseover either when the node now
+under the pointer is the control's old parent. The tip stayed up
+naming a control that was no longer there and the lifted title was never
+put back. initTooltips now asks the page what is under the resting pointer
+when a hovered control is moved or removed. The *_with_no_mouse_event tests
+swallow every boundary event during the change, so they hold that path
+whichever way the feature is set.
+
 WHAT IS MEASURED (headless Chromium, 1920x920, probe buttons on the
 ?ui_mock=1 lobby page):
   - a hovered control moved to a far container, empty page left under
@@ -29,10 +41,12 @@ WHAT IS MEASURED (headless Chromium, 1920x920, probe buttons on the
   - the same with a titled control now under the pointer: the tip shows
     that control's words, and the moved control has its title back;
   - a hovered control moved to the same spot (still under the pointer):
-    no boundary event, the tip stays with its words and the title stays
-    lifted (no browser tooltip beside the app tip);
+    the tip stays with its words and the title stays lifted (no browser
+    tooltip beside the app tip);
   - a keyboard-focused control moved away: the focus tip goes.
 """
+import pytest
+
 from tests.snapshot_panels.test_tooltip_detached_control_s144u860 import (
     _btn,
     _center,
@@ -125,6 +139,69 @@ def test_a_reorder_that_puts_a_titled_control_under_the_pointer(
         assert _tip(page) == {"shown": True, "text": "E words"}, _tip(page)
         assert _ctl(page, "u867-d") == _restored("D words")
         assert _ctl(page, "u867-e")["title"] is None, _ctl(page, "u867-e")
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
+
+
+# No boundary event reaches the page's handlers from here on.
+_SWALLOW = (
+    "() => { for (const t of ['mouseover', 'mouseout'])"
+    " window.addEventListener(t, (e) => e.stopImmediatePropagation(),"
+    " true); }")
+
+_SLOT = ('<div id="u867-slot"{title} style="width:300px;height:80px">'
+         '<button id="u867-n" title="N words" style="width:140px;'
+         'height:50px">n</button></div>' + _FAR)
+_GONE = {
+    "moved": "() => document.getElementById('u867-far')"
+             ".appendChild(document.getElementById('u867-n'))",
+    "removed": "() => document.getElementById('u867-n').remove()",
+    "parent_emptied": "() => document.getElementById('u867-slot')"
+                      ".replaceChildren()",
+}
+
+
+def _gone_silently(page, kind, slot_title=""):
+    """Hover the control, then take it away with every mouse event eaten."""
+    _host(page, _SLOT.format(title=slot_title))
+    _hover(page, "u867-n", "N words")
+    page.evaluate("() => { window.__u867n ="
+                  " document.getElementById('u867-n'); }")
+    page.evaluate(_SWALLOW)
+    page.evaluate(_GONE[kind])
+    _settle(page)
+    got = page.evaluate(
+        "() => { const o = window.__u867n; return {"
+        " title: o.getAttribute('title'),"
+        " ad: o.getAttribute('aria-description'),"
+        " mark: o.hasAttribute('data-tt-ad') }; }")
+    assert got == {"title": "N words", "ad": None, "mark": False}, got
+
+
+@pytest.mark.parametrize("kind", sorted(_GONE))
+def test_a_control_taken_away_with_no_mouse_event_takes_its_tip(
+        mock_server, pw_browser, kind):
+    ctx, page, errors = _start(mock_server, pw_browser)
+    try:
+        _gone_silently(page, kind)
+        assert _tip(page)["shown"] is False, _tip(page)
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
+
+
+@pytest.mark.parametrize("kind", sorted(_GONE))
+def test_a_titled_parent_left_under_the_pointer_shows_its_own_words(
+        mock_server, pw_browser, kind):
+    ctx, page, errors = _start(mock_server, pw_browser)
+    try:
+        _gone_silently(page, kind, ' title="P words"')
+        assert _tip(page) == {"shown": True, "text": "P words"}, _tip(page)
+        # Lifted while shown: no browser tooltip beside the app tip.
+        assert _ctl(page, "u867-slot")["title"] is None
     finally:
         page.close()
         ctx.close()

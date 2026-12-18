@@ -1440,8 +1440,9 @@ function _installRangeBusy(input) {
 
 // Snapshot which menu control has focus, keyed stably. Returns null when focus
 // is NOT inside this menu - the restore must never STEAL focus from wherever the
-// operator actually was. Also carries the range's in-progress value + the menu's
-// scroll offset so neither is lost to the repaint.
+// operator actually was. Also carries the menu's scroll offset. Not the range's
+// value: every input event is already in _layout, so a captured value that differs
+// from the rebuilt one is stale (the panel was reset since) and must not return.
 function _captureMenuFocus(menu) {
   try {
     if (!menu || typeof menu.contains !== "function") return null;
@@ -1452,9 +1453,6 @@ function _captureMenuFocus(menu) {
     const st = Number(menu.scrollTop);
     return {
       key,
-      // Ranges only; a text-like control would want selectionStart/End, but the
-      // menu has none and input[type=range] THROWS on those properties.
-      value: a.type === "range" ? a.value : null,
       busy: _menuRangeBusy && a.type === "range",
       scrollTop: Number.isFinite(st) ? st : 0,
     };
@@ -1473,7 +1471,6 @@ function _restoreMenuFocus(menu, snap) {
     if (typeof menu.querySelector !== "function") return;
     const el = menu.querySelector("[" + CTL_ATTR + '="' + snap.key + '"]');
     if (!el) return;
-    if (snap.value != null && el.type === "range") el.value = snap.value;
     if (typeof el.focus !== "function") return;
     try {
       el.focus({ preventScroll: true });
@@ -1603,10 +1600,7 @@ function _renderMenu(menu) {
   reset.className = "ovx-menu-row ovx-menu-reset";
   reset.setAttribute(CTL_ATTR, _ctlKey("reset"));
   reset.textContent = "Reset all panels";
-  reset.addEventListener("click", () => {
-    resetOverlayLayout();
-    _renderMenu(menu);
-  });
+  reset.addEventListener("click", resetOverlayLayout); // repaints the open menu
   menu.appendChild(reset);
 
   const done = document.createElement("button");
@@ -1873,6 +1867,7 @@ export function resetOverlayLayout() {
   _placeAll();
   _ensureLauncher(); // restore the launcher to its default corner + keep it shown
   _persist();
+  if (_menuOpen()) _renderMenu(_menuEl); // an open menu shows the reset values at once
 }
 
 // Exported for unit tests (pure helpers + the registry + the hide-affordance

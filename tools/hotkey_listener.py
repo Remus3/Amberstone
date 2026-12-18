@@ -445,8 +445,12 @@ def handle_hotkey(cache: DecisionCache, slot: int) -> None:
 
 
 # -- Hotkey table + pure decoder -----------------------------------------------
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+# Off Windows ctypes has no WinDLL / WINFUNCTYPE. The decision / token half of
+# this file still imports there (RM-2210: the Linux CI runner tests it); the
+# hook half needs Windows.
+_HAS_WIN32 = hasattr(ctypes, "WinDLL")
+_user32 = ctypes.WinDLL("user32", use_last_error=True) if _HAS_WIN32 else None
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True) if _HAS_WIN32 else None
 
 _VK_1        = 0x31
 _VK_2        = 0x32
@@ -530,7 +534,7 @@ _WM_KEYUP       = 0x0101
 _WM_SYSKEYDOWN  = 0x0104
 _WM_SYSKEYUP    = 0x0105
 _LRESULT = ctypes.c_ssize_t
-_HOOKPROC = ctypes.WINFUNCTYPE(
+_HOOKPROC = (ctypes.WINFUNCTYPE if _HAS_WIN32 else ctypes.CFUNCTYPE)(
     _LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM
 )
 
@@ -545,19 +549,20 @@ class _KBDLLHOOKSTRUCT(ctypes.Structure):
     ]
 
 
-_user32.SetWindowsHookExW.restype = wintypes.HHOOK
-_user32.SetWindowsHookExW.argtypes = [
-    ctypes.c_int, _HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD,
-]
-_user32.CallNextHookEx.restype = _LRESULT
-_user32.CallNextHookEx.argtypes = [
-    wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM,
-]
-_user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
-_user32.GetAsyncKeyState.restype = ctypes.c_short
-_user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
-_kernel32.GetModuleHandleW.restype = wintypes.HMODULE
-_kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+if _HAS_WIN32:
+    _user32.SetWindowsHookExW.restype = wintypes.HHOOK
+    _user32.SetWindowsHookExW.argtypes = [
+        ctypes.c_int, _HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD,
+    ]
+    _user32.CallNextHookEx.restype = _LRESULT
+    _user32.CallNextHookEx.argtypes = [
+        wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM,
+    ]
+    _user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
+    _user32.GetAsyncKeyState.restype = ctypes.c_short
+    _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    _kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+    _kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
 
 # Live singletons shared between the hook proc and the dispatch worker.
 _decoder = HotkeyDecoder()
@@ -655,6 +660,10 @@ def message_loop() -> None:
 
 
 def main() -> int:
+    if not _HAS_WIN32:
+        log.error("hotkey_listener needs Windows: "
+                  "no Win32 keyboard hook on this platform")
+        return 2
     log.info("hotkey_listener starting "
              "(Ctrl+Shift+1 / Ctrl+Shift+2 / Ctrl+Shift+A / Ctrl+Shift+B / "
              "Ctrl+Shift+K / Ctrl+Shift+O, "

@@ -479,7 +479,7 @@ export const TFT_OVERLAY_CSS = [
   "}",
   'body[data-shell="overlay"] .ovt-panel .ovt-unit {',
   "  display: flex; align-items: center; gap: 4px; min-width: 0;",
-  "  padding: 0 6px; border-radius: 4px;",
+  "  padding: 0 4px; border-radius: 4px;",
   "  border: 1px solid rgba(var(--ovx-gold), 0.18);",
   "  background: rgba(var(--ovx-bg-nested), 0.9);",
   "}",
@@ -489,9 +489,11 @@ export const TFT_OVERLAY_CSS = [
   'body[data-shell="overlay"] .ovt-panel .ovt-unit[data-star="3"] {',
   "  border-color: rgba(var(--ovx-gold), 0.85);",
   "}",
+  // RM-2212: a 4 px chip pad (was 6) and no letter-spacing: on a face 10 percent
+  // wider (the hosted Linux runner) "Lux (Blackthorn)" needed 117 of 112 px.
   'body[data-shell="overlay"] .ovt-panel .ovt-unit-name {',
   "  flex: 1; min-width: 0; color: rgba(var(--ovx-text), 0.92);",
-  "  font-size: var(--fs-ov-chip); line-height: 1.2;",
+  "  font-size: var(--fs-ov-chip); line-height: 1.2; letter-spacing: 0;",
   "  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
   "}",
   // S144-U-794: the pips stack in one column (5px wide, 19px tall at three

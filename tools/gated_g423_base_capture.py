@@ -73,6 +73,12 @@ MAX_SAMPLES = 1800
 MAX_INTERVAL_S = 60.0     # one sample per ELIGIBLE_MAX_S window brackets nothing
 
 
+# A written-at stamp is an epoch second between 1970-01-01 and 3000-01-01 (UTC).
+# Windows enforced this window by raising OSError; Linux converts anything, so
+# the bound is explicit (RM-2211).
+_TS_MAX_S = 32_503_680_000.0
+
+
 def _finite(x: Any) -> bool:
     if not isinstance(x, (int, float)) or isinstance(x, bool):
         return False
@@ -292,9 +298,9 @@ def _sample_live(base: Path, key: Callable[[], str] = _hud_key,
 
 
 def _iso(ts: Any) -> Optional[str]:
-    if not _finite(ts):
-        return None
-    try:   # a finite ts can still be past the platform's time_t (S144-T-2410)
+    if not _finite(ts) or not 0 <= ts < _TS_MAX_S:
+        return None   # RM-2211: the window is ours, not the platform's time_t
+    try:   # belt and braces: a local-time conversion can still raise (S144-T-2410)
         return datetime.fromtimestamp(ts).isoformat(timespec="seconds")
     except (OverflowError, ValueError, OSError):
         return None

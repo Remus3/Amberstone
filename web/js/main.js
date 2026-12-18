@@ -10044,6 +10044,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
       tip.classList.add("show");
       requestAnimationFrame(place);
+      if (!focus && unplaced) {
+        unplaced.observe(document.body, { childList: true, subtree: true });
+      }
       return true;
     }
     function hide() {
@@ -10051,6 +10054,36 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       byFocus = false;
       tip.classList.remove("show");
     }
+    // RM-2213: a panel that moves or removes the hovered control. Blink's
+    // BoundaryEventDispatchTracksNodeRemoval (on in the Electron 45.0.0
+    // rc-shell ships; Playwright driver 1.59.0 launches it disabled, 1.65.3
+    // leaves it on) keeps the removed node's nearest ancestor as "where the
+    // pointer was": the control gets no mouseout, and no mouseover fires at
+    // all when that ancestor is what the pointer is over now. The tip then
+    // stayed up (and followed the pointer) and the lifted title was never
+    // put back. Ask the page, once it has settled, what is under the
+    // resting pointer. A same-spot move keeps the tip without a blink.
+    function recheckPointer() {
+      const under = document.elementFromPoint(cursorX, cursorY);
+      if (lifted.size) restoreLeft(under);
+      if (!activeEl || byFocus) return;
+      if (under && activeEl.isConnected && activeEl.contains(under)) return;
+      clearTimeout(hideTimer);
+      const el = tipTarget(under);
+      if (el && show(el)) liftAncestors(el);
+      else hide();
+    }
+    const unplaced = (typeof MutationObserver === "function")
+      ? new MutationObserver((recs) => {
+          const held = Array.from(lifted);
+          if (activeEl && !byFocus) held.push(activeEl);
+          if (!held.length) { unplaced.disconnect(); return; }
+          const hit = (n) => held.some((el) => n.contains(el));
+          if (recs.some((r) => Array.from(r.removedNodes).some(hit))) {
+            requestAnimationFrame(recheckPointer);
+          }
+        })
+      : null;
     // Track cursor continuously - mousemove fires during hover so the tip
     // follows the pointer if the user drags the cursor inside the anchor.
     // A focus-shown tip stays on its control.

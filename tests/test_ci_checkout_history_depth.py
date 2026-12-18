@@ -237,8 +237,7 @@ def test_jobs_running_the_whole_tests_tree_check_out_full_history():
 
     Per-job and not per-file: a workflow can hold one job that needs history
     and one that does not, and `ci.yml` holds exactly that shape today
-    (`check` and `nightly-full-suite` both run the tree; a future lint-only
-    job would not).
+    (`full-suite-shard` runs the tree; `sibling-sweep-tree` does not).
     """
     yaml = _yaml()
     offenders = []

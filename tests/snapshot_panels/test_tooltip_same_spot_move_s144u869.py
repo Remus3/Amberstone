@@ -18,9 +18,16 @@ asking whether the node is back on the page. A move is a removal and an
 insertion in one task, so such a watcher drops a tip whose control never
 left the pointer.
 
+RM-2213: "no event at all" holds with the Blink feature
+BoundaryEventDispatchTracksNodeRemoval off, as Playwright driver 1.59.0
+launches the browser. Driver 1.65.3 leaves it on, and the same moves fire a
+mouseover on the moved control, so a mouseover handler that hides does run
+(Chromium 147 and 159 measure the same). Which events fire is the browser's
+business and is not asserted.
+
 WHAT IS PINNED, per move kind:
-  - no mouse boundary event reaches the page during the move (the premise
-    that makes the same-spot case its own case);
+  - the moved control is still what the resting pointer is on;
+  - the tip never loses "show", not for one frame (no blink);
   - the tip stays up with its words, the title stays lifted (no browser
     tooltip beside the app tip) and the words stay on aria-description;
   - a pointer move inside the moved control keeps all of that;
@@ -38,12 +45,13 @@ from tests.snapshot_panels.test_tooltip_detached_control_s144u860 import (
     _tip,
 )
 
+# Counts every time the tip loses "show", even for one frame.
 _REC = (
-    "() => { window.__u869ev = [];"
-    " for (const t of ['mouseover', 'mouseout', 'mouseenter',"
-    " 'mouseleave'])"
-    " document.addEventListener(t, (e) => window.__u869ev.push(t + ':'"
-    " + (e.target.id || e.target.nodeName)), true); }")
+    "() => { window.__u869drops = 0;"
+    " const tip = document.querySelector('.app-tooltip');"
+    " new MutationObserver(() => {"
+    " if (!tip.classList.contains('show')) window.__u869drops++; })"
+    ".observe(tip, { attributes: true, attributeFilter: ['class'] }); }")
 
 _BOX = ('<div id="{id}" style="position:absolute;left:0;top:0;'
         'width:300px;height:80px;pointer-events:none">{inner}</div>')
@@ -97,7 +105,8 @@ def test_a_same_spot_move_keeps_the_tip_and_lets_go_on_leave(
     ctx, page, errors = _start(mock_server, pw_browser)
     try:
         _host(page, html)
-        page.mouse.move(*_center(page, "#u869-x"))
+        at = _center(page, "#u869-x")
+        page.mouse.move(*at)
         page.wait_for_function(
             "document.querySelector('.app-tooltip.show')", timeout=5_000)
         assert _tip(page) == {"shown": True, "text": "X words"}, _tip(page)
@@ -105,7 +114,10 @@ def test_a_same_spot_move_keeps_the_tip_and_lets_go_on_leave(
         page.evaluate(_REC)
         page.evaluate(move)
         page.wait_for_timeout(400)  # past the 80 ms mouseout grace
-        assert page.evaluate("() => window.__u869ev") == [], kind
+        assert page.evaluate(
+            "([x, y]) => document.elementFromPoint(x, y).id",
+            list(at)) == "u869-x", kind
+        assert page.evaluate("() => window.__u869drops") == 0, kind
         assert _tip(page) == {"shown": True, "text": "X words"}, _tip(page)
         assert _ctl(page) == _LIFTED, _ctl(page)
         x, y = _center(page, "#u869-x")
@@ -116,6 +128,8 @@ def test_a_same_spot_move_keeps_the_tip_and_lets_go_on_leave(
         page.mouse.move(5, 5)  # the pointer leaves the moved control
         page.wait_for_timeout(400)
         assert _tip(page)["shown"] is False, _tip(page)
+        # The counter sees a real hide, so its zero above is not vacuous.
+        assert page.evaluate("() => window.__u869drops") >= 1, kind
         assert _ctl(page) == _RESTORED, _ctl(page)
     finally:
         page.close()

@@ -333,7 +333,7 @@ export const COMPS_OVERLAY_CSS = [
   // The widget's usable height is the slot (y 836) down to 16 px above the screen
   // bottom (overlay_layout _applyPos --ovx-maxh = 228 design px); the tallest
   // card (OWN-HISTORY + INFERRED with its sample wrapped, a 9-unit late board)
-  // is measured at 216 of 226 (S144-U-837), so nothing scrolls or clips.
+  // is measured at 212 of 226 (S144-U-837, RM-2212), so nothing scrolls or clips.
   P + ".ovc-root { display: flex; flex-direction: column; gap: 2px; min-width: 0; }",
   P + ".ovc-root [hidden] { display: none; }",
   P + ".ovc-root .ovt-head { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 5px; }",
@@ -376,7 +376,7 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;",
   "  border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }",
   P + ".ovc-carry-note { flex: none; color: rgba(var(--ovx-warn), 0.95); font-size: var(--fs-ov-head);",
-  "  font-weight: 700; }",
+  "  font-weight: 700; line-height: 1; }",
   // the card text sits on the nested 0.9 backing like every other TFT cell: on the
   // bare 0.58 frame the 11 px names measured under contrast over bright game pixels
   P + ".ovc-card { display: flex; flex-direction: column; min-width: 0; padding: 2px 6px;",
@@ -417,12 +417,16 @@ export const COMPS_OVERLAY_CSS = [
   "  text-overflow: ellipsis; }",
   P + ".ovc-carry-cost { flex: none; color: rgba(var(--ovx-text), 0.70); font-size: var(--fs-ov-head);",
   "  font-variant-numeric: tabular-nums; white-space: nowrap; }",
-  P + ".ovc-items { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; }",
+  // RM-2212: text 10 percent wider (the hosted Linux face) dropped the "*calc"
+  // key under the last item, +15 px, and the slot clipped 5. The block takes no
+  // letter-spacing, so the key stays beside the item there; and where a wider
+  // face still drops it, the 1 px row gap and tight lines keep the card whole.
+  P + ".ovc-items { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 3px; letter-spacing: 0; }",
   // s182 C5 M2: carry items are payload the player reads in game, so >= 13px
   P + ".ovc-item {",
   "  padding: 0 4px; border-radius: 3px; border: 1px solid rgba(var(--ovx-gold), 0.18);",
   "  background: rgba(var(--ovx-bg-nested), 0.9); color: rgba(var(--ovx-text), 0.92);",
-  "  font-size: var(--fs-ov-chip); line-height: 1.25;",
+  "  font-size: var(--fs-ov-chip); line-height: 1.2;",
   "}",
   P + ".ovc-stages { margin: 0; display: flex; flex-direction: column; gap: 1px; }",
   P + ".ovc-stage { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 4px; align-items: start; }",

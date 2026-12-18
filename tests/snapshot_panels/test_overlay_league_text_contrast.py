@@ -43,6 +43,9 @@ other one. Since S144-U-750 the BUILD row labels, the Daemon Slayer deltas
 and the shaper captions are aria-hidden too (each is said by its group or
 button name); they paint, so they are held at 4.5:1 like the sigil
 (S144-U-756 repaired this set, red at the lane tip since S144-U-750).
+RM-2212: the GAP chip (SR fixture only) paints when its own fetch lands; the
+sweep now waits for it, so its three lines are graded on every run. Measured
+over the six themes: 7.75:1 live, 5.46:1 idle worst (the badge).
 S144-U-301 (s144 uiux cycle 293) extends the sweep to the w-call objective
 respawn chips, which ?ui_mock=1 never paints: a synthetic live SR envelope
 (every chip pending, then every chip up), six themes, live and idle. The chips
@@ -52,9 +55,11 @@ six themes. They now sit on the --ovx-bg-nested 0.9 inset-row backing: 6.21:1
 live, 4.71:1 idle worst. The bare 0.58 frame under w-stats, w-nextbuy and
 w-objgauges is the DS3 see-through question (operator-gated), not swept here.
 """
+import json
+
 import pytest
 
-from tests.snapshot_panels.conftest import _WS_STUB
+from tests.snapshot_panels.conftest import _WS_STUB, WEB_DIR
 from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_overlay_hotkey_hint_contrast import _worst
 
@@ -72,6 +77,13 @@ _WIDGETS = {"w-build", "w-call", "w-launcher", "w-ovds"}
 # Mayhem fixture now carries the producer's liveclient block, so w-stats and
 # w-nextbuy are up there. Every OTHER visible widget is still swept.
 _DS3_GATED = {"w-stats", "w-nextbuy", "w-objgauges"}
+# RM-2212: the ui_mock modes whose fixture carries a capability_gap block, so
+# the GAP chip is up in w-build (read from the fixtures, never a literal list).
+_GAP_MODES = {m for m, f in (("sr", "sr"), ("aram", "aram"),
+                            ("mayhem", "aram_mayhem"), ("arena", "arena"))
+              if json.loads((WEB_DIR / "data" / "ui_mock"
+                             / f"active_match_{f}.json").read_text(
+                                 encoding="utf-8")).get("capability_gap")}
 
 # One synchronous read per idle state: every visible widget, every visible
 # element holding a text node (SVG text by its fill and fill-opacity).
@@ -163,6 +175,17 @@ def _measure(mock_server, pw_browser, theme, mode):
                 " return !!p && !!p.dataset.abSig"
                 " && p.dataset.abSig !== '__loading__'; }",
                 timeout=10_000)
+        if mode in _GAP_MODES:
+            # RM-2212: the GAP chip paints when its own fetch lands, after the
+            # build body. A read before it never graded the chip (every local
+            # run), a read after it found two lines the aria set did not name
+            # (CI run 50034256033, moonlit-sr). Read only once it is up.
+            page.wait_for_function(
+                "() => { const g = document.getElementById("
+                "'am-sugg-capability-gap');"
+                " return !!g && !g.hidden && g.checkVisibility()"
+                " && !!g.querySelector('.capability-gap-verdict'); }",
+                timeout=10_000)
         page.add_style_tag(content=_SHEET)
         got = {"live": page.evaluate(_READ, 0),
                "idle": page.evaluate(_READ, 1)}
@@ -213,13 +236,26 @@ def test_every_league_overlay_line_reaches_aa_live_and_idle(
                                 round(ratio, 2), ln["color"]))
         # The 3:1 exemption covers the call band glyph and nothing else; every
         # other aria-hidden line (the donut sigil; the S144-U-750 build row
-        # labels, deltas and shaper captions) is held at 4.5:1 above.
+        # labels, deltas and shaper captions; the S144-U-753 GAP chip head,
+        # said by its group name) is held at 4.5:1 above.
         assert aria <= {("w-call", "am-call-glyph"),
                         ("w-build", "threat-donut-sigil"),
                         ("w-build", "bm-row-label"),
                         ("w-build", "bm-delta"),
-                        ("w-build", "bm-shaper-label")}, (state, aria)
+                        ("w-build", "bm-shaper-label"),
+                        ("w-build", "capability-gap-badge"),
+                        ("w-build", "capability-gap-axis")}, (state, aria)
+        if mode in _GAP_MODES:
+            # RM-2212: the whole chip was graded, not skipped by a race.
+            cls = {ln["cls"] for ln in widgets["w-build"]}
+            assert {"capability-gap-badge", "capability-gap-axis",
+                    "capability-gap-verdict"} <= cls, (state, sorted(cls))
     assert not low, f"{theme} {mode}: {low}"
+
+
+def test_a_mode_with_the_gap_chip_is_swept():
+    # RM-2212 anchor: an empty _GAP_MODES would drop the chip from the sweep.
+    assert "sr" in _GAP_MODES
 
 
 @pytest.mark.parametrize("mode", _MODES)
