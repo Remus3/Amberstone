@@ -1,4 +1,4 @@
-"""
+r"""
 tests/snapshot_panels/test_empty_sigil_not_read_s144u966.py
 S144-U-966 (s144 uiux; filed by cycle 902): the four-pointed hextech
 sigil drawn above every empty-state line is a picture only. A screen
@@ -7,7 +7,7 @@ reader reads the line's words, never the sigil.
 THE DEFECT. MEASURED headless on the prior tree (/#user-builds, live
 path, no champion picked): the accessibility snapshot of #ub-build-list
 read "listitem: <U+2756> pick a champion above". The sigil is CSS
-generated content (`content: "\\2756"` on a ::before), and Chromium puts
+generated content (`content: "\2756"` on a ::before), and Chromium puts
 ::before text into the element's accessible name, so a screen reader
 announces "black diamond minus white X" (or similar, by voice) as the
 first word of every empty list, panel and note. The same declaration
@@ -16,8 +16,8 @@ sits in 10 rules across 8 stylesheets (the empty-state family:
 history / replay scopes, .lm-empty, .replay-grid-note,
 .replay-events-empty).
 
-THE FIX. Each rule keeps its plain `content: "\\2756";` and adds CSS alt
-text right after it, `content: "\\2756" / "";` - the glyph is still
+THE FIX. Each rule keeps its plain `content: "\2756";` and adds CSS alt
+text right after it, `content: "\2756" / "";` - the glyph is still
 drawn, and its accessible text is the empty string. An engine that
 does not parse the alt form drops that declaration and keeps the plain
 one, so the sigil never disappears.
@@ -30,7 +30,7 @@ stylesheet it loads):
     U+2756 at the --fs-xl size (it is still drawn);
   - live surfaces: the User Builds no-champion row (/#user-builds) and
     the Replay grid note (?ui_mock=1#replay, "no match selected");
-  - the source: every web/css rule block with a `content: "\\2756"`
+  - the source: every web/css rule block with a `content: "\2756"`
     declaration carries the alt-text form too, so a new empty-state
     rule cannot bring the read-out back.
 """

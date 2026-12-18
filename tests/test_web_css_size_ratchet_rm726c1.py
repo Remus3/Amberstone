@@ -1,4 +1,4 @@
-"""RM-726 (c1): a shrink-only size ratchet over every tracked web stylesheet.
+r"""RM-726 (c1): a shrink-only size ratchet over every tracked web stylesheet.
 
 Row (BACKLOG RM-726 (c), re-probed 2026-11-08): "no panel CSS over 60 KB".
 docs/WEB_CSS_SPLIT_PLAN.md plans the cut of header.css and
@@ -122,7 +122,7 @@ of the Undying" lost its third line and "Stormraider's" was cut sideways)
 and the name's 2-line clip box reaches 0.15em under its second line.
 S144-U-966 raised champ_select_view.css 25 bytes (119071), header.css 50
 bytes (193101) and last_match.css 25 bytes (71213): each empty-state
-sigil rule adds `content: "\\2756" / "";` (CSS alt text) after its plain
+sigil rule adds `content: "\2756" / "";` (CSS alt text) after its plain
 content, so the sigil is drawn but a screen reader never reads it.
 S144-U-967 raised header.css 58 bytes (193159) and last_match.css 165
 bytes (71378): each win / loss triangle rule adds CSS alt text after its
