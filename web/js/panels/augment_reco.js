@@ -73,6 +73,8 @@ function _hide() {
 // audit). Plain tokens (the snapshot fixtures) map too. kEventChoice is not
 // a power tier (augment slot / anvil / "Abstain From ..." event cards), so
 // it gets its own "event" class rather than a tier colour it does not have.
+// The tier is also written as a word beside the name (_RARITY_WORD, RM-2190),
+// so it does not rest on the pip's colour alone.
 // A null rarity (id missing from the meta table) renders no pip. An unknown
 // future token keeps the neutral grey pip: the bare .ar-rar rule with NO
 // extra class, so a payload token can never land as class names of its own
@@ -84,6 +86,14 @@ const _RARITY_CLASS = {
   kprismatic: "prismatic", prismatic: "prismatic",
   kbronze: "bronze", bronze: "bronze",
   keventchoice: "event", eventchoice: "event", event: "event",
+};
+
+// Tier class -> the word shown in the name cell. Each starts with a different
+// letter: in a narrow pane the word shrinks to its initial (augment_reco.css
+// .ar-rar-word). An unknown token has no word, so no tier is claimed for it.
+const _RARITY_WORD = {
+  silver: "Silver", gold: "Gold", prismatic: "Prismatic", bronze: "Bronze",
+  event: "Event",
 };
 
 // null / "" -> no pip; an unknown token -> "" (the neutral pip); a known
@@ -131,6 +141,17 @@ function _syn(v) {
   return n > 0 ? `+${pp}` : `${pp}`;
 }
 
+// The blended score at one precision for every row (RM-2190): the coaches send
+// up to four decimals, so 0.6234 used to sit above 0.5. Three match the
+// precision of the win-rates behind it. A value that rounds to zero loses its
+// minus sign. This string is what the repaint signature carries.
+function _score(v) {
+  const n = _num(v);
+  if (n == null) return "-";
+  const s = n.toFixed(3);
+  return Number(s) === 0 ? "0.000" : s;
+}
+
 function _str(v) {
   return (typeof v === "string" && v.trim()) ? v.trim() : "";
 }
@@ -153,7 +174,7 @@ function _row(r) {
   return {
     name: _name(r),
     rar: _rarityClass(r.rarity),
-    score: _num(r.score),
+    score: _score(r.score),
     nOwn: _count(r.n_own),
     own: _pct(r.own_wr),
     ext: _pct(r.ext_wr),
@@ -178,6 +199,7 @@ function _rowHtml(v, i) {
   const rk = i + 1;
   const name = _esc(v.name);
   const pip = v.rar == null ? "" : `<i class="ar-rar${v.rar ? ` ${_esc(v.rar)}` : ""}"></i>`;
+  const word = v.rar ? `<span class="ar-rar-word">${_esc(_RARITY_WORD[v.rar])}</span>` : "";
   const low = v.nOwn != null && v.nOwn < LOW_SAMPLE_N;
   const synCell = v.syn
     ? `<span class="ar-syn ${v.synPos ? "pos" : "neg"}" role="cell">${_esc(v.syn)}</span>`
@@ -191,10 +213,10 @@ function _rowHtml(v, i) {
     `<div class="ar-row${rk === 1 ? " is-top" : ""}${low ? " is-low" : ""}" role="row">` +
       `<span class="ar-rank" role="cell">${rk}</span>` +
       // The title stays only so a name cut by the ellipsis can be read in full.
-      `<span class="ar-name" role="cell" title="${name}">` + pip + `<span class="ar-name-txt">${name}</span></span>` +
+      `<span class="ar-name" role="cell" title="${name}">` + pip + `<span class="ar-name-txt">${name}</span>` + word + `</span>` +
       // Every interpolated value came off the WebSocket payload, so it is
       // escaped even though only finite numbers survive _row (CodeQL js/xss).
-      `<span class="ar-score" role="cell">${_esc(v.score == null ? "-" : v.score)}</span>` +
+      `<span class="ar-score" role="cell">${_esc(v.score)}</span>` +
       `<span class="ar-wr" role="cell">` +
         `${v.own}<span class="ar-sep">/</span>${v.ext}</span>` +
       `<span class="ar-n" role="cell"><span class="ar-n-val">n=${_esc(v.nOwn == null ? "?" : v.nOwn)}</span>${lowTag}</span>` +

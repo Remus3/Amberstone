@@ -107,7 +107,7 @@ test("a well-formed payload renders the headline, rows and meta line", async () 
   assert.match(top.innerHTML, /conf 40%/);
   assert.strictEqual(rows(list.innerHTML), 2);
   assert.match(list.innerHTML, /class="ar-rar gold"/);
-  assert.match(list.innerHTML, />0\.6123</);
+  assert.match(list.innerHTML, />0\.612</);
   assert.match(list.innerHTML, /n=7/);
   assert.match(list.innerHTML, /57%<span class="ar-sep">\/<\/span>53%/);
   assert.match(list.innerHTML, /class="ar-syn pos" role="cell">\+1\.3</);
@@ -211,7 +211,7 @@ test("S144-T-1870: junk row numbers read '-', never NaN% / Infinity% / [object O
     aug_reco: [{ ...ROW, own_wr: "x", ext_wr: Infinity, score: {}, n_own: [1], syn: "abc" }],
   }));
   assert.doesNotMatch(list.innerHTML, JUNK, list.innerHTML);
-  assert.match(text(list.innerHTML), /^1 Pursuit of Haste - - \/ - n=\?$/);
+  assert.match(text(list.innerHTML), /^1 Pursuit of Haste Gold - - \/ - n=\?$/);
   assert.match(list.innerHTML, /n=\?/);
 });
 
@@ -389,8 +389,8 @@ test("s189-S4: the own sample size is visible text on every row", async () => {
   const { m, list } = await setup();
   m.renderAugmentReco(payload({ aug_reco: [ROW, { ...ROW, id: 3, name: "B", n_own: 12 }] }));
   const t = text(list.innerHTML);
-  assert.match(t, /^1 Pursuit of Haste 0\.6123 57% \/ 53% n=7 \+1\.3 /, t);
-  assert.match(t, / 2 B 0\.6123 57% \/ 53% n=12 \+1\.3$/, t);
+  assert.match(t, /^1 Pursuit of Haste Gold 0\.612 57% \/ 53% n=7 \+1\.3 /, t);
+  assert.match(t, / 2 B Gold 0\.612 57% \/ 53% n=12 \+1\.3$/, t);
   // The sample size is cell text, not a hover-only title attribute.
   assert.doesNotMatch(list.innerHTML, /title="[^"]*n=/);
 });
@@ -424,6 +424,54 @@ test("s189-S4: a sample-size-only change repaints; an identical payload does not
   assert.match(text(list.innerHTML), /n=8/);
   m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, n_own: 8 }, payload().aug_reco[1]] }));
   assert.strictEqual(list.writes, w0 + 1, "identical payload after the change rewrote the rows");
+});
+
+// --- RM-2190: rarity in words, one score precision --------------------------
+
+const RARITY_WORDS = {
+  kSilver: "Silver", silver: "Silver", kGold: "Gold", gold: "Gold",
+  kPrismatic: "Prismatic", prismatic: "Prismatic", kBronze: "Bronze", bronze: "Bronze",
+  kEventChoice: "Event", EventChoice: "Event", event: "Event",
+};
+
+test("RM-2190: every known rarity is a visible word in the name cell, not colour alone", async () => {
+  for (const [rarity, word] of Object.entries(RARITY_WORDS)) {
+    const { m, list } = await setup();
+    m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, rarity }] }));
+    const cell = list.innerHTML.match(/<span class="ar-name" role="cell"[\s\S]*?(?=<span class="ar-score")/)[0];
+    assert.strictEqual(text(cell), `Pursuit of Haste ${word}`, rarity);
+    // Visible text: never the screen-reader-only class or a hover title.
+    assert.match(cell, new RegExp(`<span class="ar-rar-word">${word}</span>`), cell);
+  }
+});
+
+test("RM-2190: a null or unknown rarity claims no tier word", async () => {
+  for (const rarity of [null, undefined, "", "kPlatinum", "is-top hidden", 3, { a: 1 }, "constructor"]) {
+    const { m, list } = await setup();
+    m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, rarity }] }));
+    assert.doesNotMatch(list.innerHTML, /ar-rar-word/, `${String(rarity)}: ${list.innerHTML}`);
+  }
+});
+
+test("RM-2190: every score prints three decimals", async () => {
+  const cases = [[0.6234, "0.623"], [0.5, "0.500"], [0.57, "0.570"], [1, "1.000"], [0, "0.000"],
+    [0.6239, "0.624"], [-0.0001, "0.000"], [-0.012, "-0.012"]];
+  for (const [score, want] of cases) {
+    const { m, list } = await setup();
+    m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, score }] }));
+    const got = list.innerHTML.match(/class="ar-score" role="cell">([^<]*)</)[1];
+    assert.strictEqual(got, want, String(score));
+  }
+});
+
+test("RM-2190: a score change too small to print does not repaint; a printed one does", async () => {
+  const { m, list } = await setup();
+  m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, score: 0.6121 }] }));
+  const w = list.writes;
+  m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, score: 0.6123 }] }));
+  assert.strictEqual(list.writes, w);
+  m.renderAugmentReco(payload({ aug_reco: [{ ...ROW, score: 0.6133 }] }));
+  assert.strictEqual(list.writes, w + 1);
 });
 
 // --- S144-T-1874: the module source is 7-bit ASCII -------------------------

@@ -30,27 +30,33 @@
 }
 /* The MAP column is ~975 px at 1920; full width left a ~450 px gap between
  * a name and its numbers, too far for the eye to track a row. Cap the
- * content so each row reads as one line. */
+ * content so each row reads as one line; the cap grows with larger text
+ * (RM-2190), or the wider number columns would squeeze the name. */
 #view-active-match .am-pane-map > .ib-aug-reco-block > * {
-  max-width: 760px;
+  max-width: max(760px, 39lh);
 }
 
 /* Reserved slot (no reflow on data absence). In ARAM (incl. Mayhem) and
- * Arena the block keeps one fixed height whether or not a reco has landed:
+ * Arena the block keeps one height whether or not a reco has landed:
  * before one arrives (or after it clears, augment_reco.js _hide sets
  * [hidden]) it stays displayed with only its label and the empty-state
  * line, so #am-map-body below keeps its top and height. 300px holds the
  * populated block at its five-row cap (measured 290px at 1920x920) with
- * headroom for webfont metrics; the top name is kept to one line so the
- * content height cannot grow past it. Every other mode keeps the plain
+ * headroom for webfont metrics; the top name is kept to one line. Larger
+ * text (a browser minimum font size, a text override, wider line spacing)
+ * takes over through the lh term: the block holds 9 text lines plus about
+ * 110px of padding and gaps, and 11lh + 88px covers that from 16px up
+ * (RM-2190; a fixed 300px cut the caption off whole at 24px). It is a
+ * min-height, so a miss grows the slot and never clips a row. The font-size
+ * is there for lh: every child sets its own. Every other mode keeps the plain
  * [hidden] rule above: display none, no slot. The stale rows _hide leaves
  * in the DOM are hidden with the block's other children. */
 .ib-aug-reco-block .ar-empty { display: none; }
 body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   .am-pane-map > .ib-aug-reco-block {
   box-sizing: border-box;
-  height: 300px;
-  overflow: hidden;
+  font-size: var(--fs-xs);
+  min-height: max(300px, 11lh + 88px);
 }
 body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   .am-pane-map > .ib-aug-reco-block[hidden] {
@@ -126,9 +132,12 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
  * under a visible column header row (.ar-head), so what score, you / prior,
  * games and syn mean is on screen, not only in hover tooltips. Header and
  * rows share one column template (--ar-cols) so every cell lines up under
- * its header. Columns: rank, augment, score, you / prior, games, synergy. */
+ * its header. Columns: rank, augment, score, you / prior, games, synergy.
+ * The px are the design widths; the lh terms take over for larger text
+ * (RM-2190). lh, not em: em ignores a browser minimum font size. */
 .ib-aug-reco-block .ar-table {
-  --ar-cols: 22px minmax(0, 1fr) 56px 96px 92px 72px;
+  --ar-cols: max(22px, 1.14lh) minmax(0, 1fr) max(56px, 2.9lh) max(96px, 5lh)
+    max(92px, 4.75lh) max(72px, 3.75lh);
   margin-top: 8px;
 }
 
@@ -201,6 +210,16 @@ body:is([data-mode="aram"], [data-mode="arena"]) #view-active-match
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* RM-2190: the rarity in words, so the tier does not rest on the pip's
+ * colour. It gives way before the name does in a narrow pane, but never
+ * below its initial, which differs for every tier. */
+.ib-aug-reco-block .ar-rar-word {
+  flex: 0 1000 auto;
+  min-width: 0.62lh;
+  overflow: hidden;
+  font-weight: 400;
+  color: var(--text-dim);
 }
 /* The header cell is plain text, not a flex row. */
 .ib-aug-reco-block .ar-head .ar-name { display: block; font-weight: 700; }
