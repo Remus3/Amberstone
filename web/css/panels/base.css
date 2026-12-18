@@ -238,6 +238,23 @@ body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
     outline-offset: -2px !important;
   }
   :is([type="checkbox"], [type="radio"]):focus-visible { outline-offset: 2px !important; }
+
+  /* S144-U-1047: the picked tab, row or cell read like its neighbours,
+   * because fills, border hues and shadows are all dropped there. It draws a
+   * double line inside its edge; the line is Highlight while it has focus.
+   * The overlay launcher rows are left out: they paint "[x]" in words.
+   * Guard: tests/snapshot_panels/test_selected_state_in_high_contrast_s144u1047.py. */
+  :is([aria-selected="true"], [aria-pressed="true"]:not(.ovx-menu-toggle),
+      [aria-current]:not([aria-current="false"]),
+      .csv-summspell-cell.is-selected, .csv-build-row.selected,
+      .csv-build-path-row.is-active, .csv-augment-slot.is-active,
+      .cs-build-row.selected, .lobby-member-row.is-selected,
+      .lv-mc-row.is-selected, .ub-rp-rune.selected) {
+    outline: 5px double CanvasText !important;
+    outline-offset: -5px !important;
+  }
+  /* Three times, to outweigh the list above. */
+  :focus-visible:focus-visible:focus-visible { outline-color: Highlight !important; }
 }
 
 /* S144-U-1014: one ink for the hint inside every empty input. Fields with no

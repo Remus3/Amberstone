@@ -9757,3 +9757,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (no id): shorter Settings words would fit more often; the longest is 383 characters.
 - Guard: tests/snapshot_panels/test_focus_tooltip_clear_of_its_control_s144u1046.py.
 - Reverses if: the Settings explanations become visible text on the page.
+
+### S144-U-1047 (s144 uiux cycle 972, 2026-12-18) - the picked tab, row or cell is visible in Windows High Contrast
+
+- Found as the S144-U-1045 FUTURE about selected tabs.
+- Defect (headless, forced colors on, 1920x920): a picked control is told apart by a fill, a border hue or a box-shadow. High Contrast paints every fill and border in the same system colours and drops every shadow. The picked Home mode tab, Build Insights tab, Champ Select build path, Arena augment slot and TFT Comp Book button had the same computed style as the one next to it (WCAG 1.4.1, Use of Color). Others kept only a bolder word or a thin outline.
+- Fix, web/css/panels/base.css: with forced colors on, every picked control draws a 5 px double line inside its edge, in the system text colour. While it has keyboard focus the same line is Highlight, so a reader sees both states. Nothing changes with forced colors off.
+- Ruling: one rule, keyed on aria-selected, aria-pressed and aria-current, plus eight picked classes, because some of those controls say nothing in ARIA. A test reads every picked class in web/css and fails on a new one that is neither said in ARIA nor named in the rule.
+- Ruling: an outline, not a fill in the system Highlight colour. The S144-U-1045 focus line is Highlight, and it would not show on a Highlight fill. A gradient strip is not possible, because High Contrast drops gradients too.
+- Left out: the overlay launcher rows, which paint "[x]" or "[ ]" in words.
+- 5-phase audit (headless, forced colors on, 24 page cases at 1920x920 dark palette, 923x1280 and 480x230 light): STRUCTURE - an outline takes no room; no sideways page scroll, no page error. TYPOGRAPHY - no text changed, and no word sits under the line. HIT-TARGETS - no size changed. ASCII - none added. HIERARCHY - the picked control is the only one with a double line.
+- At 480x230 a picked Champ Select build row is taller than the window, so its top and bottom lines are not on screen together.
+- FUTURE (S144-U-1048): bars and meters have the same problem. The Champ Select win-rate bar's fill is the same colour as its track, and the lit confidence segments in Build Insights look like the unlit ones.
+- Not checked: a picked coach choice, a picked overlay Comp Book row and the overlay panel-set buttons, because no ui_mock page shows one picked.
+- Guard: tests/snapshot_panels/test_selected_state_in_high_contrast_s144u1047.py.
+- Reverses if: the panels' own picked states gain a shape or a word that High Contrast keeps.
