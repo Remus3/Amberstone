@@ -281,7 +281,7 @@ function renderSpendGates() {
         if (cost.n) {
           const usd = mk("b"); usd.textContent = "$" + (cost.usd || 0).toFixed(4);
           const tok = mk("span", "dim");
-          tok.textContent = (cost.tokens || 0).toLocaleString() + " tok/match";
+          tok.textContent = (cost.tokens || 0).toLocaleString("en-US") + " tok/match";
           costEl.append(usd, document.createElement("br"), tok);
         } else {
           const nd = mk("span", "dim"); nd.textContent = "no data";
@@ -855,7 +855,7 @@ function _replayRenderSnapshot(idx, mapTms) {
       ["replay-col-champ",  null, _replayChampIconUrl(champTok), champTok],
       ["replay-col-name",   p.summoner_name || ""],
       ["replay-col-num",    e.level != null ? String(e.level) : "-"],
-      ["replay-col-num",    e.total_gold != null ? e.total_gold.toLocaleString() : "-"],
+      ["replay-col-num",    e.total_gold != null ? e.total_gold.toLocaleString("en-US") : "-"],
       ["replay-col-num",    e.cs != null ? String(e.cs) : "-"],
     ];
     for (const c of cells) {

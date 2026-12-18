@@ -9552,3 +9552,19 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Guard: test_the_opener_returns_a_shown_and_fitted_comp_book_card answers the book 600 ms late, so it fails on the old opener every time (12 of 12).
 - Ruling: a test that reads the TFT overlay's boxes waits for the Comp Book card as well as the vitals.
 - Reverses if: the card's book stops being a separate fetch, or a fitted card is measured changing height after it is drawn.
+
+### S144-U-1027 (s144 uiux cycle 956, 2026-12-18) - a big number reads the same whatever language the browser is in
+
+- Found by: a grep of web/js for formatters that depend on the browser's language, a class this ledger had not covered.
+- Defect (headless Chromium, context locale de-DE and sv-SE). Four numbers used a bare `toLocaleString()`, so the thousands mark came from the browser. The page is English and writes decimals with a point, so in a German browser a lead of 4,200 gold read "+4.200". In a Swedish one the mark was a no-break space and the minus was U+2212.
+  - Active Match item value (web/js/panels/map_state.js): "+4.200".
+  - Replay scoreboard gold and Settings tokens per match (web/js/panels/dev.js): "4.567 tok/match".
+  - Champ Select mastery title (web/js/panels/team_context.js): "287.000 mastery points on Ahri".
+- An en-US browser always read right, so a machine set to US English never showed this.
+- Fix: the four name "en-US", as every other number on the dashboard already did. In an en-US browser nothing changes.
+- Ruling: the dashboard is one English page, so a number or a date it formats names "en-US". Rejected: following the browser's language everywhere, because the decimals, the units and the words around the numbers are fixed English.
+- Not changed: ops.html prints its refresh time in the browser's format, and legacy_index.html is the retired page; neither is this page. The name sorts that call `localeCompare` without a language were not measured.
+- Guard: tests/snapshot_panels/test_numbers_never_follow_the_browser_locale_s144u1027.py. Four surfaces in three languages, plus a scan that fails on any formatter in web/js with no language named. 9 of its 18 cases were red before the fix.
+- 5-phase audit (old scripts against new, en-US and de-DE, 1920 / 1280 / 923 x 920, the four surfaces): STRUCTURE - every measured box is the same, page overflow 0. TYPOGRAPHY - sizes unchanged, 16 px or more. HIT-TARGETS - no control touched. ASCII - no non-ASCII byte added, and the Swedish no-break space and minus no longer reach the page. HIERARCHY - unchanged. No page errors.
+- Also: the live-half digests of js_panels were re-captured.
+- Reverses if: the dashboard is translated (then one shared formatter should follow the page's language, not the browser's).

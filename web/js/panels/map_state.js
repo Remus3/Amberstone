@@ -317,7 +317,7 @@ function renderItemValueDiff(p) {
     fill.classList.remove("ahead");
     fill.classList.add("behind");
   }
-  const signed = clamp >= 0 ? `+${clamp.toLocaleString()}` : clamp.toLocaleString();
+  const signed = (clamp >= 0 ? "+" : "") + clamp.toLocaleString("en-US");
   lbl.textContent = signed;
   lbl.className = clamp >= 0 ? "gd-ahead" : "gd-behind";
 }

@@ -170,7 +170,7 @@ function _renderSlot(entry, blankNames) {
     // Truncate to k for compact display: 287_000 -> "287k", 12_400 -> "12k".
     const m = _span("tc-slot-mastery",
       (v >= 1000 ? Math.round(v / 1000) + "k" : String(v)) + " m");
-    m.title = v.toLocaleString() + " mastery points on " + (champ || "locked champ");
+    m.title = v.toLocaleString("en-US") + " mastery points on " + (champ || "locked champ");
     sub.appendChild(m);
   }
   meta.appendChild(sub);

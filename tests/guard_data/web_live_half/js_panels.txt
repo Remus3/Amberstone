@@ -27,7 +27,7 @@ e56ad2b048174d8ff581f56a3fc1265642adf1446504ae11f8d4c89be3fe8592  web/js/panels/
 
 da7935397d50325950a83f01a00538020728830daa7fc0213759bafc0a5fd70a  web/js/panels/coach_decisions.js
 
-b1d32b7a75afca06b332b76b072f476667a01ba7ba4f0a6fdb30d84a1d822422  web/js/panels/dev.js
+954f3dc7433d644b86be5dbf280e3fe119153c1fe8a765787e8c605e0612bc43  web/js/panels/dev.js
 
 f679ca837cfc82c7efd199ab633ba8660c3810ba2f3f630b1cafae8c46c2790d  web/js/panels/draft_elo.js
 
@@ -61,7 +61,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
-0f37ff62b070db01ddb1817b6f2fd7ecc5e5c08c7a71cc1263f70dd038ce0576  web/js/panels/map_state.js
+a9f3673e65b74f17226cd0de1293da49710c7c2c1e762621ebc982c94ea36536  web/js/panels/map_state.js
 
 761f79b434212c4d04b0c69e09dae639c2c67b2e930aa4c9adc4ecfd52c619ae  web/js/panels/minimap_rect.js
 
@@ -127,7 +127,7 @@ f853e224ddbbca701dcf230b04d6e172eb2f86d66b655435de9bde4014fceda8  web/js/panels/
 
 0cf33ab00ffae5b4c3a236e5e782683ce6a56ba38eada131aebb650c46ac0e79  web/js/panels/stats_panel.js
 
-dd9759bad1ae54830d0882c41c47e087ac2322e662dd72ead84e34e3be8482fe  web/js/panels/team_context.js
+0539166379903194e30951462cb37ee88f6f1331bae860b4e2da7f405a84eb93  web/js/panels/team_context.js
 
 33b61b710b340b93d1acec79622a11fb2d957dd887483b2c595633e0b449136d  web/js/panels/tft_comps.js
 
