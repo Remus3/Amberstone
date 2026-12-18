@@ -9787,3 +9787,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Read on a planted element only, because no ui_mock page shows them: the draft score bar, the TFT lobby HP bar, the item value bar, the DS profile and relative score bars, the snapshot card's bars, the tilt bars and the coach choice dots.
 - Guard: tests/snapshot_panels/test_bars_and_marks_in_high_contrast_s144u1048.py. It fails on a new fill, segment, pip, dot, stripe or swatch class that the rule does not name.
 - Reverses if: these marks are drawn as SVG or with a border that High Contrast keeps.
+
+### S144-U-1049 (s144 uiux cycle 974, 2026-12-18) - scrollbars, checkboxes and sliders are dark, like the page
+
+- Found by asking what the browser draws without our CSS: only one dropdown in web/css (the performance card's champion picker) set color-scheme.
+- Defect (headless, scrollbars shown): all six themes are dark, but no page said so, so the browser drew its own parts in their light form. Every view that scrolls had a near-white scrollbar gutter, 15 px wide, down its side. At 1920x920 those are Champ Select, Post Game Review, Build Insights, Settings and the Active Match BUILD pane. An unticked Settings checkbox was a white square, and a slider had a white track.
+- Fix, web/css/panels/base.css: the dashboard and the Ops page ask for the dark form. web/vision_calibrator.html has its own styles, so it asks for itself. The dropdown's own line in player_gpi.css is gone, because the page rule covers it.
+- Ruling: on the overlay the rule is on the body, not on the root. The root decides what is painted behind the page, and the game shows through there. Headless, the page stayed see-through both ways; the rule does not rely on that.
+- Ruling: one rule for all themes. A light theme, if one is ever added, has to set color-scheme: light in its own block.
+- 5-phase audit (headless, 36 page cases at 1920x920, 923x1280 and 480x230): STRUCTURE - no element moved or changed size against the old form; no sideways page scroll, no page error. TYPOGRAPHY - no text changed colour. HIT-TARGETS - no size changed. ASCII - none added. HIERARCHY - the white gutter and the white squares were the brightest things on their pages and are gone. A checkbox and a slider still read 3:1 or better against their card in every theme.
+- Not checked: the open list of a dropdown, because the browser paints it outside the page and a headless capture does not hold it.
+- Left out: web/legacy_index.html and web/mock/, which the live dashboard does not load.
+- Guard: tests/snapshot_panels/test_native_controls_are_dark_s144u1049.py.
+- Reverses if: a light theme ships.

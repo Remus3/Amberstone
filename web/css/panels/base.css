@@ -59,6 +59,13 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* S144-U-1049: every theme is dark, so the parts the browser draws itself
+ * (scrollbars, checkbox and slider wells, number arrows, the open list of a
+ * select) are asked for in their dark form. The overlay's root is left out:
+ * the root decides what is painted behind the page, and the game shows through
+ * there. Guard: tests/snapshot_panels/test_native_controls_are_dark_s144u1049.py. */
+:root:not(:has(> body[data-shell="overlay"])), body { color-scheme: dark; }
+
 /* ----- App-wide custom tooltip ----------------------------------
  * Replaces browser-native `title` tooltips across the dashboard. Larger
  * readable font, muted aesthetic that matches the "Mode does not support

@@ -103,9 +103,6 @@
   border-radius: var(--panel-radius-sm, 10px);
   cursor: pointer;
   text-overflow: ellipsis;
-  /* Tint the native arrow well + option popup dark so the control matches the
-   * dark panel chrome (the sibling .gpi-mode buttons are custom-styled). */
-  color-scheme: dark;
 }
 
 .gpi-champ-select:hover {
