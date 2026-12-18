@@ -23,7 +23,7 @@ e56ad2b048174d8ff581f56a3fc1265642adf1446504ae11f8d4c89be3fe8592  web/js/panels/
 
 1ec6e5380fce7ee031b47717a5b9161954dd134365fac484a7c73fc570408186  web/js/panels/champ_benchmarks.js
 
-2ac0a302ba40956c10627a96ce1b798f666c9318474191271b4f20573e7de0f9  web/js/panels/coach_choices.js
+09c4d9078a2a0e13f21c283f556525c7552b1b882151b04aff9781eaf7d422fe  web/js/panels/coach_choices.js
 
 da7935397d50325950a83f01a00538020728830daa7fc0213759bafc0a5fd70a  web/js/panels/coach_decisions.js
 

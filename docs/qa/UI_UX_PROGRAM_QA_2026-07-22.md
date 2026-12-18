@@ -9678,3 +9678,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (no id): the toast does not list Alt+1 / 2 / 3 (pick a coach choice) or the Replay keys; it shows for 3.5 s, which is short for five rows; the advisory toast has 14, 12 and 11 px text, but its badge ships hidden, so nothing opens it.
 - Guard: tests/snapshot_panels/test_keybinds_toast_s144u1039.py.
 - Reverses if: a sim fixture key handler returns, or a view renders .coaching-grid again (the Z row then shows by itself).
+
+### S144-U-1040 (s144 uiux cycle 966, 2026-12-18) - Alt+1 / 2 / 3 picks only a coach choice that is on screen
+
+- Found while following up the S144-U-1039 FUTURE "the toast does not list Alt+1 / 2 / 3".
+- Defect: the A/B/C chips are painted into #rn-choices on every page, but their grid (.coaching-grid) is display: none on all eleven dashboard views; only the overlay shows them. The key asked only whether the chip existed. On the dashboard it sent POST /api/coach-choice for a choice nobody could see, and took the key from the browser. A choices widget hidden on the overlay did the same.
+- Fix, web/js/panels/coach_choices.js: the key acts only when the chip has a box on the page. Otherwise it picks nothing and the browser keeps the key.
+- Ruling: a key acts only on what its own window shows, the rule RM-1421 set for Ctrl+K.
+- Not changed: the toast gets no Alt+1 / 2 / 3 row. The key acts only on the overlay, where each chip prints its own key. The Replay keys are printed above the Replay player, so they get no row either. This closes that half of the S144-U-1039 FUTURE.
+- Not repaired: picks already in data/decisions_log.jsonl. A row does not say which window sent it, so a hidden pick cannot be told from a real one.
+- 5-phase audit: nothing drawn changes (no CSS, no markup). STRUCTURE, TYPOGRAPHY, HIT-TARGETS and HIERARCHY are unchanged; ASCII - none added.
+- Guard: tests/snapshot_panels/test_coach_choice_hotkey_needs_a_shown_choice_s144u1040.py.
+- Reverses if: a dashboard view shows the chips again (the key then acts there by itself).

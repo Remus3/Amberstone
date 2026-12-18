@@ -21,7 +21,8 @@
 // also said through one polite status line in the group (S144-U-766).
 //
 // When state.coach.choices is empty or absent, the mount is hidden + no
-// DOM is generated. The hotkey handler is a NO-OP when no chips exist.
+// DOM is generated. The hotkey handler is a NO-OP when the chip is not on
+// screen (S144-U-1040).
 //
 // Input shape (s144 true-audit): this render runs inside main.js's
 // envelope handler ahead of renderLead / renderCallouts / renderItemBuild,
@@ -360,7 +361,10 @@ function _onAltDigitKeydown(ev) {
   else if (ev.code === "Digit3" || ev.key === "3") key = "C";
   if (!key) return;
   const chip = _chipByKey[key];
-  if (!chip) return;
+  // S144-U-1040: a chip with no box is not on screen (the dashboard shows this
+  // grid on no view; the overlay can hide the widget), so it is never picked
+  // and the key is left to the browser.
+  if (!chip || chip.getClientRects().length === 0) return;
   ev.preventDefault();
   ev.stopPropagation();
   const mount = document.getElementById(MOUNT_ID);
@@ -369,8 +373,7 @@ function _onAltDigitKeydown(ev) {
 }
 
 // Bind ALT+1/2/3 once at module load. The handler is a NO-OP when no
-// choices are currently rendered (chip lookup returns undefined), so
-// the bind is safe even before the first coach tick.
+// choice is on screen, so the bind is safe even before the first coach tick.
 if (typeof window !== "undefined" && !window.__rcCoachChoicesAltBound) {
   window.addEventListener("keydown", _onAltDigitKeydown, { capture: true });
   window.__rcCoachChoicesAltBound = true;
