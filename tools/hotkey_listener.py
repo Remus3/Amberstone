@@ -660,6 +660,10 @@ def message_loop() -> None:
 
 
 def main() -> int:
+    if not _HAS_WIN32:
+        log.error("hotkey_listener needs Windows: "
+                  "no Win32 keyboard hook on this platform")
+        return 2
     log.info("hotkey_listener starting "
              "(Ctrl+Shift+1 / Ctrl+Shift+2 / Ctrl+Shift+A / Ctrl+Shift+B / "
              "Ctrl+Shift+K / Ctrl+Shift+O, "

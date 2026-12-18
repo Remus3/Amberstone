@@ -45,10 +45,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-# tools.hotkey_listener binds user32 via ctypes.WinDLL at import (Windows-only)
-if sys.platform != "win32":
-    pytest.skip("Windows-only Win32 hotkey listener", allow_module_level=True)
-
 import tools.hotkey_listener as hk  # noqa: E402
 from tests._module_view import bind_urlopen  # noqa: E402
 
@@ -299,3 +295,22 @@ def test_handle_hotkey_posts_the_chosen_option(monkeypatch):
 def test_the_repo_root_constant_is_bound_once():
     src = Path(hk.__file__).read_text(encoding="utf-8")
     assert src.count("\n_REPO_ROOT = ") == 1
+
+
+# -- RM-2210: off Windows the listener refuses before it starts anything -------
+
+def test_main_refuses_without_win32_before_any_thread_or_hook(monkeypatch, caplog):
+    started = []
+    monkeypatch.setattr(hk, "_HAS_WIN32", False)
+    monkeypatch.setattr(hk, "_refresh_loop", lambda *_a: started.append("refresh"))
+    monkeypatch.setattr(hk, "_dispatch_loop", lambda *_a: started.append("dispatch"))
+    monkeypatch.setattr(hk, "_install_hook", lambda: started.append("hook"))
+    monkeypatch.setattr(hk, "message_loop", lambda: started.append("pump"))
+    # The red run reaches the hook teardown: keep it off the real user32.
+    monkeypatch.setattr(hk, "_user32", None)
+    with caplog.at_level(logging.DEBUG, logger="rc.hotkey"):
+        code = hk._entrypoint()
+    assert started == []
+    assert code == 2
+    assert [r.getMessage() for r in caplog.records] == [
+        "hotkey_listener needs Windows: no Win32 keyboard hook on this platform"]
