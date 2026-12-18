@@ -62,10 +62,10 @@ test("the end of the match drops the block for good", () => {
   }
 });
 
-test("another mode, a blank phase and a mode with no feed get no held block", () => {
+test("another mode and a mode with no feed get no held block", () => {
   arm();
   for (const row of [st("InProgress", {}, "aram"), st("InProgress", {}, "tft"),
-    st("InProgress", {}, "client"), st("", {}), { mode_key: "sr", liveclient: {} }]) {
+    st("InProgress", {}, "client")]) {
     assert.strictEqual(liveFeedBlock(row, T0 + 1), row.liveclient);
   }
 });

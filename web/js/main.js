@@ -104,7 +104,7 @@ import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
-import { noteLiveFeed, liveFeedBlock } from './lib/live_directive_gate.js';
+import { noteLiveFeed, liveFeedBlock, liveMatchPhase } from './lib/live_directive_gate.js';
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -1922,7 +1922,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const lcNow = liveFeedBlock(state.latest);
       renderActiveMatch(p, {
         mode: state.mode,
-        lcuPhase: (state.latest && state.latest.lcu && state.latest.lcu.phase) || "",
+        lcuPhase: liveMatchPhase(state.latest),  // S144-U-1007: a blank phase mid-game is a blink
         // S144-U-899: the queue id names a folded game between games.
         queueId: lcuQueueId(state.latest && state.latest.lcu),
         // UX-2 (2026-05-20): thread the raw liveclient block so the

@@ -12,7 +12,7 @@ import test from "node:test";
 import assert from "node:assert";
 
 import {
-  FEED_MODE_KEYS, directivesAllowed, isLiveGame, liveFeedHeld, noteLiveFeed,
+  FEED_HOLD_MS, FEED_MODE_KEYS, directivesAllowed, isLiveGame, liveFeedHeld, noteLiveFeed,
 } from "./live_directive_gate.js";
 import { nextOverlayPhase, overlayPhaseFromState } from "./overlay_phase.js";
 
@@ -68,8 +68,10 @@ test("an LCU blink neither holds nor drops", () => {
   noteLiveFeed(st("InProgress", FEED));
   const blank = { mode_key: "sr", lcu: {}, liveclient: {} };
   noteLiveFeed(blank);
-  // No phase and no feed is no claim: the gate fails open, the overlay gates nothing.
-  assert.strictEqual(isLiveGame(blank), false);
+  // No phase and no feed is no claim once the last block is old (inside
+  // FEED_HOLD_MS it is S144-U-1007's blink): the gate fails open, the overlay
+  // gates nothing.
+  assert.strictEqual(isLiveGame(blank, Date.now() + FEED_HOLD_MS), false);
   assert.strictEqual(nextOverlayPhase("in-game", blank), "unknown");
   // The phase comes back before the feed does: still the same match.
   assert.strictEqual(isLiveGame(st("InProgress", {})), true);

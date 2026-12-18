@@ -35,7 +35,7 @@ d3e1672b5ced1abd8a887d6d87f19dadb7b44534f9da50a48c6fc9616052ea27  web/js/lib/gua
 
 6810355e366dc576303d381e605a8f0bbd526c15d9d0c2b61a72a6ae27b9a5f0  web/js/lib/items_index.js
 
-0b270ad9c213efd4997b0084585c285a9d6a22c51a88a47a84cf360a9301805f  web/js/lib/live_directive_gate.js
+725752fc02cc839be7c3d24223b7550fe1178930de74a3e672bd9f7fcf69fb2f  web/js/lib/live_directive_gate.js
 
 ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/local_cell.js
 
