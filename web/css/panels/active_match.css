@@ -146,8 +146,11 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
  * the wheel and the touch drag): overflow-x clip keeps its box and leaves
  * its sticky head pinned against the view. 1920x920, the 923x1280
  * companion and the overlay shell never reach this block. Guard:
- * tests/snapshot_panels/test_active_match_narrow_reflow.py. */
-@media (max-width: 720px) {
+ * tests/snapshot_panels/test_active_match_narrow_reflow.py.
+ * S144-U-1038: a window 560px high or less stacks too, at any width. Side by
+ * side, the rows share the window's height, so the BUILD pane was 104px at
+ * 960x460 in ARAM (200% zoom), less than its head and one item tile. */
+@media (max-width: 720px), (max-height: 560px) {
   body:not([data-shell="overlay"]) #view-active-match .am-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
@@ -188,6 +191,18 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   }
   body:not([data-shell="overlay"]) #view-active-match .dscombo-keystone {
     margin-left: 0;
+  }
+}
+/* S144-U-1036: at 320x256 (400% zoom) the view is 71px high inside, so the
+ * pinned 40px head and a 42px control did not fit together. In a window this short
+ * the head scrolls away with its pane, and only the focus ring needs room.
+ * Guard: tests/snapshot_panels/test_build_pane_in_short_window_s144u1036.py. */
+@media (max-height: 360px) {
+  body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-head {
+    position: static;
+  }
+  body[data-view="active-match"]:not([data-shell="overlay"]) #view-active-match {
+    scroll-padding-top: 4px;
   }
 }
 

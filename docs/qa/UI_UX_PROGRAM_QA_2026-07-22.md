@@ -9652,6 +9652,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Fix, web/css/panels/active_match.css: the scroller keeps the head's height plus 8 px clear at its top (scroll-padding-top). From 721 px up the scroller is the pane; at 720 and under it is the view.
 - Ruling: the head stays pinned, as RM-1770 chose. Rejected: a scroll margin on each control, because every new control in the pane would have to carry it.
 - Not changed: the overlay shell.
-- FUTURE (S144-U-1036): at 320x256 (400% zoom) the view is too short for the head and a control together, so this change does not help there.
+- FUTURE (S144-U-1036, closed by the next section): at 320x256 (400% zoom) the view is too short for the head and a control together, so this change does not help there.
 - Guard: tests/snapshot_panels/test_build_pane_focus_clears_head_s144u1035.py.
 - Reverses if: the BUILD head is no longer pinned, or its height stops being one line (then the room has to follow it).
+
+### S144-U-1036 and S144-U-1038 (s144 uiux cycle 964, 2026-12-18) - Active Match in a short window
+
+- Defect 1 (S144-U-1038, new): side by side, the panes share the window's height. In ui_mock aram at 960x460 (200% zoom of the 1920x920 baseline) the CALL and BUILD panes were 104 px high each. At 768x368 (250%) they were 21 px, so nothing in them could be read.
+- Defect 2 (S144-U-1036): stacked at 320x256 (400% zoom), the view is 71 px high inside its border, so the pinned 40 px BUILD head covered part of every focused control (WCAG 2.4.11).
+- Fix, web/css/panels/active_match.css: a window 560 px high or less uses the one-column layout of RM-1772 at any width, and the view scrolls it as one page. At 360 px high or less the BUILD head scrolls away with its pane.
+- Ruling: 560 is where ARAM, the mode with the least room, still fits the head and one 65 px item tile side by side at 721 wide (measured: a 115 px scroller for 113 px). The cost is that BUILD starts below CALL and can need a scroll; CALL stays first.
+- Rejected: a lower line for the other modes (the layout would then change with the mode at one window size), and unpinning the head at every size (RM-1770 chose the pin, and it fits above 360).
+- 5-phase audit (headless, old sheet against new, six modes at twelve sizes plus the overlay at three): STRUCTURE - page and view have no sideways overflow; nothing moved in a window over 560 px high, at 720 wide and under, or in the overlay. TYPOGRAPHY - no size changed. HIT-TARGETS - no control under 42 px. ASCII - none added; the sheet's digest was re-captured. HIERARCHY - CALL is first under the view head, at its full height.
+- Guard: tests/snapshot_panels/test_build_pane_in_short_window_s144u1036.py.
+- Reverses if: the panes get a minimum height of their own, or the BUILD head is no longer pinned.
