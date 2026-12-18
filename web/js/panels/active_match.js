@@ -2165,7 +2165,10 @@ export function renderActiveMatch(payload, ctx) {
       // S144-U-892: the feed's gameMode names a Mayhem game.
       const _lc = ctx && ctx.liveclient;
       const _gm = (_lc && typeof _lc === "object") ? _lc.game_mode : null;
-      _subWords = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc, mode), _gm);
+      // S144-U-1006: a held block names the mode but is no clock reading, so
+      // this line and the header pill share the S144-U-1004 clock rule.
+      const _clockLc = (ctx && ctx.feedHeld) ? null : _lc;
+      _subWords = amLiveSubLine(mode, p.champion, _amSubClock(p, _clockLc, mode), _gm);
     } else {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".

@@ -79,22 +79,33 @@ function _lcuInMatch(state) {
 // test_live_feed_stall_holds_the_game_s144u1005.py.
 let _feedSeenMode = "";
 
+// S144-U-1006 - the last live block and when it arrived (see liveFeedBlock).
+// 15 s rides out a few failed relay polls; past it the numbers are too old to
+// show as live.
+const FEED_HOLD_MS = 15000;
+let _feedBlock = null;
+let _feedAtMs = 0;
+
 /**
  * Note one /api/state tick for the feed hold. main.js onState calls it once
  * per tick, before any renderer asks the gate.
  *
  * @param {object|null} state - as isLiveGame.
+ * @param {number} [nowMs] - the clock, for tests.
  */
-function noteLiveFeed(state) {
+function noteLiveFeed(state, nowMs = Date.now()) {
   if (!state || typeof state !== "object") return;
   const lcu = state.lcu;
   const phase = lcu && typeof lcu === "object" && typeof lcu.phase === "string"
     ? lcu.phase : "";
   if (phase && _IN_MATCH_PHASES.indexOf(phase) === -1) {
     _feedSeenMode = "";
+    _feedBlock = null;
   } else if (FEED_MODE_KEYS.indexOf(state.mode_key) !== -1
       && _isNonEmptyObject(state.liveclient)) {
     _feedSeenMode = state.mode_key;
+    _feedBlock = state.liveclient;
+    _feedAtMs = nowMs;
   }
 }
 
@@ -102,6 +113,27 @@ function noteLiveFeed(state) {
 function liveFeedHeld(state) {
   return !!state && typeof state === "object" && _feedSeenMode !== ""
     && state.mode_key === _feedSeenMode && _lcuInMatch(state);
+}
+
+/**
+ * S144-U-1006 - the live block the panels draw from. One failed relay poll
+ * serves liveclient {} for that tick, and every panel that reads the block hid
+ * itself and came back on the next one: the dashboard column jumped 374 px and
+ * three overlay widgets blinked. A live block is returned as it is; an empty
+ * one, while liveFeedHeld, is answered with the last block for FEED_HOLD_MS.
+ * Never for the B4 gate or the game clock, which keep their own holds.
+ * Guards: live_feed_block_hold.test.mjs, tests/snapshot_panels/
+ * test_live_feed_stall_keeps_the_panels_s144u1006.py.
+ *
+ * @param {object|null} state - as isLiveGame.
+ * @param {number} [nowMs] - the clock, for tests.
+ * @returns {object|null}
+ */
+function liveFeedBlock(state, nowMs = Date.now()) {
+  const raw = (state && typeof state === "object" && state.liveclient) || null;
+  if (_isNonEmptyObject(raw) || !_feedBlock || !liveFeedHeld(state)) return raw;
+  const age = nowMs - _feedAtMs;
+  return age >= 0 && age < FEED_HOLD_MS ? _feedBlock : raw;
 }
 
 /**
@@ -176,9 +208,9 @@ function directivesAllowed(state) {
 // browser, CommonJS for the node-run test. The browser never sees `module`.
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { isLiveGame, directivesAllowed, withoutLiveDirectives,
-    noteLiveFeed, liveFeedHeld,
+    noteLiveFeed, liveFeedHeld, liveFeedBlock, FEED_HOLD_MS,
     GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };
 }
 export { isLiveGame, directivesAllowed, withoutLiveDirectives,
-  noteLiveFeed, liveFeedHeld,
+  noteLiveFeed, liveFeedHeld, liveFeedBlock, FEED_HOLD_MS,
   GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };

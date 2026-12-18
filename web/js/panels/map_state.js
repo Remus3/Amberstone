@@ -3,6 +3,7 @@ import { el, safe } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
 import { ITEM_COSTS } from '../lib/items_index.js';
 import { teamItemValueDiff } from '../lib/item_value.js';
+import { liveFeedBlock } from '../lib/live_directive_gate.js';
 
 // S144-U-264: the Map State panel shell and its MM handle are retired; the
 // panel rendered in no view and every part it held was already gone.
@@ -289,7 +290,8 @@ function renderItemValueDiff(p) {
   // is activePlayer-only over the Live Client API - so repurpose it as the
   // item-value differential, the one economy lens computable from the public
   // allPlayers[].items roster. Honest user-facing label is "item value".
-  const lc = (state.latest && state.latest.liveclient) || (p && p.liveclient) || null;
+  // S144-U-1006: held through a dropped tick, like the other live-block panels.
+  const lc = liveFeedBlock(state.latest) || (p && p.liveclient) || null;
   // S144-U-255: the bar now renders (Active Match MAP pane), so gate it to the
   // two-team modes. Arena pits your duo against every other duo and TFT has no
   // League items, so an ally-vs-rest sum there is not a team lead.

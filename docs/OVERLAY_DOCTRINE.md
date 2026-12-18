@@ -308,7 +308,8 @@ block; `overlayPhaseFromState`):
   phase with the feed up (`lcu_summary` drops snapshots older than 5 s, and a practice
   tool or replay reports `None`). It holds across a feed stall: the server empties
   `liveclient` once the relay frame is over 5 s old, and `InProgress` / `Reconnect`
-  with no feed is then still the game (`nextOverlayPhase`, `liveFeedHeld`).
+  with no feed is then still the game (`nextOverlayPhase`, `liveFeedHeld`). The
+  widgets that draw from the block keep its last reading for 15 s (`liveFeedBlock`).
 - post-game: `WaitingForStats`, `PreEndOfGame`, `EndOfGame`, `TerminatedInError`. It
   holds across an LCU blink while the feed still answers (`nextOverlayPhase`).
 - unknown: no phase and no feed. Gates nothing, so a late poll never blinks a panel

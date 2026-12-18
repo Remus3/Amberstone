@@ -104,7 +104,7 @@ import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
-import { noteLiveFeed } from './lib/live_directive_gate.js';
+import { noteLiveFeed, liveFeedBlock } from './lib/live_directive_gate.js';
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -1916,6 +1916,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         renderActiveMatch({}, { mode: "", lcuPhase: "", liveclient: null });
       }
     } else {
+      // S144-U-1006: the panels draw from the held block, so one empty tick
+      // never blinks them.
+      const lcRaw = (state.latest && state.latest.liveclient) || null;
+      const lcNow = liveFeedBlock(state.latest);
       renderActiveMatch(p, {
         mode: state.mode,
         lcuPhase: (state.latest && state.latest.lcu && state.latest.lcu.phase) || "",
@@ -1925,7 +1929,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         // active_match build pane can render per-enemy threat donuts
         // sourced from /api/damage-mix. Null-safe; renderActiveMatch
         // skips the THREATS strip when liveclient is missing/empty.
-        liveclient: (state.latest && state.latest.liveclient) || null,
+        liveclient: lcNow,
+        feedHeld: lcNow !== lcRaw,
       });
       // ARAM balance-adjustment grid (aram_balance.js): renders Riot's
       // per-champion ARAM modifiers for self + ally + enemy. Self-gated
@@ -1933,7 +1938,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // operator's champion slug; liveclient carries the roster.
       renderAramBalance(p, {
         mode: state.mode,
-        liveclient: (state.latest && state.latest.liveclient) || null,
+        liveclient: lcNow,
       });
       // HZ-D1 Phase 4: overlay-only DS fight-model pane. Live envelope
       // p carries champion/level/items; mode is the rc mode string.
@@ -1947,7 +1952,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // ultimate power-spike cue were REMOVED here. Riot's third-party rules ban
       // tracking enemy summoner-spell cooldowns and any notification that a power
       // spike has hit. Do not reinstate either; see docs/OVERLAY_COMPLIANCE_PLAN.md.
-      renderStatsPanel((state.latest && state.latest.liveclient) || null, { mode: state.mode });
+      renderStatsPanel(lcNow, { mode: state.mode });
       // RC Overlay Doctrine w-mmrect (ZOI foundation): the settings-driven
       // minimap outline box rides the same overlay-gated dispatch off the
       // top-level minimap_rect (game.cfg-derived). Null-safe; hides off the
@@ -1959,18 +1964,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       renderMinimapZoi((state.latest && state.latest.zoi) || null);
       // QA4: objective respawn chips off the same liveclient block
       // (lc.objective_events + lc.game_time_s). Null-safe; hides when no respawn.
-      renderObjectiveChips((state.latest && state.latest.liveclient) || null);
+      renderObjectiveChips(lcNow);
       // OQ16: peripheral objective gauge cluster rides the same overlay-gated
       // dispatch off mode_key + the liveclient block. Null-safe; hides
       // entirely outside a live SR game.
       renderObjectiveGauges({
         mode: state.mode,
-        liveclient: (state.latest && state.latest.liveclient) || null,
+        liveclient: lcNow,
       });
       // NEXT BUY: gold-to-next-DS-item + the free trinket upgrade nudge, off
       // the same liveclient block (gold + sr_items + owned_items +
       // game_time_s). Null-safe; hides outside a live game with a build path.
-      renderNextBuy({ liveclient: (state.latest && state.latest.liveclient) || null });
+      renderNextBuy({ liveclient: lcNow });
     }
     // s164: re-fire champ-select view on every state envelope when it's
     // active. lcu envelopes are one-shot from FakeSocket, so a render

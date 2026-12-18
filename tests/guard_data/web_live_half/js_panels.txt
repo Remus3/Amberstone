@@ -1,7 +1,7 @@
 # Live-half digests for web/js/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-0bc68a09da97966d2280fd1b25eb66d6ae48c9cca8af6be502874070d9143737  web/js/panels/active_match.js
+56b2670abe5184e9546752e45117439251a1abf97c3bd3b763b57f522b3557f9  web/js/panels/active_match.js
 
 eb96d7c8afbfb23f5d4120b430094001c95c6c8dfe19b7e1672f44b662cfa15d  web/js/panels/aram_balance.js
 
@@ -61,7 +61,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
-692dfa9a03d4a4a6941b9f22242fa5bee2246d578e2564eeb0e8cb30e8f5ad29  web/js/panels/map_state.js
+0f37ff62b070db01ddb1817b6f2fd7ecc5e5c08c7a71cc1263f70dd038ce0576  web/js/panels/map_state.js
 
 761f79b434212c4d04b0c69e09dae639c2c67b2e930aa4c9adc4ecfd52c619ae  web/js/panels/minimap_rect.js
 
