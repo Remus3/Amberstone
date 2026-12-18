@@ -3,10 +3,10 @@
 ruff.toml selects the isort family (``I``) and then ignores ``I001`` with the reason "defer to a dedicated cleanup
 pass", so no ruff run watches import order and no test named the rule. Measured 2026-11-12 with
 ``ruff --isolated --target-version py39 --select I001`` over every tracked ``.py`` that is not test code (a ``tests/``
-or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 280 findings in 186 files (re-pinned at the s180 repo landing), 2536 source
-rows. It is a STABLE rule (no ``--preview`` needed). 178 findings start at column 0 (a module import block) and 102 are
-indented (the lazy-import idiom inside a function, or a ``try:`` import guard). Every span holds import statements, 1401
-of them (949 ``from`` imports, 452 ``import`` lines) plus 12 flag assignments and one call that a ``try:`` /
+or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 280 findings in 186 files (re-pinned at the s180 repo landing).
+It is a STABLE rule (no ``--preview`` needed). 178 findings start at column 0 (a module import block) and 102 are
+indented (the lazy-import idiom inside a function, or a ``try:`` import guard). Every span holds import statements,
+plus 12 flag assignments and one call that a ``try:`` /
 ``except ImportError`` guard keeps next to its imports (app/__init__.py, app/_game_lifecycle.py,
 coach_integration/_coach.py, performance_tracker.py). Seven of the files are frozen (app/__init__.py 8,
 app/_game_lifecycle.py 6, main.py 4, core/moon_proxy.py 3, lcu/lcu_client.py 2, core/log_setup.py 1,
@@ -19,9 +19,13 @@ reorder collides with every other lane. A NEW finding is a new unsorted block: e
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
   test, so the table never carries a dead or stale row.
-- ``test_every_site_is_an_import_block`` re-reads each finding's source span and pins the statement classes, the
-  module-level / nested split and the row total, so a site cannot change shape under a count that happens to stay
-  level.
+- ``test_every_site_is_an_import_block`` re-reads each finding's source span and pins the module-level / nested split
+  and, by file, every statement in a span that is not an import.
+
+How many imports or source rows the flagged blocks hold is NOT pinned (RM-2194). Those totals rose when an import
+joined a block that was already flagged, which is no new finding: of the 26 times this file was re-pinned, they moved
+with no site moving in 17. What they caught by accident and nothing here does: one block sorted while another at the
+same nesting level of the same file goes unsorted, which leaves the debt where it was.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so the ruff.toml ignore cannot hide a finding.
 
@@ -245,41 +249,14 @@ _FROZEN_ROWS = {
     "lcu/lcu_client.py": 2, "core/log_setup.py": 1, "ops/rc_supervisor.py": 1,
 }
 
-# Class of every top-level statement inside a finding's span.
-# s185 merge: ImportFrom 949 -> 950 and _SPAN_ROWS 2534 -> 2535, RM-2168 added
-# `from core.distribution import blank_spike_keys` inside the already-unsorted
-# module block of dashboard/_state_builder.py (same site, one statement longer).
-# s185 C34 merge: Import 452 -> 453 and _SPAN_ROWS 2535 -> 2536, C31b added
-# `import os` inside the already-unsorted module block of vision_server/_http.py.
-# s185 C35: ImportFrom 950 -> 952, Import 453 -> 452 and _SPAN_ROWS 2536 -> 2537, `from core import local_hosts` joined the
-# already-unsorted module blocks of agents/_supervisor_common.py and vision_server/__init__.py, and
-# vision_server/__init__.py dropped `import os`.
-# s185 C45a: ImportFrom 952 -> 958, Import 452 -> 453 and _SPAN_ROWS 2537 -> 2544, the WA9 resolver /
-# log-redaction imports joined the already-unsorted module blocks of agents/daemon_slayer/server.py,
-# agents/supervisor.py, tools/lcu_agent.py, tools/liveclient_relay.py and vision_server/_config.py
-# (re-derived by this file's own measure; no row moved).
-# s185 C48: +4 ImportFrom / +6 rows - the main.py:40 block gained the runtime_paths import
-# (operator-approved frozen edit) and the dashboard/builders.py:15 block gained three.
-# s185 C49: Import +1 / +1 row, `import importlib.util` joined ops/rc_transactional_deploy.py's block
-# (state_key_path loads core/runtime_paths.py by path).
-# s185 C8b merge: re-derived by this file's own measure on the merged C48 + C49 tree.
-# s185 C55 merge: +2 ImportFrom / +2 rows - C56 added an import to the already-unsorted
-# module blocks of dashboard/_handler.py (http.HTTPStatus) and tools/lcu_agent.py
-# (core.dashboard_origin); re-derived by this file's own measure, no row moved.
-# s190 C1b: tft/tft_live_analysis.py (2 sites) sorted in code (ruff --select I001 --fix, that file only),
-# its row dropped; pins re-measured: 277 findings in 185 files, below the pre-s189 pins.
-# s144 S144-P-1103: -1 `import` line (weakref) in the core/resource_manager.py top
-# import block, left unused when its never-called thread registry went; its row stays 1.
-# s144 S144-P-1261: ops/loop/executor.py sorted in code (ruff --select I001 --fix, that file only)
-# when its top block gained math and collections.abc; its row dropped, pins re-measured:
-# ImportFrom 959 -> 955, Import 446 -> 441, _SPAN_ROWS 2533 -> 2523, 276 findings in 184 files.
-# s144 S144-Q-430: +1 `from` line in the tools/stop_claim_gate.py top import
-# block (rows 55-70), on purpose.
-# s197 token fix: +4 ImportFrom / +4 rows - already-unsorted blocks gained the core.loopback_http import.
-# s144 S144-Q-236 (queue cycle 538): +1 ImportFrom / +1 row - core/archetype_picks.py's
-# already-unsorted module block gained the core.ds_snapshot_cache import.
-_STATEMENTS = {"ImportFrom": 968, "Import": 455, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2563
+# file -> class of every statement inside its flagged spans that is not an import: the flag a ``try:`` /
+# ``except ImportError`` guard sets beside its imports.
+_NON_IMPORT_STATEMENTS = {
+    "app/__init__.py": {"Assign": 7},
+    "app/_game_lifecycle.py": {"Assign": 4},
+    "coach_integration/_coach.py": {"Expr": 1},
+    "performance_tracker.py": {"Assign": 1},
+}
 _MODULE_LEVEL = 176
 _NESTED = 99
 
@@ -365,23 +342,60 @@ def test_frozen_rows_are_exactly_the_named_files():
     assert sum(_FROZEN_ROWS.values()) == 25
 
 
-def test_every_site_is_an_import_block():
-    """Each finding spans import statements; the statement classes, the nesting split and the row total are pinned."""
-    classes: Counter = Counter()
-    sources: dict[str, str] = {}
-    rows = module_level = nested = 0
-    for rel, first, last, col in _prod_findings():
-        source = sources.setdefault(rel, (REPO_ROOT / rel).read_text(encoding="utf-8"))
-        names = _span_statements(source, first, last, col)
-        assert any(n in ("Import", "ImportFrom") for n in names), f"{rel}:{first}: the span holds no import"
-        classes.update(names)
-        rows += last - first + 1
+def _shape(findings, read) -> tuple[dict[str, dict[str, int]], int, int]:
+    """What the site test pins about the findings; ``read`` maps a file to its source.
+
+    Nothing here may grow when an import joins a flagged block (RM-2194).
+    """
+    others: dict[str, Counter] = {}
+    module_level = nested = 0
+    for rel, first, last, col in findings:
+        names = _span_statements(read(rel), first, last, col)
+        extra = [n for n in names if n not in ("Import", "ImportFrom")]
+        assert len(extra) < len(names), f"{rel}:{first}: the span holds no import"
+        if extra:
+            others.setdefault(rel, Counter()).update(extra)
         if col == 0:
             module_level += 1
         else:
             nested += 1
-    assert dict(classes) == _STATEMENTS
-    assert (rows, module_level, nested) == (_SPAN_ROWS, _MODULE_LEVEL, _NESTED)
+    return {rel: dict(c) for rel, c in others.items()}, module_level, nested
+
+
+def test_every_site_is_an_import_block():
+    """Each finding spans import statements; the nesting split and the statements that are not imports are pinned."""
+    others, module_level, nested = _shape(_prod_findings(), _read_source)
+    assert others == _NON_IMPORT_STATEMENTS
+    assert (module_level, nested) == (_MODULE_LEVEL, _NESTED)
+
+
+def _read_source(rel: str) -> str:
+    return (REPO_ROOT / rel).read_text(encoding="utf-8")
+
+
+def _probe_shape(src: str) -> tuple[int, tuple]:
+    """(finding count, pinned shape) of one source text."""
+    found = [("probe.py", d["location"]["row"], d["end_location"]["row"], d["location"]["column"] - 1)
+             for d in _ruff(["--stdin-filename", "probe.py", "-"], stdin=src)]
+    return len(found), _shape(found, lambda _rel: src)
+
+
+def test_an_import_joining_a_flagged_block_moves_no_pin():
+    """RM-2194: one more import in a block that is already a finding adds no finding, so no pin may move."""
+    before = "import sys\nimport os\n"
+    for joined in ("import abc\n", "from json import loads\n", "from json import (\n    dumps,\n    loads,\n)\n"):
+        assert _probe_shape(before + joined) == _probe_shape(before), joined
+
+
+def test_a_changed_site_still_moves_a_pin():
+    """The other side of RM-2194: a new block, and a non-import statement inside a flagged one, are both seen."""
+    before = "import sys\nimport os\n"
+    count, shape = _probe_shape(before)
+    nested = before + "\n\ndef f():\n    import json\n    import abc\n    return abc, json\n"
+    assert _probe_shape(nested)[0] == count + 1
+    assert _probe_shape(nested)[1] != shape
+    flagged = [("probe.py", 1, 3, 0)]
+    assert _shape(flagged, lambda _rel: "import sys\nFLAG = 1\nimport os\n") != shape
 
 
 def test_ruff_toml_ignores_the_rule_so_nothing_else_watches_it():
