@@ -29,14 +29,23 @@ the panel's hp_max gate rejects, so the page never asks on its own).
 in the route's documented shape, /api/state is refused (no live tick) and
 time moves with Playwright's clock. Text-first: the hit count and the Avg
 column's text. No pixels; no game, match or player id anywhere (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and each test also runs with every answer kept back 1500 ms ("held").
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    settle_answers,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _QUERY = "/?ui_mock=1&mode=sr&overlay=1"
+_ROUTE = "/api/rank-tier-bench"
+_HOLD_MS = 1500
 
 # A derived live block (dashboard/_liveclient.liveclient_summary shape):
 # 10:00 game clock, so the "mid" bracket.
@@ -77,12 +86,13 @@ def _body():
 class _Page:
     """One overlay page. verdicts lists the answers in ask order
     ("ok" | "fail" | "neterr" | "okfalse" | "hang"); past the list every
-    ask is answered ok."""
+    ask is answered ok. hold_ms keeps back every answer but a hung one."""
 
-    def __init__(self, mock_server, pw_browser, verdicts):
+    def __init__(self, mock_server, pw_browser, verdicts, hold_ms=0):
         self.verdicts = tuple(verdicts)
+        self.hold_ms = hold_ms
         self.hits = 0
-        self.parked = []
+        self.parked = {}  # ordinal of the request -> its route
         self.errors: list[str] = []
         mock_server._store["data"] = {}
         self.ctx = pw_browser.new_context(
@@ -90,6 +100,7 @@ class _Page:
         page = self.page = self.ctx.new_page()
         page.clock.install()
         page.add_init_script(_WS_STUB)
+        page.add_init_script(WATCH_ANSWERS)
         page.on("pageerror", lambda err: self.errors.append(str(err)))
         # String-glob matchers, one call each (RM-1506).
         page.route("**/api/rank-tier-bench*", self._answer)
@@ -109,8 +120,10 @@ class _Page:
         n = self.hits
         verdict = self.verdicts[n - 1] if n <= len(self.verdicts) else "ok"
         if verdict == "hang":
-            self.parked.append(route)   # never fulfilled
+            self.parked[n - 1] = route   # never fulfilled
             return
+        if self.hold_ms:
+            self.page.wait_for_timeout(self.hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -126,26 +139,27 @@ class _Page:
         route.fulfill(status=200, content_type="application/json",
                       body=_body())
 
+    def settle(self, quiet_ms=100):
+        # Every answer but a hung one is in, and the page has taken it.
+        settle_answers(self.page, _ROUTE, self.parked, quiet_ms)
+
     def step(self, ms):
         # 1 s slices, so each timer's promise chain settles before the next
         # one is due.
         for _ in range(ms // 1000):
             self.page.clock.run_for(1000)
-            self.page.wait_for_timeout(20)
-        self.page.wait_for_timeout(500)
+            self.settle(quiet_ms=20)
+        self.settle()
 
     def tick(self):
         self.page.evaluate(_TICK, _LC)
-        self.page.wait_for_timeout(400)
+        self.settle()
 
     def read(self):
         return self.hits, self.page.evaluate(_BENCH)
 
     def close(self):
-        try:
-            self.page.close()
-        finally:
-            self.ctx.close()
+        close_watched(self.ctx, self.page, list(self.parked.values()))
 
 
 # ---- (a) / (b): a failed or hung first answer on a quiet overlay ---------
@@ -153,38 +167,44 @@ class _Page:
 _FIRST = ("fail", "neterr", "okfalse", "hang")
 
 
+@pytest.fixture(scope="module", params=[0, _HOLD_MS], ids=["at_once", "held"])
+def hold_ms(request):
+    return request.param
+
+
 @pytest.fixture(scope="module")
 def measured():
     return {}
 
 
-def _first(measured, mock_server, pw_browser, kind):
+def _first(measured, mock_server, pw_browser, kind, hold_ms):
     # One page load per case, kept even when it raised, so a red case costs
     # one load, not one per test.
-    if kind not in measured:
+    case = (kind, hold_ms)
+    if case not in measured:
         pg = None
         try:
-            pg = _Page(mock_server, pw_browser, (kind,))
+            pg = _Page(mock_server, pw_browser, (kind,), hold_ms)
             reads = [pg.read()]
             for ms in (5_000, 30_000):
                 pg.step(ms)
                 reads.append(pg.read())
             # Raised below; an assert here reads as swallowed by the except.
-            measured[kind] = AssertionError(pg.errors[:3]) if pg.errors else reads
+            measured[case] = AssertionError(pg.errors[:3]) if pg.errors else reads
         except Exception as exc:  # noqa: BLE001 - re-raised per test below
-            measured[kind] = exc
+            measured[case] = exc
         finally:
             if pg is not None:
                 pg.close()
-    if isinstance(measured[kind], Exception):
-        raise measured[kind]
-    return measured[kind]
+    if isinstance(measured[case], Exception):
+        raise measured[case]
+    return measured[case]
 
 
 @pytest.mark.parametrize("kind", _FIRST)
 def test_a_failed_or_hung_first_answer_leaves_the_avg_column_empty(
-        measured, mock_server, pw_browser, kind):
-    reads = _first(measured, mock_server, pw_browser, kind)
+        measured, hold_ms, mock_server, pw_browser, kind):
+    reads = _first(measured, mock_server, pw_browser, kind, hold_ms)
     assert reads[0] == (1, _EMPTY), reads
     assert reads[1] == (1, _EMPTY), (
         f"{kind}: asked again inside the 15 s window: {reads}")
@@ -192,15 +212,16 @@ def test_a_failed_or_hung_first_answer_leaves_the_avg_column_empty(
 
 @pytest.mark.parametrize("kind", _FIRST)
 def test_the_panel_asks_again_and_fills_on_a_quiet_overlay(
-        measured, mock_server, pw_browser, kind):
-    reads = _first(measured, mock_server, pw_browser, kind)
+        measured, hold_ms, mock_server, pw_browser, kind):
+    reads = _first(measured, mock_server, pw_browser, kind, hold_ms)
     assert reads[2] == (2, _FILLED), (
         f"{kind}: expected exactly one re-ask and a filled Avg column by "
         f"35 s with no live tick: {reads}")
 
 
-def test_a_healthy_route_is_asked_once_and_fills(mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser, ())
+def test_a_healthy_route_is_asked_once_and_fills(
+        hold_ms, mock_server, pw_browser):
+    pg = _Page(mock_server, pw_browser, (), hold_ms)
     try:
         reads = [pg.read()]
         pg.step(25_000)
@@ -215,11 +236,11 @@ def test_a_healthy_route_is_asked_once_and_fills(mock_server, pw_browser):
 # ---- (c): a busy overlay re-asking a failed key ---------------------------
 
 def test_ticks_inside_the_back_off_do_not_re_ask_a_failed_key(
-        mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser, ("fail", "fail"))
+        hold_ms, mock_server, pw_browser):
+    pg = _Page(mock_server, pw_browser, ("fail", "fail"), hold_ms)
     try:
-        # Five live ticks inside 15 s. The page clock also runs in real time
-        # (a tick and a step wait about 0.9 s), so 2 s steps came to 14.7 s.
+        # Five live ticks inside 15 s. The page clock also runs in real time,
+        # so the steps are short.
         for _ in range(5):
             pg.tick()
             pg.step(1_000)
@@ -231,10 +252,11 @@ def test_ticks_inside_the_back_off_do_not_re_ask_a_failed_key(
         f"each tick re-asked the failed key with no back-off: {reads}")
 
 
-def test_retries_stop_after_three_failures_in_a_row(mock_server, pw_browser):
+def test_retries_stop_after_three_failures_in_a_row(
+        hold_ms, mock_server, pw_browser):
     # Every ask fails: the first ask plus 3 self-retries, then the panel
     # waits for a tick instead of asking every 15 s for the page life.
-    pg = _Page(mock_server, pw_browser, ("fail",) * 10)
+    pg = _Page(mock_server, pw_browser, ("fail",) * 10, hold_ms)
     try:
         pg.step(100_000)
         reads = [pg.read()]

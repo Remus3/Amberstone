@@ -31,12 +31,21 @@ source) and time moves with Playwright's clock. The /api/mains body is the
 dashboard/routes_lobby_aux.py _serve_mains_get shape. Champion names are
 DDragon static names; the member is synthetic (RM-906: no real Riot ID,
 puuid, game or match id). Text-first: hit counts and the card's row text.
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and each test also runs with every mains answer kept back 1500 ms ("held").
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    settle_routes,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
+
+_HOLD_MS = 1500
 
 _MEMBER = {
     "puuid": "", "summoner_id": 1001, "summoner_name": "SamplePlayer",
@@ -91,14 +100,17 @@ class _Page:
     """One dashboard page on the HTTP poll, parked on the Lobby view.
     mains lists the /api/mains answers in ask order ("ok" | "fail" |
     "nolist" | "neterr" | "hang"); past the list every ask is answered ok.
-    quiet=True refuses /api/state once the first mains ask is seen (no
-    further lobby render from a state tick)."""
+    hold_ms keeps back every mains answer but a hung one. quiet=True refuses
+    /api/state once the first mains ask is seen (no further lobby render
+    from a state tick)."""
 
-    def __init__(self, mock_server, pw_browser, mains=(), quiet=False):
+    def __init__(self, mock_server, pw_browser, mains=(), quiet=False,
+                 hold_ms=0):
         self.mains = tuple(mains)
         self.quiet = quiet
+        self.hold_ms = hold_ms
         self.hits = 0
-        self.parked: list = []
+        self.parked: dict = {}        # ordinal of the request -> its route
         self.errors: list[str] = []
         mock_server._store["data"] = {}
         self.ctx = pw_browser.new_context(
@@ -106,6 +118,7 @@ class _Page:
         page = self.page = self.ctx.new_page()
         page.clock.install()
         page.add_init_script(_WS_STUB)
+        page.add_init_script(WATCH_ANSWERS)
         page.on("pageerror", lambda err: self.errors.append(str(err)))
         # String-glob matchers, one call each (RM-1506).
         page.route("**/api/state-stream*", lambda route, _r: route.abort())
@@ -130,8 +143,10 @@ class _Page:
         n = self.hits
         verdict = self.mains[n - 1] if n <= len(self.mains) else "ok"
         if verdict == "hang":
-            self.parked.append(route)     # never fulfilled by itself
+            self.parked[n - 1] = route     # never fulfilled by itself
             return
+        if self.hold_ms:
+            self.page.wait_for_timeout(self.hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -149,36 +164,33 @@ class _Page:
         route.fulfill(status=200, content_type="application/json",
                       body=_GOOD)
 
+    def settle(self, quiet_ms=100):
+        # The state poll renders the lobby, so its answer is waited for too.
+        settle_routes(self.page, {"/api/state": (),
+                                  "/api/mains": self.parked}, quiet_ms)
+
     def step(self, ms):
         # 1 s slices, so each timer's promise chain settles before the next
         # one is due.
         for _ in range(ms // 1000):
             self.page.clock.run_for(1000)
-            self.page.wait_for_timeout(20)
-        self.page.wait_for_timeout(500)
+            self.settle(quiet_ms=20)
+        self.settle()
 
     def read(self):
         rows, empty = self.page.evaluate(_READ)
         return self.hits, rows, empty
 
     def close(self):
-        try:
-            for route in self.parked:
-                try:
-                    route.abort("failed")
-                except Exception:  # noqa: BLE001 - page may be gone
-                    pass
-            self.page.close()
-        finally:
-            self.ctx.close()
+        close_watched(self.ctx, self.page, list(self.parked.values()))
 
 
-@pytest.fixture
-def make_page(mock_server, pw_browser):
+@pytest.fixture(params=[0, _HOLD_MS], ids=["at_once", "held"])
+def make_page(request, mock_server, pw_browser):
     made: list[_Page] = []
 
     def _make(**kw):
-        pg = _Page(mock_server, pw_browser, **kw)
+        pg = _Page(mock_server, pw_browser, hold_ms=request.param, **kw)
         made.append(pg)
         return pg
 
