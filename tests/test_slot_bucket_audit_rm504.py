@@ -10,6 +10,8 @@ import os
 import time
 from pathlib import Path
 
+import pytest
+
 from tools import slot_bucket_audit as sba
 
 NOW = 2_000_000_000.0
@@ -205,6 +207,96 @@ def test_hold_corpus_pairs_and_keeps_unpaired_as_a_floor():
     assert [u["run_id"] for u in c["unpaired"]] == ["eadf15e3"]
     assert "FLOOR" in c["basis"]
     assert c["run_ids"] == ["63545b4e", "eadf15e3"]
+
+
+# ---- S144-Q-527: one bad time or record must not end the whole audit --------
+
+_BAD_STAMPS = ("2026-13-45T00:00:00", "garbage", "1960-01-01T00:00:00",
+               "3001-06-01T00:00:00")
+
+
+@pytest.mark.parametrize("bad", _BAD_STAMPS)
+@pytest.mark.parametrize("side", ["acquired", "released"])
+def test_hold_corpus_reports_a_pair_with_a_bad_time(bad, side):
+    """The pair is listed as unpaired with a reason that names the bad side. It
+    is never counted as a hold, and every other pair still counts."""
+    good = "2026-09-11T16:00:00"
+    stamps = {"acquired": good, "released": good, side: bad}
+    log = [f"{stamps['acquired']} slots: acquired 2.lock (run_id=badbad00 cycle=9)",
+           f"{stamps['released']} slots: released 2.lock", *LOG]
+    c = sba.hold_corpus(log, stale_after=16200.0)
+    assert (c["acquires"], c["releases"], c["pairs"]) == (4, 3, 2)
+    assert c["worst_hold_s"] == 2201
+    assert [r["run_id"] for r in c["holds"]] == ["eadf15e3", "63545b4e"]
+    assert "badbad00" in c["run_ids"]
+    row = next(u for u in c["unpaired"] if u["run_id"] == "badbad00")
+    assert row["unpaired_reason"] == f"{side} time is not usable"
+    assert (row["acquired"], row["released"]) == (stamps["acquired"], stamps["released"])
+
+
+def test_hold_corpus_names_both_sides_when_both_times_are_bad():
+    c = sba.hold_corpus(["x slots: acquired 2.lock (run_id=badbad00 cycle=9)",
+                         "y slots: released 2.lock"])
+    assert c["pairs"] == 0 and c["worst_hold_s"] is None and c["mean_hold_s"] is None
+    assert [u["unpaired_reason"] for u in c["unpaired"]] == [
+        "acquired and released time is not usable"]
+
+
+@pytest.mark.parametrize(("epoch", "usable"), [
+    (-1.0, False), (0.0, True), (32_503_679_999.0, True), (32_503_680_000.0, False)])
+def test_stamp_window_is_checked_by_the_tool_itself(monkeypatch, epoch, usable):
+    """Windows refuses most times outside 1970-3000 and Linux converts them, so
+    mktime is stubbed: the answer must not depend on the platform."""
+    monkeypatch.setattr(sba.time, "mktime", lambda _st: epoch)
+    assert sba._ts("2026-09-11T16:00:00") == (epoch if usable else None)
+
+
+_BAD_FIELDS = [
+    ("ts", "garbage"), ("ts", [1]), ("ts", 10**400), ("ts", float("nan")),
+    ("ts", float("inf")), ("ts", -1.0), ("ts", 32_503_680_000.0),
+    ("pid", "x"), ("pid", [1]), ("pid", float("inf")), ("pid", 2**31),
+]
+
+
+@pytest.mark.parametrize(("field", "value"), _BAD_FIELDS,
+                         ids=[f"{f}-{str(v)[:12]}" for f, v in _BAD_FIELDS])
+def test_lock_with_a_bad_field_is_unreadable_and_keeps_its_owner(tmp_path, field, value):
+    """A record that names its repo is still charged to that repo; only its pid
+    or ts is unusable. The other locks in the bucket are still judged."""
+    rec = {"pid": 333, "ts": NOW - 50, field: value}
+    _lock(tmp_path, 0, repo=str(sba.ROOT), **rec)
+    _lock(tmp_path, 1, repo="C:\\Some Sibling", **rec)
+    _lock(tmp_path, 2, **rec)
+    _lock(tmp_path, 3, pid=333, repo=str(sba.ROOT), ts=NOW - 50)
+    rows = _audit(tmp_path, alive_pids={333}, starts={333: NOW - 900})
+    assert [r["verdict"] for r in rows] == ["UNREADABLE"] * 3 + ["OK"]
+    assert [r["owner"] for r in rows] == ["rc", "foreign", "unknown", "rc"]
+    assert all(r["detail"] == f"{field} is not usable" for r in rows[:3])
+    assert sba.rc_leaks(rows) == rows[:1]
+    assert sba.unattributed(rows) == rows[2:3]
+
+
+def test_largest_usable_lock_fields_are_judged(tmp_path):
+    _lock(tmp_path, 0, pid=2**31 - 1, repo=str(sba.ROOT), ts=32_503_679_999.0)
+    assert _audit(tmp_path)[0]["verdict"] == "DEAD_PID"
+
+
+def test_lock_that_is_not_utf8_is_unreadable(tmp_path):
+    (tmp_path / "0.lock").write_bytes(b'{"pid": 1, "repo": "\xff"}')
+    _lock(tmp_path, 1, pid=111, repo=str(sba.ROOT), ts=NOW - 50)
+    rows = _audit(tmp_path)
+    assert [r["verdict"] for r in rows] == ["UNREADABLE", "DEAD_PID"]
+    assert [r["owner"] for r in rows] == ["unknown", "rc"]
+
+
+def test_anomaly_lines_still_names_the_other_locks_beside_a_bad_one(tmp_path):
+    """tools/rc_facts.py prints these. One bad record used to turn the whole
+    answer into a single 'audit failed' line and hide the real leak."""
+    _lock(tmp_path, 0, pid=111, repo="C:\\Some Sibling", ts="garbage")
+    _lock(tmp_path, 1, pid=0, repo=str(sba.ROOT), ts=time.time() - 5)
+    lines = sba.anomaly_lines(tmp_path)
+    assert len(lines) == 1, lines
+    assert "1.lock" in lines[0] and "DEAD_PID" in lines[0]
 
 
 # ---- caller-side eager reap (loop_controller.pre_hold_reap) ----------------

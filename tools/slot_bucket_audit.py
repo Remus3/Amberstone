@@ -24,21 +24,25 @@ Verdicts per lock:
               HARD_STALE_MULTIPLE (2.0; the ceiling arm, then the pid_alive
               return). The row's `slots_would_reap` says which side of that
               ceiling the lock is on.
-  UNREADABLE  empty or non-JSON lock (a half-written or zero-byte leftover)
+  UNREADABLE  empty or non-JSON lock (a half-written or zero-byte leftover), or
+              a record whose `pid` or `ts` is not a usable value
 
 A lock is RC-AUTHORED when its `repo` is this repo's root (case-insensitive)
 or carries an `rc-` prefix (the responder writes `repo="rc-responder"`).
-Every row carries `owner`: "rc", "foreign", or "unknown". An UNREADABLE lock
-(or a readable one naming no `repo`) has NO holder record, so its owner is UNKNOWN: it is reported as an
-unattributed anomaly, never charged to RC (and never counted as an RC leak).
+Every row carries `owner`: "rc", "foreign", or "unknown". A lock naming no
+`repo` (an empty or non-JSON one always, a parsed one sometimes) has NO holder
+record, so its owner is UNKNOWN: it is reported as an unattributed anomaly,
+never charged to RC (and never counted as an RC leak). A parsed record that does
+name a `repo` keeps that owner even when its `pid` or `ts` is unusable.
 
 Hold corpus: `--hold-corpus` re-derives acquire/release pairs from a
 controller log and writes them as JSON, so a published worst-hold figure has
 a committed, re-runnable basis (RM-504 second acceptance clause). The corpus is
-explicitly a FLOOR: it covers the LOGGED population only.
+explicitly a FLOOR: it covers the LOGGED population only. A pair with an
+unusable time is listed as unpaired, with the reason, and is not a hold.
 
 Exit 0 when no RC-authored lock is leaked, 1 when one is, 2 on usage error.
-Unattributed (UNREADABLE) locks are printed but do not set the exit code.
+Unattributed locks are printed but do not set the exit code.
 """
 from __future__ import annotations
 
@@ -65,6 +69,11 @@ slots = _load_slots()
 
 LEAK_VERDICTS = frozenset({"DEAD_PID", "PID_REUSED", "OVER_STALE", "UNREADABLE"})
 OWNER_UNKNOWN = "unknown"
+# An epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses most
+# times outside it, Linux converts them, so the check is explicit (RM-2211).
+_EPOCH_MAX_S = 32_503_680_000.0
+# Past this os.kill refuses the number on Linux; no real pid is larger.
+_PID_MAX = 2**31 - 1
 
 
 def process_start_time(pid: int) -> float | None:
@@ -89,6 +98,24 @@ def is_rc_authored(rec: dict, repo_root: Path = ROOT) -> bool:
     return norm == str(repo_root).replace("/", "\\").rstrip("\\").lower()
 
 
+def _lock_pid(rec: dict) -> int | None:
+    """Return the record's pid (0 when absent), or None when it is not usable."""
+    try:
+        pid = int(rec.get("pid", 0) or 0)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return pid if pid <= _PID_MAX else None
+
+
+def _lock_ts(rec: dict) -> float | None:
+    """Return the record's ts (0.0 when absent), or None when it is not usable."""
+    try:
+        ts = float(rec.get("ts", 0) or 0)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return ts if 0 <= ts < _EPOCH_MAX_S else None
+
+
 def classify(path: Path, stale_after: float, now: float | None = None,
              alive=None, start_time=None) -> dict:
     """One lock's verdict. `alive` / `start_time` are injectable for tests."""
@@ -98,7 +125,7 @@ def classify(path: Path, stale_after: float, now: float | None = None,
     try:
         raw = path.read_text(encoding="utf-8")
         mtime = path.stat().st_mtime
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return {"lock": path.name, "verdict": "UNREADABLE", "detail": str(exc),
                 "record": None, "rc_authored": False, "owner": OWNER_UNKNOWN}
     try:
@@ -114,8 +141,11 @@ def classify(path: Path, stale_after: float, now: float | None = None,
     owner = ("rc" if mine else
              "foreign" if str(rec.get("repo", "") or "") else OWNER_UNKNOWN)
     out = {"lock": path.name, "record": rec, "rc_authored": mine, "owner": owner}
-    pid = int(rec.get("pid", 0) or 0)
-    ts = float(rec.get("ts", 0) or 0)
+    pid, ts = _lock_pid(rec), _lock_ts(rec)
+    if pid is None or ts is None:
+        out.update(verdict="UNREADABLE",
+                   detail=f"{'pid' if pid is None else 'ts'} is not usable")
+        return out
     age = now - ts
     out["age_s"] = round(age, 1)
     if not alive(pid):
@@ -136,9 +166,9 @@ def classify(path: Path, stale_after: float, now: float | None = None,
                 f"live holder kept by slots until {int(ceiling)}s")
         out.update(verdict="OVER_STALE", slots_would_reap=would_reap,
                    detail=f"age {int(age)}s > {int(stale_after)}s; {tail}")
-        return out
-    out.update(verdict="OK" if started is not None else "UNVERIFIED_START",
-               detail="" if started is not None else "no psutil: start time unknown")
+    else:
+        out.update(verdict="OK" if started is not None else "UNVERIFIED_START",
+                   detail="" if started is not None else "no psutil: start time unknown")
     return out
 
 
@@ -153,8 +183,7 @@ def audit(root: Path, stale_after: float = slots.DEFAULT_STALE_AFTER,
 
 def rc_leaks(rows: list[dict]) -> list[dict]:
     """Leaked locks RC must answer for: RC-authored rows with a leak verdict.
-    An UNREADABLE lock has no holder record, so it is NOT charged to RC; see
-    unattributed()."""
+    A lock with no holder record is NOT charged to RC; see unattributed()."""
     return [r for r in rows if r["verdict"] in LEAK_VERDICTS and r["rc_authored"]]
 
 
@@ -186,13 +215,19 @@ _REL = re.compile(r"^(\S+)\s+slots: released (\S+)")
 _REAP = re.compile(r"^(\S+)\s+slots: reaped stale slot (\d+)")
 
 
-def _ts(text: str) -> float:
-    return time.mktime(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S"))
+def _ts(text: str) -> float | None:
+    """Return a local log stamp as epoch seconds, or None when it is not usable."""
+    try:
+        t = time.mktime(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (OverflowError, ValueError):
+        return None
+    return t if 0 <= t < _EPOCH_MAX_S else None
 
 
 def hold_corpus(log_lines, stale_after: float = slots.DEFAULT_STALE_AFTER) -> dict:
-    """Pair acquire/release lines per slot name. Unpaired acquires are listed,
-    not guessed at. The result is a FLOOR on the true worst hold."""
+    """Pair acquire/release lines per slot name. Unpaired acquires, and pairs
+    with an unusable time, are listed, not guessed at. The result is a FLOOR on
+    the true worst hold."""
     open_by_slot: dict[str, dict] = {}
     pairs, reaps = [], 0
     acquires = releases = 0
@@ -213,7 +248,13 @@ def hold_corpus(log_lines, stale_after: float = slots.DEFAULT_STALE_AFTER) -> di
             rec = open_by_slot.pop(m.group(2), None)
             if rec:
                 rec["released"] = m.group(1)
-                rec["hold_s"] = int(_ts(m.group(1)) - _ts(rec["acquired"]))
+                start, end = _ts(rec["acquired"]), _ts(rec["released"])
+                if start is None or end is None:
+                    bad = [side for side, t in (("acquired", start), ("released", end))
+                           if t is None]
+                    rec["unpaired_reason"] = f"{' and '.join(bad)} time is not usable"
+                else:
+                    rec["hold_s"] = int(end - start)
                 pairs.append(rec)
             continue
         if _REAP.match(line):
