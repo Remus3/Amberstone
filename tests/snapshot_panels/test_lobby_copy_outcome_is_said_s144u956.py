@@ -42,8 +42,10 @@ from tests.snapshot_panels.test_lobby_copy_buttons_tell_the_truth_s144u955 impor
 
 _SAY = "#view-lobby .lv-copy-say"
 
-_SAY_TEXT = "() => { const s = document.querySelector('" + _SAY + "');" \
+_SAY_TEXT = (
+    "() => { const s = document.querySelector('" + _SAY + "');"
     " return s ? s.textContent : null; }"
+)
 
 # Records every text the line takes, so "emptied then written" is visible.
 _RECORD = """() => {
