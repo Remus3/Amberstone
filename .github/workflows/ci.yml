@@ -42,10 +42,10 @@ on:
 #                      cannot see the coupling (conftest / pytest.ini /
 #                      dependency pins / this file / the selector / an
 #                      unresolvable push base / a push over 300 paths).
-#   pull_request       fast guards + the full dual suite (`check`).
-#   workflow_dispatch  fast guards + the full dual suite (`check`) - the
-#                      merge/batch cadence; ONE full suite, not two.
-#   schedule           the full dual suite (`nightly-full-suite`) only.
+#   pull_request       the full dual suite (`full-suite-shard`, 6 parallel
+#                      jobs), then `check`: fast guards + the suite verdict.
+#   workflow_dispatch  the same - the merge/batch cadence; ONE full suite.
+#   schedule           the full dual suite, verdict in `nightly-full-suite`.
 #
 # A slice is not the suite: coupling the source never spells is invisible to
 # the map, which is what PR / dispatch / nightly are for. Pinned by
@@ -58,7 +58,7 @@ on:
 #
 # RM-370 (2026-10-04): a workflow_dispatch run gets its OWN group (run_id
 # suffix, dispatch event only). The queue lane dispatches once per ~26 min
-# cycle and a dispatch run takes 45-67 min, so a shared dispatch group let
+# cycle and a dispatch run took 45-67 min, so a shared dispatch group let
 # each cycle cancel the previous cycle's run (measured: 34012397811 cancelled
 # by 34013317217). Push / schedule keep superseding exactly as before -
 # cancel-in-progress stays true (RM-157 cost fence).
@@ -101,37 +101,71 @@ env:
   RC_VISION_TOKEN: ci-dummy-not-a-real-token-loopback-only
 
 jobs:
-  nightly-full-suite:
-    # SCHEDULE ONLY (PERF-AUDIT 2026-10-08 item 8). It used to admit
-    # workflow_dispatch too, and `check` below runs the same dual suite on a
-    # dispatch, so every dispatch billed two full suites for one verdict. The
-    # queue driver grades `check`, never this job (ops/loop/queue_loop.py).
-    if: github.event_name == 'schedule'
+  # Decides whether a push needs the full suite. On every other event the
+  # selector step is skipped and full-suite-shard runs regardless. `check` runs
+  # the same selector on the same range for its slice, so the two cannot
+  # disagree; if this job ever fails on an escalated push the shards are skipped
+  # and `check`'s full-suite step reads that as a failure, never as a pass.
+  plan:
     runs-on: ubuntu-latest
-    # RM-156 (2026-08-04): 60, not 30, and the real ceiling that bites is the
-    # step-level one on Full Dual Suite below. This job was NOT the one that
-    # blew up - `check` was - but it was measurably closer to its ceiling than
-    # `check` was to the 40 that failed: over the last 40 runs its successful
-    # wall clock ran 24m13s .. 28m08s against 30, i.e. under two minutes of
-    # headroom. Fixing only the job that happened to fail first would have left
-    # the identical defect one job up in the same file.
-    # RAISED 60 -> 75 on 2026-08-29, together with this job's own Full Dual
-    # Suite step (45 -> 55). This job runs the SAME dual suite that timed out
-    # on `check` in run 33257192032 at 45m04s, so its 45m step ceiling was the
-    # identical latent failure one job up - exactly the "fixing only the job
-    # that happened to fail first" mistake the block above warns about. The job
-    # ceiling must cover the step PLUS the setup tail, and that tail is not
-    # small: RM-156 measured `Install Playwright Chromium` at 10m33s on a cache
-    # miss against 27s either side. 55 + an 11m setup tail is 66, so 75 keeps
-    # the step-fires-first invariant real rather than nominal.
-    # RAISED 95 -> 125 on 2026-10-31 (s146 C3) with this job's step (75 ->
-    # 110), in lockstep with `check` below for the same reason as the
-    # 2026-08-29 raise: same suite, same latent failure. The `check` step
-    # comment carries the measurement.
-    # RAISED 125 -> 175 on 2026-11-07 (RM-2036) with this job's step (110 ->
-    # 160), in lockstep with `check` again; the measurement is on the `check`
-    # job's dual-suite step.
-    timeout-minutes: 175
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.impact.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: "push impact slice: does this push need the full suite"
+        id: impact
+        if: github.event_name == 'push'
+        env:
+          IMPACT_BASE: ${{ github.event.before }}
+        run: |
+          python tools/ci_impact_selector.py --base "$IMPACT_BASE" --head "$GITHUB_SHA" \
+            --out "$RUNNER_TEMP/impact_tests.txt" --github-output "$GITHUB_OUTPUT"
+
+  # THE FULL DUAL SUITE, in shards (s199, 2026-12-17): PR, dispatch, nightly and
+  # an escalated push.
+  #
+  # WHY SHARDS. Dispatch 50034256033 was cut off by pytest's own 150-min session
+  # limit at 96 percent, with about 4700 of 137195 tests never run, and its
+  # summary read like an ordinary red run. MEASURED, suite minutes:
+  #   49495200684 nightly   98.2   116.4k tests
+  #   49751886040 push     106.1   116.4k tests (72bb24d36)
+  #   50007447623 nightly  126.0   116.4k tests (72bb24d36 again: the 1.19x
+  #                                is the runner, not the suite)
+  #   50034256033 dispatch 151.0+  about 137k tests, cut off
+  # In the three complete runs the last 4 percent took a fifth of the run, so
+  # the cut-off run needed about 180. One job with 30 percent headroom over that
+  # would need a 260-min limit, and the suite grew 18 percent in a day.
+  # Why more workers is not the fix: `-n auto` is 2 here (pytest-xdist counts
+  # physical cores), and SMT workers on a Playwright-heavy suite are unmeasured.
+  #
+  # SIZING. 180 / 6 = 30 min a shard; x 1.2 for a slow runner and x 1.25 for an
+  # uneven split is 45, half of the 90-min session limit. The split is by test
+  # module and lives in tests/_suite_shard.py. To add a shard, extend `shard:`
+  # AND the `/6` in SHARD; tests/test_ci_full_suite_shards.py fails on a half
+  # edit. A shard past 70 percent of its limit passes with a warning to add one.
+  full-suite-shard:
+    needs: plan
+    if: github.event_name != 'push' || needs.plan.outputs.mode == 'full'
+    strategy:
+      # One red shard must not cancel the others: a cancelled shard is a
+      # truncated suite.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-latest
+    # RM-156: the job ceiling covers the step ceiling plus the setup tail (a
+    # Playwright cache miss took 10m33s), so the STEP fires first and the job
+    # reads `failure`, not the `cancelled` a superseded run also gets.
+    timeout-minutes: 115
+    env:
+      SHARD: ${{ matrix.shard }}/6
     steps:
       # Every `uses:` is pinned to a full commit SHA with its release tag as a
       # trailing comment (supply-chain order, 2026-10-05). Dependabot's
@@ -139,9 +173,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # FULL history. See the long note on the `check` job's checkout
-          # below - this job runs the same `pytest tests/` tree and fails the
-          # same 12 ways without it.
+          # below - this job runs the `pytest tests/` tree and fails the same
+          # 12 ways without it.
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -150,8 +185,7 @@ jobs:
       - name: Install full runtime + test deps (hash-pinned)
         run: |
           # The full tree imports the runtime stack (websockets / PIL / portalocker
-          # / json5 / anthropic), so the nightly installs requirements.txt - unlike
-          # the pure-Python `check` job which runs a minimal ImportError-guarded subset.
+          # / json5 / anthropic), so this job installs requirements.txt.
           #
           # HASH-PINNED (supply-chain order, 2026-10-05). .github/ci/requirements-ci.txt
           # is generated from .github/ci/requirements-ci.in, which includes the
@@ -174,7 +208,7 @@ jobs:
           pip install --require-hashes -r .github/ci/requirements-ci.txt
           python -c "import yaml, pytest, xdist, pytest_timeout, pytest_asyncio"
       # The same browser cache as the `check` job (PERF-AUDIT 2026-10-08 item
-      # 8: this job had none, so every nightly paid the ~120MB download and
+      # 8: the nightly had none, so every one paid the ~120MB download and
       # risked the 10m33s cache-miss tail RM-156 measured). Same pinned action,
       # same key, so either job's save serves the other. See the long note on
       # the `check` job's copy for why the browser cannot be hash-pinned and
@@ -186,60 +220,15 @@ jobs:
           key: ${{ runner.os }}-ms-playwright-v3
       - name: Install Playwright Chromium
         run: playwright install --with-deps chromium
-      - name: Full Dual Suite
-        # RM-156: the step ceiling, not the job ceiling, is what should stop a
-        # hang here. A step killed by its own timeout is marked FAILED, so the
-        # job reports `failure`; a job killed by the job ceiling reports
-        # `cancelled`, which is the same word GitHub uses for a run superseded
-        # by the concurrency group above. Pinned by
-        # tests/test_ci_job_timeout_headroom_rm156.py.
-        # RAISED 75 -> 110 on 2026-10-31 (s146 C3); see the `check` job's
-        # dual-suite step for the measurement.
-        # RAISED 110 -> 160 on 2026-11-07 (RM-2036), and pytest now stops
-        # itself first (`--session-timeout=9000`, 150 min) so a slow run still
-        # prints its failure summary; same measurement, `check` job below.
-        timeout-minutes: 160
+      - name: full suite shard
+        # RM-2036: pytest stops itself first (--session-timeout, 90 min), then
+        # step = 90 + 5 (one per-test --timeout: a worker checks the session
+        # clock only between tests) + 5 (teardown and the failure list) = 100.
+        timeout-minutes: 100
         run: |
-          # Runs the exhaustive 23k+ test suite.
-          #
-          # PARALLEL as of 2026-07-27, and the speedup is REAL LOCALLY AND
-          # NEARLY ZERO HERE - measured, because the first version of this
-          # comment quoted the local number as if it were the runner's.
-          #   local 8-core, -n 8:  20m37s -> 2m20s   (23769 passed, twice)
-          #   ubuntu runner, -n auto:  20m37s -> 19m42s   (23607 passed,
-          #                            258 skipped, 6032 subtests, 0 failed,
-          #                            workflow_dispatch run 30315178736)
-          # 55 seconds, about 4 percent. A GitHub runner has 2-4 vCPU, so
-          # `-n auto` gets 2-4 workers against 8 locally, and the suite is
-          # largely I/O and Playwright bound rather than CPU bound. Keeping the
-          # parallel form because it is free and correct, NOT because it made
-          # this job fast. Do not quote the 2m20s figure as a CI cost.
-          #
-          # The blocker that held this back for one commit is fixed, not waived.
-          # `-n` used to produce SEVEN failures that did not exist serially, all
-          # in tests/preflip_mode/, and the cause was not parallelism: both
-          # classes derived unittest.IsolatedAsyncioTestCase, which drives
-          # asyncSetUp through asyncio.Runner.run() on the MAIN thread, and
-          # Playwright's sync API leaves asyncio's running-loop marker set on
-          # that thread for the whole session. So they died in ANY run that also
-          # collected snapshot_panels - the serial nightly included - and `-n`
-          # merely made a worker draw both files more often. Converted to plain
-          # TestCase driving the coroutines through tests/_asyncio_isolation
-          # run_coro, assertions unchanged and proven still failing when the
-          # production mirror is disabled.
-          #
           # --dist loadfile keeps every test in a file on ONE worker, so
-          # within-file ordering and file-scoped fixtures still hold; only
-          # cross-FILE isolation is newly assumed.
-          #
-          # A 20-minute job nobody reads is how four real failures sat red here
-          # while push CI stayed green (RM-119). It is still a 20-minute job, so
-          # the fix for that is NOT the parallel flag - it is that the job is
-          # green again and someone has to look at it. And it prices RM-119's
-          # remaining half honestly: promoting the full RC tests/ into the push
-          # `check` job would cost roughly this, taking that job from ~8m30s to
-          # ~20min per push. That is an operator call on minutes, not a free
-          # coverage win, and the estimate to beat is measured, not local.
+          # within-file ordering and file-scoped fixtures hold; only cross-FILE
+          # isolation is assumed. Shards are cut by file for the same reason.
           #
           # --max-worker-restart=0 (RM-754, every xdist step in this file):
           # after a --timeout kill, --dist loadfile hands the crashed test to
@@ -247,73 +236,60 @@ jobs:
           # test would burn the step timeout instead of failing in 5 minutes.
           # Pinned by tests/test_xdist_worker_restart_cap_rm754.py.
           #
-          # --session-timeout=9000 (RM-2036): see the `check` job's copy.
+          # --session-timeout (RM-2036, pytest-timeout 2.3.0+): pytest ends
+          # ITSELF before the step ceiling, so a slow run still prints FAILURES,
+          # the short summary and the stats line; it exits 2. Not a
+          # `timeout -s INT` wrapper: every guard that reads this file derives
+          # the suite step from a line starting with `pytest`.
           pytest tests/ agents/daemon_slayer/tests/ -q --tb=short --timeout=300 \
-            -n auto --dist loadfile --max-worker-restart=0 --session-timeout=9000
+            -n auto --dist loadfile --max-worker-restart=0 --session-timeout=5400 \
+            --rc-shard="$SHARD" --rc-suite-report="$RUNNER_TEMP/suite_report.json"
+      # A stats line alone cannot tell a cut-off run from a complete one. This
+      # step fails and annotates the run page with how many collected tests never
+      # ran, also when the step above was killed or never started.
+      - name: every collected test of this shard ran
+        if: ${{ !cancelled() }}
+        run: |
+          python tests/_suite_shard.py report --file "$RUNNER_TEMP/suite_report.json" \
+            --shard "$SHARD" --limit-s 5400
+
+  nightly-full-suite:
+    # SCHEDULE ONLY (PERF-AUDIT 2026-10-08 item 8): the nightly's one verdict
+    # over the shards above. A dispatch reads the same verdict in `check`, which
+    # is what the queue driver grades (ops/loop/queue_loop.py).
+    needs: full-suite-shard
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every full-suite shard passed and was complete
+        env:
+          SHARDS_RESULT: ${{ needs.full-suite-shard.result }}
+        run: |
+          echo "full-suite-shard: $SHARDS_RESULT"
+          if [ "$SHARDS_RESULT" != "success" ]; then
+            echo "::error title=full dual suite::at least one shard failed or is INCOMPLETE - read the full-suite-shard jobs"
+            exit 1
+          fi
 
   check:
-    if: github.event_name != 'schedule'
+    # Waits for the shards so its "full dual suite" step can be the one verdict
+    # on the whole suite: that step of THIS job is what the queue driver grades.
+    # `!cancelled()` lets it run on an ordinary push, where the shards are skipped.
+    needs: [plan, full-suite-shard]
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
 
     runs-on: ubuntu-latest
-    # 40, not 25, and 25 was not 10. MEASURED 2026-07-27: adding the DS suite
-    # (RM-119) pushed this job past a 10-minute budget that had been sized for a
-    # 6-minute job, and GitHub CANCELLED it mid-step - which reads as
-    # "cancelled", not "failed", so it is easy to misread as a superseded run
-    # rather than a timeout.
+    # 90, sized for the one long step left here, the 75-min push impact slice,
+    # plus 15 of setup and fast guards (guard floor 12: a Playwright cache miss
+    # took 10m33s). The full suite runs in full-suite-shard (s199); its history
+    # of ceilings is RM-156, RM-2036 and LEDGER 1989 / 2067.
     #
-    # 2026-07-28 (R217-U1, RM-119 second half): this job now runs the FULL dual
-    # suite, so the same arithmetic has to be redone rather than inherited. The
-    # DS-only shape measured 9m1s end to end (push run 30342574878) and the full
-    # dual measured 19m42s of pytest on this runner class (dispatch run
-    # 30315178736), so the expected job is ~26 minutes - OVER the old 25 and it
-    # would have been cancelled on the first push. 40 is deliberately not 27: a
-    # ceiling that sits a minute above the estimate converts ordinary runner
-    # variance into a fake red, and the point of a timeout here is to catch a
-    # HANG, not to police minutes.
-    #
-    # RM-156 (2026-08-04): 40 was still too thin, and it was hit - run
-    # 30866367283 was killed at 40m16s. The reasoning above was right and the
-    # arithmetic under it was wrong, because it sized ONE ceiling against TWO
-    # independent tails:
-    #   * the SUITE tail. Complete runs of the dual-suite step measured
-    #     20m47s .. 27m40s over the last 40 runs. On the killed run that step
-    #     had already burned 38m41s when GitHub stopped it, so its true value
-    #     is unknown and above that.
-    #   * the SETUP tail, which the job ceiling also has to cover and which the
-    #     2026-07-28 estimate did not model at all. `Install Playwright
-    #     Chromium` took 10m33s on run 30820229244 (cache miss) against 27s on
-    #     the runs either side. That run finished in 36m49s - the slowest
-    #     SUCCESS on record, and it got there on a normal-length suite.
-    # So the job ceiling is now sized as: step ceiling (45) + the worst observed
-    # setup (about 11m) + slack. It is not the number that should normally fire.
-    #
-    # The one that should fire is the step-level `timeout-minutes: 160` on the
-    # dual-suite step below, because a step timeout reports `failure` while a
-    # job timeout reports `cancelled` - the same conclusion as a concurrency
-    # supersede (run 30863180947, 5m19s), so a timed-out branch reads as
-    # neither pass nor fail. The ORDERING is the invariant: job must exceed
-    # step, or the job dies first and the conclusion is silent again.
+    # The ceiling that should fire is the STEP one: a step timeout reports
+    # `failure`, a job timeout reports `cancelled` - the same conclusion as a
+    # concurrency supersede (run 30863180947) - so job must exceed step.
     # tests/test_ci_job_timeout_headroom_rm156.py pins all of it.
-    #
-    # RAISED 65 -> 75 on 2026-08-29 with this job's step ceiling (45 -> 55),
-    # after run 33257192032 printed a fully GREEN suite - 29690 passed, 258
-    # skipped, 0 failed in 2704.11s - and was killed two seconds later by the
-    # 45m step ceiling. The guard requires job >= step + 12, so 55 forces 67 as
-    # the floor here; 75 keeps the same variance margin the 65 had.
-    #
-    # 2026-10-09 (PERF-AUDIT item 1): on a PUSH this job no longer runs the
-    # full dual suite unless the selector escalates - see the EVENT MATRIX at
-    # the top. The ceilings above are unchanged because PR, dispatch and an
-    # escalated push still run it.
-    #
-    # RAISED 95 -> 125 on 2026-10-31 (s146 C3) with the dual-suite step (75 ->
-    # 110); the measurement is on that step. 110 + 12 = 122 is the guard's
-    # floor here, and 125 keeps a small margin above it.
-    #
-    # RAISED 125 -> 175 on 2026-11-07 (RM-2036) with the dual-suite step (110
-    # -> 160); the measurement is on that step. 160 + 12 = 172 is the guard's
-    # floor, and 175 keeps the same 3-minute margin the 125 had.
-    timeout-minutes: 175
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -700,7 +676,7 @@ jobs:
       # One pytest process over the selected modules, read from the selector's
       # file as an @argfile (pytest >= 8.2; one path per line), so a wide slice
       # is never split across several xargs invocations. Same flags as the
-      # full suite below. mode=none (no test names a changed path) skips this
+      # full-suite shards. mode=none (no test names a changed path) skips this
       # step; the fast guards above still ran.
       - name: "push impact slice: run the selected modules"
         if: github.event_name == 'push' && steps.impact.outputs.mode == 'slice'
@@ -718,136 +694,24 @@ jobs:
       # the `check` job's step whose name CONTAINS that string.
       - name: "full dual suite (RM-119; PR, dispatch, or an escalated push)"
         if: github.event_name != 'push' || steps.impact.outputs.mode == 'full'
-        # RM-156: this is the ceiling that should fire, not the job's. See the
-        # block above `timeout-minutes: 175` for the measurement; the short
-        # version is that a step timeout reports `failure` and a job timeout
-        # reports `cancelled`, and `cancelled` is unreadable because a
-        # superseded run says the same thing.
+        # The verdict on the full-suite-shard matrix, which ran before this job.
+        # `success` means every shard passed AND ran every test it collected;
+        # `skipped` (the shards never started) is a failure here.
         #
-        # RAISED 45 -> 55 on 2026-08-29, and the mechanism above is exactly why
-        # this was visible at all. Run 33257192032 printed
-        # `29690 passed, 258 skipped, 0 failed in 2704.11s (0:45:04)` and was
-        # then killed TWO SECONDS later by the 45m ceiling, so a fully GREEN
-        # suite reported as a red step. The suite had simply outgrown its
-        # budget: the baseline recorded below was 19m42s / 23607 passed, and it
-        # is now 45m04s / 29690 passed - 26 percent more tests for well over
-        # twice the wall clock. 55 is deliberately not 46: RM-156's own finding
-        # is that a ceiling hugging the worst complete observation converts
-        # ordinary runner variance into a fake red.
-        #
-        # RAISED 75 -> 110 on 2026-10-31 (s146 C3). Dispatch run 41231173460
-        # was killed by the 75m ceiling with no hang. The suite grew about 18
-        # percent (42.9k -> 54.4k tests, 2026-10-25 .. 10-31), and hosted
-        # runner speed varies about 1.5x on ONE sha (a5c8d94ff: 55.1m on a
-        # dispatch vs 36.7m on the nightly), so a 52.5m full run x 1.5 is about
-        # 79m - over 75 before any further growth. 110 leaves room for that
-        # tail plus more growth before the next re-measure. Rejected: splitting
-        # this job (ops/loop/queue_loop.py grades ONE `check` job by its "full
-        # dual suite" step, CI_JOB / CI_STEP) and marking slow tests (saves
-        # under 2 minutes). The guard's step floor is now 110, so a regression
-        # to 75 is red in tests/test_ci_job_timeout_headroom_rm156.py.
-        #
-        # RAISED 110 -> 160 on 2026-11-07 (RM-2036). Push run 42383196203 on
-        # e37f0d1b4 was killed by the 110m ceiling at 95 percent of its
-        # progress stream with NO pytest summary, so its ~72 failures went
-        # unnamed (RM-2037). Suite-step minutes, the 11 newest hosted full
-        # runs: 62.1 .. 106.6 complete, and 110.2 killed at 95 percent, which
-        # projects to 110.2 / 0.95 = 116.0. Sizing, pytest stop first: 116.0 /
-        # 0.85 = 136.5 min is the 15 percent headroom floor today, and the
-        # suite grew 64.3k -> 69.5k outcomes in 1.6 days, so the stop is 150
-        # min (headroom holds through ~10 percent more growth, the stop fires
-        # only past ~29 percent). Step = 150 + 5 (one per-test --timeout, as a
-        # worker checks the session clock only between tests) + 5 (teardown and
-        # printing the failure list) = 160. Hosted job cap is 360; the repo is
-        # public, so standard-runner minutes are not billed. The lasting fix
-        # (shard or trim, BACKLOG RM-2036 options 2-3) is separate.
-        timeout-minutes: 160
+        # 2026-07-28 (R217-U1) completes RM-119: the whole of both trees is gated
+        # here, not hand-picked subsets. The steps ABOVE that name individual
+        # test files are not redundant with it: two of them set
+        # RC_REQUIRE_HOOK_GATE / RC_REQUIRE_BUILD_ORDER_TABLES, which turn a skip
+        # into a failure.
+        timeout-minutes: 5
+        env:
+          SHARDS_RESULT: ${{ needs.full-suite-shard.result }}
         run: |
-          # 2026-10-09 (PERF-AUDIT 2026-10-08 item 1): this step no longer
-          # gates every push. It runs on pull_request, on workflow_dispatch
-          # (the merge/batch cadence) and on a push the selector escalated; an
-          # ordinary push runs the impact slice above. The history below is
-          # why the whole tree is gated at all, and it still holds for every
-          # event this step runs on.
-          #
-          # 2026-07-28 (R217-U1) completes RM-119. Until this step, push CI ran
-          # four hand-picked subsets of tests/ - phase2_smoke,
-          # snapshot_regressions, phase8_smoke, fu02_team_context,
-          # snapshot_panels - plus the DS tree. Everything else in tests/ was
-          # ungated on push and gated only by nightly-full-suite, which is
-          # `schedule || workflow_dispatch` and therefore blocks NOTHING. That
-          # is how four real failures sat red in the nightly while push CI
-          # stayed green. The subset steps are gone rather than kept alongside
-          # this one: they are pure subsets of `tests/` now, and a second run of
-          # the same file buys minutes, not signal.
-          #
-          # PRICE, measured on this runner class and not on the 8-core local box:
-          # 19m42s / 23607 passed / 258 skipped / 6032 subtests / 0 failed
-          # (workflow_dispatch run 30315178736). `-n auto` buys about 4 percent
-          # here - a runner has 2-4 vCPU and the suite is I/O and Playwright
-          # bound - so do NOT quote the ~2m20s local `-n 8` number as a CI cost.
-          # timeout-minutes at the top of this job was raised to match.
-          #
-          # --dist loadfile keeps every test in a file on ONE worker, so
-          # within-file ordering and file-scoped fixtures still hold; only
-          # cross-FILE isolation is newly assumed.
-          #
-          # The steps ABOVE that still name individual test files are not
-          # redundant with this one and must not be folded into it: two of them
-          # set RC_REQUIRE_HOOK_GATE / RC_REQUIRE_BUILD_ORDER_TABLES, which turn
-          # a skip into a failure, and the rest are seconds-long fast-fail
-          # guards that report an ASCII or docs-guard break in the first minute
-          # instead of the twentieth.
-          #
-          # MEASURED 2026-07-27 (RM-119). This repo has 397 Daemon Slayer test
-          # files and NOT ONE of them ran on a push or a pull request. They ran
-          # only under nightly-full-suite, which is gated on `schedule ||
-          # workflow_dispatch` and therefore blocks nothing - so a DS regression
-          # merged green and surfaced, at best, the next morning in a job with
-          # no gating power. DS is the engine behind every build recommendation
-          # the live dashboard serves, which makes it the worst possible half of
-          # the tree to leave ungated.
-          #
-          # It is cheap, which is why this is the first half of RM-119 to land:
-          # 10053 passed / 5585 subtests in 44s at `-n 8` on an 8-core local
-          # box. `-n auto` HERE, not `-n 8`: a GitHub runner has 2-4 vCPU, so a
-          # hardcoded 8 oversubscribes it and runs SLOWER than the local number
-          # suggests - which is how the first attempt at this step blew the
-          # job's 10-minute budget and was cancelled mid-run.
-          #
-          # DEPENDENCIES, corrected after CI proved the first claim wrong. The
-          # DS package itself imports nothing from the runtime stack, but its
-          # TESTS reach outside it: they import 6 modules from core/ and tools/,
-          # and tools/daemon_slayer_{extract,abilities_extract}.py import json5,
-          # so the step failed with ModuleNotFoundError until json5 was added
-          # above. The original claim came from a grep over
-          # `agents/daemon_slayer/*.py`, which does NOT recurse and does not see
-          # what the tests import - enumerate the transitive set, not the glob.
-          # Re-checked exhaustively: across all 6 of those modules json5 is the
-          # only third-party import - and as of R217-U1 that install comes from
-          # requirements.txt rather than a second pin in this file.
-          #
-          # It was NOT cheap a day ago, and the reason is worth recording: the
-          # identical command returned 11 failures that morning. They were not
-          # 11 problems and not flakiness - they were one defect, a
-          # ThreadingHTTPServer left at socketserver's default
-          # request_queue_size of 5, so concurrent load got connections REFUSED
-          # and `core/daemon_slayer_client.py` mapped the transport error to
-          # None, which callers read as an engine verdict. Fixed at source in
-          # 95cded3b. Any future "the DS tests are flaky under -n" claim should
-          # be re-measured before it is believed.
-          #
-          # --session-timeout=9000 (RM-2036, pytest-timeout 2.3.0+): pytest
-          # ends ITSELF at 150 min, before this step's 160m ceiling, so a slow
-          # run still prints FAILURES, the short test summary and the stats
-          # line instead of being killed mid-stream. Each xdist worker checks
-          # it after each test; a worker past it sets shouldfail, the
-          # controller raises Interrupted, and the step exits 2 (red, not a
-          # silent pass). Not a `timeout -s INT` wrapper: every guard that
-          # reads this file derives the suite step from a line starting with
-          # `pytest`. Pinned by tests/test_ci_job_timeout_headroom_rm156.py.
-          pytest tests/ agents/daemon_slayer/tests/ -q --tb=short --timeout=300 \
-            -n auto --dist loadfile --max-worker-restart=0 --session-timeout=9000
+          echo "full-suite-shard: $SHARDS_RESULT"
+          if [ "$SHARDS_RESULT" != "success" ]; then
+            echo "::error title=full dual suite::at least one shard failed or is INCOMPLETE - read the full-suite-shard jobs"
+            exit 1
+          fi
 
       - name: mypy gradual typing
         continue-on-error: true

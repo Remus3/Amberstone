@@ -47,24 +47,31 @@ def _jobs():
 
 
 _ATOM = re.compile(r"^\s*([A-Za-z_][\w.\-]*)\s*(==|!=)\s*'([^']*)'\s*$")
-_CONTEXT_KEYS = ("github.event_name", "steps.impact.outputs.mode")
+_CONTEXT_KEYS = ("github.event_name", "steps.impact.outputs.mode", "needs.plan.outputs.mode")
+_NOT_CANCELLED = "!cancelled()"
 
 
 def _eval_if(expr, *, event, mode=""):
     """Evaluate a GitHub `if:` built only of `X == 'v'` / `X != 'v'` atoms
     joined by `&&` / `||` (no parentheses). `&&` binds tighter, as in GitHub.
-    A step output that was never set reads as the empty string, as in GitHub."""
+    A step output that was never set reads as the empty string, as in GitHub.
+    `!cancelled()` is modelled as true: these tests ask what an uncancelled run
+    does. `plan` and `check` run one selector on one range, so one mode."""
     if expr is None:
         return True
     text = str(expr).strip()
     if text.startswith("${{") and text.endswith("}}"):
         text = text[3:-2]
-    assert "(" not in text and ")" not in text, f"unsupported `if:` shape: {expr!r}"
-    values = {"github.event_name": event, "steps.impact.outputs.mode": mode}
+    bare = text.replace(_NOT_CANCELLED, "")
+    assert "(" not in bare and ")" not in bare, f"unsupported `if:` shape: {expr!r}"
+    values = {"github.event_name": event, "steps.impact.outputs.mode": mode,
+              "needs.plan.outputs.mode": mode}
     any_true = False
     for disjunct in text.split("||"):
         all_true = True
         for atom in disjunct.split("&&"):
+            if atom.strip() == _NOT_CANCELLED:
+                continue
             m = _ATOM.match(atom)
             assert m, f"unsupported `if:` atom {atom!r} in {expr!r}"
             key, op, literal = m.groups()
@@ -86,12 +93,17 @@ def _dual_suite_runs(event, mode):
     """(job, step name) of every dual-suite step that RUNS for this event."""
     ran = []
     for job_name, job in _jobs().items():
-        if not _eval_if(job.get("if"), event=event):
+        if not _eval_if(job.get("if"), event=event, mode=mode):
             continue
         for step in job.get("steps") or []:
             if _is_dual_suite_step(step) and _eval_if(step.get("if"), event=event, mode=mode):
                 ran.append((job_name, step.get("name")))
     return ran
+
+
+def _is_verdict_step(step):
+    """The step that turns the shard matrix's result into this job's verdict."""
+    return "needs.full-suite-shard.result" in str((step.get("env") or {}).values())
 
 
 def _check_steps():
@@ -135,21 +147,21 @@ def test_nightly_runs_on_schedule_only(event):
     assert _eval_if(job.get("if"), event=event) is (event == "schedule"), job.get("if")
 
 
-def test_nightly_caches_playwright_browsers_before_installing_them():
-    steps = _jobs()["nightly-full-suite"]["steps"]
+def test_shards_cache_playwright_browsers_before_installing_them():
+    steps = _jobs()["full-suite-shard"]["steps"]
     cache = [i for i, s in enumerate(steps)
              if str(s.get("uses", "")).startswith("actions/cache@")
              and "ms-playwright" in str((s.get("with") or {}).get("path", ""))]
     install = [i for i, s in enumerate(steps)
                if "playwright install" in str(s.get("run", ""))]
-    assert cache, "nightly-full-suite has no Playwright browser cache step"
-    assert install, "nightly-full-suite no longer installs Chromium"
+    assert cache, "full-suite-shard has no Playwright browser cache step"
+    assert install, "full-suite-shard no longer installs Chromium"
     assert cache[0] < install[0], "the cache must be restored BEFORE the install"
 
 
 def test_both_playwright_caches_use_one_pinned_action_and_one_key():
     caches = []
-    for job_name in ("check", "nightly-full-suite"):
+    for job_name in ("check", "full-suite-shard"):
         for s in _jobs()[job_name]["steps"]:
             if str(s.get("uses", "")).startswith("actions/cache@"):
                 caches.append((s["uses"], (s.get("with") or {}).get("key")))
@@ -172,18 +184,30 @@ def test_an_ordinary_push_runs_no_full_dual_suite(mode):
 
 
 def test_a_push_the_selector_escalates_runs_the_full_dual_suite_once():
-    assert _dual_suite_runs("push", "full") == [
-        ("check", next(s["name"] for s in _check_steps() if _is_dual_suite_step(s)))]
+    assert _dual_suite_runs("push", "full") == [("full-suite-shard", "full suite shard")]
+
+
+@pytest.mark.parametrize("event", _EVENTS)
+@pytest.mark.parametrize("mode", _MODES)
+def test_one_job_reports_the_shard_verdict_whenever_the_shards_run(event, mode):
+    """Shards nobody grades would be a red suite under a green run, and a
+    verdict over shards that never started must not exist either."""
+    graders = [name for name, job in _jobs().items()
+               if _eval_if(job.get("if"), event=event, mode=mode)
+               for s in job["steps"]
+               if _is_verdict_step(s) and _eval_if(s.get("if"), event=event, mode=mode)]
+    ran = bool(_dual_suite_runs(event, mode))
+    want = ["nightly-full-suite" if event == "schedule" else "check"] if ran else []
+    assert graders == want
 
 
 def test_the_full_step_keeps_the_name_the_queue_driver_reads():
     """ops/loop/queue_loop.py grades the `check` job's step whose name contains
     CI_STEP. Renaming it away would turn every graded cycle `unavailable`."""
     qloop = importlib.import_module("ops.loop.queue_loop")
-    full = [s for s in _check_steps() if _is_dual_suite_step(s)]
-    assert len(full) == 1
+    full = [s for s in _check_steps() if qloop.CI_STEP in str(s.get("name"))]
     assert qloop.CI_JOB == "check"
-    assert qloop.CI_STEP in full[0]["name"]
+    assert len(full) == 1 and _is_verdict_step(full[0])
 
 
 def test_the_slice_step_keeps_the_name_the_queue_driver_reads():
@@ -265,7 +289,7 @@ def test_the_selector_step_precedes_the_steps_that_read_it():
     names = [s.get("id") or s.get("name") for s in _check_steps()]
     impact = names.index("impact")
     slice_at = _check_steps().index(_slice_step())
-    full_at = next(i for i, s in enumerate(_check_steps()) if _is_dual_suite_step(s))
+    full_at = next(i for i, s in enumerate(_check_steps()) if _is_verdict_step(s))
     assert impact < slice_at and impact < full_at
 
 
@@ -285,7 +309,7 @@ def test_every_other_check_step_runs_on_every_check_event():
     hook gate, the build-order tables, the orphan trees, the DS feed index)
     run on every push - that is half of item 1's acceptance."""
     def gated_by_design(step):
-        return step.get("id") == "impact" or _is_slice_step(step) or _is_dual_suite_step(step)
+        return step.get("id") == "impact" or _is_slice_step(step) or _is_verdict_step(step)
 
     steps = _check_steps()
     assert sum(1 for s in steps if gated_by_design(s)) == 3, "selector, slice, full suite"

@@ -39,7 +39,6 @@ from tests._repo_walk import REPO_ROOT
 # Only shrinks. Each row is safe to flip (see the module docstring); none is flipped here because a lane cannot
 # read a CI run back.
 _PERSISTING = {
-    ("ci.yml", "nightly-full-suite"): 1,
     ("ci.yml", "check"): 1,
     ("ci.yml", "sibling-sweep-tree"): 1,
     ("codeql.yml", "analyze"): 1,

@@ -82,9 +82,8 @@ def test_every_workflow_xdist_pytest_step_caps_worker_restarts():
         seen, off = _offenders(yaml.safe_load(path.read_text(encoding="utf-8")))
         total += seen
         bad += [f"{path.name}: {o}" for o in off]
-    # ci.yml runs xdist in nightly-full-suite, the push impact slice and the
-    # check job's full dual suite (BACKLOG RM-754 s144 re-probe): >= 3.
-    assert total >= 3, f"only {total} xdist pytest steps found - the sweep went blind"
+    # ci.yml runs xdist in the full-suite shards and the push impact slice: >= 2.
+    assert total >= 2, f"only {total} xdist pytest steps found - the sweep went blind"
     assert not bad, f"xdist pytest steps without {FLAG}:\n" + "\n".join(bad)
 
 
