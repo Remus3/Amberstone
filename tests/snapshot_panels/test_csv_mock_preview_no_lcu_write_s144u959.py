@@ -1,8 +1,7 @@
-"""
-tests/snapshot_panels/test_csv_mock_preview_no_lcu_write_s144u959.py
+"""S144-U-959: the Champ Select ui_mock preview never writes to the client.
 
-S144-U-959 (s144 uiux): the Champ Select ?ui_mock=1 preview never writes to
-the League client on its own.
+tests/snapshot_panels/test_csv_mock_preview_no_lcu_write_s144u959.py (s144
+uiux): a ?ui_mock=1 page sends nothing to the League client on its own.
 
 MEASURED before the fix (headless Chromium, /?ui_mock=1&mode=<sr|aram|arena>
 #champ-select, fetch recorder installed before any page script):
