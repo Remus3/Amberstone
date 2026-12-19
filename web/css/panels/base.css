@@ -285,18 +285,60 @@ body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
     background: CanvasText !important;
     opacity: 1 !important;
   }
-  /* The hue is the meaning, or it matches a chart line that keeps its own. */
+  /* The hue is the meaning, or it matches a chart mark that keeps its own. */
   .health-dot, .ar-rar, .gpi-match-swatch, .csv-pb168-head::before,
-  .op-legend-item::before, .pf-legend-item::before, .pwp-legend-item::before {
+  .pwp-legend-item::before {
     forced-color-adjust: none;
   }
-  .health-dot, .ar-rar, .gpi-match-swatch { outline: 1px solid CanvasText; }
+  .health-dot, .ar-rar, .gpi-match-swatch, .pwp-legend-item::before {
+    outline: 1px solid CanvasText;
+  }
 
   /* S144-U-1061: the browser repaints HTML words there but not SVG ones, so a
    * chart label kept its theme's pale fill on a white page (2.34:1), and the
    * overlay's "?" threat tile was white on white.
    * Guard: tests/snapshot_panels/test_svg_text_in_high_contrast_s144u1061.py. */
   svg text { fill: CanvasText !important; }
+
+  /* S144-U-1062: SVG lines, dots and rings kept their theme colours there too
+   * (a win line read 1.99:1 on white). They take the system text colour. What
+   * hue told apart, shape does: a loss or the enemy team is dashed, a swing
+   * against us is hollow. A ring's track is a hairline under its thick arc.
+   * !important: some panels set these colours inline.
+   * Guard: tests/snapshot_panels/test_chart_marks_in_high_contrast_s144u1062.py. */
+  :is(.pf-axis, .pf-grid, .pf-line, .op-axis, .op-grid, .op-line, .pwp-axis,
+      .pwp-baseline, .pwp-line, .pwp-flag, .lm-tl-spark-zero, .spark-line,
+      .gpi-ring, .gpi-spoke, .gpi-area, .gpi-ref-area, .dsw-line,
+      .ps-dial-track) {
+    stroke: CanvasText !important;
+    opacity: 1 !important;
+  }
+  :is(.spk-plot :is(line, polyline), .spk-peak polygon, .og-track, .og-arc,
+      .ps-dial-fill, .pwp-dot, .gpi-match-dot,
+      :is(.threat-donut-empty, .threat-donut-loading) circle) {
+    stroke: CanvasText !important;
+  }
+  :is(.spk-peak polygon, .pwp-dot-pos, .pwp-flag-head, .spark-dot, .gpi-dot,
+      .lm-tc-mvp-crown) {
+    fill: CanvasText !important;
+    opacity: 1 !important;
+  }
+  .pwp-dot-neg { fill: Canvas !important; }
+  :is(.pf-line-loss, .op-line-loss, .spk-enemy) { stroke-dasharray: 6 6 !important; }
+  :is(.pf-win.pf-legend-item, .op-win.op-legend-item)::before { background: CanvasText !important; }
+  :is(.pf-loss.pf-legend-item, .op-loss.op-legend-item)::before {
+    height: 0 !important;
+    border-top: 3px dashed CanvasText;
+    border-radius: 0;
+  }
+  .og-track { stroke-width: 1 !important; }
+  .ps-dial-track { stroke-width: 1.5 !important; }
+  /* Four damage types need their four hues, which are made for a dark page. */
+  .threat-donut:not(.threat-donut-empty, .threat-donut-loading) > svg {
+    forced-color-adjust: none;
+    background: black;
+    border-radius: 50%;
+  }
 }
 
 /* S144-U-1014: one ink for the hint inside every empty input. Fields with no

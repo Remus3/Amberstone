@@ -9942,3 +9942,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (S144-U-1062): chart lines and dots keep their theme colours, and some are too pale on a white page: the win line of Game Flow and OP Score and the green swing dot 1.99:1, the win probability curve 2.36:1, the Home sparkline's dot and the MVP crown on the Post Game Review's Build tab 2.52:1, the overlay's drake and baron rings 2.16 and 2.23:1 (WCAG 1.4.11 asks for 3:1). Chart axis lines are faint in both palettes: 1.15:1 light and 1.26:1 dark on Game Flow and OP Score, 1.07 and 1.09:1 on the win probability chart.
 - Guard: tests/snapshot_panels/test_svg_text_in_high_contrast_s144u1061.py.
 - Reverses if: browsers start to repaint SVG text in High Contrast themselves.
+
+### S144-U-1062 (s144 uiux cycle 985, 2026-12-18) - chart lines, dots and rings are visible in Windows High Contrast
+
+- Filed in cycle 984, measured again here on every SVG mark of 42 page cases plus four charts that no ui_mock page shows, in a dark and a light palette.
+- Defect (headless, forced colors on, default theme): the browser leaves SVG marks in the theme's colours while the page turns black or white. On white the win line of Game Flow and OP Score and the green swing dot read 1.99:1, the win probability curve and the skill radar's outline 2.36:1, the radar's own dots 1.20:1, the Home sparkline's dot and the MVP crown 2.52:1, the overlay's drake and baron rings 2.16 and 2.23:1 (WCAG 1.4.11 asks for 3:1). Axis lines were under 1.3:1 on white and on black, radar rings and spokes 1.28 and 1.63:1.
+- Fix, web/css/panels/base.css: with forced colors on, these marks take the system text colour. Nothing changes with forced colors off.
+- Ruling: what hue told apart, shape now does. Wins are solid and losses dashed on Game Flow and OP Score, our team is solid and the enemy team dashed on the power curve, and a swing for us is a filled dot and one against us a hollow dot. A swing of zero keeps its grey fill inside a system-colour edge.
+- Ruling: this replaces the S144-U-1048 ruling that the Game Flow and OP Score legend swatches keep their hue. They are now a solid and a dashed line, like the lines they name. The win probability swatches keep their hue, because they match the tint under the curve, and gain an edge. The tint itself stays pale: the curve above it carries the value.
+- Ruling: an objective ring and the rating dial draw the track as a hairline and the value as a thick arc, because both are now one colour.
+- Ruling: the damage donut keeps its four hues, because four damage types cannot be told apart by one colour at 28 px. It stands on a black disc, so every slice reaches 3:1 in both palettes.
+- 5-phase audit (headless, forced colors on, both palettes, 1920x920): STRUCTURE - only paint changed, and the loss swatch keeps its 18 x 3 px box. TYPOGRAPHY - no text changed. HIT-TARGETS - a swing dot keeps its 10 px size and hover text. ASCII - none added. HIERARCHY - on the three large charts the value line is 3 px against 1 px for axes; on the radar the outline is heavier than its rings.
+- Drawn by the panels' own code in the guard, because no ui_mock page shows them: the rating dial, the damage donut, the power curve and the DPS scaling line.
+- Guard: tests/snapshot_panels/test_chart_marks_in_high_contrast_s144u1062.py.
+- Reverses if: browsers start to repaint SVG marks in High Contrast themselves.
