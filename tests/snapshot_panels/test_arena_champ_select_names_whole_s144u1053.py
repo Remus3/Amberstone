@@ -174,3 +174,40 @@ def test_a_served_row_with_an_empty_slot_stays_one_line(pages, width):
     for r in got["rows"]:
         if width >= 480:
             assert r["lines"] == 1, r
+
+
+@pytest.mark.parametrize("spacing", ["normal", "wide"])
+def test_a_long_summoner_name_keeps_the_duo_cells_in_their_row(
+        mock_server, pw_browser, spacing):
+    # S144-U-1055: the pane draws at most 22 characters of a summoner name. With
+    # wide spacing the three cells ran 95 px past their row at 721 px.
+    doc = json.loads(_body("long"))
+    for team in doc["champ_select"]["arena_teams"]:
+        for cell in team["cells"]:
+            cell["summonerName"] = "SampleSummonerNameLong"
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
+    try:
+        page = ctx.new_page()
+        page.add_init_script(_WS_STUB)
+        page.route("**/data/ui_mock/champ_select_arena.json*",
+                   partial(_serve, json.dumps(doc)))
+        page.goto(f"{mock_server.url}/?ui_mock=1&mode=arena#champ-select",
+                  wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#view-champ-select"
+            " .csv-duo-cell-summ')].filter((e) => e.textContent ==="
+            " 'SampleSummonerNameLong').length === 3", timeout=10_000)
+        page.add_style_tag(content=_SPACING)
+        page.evaluate("() => { window._wide = document.head.lastElementChild; }")
+        for width in (*_WIDTHS, 800, 760):
+            got = _read(page, width, spacing)
+            assert not got["bad"], (width, got["bad"])
+            duo = [r for r in got["rows"] if r["duo"]]
+            assert len(duo) == 1, (width, got["rows"])
+            if width > 720:
+                assert duo[0]["lines"] == 1, (width, duo)
+                assert max(duo[0]["widths"]) - min(duo[0]["widths"]) <= 1, (width, duo)
+            assert got["wide"] <= 0, (width, got["wide"])
+    finally:
+        ctx.close()

@@ -2723,7 +2723,9 @@
 /* -- Arena duo + augments (replaces MY PICK central pane) ----------- */
 .csv-duo-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr); /* s234/#89: Arena 6 teams of 3 (me + 2 teammates) */
+  /* s234/#89: Arena 6 teams of 3 (me + 2 teammates). S144-U-1055: a bare 1fr
+   * never shrank below the summoner line, so wide text left the row. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 6px 0 12px;
 }

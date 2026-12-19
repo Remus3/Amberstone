@@ -157,7 +157,8 @@ def test_card_item_names_are_not_strip_cells(card):
         assert n["display"] != "flex", n
         assert n["gap"] == "normal", n
         # ... and still the card's own whole-text name (S144-U-305).
-        assert n["grow"] == "1", n
+        # It holds the row's spare width, a grid column since S144-U-1054.
+        assert n["w"] > 300, n
         assert n["ws"] == "normal", n
         assert n["overflow"] == "visible", n
         assert n["weight"] == "700", n

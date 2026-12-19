@@ -9854,3 +9854,24 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Left out, measured: at normal spacing words also split in a TFT board chip ("Fiddlesticks" at 1366, 923 and 480; accepted by S144-U-300), a Lobby party name at 1366 (one 12-letter word; S144-U-306), and the champ select personal build rows at 320 ("Infinity").
 - Guard: tests/snapshot_panels/test_arena_champ_select_names_whole_s144u1053.py. The old "three equal tracks" pins for these two rows left tests/snapshot_panels/test_champ_select_narrow_reflow.py for it.
 - Reverses if: the cells stop showing the name.
+
+### S144-U-1054 (s144 uiux cycle 979, 2026-12-18) - an item name in the champ select personal build card is never split inside a word
+
+- Found by the S144-U-1053 measurements.
+- Defect (headless): the bar, the lift and the games kept their place beside the name in a narrow card. At 320 px the name had 38 px, so "Infinity" was drawn in three pieces and the card was 729 px tall. At 360 px "Firecannon", "Berserker's" and "Dominik's" were split, at 400 px "Bloodthirster". With wide text spacing (WCAG 1.4.12) it also happened at 1201 px.
+- Found with it: the bars did not line up when one row had three-digit games and another had one digit.
+- Fix, web/css/panels/personal_build.css: all rows share one grid. When the card has 346 px or less inside, the name takes the first line and the bar, lift and games stand under it.
+- Ruling: the longest item word ("Bastionbreaker") needs 344 px beside four-digit games with wide text spacing, so the rows fold at 346 px. The card's own width decides, not the window's, because the card is narrower at 1201 px than at 923 px.
+- Cost: every row in a narrow card has two lines. With the shipped fixture the card is 65 px taller at 1280 and 43 px taller at 1201. It is 22 px shorter at 400, 86 px at 360 and 259 px at 320.
+- 5-phase audit (headless, SR, ARAM and Arena at eleven widths, old against new): STRUCTURE - no element outside this card moved sideways or changed width, and inside it nothing moved at 1920, 1536, 1366, 923, 721, 720 and 480 px; no sideways scroll, no page error. TYPOGRAPHY - no font size changed. HIT-TARGETS - the card holds no control. ASCII - none added. HIERARCHY - no colour or weight changed.
+- Guard: tests/snapshot_panels/test_personal_build_names_whole_s144u1054.py.
+- Reverses if: the card stops showing the item name as text.
+
+### S144-U-1055 (s144 uiux cycle 979, 2026-12-18) - a long summoner name keeps the Arena duo cells in their row
+
+- Filed in cycle 978 on one verifier's measurement; measured again here.
+- Defect (headless, wide text spacing, 22-character summoner names): the three duo cells were wider than their row, by 16 px at 800, 56 px at 760 and 95 px at 721. At normal spacing they fit.
+- Fix: in web/css/panels/champ_select_view.css the three columns may shrink below the summoner line, which then ends in an ellipsis as it already did at 720 px and under.
+- 5-phase audit: the same run as S144-U-1054. With the shipped fixture nothing in the Arena view moved sideways at any of the eleven widths, and no font size or colour changed.
+- Guard: one more test in tests/snapshot_panels/test_arena_champ_select_names_whole_s144u1053.py.
+- Reverses if: the summoner line is allowed to wrap.
