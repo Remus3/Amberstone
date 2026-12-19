@@ -200,6 +200,8 @@ page, but the ring misses the cursor when the overlay zoom is not 1 and the rese
 repaint the row); it stays OPEN; no count moved.
 G2-31's slider drag got its own checks on 2026-12-19 (s144 lane gated cycle 311: both slider sets work in
 the overlay page; the shell's window fade is still unseen); it stays OPEN; no count moved.
+G2-31's B2/B3/C5 captures were defined and given checks on 2026-12-19 (s144 lane gated cycle 312: three
+of the marks they ask for cannot appear where the row expects them); it stays OPEN; no count moved.
 The 2026-08-12 `hz_choice_shadow` game_id row was filed as a SECOND "G3-14"; it is G3-16 since
 2026-10-24 and, like G6-04, was never in the 111 (its commit `0dc5dbd0d` did not touch this line).
 G5-11 (the focus-board Arena team layout, filed 2026-10-27 by s144 lane gated cycle 11) was never in
@@ -2785,6 +2787,44 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   the console readings, and what the HUD and the champion did during the drag. SUBSTITUTION: the probe
   had no shell window and no game under it, so it cannot show that the window faded or that League got
   no click.
+  **B2/B3/C5 CAPTURES DEFINED + READY (lane 9 PREP s144 cycle 312, 2026-12-19, source read at
+  `2936ec909`; no game up; NOT a tick, nothing struck).** They are the live looks LEDGER 670, 671 and 672
+  left owed: C5 and B2 the build module itself (three item rows), B3 the owned grey, the part-built
+  count and ring, and the Meta row's right-click. As first written, parts of them cannot PASS:
+  - The fight-model knob row (B2) is gone from the module, and the Meta row's right-click cycle (B3) was
+    removed (`29fc5b0e1`). A right-click on a Meta icon does nothing now; that is correct.
+  - OWNED GREY SHOWS IN THE ULTIMATE ROW ONLY. The Daemon Slayer and Meta rows leave owned items out.
+  - SWAP CANNOT APPEAR (S144-G-229). The route marks an unowned item "swap" only if a sell or swap action
+    names it, and those actions only ever name items you own.
+  - PART DOES NOT MEAN "PART BUILT" (S144-G-229). It lights only if the plan lists a component of something
+    you already own. Owning a component shows the count and ring, never PART.
+  - THE NEXT BAND AND THE CYAN OUTLINE ARE TWO DIFFERENT ANSWERS. The outline is the first unowned icon;
+    NEXT is the build plan's own choice. Do not grade one against the other.
+  Measured, real engine on a private port: 12 champions, SR, level 11, no live enemies, six inventories each:
+  empty, one component, and 1, 2, 3 and 6 items (72 cases). Owned items were in the Daemon Slayer or Meta row in 0 cases, SWAP and
+  PART in 0. Below six items NEXT was in the Daemon Slayer row in 59 of 60 cases, on the
+  outlined icon in 28. With six items both rows were empty in all 12. Forcing sell and swap actions
+  through the route (23 of 32 ticks had one) still gave no "swap".
+  Drawn headless on the overlay page at 1920x1080 and 2560x1440 (`ovscale=1.3333`): the three rows, the
+  grey with its check mark, the outline, the NEXT band, the count and the ring all paint, and every icon
+  is the top element under its own centre.
+  Run these in one SR game, overlay up. Read the rows in the overlay page console at each step:
+  `[...document.querySelectorAll('#am-build-body .bm-row[aria-label]')].map(r => r.getAttribute('aria-label') + ': ' + [...r.querySelectorAll('.bm-strip > *')].map(c => [(c.querySelector('img') || {alt: c.textContent}).alt, c.matches('.bm-owned') && 'OWNED', c.matches('.bm-next') && 'OUTLINE', (c.querySelector('.bm-state') || {}).textContent, (c.querySelector('.bm-pip') || {}).textContent].filter(Boolean).join(' ')).join(' | '))`
+  (ROWS, for B2 and C5) with three items or fewer: PASS iff Daemon Slayer, Meta Build and Ultimate Build are
+  all on screen over the game with item icons in them, matching the printout, and no icon is cut off. If
+  a row is still empty 10 s after the overlay opened, that is FAIL.
+  (COUNT, for B3) buy one component of an item in any row, one its recipe lists once (B. F. Sword for
+  Infinity Edge). PASS iff that icon then shows 1 over the recipe's number of parts, with a partly
+  filled ring. Do not use a part listed twice: one Dagger reads 2/3 on Phantom Dancer, a known miscount
+  (S144-T-2999).
+  (OWNED, for B3) finish an item that is in the Ultimate row. PASS iff it turns grey with a check mark and
+  moves to the left end there, and leaves the other two rows. If no item you finish is in that row,
+  INCONCLUSIVE.
+  (NEXT, for C5) PASS iff at some reading the band is readable on one icon, and never on more than one. No band in
+  a reading is INCONCLUSIVE, not FAIL.
+  EVIDENCE CONTRACT: the P1 body with fetch time, mode and game_time, the printout, and what was seen on the
+  screen at that moment. SUBSTITUTION: the printout reads the page, not the screen, so it never closes a
+  check alone. The page runs had no game and no shell window, and the engine runs had no live enemies.
 - **G2-32** `[NEW ROW 2026-07-18]` RM-05 round-2 drag/move system live-verify (LEDGER 914 S2,
   `14a5ccc5`; `web/js/lib/overlay_layout.js` - `_effectiveXY` drag origin + window-level pointer
   capture + handle-only border hit-test, `_clampXY` semantics preserved). Verify EACH panel, including
