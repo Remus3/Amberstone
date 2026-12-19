@@ -73,7 +73,7 @@ b152ced1c4f92b9bc46e74059d102c728fa57dacb3415f6d853107cc41dad850  web/js/panels/
 
 379c1b7ac13da745a01ed54f94bc701b65e3b46aa8e31a32812be48bcb91c8ee  web/js/panels/objective_gauges.js
 
-c76ed3cf4942c389b07de61a26beb3cff66a8c6d403e34a6293cdfbea21d055a  web/js/panels/op_score.js
+8c896a6b37bd0bdffc5e17e9b8fd423ffc779eb1a9f1891bea253146b72fd86c  web/js/panels/op_score.js
 
 86db6bb98ad7d498b2f3fe572b3142311863236a87d77874e912f277cafdf734  web/js/panels/ops_panels.js
 
@@ -83,7 +83,7 @@ c76ed3cf4942c389b07de61a26beb3cff66a8c6d403e34a6293cdfbea21d055a  web/js/panels/
 
 5544aacc03f8a276d07f0a3108f54f4ce6c6dc39587f8e3a714fe81e642bab4c  web/js/panels/patch_impact.js
 
-919d0f4fe8a122f3e1bfe46a55d6e03e12f8d18df3a98f1123e431d188ccbd11  web/js/panels/perf_curve.js
+8d8e4b25927cedcb2cf85394217c8e68256409cba980447d3359a971c6ac93cd  web/js/panels/perf_curve.js
 
 eceb56442c8786084eb4cab6094904e4c543ea18667495655c318602d18a36f0  web/js/panels/personal_build.js
 

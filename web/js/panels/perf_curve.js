@@ -49,7 +49,8 @@ let _sig = '';
 let _mode = 'aram';
 let _metric = 'gold';
 
-// SVG geometry (unitless; CSS scales responsively).
+// SVG geometry (unitless). The plot area stretches to its CSS box; the axis
+// labels stand outside it, so nothing scales them (S144-U-1058).
 const VB_W = 600;
 const VB_H = 210;
 const PAD_L = 46;
@@ -270,19 +271,22 @@ function _svg(minutes) {
   // The axis labels ("25.0k", "0:00") are painted only: the img's name
   // carries the range and the hidden list the values (S144-U-400).
   return (
-    `<svg class="pf-svg" viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="none" ` +
+    `<svg class="pf-svg" ` +
     `role="img" aria-label="Average ${_esc(_unit())} per minute, wins vs losses, ` +
     `from ${Math.max(0, Math.floor(xMin))} to ${_esc(_minutesWords(Math.floor(xMax)))}">` +
+    `<svg class="pf-plot" viewBox="${PAD_L} ${PAD_T} ${PLOT_W} ${PLOT_H}" ` +
+    `preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">` +
     `<line class="pf-axis" x1="${PAD_L}" y1="${yTop}" x2="${PAD_L}" y2="${yBot}"></line>` +
     `<line class="pf-axis" x1="${PAD_L}" y1="${yBot}" x2="${PAD_L + PLOT_W}" y2="${yBot}"></line>` +
     `<line class="pf-grid" x1="${PAD_L}" y1="${yMid.toFixed(1)}" x2="${(PAD_L + PLOT_W).toFixed(1)}" y2="${yMid.toFixed(1)}"></line>` +
     (lossPts ? `<polyline class="pf-line pf-line-loss" points="${lossPts}"></polyline>` : '') +
     (winPts ? `<polyline class="pf-line pf-line-win" points="${winPts}"></polyline>` : '') +
-    `<text class="pf-ylab" aria-hidden="true" x="4" y="${(yTop + 4).toFixed(0)}">${_esc(_fmtVal(yMax))}</text>` +
-    `<text class="pf-ylab" aria-hidden="true" x="4" y="${(yMid + 4).toFixed(0)}">${_esc(_fmtVal(yMax / 2))}</text>` +
-    `<text class="pf-ylab" aria-hidden="true" x="4" y="${yBot.toFixed(0)}">0</text>` +
-    `<text class="pf-xlab" aria-hidden="true" x="${PAD_L}" y="${(VB_H - 8).toFixed(0)}">0:00</text>` +
-    `<text class="pf-xlab pf-xlab-end" aria-hidden="true" x="${(PAD_L + PLOT_W).toFixed(0)}" y="${(VB_H - 8).toFixed(0)}">${_esc(_fmtMmSs(xMax))}</text>` +
+    `</svg>` +
+    `<text class="pf-ylab" aria-hidden="true" x="-6" y="0%" dy="0.35em">${_esc(_fmtVal(yMax))}</text>` +
+    `<text class="pf-ylab" aria-hidden="true" x="-6" y="50%" dy="0.35em">${_esc(_fmtVal(yMax / 2))}</text>` +
+    `<text class="pf-ylab" aria-hidden="true" x="-6" y="100%" dy="0.35em">0</text>` +
+    `<text class="pf-xlab" aria-hidden="true" x="0%" y="100%" dy="1.4em">0:00</text>` +
+    `<text class="pf-xlab pf-xlab-end" aria-hidden="true" x="100%" y="100%" dy="1.4em">${_esc(_fmtMmSs(xMax))}</text>` +
     `</svg>`
   );
 }

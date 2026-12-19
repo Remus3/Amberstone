@@ -70,7 +70,8 @@ const _DEFAULT_MIN_GAMES = 5;
 let _sig = '';
 let _mode = 'aram';
 
-// SVG geometry (unitless; CSS scales responsively).
+// SVG geometry (unitless). The plot area stretches to its CSS box; the axis
+// labels stand outside it, so nothing scales them (S144-U-1058).
 const VB_W = 600;
 const VB_H = 210;
 const PAD_L = 46;
@@ -210,18 +211,21 @@ function _svg(minutes) {
   const yBot = PAD_T + PLOT_H;
   const yMid = PAD_T + PLOT_H / 2;
   return (
-    `<svg class="op-svg" viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="none" ` +
+    `<svg class="op-svg" ` +
     `role="img" aria-label="composite OP-Score per minute, wins vs losses">` +
+    `<svg class="op-plot" viewBox="${PAD_L} ${PAD_T} ${PLOT_W} ${PLOT_H}" ` +
+    `preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">` +
     `<line class="op-axis" x1="${PAD_L}" y1="${yTop}" x2="${PAD_L}" y2="${yBot}"></line>` +
     `<line class="op-axis" x1="${PAD_L}" y1="${yBot}" x2="${PAD_L + PLOT_W}" y2="${yBot}"></line>` +
     `<line class="op-grid" x1="${PAD_L}" y1="${yMid.toFixed(1)}" x2="${(PAD_L + PLOT_W).toFixed(1)}" y2="${yMid.toFixed(1)}"></line>` +
     (lossPts ? `<polyline class="op-line op-line-loss" points="${lossPts}"></polyline>` : '') +
     (winPts ? `<polyline class="op-line op-line-win" points="${winPts}"></polyline>` : '') +
-    `<text class="op-ylab" x="4" y="${(yTop + 4).toFixed(0)}">100</text>` +
-    `<text class="op-ylab" x="4" y="${(yMid + 4).toFixed(0)}">50</text>` +
-    `<text class="op-ylab" x="4" y="${yBot.toFixed(0)}">0</text>` +
-    `<text class="op-xlab" x="${PAD_L}" y="${(VB_H - 8).toFixed(0)}">0:00</text>` +
-    `<text class="op-xlab op-xlab-end" x="${(PAD_L + PLOT_W).toFixed(0)}" y="${(VB_H - 8).toFixed(0)}">${_esc(_fmtMmSs(xMax))}</text>` +
+    `</svg>` +
+    `<text class="op-ylab" x="-6" y="0%" dy="0.35em">100</text>` +
+    `<text class="op-ylab" x="-6" y="50%" dy="0.35em">50</text>` +
+    `<text class="op-ylab" x="-6" y="100%" dy="0.35em">0</text>` +
+    `<text class="op-xlab" x="0%" y="100%" dy="1.4em">0:00</text>` +
+    `<text class="op-xlab op-xlab-end" x="100%" y="100%" dy="1.4em">${_esc(_fmtMmSs(xMax))}</text>` +
     `</svg>`
   );
 }

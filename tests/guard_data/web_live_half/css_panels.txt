@@ -75,7 +75,7 @@ d39d82614c58abe71c0917c39a0345afe97f041bc51f94ba9df2342b689e381d  web/css/panels
 
 c2e6568ed4fa73b19548d185371a25132d91257735d80ca230cb9acd01bb1e88  web/css/panels/objective_gauges.css
 
-fd18e621e025d8e2d82a1720acda3ff39f3dfbefeefaf9fbfdf547b467c0f7cb  web/css/panels/op_score.css
+b9598abd73a2a39f9bfd83d2a1e8968891d8d4e07828471380dfbfb144ab1913  web/css/panels/op_score.css
 
 d76c3062504d3d09a25a845373a5cf86b102e4bbf85d9405719a171706008271  web/css/panels/ops_panels.css
 
@@ -85,7 +85,7 @@ ad306d4a15fb282d9a9da006fb7ef0d9fede68fc44c5974c0c9a6fa7e004a948  web/css/panels
 
 eaec5bc1f984bbdfe64bbaa52661829445c4fd8286e5d3573aa550fa4b0fb82c  web/css/panels/patch_impact.css
 
-1c55e0b85eeca522c9667959f24166795fe3b4c18b3aba88f8c8e70616896300  web/css/panels/perf_curve.css
+882d57d4bed3342f9c8f13097808be40642a5faede8778fc7d863ec306ac3d09  web/css/panels/perf_curve.css
 
 77e6162c14fc0a8cc4cc1bf272a69069071c19a71a92307d471c67306aa01751  web/css/panels/personal_build.css
 

@@ -9902,3 +9902,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, SR and ARAM at fourteen widths from 1920 to 320, old against new): STRUCTURE - no box outside the two drawings moved or changed size, no sideways scroll, no page error; the two power curves still start and end 4 px from the pane's edge, and at 1920 the power curve shows no visible difference. TYPOGRAPHY - no font size changed. HIT-TARGETS - the charts hold no control. ASCII - none added. HIERARCHY - no colour or weight changed.
 - Guard: tests/snapshot_panels/test_sparkline_true_at_every_width_s144u1057.py. tests/snapshot_panels/test_active_match_spike_now_marker.py and web/js/panels/spike_curve.test.mjs read the new plot box.
 - Reverses if: the power curve shows a shape inside the stretched box.
+
+### S144-U-1058 (s144 uiux cycle 982, 2026-12-18) - the axis labels of the Game Flow and OP Score charts are 16 px at every window width
+
+- Filed in cycle 981, measured again here.
+- Defect (headless, ui_mock, both tabs): each chart was one drawing stretched to the pane, labels and lines with it. The labels were 38.5 px at 1920, 16.9 at 923, 7.3 at 480 and 3.9 at 320, beside a 16 px legend. The curve was 7.4 px thick at 1920 and 0.8 px at 320. At 320 px the plot was 51 px tall.
+- Fix: web/js/panels/perf_curve.js and op_score.js draw the curve in an inner box that stretches, with the labels outside it. web/css/panels/perf_curve.css and op_score.css give the labels `--fs-xs` and keep the lines at their width (`vector-effect: non-scaling-stroke`).
+- Ruling: the labels are 16 px, the size of the legend under the chart. The "operator-exception" for 13 units in perf_curve.css is gone; it assumed a pane of 600 px or wider.
+- Ruling: the curve is 3 px at every width, the height of the legend's colour marks, and the axis lines are 1 px. At 1920 the win and loss lines stand further apart than at 7.4 px.
+- Ruling: the chart keeps its old height down to 722 px. Under that the plot stays 140 px tall, so the curve can still be read.
+- Cost: the chart is taller in a narrow window, and the text under it moves down by the same amount: 2 px at 640, 58 at 480, 86 at 400, 100 at 360 and 114 at 320.
+- The inner box is hidden from screen readers. Without that they met a second image with no name.
+- 5-phase audit (headless, both tabs at fourteen widths from 1920 to 320, old against new): STRUCTURE - nothing outside the chart moved sideways or changed width, and nothing moved at all from 1920 to 722; no sideways scroll, no page error. TYPOGRAPHY - the five labels went to 16 px, no other size changed. HIT-TARGETS - the charts hold no control. ASCII - none added. HIERARCHY - from about 960 px up the labels were larger than the 18 px tab names above them; now they are smaller at every width.
+- Filed, S144-U-1060: the win probability chart on the PGR AI Analysis tab stretches sideways only, so its labels and dots are distorted.
+- Guard: tests/snapshot_panels/test_build_insights_chart_labels_readable_s144u1058.py. tests/snapshot_panels/test_perf_curve_values_spoken.py now measures the chart card, because the labels stand in the drawing's margins.
+- Reverses if: the operator asks for larger axis labels at 1920.

@@ -1,8 +1,6 @@
 /* Build Insights "OP Score" tab - per-interval composite performance score
  * (core.op_score_curve over the local rewind corpus). Tokens per
- * docs/UI_SCALE_SPEC_V2.md v2.1; ASCII only; no hardcoded px below --fs-xs
- * (SVG chart-glyph font-sizes are user units inside a scaled viewBox, not
- * DOM type - same convention as perf_curve.css). */
+ * docs/UI_SCALE_SPEC_V2.md v2.1; ASCII only; no hardcoded px below --fs-xs. */
 
 #bi-opscore-mount .op-controls {
   display: flex;
@@ -47,17 +45,29 @@
   box-shadow: var(--focus-ring);
 }
 #bi-opscore-mount .op-chart {
+  container-type: inline-size;
   width: 100%;
   background: var(--surface-3, #1c1c24);
   border: 1px solid var(--border-soft, #2a2a35);
   border-radius: var(--panel-radius-sm, 10px);
   padding: var(--space-3, 12px);
 }
+/* S144-U-1058: this box is the plot area alone. The axis labels stand in its
+ * margins, outside the stretched .op-plot, so they are 16 px at every width
+ * (they were 3.9 px in a 320 px window and 38.5 px at 1920). With its
+ * margins the chart keeps the old 600 x 210 shape until that gets too flat
+ * to read. Guard: tests/snapshot_panels/
+ * test_build_insights_chart_labels_readable_s144u1058.py. */
 #bi-opscore-mount .op-svg {
-  width: 100%;
-  height: auto;
   display: block;
+  width: calc(100% - 36px);
+  height: max(140px, calc(35cqi - 36px));
+  margin: 8px 0 28px 36px;
+  overflow: visible;
 }
+#bi-opscore-mount .op-plot { overflow: visible; }
+/* The plot stretches; its lines do not. */
+#bi-opscore-mount .op-plot > * { vector-effect: non-scaling-stroke; }
 #bi-opscore-mount .op-axis { stroke: var(--border-soft, #2a2a35); stroke-width: 1; }
 #bi-opscore-mount .op-grid {
   stroke: var(--border-soft, #2a2a35);
@@ -65,17 +75,18 @@
   stroke-dasharray: 3 4;
   opacity: 0.6;
 }
-#bi-opscore-mount .op-line { fill: none; stroke-width: 2.5; }
+#bi-opscore-mount .op-line { fill: none; stroke-width: 3; }
 #bi-opscore-mount .op-line-win  { stroke: var(--signal-good, #6ec977); }
 #bi-opscore-mount .op-line-loss { stroke: var(--signal-bad, #ff5050); }
 #bi-opscore-mount .op-ylab,
 #bi-opscore-mount .op-xlab {
-  font-size: 13px;
+  font-size: var(--fs-xs, 16px);
   /* S144-U-205: --text-faint was 3.64-3.94:1 on the chart's --surface-3,
-   * under AA wherever the label renders under large-text size (923 px). */
+   * under AA. */
   fill: var(--text-dim, #9ca3af);
   font-variant-numeric: tabular-nums;
 }
+#bi-opscore-mount .op-ylab,
 #bi-opscore-mount .op-xlab-end { text-anchor: end; }
 #bi-opscore-mount .op-legend {
   display: flex;
