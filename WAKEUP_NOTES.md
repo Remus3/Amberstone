@@ -2,6 +2,14 @@
 
 ---
 
+# 2026-12-18 - session 199: s197 reds fixed forward, hosted-CI reds fixed, PR #40 re-applied (LEDGER 2143 / 2144)
+
+- Landed RM-2208..RM-2213, RM-2219, RM-2221, RM-2223, RM-2224; pyyaml 6.0.5 + pytest-xdist 3.9.0 (Dependabot #40 re-applied by operator commit); full suite now runs in 6 CI shards. s199's own /done never wrote the hand-off; this one did.
+- What's next: read the CI of this /done push (RM-2036 closes after 3 hosted full runs, every shard under 76 min); first RC launch; MF-5 read after 2026-12-19.
+- Do NOT redo: the CI read of 7b1a5af560 or the RM-2210..RM-2213 triage. Dev Playwright 1.59 vs CI 1.66 is RM-2225.
+
+---
+
 # 2026-12-17 - session 198: s197 CI read, four reds filed (LEDGER 2142)
 
 - Read push ci 50034234926 (1 red) and dispatch 50034256033 (3 reds) on 633fefc65b; filed RM-2210..RM-2213; nothing fixed. bot_merge_check clean; inbox empty of orders. ROADMAP closed rows relocated (96 to 89.8 percent).
@@ -16,11 +24,3 @@
 - Lanes run under rotator pid 19880 since 2026-12-17 03:56; ds stays halted by the operator. The lane driver syncs by merge, never by rebase. run_lane.ps1 refuses to start a worker while core.hooksPath is off.
 - What's next: read this /done push CI and the full dispatch; first RC launch on the landed code; the MF-5 read after 2026-12-18 and 12-19.
 - Do NOT redo: the landing. Land later true-audit work by cherry-pick of commits after 8b16158a9f only. Never drop stash 04c8001ba6 (its stash number moves as lanes stash).
-
----
-
-# 2026-12-14 - session 196: lane wind-down (operator order) + nightly fix (LEDGER 2140)
-
-- Lanes stopped per lane (queue draining via watcher pid 4732); lane branches not landed (743 commits, needs a dedicated landing session). Nightly red RM-2207 fixed (stale WAKEUP line cite). F3 WIP in stash@{0}.
-- What's next: read this /done push CI; adopt FLEET KIT v38 (MAIN ORDER 2026-12-13-1550, RM-2206); RM-2205 readout; landing session.
-- Do NOT redo: the wind-down; never drop stash@{0}; never answer MAIN's answer.
