@@ -192,8 +192,20 @@ def _report(root: Path) -> dict:
     return json.loads((root / "r.json").read_text(encoding="ascii"))
 
 
+def _needs_xdist(workers: tuple) -> None:
+    """A `-n` run needs pytest-xdist. docs-guards installs a deliberately small
+    set without it (requirements-docs-guards.in), so there pytest answers `-n`
+    with a usage error and no output (run 50254756809, 2026-12-18: both
+    workers1 params red). The serial params still run there and the xdist ones
+    run in ci.yml, whose requirements-ci.txt pins pytest-xdist. Called inside
+    the test: a module-level importorskip would skip every test in the file."""
+    if workers:
+        pytest.importorskip("xdist", reason="pytest-xdist absent - ci.yml installs it, docs-guards does not")
+
+
 @pytest.mark.parametrize("workers", [(), ("-n", "2", "--dist", "loadfile")])
 def test_real_shards_union_to_the_full_collection(tmp_path, workers):
+    _needs_xdist(workers)
     root = _project(tmp_path, {f"tests/test_m{i}.py": f"def test_a(): pass\ndef test_b{i}(): pass\n"
                                for i in range(5)})
     # Untracked: no shard owns it, so every shard must run it.
@@ -214,6 +226,7 @@ def test_real_shards_union_to_the_full_collection(tmp_path, workers):
 
 @pytest.mark.parametrize("workers", [(), ("-n", "2", "--dist", "loadfile", "--max-worker-restart=0")])
 def test_a_session_timeout_is_red_and_counts_what_never_ran(tmp_path, workers):
+    _needs_xdist(workers)
     body = "import time, pytest\n@pytest.mark.parametrize('i', range(40))\ndef test_s(i): time.sleep(0.3)\n"
     root = _project(tmp_path, {"tests/test_a.py": body, "tests/test_b.py": body})
     done = _run(root, "tests", "--rc-suite-report=r.json", "--session-timeout=2", *workers)
