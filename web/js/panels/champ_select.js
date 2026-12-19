@@ -4016,8 +4016,9 @@ function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId,
       <div class="${cls}" data-page-id="${escHtml(pid)}" role="button" tabindex="0"
            aria-pressed="${isSelected ? "true" : "false"}" aria-label="${escHtml(label)}"${ttAttr}>
         ${icon ? `<img class="csv-rune-side-icon" src="${escHtml(icon)}" onerror="this.style.display='none'" alt="">` : '<span class="csv-rune-side-icon"></span>'}
-        <span class="csv-rune-side-name">${escHtml(ks)}${treeTxt ? ` <span class="csv-rune-side-tree">${escHtml(treeTxt)}</span>` : ""}</span>
+        <span class="csv-rune-side-name">${escHtml(ks)}</span>
         ${star}
+        ${treeTxt ? `<span class="csv-rune-side-tree">${escHtml(treeTxt)}</span>` : ""}
       </div>`;
   }).join("");
   return `

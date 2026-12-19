@@ -10401,3 +10401,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not covered: at 360 px the next verdict was 2 px taller, and at 320 px it was 30 px shorter, because its sentence wraps to another number of lines.
 - Guard: tests/snapshot_panels/test_comp_verdict_is_for_this_comp_s144u1113.py.
 - Reverses if: the verdict comes with the champ-select state.
+
+### S144-U-1106 (s144 uiux cycle 1023, 2026-12-19) - the rune rail ends in its card and shows every name whole
+
+- Defect 1, measured headless in SR, ARAM and Arena: once the rune pages were in, the rail beside the build list ran past the My Pick card at 360 px (93 px) and 320 px (133 px), with its "Save as default" button. A page's name never wrapped, so it set the width of the rail.
+- Defect 2, same probe: from 721 px up, the design size included, a page's name had 140 px of the 297 that "Lethal Tempo Precision / Domination" needs. The trees were cut away, so two pages with one keystone read the same.
+- Fix (web/js/panels/champ_select.js, web/css/panels/champ_select_view.css, web/css/panels/draft_score.css): a page's trees stand on a line of their own under the keystone, the rail is 224 px instead of 200, and a keystone too long for its line wraps between words. Both lines start at the left; they were centred, so no two rows lined up. The waiting rows hold the new height.
+- Ruling: the trees are what tells two pages of one keystone apart, so they are never cut. Alternative: one line and a tooltip, which needs a hover for each page and does not exist on a touch screen.
+- Ruling: 224 px is the least width that holds "Domination / Inspiration" (195 px) on one line. The 28 keystone and tree sets in data/champion_loadouts.json were measured.
+- Cost: a page is 55 px tall instead of 42. Beside the build list this moves nothing with the usual two or three pages, because the list is the taller column. At 720 px and under, where the rail stands below the list, the card is 26 px taller in SR and 40 in ARAM and Arena. Near 800 px a build path wraps sooner and the card is 25 px taller.
+- 5-phase audit (headless, three modes, 13 sizes from 2560x1300 to 320x800): STRUCTURE - the rail ends inside the card, no sideways scroll, nothing moves as the usual pages land. TYPOGRAPHY - 18 and 16 px, unchanged; no word cut or split, also with the WCAG 1.4.12 text spacing (four sizes). HIT-TARGETS - a page is 55 px tall, the button 42. ASCII - none added. HIERARCHY - the keystone stays larger and brighter than its trees.
+- Not covered: four pages with a two-line keystone among them make the rail taller than the list in ARAM and Arena, so the card under it moves once as they land (35 px on the mock).
+- Guard: tests/snapshot_panels/test_rune_rail_shows_names_whole_s144u1106.py. test_champ_select_narrow_reflow.py now pins 224 px.
+- Reverses if: the rail leaves the build row, or a page gets a short name for its trees.

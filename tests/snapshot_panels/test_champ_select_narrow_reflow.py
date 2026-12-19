@@ -390,7 +390,8 @@ def test_layout_is_unchanged_above_the_line(wide, mode, size):
     assert r["grid"] == (3 if size[0] > 1200 else 1), (mode, size, r["grid"])
     b = r["builds"]
     assert b is not None and b["rail"] is not None, (mode, size, b)
-    assert abs(b["rail"]["w"] - 200) < 0.5, (mode, size, b)
+    # 224 px from S144-U-1106 on: the longest pair of trees fits one line.
+    assert abs(b["rail"]["w"] - 224) < 0.5, (mode, size, b)
     assert b["rail"]["l"] >= b["list"]["r"] - 0.5, (mode, size, b)
     assert r["pathRows"] or mode == "aram", (mode, size)
     for row in r["pathRows"]:

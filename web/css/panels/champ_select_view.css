@@ -2076,13 +2076,13 @@
       minmax(max(96px, calc((100% - 13px) / 3)), 1fr));
   }
   #view-champ-select .csv-augment-slot { min-width: 0; }
-  /* The build list and the 200 px rune side rail share one flex row; the
+  /* The build list and the rune side rail share one flex row; the
    * rail drops under the builds when both do not fit (it held the builds
    * column to 14 px at 320) and then spans the line. */
   #view-champ-select .csv-builds-row { flex-wrap: wrap; }
   #view-champ-select .csv-rune-side {
-    flex: 1 0 200px;
-    width: auto;
+    flex: 1 1 224px;
+    min-width: 0;
   }
   /* A build path's six item icons wrap rather than run past the row. */
   #view-champ-select .csv-build-path-items,
@@ -2604,8 +2604,7 @@
   min-width: 0;
 }
 .csv-rune-side {
-  flex: 0 0 auto;
-  width: 200px;
+  flex: 0 0 224px; /* the longest pair of trees on one line */
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2658,9 +2657,11 @@
   gap: 3px;
 }
 .csv-rune-side-opt {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
+  column-gap: 6px;
+  text-align: left;
   min-height: var(--hit-min, 42px);
   padding: 3px 5px;
   background: var(--surface-2);
@@ -2681,29 +2682,24 @@
   border-color: var(--warn);
 }
 .csv-rune-side-icon {
-  flex: 0 0 auto;
   width: 26px; height: 26px;
   border-radius: 50%;
   object-fit: cover;
   background: var(--canvas);
 }
 .csv-rune-side-name {
-  flex: 1 1 auto;
-  min-width: 0;
+  grid-column: 2;
   font-size: var(--fs-sm, 18px);
   font-weight: 600;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .csv-rune-side-tree {
+  grid-column: 1 / -1;
   font-size: var(--fs-xs, 16px);
   font-weight: 500;
   color: var(--dim);
 }
 .csv-rune-side-star {
-  flex: 0 0 auto;
   font-size: var(--fs-sm, 18px);
   font-weight: 700;
   color: var(--warn);

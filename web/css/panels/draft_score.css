@@ -167,8 +167,8 @@
 @media (max-width: 480px) {
   .csv-path-due { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
 }
-/* One rune page. */
-.csv-rune-side-due { min-height: var(--hit-min); }
+/* One rune page: a 26 px icon line, a line of trees, 10 px of edge. */
+.csv-rune-side-due { min-height: calc(36px + 1.2 * var(--fs-xs)); }
 /* The ordered sequence: its line stands in the room of six item chips. */
 .csv-boseq-due { display: inline-grid; align-items: center; }
 .csv-boseq-due > span { grid-area: 1 / 1; }
