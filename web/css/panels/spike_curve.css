@@ -130,6 +130,17 @@
   background: var(--signal-bad, #E84057);
 }
 
+/* S144-U-1063: Windows High Contrast removes the fill, which was the whole
+ * meaning of a cell. There, each cell says its word after its letter.
+ * The words are the hover title's (spike_curve.js _PHASE_COLOR).
+ * Guard: tests/snapshot_panels/test_strength_strip_in_high_contrast_s144u1063.py. */
+@media (forced-colors: active) {
+  .spike-curve-container .spk-phase::after { white-space: nowrap; }
+  .spike-curve-container .spk-phase-green::after { content: "\a0strong"; }
+  .spike-curve-container .spk-phase-yellow::after { content: "\a0 even"; }
+  .spike-curve-container .spk-phase-red::after { content: "\a0weak"; }
+}
+
 /* Legend chip - tiny inline marker so the operator knows which line is
  * which without hovering. Rendered as a sibling caption row above the
  * SVG when the chrome is desired; the default is no legend (40px is

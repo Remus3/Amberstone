@@ -9956,3 +9956,13 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Drawn by the panels' own code in the guard, because no ui_mock page shows them: the rating dial, the damage donut, the power curve and the DPS scaling line.
 - Guard: tests/snapshot_panels/test_chart_marks_in_high_contrast_s144u1062.py.
 - Reverses if: browsers start to repaint SVG marks in High Contrast themselves.
+
+### S144-U-1063 (s144 uiux cycle 986, 2026-12-18) - the strength strip says its words in Windows High Contrast
+
+- Filed in cycle 985. The E, M and L cells under the Active Match power curve say strong, even or weak by a green, yellow or red fill. High Contrast removes the fill, so all six cells looked the same and the word was in the hover title only.
+- Fix, web/css/panels/spike_curve.css: with forced colors on, each cell shows its word after its letter, such as "E strong". Nothing changes with forced colors off.
+- Ruling: words, not a pattern or a fill level. A cell is 68 px wide or more at a 320 px window and the longest word measured 40 px, so the word fits, and a pattern would need a legend. The test browser draws each letter as a box, so the width is its own and the letter shapes were not seen.
+- 5-phase audit (headless, forced colors on, both palettes, 1920, 923, 480 and 320 px wide): STRUCTURE - the strip and the pane keep their height, and no cell overflows. TYPOGRAPHY - the word takes the letter's 11 px, the strip's standing exception. HIT-TARGETS - nothing here is clicked. ASCII - none added. HIERARCHY - letter and word are the system text colour, centred in the cell.
+- Sibling sweep: text whose look differs by hue was listed on the S144-U-1047 page cases with forced colors off. No other text there needs its hue to be understood: the words, signs or numbers already differ, or the pick has its own mark.
+- Guard: tests/snapshot_panels/test_strength_strip_in_high_contrast_s144u1063.py.
+- Reverses if: the cells show their words in every theme.
