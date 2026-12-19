@@ -187,6 +187,9 @@ stays OPEN; no count moved.
 G4-15 got an AGE CHECK and a per-game card on 2026-11-06 (s144 lane gated cycle 91: the in-game
 surface is the overlay, not the dashboard, since 2026-06-27; champ select stays on the companion); it
 is standing and never closes; no count moved.
+G2-36 was tagged BLOCKED ON WIRING and the G7-04 glance marked not takeable on 2026-12-19 (s144 lane
+gated cycle 306: both ask for a panel inside the coaching grid, which no view and not the overlay
+shows); both stay OPEN; no count moved.
 The 2026-08-12 `hz_choice_shadow` game_id row was filed as a SECOND "G3-14"; it is G3-16 since
 2026-10-24 and, like G6-04, was never in the 111 (its commit `0dc5dbd0d` did not touch this line).
 G5-11 (the focus-board Arena team layout, filed 2026-10-27 by s144 lane gated cycle 11) was never in
@@ -2964,6 +2967,27 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
 - **G2-36** (was B1) Build-chooser pushes correct runes/items/spells MID-GAME to LCU (3-variant +
   Experimental row). RENDER + generic-build path confirmed 2026-07-04 (Zilean support); the mid-game
   LCU PUSH LOG LINE is still owed - no push line captured in any drain. SOURCE: LEDGER 779.
+  **BLOCKED ON WIRING (lane 9 PREP s144 cycle 306, 2026-12-19, source read at `6d36153f3`; S144-G-222;
+  no game up; NOT a tick, not struck). Do not spend a game on this row: the build row it tells you to
+  click is never on screen.** (1) WHY: the switcher (`#ib-builds-block` in `#item-build`) sits in the
+  top-level `.coaching-grid` of `web/index.html`. `web/css/panels/header.css` sets that grid
+  `display: none` for all 12 `VIEW_IDS`, and `web/css/overlay.css` hides `.coaching-grid > .panel` in
+  the overlay shell. Same class as the augment block (s189-S4) and RM-2189. (2) MEASURED headless on
+  the real page at 1920x920 with a stubbed two-build list: for `sr`, `aram` and `brawl`, the two rows
+  are in the DOM in every one of the 12 views and neither has a layout box; a real click in Active
+  Match times out and no `/api/loadout/apply` request is sent. The overlay (`sr`, `aram`) gives no box
+  either. CONTROL: with the hiding lifted, both rows get a box and the same row's click sends
+  `push_items: true`, so the chooser code works and only its place is wrong. (3) THE 2026-07-04 "RENDER
+  confirmed" above is not evidence for this panel: Active Match already hid the `main` element that
+  held the grid (`3aba502a4`, 2026-05-10), the rows threw a ReferenceError on every render until `6957f98b1`
+  (2026-11-15), and LEDGER 779's one B1 phrase is "Zilean support -> DS generic build,
+  correct-by-construction". (4) EFFECT ON THE CHECK BELOW: nobody can click, so it would read
+  `NO_PUSH`, which the predicate grades FAIL. That would be a false FAIL on a push that was never
+  asked for. UNBLOCKS WHEN the chooser is moved to a view that shows it, or the row is retired with
+  the panel (a build or product call, not live work). FIRST STEP of any later drain, before the click:
+  `[...document.querySelectorAll('#ib-build-list .cs-build-row')].filter(r => r.getClientRects().length).length`
+  in the page the operator is looking at must be 2 or more; 0 = still BLOCKED, record it, no verdict.
+  Never click a hidden row from script to get the line: that proves the queue, not the switcher.
   **READY (lane 9 PREP s144 cycle 41, source read at `946280252`; NOT a tick).** Four measured facts
   shape the check. (1) The mid-game push is ITEMS ONLY by design, so "runes/items/spells MID-GAME"
   overstates the row: the in-game switcher (`web/js/panels/item_build.js` `_ibMaybeRenderBuilds` ->
@@ -2985,8 +3009,9 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `brawl` (`_ibMaybeRenderBuilds`).
   PROBE (read-only; `tools/gated_g236_loadout_push.py`, tests `tests/test_gated_g236_loadout_push.py`):
   in game, save `curl -sk https://127.0.0.1:8888/api/state` to gitignored `s1.json`; click a build
-  row in ITEM BUILD (`_ibOnRowClick` clears the applied key, so any row click pushes, but a click
-  while the panel reads `pushing...` is dropped); wait 5 s (the agent drains every 0.5 s,
+  row in ITEM BUILD (`_ibOnRowClick` clears the applied key, so any row click pushes; since
+  `6957f98b1` a click on another row while the panel reads `pushing...` is sent when that push
+  settles, no longer dropped); wait 5 s (the agent drains every 0.5 s,
   `CMD_INTERVAL`); save the state again to
   `s2.json`; then run `python tools/gated_g236_loadout_push.py log logs/lcu_agent.log --before-state
   s1.json --after-state s2.json --champion "<champion display name>" --json` (if the log rolled over in the
@@ -7748,6 +7773,19 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `max-width: 1280px` block `:579`; `web/css/panels/map_state.css:294` `#stats-view`;
   `core/match_metrics.py:363` `_PAYLOAD_METRIC_MAP`. Zero quoted `xp_to_next` in any tracked non-test
   `.py`, so S144-G-162 (the two "at level" rows) still stands.
+  **THE GLANCE CANNOT BE TAKEN (lane 9 PREP s144 cycle 306, 2026-12-19, source read at `6d36153f3`;
+  S144-G-223; no game up; NOT a tick).** Point (5) SURFACE above is wrong: the `st-*` rows do not show
+  on the companion at any width. `#stats-view` sits in the same `.coaching-grid` as G2-36's chooser,
+  which `web/css/panels/header.css` hides in all 12 `VIEW_IDS` (Active Match since `3aba502a4`,
+  2026-05-10). MEASURED headless, `sr` / `aram` / `arena` / `brawl` fixtures at 1920 and 1280 px wide:
+  all 90 rows are in the DOM, 2 or 3 carry text, and none has a layout box in any view or in the
+  overlay. CONTROL: at 1920 px lifting the grid rule alone shows the rows that carry text; at 1280 px
+  `.panel-adaptation`'s own `max-width: 1280px` hide must be lifted too. So drain card step (3) always reads
+  "nothing visible", which is not a verdict on any producer, and "only the glance closes a mode" means
+  no mode can close today. WHAT A GAME STILL GIVES: steps (1) and (2)'s SENT half
+  (`gated_g704_st_census.py --live`); record it as SENT, never as SURFACES LIVE. UNBLOCKS WHEN the rows
+  are moved to a view that shows them, or a human re-scopes the row to the SENT census (RM-2189 owns
+  the panel audit). The wrong "at level" render (S144-G-162) is equally off screen.
 - **G7-05** (was G5) RC2 P5.1/P5.2 CV laning: accrue `cv_override` rows in
   `data/hz_choice_shadow.jsonl` -> re-run hz_shadow_report WITH the CV layer -> set
   `RC_LANING_CV_SERVED=1` at >=70% agreement (tighten the ~8s stale-chip cache sig in the same flip
