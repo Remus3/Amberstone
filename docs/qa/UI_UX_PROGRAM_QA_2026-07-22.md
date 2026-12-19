@@ -10387,3 +10387,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not covered: at 320 px the words take a line of their own, 26 px, while the save is failing. A change that is still not saved when the page is closed is lost.
 - Guard: tests/snapshot_panels/test_top8_failed_save_s144u1112.py.
 - Reverses if: the route takes one change at a time instead of the whole list.
+
+### S144-U-1113 (s144 uiux cycle 1022, 2026-12-19) - the ARAM comp verdict is about the team on screen
+
+- Defect, reproduced headless on the live poll path: the page kept one comp verdict and drew it until another landed. After the next draft, a champion taken from the bench, a teammate's reroll or a bench change, the banner went on with the last team's advice ("SWAP -> Blitzcrank" while the player was already Blitzcrank) until the new answer landed. When that answer failed, was judged too thin, or was never asked (fewer than three allies known), the old advice stayed.
+- Second defect, same probe: picking a saved build that is drawn as a single row did not repaint the card, so the verdict was not asked again and "VARIANT -> x" stayed after x was picked. A build path row already repainted.
+- Fix (web/js/panels/champ_select.js): the banner and the ringed bench cell draw an answer only for the champion, team and bench it was asked about. Until that answer lands the banner reads "loading..." in the room of the last verdict. Picking a single build row repaints the card, as a path row does.
+- Ruling: advice about another team is worse than no advice, so the banner waits instead of showing the last one. Alternative: keep the old words until the new ones land, which names a champion that may be gone.
+- Ruling: another build picked for the same team keeps the verdict on screen while it is asked again, because the team did not change. The exception is a verdict that asked for the build just picked; that one is done.
+- Ruling: answers are kept for the life of the page, so swapping back to a champion shows its verdict at once and asks nothing.
+- Effect to know: the repaint after a single build row also runs the rune push that follows the build, if the Runes push is on. Before, that push came with the next change in the draft.
+- 5-phase audit (headless, 11 sizes from 1920x920 to 320x800, verdict, waiting and next verdict): STRUCTURE - the bench and the builds do not move down to 480 px, no sideways scroll. TYPOGRAPHY - "loading..." is 16 px. HIT-TARGETS - no control added. ASCII - none added. HIERARCHY - the title stays lit, the waiting word is in the dim text colour.
+- Not covered: at 360 px the next verdict was 2 px taller, and at 320 px it was 30 px shorter, because its sentence wraps to another number of lines.
+- Guard: tests/snapshot_panels/test_comp_verdict_is_for_this_comp_s144u1113.py.
+- Reverses if: the verdict comes with the champ-select state.

@@ -141,6 +141,8 @@ function loadBuilders(byId) {
   // the unknown-champion label (_CSV_UNKNOWN_CHAMP) are read by the bench and
   // both Arena builders, so they come from the source too (this file was red
   // 6 of 10 at the prior lane tip: _CSV_PORTRAIT_FALLBACK not defined).
+  // S144-U-1113: the bench strip asks _csvCompVerdictNow which verdict is
+  // about this comp, so that and its key come from the source too.
   const body = [constLine("_CSV_AUG_TIERS"), constLine("_CSV_ARENA_AUG_PICK"),
     constLine("_CSV_ARENA_NAMELESS"), constLine("_CSV_PORTRAIT_FALLBACK"),
     constLine("_CSV_UNKNOWN_CHAMP"), fnSpan("_csvPosInt"), fnSpan("_csvCellLocked"),
@@ -148,7 +150,8 @@ function loadBuilders(byId) {
     fnSpan("_csvArenaRowsByCell"), fnSpan("_csvArenaCellLocked"),
     fnSpan("_csvArenaTeamLabel"),
     fnSpan("_csChampLabel"), fnSpan("_csChampImg"), fnSpan("_csvIdToken"),
-    fnSpan("_csvAugRoundTier"), fnSpan("_csvBenchHtml"), fnSpan("_csvArenaPaneHtml"),
+    fnSpan("_csvAugRoundTier"), fnSpan("_csvCompVerdictNow"), fnSpan("_csvCompVerdictKey"),
+    fnSpan("_csvBenchHtml"), fnSpan("_csvArenaPaneHtml"),
     fnSpan("_csvRenderEnemiesArena")].join("\n");
   const factory = new Function(
     "escHtml", "CHAMPS", "_csChampName", "_csvCompVerdictHtml", "_CSV_COMPVERDICT",
@@ -158,7 +161,7 @@ function loadBuilders(byId) {
     escHtml, CHAMPS,
     (cid) => (cid && CHAMPS.byId[String(cid)]) || "",
     () => "",
-    { key: "", data: null, inflight: false },
+    { key: "", data: null, want: "" },
     (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""),
     globalThis.document,
     (id) => (typeof id === "string" ? id : ""));

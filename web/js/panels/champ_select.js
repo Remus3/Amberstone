@@ -1116,11 +1116,6 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
     : "";
 
   let extraHtml = "";
-  if (mode === "aram") {
-    // The comp-verdict fetch fires below, once the chooser variants and
-    // the active selection resolve (RM-850).
-    extraHtml = _csvBenchHtml(cs);
-  }
   // Archetype-pick UI removed (LEDGER 823 root cause): the option-button
   // picker let operators write user_cs picks into the shared committed
   // data/cs_archetype_picks.json that the build-order precompute reads, so
@@ -1203,8 +1198,11 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
     // RM-850: it carries the chooser variants + the active variant's bare
     // key, so the engine can recommend a VARIANT and a chooser click
     // (which re-renders) re-requests.
-    _csvFetchCompVerdict(cs, variants,
-      (_activeSel && _activeSel.variant && _activeSel.variant.key) || "");
+    const _activeSelKey =
+      (_activeSel && _activeSel.variant && _activeSel.variant.key) || "";
+    _csvFetchCompVerdict(cs, variants, _activeSelKey);
+    // After the ask, so the banner reads the question it is about.
+    extraHtml = _csvBenchHtml(cs, _activeSelKey);
   }
   _CSV_RUNE_OVERRIDE = _csvRuneOverrideOnBuildChange(
     _CSV_RUNE_OVERRIDE, myName, _activeBuildId);
@@ -1896,21 +1894,23 @@ function _csvWireLockButton(scope) {
 
 // HTML for the ARAM bench strip (up to 10 horizontal champion cells).
 // Click fires lcu bench_swap which bypasses the 5s client-side cooldown.
-function _csvBenchHtml(cs) {
+function _csvBenchHtml(cs, activeVariant) {
   const bench = (cs && Array.isArray(cs.bench)) ? cs.bench.slice(0, 10) : [];
   // Deterministic comp-verdict banner sits at the top of the bench strip
   // in both the empty and populated branches (it can recommend a STAY or
   // a VARIANT swap even when the bench is empty).
-  // S144-U-1105: until the first verdict lands the banner holds its room. The
+  // S144-U-1105: until its verdict lands the banner holds its room. The
   // route is asked only once three allies are known (_csvFetchCompVerdict).
+  const verdict = _csvCompVerdictNow(cs, activeVariant);
   const named = ((cs && cs.my_team) || [])
     .filter((p) => _csChampName(p && p.championId)).length;
   const verdictHtml = (named >= 3
-      && _csvWaiting({ id: "comp-verdict" }, _csvCompVerdictKey(cs), _CSV_COMPVERDICT.data))
-    ? _csvCompVerdictHtml({ ok: true, confidence: "low", reason:
-      "Comp has no hard engage, but no bench champ or variant fixes it - stay." })
+      && _csvWaiting({ id: "comp-verdict" }, _CSV_COMPVERDICT.want, verdict))
+    ? (_csvCompVerdictHtml(_CSV_COMPVERDICT.data)   // the last one's room
+      || _csvCompVerdictHtml({ ok: true, confidence: "low", reason:
+        "Comp has no hard engage, but no bench champ or variant fixes it - stay." }))
       .replace("<div ", '<div aria-busy="true" ').replace(/<\/div>\s*$/, `${_CSV_WAIT_WORD}</div>`)
-    : _csvCompVerdictHtml(_CSV_COMPVERDICT.data);
+    : _csvCompVerdictHtml(verdict);
   if (!bench.length) {
     return `
       <div class="csv-bench">
@@ -1921,7 +1921,6 @@ function _csvBenchHtml(cs) {
   }
   // When the verdict recommends a swap, highlight the matching bench cell
   // (case-insensitive alnum-normalized name match against swap_to).
-  const verdict = _CSV_COMPVERDICT.data;
   // S144-U-712: the same recommendation read the banner uses.
   const swapTarget = (verdict && verdict.ok && _csvVerdictRec(verdict) === "swap")
     ? _csvNormChampName(_csvStr(verdict.swap_to)) : "";
@@ -2244,14 +2243,28 @@ const _CSV_ADAPT_FAIL     = Object.create(null);  // S144-U-628
 const _CSV_COMPVERDICT = { key: "", data: null, want: "" };
 const _CSV_COMPVERDICT_INFLIGHT = {};
 const _CSV_COMPVERDICT_FAIL = {};    // {key: {at, fails}} - S144-U-629
+const _CSV_COMPVERDICT_SEEN = new Map();  // key -> its answer, S144-U-1113
 
 // Store a verdict that answered for `key`, unless a newer render has since
 // asked for another key.
 function _csvCompVerdictLand(key, data) {
+  _CSV_COMPVERDICT_SEEN.set(key, data);
   if (key !== _CSV_COMPVERDICT.want) return;
   _CSV_COMPVERDICT.data = data;
   _CSV_COMPVERDICT.key = key;
   _csvScheduleRender();
+}
+
+// S144-U-1113: the kept verdict, if it is about the champion, team and bench
+// on screen; else null. One that asked for the build that is now picked is
+// done. A verdict asked about another build of the same comp still holds.
+function _csvCompVerdictNow(cs, activeVariant) {
+  const { key, data } = _CSV_COMPVERDICT;
+  const comp = _csvCompVerdictKey(cs);
+  if (!data || !(key === comp || key.startsWith(`${comp}|`))) return null;
+  const done = _csvVerdictRec(data) === "variant"
+    && _csvStr(data.variant_to).trim() === activeVariant;
+  return done ? null : data;
 }
 
 // RM-850: the chooser rows reduced to the fields the engine reads
@@ -2303,7 +2316,15 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
   const key = isMock
     ? _csvCompVerdictKey(cs)
     : _csvCompVerdictKey(cs, variantRows, activeVariant);
-  if (key === _CSV_COMPVERDICT.key && _CSV_COMPVERDICT.data) return;
+  if (key === _CSV_COMPVERDICT.key && _CSV_COMPVERDICT.data) {
+    _CSV_COMPVERDICT.want = key;
+    return;
+  }
+  if (_CSV_COMPVERDICT_SEEN.has(key)) {
+    Object.assign(_CSV_COMPVERDICT,
+      { key, data: _CSV_COMPVERDICT_SEEN.get(key), want: key });
+    return;
+  }
   if (isMock) {
     _CSV_COMPVERDICT.want = key;
     _csvGuardedOnceFetch(_CSV_COMPVERDICT_INFLIGHT, _CSV_COMPVERDICT_FAIL, key,
@@ -4397,6 +4418,9 @@ function _csvWireBuildVariants(scope) {
           : null;
         _csvApplyLoadout(champion, variantKey, mode,
                          overrideSummoners, null, null);
+        // S144-U-1113: as a path row does, so the rune pages and the comp
+        // verdict follow the build just picked.
+        _csvScheduleRender();
       }
     });
     if (!row.classList.contains("csv-build-row-collapsed")) {

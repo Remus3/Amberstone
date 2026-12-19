@@ -131,6 +131,7 @@ class Rm850BehaviorTests(unittest.TestCase):
             'const _CSV_COMPVERDICT = { key: "", data: null, want: "" };\n'
             "const _CSV_COMPVERDICT_INFLIGHT = {};\n"
             "const _CSV_COMPVERDICT_FAIL = {};\n"
+            "const _CSV_COMPVERDICT_SEEN = new Map();\n"
             "const _CSV_ONCE_TIMEOUT_MS = 15000;\n"
             "const _CSV_REC_FAIL_TTL_MS = 15000;\n"
             "const _CSV_REC_RETRY_MAX = 3;\n"
