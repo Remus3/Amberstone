@@ -2600,10 +2600,10 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `getBoundingClientRect()` centre is within 12 px of the click point (or clamped 6 px inside the
   viewport) and the whole ring is inside `innerWidth` x `innerHeight`; FAIL = ring offset by about
   (z - 1) x the click coordinates, or clipped. With z = 1 record "not reproducible at z = 1"; that is
-  neither a pass nor a fail. CHECK M (sub-item 1): watch the Meta Build row for at least 30 s (three
+  neither a pass nor a fail. CHECK M (sub-item 1; REPLACED below, cycle 310): watch the Meta Build row for at least 30 s (three
   refetch windows) with no level-up and no purchase; PASS iff its item order is identical at every
   sighting; FAIL = the order changes while neither level nor owned items changed. After a purchase the
-  only allowed change is the bought item moving to the owned-first block. CHECK S (sub-item 2): click `+` on DMG; PASS iff the
+  only allowed change is the bought item moving to the owned-first block. CHECK S (sub-item 2; REPLACED below, cycle 310): click `+` on DMG; PASS iff the
   `.bm-shaper-val` for DMG steps by 1 within about 1 s and the game did not take the click (no
   move order); FAIL = no step, or the click went through to the game. EVIDENCE CONTRACT: P1 body with
   fetch time, mode, game_time, z, and per check the click point, the ring rect or the value before /
@@ -2611,6 +2611,45 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   (it asserts the word `zoom` appears, not the arithmetic), and `ds_shaper.test.mjs` drives a DOM
   shim; neither saw the click-through overlay, so neither answers whether the ring LANDED under the
   cursor or the step LANDED in game. Nothing ticked; no count moved.
+  **CHECK S AND CHECK M REPLACED (lane 9 PREP s144 cycle 310, 2026-12-19, source read at `0f2ef137b`; no
+  game up; NOT a tick, nothing struck).** The old CHECK M grades a correct row FAIL, and the old CHECK S
+  can PASS without touching the complaint it came from.
+  THE STEPPERS MOVE A PREVIEW, NEVER AN ITEM. Measured headless on the overlay page at 1920x1080 (zoom 1)
+  and 2560x1440 (`ovscale=1.3333`): all six buttons are the top element under their own centre and sit in a
+  click-through zone; a press steps the level and repaints the three lines under the strip
+  ("DMG 50 -> 53"). No item row changed, and the re-rank requests the page sent next carried no shaper level:
+  the press handler asks `/api/ds-shape` and nothing else. That is how
+  `web/js/panels/ds_shaper.js` is written, and it fits the LEDGER 859 report "no visible effect" (an
+  inference; the report does not say what the operator looked at). Preview-only is deliberate: making the
+  levels re-rank items is the FUTURE row "Item Shaper full re-rank engine seam" in `BACKLOG.md`, an operator
+  decision plus engine work. A game cannot settle it.
+  UTIL `-` FROM 0 STEPS ITS OWN LEVEL AND MOVES NO LINE, BY DESIGN. `dashboard/routes_ds_shape.py` starts
+  utility at 0 percent for everyone, so there is nothing to lower, and it never lets a minus raise an axis
+  (RM-1447). Real route handler, the 20 champions in the archetype table plus five that use its default:
+  every other first press moved its own line, UTIL `-` moved none.
+  META HOLDS STILL WHEN ITS INPUTS DO. Real engine on a private port, 12 champions, SR, level 11, empty
+  inventory, the shown order echoed back as the page does: four refetches, 0 of 12 orders moved. But the
+  plan is aimed at the live enemies' items, which the old rule ignored: one enemy buying one armor item
+  moved 2 of 12 orders, one new item on each of the five moved 7 of 12. And a purchase does not put the
+  bought item in front: the route leaves owned items out, so the icon leaves the Meta row. Buying the first
+  item also moved the boots one slot later in 12 of 12.
+  (S) one axis at a time, the other two at 0: click `+`, read, click `-` back to 0, then the next axis. PASS iff
+  each `+` steps its level by 1 and raises the right-hand number on its own line within about 1 s, and the
+  game takes no move order. Do not stack the presses: with all three at 1 they cancel out, so the lines read
+  as if nothing was pressed and a working UTIL button would grade FAIL.
+  Do not grade the item rows. UTIL `-` from 0 moving no line is not a FAIL.
+  (M) in the overlay page console, every 8 s or so for at least 30 s, with your champion and mode filled in:
+  `[...document.querySelectorAll('#am-build-body .bm-meta img')].map(i => (i.getAttribute('src').match(/item\/(\d+)/) || [])[1])`
+  `fetch('/api/build-order', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({champion: 'Jinx', mode: 'SR', level: 11, items: []})}).then(r => r.json()).then(j => console.log(JSON.stringify(j.target_stats)))`
+  The second line only reads: it prints the enemy armor, MR and HP the planner is using. Keep its level fixed at 11.
+  PASS iff the ids are identical at every reading while your level, your items and that printout all stay
+  the same. FAIL = the ids change while all three stayed the same. If any of the three changed, restart the
+  window: that is INCONCLUSIVE. If its `source` value changes, record that too; the planner then switched
+  between live enemy data and its fallback curve. Do not grade the row across a purchase.
+  EVIDENCE CONTRACT: the P1 body, z, and per reading the time, the ids and the printout; for (S) the level and
+  the line before and after each press. SUBSTITUTION: these runs used a plain browser on a fixture and an
+  engine fed made-up enemies. They show what a press and a refetch do; they cannot show that the shell
+  captured the click over League, or that the row held still with real enemies.
 
 ### `[BATCH OVERLAY-INTERACT]` - overlay up, one pass of click / drag / hover
 
