@@ -172,7 +172,7 @@
     <div class="home-hero" id="home-hero">
       <div class="home-hero-bg" id="home-hero-bg" aria-hidden="true"></div>
       <div class="home-hero-greet">
-        <div class="home-hero-sub"  id="home-hero-sub">no games yet today</div>
+        <div class="home-hero-sub"  id="home-hero-sub">loading...</div>
         <!-- RC 2.0 E9 rank-identity badge. Solo-queue tier/division/LP from
              the local LCU (no Riot key). ABSORBED into the player-snapshot
              card header (spec 7.1, Task 6) - hidden here to avoid a
@@ -186,8 +186,8 @@
              _homeRenderWlStrip from the home payload's last20 dict
              (rewind tracked_win). Hidden when there is no decided
              history. W pips are filled good-token, L pips hollow
-             bad-token (shape differs, not hue alone - WCAG 1.4.1). -->
-        <div class="home-rank-wl" id="home-hero-rank-wl" hidden></div>
+             bad-token (shape differs, not hue alone - WCAG 1.4.1). Room kept until the first answer (S144-U-1094). -->
+        <div class="home-rank-wl is-reserved" id="home-hero-rank-wl"></div>
       </div>
       <!-- Center column: the momentum headline (idle = recent-form verdict,
            main.js _homeMomentumVerdict) + the primary Find Match CTA. Home's

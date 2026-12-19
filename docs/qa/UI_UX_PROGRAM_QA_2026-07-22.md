@@ -10223,3 +10223,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE: a summary request that never answers now reads "loading..." until a tab is picked again, because the 20 s refresh waits for the request that is out. Before, the old mode stayed on screen. No timeout was added.
 - Guard: tests/snapshot_panels/test_home_tab_waits_for_its_summary_s144u1093.py.
 - Reverses if: the summaries of every mode come in one answer.
+
+### S144-U-1094 (s144 uiux cycle 1010, 2026-12-19) - the Home hero line claims nothing before the first answer
+
+- Defect: web/index.html authored the hero line as "no games yet today", so every load said that until /api/home/summary answered. Reproduced headless with the answer held back: "no games yet today", then "4 games today". The last-20 strip was authored hidden, so when it was drawn Find Match dropped 29 px at 923 px wide and the line moved up 14.5 px at 1920.
+- Fix: the line is authored "loading...", as both lists are. The strip is authored `is-reserved`, the state a mode tab with no strip already has, so its room is kept. web/css/panels/home.css gives the line a fixed 24 px line height, because the middle dot in the answer made it 2 px taller. No script changed.
+- Ruling: "no games yet today" is said only by an answer. The strip's room goes back when the answer has no last-20 games on the ALL tab, as before, and when the first answer on that tab fails. In those two cases the hero now shrinks once; before, it did not move.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, each also in forced colours; waiting and answered): STRUCTURE - the hero, Find Match, the chip and the tabs keep their place at 1920 and 923; no sideways scroll. TYPOGRAPHY - 18 px on 24. HIT-TARGETS - none added, Find Match is 44 px tall. ASCII - none added. HIERARCHY - the line keeps its dim text colour, and takes the system text colour in Windows High Contrast.
+- Not covered: at 480 and 320 px a long answer takes two or three lines, so the hero still grows there.
+- FUTURE (S144-U-1095): Tonight's Pick is not drawn until the first answer, so on every load RECENT 3 and THIS WEEK drop when it lands: 140 px at 1920.
+- Guard: tests/snapshot_panels/test_home_hero_line_waits_for_first_answer_s144u1094.py.
+- tests/snapshot_panels/test_hidden_display_contract.py (RM-1206) found the strip by its authored `hidden`; it now names the strip, so a strip the script hides must still collapse.
+- Reverses if: the page is served with the day's summary already in it.
