@@ -140,6 +140,33 @@ def test_ensure_worktree_creates_then_reuses(tmp_path, monkeypatch):
     assert second == first, "a second fire must reuse the worktree, not fork one"
 
 
+def test_ensure_worktree_checks_out_the_branch_when_a_tag_has_its_name(tmp_path):
+    """RM-2099: a tag `lane/<x>` with no such branch read as an existing branch,
+    and the lane got a detached HEAD at the tag: its commits were on no branch."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+    def git(*args, cwd=repo):
+        return subprocess.run(["git", *args], cwd=cwd, check=True, env=env,
+                              capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "init")
+    git("tag", "lane/upgrade")
+    wt = launcher.ensure_worktree("upgrade", base=tmp_path / "wts", root=repo)
+    assert git("rev-parse", "--symbolic-full-name", "HEAD", cwd=wt) == "refs/heads/lane/upgrade"
+
+    # Branch and tag both present: the branch, with its newer commit, is taken.
+    git("commit", "-q", "--allow-empty", "-m", "lane work", cwd=wt)
+    tip = git("rev-parse", "HEAD", cwd=wt)
+    git("worktree", "remove", str(wt))
+    again = launcher.ensure_worktree("upgrade", base=tmp_path / "wts2", root=repo)
+    assert git("rev-parse", "--symbolic-full-name", "HEAD", cwd=again) == "refs/heads/lane/upgrade"
+    assert git("rev-parse", "HEAD", cwd=again) == tip
+
+
 # --------------------------------------------------------------------------- launch
 def test_launch_repoints_the_lock_at_the_worker(lane_root, monkeypatch):
     claim = _claim()

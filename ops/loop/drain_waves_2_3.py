@@ -391,7 +391,8 @@ def _ensure_worktree(tag: str, key: str) -> Path:
         WT_BASE.mkdir(parents=True, exist_ok=True)
         err, attempt = "", 0
         for attempt in range(1, WT_ADD_TRIES + 1):
-            exists = _git("rev-parse", "--verify", "--quiet", branch).returncode == 0
+            # refs/heads/: a tag of the same name is not the branch (RM-2099).
+            exists = _git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
             args = (["worktree", "add", str(wt), branch] if exists
                     else ["worktree", "add", "-b", branch, str(wt), "origin/main"])
             r = _git(*args)

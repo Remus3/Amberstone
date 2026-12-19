@@ -65,11 +65,13 @@ python "ops/fleet_kit/fleet_identity.py" commit-msg "$1" || true
 # POSIX sh on purpose, never a new script under the tree root: a lane worktree
 # runs main's hook against its own older tree, where a newer script would be
 # missing and would refuse every lane commit. printf, not echo: dash's echo
-# expands backslashes in the quoted line.
-lane_branch="$(git symbolic-ref --short -q HEAD || true)"
+# expands backslashes in the quoted line. The branch is read as a full ref, never
+# with --short: a tag of the same name makes --short print `heads/lane/<x>`, and
+# the check was skipped (RM-2099).
+lane_branch="$(git symbolic-ref -q HEAD || true)"
 case "$lane_branch" in
-    lane/?*)
-        lane="${lane_branch#lane/}"
+    refs/heads/lane/?*)
+        lane="${lane_branch#refs/heads/lane/}"
         lane_last="$(sed -e '/^# -\{24\} >8 -\{24\}$/,$d' -e '/^#/d' \
             -e 's/[[:space:]]*$//' -e '/^$/d' "$1" | tail -n 1)"
         if [ "$lane_last" != "Lane: $lane" ]; then

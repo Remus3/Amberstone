@@ -27,7 +27,7 @@ Blind spots, stated: this reads text. A step that keeps its line and is made a
 no-op some other way (an `if false` wrapper, a `PY` pointed at a stub) passes;
 tests/test_git_hook_gate_e2e.py and tests/test_lane_trailer_hook_rm1271.py run
 the real hook for behaviour. The lane block is matched by its first line only:
-its `case` pattern (`lane/?*`) and the `!=` comparison are NOT pinned here, so
+its `case` pattern (`refs/heads/lane/?*`) and the `!=` comparison are NOT pinned here, so
 inverting the condition passes this file and is caught only by the RM-1271 e2e.
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ SEQUENCE = (
     'python "ops/fleet_kit/fleet_identity.py" commit-msg "$1" || true',
     '"$PY" "$ROOT/tools/precommit_gate.py" --message-file "$1" || exit 1',
     '"$PY" "$ROOT/scripts/precommit_msg_check.py" "$1" || exit 1',
-    """lane_branch="$(git symbolic-ref --short -q HEAD || true)\"""",
+    """lane_branch="$(git symbolic-ref -q HEAD || true)\"""",
 )
 REFUSING = (SEQUENCE[4], SEQUENCE[5])
 FAIL_OPEN = (SEQUENCE[1], SEQUENCE[3], SEQUENCE[6])
