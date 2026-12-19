@@ -10061,3 +10061,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280 and 480x900, normal and High Contrast, the old script against the new on the same series): only the drawn line and the dot's place differ. STRUCTURE - the chip and the 60 x 18 px chart keep their size, no sideways scroll. TYPOGRAPHY - value 26 px, label 16 px, unchanged. HIT-TARGETS - the chip holds no control. ASCII - none added. HIERARCHY - unchanged, the dot is still the brightest mark in the chart.
 - Guard: tests/snapshot_panels/test_home_spark_draws_every_day_s144u1075.py.
 - Reverses if: the operator wants idle days joined, or the sparkline gets a real day axis.
+
+### S144-U-1076 (s144 uiux cycle 995, 2026-12-19) - the Session trend line is true of the grades under it
+
+- Defect 1: a steady session read "Holding around <last grade>", so D D D D D B read "Holding around B". Measured on the stored matches, at every point where the view could be opened (279 states): 97 read steady, and in 31 of them the last grade is not the session's average grade.
+- Defect 2: one low last game was enough for "Recent games are grading below your session start". In 25 of the 279 states only that last game was low, and in 13 of those the later half was better than the start.
+- Fix, web/js/main.js `_renderSessionTrend`: the steady line reads "Averaging around <average grade>". The second state reads "Fresh dip: Your last game (D) is your session low." and, in a session of 2.5 hours or more, "Fatigue check" with the same reason.
+- Ruling: the average is rounded to the nearest grade, and half rounds up. It can name a grade no game had (B D B reads C), which "Averaging" says plainly. 3 of the 97 steady states do.
+- Ruling: a fresh dip stays a warning, as before. Only its words change. When each state is shown has not changed.
+- Ruling: "is your session low" also covers a last game that ties the low, which is 23 of the 25.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old script against the new on three sessions): only the words differ. STRUCTURE - no sideways scroll, no cut text, and the card is never taller than before. TYPOGRAPHY - label 16 px, line 22 px, unchanged. HIT-TARGETS - the card holds no control. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_session_trend_says_what_is_true_s144u1076.py.
+- Reverses if: the operator wants another word than the average, or a fresh dip to stop being a warning.

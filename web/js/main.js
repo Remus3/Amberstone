@@ -2455,8 +2455,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // R30 page-4 design review: session tilt/fatigue trend. gemini's job for
   // the Session view is tracking daily tilt + fatigue + cumulative limits;
   // this derives a chronological grade trajectory (oldest->newest) from the
-  // matches already in hand and reads it as cooling off / heating up /
-  // steady - fatigue-flagged when a long session is also declining. No
+  // matches already in hand and reads it as cooling off / fresh dip / heating
+  // up / steady - fatigue-flagged when a long session is also declining. No
   // backend call; pure presentation over /api/session/summary data.
   const _GRADE_RANK = { S: 5, A: 4, B: 3, C: 2, D: 1, F: 0 };
   function _gradeLetter(g) {
@@ -2495,10 +2495,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const lastRank = ranks[ranks.length - 1];
     const minRank = Math.min(...ranks);
     const lastGrade = graded[graded.length - 1].g;
-    // Declining: the later half drops a grade, OR the most recent game is the
-    // session's single worst and sits below the early average (a fresh dip).
-    const declining = (lateAvg - earlyAvg <= -0.75) ||
-      (graded.length >= 3 && lastRank === minRank && lastRank < earlyAvg);
+    // Sliding: the later half drops a grade. A fresh dip (S144-U-1076): only the
+    // last game is at the session low, and it sits below the early average.
+    const sliding = lateAvg - earlyAvg <= -0.75;
+    const declining = sliding || (graded.length >= 3 && lastRank === minRank && lastRank < earlyAvg);
     const improving = !declining && (lateAvg - earlyAvg >= 0.75);
     const longSession = (timePlayedS | 0) >= 9000;   // 2.5h+
     let kind, label, text;
@@ -2507,10 +2507,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (longSession) {
         label = "Fatigue check";
         const hrs = Math.floor((timePlayedS | 0) / 3600);
-        text = `${hrs}h+ in and your grades are sliding (last game ${lastGrade}) - a break may reset the tilt.`;
+        text = `${hrs}h+ in and ${sliding ? `your grades are sliding (last game ${lastGrade})` : `your last game (${lastGrade}) is your session low`} - a break may reset the tilt.`;
       } else {
-        label = "Cooling off";
-        text = `Recent games are grading below your session start (last game ${lastGrade}).`;
+        label = sliding ? "Cooling off" : "Fresh dip";
+        text = sliding ? `Recent games are grading below your session start (last game ${lastGrade}).` : `Your last game (${lastGrade}) is your session low.`;
       }
     } else if (improving) {
       kind = "good";
@@ -2519,7 +2519,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     } else {
       kind = "neutral";
       label = "Steady";
-      text = `Holding around ${lastGrade} across ${graded.length} games - no tilt signal.`;
+      text = `Averaging around ${"FDCBAS"[Math.round(_avg(ranks))]} across ${graded.length} games - no tilt signal.`;
     }
     labelEl.textContent = label;
     textEl.textContent = text;
