@@ -103,11 +103,14 @@ def test_an_axis_is_named_only_for_what_it_reads(mode, levels, strongest, weakes
         db.close()
     assert len(out["axes"]) == 8, "every axis still draws"
     assert (out["strongest_axis"], out["weakest_axis"]) == (strongest, weakest)
-    assert out["tip"] == (player_gpi._AXIS_TIPS[weakest] if weakest else None)
+    assert out["tip"] == (player_gpi._axis_tip(mode, weakest) if weakest else None)
 
 
-def _paint(mock_server, pw_browser, mode, levels):
-    """The card's tags, then the radar's tip after View Profile."""
+def _paint(mock_server, pw_browser, mode, levels, with_text=False):
+    """The card's tags, then the radar's tip axis after View Profile.
+
+    ``with_text`` adds the tip's own line.
+    """
     model, radar = _payloads(mode, **levels)
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(
@@ -144,16 +147,16 @@ def _paint(mock_server, pw_browser, mode, levels):
         page.locator("#home-snapshot-card > .ps-viewprofile").click()
         page.wait_for_selector("#home-gpi-radar .gpi-radar-wrap svg",
                                timeout=10_000)
-        tip = page.evaluate(
-            """() => {
-              const el = document.querySelector('#home-gpi-radar .gpi-tip-axis');
+        tip, text = page.evaluate(
+            """() => ['axis', 'text'].map((part) => {
+              const el = document.querySelector('#home-gpi-radar .gpi-tip-' + part);
               return el ? el.textContent.trim() : null;
-            }""")
+            })""")
     finally:
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    return tags, tip
+    return (tags, tip, text) if with_text else (tags, tip)
 
 
 @pytest.mark.parametrize(("mode", "levels", "tags", "tip"), [

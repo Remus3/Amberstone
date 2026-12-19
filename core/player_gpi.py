@@ -69,9 +69,14 @@ MIN_DURATION_S = REMAKE_MAX_SECONDS  # drop remakes (RM-610: one shared cutoff, 
 MIN_REFERENCE_GAMES = 5   # below this the winning-games reference polygon is noise
 TYPICAL_SCORE = 50.0      # a relative axis reads this at the operator's typical game
 
-# Modes on a map where no ward can be placed: the vision axis still draws, but
-# it is never named as a strength, a weakness or a tip (S144-U-1081).
-_NO_WARD_MODES = ("aram", "arena")
+# Axes a mode's map gives the operator nothing to do about: they still draw,
+# but are never named as a strength, a weakness or a tip. ARAM has no wards
+# (S144-U-1081); Arena has no wards, minion waves, towers or neutral
+# objectives (S144-U-1082).
+_UNNAMED_AXES: dict[str, tuple[str, ...]] = {
+    "aram": ("vision",),
+    "arena": ("vision", "farming", "objectives"),
+}
 
 # (key, label, unit, higher_is_better, per-game metric selector)
 _RELATIVE_AXES: tuple[tuple[str, str, str, bool, Callable[[dict], float]], ...] = (
@@ -101,6 +106,34 @@ _AXIS_TIPS: dict[str, str] = {
     "tempo": "Build a lead - your gold per minute is low; punish recalls and "
              "convert kills into plates and CS.",
 }
+
+# The lines above are the Rift's. A mode whose map has no dragon, side wave,
+# ward, recall or plate says its own (S144-U-1082); an axis not listed here
+# reads the same in every mode.
+_MODE_AXIS_TIPS: dict[str, dict[str, str]] = {
+    "aram": {
+        "farming": "Farm tighter - your CS per minute is below your baseline; "
+                   "last-hit the wave whenever no fight is on.",
+        "objectives": "Hit the towers - you help take fewer towers / "
+                      "inhibitors than usual; push with your team after a won "
+                      "fight.",
+        "survival": "Die less - your deaths per minute are up; respect enemy "
+                    "power spikes and stay behind your front line.",
+        "tempo": "Build a lead - your gold per minute is low; be there for "
+                 "more kills and last-hit the wave between fights.",
+    },
+    "arena": {
+        "survival": "Die less - your deaths per minute are up; respect enemy "
+                    "power spikes and stay close to your team.",
+        "tempo": "Build a lead - your gold per minute is low; be there for "
+                 "more of your team's kills.",
+    },
+}
+
+
+def _axis_tip(mode: str, key: str) -> str | None:
+    """Return the tip for ``key``: the mode's own line, else the Rift's."""
+    return _MODE_AXIS_TIPS.get(mode, {}).get(key) or _AXIS_TIPS.get(key)
 
 
 def _empty(mode: str, window: int, n_games: int, champion: Optional[int],
@@ -465,8 +498,9 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     ``weakest_axis`` / ``tip`` / ``strongest_axis`` are None when the
     extreme relative-axis score is shared (S144-T-118), and when no axis
     reads below (above, for the strongest) ``TYPICAL_SCORE``: an axis at or
-    over the operator's norm is not a weakness (S144-U-1081). Vision is never
-    named in a mode with no wards.
+    over the operator's norm is not a weakness (S144-U-1081). An axis the
+    mode's map has no use for is never named (``_UNNAMED_AXES``), and the tip
+    speaks of that map (``_MODE_AXIS_TIPS``, S144-U-1082).
     """
     if mode not in MODE_MAPS:
         mode = "sr"
@@ -509,11 +543,11 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     # skill axes are eligible (see _AXIS_TIPS); a shared minimum names none, and
     # neither does one at or above the operator's typical game (S144-U-1081).
     tip_axes = [a for a in axes if a["key"] in _AXIS_TIPS
-                and not (a["key"] == "vision" and mode in _NO_WARD_MODES)]
+                and a["key"] not in _UNNAMED_AXES.get(mode, ())]
     weakest = _unique_extreme(
         [a for a in tip_axes if a["score"] < TYPICAL_SCORE], min)
     out["weakest_axis"] = weakest["key"] if weakest else None
-    out["tip"] = _AXIS_TIPS.get(weakest["key"]) if weakest else None
+    out["tip"] = _axis_tip(mode, weakest["key"]) if weakest else None
 
     # Current streak from the newest game backward (full history).
     # RM-610: unknown-result and remake games neither extend nor break it.

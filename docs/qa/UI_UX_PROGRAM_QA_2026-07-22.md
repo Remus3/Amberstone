@@ -10117,3 +10117,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE: the tip words are written for the Rift. In ARAM "Objectives" still speaks of dragons and "Farming" of side waves (S144-U-1082).
 - Guard: tests/snapshot_panels/test_home_snapshot_tags_true_of_the_median_s144u1081.py, graded by the real scorer and read off the page.
 - Reverses if: the operator wants the tags to name the best and worst axis of the window however good they are, or wards come to ARAM.
+
+### S144-U-1082 (s144 uiux cycle 1000, 2026-12-19) - the radar's tip speaks of the map the games were played on
+
+- Defect 1: the View Profile radar turns the weakest axis into one line of advice, and every line was written for the Rift. An ARAM player was told to take dragons, catch side waves, ward the flanks or punish recalls. Measured on the stored games over every rolling 20-game window: of 1985 ARAM windows the tip was Survival 484 times, Tempo 378, Objectives 299 and Farming 264. Each of those four lines named something the map does not have.
+- Defect 2: Arena has no minion waves, towers or neutral objectives, but the Home card named Farming as a strength (27) or a weakness (15) in 159 Arena windows of 24 hours. No stored Arena game (159) has more than 7 minion kills.
+- Fix, core/player_gpi.py: ARAM has its own Farming, Objectives, Survival and Tempo lines, and Arena its own Survival and Tempo lines. The Aggression line names no map feature and is shared. Arena names neither Farming nor Objectives, so the next axis takes their place.
+- Ruling: the Rift's six lines stay word for word. The scores, the dial, the bars and the radar's polygon do not change.
+- Ruling: the new Tempo lines speak of kills because the data does. In the stored games gold per minute follows takedowns per minute in Arena (correlation 0.78) and kills per minute in ARAM (0.89).
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old scorer against the new on one Rift and five ARAM profiles): only the tip's words differ. STRUCTURE - card, radar and tip keep their boxes, no sideways scroll. TYPOGRAPHY - tip 16 and 18 px, not cut. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
+- The radar has SR and ARAM buttons only, so no page prints the Arena lines today. The route serves them.
+- FUTURE: on the Home card the Survival tag still reads "Gank Prone" in ARAM and Arena, where nobody ganks (S144-U-1083).
+- Guard: tests/snapshot_panels/test_gpi_tips_fit_the_mode_s144u1082.py, graded by the real scorer and read off the page.
+- Reverses if: Riot brings wards, side lanes or neutral objectives to ARAM or Arena.
