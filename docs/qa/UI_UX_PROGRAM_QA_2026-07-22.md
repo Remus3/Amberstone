@@ -10363,3 +10363,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Ruling: a page that saves a whole list must not save before it has read that list.
 - Guard: tests/snapshot_panels/test_top8_add_keeps_the_saved_list_s144u1108.py.
 - Reverses if: the route takes one friend at a time instead of the whole list.
+
+### S144-U-1110 (s144 uiux cycle 1020, 2026-12-19) - the build list leads its pane on Active Match (S144-U-1100, last view)
+
+- Defect, with the real routes' answers released one at a time on the SR mock: the BUILD pane held the draft chip, the power curve and the Daemon Slayer cards above the build list (Daemon Slayer, Meta and Ultimate rows, SHAPER, THREATS). As the cards landed the list dropped 1807 px at 1920x920, from y 1577 to y 3384, in a pane 379 px tall. So what to buy next was never on screen without a scroll. ARAM and Arena were the same (1807 and 1777 px).
+- Fix (web/index.html, web/css/panels/active_match.css): the list comes first and the cards follow it. The row of the draft chip, which stays above the list, keeps the height of a filled chip (it grew 16 px).
+- Ruling: in a pane that scrolls, the part the player acts on comes first, and a part that lands late never stands above it. Alternative: keep the old order and hold the room of every card, which leaves the list about 2900 px down the pane.
+- Ruling: the capability-gap chip keeps its place in the document, before the list, because the overlay needs it there (S144-U-283, S144-U-376). On the dashboard CSS `order` draws it under the list. It has no control, so the tab order still runs top to bottom; a screen reader hears it just before the list. The overlay draws what it drew before.
+- 5-phase audit (headless, SR, ARAM, Arena, Brawl, Mayhem and a complete build at 15 sizes from 3840x2160 to 320x256, waiting and answered): STRUCTURE - the list moves 0 px at all 90, no card overlaps another, no sideways scroll. TYPOGRAPHY - no text changed. HIT-TARGETS - none added; the tab order follows the page. ASCII - none added. HIERARCHY - the Daemon Slayer row is on screen at 1920x920 without a scroll.
+- Not covered: a SHAPER preview that fails gives 42 px back once at the end of the list (the S144-U-374 ruling), so THREATS moves up.
+- FUTURE (S144-U-1111): the cards under the list still wait hidden or short, so each one moves the cards under it. At 720 px wide and under, where the panes stack, the map moves with them (1807 px at 640x900). The card files are also changed on lane/true-audit, so this waits until that lane lands.
+- Guard: tests/snapshot_panels/test_build_list_leads_its_pane_s144u1110.py.
+- Reverses if: the cards leave the BUILD pane.

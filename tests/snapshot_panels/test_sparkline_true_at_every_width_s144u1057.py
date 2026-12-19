@@ -94,6 +94,15 @@ def _open(browser, server, width, curve=None):
 
 
 def _shot(page):
+    # The chart stands under the build list (S144-U-1110), below the fold.
+    # Two equal pages can differ by a sub-pixel after a scroll, so the list is
+    # taken away for the picture and the chart needs none.
+    page.evaluate("() => { document.getElementById('am-build-body')"
+                  ".style.display = 'none'; }")
+    page.evaluate(_SETTLE)
+    assert page.evaluate(
+        "() => { const r = document.getElementById('am-spike-curve')"
+        ".getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }")
     return page.locator("#am-spike-curve").screenshot(animations="disabled")
 
 

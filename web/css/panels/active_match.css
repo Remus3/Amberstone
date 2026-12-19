@@ -98,8 +98,8 @@ body:not([data-shell="overlay"]) #view-active-match
  * y = 1680, a 1563 px CALL pane around ~380 px of content; every League mode,
  * every size. As a flex column (the RM-1063 Replay pattern) the grid takes
  * the height under the view head and the rows are definite.
- * The BUILD pane carries the DS card cluster ABOVE #am-build-body, so a
- * definite row would squeeze the body under them (measured: 28 px of 453).
+ * The BUILD pane carries the DS card cluster beside #am-build-body, so a
+ * definite row would squeeze the body (measured: 28 px of 453).
  * The pane scrolls as a whole instead, the body keeps its natural height and
  * the head stays pinned. Not the overlay shell: overlay.css keeps the view
  * and grid display: block there and owns the w-build widget box.
@@ -129,6 +129,22 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-he
 body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-body {
   flex: 1 0 auto;
   overflow-y: visible;
+}
+/* S144-U-1110: the build list leads the pane. Its cards used to stand above it
+ * and pushed it down 1807px as they landed. The capability-gap chip comes
+ * before the list in the document (the overlay needs it there), so here the
+ * head, the draft chip and the list are ordered ahead of it. The draft row
+ * keeps the height of a filled chip.
+ * Guard: tests/snapshot_panels/test_build_list_leads_its_pane_s144u1110.py. */
+body:not([data-shell="overlay"]) #view-active-match .am-pane-build
+  > :is(.am-pane-head, .am-pane-chips, .am-pane-body) {
+  order: -1;
+}
+body:not([data-shell="overlay"]) #view-active-match .am-pane-chips {
+  box-sizing: border-box;
+  /* one 13px .de-wr line at 1.2, the chip's 6px padding and 2px border, and
+   * this row's 8px top padding */
+  min-height: calc(1.2 * 13px + 16px);
 }
 
 /* RM-1772: narrow windows and high zoom (300% of the 1920x920 baseline

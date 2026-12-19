@@ -166,7 +166,8 @@ def test_top_anchored_chip_sits_under_the_build_body(mock_server, pw_browser, si
 
 
 # Regression guards: a bottom-anchored widget grows upward, so the chip stays
-# ABOVE the body there, and the dashboard keeps its order. The bottom case
+# ABOVE the body there. The dashboard draws it UNDER the body (S144-U-1110: the
+# build list leads its pane, so no late card moves it). The bottom case
 # drags BUILD out of w-call's column so it has room: at the default 1080
 # placement it sits at its cap, where the chip now yields (S144-U-377,
 # tests/snapshot_panels/test_overlay_capgap_yields_bottom_anchored_build.py).
@@ -176,14 +177,20 @@ _KEEP = [
 ]
 
 
+def _chip_side(b):
+    if b["chip"]["bottom"] <= b["body"]["top"] + 0.5:
+        return "above"
+    return "under" if b["chip"]["top"] >= b["body"]["bottom"] - 0.5 else "over"
+
+
 @pytest.mark.parametrize("size,query,anchor,layout", _KEEP, ids=["overlay-1920x1080-bottom", "dashboard-1920x920"])
-def test_chip_stays_above_the_body_elsewhere(mock_server, pw_browser, size, query, anchor, layout):
+def test_chip_side_elsewhere(mock_server, pw_browser, size, query, anchor, layout):
     ctx, page, errors = _open(pw_browser, mock_server, size, query, layout)
     try:
         b = page.evaluate(_BOXES_JS)
         assert b["anchor"] == anchor
         assert b["chip"]["height"] > 0
-        assert b["chip"]["bottom"] <= b["body"]["top"] + 0.5, b
+        assert _chip_side(b) == ("above" if anchor == "bottom" else "under"), b
         assert errors == []
     finally:
         page.close()

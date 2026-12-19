@@ -2414,6 +2414,26 @@
                overlay strips it; its name still says what the widget is). -->
           <div class="am-pane-head" aria-hidden="true">BUILD</div>
           <div class="am-pane-chips"><span class="draft-elo-chip" id="am-draft-elo" data-de-state="init"></span></div>
+          <!-- L4 capability-gap chip (active-match twin of the item-633
+               champ-select chip). Reuses the EXISTING /api/ds-preview
+               capability_gap field (default-OFF RC_CAPGAP_SURFACE); the
+               am- prefix avoids colliding with champ-select's
+               csv-sugg-capability-gap mount (both views live in the DOM).
+               Styling inherits from web/css/panels/capability_gap.css. -->
+          <!-- S144-U-283: data-ovx-drop makes the chip the LAST section the
+               overlay fit drops (overlay_layout._fitDropGroups), after the
+               build body's THREATS, COUNTER and DEFENSE. S144-U-377:
+               data-ovx-drop-first="bottom" makes it the FIRST one dropped
+               in a bottom-pinned widget, where it sits above the LIVE row
+               and evicting a section for it moved that row. -->
+          <div class="capability-gap" id="am-sugg-capability-gap" data-ovx-drop="capgap" data-ovx-drop-first="bottom" hidden></div>
+          <!-- S144-U-1110: the build list leads the pane and the cards below
+               follow it, so a card landing never moves what to buy next. The
+               gap chip stays before the list here for the overlay; the
+               dashboard orders it under the list (active_match.css). -->
+          <div class="am-pane-body" id="am-build-body">
+            <div class="am-empty">DS engine ranks + owned items list will render here mid-game.</div>
+          </div>
           <div class="spike-curve-container" id="am-spike-curve" data-spk-state="init"></div>
           <!-- 2026-05-30 competitor lift #4: live power-spike markers
                (level 6/11/16 + item 1/2/3) for the operator's champion,
@@ -2432,19 +2452,6 @@
                their render fns are unchanged. Hidden until live data lands. -->
           <div class="ds-sweep" id="csv-sugg-ds-sweep" hidden></div>
           <div class="ds-matchup" id="csv-sugg-ds-matchup" hidden></div>
-          <!-- L4 capability-gap chip (active-match twin of the item-633
-               champ-select chip). Reuses the EXISTING /api/ds-preview
-               capability_gap field (default-OFF RC_CAPGAP_SURFACE); the
-               am- prefix avoids colliding with champ-select's
-               csv-sugg-capability-gap mount (both views live in the DOM).
-               Styling inherits from web/css/panels/capability_gap.css. -->
-          <!-- S144-U-283: data-ovx-drop makes the chip the LAST section the
-               overlay fit drops (overlay_layout._fitDropGroups), after the
-               build body's THREATS, COUNTER and DEFENSE. S144-U-377:
-               data-ovx-drop-first="bottom" makes it the FIRST one dropped
-               in a bottom-pinned widget, where it sits above the LIVE row
-               and evicting a section for it moved that row. -->
-          <div class="capability-gap" id="am-sugg-capability-gap" data-ovx-drop="capgap" data-ovx-drop-first="bottom" hidden></div>
           <div class="ds-combo" id="csv-sugg-ds-combo" hidden></div>
           <div class="ds-relscore" id="csv-ds-relscore" hidden></div>
           <!-- QA 2026-07-03 B20/B22: ds-profile / ds-knobs / ds-statcheck
@@ -2461,9 +2468,6 @@
           <div class="ds-profile" id="csv-sugg-ds-profile" hidden></div>
           <div class="ds-knobs" id="csv-ds-knobs" hidden></div>
           <div class="ds-statcheck" id="csv-ds-statcheck" hidden></div>
-          <div class="am-pane-body" id="am-build-body">
-            <div class="am-empty">DS engine ranks + owned items list will render here mid-game.</div>
-          </div>
         </div>
         <!-- HZ-D1 Phase 4 (2026-06-10): in-overlay DS fight-model
              controls. Overlay-only surface - the pane ships hidden +

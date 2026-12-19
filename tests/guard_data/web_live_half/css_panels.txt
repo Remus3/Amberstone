@@ -1,7 +1,7 @@
 # Live-half digests for web/css/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-535406144e81d984682c0e31fbf03b13baeb9931bac0c96dcefbb85c76da2106  web/css/panels/active_match.css
+3a773d9c3d9aee9c408e9f5785627e3b2a734417d8511d51f85f08c18a5a2c5f  web/css/panels/active_match.css
 
 4ce1e43e71e9bec09ea9590f8256c8a71dfd3a8ba10f4e599a9245f1b0b15ff6  web/css/panels/aram_balance.css
 
