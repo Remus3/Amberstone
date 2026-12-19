@@ -2037,15 +2037,66 @@ function _amTftUpdateMore(wrap) {
   if (more.hidden !== (n === 0)) more.hidden = n === 0;
 }
 
+// S144-U-1056: no unit name is split while its row has room. The stylesheet
+// gives equal columns; here each column becomes at least as wide as its
+// longest word, with the same column count, so no row is added. "names" is
+// the second try: item words may break, unit names still may not. When the
+// names alone do not fit, the equal columns stay.
+function _amTftSizeColumns(list) {
+  list.style.gridTemplateColumns = "";
+  delete list.dataset.fit;
+  const n = getComputedStyle(list).gridTemplateColumns.trim().split(/\s+/).length;
+  list.style.gridTemplateColumns = `repeat(${n}, minmax(min-content, 1fr))`;
+  for (const words of ["all", "names"]) {
+    list.dataset.fit = words;
+    if (list.scrollWidth <= list.clientWidth) return;
+  }
+  list.style.gridTemplateColumns = "";
+  delete list.dataset.fit;
+}
+
+// The box's scrollbar takes width from the columns, and an automatic one
+// depends on the layout before it. So: size without it first, and only when
+// the chips do not fit the box, size again with it on. The result depends
+// only on the box width and the words; a second run changes nothing.
+function _amTftFitColumns(wrap, list) {
+  if (!wrap.isConnected || !list.clientWidth) return;
+  wrap.style.overflowY = "hidden";
+  _amTftSizeColumns(list);
+  if (wrap.scrollHeight > wrap.clientHeight) {
+    wrap.style.overflowY = "scroll";
+    _amTftSizeColumns(list);
+  } else {
+    wrap.style.overflowY = "";
+  }
+}
+
 function _amTftWatchMore(wrap, list) {
-  const update = () => _amTftUpdateMore(wrap);
-  wrap.addEventListener("scroll", update, { passive: true });
+  const cue = () => _amTftUpdateMore(wrap);
+  const update = () => {
+    _amTftFitColumns(wrap, list);
+    cue();
+  };
+  wrap.addEventListener("scroll", cue, { passive: true });
+  // A font that lands late can widen a word and leave the list's size alone.
+  if (document.fonts && document.fonts.status === "loading") {
+    document.fonts.ready.then(update);
+  }
   _amTftStopMore();
   if (typeof ResizeObserver === "function") {
-    // Fires once on attach and on every size change of the box or the
-    // list (a dropped column is a taller list in the same box).
-    _AM_TFT_MORE.ro = new ResizeObserver(update);
-    _AM_TFT_MORE.ro.observe(wrap);
+    // Fires once on attach and on every size change of the box or the list.
+    // The box is watched by its border box, which the fit never changes. A
+    // list that changed by itself is fitted in the next frame: resizing it
+    // inside its own notification is an error event.
+    _AM_TFT_MORE.ro = new ResizeObserver((entries) => {
+      if (entries.some((e) => e.target === wrap)) {
+        update();
+      } else {
+        cue();
+        requestAnimationFrame(update);
+      }
+    });
+    _AM_TFT_MORE.ro.observe(wrap, { box: "border-box" });
     _AM_TFT_MORE.ro.observe(list);
   } else {
     requestAnimationFrame(update);

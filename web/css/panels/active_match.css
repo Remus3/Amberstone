@@ -584,8 +584,9 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
  * width, with a hover on the title as the only read (the S144-U-291
  * ruling for the items line). The star drops under a name that fills the
  * line; a name wider than the chip breaks at its word joints (<wbr>,
- * active_match.js _amTftUnitName), then anywhere. A taller chip grows
- * inside the fixed board box, which scrolls with its "+N BELOW" cue. */
+ * active_match.js _amTftUnitName). A taller chip grows inside the fixed
+ * board box, which scrolls with its "+N BELOW" cue. S144-U-1056: it breaks
+ * anywhere only when the row has no room for its names ([data-fit] below). */
 #view-active-match .am-tft-unit-top {
   display: flex;
   flex-wrap: wrap;
@@ -600,6 +601,15 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   line-height: 1.25;
   min-width: 0;
   white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* S144-U-1056: active_match.js _amTftFitColumns found columns that hold
+ * every word ("all"), or every unit name with the item words free to break
+ * ("names"). Without the attribute the columns are equal, as above. */
+#view-active-match .am-tft-board[data-fit] .am-tft-unit-name {
+  overflow-wrap: normal;
+}
+#view-active-match .am-tft-board[data-fit="names"] .am-tft-unit-item {
   overflow-wrap: anywhere;
 }
 /* Star level: 1-star in the dim step; an upgraded unit in amber

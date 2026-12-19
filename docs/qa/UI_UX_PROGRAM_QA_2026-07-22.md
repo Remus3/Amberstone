@@ -9875,3 +9875,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit: the same run as S144-U-1054. With the shipped fixture nothing in the Arena view moved sideways at any of the eleven widths, and no font size or colour changed.
 - Guard: one more test in tests/snapshot_panels/test_arena_champ_select_names_whole_s144u1053.py.
 - Reverses if: the summoner line is allowed to wrap.
+
+### S144-U-1056 (s144 uiux cycle 980, 2026-12-18) - a TFT board chip never splits a unit name while its row has room
+
+- Found by the S144-U-1053 measurements; S144-U-300 had accepted it.
+- Defect (headless, the recorded tft_round board): "Fiddlesticks" read "Fiddlestic" over "ks" at 1440, 1366, 1280, 1201, 923, 480 and 360 px, beside chips holding "Vi" and "Karma".
+- Fix: web/js/panels/active_match.js `_amTftFitColumns`. The column count stays the one the width gives (RM-1766). Each column is at least as wide as its longest word, and the columns share the rest equally. If the words do not all fit, item words may break and names still may not. If the names alone do not fit, the columns stay equal and a name breaks as before.
+- Ruling: this narrows S144-U-300. It rejected a wider chip floor because that drops a column at 923 px; taking the width from the neighbours drops none.
+- Ruling: the column count is never lowered to save a name. In the fixed 252 px box a lost column hides more units than a split name costs.
+- Scrollbars: the board's own scrollbar takes 15 px from its columns in the app, and headless runs hide it. The fit therefore sizes the columns without the bar first, and again with it only when the chips do not fit the box. The first version left that to the browser: resizing the window raised "ResizeObserver loop" errors and could keep a bar a fresh page did not have. When the new widths make the bar appear or go away, its 15 px can move the column count by one: at 1366 px that happened on 11 of the 61 boards, in both directions, and on none of them were more units below the box.
+- Measured, the recorded board and 60 random boards of Set 17 and Set 18 names, at 1440, 1366, 1280, 1201, 923, 480 and 360 px: 2 to 25 of 61 boards had a split name, and after the fix none did. With scrollbars drawn one board still splits at 360 px. With wide text spacing (WCAG 1.4.12) up to three boards still split at some widths.
+- Gain: the recorded board now shows all seven units at 923 and 480 px, where one was below the box. Over the 61 boards fewer units were below the box at all seven widths, with and without scrollbars.
+- Cost: a narrower neighbour can wrap its items onto one more line. On single boards that put up to 5 more units below the box. With wide text spacing the 61 boards together had 2 more units below it at 923 px, and fewer at the other six widths.
+- 5-phase audit (headless, the recorded board at fourteen widths, old against new): STRUCTURE - no element outside the board list moved; at 923 and 480 px the unit count line is wider, because the "+1 BELOW" beside it is gone; no sideways scroll, no page error. Inside the list nothing moved at 1920, 1600, 1024, 721, 640, 400 and 320 px. TYPOGRAPHY - no font size changed. HIT-TARGETS - the board holds no control. ASCII - none added. HIERARCHY - no colour or weight changed.
+- Guard: tests/snapshot_panels/test_tft_board_names_never_split_s144u1056.py. Two counts in tests/snapshot_panels/test_tft_board_more_cue.py went from 1 to 0.
+- Reverses if: the board stops showing the unit name.
