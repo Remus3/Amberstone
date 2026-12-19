@@ -1032,16 +1032,21 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // s171.6 defensive state + the enemy roster feed both the render AND the sig.
   const threat = _DS_RERANK.lastThreat;
   const defensive = _DS_RERANK.lastDefensive;
-  const enemyKey = (lc && Array.isArray(lc.allPlayers))
-    ? lc.allPlayers.map((pl) => (pl && (pl.championName || pl.summonerName)) || "").join(",")
-    : "";
+  // S144-U-1071: the THREATS strip as drawn - who is on it (nobody until my
+  // team is known) and the items each damage donut is asked for.
+  const threatKey = _amThreatEnemies(lc).map((pl) => [
+    _amLiveChampSlug(pl), _amStrOr(pl.championName), _amThreatItemIds(pl).sort()]);
   // Idempotency signature - the full set of inputs the pane paints from. The
   // target-stats caption (_dsTargetStatsCaption) reflects enemy itemization, so a
   // meaningful item buy changes the sig and refreshes the donuts; idle ticks do
   // not, so the resolved icon/donut <img> nodes persist (no flicker).
   const sig = JSON.stringify({
     // BATCH A: the DISPLAYED (family-deduped) LIVE picks - a dedupe drop repaints.
-    p: dedupedPicks.slice(0, 7).map((r) => (r && (r.id != null ? r.id : (r.item_id != null ? r.item_id : r.name))) || r),
+    // S144-U-1071: with the "+N" and unit each pick shows, so a rerank that
+    // keeps the order still repaints the figures (a change under +1 does not).
+    p: dedupedPicks.slice(0, 7).map((r) => [
+      (r && (r.id != null ? r.id : (r.item_id != null ? r.item_id : r.name))) || r,
+      r ? _dsDeltaText(r) : "", r ? scorerUnit(r.scorer) : ""]),
     c: _dsTargetStatsCaption(),
     o: ownedNames,
     // S144-U-216: the liveclient-sourced count drives the empty LIVE row's
@@ -1057,19 +1062,22 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     // BATCH A: Row3 ULTIMATE order ids, so the from-scratch build change repaints.
     u: ultimateOrder.slice(0, 7).map((r) => (r && (r.item_id != null ? r.item_id : r.id)) || ""),
     t: threat ? [threat.summary, threat.burst_threat, threat.ad_threat, threat.ap_threat] : 0,
-    d: Array.isArray(defensive) ? defensive.slice(0, 3).map((r) => (r && (r.id != null ? r.id : r.name)) || r) : 0,
-    e: enemyKey,
+    d: Array.isArray(defensive)
+      ? defensive.slice(0, 3).map((r) => (r ? [r.item_id, r.name, r.category, r.reason] : r)) : 0,
+    e: threatKey,
     // WP-C5: per-pick build-plan state, so a state transition (e.g. an item
     // becoming NEXT or flipping to SWAP) refreshes the strip's badges.
     bp: dedupedPicks.slice(0, 7).map((r) => {
       const id = (r && (r.id != null ? r.id : r.item_id)) || "";
       return planStates[String(id)] || "";
     }),
-    // R102: counter_hints fingerprint (criterion + satisfied), so an async
-    // counter-hints land - or a criterion flipping satisfied - repaints the
-    // pane instead of waiting for an unrelated input to churn the sig.
+    // R102: counter_hints fingerprint, so an async counter-hints land - or a
+    // criterion flipping satisfied - repaints the pane instead of waiting for
+    // an unrelated input to churn the sig. S144-U-1071: every field the chip
+    // draws; "fed Zed 5/1" stayed up after Zed went 9/1.
     ch: Array.isArray(_BUILD_PLAN.counterHints)
-      ? _BUILD_PLAN.counterHints.map((h) => `${(h && h.criterion) || ""}:${(h && h.satisfied) ? 1 : 0}`)
+      ? _BUILD_PLAN.counterHints.map((h) => (h
+        ? [h.criterion, !!h.satisfied, h.severity, h.label, h.detail] : 0))
       : 0,
     // S144-U-679: the empty line's kind (off vs waiting), so a policy flip
     // repaints a pane that otherwise draws from the same empty inputs.
@@ -4033,6 +4041,22 @@ function _amThreatMode(mode) {
   return _SPK_MODE_MAP[String(mode || "").toLowerCase()] || "SR";
 }
 
+// Build the item-id list for /api/damage-mix. Same slot < 6 filter as
+// core.enemy_aware_stats.enemy_items_from_liveclient. Skip non-objects
+// and zero/missing item ids. The BUILD pane's signature reads it too.
+function _amThreatItemIds(pl) {
+  const itemIds = [];
+  const liveItems = Array.isArray(pl.items) ? pl.items : [];
+  for (const it of liveItems) {
+    if (!it || typeof it !== "object") continue;
+    const slot = it.slot;
+    if (slot != null && slot >= 6) continue;
+    const iid = it.itemID || it.itemId || 0;
+    if (iid) itemIds.push(String(iid));
+  }
+  return itemIds;
+}
+
 // UX-2 (2026-05-20): one enemy row = portrait + donut + champ name. The
 // donut is appended via renderThreatDonut so the cache + fetch lifecycle
 // is owned by the donut module. Item ids exclude slot >= 6 (trinket)
@@ -4066,20 +4090,7 @@ function _threatRow(pl, mode, level) {
   };
   row.appendChild(portrait);
 
-  // Build the item-id list for /api/damage-mix. Same slot < 6 filter as
-  // core.enemy_aware_stats.enemy_items_from_liveclient. Skip non-objects
-  // and zero/missing item ids.
-  const itemIds = [];
-  const liveItems = Array.isArray(pl.items) ? pl.items : [];
-  for (const it of liveItems) {
-    if (!it || typeof it !== "object") continue;
-    const slot = it.slot;
-    if (slot != null && slot >= 6) continue;
-    const iid = it.itemID || it.itemId || 0;
-    if (iid) itemIds.push(String(iid));
-  }
-
-  renderThreatDonut(row, champId, itemIds, { level: level | 0 || 11, mode: _amThreatMode(mode) });
+  renderThreatDonut(row, champId, _amThreatItemIds(pl), { level: level | 0 || 11, mode: _amThreatMode(mode) });
   return row;
 }
 
@@ -4277,6 +4288,15 @@ function _line(label, value, band) {
   return row;
 }
 
+function _dsDelta(r) {
+  return (r.delta_dps != null ? r.delta_dps : (r.deltaDps || 0)) || 0;
+}
+
+// The "+N" a pick shows (S144-U-1071: the pane's signature reads it too).
+function _dsDeltaText(r) {
+  return `+${_dsDelta(r).toFixed(0)}`;
+}
+
 // s170 step 2 + s171 fix: render a single DS pick as an icon-with-overlay.
 // Item icons live at /data/ddragon/<ver>/img/item/<id>.png on the dashboard
 // (local DDragon cache) with the DDragon CDN as fallback when the local
@@ -4296,7 +4316,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
   wrap.style.cssText = "position:relative;width:48px;text-align:center;";
   const name = r.name || r.item_name || "?";
   const id   = r.id   || r.item_id   || 0;
-  const delta = (r.delta_dps != null ? r.delta_dps : (r.deltaDps || 0));
+  const delta = _dsDelta(r);
   const unit  = scorerUnit(r.scorer);
   // ownedSet carries id strings AND lowercased names (2026-06-10).
   const owned = ownedSet && (ownedSet.has(String(id))
@@ -4420,7 +4440,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // static META standard-build row) so it does not paint a "+0" on every item.
   if (!opts.noDelta) {
     const dlt = document.createElement("div");
-    dlt.textContent = `+${(delta || 0).toFixed(0)}`;
+    dlt.textContent = _dsDeltaText(r);
     // C2 UI-audit: the +Ndps gain is the key build signal under each icon;
     // bumped off the sub-floor 11px to the --fs-xs token (a 2-4 char number
     // still fits the 48px icon cell). S144-U-281: styled by the .bm-delta

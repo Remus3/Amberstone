@@ -10013,3 +10013,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, Arena and ARAM): STRUCTURE - no markup or CSS changed, no scroll either way, and no text cut with a full, short or empty list. TYPOGRAPHY - none changed. HIT-TARGETS - a bench cell is 119 x 58 px; keyboard focus stays on its bench cell when the bench changes, and moves to the cell in its place when that champion leaves. ASCII - none added. HIERARCHY - unchanged.
 - Guard: tests/snapshot_panels/test_champ_select_late_roster_and_bench_s144u1068.py.
 - Reverses if: the server starts sending a value in either list that changes on every tick.
+
+### S144-U-1071 (s144 uiux cycle 991, 2026-12-19) - the in-game BUILD pane repaints when anything it draws changes
+
+- Found with the cycle 990 method: every field the view draws was compared with its render gate. The Lobby party list and Top 8 were compared the same way and their gates hold every field they draw.
+- Defect: the BUILD pane skips a render while its signature is the same, and the signature left out five things it draws. A counter hint kept its old words ("fed Zed 5/1" after 9/1). An enemy's damage donut kept the old items after a purchase that moved no armor, MR or HP. The "+N" under a Daemon Slayer pick kept its old figure when the order held. A defensive pick kept its old reason. The THREATS row stayed away when my team was resolved late.
+- Fix, web/js/panels/active_match.js: the signature holds these values as they are drawn, from the same helpers that draw them.
+- Ruling: only what is drawn counts. A trinket, the order of an enemy's items and a "+N" change that rounds to the same figure still skip the render, so icons and donuts do not flicker (LEDGER 645).
+- Not measured: how often each change comes alone in a real game. A defensive pick's reason is fixed text per item today, so that one is not reachable live yet.
+- The counter hint half was already filed from the source as RM-1664. The G4-16 grader (tools/gated_g416_counter_chips.py) and its test stated the old gate as a fact and now state the new one.
+- 5-phase audit (headless, dashboard 1920x920 and overlay 1920x1080, the old script against the new on the same data): every reading is the same. STRUCTURE - no sideways scroll, nothing wider than the pane, and no rebuild in 5 s of unchanged ticks. TYPOGRAPHY - hint words and "+N" at 16 px, no hint cut. HIT-TARGETS - a pick is 48 x 65 px. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_build_pane_repaints_what_it_draws_s144u1071.py.
+- Reverses if: the pane starts to update its parts in place instead of being rebuilt.

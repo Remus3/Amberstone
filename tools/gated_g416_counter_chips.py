@@ -54,10 +54,11 @@ Facts measured at source (s144 lane gated c73) that shape the check:
   a freeze over an earlier FILLED paint (every row cache later overwritten by an
   ok-but-empty reply) still shows filled rows and grades RENDER_MISMATCH, so the
   READY block's one re-capture uses a freshly opened page.
-- The BUILD pane's repaint signature keys the hints on ``criterion:satisfied``
-  only, so a hint whose DETAIL changes alone (C2's heal-source count after an
-  enemy heal-item buy) may not repaint until another signature input moves.
-  Chips that agree on label, ok and high but not on detail grade DETAIL_LAG.
+- The BUILD pane's repaint signature holds every hint field a chip draws
+  (S144-U-1071, RM-1664), so a hint whose DETAIL changes alone (C2's heal-source
+  count after an enemy heal-item buy) repaints on the next render after its
+  fetch lands. Chips that agree on label, ok and high but not on detail grade
+  DETAIL_LAG: a capture one fetch behind, or a repaint that did not happen.
 - The in-process path cannot see the route's outer fail-soft (a raise in the
   plan tick answers ok:false with no hints, and the client then paints none);
   the optional served cross-check (--plan) does, as PLAN_ERROR.
@@ -86,7 +87,7 @@ Sub-commands (READ-ONLY: reads the files named; no network, no write, no tick):
         PANE_ABSENT (3)        ``#am-build-body`` is not in the captured DOM
         RENDER_MISMATCH (3)    the painted chips differ from the expected list
         DETAIL_LAG (3)         same chips, label, ok and high, but a detail text
-                               differs (the repaint signature ignores detail)
+                               differs (re-capture: one fetch behind?)
         PLAN_ERROR (3)         the --plan reply is ok:false
         NO_GAME (4)            no roster, mode_key not sr / aram, or an LCU phase
                                other than exactly InProgress (the client keeps
