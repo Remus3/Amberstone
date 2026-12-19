@@ -13,6 +13,8 @@ REGENERATE when, per lock:
   - a package is in the bot lock and not in the base lock (dependency added);
   - a package is in the base lock with an unmarked pin and not in the bot lock
     (dependency dropped);
+  - either lock has no parseable pin, the bot lock has lines that are not pins,
+    hashes, comments or blanks, or no pin moved ("no bump detected"): fail closed;
   - a marker-gated pin moved and the bumped set is unknown, or the bumped
     package itself is marker-gated.
 Otherwise SPLICE-OK: take every unmarked pin whose version moved (the bumped
@@ -90,11 +92,24 @@ def _by_name(pins: list[Pin]) -> dict[str, list[Pin]]:
     return out
 
 
+def _unrecognised(text: str) -> list[str]:
+    """Lines that are not a pin, a hash, a comment or blank."""
+    return [
+        ln for ln in text.splitlines()
+        if ln.strip() and not ln.lstrip().startswith(("#", "--hash=")) and not _PIN.match(ln)
+    ]
+
+
 def decide(base_text: str, bot_text: str, bumped: set[str] | None) -> Verdict:
     """Classify one lock: SPLICE-OK or REGENERATE, with reasons and the pins to take."""
     base = _by_name(parse_lock(base_text))
     bot = _by_name(parse_lock(bot_text))
     reasons: list[str] = []
+    if not base or not bot:
+        return Verdict("REGENERATE", ["no parseable name==version pins on one side"], [], [])
+    junk = _unrecognised(bot_text)
+    if junk:
+        reasons.append(f"unrecognised lines in the bot lock (first: {junk[0][:40]!r})")
     added = sorted(set(bot) - set(base))
     if added:
         reasons.append("dependency added: " + ",".join(added))
@@ -109,6 +124,8 @@ def decide(base_text: str, bot_text: str, bumped: set[str] | None) -> Verdict:
         elif set(gated) & bumped:
             reasons.append("bumped pin is marker-gated: " + ",".join(sorted(set(gated) & bumped)))
     take = [n for n in moved if n not in gated]
+    if not take:
+        reasons.append("no bump detected")
     notes = sorted(
         n for n in bot if n in base and n not in take
         and {v for p in bot[n] for v in p.via} != {v for p in base[n] for v in p.via}

@@ -133,3 +133,30 @@ def test_cli_reads_two_revisions_of_a_lock(tmp_path, capsys):
 
 def test_cli_exit_2_on_a_missing_revision(tmp_path):
     assert dlc.main(["--repo", str(tmp_path), "--base", "nope", "--bot", "nope2", "--lock", "x.txt"]) == 2
+
+
+def test_empty_vs_empty_fails_closed():
+    res = dlc.decide("", "", None)
+    assert res.verdict == "REGENERATE"
+    assert any("no parseable" in r for r in res.reasons)
+
+
+def test_garbage_vs_garbage_fails_closed():
+    res = dlc.decide("not a lock\nat all\n", "still not a lock\nnope\n", {"x"})
+    assert res.verdict == "REGENERATE"
+    assert any("no parseable" in r for r in res.reasons)
+
+
+def test_unrecognised_lines_on_the_bot_side_fail_closed():
+    base = _lock(_pin("ruff", "0.17.6"))
+    bot = _lock(_pin("ruff", "0.17.7")) + "<<<<<<< conflict marker\n"
+    res = dlc.decide(base, bot, {"ruff"})
+    assert res.verdict == "REGENERATE"
+    assert any("unrecognised" in r for r in res.reasons)
+
+
+def test_no_op_diff_fails_closed_with_no_bump_detected():
+    text = _lock(_pin("ruff", "0.17.6"))
+    res = dlc.decide(text, text, {"ruff"})
+    assert res.verdict == "REGENERATE"
+    assert any("no bump detected" in r for r in res.reasons)
