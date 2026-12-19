@@ -110,6 +110,34 @@ test("characterization: fewer than 2 events renders nothing", () => {
   assert.strictEqual(W._svgHtml([ev(0, 0.5)], [], 100, []), "");
 });
 
+// ---------------------------------------------------------------- S144-U-1077
+
+function areas(svg) {
+  return [...svg.matchAll(/<polygon class="pwp-area pwp-area-(\w+)" points="([^"]*)"/g)]
+    .map((m) => [m[1], m[2]]);
+}
+
+test("S144-U-1077: the fill is cut where the curve crosses 50%", () => {
+  // Up to 100% at 10:00, down to 0% at 20:00: the crossing is at 15:00.
+  const game = [ev(0, 0.5), ev(600, 1.0), ev(1200, 0.0)];
+  const above = "40.0,85.0 40.0,85.0 314.0,12.0 451.0,85.0 588.0,85.0 588.0,85.0";
+  const below = "40.0,85.0 40.0,85.0 314.0,85.0 451.0,85.0 588.0,158.0 588.0,85.0";
+  assert.deepStrictEqual(areas(W._svgHtml(game, [], 100, [])),
+    [["ally", above], ["enemy", below]]);
+  // Team 200 sees the same game upside down, so the two parts trade minutes.
+  assert.deepStrictEqual(areas(W._svgHtml(game, [], 200, [])),
+    [["ally", below.replace("158.0", "12.0")],
+     ["enemy", above.replace("12.0", "158.0")]]);
+});
+
+test("S144-U-1077: a side the curve never visits draws no fill", () => {
+  const sides = (a, b) =>
+    areas(W._svgHtml([ev(0, a), ev(600, b)], [], 100, [])).map((x) => x[0]);
+  assert.deepStrictEqual(sides(0.5, 0.7), ["ally"]);
+  assert.deepStrictEqual(sides(0.5, 0.3), ["enemy"]);
+  assert.deepStrictEqual(sides(0.5, 0.5), []);
+});
+
 // ---------------------------------------------------------------- S144-T-1824
 
 test("S144-T-1824: a non-numeric game_time never turns the curve into NaN", () => {

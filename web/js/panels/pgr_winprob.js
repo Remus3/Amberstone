@@ -169,6 +169,33 @@ function _pct(p) {
 }
 
 /**
+ * S144-U-1077: the fill between the curve and the 50% line, cut at that line,
+ * so the part above it takes the "ahead" colour and the part below it the
+ * "behind" colour, as the legend says. One polygon took the colour of the last
+ * value, and painted a lost lead as behind from the first minute.
+ */
+function _areaHtml(pts, yMid) {
+  const edge = [{ x: PAD_L, y: yMid }, ...pts, { x: PAD_L + PLOT_W, y: yMid }];
+  const cut = [];
+  edge.forEach((p, i) => {
+    const o = edge[i - 1];
+    if (o && (o.y - yMid) * (p.y - yMid) < 0) {
+      const k = (yMid - o.y) / (p.y - o.y);
+      cut.push({ x: o.x + (p.x - o.x) * k, y: yMid });
+    }
+    cut.push(p);
+  });
+  const part = (cls, pick) => {
+    const ps = cut.map((p) => ({ x: p.x, y: pick(p.y, yMid) }));
+    if (ps.every((p) => p.y === yMid)) return "";
+    const at = ps.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    return `<polygon class="pwp-area ${cls}" points="${at}"></polygon>`;
+  };
+  // y grows downward: the smaller y is the part above the line.
+  return part("pwp-area-ally", Math.min) + part("pwp-area-enemy", Math.max);
+}
+
+/**
  * Build the SVG markup string for the win-prob curve.
  * `events` is the ascending-by-time event list; operatorTeam 100/200/0.
  */
@@ -219,18 +246,6 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
 
   // 50% baseline.
   const yMid = PAD_T + 0.5 * PLOT_H;
-
-  // Two area fills - above 50% (ally-favoured) and below (enemy-favoured)
-  // are split by clipping the polyline area against the midline. We
-  // approximate with one filled area to the baseline tinted by the final
-  // value, plus the midline; a precise crossing-split is overkill for the
-  // single-match read.
-  const lastProb = _myWinProb(evs[evs.length - 1].p, side);
-  const areaCls = lastProb >= 0.5 ? "pwp-area-ally" : "pwp-area-enemy";
-  const areaPts =
-    `${PAD_L},${yMid.toFixed(1)} ` +
-    polyPts +
-    ` ${(PAD_L + PLOT_W).toFixed(1)},${yMid.toFixed(1)}`;
 
   // Swing dots: top_phases first, then any extra big swing not already in.
   // A phase row is plotted only with a finite game_time AND prob_after
@@ -291,7 +306,7 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
     `<line class="pwp-baseline" x1="${PAD_L}" y1="${yMid.toFixed(1)}" ` +
     `x2="${(PAD_L + PLOT_W).toFixed(1)}" y2="${yMid.toFixed(1)}"></line>` +
     // shaded area
-    `<polygon class="pwp-area ${areaCls}" points="${areaPts}"></polygon>` +
+    _areaHtml(pts, yMid) +
     // the curve
     `<polyline class="pwp-line" points="${polyPts}"></polyline>` +
     `</svg>` +

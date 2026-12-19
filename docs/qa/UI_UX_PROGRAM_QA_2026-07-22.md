@@ -10073,3 +10073,13 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old script against the new on three sessions): only the words differ. STRUCTURE - no sideways scroll, no cut text, and the card is never taller than before. TYPOGRAPHY - label 16 px, line 22 px, unchanged. HIT-TARGETS - the card holds no control. ASCII - none added. HIERARCHY - unchanged.
 - Guard: tests/snapshot_panels/test_session_trend_says_what_is_true_s144u1076.py.
 - Reverses if: the operator wants another word than the average, or a fresh dip to stop being a warning.
+
+### S144-U-1077 (s144 uiux cycle 996, 2026-12-19) - the win probability fill says ahead or behind where it is true
+
+- Defect: the legend under the Post Game Review win probability chart reads "above 50% = ahead" and "below 50% = behind", each with its colour, but the whole fill took the one colour of the last value. A lead that was lost was painted as behind from the first minute. Measured on the stored ranked, draft and blind games that draw the chart (649): 486 hold some fill in the wrong colour. It is over a quarter of the fill in 166, and over half in 95.
+- Fix, web/js/panels/pgr_winprob.js `_areaHtml`: the fill is cut at the 50% line. The part above takes the "ahead" colour, the part below the "behind" colour. A side the curve never visits draws nothing.
+- Ruling: the legend was right and the fill was wrong, so the legend, the curve and its one line colour do not change.
+- Ruling: the GOLD, XP and CS lines on the Timeline tab keep one tint for who ended ahead. They have no legend that says otherwise, and the tint matches the number beside them.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, normal and High Contrast, the old script against the new): only the fill differs. STRUCTURE - same card, plot and text boxes, no sideways scroll. TYPOGRAPHY - title 18 px, the rest 16 px, unchanged. HIT-TARGETS - the card holds no control, and the dots keep their hover. ASCII - none added. HIERARCHY - unchanged, the fill stays a pale tint (0.16) under the curve.
+- Guard: tests/snapshot_panels/test_pgr_winprob_fill_says_ahead_or_behind_s144u1077.py, and two new cases in web/js/panels/pgr_winprob.test.mjs.
+- Reverses if: the operator wants the fill to name the side that ended ahead. Then the legend must say so.
