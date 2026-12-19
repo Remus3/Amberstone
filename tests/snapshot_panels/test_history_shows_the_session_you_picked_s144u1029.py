@@ -240,15 +240,17 @@ def test_focus_returns_to_the_same_row_on_a_two_session_day(history):
     scopes = _scopes()
     day = scopes["14d"]["sessions"]
     scopes["14d"]["sessions"] = [day[0], _moved(day[1], "2026-05-22 12:00:00"), *day[2:]]
-    scopes["season"]["sessions"] = copy.deepcopy(scopes["14d"]["sessions"][:4])
     view = history(scopes)
+    # The scope on the page, asked for again: another scope's rows are hidden
+    # while it waits (S144-U-1091), so only these can hold the focus.
+    scopes["14d"]["sessions"] = scopes["14d"]["sessions"][:4]
     view.page.evaluate(
         """(sel) => {
-          document.querySelector("#history-scope-tabs .view-tab[data-scope='season']").click();
+          document.querySelector("#history-scope-tabs .view-tab[data-scope='14d']").click();
           document.querySelectorAll(sel)[1].focus();
         }""",
         _ROWS,
     )
-    view.wait_sessions("season")
+    view.wait_sessions("14d")
     at = view.page.evaluate("(s) => Array.from(document.querySelectorAll(s)).indexOf(document.activeElement)", _ROWS)
     assert at == 1

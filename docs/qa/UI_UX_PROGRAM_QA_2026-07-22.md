@@ -10200,3 +10200,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900; drawn, waiting, drawn again): STRUCTURE - every box on the tab is the same in all three, no sideways scroll. TYPOGRAPHY - "loading..." is 18 px, clear of both titles. HIT-TARGETS - the tab has no control, and the hidden graph's hover titles cannot be reached. ASCII - none added. HIERARCHY - both titles stay, the message is in the dim text colour the graph's sub-line uses on the same card, and it shows in Windows High Contrast.
 - Guard: tests/snapshot_panels/test_pgr_graph_waits_for_its_game_s144u1090.py.
 - Reverses if: the review and its win probability come in one answer.
+
+### S144-U-1091 (s144 uiux cycle 1008, 2026-12-19) - History never shows one scope's sessions under another scope's tab
+
+- Defect: picking a scope on History (14 Days, Whole Season, Prior Season, Whole DB) moves the tab at once and then asks /api/history. Until that answer came, the count, the sessions and the matches of the scope before stood under the new tab. Reproduced headless with the answer held back.
+- Fix: web/js/main.js `_historyMarkWaiting` marks the cards aria-busy while the scope in force is not the one on the page. web/css/panels/home.css hides the old data, keeps its room and reads "loading..." in both lists.
+- Ruling: this is the rule the review has (S144-U-1088, S144-U-1090). Asking again for the scope on the page hides nothing, and going back to it shows it at once. The ALL GAMES numbers are the same on every scope and stay; with a filter on they count the old scope's matches, so they wait too. The filters stay in reach. When the answer lands the lists take the new scope's height.
+- A session row of the old scope cannot hold the keyboard focus while the view waits. The focus rule of S144-U-1029 stays for a scope that is asked for again, and its test now covers that case.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900; drawn and waiting): STRUCTURE - every box in the cards is the same, no sideways scroll. TYPOGRAPHY - "loading..." is 18 px. HIT-TARGETS - none added; the old rows cannot be clicked or focused. ASCII - none added. HIERARCHY - the MATCHES card has no title while it waits, because its title names the old session; the line shows in Windows High Contrast.
+- FUTURE: the Home mode tabs have the same gap for RECENT 3, THIS WEEK, the last-20 strip and the hero numbers. From the code, not measured. An /api/history request that never answers now reads "loading..." until another scope is picked or the view is opened again.
+- Guard: tests/snapshot_panels/test_history_scope_waits_for_its_sessions_s144u1091.py.
+- Reverses if: the sessions of every scope come in one answer.

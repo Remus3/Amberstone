@@ -2714,19 +2714,34 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     return { scope: here, d: first };
   }
+  // S144-U-1091: while the cards hold another scope than the one in force they
+  // only keep its room (home.css, aria-busy), so the old sessions never stand
+  // under the new tab. `painted` is the scope a reply just put on the page, or
+  // null when it did not load; no argument asks at a fetch. Guard:
+  // tests/snapshot_panels/test_history_scope_waits_for_its_sessions_s144u1091.py.
+  function _historyMarkWaiting(painted) {
+    if (painted !== undefined) _HISTORY.painted = painted;
+    const grid = document.querySelector("#view-history .history-grid");
+    if (!grid) return;
+    grid.ariaBusy = painted === undefined && _HISTORY.painted !== undefined
+      && _HISTORY.painted !== _HISTORY.scope ? "true" : null;
+  }
   function _historyFetchAndRender() {
     // S144-U-211: only the newest request paints. A scope picked before
     // the previous reply landed used to let the older reply replace the
     // newer scope's sessions under the newer scope's tab.
     const seq = (_HISTORY.fetchSeq = (_HISTORY.fetchSeq || 0) + 1);
     const link = _historyPendingLink();
+    _historyMarkWaiting();
     // A scope that did not load reads as null here, so only a FETCH failure
     // paints the did-not-load line; a throw while painting is swallowed below,
     // as before, and never replaces sessions already painted.
     _historyFindScope(link, seq)
       .then(({ scope, d }) => {
         if (seq !== _HISTORY.fetchSeq) return;
-        if (!d || !Array.isArray(d.sessions)) { _historyFetchFailed(); return; }
+        const loaded = !!d && Array.isArray(d.sessions);
+        _historyMarkWaiting(loaded ? scope : null);
+        if (!loaded) { _historyFetchFailed(); return; }
         if (scope !== _HISTORY.scope) _historySetScope(scope);
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
         set("history-session-count", (d.sessions || []).length + " session" + ((d.sessions||[]).length===1?"":"s"));
@@ -3061,7 +3076,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     set("history-season-fav", s.favorite || "-");
     set("history-season-wr", s.win_rate != null ? Number(s.win_rate).toFixed(1) + "%" : "-");
     const head = document.getElementById("history-season-head");
-    if (head) head.textContent = isFiltered ? (label || "FILTERED STATS") : "ALL GAMES";
+    if (!head) return;
+    head.textContent = isFiltered ? (label || "FILTERED STATS") : "ALL GAMES";
+    head.closest(".history-card").toggleAttribute("data-filtered", !!isFiltered);
   }
   // session's matches (or the click-a-session placeholder).
   function _historyApplyFilters() {

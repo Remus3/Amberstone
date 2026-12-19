@@ -702,6 +702,25 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   to   { background: var(--info-soft); }
 }
 
+/* S144-U-1091: another scope was picked and its answer is not here yet
+ * (main.js _historyMarkWaiting). The cards keep the room of the scope before
+ * with its data hidden, so nothing moves. The line is sticky and takes no
+ * room, so it shows in a scrolled list too. The ALL GAMES numbers are the
+ * same on every scope and stay; filtered ones count the old scope's matches.
+ * Guard:
+ * tests/snapshot_panels/test_history_scope_waits_for_its_sessions_s144u1091.py */
+.history-grid[aria-busy="true"] :is(#history-session-count, #history-session-list,
+  #history-detail-head, #history-match-list, #history-filter-count,
+  [data-filtered] .session-row > :last-child) { visibility: hidden; }
+.history-grid[aria-busy="true"] :is(#history-session-list, #history-match-list)::before {
+  content: "loading...";
+  visibility: visible;
+  position: sticky; top: 0;
+  height: 0; margin-bottom: calc(-1 * var(--space-1));
+  font-size: var(--fs-sm); line-height: 3; text-align: center;
+  color: var(--dim);
+}
+
 /* HIST1: a populated Session / History match row is clickable - it
  * opens that match's detached historical PGR. Affordance only; the
  * wiring lives in main.js (_wireMatchRowToHistoricalPgr). */
