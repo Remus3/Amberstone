@@ -36,7 +36,7 @@ const WEIGHTS = {
   vision_score: 0.5, damage_per_min: 1.0,
 };
 const COMPS = {
-  kda: 3.0, cs_per_min: 1.2, obj_participation: 0.8, vision: 0.5, dpm: 2.0,
+  kda: 3.0, cs_per_min: 0.96, obj_participation: 0.8, vision: 0.5, dpm: 2.0,
 };
 
 function rubric(comps, weights) {
@@ -62,7 +62,7 @@ test("last_match.js exposes the snapshot adapter for tests", () => {
 
 test("a fully graded rubric keeps its bar scores and tags", () => {
   const m = build(COMPS, WEIGHTS);
-  assert.strictEqual(bar(m, "income").score, 50);
+  assert.strictEqual(bar(m, "income").score, 40);
   assert.strictEqual(bar(m, "combat").score, 100);
   assert.strictEqual(bar(m, "objectives").score, 50);
   assert.strictEqual(bar(m, "vision").score, 50);
@@ -91,7 +91,7 @@ test("a 0 component on a weighted axis stays a measured 0", () => {
 });
 
 test("an ungraded axis never names the weak tag", () => {
-  // vision ungraded; of the graded axes cs/obj tie at 50 below kda/dpm 100.
+  // vision ungraded; of the graded axes cs (40) is the lowest.
   const m = build({ ...COMPS, vision: 0 }, { ...WEIGHTS, vision_score: 0 });
   assert.notStrictEqual(m.tags[2].label, "Visionless");
   assert.strictEqual(m.tags[2].label, "Farm Behind");
@@ -102,6 +102,36 @@ test("an ungraded axis never names the strong tag", () => {
     { ...WEIGHTS, kda: 0, damage_per_min: 0 });
   assert.notStrictEqual(m.tags[0].label, "Sharp Combat");
   assert.notStrictEqual(m.tags[0].label, "High Damage");
+});
+
+test("S144-U-1079: an axis at the role median names neither tag", () => {
+  const atMedian = { kda: 1.5, cs_per_min: 1.2, obj_participation: 0.8,
+    vision: 0.5, dpm: 1.0 };
+  const labels = (c, match) => lastMatch.__test._buildPgrSnapshotModel(
+    { id: 9003, ...match }, rubric(c, WEIGHTS)).tags.map((t) => t.label);
+  assert.deepStrictEqual(labels(atMedian), ["BOTTOM"]);
+  assert.deepStrictEqual(labels({ ...atMedian, kda: 1.6 }),
+    ["Sharp Combat", "BOTTOM"]);
+  assert.deepStrictEqual(labels({ ...atMedian, vision: 0.4 }),
+    ["BOTTOM", "Visionless"]);
+});
+
+test("S144-U-1079: a game with no lane roles claims no role, strength or weakness", () => {
+  const labels = (match) => lastMatch.__test._buildPgrSnapshotModel(
+    { id: 9003, ...match }, rubric(COMPS, WEIGHTS)).tags.map((t) => t.label);
+  for (const enriched of [
+    { queue_id: 450, game_mode: "ARAM" }, { queue_id: 1700, game_mode: "CHERRY" },
+    { queue_id: 900, game_mode: "URF" }, { game_mode: " nexusblitz " },
+  ]) {
+    assert.deepStrictEqual(labels({ enriched }), ["This Match"], enriched.game_mode);
+  }
+  assert.deepStrictEqual(labels({ mode: "ARAM" }), ["This Match"]);
+  for (const enriched of [
+    { queue_id: 420, game_mode: "CLASSIC" }, { queue_id: 1020, game_mode: "ONEFORALL" },
+  ]) {
+    assert.deepStrictEqual(labels({ enriched }),
+      ["Sharp Combat", "BOTTOM", "Farm Behind"], enriched.game_mode);
+  }
 });
 
 test("COMBAT averages only its graded halves", () => {

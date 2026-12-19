@@ -1364,12 +1364,13 @@ function _emptyPgrSnapshotModel() {
 // `m.kp_pct` (this last-match payload's own team-kills-derived field,
 // source_truth - see _setStatsGrid's identical use of m.kp_pct).
 //
-// tags: exactly 3, derived from the rubric's 5 components - the
-// strongest saturation -> a "strong" tag, the weakest -> a "weak" tag,
-// plus a neutral role tag (rubric.role, e.g. "BOTTOM"/"JUNGLE"). This
-// is the brief's suggested v1 heuristic (rubric-based tag mapping was
-// otherwise unclear) - simple, deterministic, and grounded entirely in
-// the rubric payload already in hand.
+// tags: 1 to 3, derived from the rubric's 5 components - the strongest
+// saturation -> a "strong" tag, the weakest -> a "weak" tag, plus a
+// neutral role tag (rubric.role, e.g. "ADC"/"JG").
+// S144-U-1079: a saturation of _PGR_MEDIAN is the role's median game, so
+// the strong tag needs an axis above it and the weak tag one below it. The
+// rubric grades a game with no lane roles as a mid laner's; there the card
+// claims no role, strength or weakness.
 const _PGR_AXIS_TAG = {
   kda: "Sharp Combat", cs_per_min: "Strong Farm",
   obj_participation: "Objective Focus", vision: "Vision Control",
@@ -1380,6 +1381,20 @@ const _PGR_AXIS_TAG_WEAK = {
   obj_participation: "Objective Absent", vision: "Visionless",
   dpm: "Low Damage",
 };
+
+const _PGR_MEDIAN = 50;
+
+// Game modes on the "sr" family that send no lane role: 0 of the 29 URF, 4
+// Nexus Blitz and 1 Practice Tool games in data/rewind_history.db hold one
+// (nor do the 2081 ARAM and 134 Arena games).
+const _PGR_NO_ROLE_GAME_MODES = Object.freeze(
+  ["URF", "ARURF", "NEXUSBLITZ", "PRACTICETOOL"]);
+
+function _pgrHasLaneRole(m, enriched) {
+  return _reviewFamily(m, enriched) === "sr"
+    && !_PGR_NO_ROLE_GAME_MODES.includes(
+      _modeText(enriched && enriched.game_mode).toUpperCase());
+}
 
 function _buildPgrSnapshotModel(m, rubric) {
   const match = m || {};
@@ -1433,9 +1448,10 @@ function _buildPgrSnapshotModel(m, rubric) {
   ];
 
   // S144-U-729: only GRADED axes (non-null saturation) can name the strong
-  // or weak tag; with none graded both slots are omitted (the card
-  // contract: "a slot is omitted, never invented").
-  const axisScores = [
+  // or weak tag; a slot with no axis to name is omitted (the card contract:
+  // "a slot is omitted, never invented").
+  const hasRole = _pgrHasLaneRole(match, enriched);
+  const axisScores = !hasRole ? [] : [
     ["kda", satKda], ["cs_per_min", satCs], ["obj_participation", satObj],
     ["vision", satVis], ["dpm", satDpm],
   ].filter((pair) => pair[1] !== null);
@@ -1445,15 +1461,14 @@ function _buildPgrSnapshotModel(m, rubric) {
     if (pair[1] > strongest[1]) strongest = pair;
     if (pair[1] < weakest[1]) weakest = pair;
   }
-  const roleTag = String((rubric && rubric.role) || "").trim();
-  const neutralTag = { label: roleTag || "This Match", tone: "neutral" };
-  const tags = strongest
-    ? [
-      { label: _PGR_AXIS_TAG[strongest[0]] || "Balanced", tone: "strong" },
-      neutralTag,
-      { label: _PGR_AXIS_TAG_WEAK[weakest[0]] || "Balanced", tone: "weak" },
-    ]
-    : [neutralTag];
+  const roleTag = hasRole ? String((rubric && rubric.role) || "").trim() : "";
+  const tags = [{ label: roleTag || "This Match", tone: "neutral" }];
+  if (strongest && strongest[1] > _PGR_MEDIAN) {
+    tags.unshift({ label: _PGR_AXIS_TAG[strongest[0]], tone: "strong" });
+  }
+  if (weakest && weakest[1] < _PGR_MEDIAN) {
+    tags.push({ label: _PGR_AXIS_TAG_WEAK[weakest[0]], tone: "weak" });
+  }
 
   const hasRubric = !!(rubric && rubric.ok);
   return {

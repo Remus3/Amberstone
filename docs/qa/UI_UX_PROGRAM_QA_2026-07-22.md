@@ -10094,3 +10094,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE: the cell's tooltip opens on hover only, as before. The keyboard cannot reach it.
 - Guard: tests/snapshot_panels/test_pgr_team_comp_score_rank_names_its_group_s144u1078.py and web/js/lib/roster_score_tip.test.mjs.
 - Reverses if: the operator wants the cell to show a true lobby rank. Then the number changes and the word comes back.
+
+### S144-U-1079 (s144 uiux cycle 998, 2026-12-19) - the Post Game Review snapshot tags are true of the role median
+
+- Defect 1: the player-snapshot card names the game's strongest axis in green and its weakest in red. An axis reads 50 at the median of the player's lane role, but the card took the highest and lowest axis whatever they read. Measured with the route's own scorer on the operator's stored Rift games (626): 113 had a weak tag on an axis at or above the median, and 55 a strong tag on one below it.
+- Defect 2: a game with no lane roles is graded as a mid laner's, so all 2081 stored ARAM games carried the role tag "MID". 1522 of them read "Visionless", on a map where no ward can be placed. The 134 Arena games read "MID" too.
+- Fix, web/js/panels/last_match.js `_buildPgrSnapshotModel`: the strong tag needs an axis above 50 and the weak tag one below 50. A game at the median or better everywhere has no weak tag. In ARAM, Arena, URF, Nexus Blitz and Practice Tool the card claims no role, strength or weakness, and the neutral tag reads "This Match".
+- Ruling: a missing tag is right when there is nothing to name. The card already keeps the room of three tags, so nothing moves.
+- Ruling: the dial and the bars do not change here. Off the lane modes they still compare the game with a mid laner's medians. That is the scorer's, filed as S144-U-1080.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old script against the new on five games): only the tags differ. STRUCTURE - card, dial, stats, bars and button keep their boxes, no sideways scroll. TYPOGRAPHY - tags 16 px, none cut. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_pgr_snapshot_tags_true_of_the_median_s144u1079.py, and two new cases in web/js/panels/pgr_snapshot_ungraded_axis.test.mjs.
+- Reverses if: the operator wants the tags to name the best and worst axis of the game however good they are, or the rubric gains medians for ARAM or Arena.
