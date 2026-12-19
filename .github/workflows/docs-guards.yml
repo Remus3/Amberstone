@@ -82,7 +82,16 @@ jobs:
     # job (~16m). A job-level kill reads `cancelled` (same as a superseded
     # run, tests/test_ci_job_timeout_headroom_rm156.py), so each long step
     # carries its own lower ceiling and a slow run reads `failure`.
-    timeout-minutes: 30
+    # s200 RM-2227 (run 50428306541, 4edbf41881): the "Guards that read tracked
+    # .md" step hit its 22m ceiling at 99 percent (1330s of 1332s of pytest
+    # progress at the kill, no hang: steady progress to the last dot), so its
+    # true cost is about 22.5m, not 12.3m. Step minutes, oldest first, success:
+    # 16.1, 12.0, 15.9, 13.3, 14.4, 16.7; then 18.7 and 22.2 (both red on
+    # 12-18) and 22.2 (killed, 12-19). 375 modules, 7293 tests locally.
+    # The job ceiling is 45 = 2m setup + 32m step + 5m contract step + 6m slack
+    # (step ceiling must stay below the job ceiling so a slow run reads
+    # `failure`, never `cancelled`).
+    timeout-minutes: 45
     # The agent6 audit reports are written by CLOUD SCHEDULED ROUTINES that
     # commit from a fresh clone, where core.hooksPath is unset and
     # tools/precommit_gate.py never fires, so CI is the only gate that sees
@@ -172,7 +181,7 @@ jobs:
           echo "selected $(wc -l < /tmp/md_guard_modules.txt) module(s)"
 
       - name: Guards that read tracked .md
-        timeout-minutes: 22  # measured 12.3m worst; ~1.8x
+        timeout-minutes: 32  # RM-2227: measured ~22.5m worst (killed at 22m, 99 pct); 1.4x
         run: |
           # The selector exits 1 on an empty selection, so xargs can never be
           # handed an empty argv and quietly pass.

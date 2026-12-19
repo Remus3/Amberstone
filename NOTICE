@@ -10,6 +10,7 @@ THIRD-PARTY DATA - NOT COVERED BY THE APACHE LICENSE
 
 The Apache License 2.0 covers this project's source code and authored
 documentation. It does NOT cover the data files under `data/`, the
+Riot image files and client captures listed under "Riot game art" below, the
 captures in `tests/fixtures/game_data_replay/` or the scraped lolmath
 snapshots under `ops/audit/lolmath_ds_sweep/` named below. Those are
 derived from, or supplied by, the third parties listed below and remain
@@ -51,6 +52,41 @@ Source by source:
   of them second - into the gitignored `data/tft/icon_cache/` tree. They are
   Riot art, used locally only: never committed and never exported in a
   fixture, and no right to redistribute them is granted.
+
+* Riot game art - image files of Riot origin, tracked in this repository.
+  Riot Games owns the art. Riot's "Legal Jibber Jabber" policy
+  (https://www.riotgames.com/en/legal, read 2026-12-19) grants a narrow,
+  revocable licence for noncommercial community projects, bars Riot's logos and
+  trademarks, and does not mention redistributing the asset files themselves.
+  CommunityDragon's own site (https://www.communitydragon.org/, read
+  2026-12-19) states no licence for its mirror and defers to that policy.
+  No right to redistribute any file below is granted, claimed, or implied by
+  this repository; a fork must clear them with Riot or remove them.
+
+  `data/icons/` - champion, item, summoner-spell, rune and map icons
+  (`champions`, `items`, `aram_items`, `spells`, `runes`, `maps`; 458 PNGs),
+  Data Dragon art written by `scripts/download_aram_icons.py` (the
+  `aram_items` set) and the DDragon mirror scripts. The folder is tracked in
+  git so the dashboard and the CV template matcher work offline.
+
+  `web/icons/positions/` - the six lane-position icons the lobby panel shows,
+  and `web/icons/lobby/` - the party-leader crown (`captain-icon-crown.png`).
+  League client art; the crown was fetched from CommunityDragon's mirror
+  (session 163). The fetch address of the position icons was not recorded.
+
+  `tests/fixtures/vision_template/` - two crops of Data Dragon icons (a
+  champion portrait and an item icon) plus one seeded random-noise image, for
+  the template-match tests.
+
+  `tests/fixtures/tft_cv_ocr/` - two sheets of text-only crops (HUD digits and
+  label strips) and flat layout-probe patches cut from relay frames of the
+  Teamfight Tactics client. They carry no player name, portrait, splash, item
+  icon or trait icon, only the client's rendered text.
+
+  Not in this list because they are RC's own work under the Apache License:
+  `assets/wards/` (eight drawn 40x40 images) and `site/assets/screenshots/`
+  (captures of the Amberstone renderer over invented demo data,
+  `data/demo/README.md`).
 
 * Meraki Analytics - item passive formulas and champion stat lines.
   Governed by Meraki Analytics' own terms.

@@ -165,7 +165,7 @@ test("preview data carries no forbidden field", () => {
 });
 
 test("the ad slot is the fixed Overwolf desktop unit, and the shell puts it in the rail", () => {
-  assert.deepEqual({ ...AD_SLOT }, { width: 400, height: 300 });
+  assert.deepEqual({ ...AD_SLOT }, { width: 400, height: 600 });
   const html = app.shellHtml();
   const rail = html.slice(html.indexOf('<aside class="adrail"'));
   assert.ok(rail.includes('id="ad-slot"'));

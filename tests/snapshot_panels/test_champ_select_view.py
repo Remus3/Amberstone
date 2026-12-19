@@ -24,6 +24,8 @@ collapsed TEAM ANALYSIS cluster).
 import pytest
 from pathlib import Path
 
+from tests.snapshot_panels.conftest import element_screenshot
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCREENSHOTS = Path(__file__).parent / "screenshots"
 CSV_JS = ROOT / "web" / "js" / "panels" / "champ_select.js"
@@ -750,7 +752,7 @@ def _capture_rune_side_when_quiet(page, path):
         f" >= {_RUNE_SIDE_QUIET_MS}) && ({_RUNE_SIDE_SEEDED})",
         polling=50, timeout=10_000,
     )
-    page.locator(".csv-rune-side").screenshot(path=str(path))
+    element_screenshot(page, ".csv-rune-side", path)
 
 
 def test_champ_select_rune_side_panel(mock_server, pw_browser):
@@ -901,6 +903,44 @@ def test_rune_side_capture_waits_out_a_render_burst(
     assert seeded, "the captured panel is not the seeded state"
     assert out.stat().st_size > 0, "no capture written"
     assert not errors, f"JS errors [rune-side burst]: {errors[:3]}"
+
+
+def test_champ_select_rune_side_shot_survives_a_live_rerender(
+        mock_server, pw_browser, tmp_path):
+    """RM-2229: the rune side panel is rebuilt (innerHTML) by every live
+    champ-select render, so a Locator.screenshot that resolves it and then
+    waits for it to be stable raised "Element is not attached to the DOM" on a
+    slow CI shard. Re-render the view every 20 ms for 1.5 s and take the shot
+    meanwhile: element_screenshot must re-query and succeed."""
+    from tests.snapshot_panels.conftest import (
+        LIVE_RERENDER_CHURN_JS,
+        STOP_LIVE_RERENDER_CHURN_JS,
+    )
+    ctx, page, errors = _open_champ_select(pw_browser, mock_server, "sr")
+    try:
+        page.wait_for_function(
+            "(() => { const s = document.querySelector('.csv-rune-side');"
+            " return !!(s && s.dataset.buildId); })()",
+            timeout=10_000,
+        )
+        # The churn must really replace the element: tag it, then see the tag go.
+        page.evaluate(
+            "() => { document.querySelector('.csv-rune-side')"
+            ".dataset.rcTag = '1'; }")
+        page.evaluate(LIVE_RERENDER_CHURN_JS, 20)
+        page.wait_for_function(
+            "() => !document.querySelector('.csv-rune-side').dataset.rcTag",
+            timeout=5_000)
+        page.evaluate(
+            "(ms) => setTimeout(() => { clearInterval(window.__rcChurn); },"
+            " ms)", 1_500)
+        element_screenshot(page, ".csv-rune-side", tmp_path / "rune-side.png")
+        assert (tmp_path / "rune-side.png").stat().st_size > 0
+    finally:
+        page.evaluate(STOP_LIVE_RERENDER_CHURN_JS)
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors [rune-side-churn]: {errors[:3]}"
 
 
 # -- QA slice A source-level regression guards ------------------------------
