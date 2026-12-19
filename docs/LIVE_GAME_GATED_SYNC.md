@@ -193,6 +193,8 @@ shows); both stay OPEN; no count moved.
 G5-03 got a new SURFACE and PREDICATE on 2026-12-19 (s144 lane gated cycle 307: the panel it named is
 in that same hidden grid, the boot shows in the Active Match BUILD rows, and no boot anvil is needed);
 it stays OPEN; no count moved.
+G5-09 was tagged BLOCKED ON WIRING on 2026-12-19 (s144 lane gated cycle 308: no build row an operator
+can see is told about augments, so Runaan's cannot drop out of one); it stays OPEN; no count moved.
 The 2026-08-12 `hz_choice_shadow` game_id row was filed as a SECOND "G3-14"; it is G3-16 since
 2026-10-24 and, like G6-04, was never in the 111 (its commit `0dc5dbd0d` did not touch this line).
 G5-11 (the focus-board Arena team layout, filed 2026-10-27 by s144 lane gated cycle 11) was never in
@@ -6396,7 +6398,9 @@ checkout. The three glance rows an ordinary Arena game reaches:
   or byte growth alone is NOT evidence. PROBE (main checkout root, after the anvil):
   `python -c "import json;rs=[json.loads(l) for l in open('data/anvil_shadow.jsonl',encoding='utf-8')];r=rs[-1];print(len(rs),r['ts'],r['champion'],r['round'],r['offered'],r['native'].get('take'))"`
   If it fails again, the (b) cadence-miss is the candidate: note how long the anvil stayed on screen.
-- **G5-09 Draw Your Sword.** PRECHECK (compute half, not the tick):
+- **G5-09 Draw Your Sword.** BLOCKED ON WIRING since 2026-12-19 (s144 cycle 308): do not spend an Arena
+  game on it; the `item_build` PREDICATE below is WITHDRAWN (it reads PASS without the augment). See
+  the row's BLOCKED ON WIRING block. PRECHECK (compute half, not the tick):
   `python -c "import json;d=json.load(open('data/arena_coaching_data.json',encoding='utf-8'));print(d['game_id'],d['game_time_s'],d['champion'],d['augments_picked'],d['augments_source'],d['item_build'])"`
   where `augments_picked` must contain `DrawYourSword` (api names, written by `_handle_augment_select`
   `coaches/arena_coach.py:968` or `_reconcile_augment_hud` `:1015-1062`; the all-or-nothing return is
@@ -7214,6 +7218,42 @@ waits on the RM-875 wiring.)
   `Coach._reconcile_augment_hud`, stubbed resolver, `b64599235` 2026-05-04, before this row; the
   method's docstring and the test module's both argue for the guard). What no test covers is the real map plus a vision OCR string, so
   the live glance stays the only check. Predicates unchanged; nothing ticked; no count moved.
+  **BLOCKED ON WIRING (lane 9 PREP s144 cycle 308, 2026-12-19, source read at `c95f9086e`, ENGINE
+  1.293.0, patch 16.24.1; S144-G-226; no game up; NOT a tick, nothing struck). The gate works, but no
+  build row the operator can see is told about augments. This block REPLACES the LIVE RESIDUAL above
+  and the drain card's predicate.** (1) THE PAGE SENDS NO AUGMENTS: the three rows of the Active Match
+  BUILD pane (also the overlay's `w-build`) come from `POST /api/ds-preview` (Daemon Slayer) and
+  `POST /api/build-order` (Meta Build, Ultimate Build). Neither request carries augments, and
+  `dashboard/routes_state.py` never reads the field, so a page-side change alone would not help.
+  (2) THE AUGMENT-AWARE LIST IS OUTRANKED: only the Arena coach passes augments to the engine. Its
+  answer, `daemon_slayer_picks`, is the Daemon Slayer row's fallback (`_renderAmBuildBody`, `picks =
+  livePicks` when non-empty), so it shows only until the first non-empty preview answer. The other
+  panel that draws it, `#item-build`, is hidden (G2-36, S144-G-222). (3) `item_build` IS NOT A TEST:
+  `recompute_arena_build` takes no augments, and with nothing owned and no opponents its list names
+  Runaan's for 1 of 173 champions (Yunara). "Lists items and none is Runaan's" therefore reads PASS
+  with no augment taken. (4) MEASURED headless: real engine on a private port, both route handlers,
+  ten ranged champions, nothing owned, with and without `augments: ["DrawYourSword"]` in the request.
+  Every row was identical both ways and no engine call carried augments. 223085 was in at least one
+  row for eight of them (Vayne, Ashe and Ezreal in all three; Caitlyn, Jinx, Jhin and Twitch in Meta
+  and Ultimate; Samira in Ultimate) and stayed there; Aphelios and KogMaw never had it. The coach
+  dispatch did drop it: Vayne and Ashe had it in their top five without the augment and lost it with
+  it. In a browser, dashboard and overlay, with stub answers: the preview row drew 223085 while the
+  coach's list had dropped it; the coach's list was drawn only when the preview answered 503.
+  SO: Runaan's staying on screen after the augment is this gap, not proof of a bad augment read.
+  WIRING NEEDED (S144-G-226): both routes forward augments to the engine, the page sends the coach's
+  `augments_picked`, and the page's refetch keys include it, so a pick refreshes the rows.
+  CHECK once wired (console of the page the operator looks at): run it before the pick and again
+  after `augments_picked` gains `DrawYourSword` and the rows have refetched:
+  `[...document.querySelectorAll('#am-build-body .bm-row')].filter(r => r.querySelector('img')).map(r => [r.getAttribute('aria-label'), r.querySelectorAll('img').length, [...r.querySelectorAll('img')].filter(i => /\/item\/(22)?3085\.png/.test(i.src)).map(i => i.getClientRects().length > 0)])`
+  It returns, per row, the label, the icon count and one visible-flag per Runaan's icon (223085 or
+  3085). PREDICATE (stated before any game): judge only rows that listed an unowned Runaan's, flag
+  `true`, BEFORE the pick. PASS iff every such row still has icons after it, its Runaan's list is
+  empty, and the operator sees it gone. FAIL if one still lists it. NO RESULT if no row listed it
+  before, if Runaan's or another item was bought in between, if the level changed, or if
+  `augments_picked` never gained `DrawYourSword` (record that as the HUD-reconcile miss). Record both
+  returned lists, champion, level, owned items, `augments_picked`, round and time. SUBSTITUTION: the
+  coach's `daemon_slayer_picks` and the calibration log's `ds_picks` show only that the engine dropped
+  it, never that a row on screen did. Nothing ticked; no count moved.
 - **G5-10** `[HOLD 2026-06-20]` (was D8) Arena S2 augment level-up + crafting - trigger on the 26.09
   PBE (separate PBE install). ADR-010. NOT part of the current Arena sitting.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 146, S144-G-134, source read at `998ae3e1f`, DS patch
