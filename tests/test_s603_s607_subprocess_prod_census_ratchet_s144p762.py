@@ -85,6 +85,7 @@ _CENSUS = {
     ('S603', 'tools/ci_watchdog.py'): 1,
     ('S603', 'tools/claude_quota_watch.py'): 1,
     ('S603', 'tools/credential_history_scan.py'): 1,
+    ('S603', 'tools/dependabot_lock_check.py'): 1,
     ('S603', 'tools/desktop_e2e/backend.py'): 2,
     ('S603', 'tools/dev_cli.py'): 2,
     ('S603', 'tools/drift_guard.py'): 2,
@@ -146,6 +147,7 @@ _CENSUS = {
     ('S607', 'tools/bytecode_hygiene.py'): 1,
     ('S607', 'tools/citation_audit.py'): 1,
     ('S607', 'tools/credential_history_scan.py'): 2,
+    ('S607', 'tools/dependabot_lock_check.py'): 1,
     ('S607', 'tools/desktop_e2e/backend.py'): 1,
     ('S607', 'tools/dev_cli.py'): 1,
     ('S607', 'tools/drift_guard.py'): 2,
@@ -171,7 +173,7 @@ _CENSUS = {
 }
 
 _S607_VOCABULARY = {
-    "git": 48,
+    "git": 49,
     "powershell.exe": 7,
     "taskkill": 7,
     "powershell": 4,
@@ -243,8 +245,8 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 113, "S607": 73}  # S144-Q-431 +1 S603 (census_pins_for)
-    assert len(_CENSUS) == 123
+    assert dict(per_rule) == {"S603": 114, "S607": 74}  # S144-Q-431 +1 S603 (census_pins_for)
+    assert len(_CENSUS) == 125
 
 
 def test_s603_sites_never_ask_for_a_shell():
@@ -263,7 +265,7 @@ def test_s603_sites_never_ask_for_a_shell():
                         f"{rel}:{row} passes shell= other than a literal False"
                     )
         checked += 1
-    assert checked == 113
+    assert checked == 114
 
 
 def test_s607_executable_vocabulary_is_closed():

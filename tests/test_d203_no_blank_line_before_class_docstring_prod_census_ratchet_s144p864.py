@@ -368,6 +368,7 @@ _CENSUS = {
     "tools/daemon_slayer_pickban_targets_generate.py": 1,
     'tools/daemon_slayer_wiki_stats_extract.py': 3,
     'tools/ddragon_mirror_refresh.py': 1,
+    'tools/dependabot_lock_check.py': 2,
     'tools/desktop_e2e/backend.py': 1,
     'tools/desktop_e2e/harness.py': 1,
     'tools/desktop_e2e/rails.py': 6,
@@ -436,8 +437,8 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 634  # s185 C47: C45b +2 tools/build_shell.py, C46 +1 tools/perf/release_qa.py (re-derived on the merged tree)
-_FILES = 370  # s185 C47: both C45b and C46 took 361 -> 362; merged tree measures 363
+_TOTAL = 636  # s185 C47: C45b +2 tools/build_shell.py, C46 +1 tools/perf/release_qa.py (re-derived on the merged tree)
+_FILES = 371  # s185 C47: both C45b and C46 took 361 -> 362; merged tree measures 363
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -454,11 +455,11 @@ _TOP_DIRS = {
     'ops': 56,
     'scripts': 10,
     'tft': 23,
-    'tools': 142,
+    'tools': 144,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 634, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 233,
+    "class_docstring": 636, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 235,
     "nested": 2,
 }
 
