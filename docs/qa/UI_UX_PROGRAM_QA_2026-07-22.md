@@ -9988,3 +9988,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - The other cycle 980 candidate, the Lobby view scrolling sideways at 482 px and under, is the DUO PICKS champion names: RM-881, the queue lane's row. Not touched.
 - Guard: tests/snapshot_panels/test_view_name_whole_when_narrow_s144u1065.py.
 - Reverses if: the brand leaves the trigger, or the operator asks for a one-line header on narrow windows.
+
+### S144-U-1066 (s144 uiux cycle 989, 2026-12-19) - the Arena duo row says who each teammate is
+
+- Found while every one-line label was measured in Segoe UI, the cycle 988 candidate.
+- Defect: the last line of each Arena duo cell was "-" for every player, live and in the mock. The server puts the label ("You", "Ally 2") on the my_team row only, and the cell read it off the sub-team cell. S144-U-475 fixed the lock for the same reason and left this line.
+- Fix, web/js/panels/champ_select.js: the cell takes the label from the my_team row with its cellId. The render gate now includes the label, so one that changes is painted.
+- Ruling: never from a their_team row, because that list counts its own "Ally <n>". A cell with no my_team row keeps "-".
+- Ruling: the label stays the Riot-compliant one the server sends. No real summoner name is read or shown.
+- Measured and left alone: the footer connection label is cut at 480 px and its title has the whole text (RM-1432). The Lobby DUO PICKS names are RM-881. An augment name in an Arena slot would be cut at 480 px, but the server sends no augments to Champ Select yet.
+- 5-phase audit (headless, eight widths from 1920 to 320): STRUCTURE - the line was already there, so no row is added. TYPOGRAPHY - no size changed, and "Ally 18" is whole at every width. HIT-TARGETS - the cell holds no control. ASCII - none added. HIERARCHY - the label keeps its dim tone under the white champion name.
+- Guard: tests/snapshot_panels/test_arena_duo_summoner_label_s144u1066.py.
+- Reverses if: the server puts the label on the sub-team cell itself (that one already wins), or the operator drops the line.

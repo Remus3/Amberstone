@@ -1899,7 +1899,7 @@ function _csvComputeSig(cs, mode, myCid, myName) {
   const teamSig = (t) => (t || []).map((p) => {
     if (!p) return "_";
     const pos = (typeof p.assignedPosition === "string") ? p.assignedPosition : "";
-    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}:${pos}`;
+    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}:${pos}:${_csvStr(p.summonerName)}`;
   }).join(",");
   const mySpells = _csvMySummoners(cs, findLocalCell(cs)).join(",");
   // DS cache key folds in the resolved archetype primary alongside mode
@@ -4400,11 +4400,16 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
       ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
       : "?";
     const lockCls = _csvArenaCellLocked(c, rows) ? "locked" : "hovering";
+    // S144-U-1066: the label ("You", "Ally 2") is on the my_team row of the
+    // same cell, as the lock is. Never their_team: it counts its own "Ally <n>".
+    const row = (Array.isArray(cs.my_team) ? cs.my_team : [])
+      .find((p) => p && Number.isInteger(c.cellId) && p.cellId === c.cellId);
+    const summ = _csvStr(c.summonerName) || _csvStr(row && row.summonerName);
     return `<div class="csv-duo-cell ${lockCls}${isMe ? " is-me" : ""}">
       <div class="csv-duo-cell-icon">${img}</div>
       <div class="csv-duo-cell-tag">${isMe ? "ME" : "ALLY"}</div>
       <div class="csv-duo-cell-name">${nm}</div>
-      <div class="csv-duo-cell-summ">${escHtml((c.summonerName || "").slice(0, 22)) || "-"}</div>
+      <div class="csv-duo-cell-summ">${escHtml(summ.slice(0, 22)) || "-"}</div>
     </div>`;
   };
 
