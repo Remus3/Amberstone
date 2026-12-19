@@ -111,6 +111,37 @@ def _expected_node_check_outcome(version: tuple[int, int, int]) -> str:
     return "unmeasured"
 
 
+# RM-2112: node exits 1 for ANY failure (a missing file, a crash at startup),
+# so an exit code alone does not say the duplicate `const` was found. This is
+# the message a catch carries: `--check` gave it for the probe on v24.22.2 (CI
+# run above); on v24.15.0 (local) the ESM parse gives it for the probe, and
+# `--check` gives it only for a file without the leading `import`.
+_DUPLICATE_DECLARATION = "Identifier 'a' has already been declared"
+
+
+def _node_check_problem(version: tuple[int, int, int], returncode: int,
+                        stderr: str) -> str | None:
+    """Why this `node --check` result contradicts the measurements, or None."""
+    expected = _expected_node_check_outcome(version)
+    shown = "v{}.{}.{}".format(*version)
+    if returncode != 0 and _DUPLICATE_DECLARATION not in stderr:
+        return (f"node {shown} --check exited {returncode} without naming the "
+                "duplicate const, so it failed for another reason and says "
+                f"nothing about the blind hole: {stderr[-400:]}")
+    if expected == "blind" and returncode != 0:
+        return (f"node {shown} --check now CATCHES a duplicate const in an "
+                "import-leading file, inside the measured-blind region - record "
+                "the new measurement in _LAST_MEASURED_BLIND / "
+                "_FIRST_MEASURED_CAUGHT and the module docstring; do NOT drop "
+                "the ESM sweep")
+    if expected == "caught" and returncode == 0:
+        return (f"node {shown} --check is BLIND again on a duplicate const in an "
+                "import-leading file, inside the measured-caught region - record "
+                "the new measurement in the bounds above; the ESM sweep stays")
+    # "unmeasured": blind or caught is accepted; nothing pinned it there.
+    return None
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
 def test_every_web_js_module_parses_as_an_es_module():
     """One node process, every module, real ESM parse.
@@ -181,12 +212,14 @@ def test_node_check_goes_blind_on_a_file_that_leads_with_import(tmp_path):
     half is the sweep's own premise and is never relaxed. If a Node contradicts
     its region the test goes red; record the new measurement in the bounds
     above rather than weakening the sweep, because the sweep is right either way.
+
+    RM-2112: a failure counts as a catch only when it names the duplicate
+    declaration, in `--check` and in the ESM parse alike.
     """
     ver = subprocess.run(["node", "--version"],
                          capture_output=True, text=True, timeout=60, check=False)
     assert ver.returncode == 0, f"node --version failed: {ver.stderr[-400:]}"
     version = _parse_node_version(ver.stdout)
-    expected = _expected_node_check_outcome(version)
 
     (tmp_path / "other.js").write_text("export const x = 1;\n", encoding="utf-8")
     probe = tmp_path / "probe.js"
@@ -201,27 +234,17 @@ def test_node_check_goes_blind_on_a_file_that_leads_with_import(tmp_path):
     esm = subprocess.run(
         ["node", "--input-type=module", "-e",
          "import('file:///' + process.argv[1].replace(/\\\\/g,'/').replace(/ /g,'%20'))"
-         ".then(()=>process.exit(0)).catch(e=>process.exit(e && e.name === 'SyntaxError' ? 1 : 2))",
+         ".then(()=>process.exit(0)).catch(e=>{console.error(String(e));"
+         "process.exit(e && e.name === 'SyntaxError' ? 1 : 2)})",
          str(probe)],
         capture_output=True, text=True, timeout=60, check=False)
 
-    shown = "v{}.{}.{}".format(*version)
-    if expected == "blind":
-        assert chk.returncode == 0, (
-            f"node {shown} --check now CATCHES a duplicate const in an "
-            "import-leading file, inside the measured-blind region - record "
-            "the new measurement in _LAST_MEASURED_BLIND / "
-            "_FIRST_MEASURED_CAUGHT and the module docstring; do NOT drop the "
-            "ESM sweep")
-    elif expected == "caught":
-        assert chk.returncode != 0, (
-            f"node {shown} --check is BLIND again on a duplicate const in an "
-            "import-leading file, inside the measured-caught region - record "
-            "the new measurement in the bounds above; the ESM sweep stays")
-    # "unmeasured": either exit code is accepted; nothing pinned it there.
-    assert esm.returncode == 1, (
-        f"node {shown}: the ESM parse must raise SyntaxError on the probe "
-        f"(--check exit {chk.returncode}); the sweep depends on it")
+    problem = _node_check_problem(version, chk.returncode, chk.stderr)
+    assert problem is None, problem
+    assert esm.returncode == 1 and _DUPLICATE_DECLARATION in esm.stderr, (
+        f"node {ver.stdout.strip()}: the ESM parse must raise SyntaxError for the "
+        f"duplicate const on the probe, got exit {esm.returncode} (--check exit "
+        f"{chk.returncode}); the sweep depends on it: {esm.stderr[-400:]}")
 
 
 # RM-2101: the pure decision the live pin above turns on, covered on BOTH sides
@@ -268,3 +291,68 @@ def test_the_measured_bounds_do_not_overlap():
     # would be both "blind" and "caught" and the first branch would silently
     # win. Pin the ordering so that edit fails here instead.
     assert _LAST_MEASURED_BLIND < _FIRST_MEASURED_CAUGHT
+
+
+# RM-2112: the decision on a `node --check` RESULT, on every region, with no
+# second Node install.
+
+_BLIND, _GAP, _CAUGHT = (24, 15, 0), (24, 16, 0), (24, 22, 2)
+_DUPLICATE_STDERR = (
+    "probe.js:4\n  const a = 2;\n        ^\n\n"
+    "SyntaxError: Identifier 'a' has already been declared\n")
+_OTHER_STDERR = "Error: Cannot find module 'probe.js'\n"
+
+
+@pytest.mark.parametrize(("version", "returncode", "stderr"), [
+    (_BLIND, 0, ""),
+    (_GAP, 0, ""),
+    (_GAP, 1, _DUPLICATE_STDERR),
+    (_CAUGHT, 1, _DUPLICATE_STDERR),
+])
+def test_a_node_check_result_that_fits_its_version_is_accepted(
+        version, returncode, stderr):
+    assert _node_check_problem(version, returncode, stderr) is None
+
+
+@pytest.mark.parametrize("stderr", [
+    _OTHER_STDERR, "", "SyntaxError: Unexpected token '}'\n",
+    "SyntaxError: Identifier 'x' has already been declared\n",
+])
+@pytest.mark.parametrize("version", [_BLIND, _GAP, _CAUGHT])
+def test_a_node_check_failure_without_the_duplicate_message_is_no_catch(
+        version, stderr):
+    problem = _node_check_problem(version, 1, stderr)
+    assert problem is not None
+    assert "failed for another reason" in problem
+    assert stderr in problem
+
+
+@pytest.mark.parametrize(("version", "returncode", "stderr", "says"), [
+    (_BLIND, 1, _DUPLICATE_STDERR, "now CATCHES"),
+    (_CAUGHT, 0, "", "BLIND again"),
+])
+def test_a_node_check_result_against_its_version_is_named(
+        version, returncode, stderr, says):
+    problem = _node_check_problem(version, returncode, stderr)
+    assert problem is not None
+    assert says in problem
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
+def test_the_caught_region_reads_what_this_node_really_prints(tmp_path):
+    """Real output on the caught side, which a blind Node cannot reach live.
+
+    Without a leading `import`, every measured Node catches the duplicate, so
+    the message is this Node's own. The missing file also exits 1, which is
+    why the exit code cannot carry the claim.
+    """
+    dup = tmp_path / "dup.js"
+    dup.write_text("const a = 1;\nconst a = 2;\n", encoding="utf-8")
+    caught, missing = (
+        subprocess.run(["node", "--check", str(path)],
+                       capture_output=True, text=True, timeout=60, check=False)
+        for path in (dup, tmp_path / "missing.js"))
+
+    assert caught.returncode == missing.returncode == 1
+    assert _node_check_problem(_CAUGHT, 1, caught.stderr) is None
+    assert _node_check_problem(_CAUGHT, 1, missing.stderr) is not None
