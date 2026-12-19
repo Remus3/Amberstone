@@ -2,6 +2,15 @@
 
 ---
 
+# 2026-12-19 - session 200: s199 CI reds fixed, first RC launch, MF-5 sent, operator grant (LEDGER 2145)
+
+- Landed 21 local commits 4edbf41881..2f1db8dbbd: RM-2225..RM-2231 closed (test races, dead-name prefilter, NOTICE Riot art entry, dependabot_lock_check), RM-2232 / RM-2233 filed, public-app asks Q10 / Q11 / RM-2154 Q1 Q5 Q6 Q7 answered. RC launched (WMI, not Start-Process), cert regenerated, DS 1.293.0 / 16.24.1. MF-5 note delivered 1/1.
+- Decisions: enforce_admins left as is; P10 stale; dependabot/pip/pip-50d578335c superseded and deleted from origin (local backup tag, never pushed); (j) dropped, no rubric text exists; S144_DS_STOP lifted under the grant.
+- What's next: read the s200 push CI (RM-2036 needs 3 all-green runs, docs-guards step under 32m); watch the ds lane's first cycles; operator asks STILL-GATED list in the hand-off.
+- Do NOT redo: the C14-C17 suite fix-forward, the Dependabot #40 / #34 handling, RM-2230's rule.
+
+---
+
 # 2026-12-18 - session 199: s197 reds fixed forward, hosted-CI reds fixed, PR #40 re-applied (LEDGER 2143 / 2144)
 
 - Landed RM-2208..RM-2213, RM-2219, RM-2221, RM-2223, RM-2224; pyyaml 6.0.5 + pytest-xdist 3.9.0 (Dependabot #40 re-applied by operator commit); full suite now runs in 6 CI shards. s199's own /done never wrote the hand-off; this one did.
@@ -15,12 +24,3 @@
 - Read push ci 50034234926 (1 red) and dispatch 50034256033 (3 reds) on 633fefc65b; filed RM-2210..RM-2213; nothing fixed. bot_merge_check clean; inbox empty of orders. ROADMAP closed rows relocated (96 to 89.8 percent).
 - What's next: fix RM-2210 forward (module-level ctypes.WinDLL in tools/hotkey_listener.py, root cause first, TDD); then triage RM-2211..RM-2213 (full-suite-only reds); first RC launch on landed code; MF-5 read after 2026-12-19.
 - Do NOT redo: the CI read. Never touch a _KNOWN_BROKEN baseline for these. Never dispatch a second full run on the same tree.
-
----
-
-# 2026-12-17 - session 197: kit v38, lane restart, 944-commit landing, token leak fix (LEDGER 2141)
-
-- Landed 944 lane commits (main 417c51790f, gated whole suite exit 0). Kit v38 adopted. RC tokens no longer reach a proxy or a redirect (core/loopback_http.py). RM-2201, RM-2205 and RM-2206 closed; RM-2208 and RM-2209 filed.
-- Lanes run under rotator pid 19880 since 2026-12-17 03:56; ds stays halted by the operator. The lane driver syncs by merge, never by rebase. run_lane.ps1 refuses to start a worker while core.hooksPath is off.
-- What's next: read this /done push CI and the full dispatch; first RC launch on the landed code; the MF-5 read after 2026-12-18 and 12-19.
-- Do NOT redo: the landing. Land later true-audit work by cherry-pick of commits after 8b16158a9f only. Never drop stash 04c8001ba6 (its stash number moves as lanes stash).
