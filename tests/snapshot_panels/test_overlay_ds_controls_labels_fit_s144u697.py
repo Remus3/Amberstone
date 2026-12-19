@@ -74,9 +74,16 @@ _READ = r"""
       const ls = px(cs.letterSpacing) * txt.length;
       row.label = txt;
       row.text = ctx.measureText(txt).width + ls;
-      // clientWidth, not the rect: under the ovscale body zoom the rect is
+      // offsetWidth, not the rect: under the ovscale body zoom the rect is
       // in zoomed px while the computed font size and padding are not.
-      row.box = el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight);
+      // Not clientWidth either: Chromium 160 (Playwright 1.66.0) reports an
+      // <input>'s clientWidth as its CONTENT box (a div, button or select
+      // keeps the padding box), so subtracting the padding again cut the
+      // 85 px box to 69 and failed a 70 px "auto 245" that fits. The
+      // border-box width less borders and padding is the content box
+      // under every Chromium.
+      row.box = el.offsetWidth - px(cs.borderLeftWidth)
+        - px(cs.borderRightWidth) - px(cs.paddingLeft) - px(cs.paddingRight);
     }
     out.push(row);
   }
