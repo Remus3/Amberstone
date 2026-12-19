@@ -175,14 +175,14 @@ _AUTHORED = {
     (1920, 920): {
         "ovMargin": ["24px", "24px"], "ovPad": ["24px", "24px"],
         "hero": "526 1052 155", "body": "1114 696",
-        "recent": "6 44 600 200 116 44", "week": "198 72 150 150 56",
+        "recent": "6 44 596 188 132 44", "week": "198 72 150 150 56",
         "weekDisplay": "grid", "actions": "297 297 297 297 297 297",
         "cardH": 65, "weekH": 39,
     },
     (923, 1280): {
         "ovMargin": ["24px", "24px"], "ovPad": ["24px", "24px"],
         "hero": "616 155", "body": "825",
-        "recent": "6 44 311 200 116 44", "week": "327 72 150 150 56",
+        "recent": "6 44 307 188 132 44", "week": "327 72 150 150 56",
         "weekDisplay": "grid", "actions": "270 270 270",
         "cardH": 65, "weekH": 39,
     },

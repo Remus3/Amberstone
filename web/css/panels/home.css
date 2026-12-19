@@ -402,10 +402,10 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   display: grid;
   /* s218 v2: fixed column widths so every row's items / kda / grade
    * line up vertically top-to-bottom. Auto sizing was letting variable
-   * KDA-string widths shift downstream columns. (Audit round-2: KDA col
-   * 96 -> 116px so a worst-case "15/11/20" pill keeps breathing room
-   * before the grade badge; fixed width preserves cross-row alignment.) */
-  grid-template-columns: 6px 44px minmax(0, 1fr) 200px 116px 44px;
+   * KDA-string widths shift downstream columns. S144-U-1051: the item
+   * column is its six icons (188px); the KDA column holds a "15/11/20"
+   * pill in the reader's own wide text spacing too (132px). */
+  grid-template-columns: 6px 44px minmax(0, 1fr) 188px 132px 44px;
   gap: var(--space-3);
   align-items: center;
   padding: var(--space-1) var(--space-3) var(--space-1) 0;
@@ -494,9 +494,10 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   letter-spacing: 0.04em; text-transform: uppercase;
   margin-top: var(--space-1);
   display: block;
-  /* HOME round-2 (M4): one-line meta - overflow detail rides the card
-   * title (hover) instead of wrapping the compact row. */
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* HOME round-2 (M4): one line in the one-row card, which is wide enough
+   * for it. S144-U-1051: it wraps when the reader's own text spacing makes
+   * it longer; it never ends in "...". */
+  white-space: normal; overflow-wrap: anywhere;
 }
 .home-recent-kda {
   font-size: var(--fs-md); font-weight: 700; color: var(--text);
@@ -1157,14 +1158,13 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 }
 
 /* S144-U-310: the RECENT card, two rows, keyed to the CARD width. The one-row
- * card holds 484 px of fixed tracks and gaps, so its name column is the card
- * width minus 484: above 1200 wide (Home two columns) it measured 0 px at 1201
- * and 1240 (every name and mode label gone), 43 px at 1280 and 129 px at
+ * card held 484 px of fixed tracks and gaps (488 since S144-U-1051), so its
+ * name column was the card width minus 484: above 1200 wide (Home two
+ * columns) it measured 0 px at 1201 and 1240 (every name and mode label gone), 43 px at 1280 and 129 px at
  * 1366, and the longest meta the builder writes ("ARAM MAYHEM . 32M .
  * 6.6/MIN", 248 px) needs a 732 px card. Under 760 px: stripe | portrait |
  * name + meta | grade, then the item strip under the portrait and name, the
- * KDA under the grade; the meta wraps here (the one-row M4 ellipsis stays
- * at 760 and up, where it fits). The 1920 card (1084) and the 923 companion
+ * KDA under the grade. The 1920 card (1084) and the 923 companion
  * card (795) keep one row. Guard:
  * tests/snapshot_panels/test_home_recent_card_names_whole.py. */
 @container home-recent (width < 760px) {
@@ -1184,9 +1184,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     flex-wrap: wrap; min-width: 0;
   }
   .home-recent-kda    { grid-column: 4; grid-row: 2; justify-self: end; }
-  .home-recent-meta {
-    white-space: normal; overflow-wrap: anywhere;
-  }
 }
 
 /* THIS WEEK row (RM-1431): the cells wrap onto a second line instead of

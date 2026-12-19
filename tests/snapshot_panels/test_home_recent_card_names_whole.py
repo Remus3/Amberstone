@@ -25,6 +25,10 @@ authored one-row card is unchanged.
 The "long" state is synthetic: three rows with the longest strings the
 builder writes (dashboard/builders_home.py: mode + mode_subtype, two-digit
 minutes, a CS rate) and two long champion display names. No game data.
+
+S144-U-1051: the same holds with the reader's own wider text spacing (WCAG
+1.4.12). There the one-row card's meta line wraps instead of ending in "...",
+and a long KDA no longer runs into the grade badge.
 """
 import json
 import sys
@@ -33,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
+from tests.snapshot_panels.test_user_builds_names_whole_s144u1050 import _SPACING
 
 _VPS = [(1920, 920), (1680, 900), (1536, 864), (1440, 900), (1366, 768),
         (1280, 720), (1240, 800), (1201, 800), (1100, 800), (923, 1280),
@@ -90,7 +95,7 @@ _READ = """() => {
 }"""
 
 
-def _measure(mock_server, pw_browser, vp, state):
+def _measure(mock_server, pw_browser, vp, state, spacing=""):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
@@ -111,7 +116,7 @@ def _measure(mock_server, pw_browser, vp, state):
             "'#home-recent-list .home-recent-champ');"
             " return !!c && c.textContent === want; }",
             arg=want, timeout=10_000)
-        page.add_style_tag(content=_SHEET)
+        page.add_style_tag(content=_SHEET + spacing)
         page.evaluate("() => document.fonts.ready")
         got = page.evaluate(_READ)
     finally:
@@ -126,10 +131,10 @@ def measured():
     return {}
 
 
-def _get(measured, mock_server, pw_browser, vp, state):
-    key = (vp, state)
+def _get(measured, mock_server, pw_browser, vp, state, spacing=""):
+    key = (vp, state, spacing)
     if key not in measured:
-        measured[key] = _measure(mock_server, pw_browser, vp, state)
+        measured[key] = _measure(mock_server, pw_browser, vp, state, spacing)
     return measured[key]
 
 
@@ -199,3 +204,43 @@ def test_recent_card_layout_follows_its_width(measured, mock_server,
         assert len(set(hs)) == 1, (vp, hs)
         if sys.platform == "win32":
             assert hs == [65] * 3, (vp, [c["card"]["h"] for c in got["cards"]])
+
+
+@pytest.mark.parametrize("state", _STATES)
+@pytest.mark.parametrize("vp", _VPS, ids=_IDS)
+def test_recent_card_is_whole_with_wide_text_spacing(measured, mock_server,
+                                                     pw_browser, vp, state):
+    got = _get(measured, mock_server, pw_browser, vp, state, _SPACING)
+    src = _LONG if state == "long" else _HOME
+    assert [c["champ"]["text"] for c in got["cards"]] == [
+        r["champion"] for r in src["recent"][:3]]
+    bad = []
+    for c in got["cards"]:
+        parts = [k for k in ("img", "champ", "meta", "items", "kda", "grade")
+                 if c[k]["w"] > 0]
+        assert {"champ", "meta", "kda", "grade"} <= set(parts), c
+        for i, k in enumerate(parts):
+            p = c[k]
+            if k in ("champ", "meta", "kda", "grade") and (
+                    p["cutX"] > 0 or p["cutY"] > 0):
+                bad.append((c["champ"]["text"], k, "cut", p["cutX"], p["cutY"]))
+            if not _inside(p, c["card"]):
+                bad.append((c["champ"]["text"], k, "leaves the card"))
+            for o in parts[i + 1:]:
+                q = c[o]
+                if (p["left"] < q["right"] - 0.5 and q["left"] < p["right"] - 0.5
+                        and p["top"] < q["bottom"] - 0.5
+                        and q["top"] < p["bottom"] - 0.5):
+                    bad.append((c["champ"]["text"], k, "over", o))
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("state", _STATES)
+@pytest.mark.parametrize("vp", _VPS, ids=_IDS)
+def test_one_row_card_keeps_a_one_line_meta(measured, mock_server,
+                                            pw_browser, vp, state):
+    # HOME round-2 (M4): the one-row card's meta is one line at normal spacing.
+    got = _get(measured, mock_server, pw_browser, vp, state)
+    for c in got["cards"]:
+        if c["card"]["w"] >= _TWO_ROW_BELOW:
+            assert c["meta"]["h"] < 2 * c["meta"]["fs"], (vp, state, c["meta"])

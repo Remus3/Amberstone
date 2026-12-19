@@ -9815,3 +9815,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not checked: views with no ui_mock page, and text drawn as a picture.
 - Guard: tests/snapshot_panels/test_user_builds_names_whole_s144u1050.py.
 - Reverses if: the choosers become lists with the name beside the icon.
+
+### S144-U-1051 (s144 uiux cycle 976, 2026-12-18) - a Home recent card stays whole with wide text spacing
+
+- Found as the S144-U-1050 FUTURE: a reader's own wider letter, word and line spacing (WCAG 1.4.12) must not cut words.
+- Defect (headless, one-row card, wide spacing): the line under the champion name ended in "..." ("ARAM Classic", its length and its CS rate: 5 px cut at 923 px wide, 13 px at 1536). Found with it: a long KDA ("14/11/20") was drawn 3 px over the grade badge at every width with a one-row card.
+- Fix, web/css/panels/home.css: the line wraps when it does not fit. The KDA column is 132 px, not 116. The item column gives up its 12 unused px and the name column 4 px.
+- Ruling: the M4 ruling (one line in the one-row card) stands at normal spacing and now has a test. Only the "..." is gone.
+- At normal spacing the KDA stands 16 px further left and the items 4 px. No card changed height.
+- 5-phase audit (headless, Home): STRUCTURE - no part of a card is drawn over another at 15 window sizes, with both spacings; no sideways page scroll, no page error. TYPOGRAPHY - 18 px and 22 px, as before. HIT-TARGETS - every card is taller than 42 px. ASCII - none added. HIERARCHY - no colour or weight changed.
+- Not checked: a KDA with a three-digit number.
+- Guard: tests/snapshot_panels/test_home_recent_card_names_whole.py. The column widths are also pinned in tests/snapshot_panels/test_home_narrow_reflow.py, updated here.
+- Reverses if: the KDA or the items leave the card.
