@@ -51,7 +51,7 @@ eba52bbd85e885940d71506b0d1495f46d1cf63a87bb976863e78944e8f36da0  web/css/panels
 
 0f11f0ea7e2a03676f37a0f76d274d75c735f08622a578f62283f55cb67a7375  web/css/panels/ds_statcheck.css
 
-c821d26812fc587f8f7552032be97a5bcbf8341fa412db19659ef80c5d8f07e2  web/css/panels/ds_sweep.css
+9df85b85720ae4973077056b64b656da9b1ac43195650d8ee14e088f47e7bcc1  web/css/panels/ds_sweep.css
 
 c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels/duration_winrate.css
 
@@ -117,7 +117,7 @@ be0085f4552fabac1f772b510ddf636a3b1b974b2ed52b3ac6fc3c309d0e19ea  web/css/panels
 
 e1650e39982db629b48bf96d3d5a5872ef0d58da267b7cb8ae045ea813b219a3  web/css/panels/snowball_elasticity.css
 
-9f6104935f34c114c1ff0eac53a43abd68f7cf36d90116641ee4889aebf7cd11  web/css/panels/spike_curve.css
+605fd05faf88d898b1100f60b8ee702f2572961b67e1c1e67433f00387689b7d  web/css/panels/spike_curve.css
 
 860ab3563709822dd020aa99906f74b8008300dc1bfec0af3f1e99f128bffc52  web/css/panels/spike_markers.css
 

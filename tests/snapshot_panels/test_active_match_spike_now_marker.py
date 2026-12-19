@@ -153,12 +153,13 @@ def _now_minute_drawn(pg, lc: dict) -> dict:
             if (!svg) await new Promise((r) => setTimeout(r, 50));
           }
           if (!svg) return { svg: false, state: mount.dataset.spkState || '' };
-          const w = Number((svg.getAttribute('viewBox') || '').split(/\\s+/)[2]);
+          const plot = svg.querySelector('svg.spk-plot');
+          const w = Number((plot.getAttribute('viewBox') || '').split(/\\s+/)[2]);
           const now = Array.from(svg.querySelectorAll('line'))
             .filter((l) => l.getAttribute('stroke-dasharray') === '3,2');
           const xs = now.map((l) => Number(l.getAttribute('x1')));
-          // xFn = _scale(0, 40, 4, w - 4): minute m -> 4 + m * (w - 8) / 40.
-          const minutes = xs.map((x) => Math.round((x - 4) * 40 / (w - 8)));
+          // xFn = _scale(0, 40, 0, w): minute m -> m * w / 40.
+          const minutes = xs.map((x) => Math.round(x * 40 / w));
           return { svg: true, count: now.length, minutes };
         }""",
         {"lc": lc, "byId": _BY_ID},

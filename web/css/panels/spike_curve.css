@@ -29,9 +29,21 @@
 
 .spike-curve-container .spk-svg {
   display: block;
-  width: 100%;
+  /* S144-U-1057: 4px of room each side, so a peak triangle (6px wide) at
+   * minute 0 or 40 is drawn whole. */
+  width: calc(100% - 8px);
   height: 40px;
-  max-width: 100%;
+  margin-inline: 4px;
+  overflow: visible;
+}
+.spike-curve-container .spk-plot,
+.spike-curve-container .spk-peak {
+  overflow: visible;
+}
+/* The plot stretches to the pane; its lines keep their drawn width. */
+.spike-curve-container .spk-plot line,
+.spike-curve-container .spk-plot polyline {
+  vector-effect: non-scaling-stroke;
 }
 
 .spike-curve-container .spk-empty {
