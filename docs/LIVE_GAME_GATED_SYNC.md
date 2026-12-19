@@ -198,6 +198,8 @@ can see is told about augments, so Runaan's cannot drop out of one); it stays OP
 G2-31 got a surface check on 2026-12-19 (s144 lane gated cycle 309: its controls work in the overlay
 page, but the ring misses the cursor when the overlay zoom is not 1 and the reset button does not
 repaint the row); it stays OPEN; no count moved.
+G2-31's slider drag got its own checks on 2026-12-19 (s144 lane gated cycle 311: both slider sets work in
+the overlay page; the shell's window fade is still unseen); it stays OPEN; no count moved.
 The 2026-08-12 `hz_choice_shadow` game_id row was filed as a SECOND "G3-14"; it is G3-16 since
 2026-10-24 and, like G6-04, was never in the 111 (its commit `0dc5dbd0d` did not touch this line).
 G5-11 (the focus-board Arena team layout, filed 2026-10-27 by s144 lane gated cycle 11) was never in
@@ -2751,6 +2753,38 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   plain browser on a fixture, with no game window under it. It shows the controls are reachable in
   the page; it cannot show that the shell captured the click, that League did not also take it, or
   that the order held through a real re-rank.
+  **SLIDER DRAG READY (lane 9 PREP s144 cycle 311, 2026-12-19, source read at `d806b5b19`; no game up;
+  NOT a tick). This is the part cycle 309 left out, and no defect was found in either slider set.** There are two
+  slider sets. "Opacity" in the DS Controls widget (`#ovset-opacity`) fades the whole HUD. The overlay
+  menu (the square at the top left) has an `op` and an `sz` slider per panel. Measured headless on the
+  overlay page at 1920x1080 and 2560x1440 (`ovscale=1.3333`), with a stand-in shell bridge and with none:
+  the HUD slider and the Build panel's two sliders follow a mouse drag, keep their value when the pane
+  repaints in the middle of the drag, and keep following when the pointer slides far off the control. The
+  shell's own hover script reported "left the zone" only after the button came up. Build settled at
+  opacity 0.3 at `op` 30 and 1.6 times its width at `sz` 160. The other panels' sliders were not dragged.
+  Inside the shell the page itself never fades (body opacity stays 1 on purpose): the shell fades the
+  window. So do not grade the HUD slider on page CSS. Two checks, overlay up in a live game and PASSIVE
+  (no hotkey), noting the starting values and putting them back at the end:
+  (SLIDER HUD) set "Opacity" to 100 first, then drag it to about 50 in one slow drag and release. PASS iff every HUD widget
+  fades as the thumb moves, the champion takes no move order, and the fade is still there 5 s after the
+  release. Then, in the overlay page console, `(await rcShell.getOverlaySettings()).overlayOpacity`
+  equals the slider value / 100. That line reads the saved file: it proves the save, never the fade.
+  (SLIDER PANEL) tap the menu square, drag Build `op` to 30, then Build `sz` to 160. PASS iff Build alone
+  fades and then grows, and the game takes no click. Wait 1 s before judging, the fade takes 0.4 s. Read
+  `(e => [e.style.opacity, getComputedStyle(e).opacity, getComputedStyle(e).zoom])(document.querySelector('#view-active-match .am-pane-build'))`:
+  expect 0.3, 0.3, 1.6. Run both checks outside a fight (`document.body.dataset.fight` not "1"): in a
+  fight a style rule can hold panels at full opacity, so a reading there is INCONCLUSIVE, not FAIL. The
+  DS Controls widget, slider included, is also meant to hide in a fight but does not today: the rule in
+  `overlay.css` that shows it outranks the one that hides it (S144-G-228). Once that is fixed the slider
+  vanishes in a fight by design.
+  WATCH (source read only, not measured): every step of the HUD slider makes the shell re-show the kept
+  dashboard window and, on a single monitor, re-arrange it (`applyOverlaySettings` in
+  `rc-shell/src/main.js`). Record whether the dashboard jumps in front of the game or moves during the
+  drag. If it does, file that as its own defect; it does not change the two verdicts.
+  EVIDENCE CONTRACT: the P1 body with fetch time, mode and game_time, the slider value before and after,
+  the console readings, and what the HUD and the champion did during the drag. SUBSTITUTION: the probe
+  had no shell window and no game under it, so it cannot show that the window faded or that League got
+  no click.
 - **G2-32** `[NEW ROW 2026-07-18]` RM-05 round-2 drag/move system live-verify (LEDGER 914 S2,
   `14a5ccc5`; `web/js/lib/overlay_layout.js` - `_effectiveXY` drag origin + window-level pointer
   capture + handle-only border hit-test, `_clampXY` semantics preserved). Verify EACH panel, including
