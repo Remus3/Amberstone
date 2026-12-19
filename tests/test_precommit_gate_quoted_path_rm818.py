@@ -175,9 +175,9 @@ def test_every_subprocess_call_site_in_the_gate_is_accounted_for():
     _GIT, and the only other children are the resolved ruff command."""
     sites = sorted((fn, call, _argv_head(node)) for fn, call, node in _subprocess_sites())
     assert sites == [
-        ("_gate_commit", "subprocess.run", "*ruff"),
         ("_git", "subprocess.run", "*_GIT"),
         ("_resolve_ruff", "subprocess.run", "*cmd"),
+        ("_run_ruff", "subprocess.run", "*head"),
     ], sites
 
 

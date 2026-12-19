@@ -68,6 +68,7 @@ import pathlib
 import re
 import subprocess
 import sys
+from time import monotonic as _monotonic
 
 # Hooks run under windowless pythonw.exe; a console-subsystem child (git /
 # `py` launcher + ruff) would otherwise get a fresh console allocated - an
@@ -120,8 +121,13 @@ _CANONICAL_PY = (
     / "Programs" / "Python" / "Python314" / "python.exe"
 ).as_posix()
 
-# The ruff run in main(). Under the 60 s PreToolUse timeout in settings.json.
+# The whole ruff run, all batches together. Under the 60 s PreToolUse timeout in
+# settings.json.
 RUFF_TIMEOUT_S = 45
+# RM-2088: longest command line one ruff call may carry. Windows refuses one over
+# 32767 characters (1120 staged files did that), and `python -m ruff` starts
+# ruff.exe by its own, longer path, so this leaves room.
+RUFF_ARGV_CHARS = 24000
 
 # Advisory non-atomic-write check: SCOPE. Rationale in the slice-D section
 # further down. Production surfaces a poller can be reading mid-write:
@@ -414,6 +420,62 @@ def _resolve_ruff() -> list[str] | None:
         if probe.returncode == 0 and (probe.stdout or "").strip().startswith("ruff"):
             return list(cmd)
     return None
+
+
+def _ruff_batches(head: list[str], pyfiles: list[str]) -> list[list[str]]:
+    """Cut `pyfiles`, in order, so `head` plus each batch fits RUFF_ARGV_CHARS."""
+    # A path too long for the budget goes out alone, never dropped.
+    base = len(subprocess.list2cmdline(head))
+    batches: list[list[str]] = []
+    used = 0
+    for path in pyfiles:
+        cost = 1 + len(subprocess.list2cmdline([path]))
+        if not batches or base + used + cost > RUFF_ARGV_CHARS:
+            batches.append([])
+            used = 0
+        batches[-1].append(path)
+        used += cost
+    return batches
+
+
+def _run_ruff(ruff: list[str], pyfiles: list[str], root: str) -> tuple[list[dict], str]:
+    """Return (findings of every batch, fault note or "")."""
+    # A timeout or a spawn error ends the run; findings already read are kept.
+    # --no-cache (#11): ruff runs with cwd=root beside ruff.toml and used to
+    # leave .ruff_cache/ in the repo root.
+    head = [*ruff, "check", "--no-cache", "--output-format=json"]
+    findings: list[dict] = []
+    unreadable: list[str] = []
+    deadline = _monotonic() + RUFF_TIMEOUT_S
+    fault = ""
+    for batch in _ruff_batches(head, pyfiles):
+        try:
+            proc = subprocess.run(
+                [*head, *batch],
+                cwd=root,
+                capture_output=True,
+                **_CHILD_TEXT,
+                timeout=max(deadline - _monotonic(), 0),
+                creationflags=_NO_WINDOW,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            fault = (f"ruff timed out / not runnable ({type(exc).__name__}) - fix or "
+                     "rerun; the net-new ruff half could not run")
+            break
+        try:
+            findings.extend(json.loads(proc.stdout) if (proc.stdout or "").strip() else [])
+        except ValueError:
+            unreadable.append((proc.stderr or "").strip()[:400])
+    if unreadable:
+        # ruff answered --version but could not lint (bad config, crash).
+        # Same rule as a missing ruff: pass, but never in silence.
+        sys.stderr.write(
+            "precommit_gate WARNING: ruff produced no parseable JSON - the "
+            "net-new ruff half did NOT run on "
+            f"{len(unreadable)} batch(es) of files.\n  {unreadable[0]}\n"
+        )
+    return findings, fault
 
 
 def _check_message_file(path: str) -> int:
@@ -749,43 +811,16 @@ def _gate_commit(command: str, claude: bool) -> int:
             + "\n  Install it (python -m pip install ruff) or CI is your only "
             "lint gate.\n"
         )
-    proc = None
     if pyfiles and ruff is not None:
-        # --no-cache (#11): ruff runs with cwd=root beside ruff.toml and used
-        # to leave .ruff_cache/ in the repo root. The call is guarded (#10): a
-        # hung or vanished ruff never crashes the gate. On the git channels it
-        # BLOCKS (a found ruff that cannot finish is not a pass); on the Claude
-        # channel it is one line of context, and the git hook re-runs it.
-        try:
-            proc = subprocess.run(
-                [*ruff, "check", "--no-cache", "--output-format=json", *pyfiles],
-                cwd=root,
-                capture_output=True,
-                **_CHILD_TEXT,
-                timeout=RUFF_TIMEOUT_S,
-                creationflags=_NO_WINDOW,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            note = (f"ruff timed out / not runnable ({type(exc).__name__}) - fix or "
-                    "rerun; the net-new ruff half could not run")
-            if claude:
-                advisories.append(note + " (the git pre-commit hook re-runs it)")
-            else:
-                violations.append("  " + note)
-    if proc is not None:
-        try:
-            findings = json.loads(proc.stdout) if (proc.stdout or "").strip() else []
-        except ValueError:
-            # ruff answered --version but could not lint (bad config, crash).
-            # Same rule as above: pass, but never in silence.
-            findings = []
-            sys.stderr.write(
-                "precommit_gate WARNING: ruff produced no parseable JSON - the "
-                "net-new ruff half did NOT run.\n  "
-                + (proc.stderr or "").strip()[:400]
-                + "\n"
-            )
+        # The run is guarded (#10): a hung or vanished ruff never crashes the
+        # gate. On the git channels it BLOCKS (a found ruff that cannot finish is
+        # not a pass); on the Claude channel it is one line of context, and the
+        # git hook re-runs it.
+        findings, fault = _run_ruff(ruff, pyfiles, root)
+        if fault and claude:
+            advisories.append(fault + " (the git pre-commit hook re-runs it)")
+        elif fault:
+            violations.append("  " + fault)
         for f in findings:
             fn = (f.get("filename") or "").replace("\\", "/")
             rel = fn[len(root.replace("\\", "/")) + 1 :] if fn.startswith(root.replace("\\", "/")) else fn
