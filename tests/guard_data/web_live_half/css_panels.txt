@@ -33,7 +33,7 @@ bed4ba6303f933d09792663308bb8b6bf0714aa2e4aeb9995ede41668da74df2  web/css/panels
 
 b392fbf15143a94c6cd8b9e3f2a9a5c6908db5c3c1d6107573882e76dd575118  web/css/panels/draft_elo.css
 
-13d55a81334ff83940c5901caa725e008eba7c42f6a902bf43248709e3b49a2e  web/css/panels/draft_score.css
+a9eb4240c5b77feef24edcc7b09e67d57523715a83ed695c8f012cb9c4087775  web/css/panels/draft_score.css
 
 2e402cb2442a286fb61a29f29779bb7c1d38358ac6b430f4269b278d9f0ec7d5  web/css/panels/ds_combo.css
 

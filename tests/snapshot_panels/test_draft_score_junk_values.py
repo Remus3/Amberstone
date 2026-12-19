@@ -110,7 +110,7 @@ def _read(mock_server, pw_browser, payload):
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=sr#champ-select",
                   wait_until="domcontentloaded", timeout=15_000)
-        page.wait_for_selector("#csv-draft-score .ds-draft-caption",
+        page.wait_for_selector("#csv-draft-score:not([aria-busy]) .ds-draft-caption",
                                state="attached", timeout=10_000)
         r = page.evaluate(_READ)
     finally:

@@ -63,7 +63,7 @@ _PANELS = {
         "body": _SCORE,
         "paint": """() => {
           const h = document.getElementById('csv-draft-score');
-          if (!h || h.hidden) return null;
+          if (!h || h.hidden || h.hasAttribute('aria-busy')) return null;
           const s = h.querySelector('.ds-draft-score');
           return s ? s.textContent.trim() : '';
         }""",

@@ -57,7 +57,8 @@ _CARDS = ("csv-draft-score", "csv-sugg-cc-blended-ehp-threat",
 
 _PAINTED = """(ids) => ids.every((id) => {
   const el = document.getElementById(id);
-  return el && !el.hidden && el.innerHTML.trim().length > 0;
+  return el && !el.hidden && !el.hasAttribute('aria-busy')
+    && el.innerHTML.trim().length > 0;
 })"""
 
 _STATE = """(ids) => ids.map((id) => {

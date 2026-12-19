@@ -1045,7 +1045,13 @@
             <div class="csv-card-head">Enemies</div>
             <div class="csv-card-body">
               <ul class="csv-team-list" id="csv-enemies-list">
-                <li class="csv-empty">waiting for their_team data...</li>
+                <!-- S144-U-1104: the five empty cells of an open draft, so
+                     the first row is as tall before the draft lands. -->
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
               </ul>
             </div>
           </div>
@@ -1121,17 +1127,6 @@
               <!-- QA 2026-07-03 slice A: the cooldown-watch card (B19) +
                    the ally CC-pairing card (B12) were removed from champ
                    select; their backends stay. -->
-              <!-- 2026-06-25: personal best-build card. For the operator's
-                   OWN locked champion (cs.my_champion), the completed items
-                   they actually WIN with from their rewind_history.db -
-                   confidence-weighted win-rate lift vs their own baseline, a
-                   "your best build" read alongside the DS engine pick. Backend:
-                   dashboard/routes_personal_build.py. Read-only, no Riot/Claude
-                   dependency. Hidden until a champion locks + the personal
-                   sample clears the backend threshold. -->
-              <div class="csv-sugg-section personal-build"
-                   id="csv-personal-build"
-                   hidden></div>
               <!-- QA 2026-07-03 slice A (B20/B22/B23): the DS profile,
                    DS knobs, DS stat-check mounts moved to the Builds/DS
                    view (slice C re-mounts them); the player-GPI radar
@@ -1139,6 +1134,19 @@
                    surfaces). B21 KEEP: DS skill order stays - the one
                    DS card remaining on champ select. -->
               <div class="ds-skill-order" id="csv-sugg-ds-skill-order" hidden></div>
+              <!-- 2026-06-25: personal best-build card. For the operator's
+                   OWN locked champion (cs.my_champion), the completed items
+                   they actually WIN with from their rewind_history.db -
+                   confidence-weighted win-rate lift vs their own baseline, a
+                   "your best build" read alongside the DS engine pick. Backend:
+                   dashboard/routes_personal_build.py. Read-only, no Riot/Claude
+                   dependency. Hidden until a champion locks + the personal
+                   sample clears the backend threshold. S144-U-1104: last in the
+                   card, because its height follows its item names and most
+                   champions have none. -->
+              <div class="csv-sugg-section personal-build"
+                   id="csv-personal-build"
+                   hidden></div>
 
             </div>
           </div>

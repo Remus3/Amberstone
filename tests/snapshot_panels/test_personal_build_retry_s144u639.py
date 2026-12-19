@@ -39,7 +39,7 @@ _QUERY = "/?ui_mock=1&mode=sr#champ-select"
 
 _PAINT = """() => {
   const b = document.getElementById('csv-personal-build');
-  if (!b || b.hidden) return null;
+  if (!b || b.hidden || b.hasAttribute('aria-busy')) return null;
   const n = b.querySelector('.pbw-row .pbw-row-name');
   return n ? n.textContent.trim() : '';
 }"""

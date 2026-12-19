@@ -51,7 +51,8 @@ import {
 // on its history/PGR surfaces; the cc-pairing backend stays). Only the DS
 // skill-order card remains here (B21 KEEP).
 import {
-  renderDsSkillOrderForChampSelect, setDsSkillOrderScheduler,
+  getCachedDsSkillOrder, renderDsSkillOrder, renderDsSkillOrderForChampSelect,
+  setDsSkillOrderScheduler,
 } from './ds_skill_order.js';
 
 // -- LCU command helper (used by champ-select + build chooser) ------
@@ -1343,6 +1344,12 @@ function _csvRenderSuggestions(cs, myCid, myName, mode) {
   // (profile / knobs / stat-check move to the Builds view - slice C).
   setDsSkillOrderScheduler(_csvScheduleRender);
   renderDsSkillOrderForChampSelect(cs);
+  const skills = document.getElementById("csv-sugg-ds-skill-order");
+  const champ = resolveChampNames([myCid])[0];
+  if (skills && champ) {
+    _csvDrawCard(skills, champ, getCachedDsSkillOrder(champ, "SR"),
+      _CSV_ROOM.skills, renderDsSkillOrder);
+  }
 }
 
 // S144-U-627: the three draft-recommendation fetches (pickban-recs,
@@ -1513,6 +1520,63 @@ function _csvFetchTeamDamage(teamIds, onLoad) {
     _CSV_TDMG_FAIL, key, url, _CSV_TDMG_TTL_MS, onLoad);
 }
 
+// S144-U-1104: a part of the Assessment card that waits for its answer is
+// drawn with the room of its full self and reads "loading...", so nothing
+// under it moves when the answer lands. `what` names the question: a lock in
+// the draft asks a new one, and an answer already here (payload) ends the
+// wait. With no answer after _CSV_WAIT_MS the part reads as it did before, a
+// retry never brings the word back, and the answer is drawn when it lands.
+const _CSV_WAIT_MS = 15 * 1000;   // lib/guarded_fetch.js GUARDED_TIMEOUT_MS
+const _CSV_WAIT_FROM = new Map(); // `${block id}|${what}` -> when first asked
+
+function _csvWaiting(block, what, payload) {
+  if (payload) return false;
+  const key = `${block.id}|${what}`;
+  const now = performance.now();
+  if (!_CSV_WAIT_FROM.has(key)) {
+    _CSV_WAIT_FROM.set(key, now);
+    setTimeout(_csvScheduleRender, _CSV_WAIT_MS + 100);
+  }
+  return now - _CSV_WAIT_FROM.get(key) < _CSV_WAIT_MS;
+}
+
+// Draw a part through its own renderer, with the `room` payload while it
+// waits (web/css/panels/draft_score.css hides all but the title and the word).
+function _csvDrawCard(block, what, payload, room, draw) {
+  const wait = _csvWaiting(block, what, payload);
+  draw(block, wait ? room : payload);
+  const word = block.querySelector(".csv-wait");
+  if (!wait) {
+    block.removeAttribute("aria-busy");
+    if (word) word.remove();
+    return;
+  }
+  block.setAttribute("aria-busy", "true");
+  if (!word) {
+    block.insertAdjacentHTML("beforeend", '<span class="csv-wait">loading...</span>');
+  }
+}
+
+// What each part draws to take its room: all its rows, and the line counts of
+// a usual answer.
+const _CSV_ROOM = {
+  counters: { counters: Array(5).fill({ champId: 0, name: "-", note: "-" }) },
+  draft: {
+    ok: true, contributing: 4,
+    layers: ["matchup", "synergy", "damage_balance", "scaling", "base_wr"].map(
+      (name) => ({ name, weight: 0.2, sub_score: 0.5, n: 10,
+        contributed: name !== "scaling" })),   // the route has no scaling data
+  },
+  build: {
+    champion: "-", games: 10, baseline_win_rate: 0.5, confidence: "ok",
+    items: [1, 2, 3, 4, 5, 6].map((id) => ({
+      item_id: id, name: "Rapid Firecannon", games: 10, adj_win_rate: 0.5,
+      lift: id === 1 ? 0.05 : -0.05 })),
+    most_common_build: [2, 3, 4, 5],
+  },
+  skills: { ok: true, max_order: ["Q", "W", "E"], ult_levels: [6, 11, 16] },
+};
+
 // Same indirection pattern as _csvCounterFetch so the snapshot harness can
 // swap in a stubbed fetch (see the ui_mock test hook at the bottom).
 let _csvTeamDamageFetch = _csvFetchTeamDamage;
@@ -1578,10 +1642,15 @@ function _csvRenderCounterPicks(cs) {
   const excludeIds = Array.from(excl).filter((x) => x > 0);
   const role = _csvResolveRole(cs);
   const data = _csvCounterFetch(role, enemyIds, excludeIds, _csvScheduleRender);
+  _csvDrawCard(box, `${role}|${enemyIds}|${excludeIds}`, data,
+    _CSV_ROOM.counters, _csvDrawCounterPicks);
+}
+
+function _csvDrawCounterPicks(box, data) {
   const counters = (data && Array.isArray(data.counters)) ? data.counters : [];
   if (!counters.length) {
-    // Keep the panel visible with a quiet placeholder while the first
-    // fetch lands (or when the enemy comp has no known counters yet).
+    // Keep the panel visible with a quiet placeholder when the enemy comp
+    // has no known counters yet, or the route gave no answer.
     box.hidden = false;
     box.innerHTML = `<div class="csv-counter-head">PICK INTO THIS COMP</div>`
                   + `<div class="csv-sugg-empty">no counter data for this comp yet</div>`;
@@ -2404,7 +2473,8 @@ function _csvRenderDraftScore(cs) {
   // the participant corpus these layers read.
   fetchDraftScore(allyIds, enemyIds, null, _csvScheduleRender);
   const payload = getCachedDraftScore(allyIds, enemyIds, null);
-  renderDraftScore(block, payload);
+  _csvDrawCard(block, `${allyIds}|${enemyIds}`, payload, _CSV_ROOM.draft,
+    renderDraftScore);
 }
 
 // QA 2026-07-03 slice A (B19): the cooldown-watch renderer was removed
@@ -2700,7 +2770,8 @@ function _csvRenderPersonalBuild(cs) {
   const mode = _csvDetectMode(cs);
   fetchPersonalBuild(champ, mode, _csvScheduleRender);
   const payload = getCachedPersonalBuild(champ, mode);
-  renderPersonalBuild(block, payload);
+  _csvDrawCard(block, `${champ}|${mode}`, payload, _CSV_ROOM.build,
+    renderPersonalBuild);
 }
 
 // QA 2026-07-03 slice A (B12): the ally CC-pairing card was removed from

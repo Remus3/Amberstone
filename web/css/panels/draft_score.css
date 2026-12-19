@@ -121,3 +121,22 @@
   color: var(--text-faint);
   padding: var(--space-4) 0;
 }
+
+/* S144-U-1104: a part of the Assessment card that waits for its answer is
+ * drawn for its room (champ_select.js _csvDrawCard): only its frame, its
+ * title and "loading..." show. The part holds the word, so it scrolls along. */
+.csv-card-suggestions [aria-busy] { position: relative; }
+.csv-card-suggestions [aria-busy] * { visibility: hidden; }
+.csv-card-suggestions [aria-busy] .csv-counter-head,
+.csv-card-suggestions [aria-busy] .ds-draft-title,
+.csv-card-suggestions [aria-busy] .pbw-head-title,
+.csv-card-suggestions [aria-busy] .dsso-head-title,
+.csv-card-suggestions [aria-busy] .csv-wait { visibility: visible; }
+.csv-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}

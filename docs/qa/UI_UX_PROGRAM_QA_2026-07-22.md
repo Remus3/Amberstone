@@ -10316,3 +10316,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless): STRUCTURE - no box moved or changed size (the S144-U-1100 guard, five sizes, three modes). TYPOGRAPHY, HIT-TARGETS, HIERARCHY - nothing changed. ASCII - none added.
 - Guard: tests/snapshot_panels/test_waiting_word_scrolls_with_its_card_s144u1103.py.
 - Reverses if: the two strips stop drawing a word while they wait.
+
+### S144-U-1104 (s144 uiux cycle 1017, 2026-12-19) - SR Champ Select keeps its place as the answers land (S144-U-1100, second slice)
+
+- Defect, with the answers released one at a time on the SR mock: four parts of the Assessment card arrived late and pushed what stands under them. At 1920x920 the counter picks grew 290 px, and the draft score (273 px), the best build (234 px) and the skill order (92 px) appeared. At 923x1280 the Pick & Ban card under them moved by the same. Read from the code: every lock in the draft asks the counters and the draft score a new question, so both fell back to their short or hidden state on every lock. The first row also grew 128 px when the draft itself landed.
+- Fix: until its answer lands each part is drawn by its own renderer with the room of its full self, hidden but for its frame, its title and "loading..." (web/js/panels/champ_select.js _csvDrawCard, web/css/panels/draft_score.css). The waiting Enemies card shows the five empty cells an open draft has (web/index.html).
+- Ruling: a part with nothing to say gives its room back once. With no answer after 15 s it does the same, a retry does not bring "loading..." back, and a late answer is still drawn.
+- Ruling: the best build moves to the end of the card, under the skill order. Its height follows its item names, and the match store holds too few SR games for one on 157 of 173 champions (those hold 109 of 634 games). Alternative: keep it above the skill order, which then moves on most champions.
+- 5-phase audit (headless, 12 sizes from 1920x920 to 320x800, waiting and answered): STRUCTURE - every part keeps its place and height at ten of the twelve; nothing cut, no sideways scroll. TYPOGRAPHY - "loading..." is 16 px, none smaller in the view. HIT-TARGETS - none added, none under 42 px in the card; a waiting part has nothing to tab to. ASCII - none added. HIERARCHY - titles stay lit, "loading..." is in the dim text colour.
+- Not covered: at 1201 px the best build is one line taller than its room, with nothing in the card under it. At 320 px the draft score is 14 px taller. An answer with fewer than five counters is shorter.
+- FUTURE (S144-U-1100): the MY PICK card still grows as its builds, sequence and gap line land (SR, ARAM and Arena). At 1200 px and under it stands first, so the cards under it still move. Then the Lobby and Active Match.
+- Guard: tests/snapshot_panels/test_champ_select_keeps_its_place_s144u1104.py.
+- Reverses if: the draft answers come with the champ-select state.

@@ -82,7 +82,8 @@ def test_ds_skill_order_card_paints_only_the_honest_values(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             """(id) => { const el = document.getElementById(id);
-                 return el && !el.hidden && el.innerHTML.trim().length > 0; }""",
+                 return el && !el.hidden && !el.hasAttribute('aria-busy')
+                   && el.innerHTML.trim().length > 0; }""",
             arg=_MOUNT, timeout=10_000)
         got = page.evaluate(_READ, _MOUNT)
         overflow = page.evaluate(
