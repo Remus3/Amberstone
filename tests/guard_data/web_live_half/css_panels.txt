@@ -57,7 +57,7 @@ c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels
 
 965894a0896bfd9d54bbf59657a9598a3bc6f13491b8e8909ef1a115ac574e4d  web/css/panels/grid.css
 
-c6846546975139526d145734a8d8035d1d8a053f80c13eaee647f054e4f6d269  web/css/panels/home.css
+528373ec6ed9dfd5bbc7e1a5f4b2ba156fffca711f231f6647a7bec9adf08d3b  web/css/panels/home.css
 
 010e141f090103cf79e927af4aa489bc42b3474adeb4e20e0783be126d217bc8  web/css/panels/input_activity.css
 

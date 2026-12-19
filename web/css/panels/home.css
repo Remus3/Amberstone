@@ -101,7 +101,8 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 .home-hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) 2fr auto;
+  /* S144-U-1097: the floor holds the line and the strip on one line each. */
+  grid-template-columns: minmax(525px, 1fr) 2fr auto;
   gap: var(--space-5);
   align-items: center;
   padding: var(--panel-padding-comp) var(--panel-padding);
@@ -943,19 +944,21 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 .home-week-chart {
   /* S144-U-1016: the list owns the columns and each row is a subgrid of it,
    * so they line up top-to-bottom (s218 v2) and still fit the widest value.
-   * Each width is a floor: a longer name or "12 games" widens its column for
-   * every row, and the card grows with it instead of cutting the text. Guard:
+   * A longer name or "12 games" widens its column for every row, and past
+   * its least width the card grows instead of cutting the text. Guard:
    * tests/snapshot_panels/test_home_week_row_whole_s144u1016.py. */
   display: grid;
-  grid-template-columns:
-    minmax(max-content, 1fr) max-content
-    minmax(150px, max-content) minmax(150px, max-content) max-content;
+  grid-template-columns: minmax(max-content, 1fr) repeat(4, max-content);
   gap: var(--space-2) var(--panel-gap-tight);
   list-style: none; margin: 0; padding: 0;
   flex: 1 0 auto; align-content: start;
   min-height: calc(2 * 39px + 38px + 2 * var(--space-2));
 }
 .home-week-chart > * { grid-column: 1 / -1; }
+/* S144-U-1097: beside RECENT 3 the list is wide enough for an ordinary week
+ * before its rows land, so neither card changes width. Guard: tests/
+ * snapshot_panels/test_home_columns_keep_their_width_s144u1097.py */
+@media (min-width: 1201px) { .home-week-chart { min-width: 560px; } }
 .home-week-bar-row {
   display: grid;
   grid-template-columns: subgrid;
@@ -1045,6 +1048,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   letter-spacing: 0.04em;
 }
 .home-week-bar-cs {
+  min-width: 130px;  /* kept in a mode with no CS */
   font-size: var(--fs-xs); color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
@@ -1251,6 +1255,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     gap: var(--space-1) var(--panel-gap-tight);
   }
   .home-week-bar-name { flex: 1 1 100px; }
+  .home-week-bar-cs { min-width: 0; }
 }
 
 /* RM-1431: narrow windows and high zoom (300% of the 1920x920 baseline is

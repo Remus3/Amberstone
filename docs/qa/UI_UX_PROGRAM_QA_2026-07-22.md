@@ -10258,3 +10258,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not covered: from 1201 px up to about 1600 px the THIS WEEK column still widens when its rows land, and what is above the lists grows by 6 to 24 px there. At 480 px and under the rows wrap onto more lines than the floor holds, so the lists still grow. A row whose second line wraps there is 2 px taller than before.
 - Guard: tests/snapshot_panels/test_home_lists_keep_three_rows_s144u1096.py.
 - Reverses if: the page is served with the day's summary already in it, or the operator wants a short list to take only its own height.
+
+### S144-U-1097 (s144 uiux cycle 1013, 2026-12-19) - from 1201 to 1680 px nothing on Home moves as it loads
+
+- Defect, two causes. (1) The hero's first column was a third of the free width (341 px at 1366), so the answered line and the last-20 strip wrapped: everything under the hero dropped 24 px at 1201 to 1440 and 6 px at 1536 to 1680. (2) The THIS WEEK card was as wide as its rows, so it grew when they landed and RECENT 3 narrowed: 773 to 670 px at 1366, 917 to 904 px at 1600. At 1440 RECENT 3 crossed its 760 px line and went from one line a row to two, so the tiles dropped 141 px in all.
+- Fix, web/css/panels/home.css: the hero's first column is at least 525 px, the width it already has at 1920. Beside RECENT 3 the week list is at least 560 px, a 590 px card.
+- The KDA and CS columns had 150 px floors, wider than most values. They are now as wide as their content (CS keeps 130 px for a mode with no CS), and the champion column takes what is left. At 1920 the KDA column starts 48 px further right.
+- Sizing: 416 trailing weeks from the match store, widths estimated from measured character widths. With the old floors 18 percent of them needed more than 587 px; with the new ones the widest needs about 574 px.
+- Ruling: a week wider than that (12 games with three-digit kills, deaths and assists) still widens the card, by 25 px in the synthetic worst case. Whole values come before a still page (S144-U-1016).
+- 5-phase audit (headless, 11 sizes from 1920x920 to 320x800, waiting and answered, the mock state also in forced colours): STRUCTURE - the nine parts keep place and size from 1201 to 1920; no sideways scroll, nothing cut. TYPOGRAPHY - no size changed, none under 16 px. HIT-TARGETS - none under 42 px. ASCII - none added. HIERARCHY - Find Match stays in the middle column and sits further right under 1920 (its place at 1920 is unchanged).
+- Not covered: at 800 px the longest hero line wraps and moves the page 24 px, and at 480 px and under the rows wrap past the kept room (S144-U-1096).
+- Guard: tests/snapshot_panels/test_home_columns_keep_their_width_s144u1097.py. The 1920 and 923 week columns pinned in test_home_narrow_reflow.py moved with this.
+- Reverses if: the page is served with the day's summary already in it, or real weeks are measured wider than 590 px often.
