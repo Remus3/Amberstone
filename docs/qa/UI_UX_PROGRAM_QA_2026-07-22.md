@@ -10328,3 +10328,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (S144-U-1100): the MY PICK card still grows as its builds, sequence and gap line land (SR, ARAM and Arena). At 1200 px and under it stands first, so the cards under it still move. Then the Lobby and Active Match.
 - Guard: tests/snapshot_panels/test_champ_select_keeps_its_place_s144u1104.py.
 - Reverses if: the draft answers come with the champ-select state.
+
+### S144-U-1105 (s144 uiux cycle 1018, 2026-12-19) - the My Pick card keeps its place as its answers land (S144-U-1100, third slice)
+
+- Defect, with the answers released one at a time on the mock: six parts of My Pick waited short or hidden. At 923x1280 the cards under it moved in SR by 82 px (the builds), 79 (the capability gap) and 13 (the sequence), and in ARAM by 72 (the comp verdict) and 29 (the rune pages). The build list read "no build variants for this champion / mode yet" and the rune rail "no rune pages yet" while both were still asking. Read from the code: every locked enemy asks the sequence and the gap a new question, so both fell back to their short or hidden state on every lock.
+- Fix: each part holds the room of a usual answer and reads "loading..." until its answer lands (web/js/panels/champ_select.js, web/css/panels/draft_score.css). The sequence keeps its "computing..." and "unavailable" lines, now in the room of six item chips.
+- Ruling: the rows that wait are the count most champions get (172 counted in data/champion_loadouts.json): two build paths and two rune pages in SR (144 and 136 champions), three in ARAM (168 and 80) and Arena (165 and 155). A champion with another count moves what is under it once, 45 px a build path. Alternative: always keep three, which leaves 45 px blank in SR on most champions.
+- Ruling: the gap keeps its room if this pick's last answer had one, or from three enemies on when there is no answer yet. Of 200 stored SR rosters 0 percent had a gap at one enemy, 65 at three and 90 at five, and no roster changed more than once as its enemies were added. So its first appearance in a draft may still move the cards under it once.
+- Ruling: with no answer after 15 s a part gives its room back, as in S144-U-1104. A failed sequence keeps its room, because it is asked again.
+- 5-phase audit (headless, SR, ARAM and Arena at 12 sizes from 1920x920 to 320x800, waiting and answered): STRUCTURE - no part or card moves at 33 of the 36; no sideways scroll, no waiting text on another. TYPOGRAPHY - "loading..." is 16 px. HIT-TARGETS - a waiting part has nothing to tab to. ASCII - none added. HIERARCHY - titles stay lit, "loading..." is in the dim text colour.
+- Not covered: the comp verdict follows the length of its sentence, 19 px less at 640 px and 8 more at 320 in the mock; the rune rail is wider at 320 px once its pages land; saved builds add rows; the view before the draft itself lands, because the mode is not known yet.
+- FUTURE (S144-U-1106): at 320 px, once the rune pages are in, "Save as default" runs past the card. This change does not touch that state.
+- FUTURE (S144-U-1100): the Lobby and Active Match.
+- Guard: tests/snapshot_panels/test_my_pick_keeps_its_place_s144u1105.py.
+- Reverses if: the builds and rune pages come with the champ-select state.
