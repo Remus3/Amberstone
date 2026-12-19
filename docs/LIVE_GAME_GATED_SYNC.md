@@ -195,6 +195,9 @@ in that same hidden grid, the boot shows in the Active Match BUILD rows, and no 
 it stays OPEN; no count moved.
 G5-09 was tagged BLOCKED ON WIRING on 2026-12-19 (s144 lane gated cycle 308: no build row an operator
 can see is told about augments, so Runaan's cannot drop out of one); it stays OPEN; no count moved.
+G2-31 got a surface check on 2026-12-19 (s144 lane gated cycle 309: its controls work in the overlay
+page, but the ring misses the cursor when the overlay zoom is not 1 and the reset button does not
+repaint the row); it stays OPEN; no count moved.
 The 2026-08-12 `hz_choice_shadow` game_id row was filed as a SECOND "G3-14"; it is G3-16 since
 2026-10-24 and, like G6-04, was never in the 111 (its commit `0dc5dbd0d` did not touch this line).
 G5-11 (the focus-board Arena team layout, filed 2026-10-27 by s144 lane gated cycle 11) was never in
@@ -2668,6 +2671,47 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `tests/test_item_overrides_persist.py` prove the store and the reorder on fixtures; only an
   over-the-HUD sighting answers whether the click LANDED in the click-through overlay and the order
   SURVIVED a live re-rank. Settings-slider drag and the B2/B3/C5 captures stay as filed.
+  **SURFACE CHECK + TWO DEFECTS (lane 9 PREP s144 cycle 309, 2026-12-19, source read at `4dd89b98d`; no
+  game up; NOT a tick, nothing struck). The item icons, the ring and the reset button are drawn
+  and clickable in the overlay (the settings slider was not checked), but two parts of CHECK D2/D3
+  fail in code today.** Measured headless: overlay page, SR
+  fixture, five Daemon Slayer icons, at 1920x1080 (zoom 1) and 2560x1440 (`ovscale=1.3333`).
+  WORKS at both sizes: each icon is the top element under its own centre and sits in a click-through
+  zone; the item card shows the right name beside its icon; LATE moves the icon one slot and holds
+  through a forced repaint; MUTE removes it; "Reset item status" is in the DS Controls widget
+  (`w-ovds`), drawn and clickable.
+  DEFECT 1, THE RING MISSES THE CURSOR when the zoom is not 1 (G2-30 sub-item (5), S144-G-117, still
+  not fixed). At 1080p the ring is centred on the click. At 1440p its centre is 189 px below the click
+  and 4 to 104 px to the right (further for icons further right), and its top edge is 82 px below the
+  cursor. `_open` in `overlay_item_radial.js` writes left / top without dividing by the zoom; with
+  that division tried in the probe all five rings landed within 1 px.
+  DEFECT 2, RESET LOOKS DEAD (S144-G-227). `#ovset-reset-items` clears the override store but nothing
+  repaints the pane, and the pane's repaint signature does not include overrides. A muted item stayed
+  gone and the order stayed changed through a further tick with the same inputs; the canonical order
+  came back only at a forced repaint. In a game that means the next time something the pane draws
+  changes, for example a purchase. The button also sends `reset-item-status`, which nothing in
+  `rc-shell/src` handles.
+  CHECK D1 above is unchanged and can run now. CHECK D2/D3 is REPLACED by these four. Read z and the row
+  in the overlay page console, before and after each step:
+  `[getComputedStyle(document.body).zoom, [...document.querySelectorAll('#am-build-body .bm-live [data-radial-item]')].map(e => e.dataset.radialItem)]`
+  (D2 OPEN) right-click an icon: PASS iff the ring opens centred on the cursor (within 12 px, or held 6 px
+  inside the screen edge) and the game takes no move order. At z = 1 a PASS covers z = 1 only. At any
+  other z expect FAIL until S144-G-117 lands; that is the known defect, not a new one.
+  (D2 LATE) only while NO icon in the row is owned (no check mark): owned items are sorted to the front
+  after the shift, so a swap past one shows nothing. Pick any icon but the last. PASS iff it and its
+  right neighbour swap at once. With an owned icon in the row record INCONCLUSIVE, not FAIL.
+  (D3 HOLD) MUTE one icon and wait two re-rank windows (8 s): FAIL iff it comes back before any reset.
+  If it stays away, the PASS counts only once the same icon returns after the reset below; that
+  shows the engine was still ranking it and the mute was what hid it. Do not grade HOLD on a LATE swap:
+  LATE is one slot later than the newest ranking, so a re-rank may move the icon with nothing broken.
+  (D3 RESET) with that icon muted, click "Reset item status" and time its return. Do it three times,
+  muting again each time, with no purchase or level-up in between: PASS iff it is back within 1 s all
+  three times. One quick return proves nothing, because any repaint in that second brings it back.
+  Expect FAIL until S144-G-227 lands; an icon that returns only at a later change is that FAIL.
+  EVIDENCE CONTRACT: as above, plus z and both console readings per step. SUBSTITUTION: the probe used a
+  plain browser on a fixture, with no game window under it. It shows the controls are reachable in
+  the page; it cannot show that the shell captured the click, that League did not also take it, or
+  that the order held through a real re-rank.
 - **G2-32** `[NEW ROW 2026-07-18]` RM-05 round-2 drag/move system live-verify (LEDGER 914 S2,
   `14a5ccc5`; `web/js/lib/overlay_layout.js` - `_effectiveXY` drag origin + window-level pointer
   capture + handle-only border hit-test, `_clampXY` semantics preserved). Verify EACH panel, including
