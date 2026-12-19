@@ -5102,16 +5102,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const maxV = Math.max(...realVals);
       const span = (maxV - minV) || 1;
       const W = 60, H = 18;
-      const xs = points.map((_, i) => (i / (points.length - 1)) * W);
+      const xs = points.map((_, i) => 2 + (i / (points.length - 1)) * (W - 4));
       const ys = vals.map(v => v == null ? null : H - ((v - minV) / span) * (H - 4) - 2);
-      // Polyline path skipping nulls
-      let d = "";
-      let started = false;
+      // Polyline path skipping nulls. S144-U-1075: a day with no game on
+      // either side is a 3 px dash (a lone "M" paints nothing).
+      let d = "", started = false;
       for (let i = 0; i < points.length; i++) {
         if (ys[i] == null) { started = false; continue; }
-        d += (started ? " L" : " M") + xs[i].toFixed(1) + " " + ys[i].toFixed(1);
-        started = true;
-      }
+        const y = ys[i].toFixed(1), lone = ys[i - 1] == null && ys[i + 1] == null;
+        d += lone ? ` M${(xs[i] - 1.5).toFixed(1)} ${y} L${(xs[i] + 1.5).toFixed(1)} ${y}`
+          : (started ? " L" : " M") + xs[i].toFixed(1) + " " + y; started = true; }
       // Area path (fill under curve)
       let area = "";
       started = false;

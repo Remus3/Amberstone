@@ -10050,3 +10050,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old files against the new on six boards): only the two defects differ. STRUCTURE - same bar ends and row height, no sideways scroll. TYPOGRAPHY - number 18 px in every state, so the row does not move at the first purchase. HIT-TARGETS - none in this row. ASCII - none added. HIERARCHY - the level "0" is at least 4.5:1 in all six themes.
 - Guard: tests/snapshot_panels/test_item_value_number_is_whole_s144u1074.py.
 - Reverses if: the operator wants the number rounded or capped, or the bar moves to another scale.
+
+### S144-U-1075 (s144 uiux cycle 994, 2026-12-19) - the Home 14-day sparkline draws every day that has games
+
+- Defect 1: the line beside 14D CS / MIN breaks at a day with no games, and a day with a day off on each side was only a "move to" in the path, which paints nothing. Measured on the stored matches, over every 14-day window with two or more days of CS: 31 of 105 windows lost at least one such day (not counting the newest, which has its dot). With the SR tab picked it is 24 of 73, with ARAM 49 of 105.
+- Defect 2: the dot on the newest day sat on the right edge of the drawing, so half of it was cut off whenever today had a game.
+- Fix, web/js/main.js `_homeRenderTrends`: a lone day is a 3 px dash in the same line, and the days sit 2 px inside each edge, as the values already did top and bottom.
+- Ruling: the line still breaks at an idle day. Joining across it would draw play on a day with none.
+- Ruling: a dash, not a new dot. The dot keeps its one meaning, the newest day, and the dash takes the line's High Contrast colour with no new rule.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, normal and High Contrast, the old script against the new on the same series): only the drawn line and the dot's place differ. STRUCTURE - the chip and the 60 x 18 px chart keep their size, no sideways scroll. TYPOGRAPHY - value 26 px, label 16 px, unchanged. HIT-TARGETS - the chip holds no control. ASCII - none added. HIERARCHY - unchanged, the dot is still the brightest mark in the chart.
+- Guard: tests/snapshot_panels/test_home_spark_draws_every_day_s144u1075.py.
+- Reverses if: the operator wants idle days joined, or the sparkline gets a real day axis.
