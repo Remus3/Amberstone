@@ -1546,7 +1546,7 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Measured after the rebase: tests/test_web_css_split_plan_rm726.py `test_slice_anchors_sit_only_inside_the_slice[HS-4]` failed - `history-match-list` 2 hits and `history-match-row` 6 hits outside HS-4. The S144-U-196 / S144-U-198 wrap rules sat in the Session block (HS-3).
 - Ruling: the comment and rules move into HS-4, right after `.history-match-row .dim`, i.e. after the base row rule they override. The list-scoped selectors (`.session-match-list .history-match-row`, `.history-match-list .history-match-row`) would name an HS-3 anchor inside HS-4, so the row selector becomes `.history-match-row:has(> .hmr-name)`: a Session MATCHES row and a History row are exactly the rows with an `.hmr-name` part (web/js/main.js), so the reach and the 0,2,0 / 0,3,0 specificity are unchanged.
 - Alternatives rejected: (a) bare `.history-match-row` (the first draft). The verifier REFUTED it: the Session REPLAYED CHAMPIONS rows (`#session-champs`) share the class, so they would have started to wrap and to pack flex-end. (b) Keeping the rules in HS-3 and widening HS-4's range. The split plan's slice boundaries are main's (RM-726), not a lane's.
-- Guard: tests/snapshot_panels/test_match_row_time_right_align.py `test_the_wrap_reaches_match_rows_only` (2: 1920, 320): champ rows stay nowrap / normal / dim normal, Session and History match rows wrap / flex-end / dim nowrap. With the bare selector it fails 2 of 2.
+- Guard: tests/snapshot_panels/test_match_row_time_right_align.py `test_the_wrap_reaches_match_rows_only` (2: 1920, 320; since S144-U-1052 `test_every_row_of_both_views_wraps`): champ rows stay nowrap / normal / dim normal, Session and History match rows wrap / flex-end / dim nowrap. With the bare selector it fails 2 of 2.
 - css_header live-half digest re-captured (code moved, no glyph).
 - 5-phase audit (headless, ui_mock, Session and History at 1920 and 320): STRUCTURE / HIERARCHY unchanged - the existing match-row geometry test (14 cases, every width) passes on the moved rules; TYPOGRAPHY no rule changed a font property; HIT-TARGETS no control added or moved; ASCII 0 non-ASCII bytes introduced, LF.
 - FUTURE: the RM-1132 theme-swap inventory (tests/snapshot_panels/test_theme_swap_reads_settled.py `test_inventory_covers_every_theme_swapping_reader`) is red on lane/uiux: nine contrast modules added by S144-U-199 to S144-U-209 have no audit row or runtime pin, and four of them settle with a `wait_for_timeout` sleep.
@@ -9827,3 +9827,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not checked: a KDA with a three-digit number.
 - Guard: tests/snapshot_panels/test_home_recent_card_names_whole.py. The column widths are also pinned in tests/snapshot_panels/test_home_narrow_reflow.py, updated here.
 - Reverses if: the KDA or the items leave the card.
+
+### S144-U-1052 (s144 uiux cycle 977, 2026-12-18) - a date on History and Session is never split
+
+- Found by rendering both views with the longest values the match store holds (22 games in a session, a three-digit session KDA), at normal and wide text spacing (WCAG 1.4.12).
+- Defect (headless): a browser may break a line after a hyphen, so at 360 and 320 px every date in the History session list read "2026-05-" over "22". The MATCHES head and the Session sub-line split the same way at 480 or 320 px. With wide spacing it also happened at 1280 and 1201 px, and "Most-played" broke at 1366.
+- Found with it: a Session REPLAYED CHAMPIONS row never wrapped, so a long name and KDA pushed the 320 px page 40 px off its right side with wide spacing.
+- Fix: web/js/lib/helpers.js wholeWordsHtml keeps a word with a hyphen on one line. In web/css/panels/header.css every History and Session row wraps, and a stat label stays on one line.
+- Ruling: when a row is too narrow, its last value moves to a second line at the right edge. This replaces the S144-U-213 reach rule, which left the REPLAYED CHAMPIONS rows unwrapped.
+- Ruling: a match row's date and time may part at the space between them, never inside either one.
+- Cost: at 360 and 320 px a session row takes two lines, so the SESSIONS card is 40 px taller.
+- 5-phase audit (headless, both views at ten sizes, old against new): STRUCTURE - from 720 px up no element moved; no sideways page scroll, no page error. TYPOGRAPHY - 16 px is still the smallest text. HIT-TARGETS - 42 px is still the smallest. ASCII - none added. HIERARCHY - no colour or weight changed.
+- Left out: the same hyphen break on other views, not measured here.
+- Guard: tests/snapshot_panels/test_history_session_dates_whole_s144u1052.py. The wrap is also pinned in tests/snapshot_panels/test_match_row_time_right_align.py, updated here.
+- Reverses if: these dates are shown as words ("May 22").

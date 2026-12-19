@@ -241,13 +241,12 @@ _FLEX_END_SPELLINGS = frozenset({"flex-end", "flow-end"})
 
 @pytest.mark.parametrize("vp", ((1920, 920), (320, 640)),
                          ids=lambda v: f"{v[0]}x{v[1]}")
-def test_the_wrap_reaches_match_rows_only(mock_server, pw_browser, vp):
-    # S144-U-213: the wrap rules moved into RM-726 slice HS-4 and are scoped
-    # by :has(> .hmr-name) instead of the two list selectors. The Session
-    # REPLAYED CHAMPIONS rows (#session-champs) share the history-match-row
-    # class but have no .hmr-name, so they keep the base row: no wrap, the
-    # flex-start packing, a .dim "Ng" cell that may wrap. The ui_mock Session
-    # carries one champion played twice (Jinx), so that card renders a row.
+def test_every_row_of_both_views_wraps(mock_server, pw_browser, vp):
+    # S144-U-1052: the wrap is on the base row rule, so the Session REPLAYED
+    # CHAMPIONS rows (#session-champs) wrap too; unwrapped (S144-U-213), a
+    # long name and KDA ran off a 320 px page. Only the .hmr-kda cell is
+    # nowrap, and those rows have none. The ui_mock Session carries one
+    # champion played twice (Jinx), so that card renders a row.
     ctx, page, errors = _open(pw_browser, mock_server, "session", vp)
     try:
         page.wait_for_selector(
@@ -281,7 +280,7 @@ def test_the_wrap_reaches_match_rows_only(mock_server, pw_browser, vp):
     assert flex_end in _FLEX_END_SPELLINGS, flex_end
     assert champs and matches and history, (champs, matches, history)
     for row in champs:
-        assert row == {"wrap": "nowrap", "justify": "normal",
+        assert row == {"wrap": "wrap", "justify": flex_end,
                        "dimSpace": "normal"}, f"champ row: {row}"
     for row in matches + history:
         assert row == {"wrap": "wrap", "justify": flex_end,

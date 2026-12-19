@@ -25,7 +25,7 @@ d3e1672b5ced1abd8a887d6d87f19dadb7b44534f9da50a48c6fc9616052ea27  web/js/lib/gua
 
 5b073321743ab3d49415d3221c4eb2e92cc2e95336b1494ab59c3bba3c00d85c  web/js/lib/health_dot_text.js
 
-898d8b42d836609c33a7baab7695bb00cac19790ba3fb13e758600613f932792  web/js/lib/helpers.js
+0ba0d149943b0e3887c25831924947e46ddcceb87246b087e42992c0cdaf75e9  web/js/lib/helpers.js
 
 2d91cffddce62038a6595139e1b564f7fd075c9d0bc460dd3a234b1d77a126ab  web/js/lib/idempotent_render.js
 

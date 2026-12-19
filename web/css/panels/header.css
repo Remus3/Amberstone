@@ -2680,11 +2680,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   border-radius: var(--panel-radius-sm) var(--panel-radius-sm) 0 0;
 }
 .session-row {
-  display: flex; justify-content: space-between; align-items: baseline;
+  display: flex; flex-wrap: wrap; align-items: baseline;
   font-size: var(--fs-sm); padding: var(--space-1) 0;
   min-height: var(--hit-min);
 }
-.session-row > span:first-child { color: var(--dim); }
+.session-row > span:first-child { color: var(--dim); white-space: nowrap; }
 /* Aggregate stat-card datum: the value reads prominent (stat tier,
  * tabular-nums) so each card reads at a glance, not as a flat kv list. */
 .session-row > span:last-child {
@@ -2692,7 +2692,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-stat); line-height: 1.1;
   /* R30 page-4: a long text value (the Modes enumeration) wraps + stays
    * right-aligned instead of colliding with its label at narrow widths. */
-  min-width: 0; text-align: right; overflow-wrap: anywhere;
+  min-width: 0; margin-left: auto; text-align: right; overflow-wrap: anywhere;
 }
 .session-champ-list, .session-match-list {
   list-style: none; margin: 0; padding: 0;
@@ -2803,6 +2803,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   border: 1px solid var(--border-soft);
   border-left: 3px solid transparent;
   display: flex; align-items: center; gap: var(--space-2);
+  flex-wrap: wrap; justify-content: flex-end;
 }
 /* S144-U-343: the pointer and the --accent hover border belong to a row
  * that opens something - every session row (S144-U-342) and a match row
@@ -2815,6 +2816,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * row still keeps its result rail and tint under it.
  * Guard: tests/snapshot_panels/test_match_row_inert_affordance.py. */
 .history-session-row { cursor: pointer; }
+.nw { white-space: nowrap; } /* S144-U-1052, helpers.js wholeWordsHtml */
 .history-session-row:hover, .history-match-row-clickable:hover {
   background: var(--surface-2); border-color: var(--accent);
 }
@@ -2858,15 +2860,9 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * Guard: tests/snapshot_panels/test_match_row_time_right_align.py.
  * S144-U-213: these rules sat in the Session block, but RM-726 slice HS-4
  * owns every history-match-row rule (tests/test_web_css_split_plan_rm726.py),
- * so they live here, after the base row rule they override. A Session
- * MATCHES row and a History row are the rows with an .hmr-name part
- * (web/js/main.js), so :has(> .hmr-name) keeps the reach of the old
- * list-scoped selectors: the Session REPLAYED CHAMPIONS rows share the row
- * class but have no .hmr-name, and stay one unwrapped line. */
-.history-match-row:has(> .hmr-name) {
-  flex-wrap: wrap; justify-content: flex-end;
-}
-.history-match-row:has(> .hmr-name) > .dim { white-space: nowrap; }
+ * so they live here. S144-U-1052: every row of both views wraps (the base
+ * rule): unwrapped, a REPLAYED CHAMPIONS row ran off a 320 px page. */
+.history-match-row > .hmr-kda { white-space: nowrap; }
 .history-match-row > .hmr-name {
   flex: 1 1 auto; min-width: 0; max-width: calc(100% - 4rem);
   margin-left: var(--space-2); margin-right: auto;

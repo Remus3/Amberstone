@@ -19,7 +19,7 @@ list item and holds one inner <div class="history-match-row ..."> carrying
 the row class, data-match-ts / data-result / data-champion / data-mode /
 data-grade, .result-win / .result-loss, .history-match-row-clickable,
 role=button, tabindex=0 and the listeners. Every row rule is class-based
-(`.history-match-row > .hmr-name`, `:has(> .hmr-name)`, `::before` result
+(`.history-match-row > .hmr-name`, `> .hmr-kda`, `::before` result
 glyph), so it paints the same box. An INERT row (no timestamp: nothing to
 open) is not a control, so it stays the plain <li class="history-match-row">
 it was, with no wrapper. The deep link from Home RECENT still focuses the

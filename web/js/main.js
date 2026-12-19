@@ -13,7 +13,7 @@
 //   Next             ~8s refresh                  -> ~16s / ~48s.
 //   Item Build:      event-driven                 -> 90s / 5min.
 
-import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk } from './lib/helpers.js';
+import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk, wholeWordsHtml } from './lib/helpers.js';
 import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW, VIEW_NAV_EVENT } from './lib/state.js';
 import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell, champDisplayName } from './lib/items_index.js';
 import { makeStreamGate, rawPushSuperseded } from './lib/idempotent_render.js';
@@ -2371,7 +2371,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         // grade / mode tallies as an object of name -> integer count. Junk
         // paints what a missing value paints, and a non-number avg_kda no
         // longer throws out of the render (the rows below never ran).
-        set("session-window", _textOf(d.window_label) || "-");
+        { const w = el("session-window"); if (w) w.innerHTML = wholeWordsHtml(_textOf(d.window_label) || "-"); }
         set("session-games",
           (Number.isInteger(d.games) && d.games >= 0) ? String(d.games) : "0");
         set("session-time", _playedLabel(d.time_played_s | 0));
@@ -2437,7 +2437,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
               `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
               `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
-              `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
+              `<span class="dim hmr-time">${wholeWordsHtml(_textOf(m.timestamp))}</span>`;
             // HIST1: clicking a Session match row opens its detached
             // historical PGR (keyed on the row timestamp; S144-U-462: only
             // an honest-text timestamp arms the link).
@@ -2767,7 +2767,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             // matches - the span is simply omitted, no 0W-0L noise).
             const wl = _sessionWL(s);
             const played = _historySessionPlayed(s);
-            li.innerHTML = `<span style="flex:1">${escapeHtml(s.date)}</span>` +
+            li.innerHTML = `<span style="flex:1">${wholeWordsHtml(s.date)}</span>` +
               (wl.label
                 ? `<span class="hs-wl"><b class="hs-w">${wl.wins}W</b>-<b class="hs-l">${wl.losses}L</b></span>`
                 : "") +
@@ -2792,7 +2792,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               _historyRenderMatches(s);
               const head = document.getElementById("history-detail-head");
               const wlLabel = _sessionWL(s).label;
-              if (head) head.textContent = `MATCHES \u00b7 ${s.date} \u00b7 ${s.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
+              if (head) head.innerHTML = `<span>${wholeWordsHtml(`MATCHES \u00b7 ${s.date} \u00b7 ${s.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`)}</span>`;
             };
             li.addEventListener("click", pick);
             li.addEventListener("keydown", (e) => {
@@ -2856,7 +2856,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           const session = _HISTORY._sessions[targetIdx];
           _historyRenderMatches(session);
           const wlLabel = _sessionWL(session).label;
-          if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}${link.champ ? " \u00b7 " + link.champ : ""}`;
+          if (head) head.innerHTML = `<span>${wholeWordsHtml(`MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}${link.champ ? " \u00b7 " + link.champ : ""}`)}</span>`;
           const rows = matchUl ? Array.from(matchUl.querySelectorAll(".history-match-row"))
             .filter((_, i) => link.names(session.matches[i])) : [];
           requestAnimationFrame(() => {
@@ -2947,7 +2947,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
       badge +
       `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
-      `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
+      `<span class="dim hmr-time">${wholeWordsHtml(_textOf(m.timestamp))}</span>`;
     // HIST1: clicking a History match row opens its detached historical
     // PGR (keyed on the row timestamp; S144-U-462: only an honest-text
     // timestamp arms the link).
@@ -3085,7 +3085,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (sIdx != null && sessions[sIdx]) {
         _historyRenderMatches(sessions[sIdx]);
         const wlLabel = _sessionWL(sessions[sIdx]).label;
-        if (head) head.textContent = `MATCHES \u00b7 ${sessions[sIdx].date} \u00b7 ${sessions[sIdx].games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
+        if (head) head.innerHTML = `<span>${wholeWordsHtml(`MATCHES \u00b7 ${sessions[sIdx].date} \u00b7 ${sessions[sIdx].games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`)}</span>`;
       } else {
         // R30 page-5: advertise that the filters above query GLOBALLY across
         // every match in the scope, not only within a clicked session.

@@ -80,6 +80,14 @@ export function escHtml(s) {
     .replace(/'/g, "&#39;");
 }
 
+// S144-U-1052: escaped HTML in which a word holding a hyphen ("2026-05-22",
+// "8W-7L") is never split over two lines: a browser may break a line after a
+// hyphen, and only white-space: nowrap (.nw, header.css) stops it. The text
+// content is unchanged and the line still breaks at its spaces.
+export function wholeWordsHtml(s) {
+  return escHtml(s).replace(/[^\s-]*-\S*/g, '<span class="nw">$&</span>');
+}
+
 // Remove every <...> tag. The removal repeats until nothing changes, so a tag
 // can never be spliced back together by removing another one (CodeQL
 // js/incomplete-multi-character-sanitization). For this pattern one pass

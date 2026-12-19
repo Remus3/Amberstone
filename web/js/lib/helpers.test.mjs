@@ -11,6 +11,7 @@ const helpers = await import("./helpers.js");
 const {
   _to12, _formatRelativeAge, classifyAction, renderTooltipHtml,
   escHtml, safe, stripTags, htmlToText, isArenaPayload, _opGlyph,
+  wholeWordsHtml,
 } = helpers;
 
 // ---------------------------------------------------------------------------
@@ -319,4 +320,21 @@ test("no web/js module drops a fetch Response unread (RM-2174 C56 sweep)", async
     });
   }
   assert.deepStrictEqual(bad, [], `${bad.length} sites drop a non-ok body unread`);
+});
+
+// ---------------------------------------------------------------------------
+// S144-U-1052 wholeWordsHtml: each word holding a hyphen is kept on one line,
+// every other character (the U+00B7 separators too) stays, and the text is
+// escaped before any tag is added.
+// ---------------------------------------------------------------------------
+test("wholeWordsHtml keeps a hyphenated word whole and escapes the rest", () => {
+  const nw = (w) => `<span class="nw">${w}</span>`;
+  assert.strictEqual(wholeWordsHtml("2026-05-22 23:14:08"), `${nw("2026-05-22")} 23:14:08`);
+  assert.strictEqual(wholeWordsHtml("MATCHES \u00b7 2026-05-22 \u00b7 4g \u00b7 2W-2L"),
+    `MATCHES \u00b7 ${nw("2026-05-22")} \u00b7 4g \u00b7 ${nw("2W-2L")}`);
+  assert.strictEqual(wholeWordsHtml("Jarvan IV"), "Jarvan IV");
+  for (const v of ["", null, undefined]) assert.strictEqual(wholeWordsHtml(v), "");
+  const xss = wholeWordsHtml('<img src=x onerror=a-b> "q-r" &');
+  assert.ok(!xss.includes("<img") && !xss.includes('"q'), xss);
+  assert.strictEqual(stripTags(xss), "&lt;img src=x onerror=a-b&gt; &quot;q-r&quot; &amp;");
 });
