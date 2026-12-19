@@ -50,6 +50,8 @@ _READ = r"""() => {
     for (const el of li.querySelectorAll('*')) {
       const cs = getComputedStyle(el);
       if (cs.display === 'none') continue;
+      // S144-U-1067: a 1px clipped box is spoken, never painted (S144-U-969).
+      if (cs.clipPath === 'inset(50%)' && el.clientWidth <= 1) continue;
       if (el.scrollWidth > el.clientWidth && cs.overflowX !== 'visible') {
         cut.push([el.className, el.textContent.trim(), el.scrollWidth - el.clientWidth]);
       }
