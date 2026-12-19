@@ -13,10 +13,11 @@ import pytest
 
 from core import perf_curve
 from dashboard import routes_perf_curve as rpc
+from tests._tracked_db import tracked_db
 
 
 def _db(path=":memory:") -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
+    conn = tracked_db(path)
     conn.executescript(
         """
         CREATE TABLE matches (

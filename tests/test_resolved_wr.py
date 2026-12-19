@@ -22,6 +22,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from core import corpus_hygiene  # noqa: E402
 from core import resolved_wr as R  # noqa: E402
+from tests._tracked_db import tracked_db
 
 
 class ClassifyTests(unittest.TestCase):
@@ -78,7 +79,7 @@ class ClassifyTests(unittest.TestCase):
                          "remake")
 
     def test_sqlite_row(self):
-        c = sqlite3.connect(":memory:")
+        c = tracked_db()
         c.row_factory = sqlite3.Row
         row = c.execute("SELECT 1 AS win, 1500 AS game_duration_s").fetchone()
         self.assertEqual(R.classify(row), "win")
@@ -115,7 +116,7 @@ class ResolvedWrTests(unittest.TestCase):
 class ResolutionSelectTests(unittest.TestCase):
 
     def _conn(self, match_cols, part_cols):
-        c = sqlite3.connect(":memory:")
+        c = tracked_db()
         c.execute(f"CREATE TABLE matches (match_id TEXT{match_cols})")
         if part_cols is not None:
             c.execute(f"CREATE TABLE participants (match_id TEXT{part_cols})")

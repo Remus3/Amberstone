@@ -13,10 +13,11 @@ import pytest
 
 from core import op_score_curve
 from dashboard import routes_op_score as ros
+from tests._tracked_db import tracked_db
 
 
 def _db(path=":memory:") -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
+    conn = tracked_db(path)
     conn.executescript(
         """
         CREATE TABLE matches (

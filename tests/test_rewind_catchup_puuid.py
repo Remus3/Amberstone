@@ -28,6 +28,8 @@ from unittest.mock import patch
 
 from scripts import rewind_catchup as rc
 
+from tests._tracked_db import tracked_db
+
 # Account-V1 fixture: old account (Vayne) vs current account (Trist).
 _ACCT = {
     ("SamplePlayer", "Vayne"): {"puuid": "PUUID_VAYNE_OLD"},
@@ -43,7 +45,7 @@ def _db_dominated_by(name="SamplePlayer", tag="Vayne",
                      puuid="PUUID_VAYNE_OLD") -> sqlite3.Connection:
     """In-memory participants table whose MAJORITY rows are the old account -
     exactly the shape that made resolution self-reinforce on the old Riot ID."""
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.execute(
         "CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT, "
         "puuid TEXT, riot_id_game_name TEXT, riot_id_tagline TEXT)"

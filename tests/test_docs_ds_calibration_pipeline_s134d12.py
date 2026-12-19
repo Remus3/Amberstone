@@ -21,11 +21,11 @@ from __future__ import annotations
 import ast
 import json
 import re
-import sqlite3
 import subprocess
 from pathlib import Path
 
 from core import ds_calibration, ds_calibration_agreement
+from tests._tracked_db import tracked_db
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DOC = _REPO_ROOT / "docs" / "DAEMON_SLAYER.md"
@@ -177,7 +177,7 @@ def test_report_tool_runs_the_agreement_module():
 
 
 def test_join_is_exact_on_game_id_not_champion_mode_ts():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.execute(
         "CREATE TABLE matches (match_id TEXT, game_creation_ts INTEGER, "
         "tracked_win INTEGER, tracked_champion_id INTEGER, tracked_team_id INTEGER)"

@@ -6,18 +6,18 @@ clean-checkout run must still be green.
 """
 from __future__ import annotations
 
-import sqlite3
 
 import pytest
 
 from core import patch_impact as pi
+from tests._tracked_db import tracked_db
 
 
 # ----- fixtures -----------------------------------------------------------
 
 def _db(rows):
     """In-memory matches table with just the columns the module selects."""
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.execute("CREATE TABLE matches (tracked_champion_id INTEGER, "
                  "map_id INTEGER, game_duration_s INTEGER, tracked_win INTEGER)")
     conn.executemany("INSERT INTO matches VALUES (?,?,?,?)", rows)

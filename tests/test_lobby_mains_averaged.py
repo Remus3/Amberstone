@@ -19,6 +19,7 @@ import sqlite3
 import pytest
 
 from dashboard.routes_lobby_aux import _avg5_grade, _query_mains_for_puuid
+from tests._tracked_db import tracked_db
 
 _PARTICIPANT_COLS = (
     "match_id", "team_id", "puuid", "champion_name", "win",
@@ -29,7 +30,7 @@ _PARTICIPANT_COLS = (
 
 
 def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(":memory:")
+    c = tracked_db()
     cols = ", ".join(f"{n} INTEGER" if n not in ("puuid", "champion_name")
                      else f"{n} TEXT" for n in _PARTICIPANT_COLS)
     c.execute(f"CREATE TABLE participants ({cols})")

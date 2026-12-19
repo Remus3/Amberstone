@@ -16,6 +16,7 @@ import sqlite3
 import pytest
 
 from core import opening_tendency as ot
+from tests._tracked_db import tracked_db
 
 BLUE_TOP_JG = (3800, 7900)
 BOT_KILL = (11000, 1500)
@@ -193,7 +194,7 @@ def test_aggregate_tolerates_malformed_observations():
 # --- sqlite layer --------------------------------------------------------------
 
 def _mk_db(games):
-    c = sqlite3.connect(":memory:")
+    c = tracked_db()
     c.executescript("""
         CREATE TABLE matches (match_id TEXT PRIMARY KEY, queue_id INTEGER,
             map_id INTEGER, has_timeline INTEGER, game_creation_ts INTEGER);

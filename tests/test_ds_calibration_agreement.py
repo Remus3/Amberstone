@@ -17,6 +17,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import ds_calibration_agreement as dca  # noqa: E402
+from tests._tracked_db import tracked_db
 
 # --------------------------------------------------------------------------
 # Fixture corpus.
@@ -90,7 +91,7 @@ def _rec(game_id, offset_s, *, mode="SR", champion="Vayne", level=9,
 
 
 def _conn():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     return conn
 
@@ -318,7 +319,7 @@ def test_empty_inputs_return_ok_payload():
 
 
 def test_missing_tables_do_not_raise():
-    conn = sqlite3.connect(":memory:")  # no schema at all
+    conn = tracked_db()  # no schema at all
     out = dca.compute_ds_calibration_agreement(
         conn, [_rec("1", 120, picks=[(3036, "dps")])], min_n=1)
     assert out["ok"] is True

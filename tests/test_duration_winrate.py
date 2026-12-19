@@ -5,14 +5,13 @@ Reads NO real rewind_history.db - every test injects an in-memory sqlite
 gitignored; reference_clean_checkout_probe). Asserts on computed quantities,
 not data-fragile cross-row comparisons (Testing Discipline).
 """
-import sqlite3
-
 from core import duration_winrate as dw
+from tests._tracked_db import tracked_db
 
 
 def _conn(rows):
     """rows: list of (map_id, game_duration_s, tracked_win, tracked_champion_id)."""
-    c = sqlite3.connect(":memory:")
+    c = tracked_db()
     c.execute(
         "CREATE TABLE matches (map_id INTEGER, game_duration_s INTEGER, "
         "tracked_win INTEGER, tracked_champion_id INTEGER)"

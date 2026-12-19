@@ -6,12 +6,12 @@ reference_clean_checkout_probe). Assertions are on computed quantities and on
 the pure bucketing functions, not on data-fragile cross-row comparisons
 (Testing Discipline).
 """
-import sqlite3
 from pathlib import Path
 
 import pytest
 
 from core import aram_item_interaction as aii
+from tests._tracked_db import tracked_db
 
 # Two real ARAM-legal completed legendaries (present in the shipped catalog).
 IE = 3031          # Infinity Edge
@@ -85,7 +85,7 @@ BLUE_TEAM = [86, 54, 81, 412, 33]     # Garen, Malphite, Ezreal, Thresh, Rammus
 
 
 def _corpus(n_matches, *, red=AD_TEAM, item=IE, ts_ms=600_000, wins=None):
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     for i in range(n_matches):
         blue_win = (i < wins) if wins is not None else (i % 2 == 0)
@@ -177,7 +177,7 @@ def test_wpa_is_observed_minus_expected_and_shrunk_toward_zero():
 def test_gold_swing_is_own_minus_enemy_over_the_window():
     # Blue earns 500/frame, red 300/frame; the 120s window spans 2 frames.
     # swing = 5*(500*2) - 5*(300*2) = 5000 - 3000 = 2000.
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     for i in range(20):
         _add_match(conn, f"NA1_{i}", blue_champs=BLUE_TEAM, red_champs=AD_TEAM,
@@ -192,7 +192,7 @@ def test_gold_swing_is_own_minus_enemy_over_the_window():
 def test_gold_swing_is_none_when_the_window_runs_past_the_last_frame():
     # Purchase at 23:30 with frames ending at 24:00 - the 120s window is not
     # covered, so pressure must be withheld rather than truncated.
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     for i in range(20):
         _add_match(conn, f"NA1_{i}", blue_champs=BLUE_TEAM, red_champs=AD_TEAM,
@@ -208,7 +208,7 @@ def test_gold_swing_is_none_when_the_window_runs_past_the_last_frame():
 # --------------------------------------------------------------------------
 
 def test_enemy_comp_shape_splits_cells():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     for i in range(10):
         _add_match(conn, f"AD_{i}", blue_champs=BLUE_TEAM, red_champs=AD_TEAM,
@@ -225,7 +225,7 @@ def test_enemy_comp_shape_splits_cells():
 
 
 def test_purchase_timing_splits_cells():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     for i in range(10):
         _add_match(conn, f"NA1_{i}", blue_champs=BLUE_TEAM, red_champs=AD_TEAM,
@@ -276,7 +276,7 @@ def test_matches_without_timeline_are_excluded():
 
 
 def test_empty_corpus_returns_ok_payload():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     conn.commit()
     out = aii.compute_aram_item_interaction(conn)

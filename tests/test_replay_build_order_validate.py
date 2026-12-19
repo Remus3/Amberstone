@@ -24,12 +24,14 @@ for _p in (str(_ROOT), str(_TOOLS)):
 
 import replay_build_order_validate as gate  # noqa: E402
 
+from tests._tracked_db import tracked_db
+
 
 # --------------------------------------------------------------------- fixtures
 def _make_db() -> sqlite3.Connection:
     """In-memory DB with the minimal matches / participants / timeline_events
     schema the gate reads."""
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (

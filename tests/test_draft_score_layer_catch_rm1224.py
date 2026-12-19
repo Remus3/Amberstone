@@ -8,19 +8,19 @@ the corpus-free damage_balance one, and still returned ok=True.
 """
 from __future__ import annotations
 
-import sqlite3
 
 import pytest
 
 from core import draft_score
 from core.draft_score import compute_draft_score
 from tests.test_draft_score import build_fixture_db_in_memory
+from tests._tracked_db import tracked_db
 
 _HUGE = 10 ** 30
 
 
 def _conn():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     build_fixture_db_in_memory(conn)
     return conn
 

@@ -16,6 +16,7 @@ import pytest
 from core import opening_tendency as ot
 from core.minimap_districts import district_of
 from core.smoothed_rates import laplace_rate
+from tests._tracked_db import tracked_db
 
 # --- synthetic positions (Match-V5 units, y-up, blue base bottom-left) ------
 
@@ -244,7 +245,7 @@ def test_laner_has_level1_but_jungle_metrics_dash():
 # --- sqlite loader (in-memory, rewind_history.db column subset) --------------------
 
 def _mk_db(games):
-    c = sqlite3.connect(":memory:")
+    c = tracked_db()
     c.executescript("""
         CREATE TABLE matches (match_id TEXT PRIMARY KEY, queue_id INTEGER,
             map_id INTEGER, has_timeline INTEGER, game_creation_ts INTEGER);

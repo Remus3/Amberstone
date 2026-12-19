@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from core import item_wpa
+from tests._tracked_db import tracked_db
 
 # Real catalog ids: 3031 Infinity Edge is a completed SR legendary;
 # 1038 B.F. Sword builds into things (a component) and must be excluded.
@@ -25,7 +26,7 @@ P100_BEHIND = 0.1824  # team 100 -5000 gold
 
 def _build_db() -> sqlite3.Connection:
     """In-memory rewind_history.db with the columns item_wpa reads."""
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (

@@ -10,10 +10,11 @@ import sqlite3
 import pytest
 
 from core import perf_curve
+from tests._tracked_db import tracked_db
 
 
 def _db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (

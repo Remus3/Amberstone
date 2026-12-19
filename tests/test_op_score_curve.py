@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from core import op_score_curve
 from core import op_score_shape
+from tests._tracked_db import tracked_db
 
 
 def _db():
-    import sqlite3
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (

@@ -31,6 +31,8 @@ for _p in (str(_ROOT), str(_TOOLS)):
 
 import replay_build_order_validate as gate  # noqa: E402
 
+from tests._tracked_db import tracked_db
+
 
 # ----------------------------------------------------------------- schema helpers
 # Copied locally (mirrors the primary file) so this file never depends on the
@@ -48,7 +50,7 @@ def _full_schema() -> str:
 
 
 def _make_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(_full_schema())
     return conn
 
@@ -91,7 +93,7 @@ def _lookup_cells(at_cell, as_cell):
 # A missing/renamed column or a missing table -> extract_build_rows /
 # first_recommended_purchase_min return [] / None, never raise.
 def test_extract_build_rows_missing_column_is_empty():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     # participants table is MISSING item6 (renamed/dropped) -> the gate's SELECT
     # of item0..item6 raises sqlite3.OperationalError, which must be swallowed.
     conn.executescript(
@@ -103,12 +105,12 @@ def test_extract_build_rows_missing_column_is_empty():
 
 
 def test_extract_build_rows_missing_table_is_empty():
-    conn = sqlite3.connect(":memory:")  # no participants table at all
+    conn = tracked_db()  # no participants table at all
     assert gate.extract_build_rows(conn, "M1") == []
 
 
 def test_first_purchase_min_missing_column_is_none():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     # timeline_events is MISSING item_id -> SELECT raises -> None.
     conn.executescript(
         "CREATE TABLE timeline_events (match_id TEXT, timestamp_ms INTEGER, "
@@ -119,7 +121,7 @@ def test_first_purchase_min_missing_column_is_none():
 
 
 def test_first_purchase_min_missing_table_is_none():
-    conn = sqlite3.connect(":memory:")  # no timeline_events table
+    conn = tracked_db()  # no timeline_events table
     assert gate.first_recommended_purchase_min(
         conn, "M1", 1, frozenset({"2"})) is None
 

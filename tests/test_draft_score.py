@@ -18,6 +18,7 @@ import sqlite3
 import unittest
 
 from core.draft_score import BAND_HI, BAND_LO, WEIGHTS, compute_draft_score, fuse_layers
+from tests._tracked_db import tracked_db
 
 
 def _layer(name, sub_score, n, weight=None):
@@ -115,14 +116,14 @@ class FuseLayersMathTest(unittest.TestCase):
 
 class ComputeDraftScoreTest(unittest.TestCase):
     def _conn(self):
-        conn = sqlite3.connect(":memory:")
+        conn = tracked_db()
         build_fixture_db_in_memory(conn)
         return conn
 
     def test_never_raises_absent_db(self):
         # conn=None + a bogus path via env is exercised elsewhere; here pass a
         # conn that yields no rows to prove the empty path is well-formed.
-        conn = sqlite3.connect(":memory:")
+        conn = tracked_db()
         conn.execute("CREATE TABLE matches (match_id TEXT PRIMARY KEY, queue_id INTEGER)")
         conn.execute("CREATE TABLE participants (id INTEGER PRIMARY KEY, "
                      "match_id TEXT, champion_id INTEGER, win INTEGER, team_id INTEGER)")

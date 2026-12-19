@@ -26,20 +26,20 @@ from __future__ import annotations
 
 import json
 import math
-import sqlite3
 
 import pytest
 
 from core import draft_elo_db, draft_score
 from core.draft_score import BAND_HI, BAND_LO, WEIGHTS, compute_draft_score, fuse_layers
 from tests.test_draft_score import build_fixture_db_in_memory
+from tests._tracked_db import tracked_db
 
 _ALLY = [64, 22, 1, 2, 3]
 _ENEMY = [5, 6, 7, 8, 9]
 
 
 def _conn():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     build_fixture_db_in_memory(conn)
     return conn
 
