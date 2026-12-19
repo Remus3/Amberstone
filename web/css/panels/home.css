@@ -395,10 +395,18 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 #home-recent-list.home-recent-list {
   display: flex; flex-direction: column; gap: var(--space-2);
   list-style: none; margin: 0; padding: 0;
-  /* S144-U-310: the card picks one row or two from its OWN width (the
-   * @container home-recent block below), not the window's. */
-  container: home-recent / inline-size;
+  min-height: calc(3 * 65px + 2 * var(--space-2));
 }
+/* S144-U-310: a row takes one line or two from the card's OWN width (the
+ * @container home-recent block below), not the window's. */
+.home-card-recent { container: home-recent / inline-size; }
+/* S144-U-1096: both lists keep the room of three rows, so nothing moves when
+ * the answer lands or a mode has fewer games; a row's line heights are fixed
+ * so the room fits it. data-none (main.js): no games in any mode. Guard:
+ * tests/snapshot_panels/test_home_lists_keep_three_rows_s144u1096.py */
+.home-body .home-empty { flex: 1; }
+.home-week-chart:has(> .home-empty) { align-content: stretch; }
+.home-body[data-none] :is(#home-recent-list, .home-week-chart) { min-height: 0; }
 .home-recent-card {
   display: grid;
   /* s218 v2: fixed column widths so every row's items / kda / grade
@@ -483,6 +491,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
  * carries the meta (M4) but never the name, so a cut name was unreadable. */
 .home-recent-champ {
   font-size: var(--fs-md); font-weight: 800; color: var(--text);
+  line-height: 27px;
   letter-spacing: 0.02em;
   display: block;
   white-space: normal; overflow-wrap: anywhere;
@@ -492,6 +501,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
  * 4.5 in five of six themes for this 18 px / 400 line. */
 .home-recent-meta {
   font-size: var(--fs-sm); color: var(--text-dim);
+  line-height: 24px;
   letter-spacing: 0.04em; text-transform: uppercase;
   margin-top: var(--space-1);
   display: block;
@@ -502,6 +512,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 }
 .home-recent-kda {
   font-size: var(--fs-md); font-weight: 700; color: var(--text);
+  line-height: 27px;
   font-variant-numeric: tabular-nums;
   padding: var(--space-1) var(--space-3);
   background: var(--surface);
@@ -941,12 +952,15 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     minmax(150px, max-content) minmax(150px, max-content) max-content;
   gap: var(--space-2) var(--panel-gap-tight);
   list-style: none; margin: 0; padding: 0;
+  flex: 1 0 auto; align-content: start;
+  min-height: calc(2 * 39px + 38px + 2 * var(--space-2));
 }
 .home-week-chart > * { grid-column: 1 / -1; }
 .home-week-bar-row {
   display: grid;
   grid-template-columns: subgrid;
   align-items: center;
+  line-height: 22px;
   padding: var(--space-1) var(--space-3);
   /* Round-2 fold fix: week rows carry NO click handler (audit phase 3) -
    * the 42px interactive floor does not apply; content-sized rows buy
@@ -1025,6 +1039,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
    * ratio pill - was sitting at the tertiary floor next to a primary
    * value and reading ambiguous in the hierarchy. */
   font-size: var(--fs-xs);
+  line-height: 1;
   font-weight: 600;
   color: var(--text-dim);
   letter-spacing: 0.04em;
@@ -1207,6 +1222,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
  * card (795) keep one row. Guard:
  * tests/snapshot_panels/test_home_recent_card_names_whole.py. */
 @container home-recent (width < 760px) {
+  #home-recent-list.home-recent-list { min-height: calc(3 * 104px + 2 * var(--space-2)); }
   .home-recent-card {
     grid-template-columns: 6px 44px minmax(0, 1fr) auto;
     column-gap: var(--space-2);

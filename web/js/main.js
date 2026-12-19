@@ -5037,9 +5037,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _homeUpdateHeroMotif(data);
         _homeRenderTrends(data.trends || {});
         _homeRenderCoach(data.tonight_pick);
-        // Task 6: snapshot card, hooked at the end of the SAME .then that
-        // _homeApplyModeTab's refetch drives, so this covers initial load
-        // AND every mode-tab switch without a separate tab handler.
+        // S144-U-1096: ALL with no games means no mode has any (home.css).
+        if (tab === "ALL" || data.recent.length) document.querySelector("#home-overlay .home-body").toggleAttribute("data-none", !data.recent.length);
+        // Task 6: snapshot card; this covers the load and every tab switch.
         _renderHomeSnapshot(_HOME.modeTab, data.rank || null);
       })
       .catch(() => { if (gen === _HOME.gen) _HOME.fetching = false; });

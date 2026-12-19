@@ -10247,3 +10247,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Guard: tests/snapshot_panels/test_home_pick_keeps_its_room_before_first_answer_s144u1095.py.
 - tests/snapshot_panels/test_hidden_display_contract.py found the card and its wrapper by their authored `hidden`; it now names both, so a card the script hides must still collapse.
 - Reverses if: the page is served with the day's summary already in it.
+
+### S144-U-1096 (s144 uiux cycle 1012, 2026-12-19) - RECENT 3 and THIS WEEK keep the room of three rows
+
+- Defect: both Home lists read "loading..." in the room of one note, so on every load they grew when the rows landed. Measured on the mock summary: the launcher tiles dropped 80 px at 1920x920; at 923x1280 RECENT 3 grew 80 px and pushed THIS WEEK down.
+- Fix, web/css/panels/home.css: each list has a floor of three rows, 211 px for RECENT 3 (328 px when its card is under 760 px wide and a row takes two lines) and 132 px for THIS WEEK. The row lines have fixed line heights, so the floor fits in every font. The size container for RECENT 3 moved from the list to its card, because a list cannot ask for its own width.
+- Ruling: an answer with fewer games, a mode with none, and a first answer that fails all keep the room. This is the operator's no-reflow rule (2026-07-04): reserve the room when data is filtered away, collapse only when there is none anywhere. A store with no games in any mode gives the room back, once (web/js/main.js, data-none on .home-body).
+- A short list starts at the top and its rows keep their own height. The two notes stand on one line side by side at 1920.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, each also in forced colours; waiting, three games, one game, no games): STRUCTURE - the two cards and the launcher tiles keep their place at 1920, 923 and 860; no sideways scroll, nothing cut. TYPOGRAPHY - no size changed; the notes are 18 px. HIT-TARGETS - none added, no card under 42 px. ASCII - none added. HIERARCHY - the notes keep their dim text colour, and take the system text colour in Windows High Contrast.
+- Not covered: from 1201 px up to about 1600 px the THIS WEEK column still widens when its rows land, and what is above the lists grows by 6 to 24 px there. At 480 px and under the rows wrap onto more lines than the floor holds, so the lists still grow. A row whose second line wraps there is 2 px taller than before.
+- Guard: tests/snapshot_panels/test_home_lists_keep_three_rows_s144u1096.py.
+- Reverses if: the page is served with the day's summary already in it, or the operator wants a short list to take only its own height.
