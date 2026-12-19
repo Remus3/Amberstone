@@ -91,11 +91,11 @@ eaec5bc1f984bbdfe64bbaa52661829445c4fd8286e5d3573aa550fa4b0fb82c  web/css/panels
 
 605e2f7d0b0e631d125ae85b8842454e420e7f1c330c20347f45613815e140b4  web/css/panels/personal_context.css
 
-4fb002766e36df33c64e91c06872dfeda1b48867a8a9d90266662e87076ac9ad  web/css/panels/pgr_build_wpa.css
+b00bdf72ef77df7a447aaa15678b56675a4b3ad6f403faab6a986212d012058e  web/css/panels/pgr_build_wpa.css
 
 331ecc99bba7871a5cc6e44646b5710c6eee7bf60c59940a6a97eecfe23e0a84  web/css/panels/pgr_lane_compare.css
 
-682409111a99e6dfbd9c1f2a8846a4f758edf6c1aeb898f48cd4e456d136c1db  web/css/panels/pgr_loadout.css
+b8868c8e652e40b7478b54dc1d7a880acd0d3a4f3200408446d9d64f2ec15ab4  web/css/panels/pgr_loadout.css
 
 8b9dd5f007d1b4696980883107dc09147c009b994bfc9f60f24d7f956748ae09  web/css/panels/pgr_winprob.css
 

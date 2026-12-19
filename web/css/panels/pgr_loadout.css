@@ -5,7 +5,9 @@
 #pgr-loadout-mount[hidden] { display: none; }
 
 /* S144-U-1100: before the first answer the card is drawn for its room, and
- * only its title and this line show. */
+ * only its title and this line show. The card holds the line, so the two
+ * scroll together (S144-U-1103). */
+#pgr-loadout-mount[aria-busy] .pld-card { position: relative; }
 #pgr-loadout-mount[aria-busy] .pld-card * { visibility: hidden; }
 #pgr-loadout-mount[aria-busy] .pld-card .pld-title,
 #pgr-loadout-mount[aria-busy] .pld-card .pld-wait { visibility: visible; }

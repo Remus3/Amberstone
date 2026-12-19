@@ -10307,3 +10307,12 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not covered: at 923 px and under, a game with a moment flagged in game has one more legend entry on a line of its own (33 px; 52 px at 320). At 600 px and under the parts above the tabs still move the whole tab (S144-U-1100). A game with fewer than three ranked events has a shorter phase list.
 - Guard: tests/snapshot_panels/test_pgr_ai_tab_keeps_its_place_s144u1101.py.
 - Reverses if: the page is served with the review already in it, or most reviewed games are measured to have no timeline.
+
+### S144-U-1103 (s144 uiux cycle 1016, 2026-12-19) - a "loading..." word scrolls with its card
+
+- Defect, from S144-U-1100: the "loading..." of the career strip and of the loadout strip is placed with `position: absolute`, and no box between it and the page was positioned. A review scrolled before its first answer left both words in place, over the text under them. Found in the S144-U-1101 capture, where one stood on the "Decision branches" title.
+- Fix, web/css/panels/pgr_build_wpa.css and pgr_loadout.css: while it waits, the card is positioned, so it holds the word.
+- Ruling: a word placed by `position: absolute` needs a positioned box inside the part that scrolls. The guard reads every drawn "loading..." on the review, Home, Session and History, and scrolls each by 120 px. The other words already moved with their cards.
+- 5-phase audit (headless): STRUCTURE - no box moved or changed size (the S144-U-1100 guard, five sizes, three modes). TYPOGRAPHY, HIT-TARGETS, HIERARCHY - nothing changed. ASCII - none added.
+- Guard: tests/snapshot_panels/test_waiting_word_scrolls_with_its_card_s144u1103.py.
+- Reverses if: the two strips stop drawing a word while they wait.
