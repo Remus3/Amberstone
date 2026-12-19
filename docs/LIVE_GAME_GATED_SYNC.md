@@ -5326,6 +5326,23 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   for that comp, taken in a live game. A `?ui_mock=1` render seeds the chip from a fixture
   (`AM_MOCK_FIXTURES`) and proves nothing here. Grader: `tools/gated_g412_capgap_chip.py`, tests
   `tests/test_gated_g412_capgap_chip.py`.
+  **OVERLAY ROOM CHECK, ADDED TO STEP (5) AND THE PREDICATE (lane 9 PREP s144 cycle 304, source read
+  at `5e80f9760d`, 2026-12-19; NOT a tick, no game up).** The overlay can hide this chip for lack of
+  room while the dashboard shows it. `#am-sugg-capability-gap` carries `data-ovx-drop="capgap"` with
+  `data-ovx-drop-first="bottom"` (`web/index.html`, `7a7295a781`, 2026-12-03, after this block was
+  written): in a bottom-anchored `w-build` (the default place) `_fitDropGroups`
+  (`web/js/lib/overlay_layout.js`) drops it FIRST, and gives it back only when a later drop made room.
+  MEASURED headless this cycle (the `?ui_mock=1&mode=sr` fixture with four COUNTER chips, default
+  layout, 1920x1080 at scale 1 and 2560x1440 at ovscale 1.333): with no DEFENSE row the chip is
+  dropped on the overlay and shown on the dashboard; with a DEFENSE row it is shown and COUNTER and
+  THREATS are dropped. With `w-call` moved out of the BUILD column (x 1000) every section shows
+  (1920x1080 with and without a DEFENSE row, 2560x1440 with one only). SO, before the game, the
+  operator drags Coach Call sideways off the BUILD column (or drags BUILD to another column).
+  PREDICATE CHANGE: grader RENDER_MATCH with no GAP chip on the overlay is NO EVIDENCE, not a FAIL,
+  until it is read again with that room made; still missing then = FAIL. CORRECTION to the LIVE-ONLY
+  RISK above: since `cc65b23498` (2026-11-08, S144-U-219) the client no longer posts all 10 players
+  when `_resolveMyTeam` is null. It posts nothing and hides the chip; the grader already ports that
+  rule and prints ROSTER_BAD.
 - **G4-13** (was B38) RC2 P3.3/S0 pulse-rationing remaining eyeball: confirm the suppressed pulses
   were all benign re-emits AND the Emergency tier / one-shot Urgent cross still glows (lethal cues need
   real combat pressure - the item-598 capture verified only the suppression half).
@@ -5379,6 +5396,41 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   and widget layout differ there). Only the operator's eyeball of the overlay plus the read of the
   suppressed list ticks G4-13; never tick on the grade alone. Grader:
   `tools/gated_g413_pulse_ration.py`, tests `tests/test_gated_g413_pulse_ration.py`.
+  **AGE CHECK CORRECTED: WHILE B4 WORKS, THE GLOW HALF CANNOT HAPPEN IN A LIVE SR / ARAM GAME (lane 9
+  PREP s144 cycle 304, source read at `5e80f9760d`, 2026-12-19; NOT a tick, NOT struck, no game up).** The
+  READY block above says "not stale"; that is wrong. The glow shipped 2026-06-22. B4-a `25540ababa`
+  (2026-08-12, RM-189) then blanked `action`, `immediate`, `next` and `choices` in the served coach
+  payload while a game is live (`dashboard/_state_builder.py` `LIVE_SUPPRESSED_FIELDS`), and
+  `renderRightNow` applies the same blanking itself (`withoutLiveDirectives`, `5d5e727f38`,
+  2026-10-30). Every cue that can arm needs one of those fields: urgent_headline and lethal need a
+  band, which comes from `action` only, and choices needs `choices`. The other three inputs
+  (`spike_crossed`, `objective_steal_now`, `lethal_incoming`) have no producer in the repo. MEASURED
+  this cycle: 320 payloads (headline, HP, choices, dead or alive, SR and ARAM) through the real
+  `suppress_live_directives`, then the real `classifyAction` / `signalFromState` / `selectPrimary` /
+  `shouldPulse` under node: 320 of 320 read cue `none` and 0 arm; the same payloads unblanked arm 256.
+  So a whole game grades NO_ARMED, and "keep recording" never ends.
+  ONE PATH LEANS ON THE CLIENT GATE ALONE: the `:8891` push (`agents/agent2_backend/file_ingest.py`)
+  sends the coach file without the B4 blanking, and the page blanks it only while its last
+  `/api/state` had a sr / aram / arena / brawl `mode_key` AND a non-empty `liveclient` (tft also
+  passes on the LCU phase). If `liveclient` drops to {} mid-game (the G4-19 class), a pushed headline
+  can still arm a glow. That would be a B4 leak, not a pass for this row; the inverse check below is
+  what catches it.
+  A FALSE PASS TO REFUSE: the grader checks that the game is live only at the dump. A recorder armed
+  on the loading screen (`liveclient` still {}, so the page's own gate is open) can log one pre-game
+  cross with its glow, and the dump taken in game then grades RATIONED (reproduced this cycle on a
+  synthetic log). That is not combat evidence. Arm the recorder only after `/api/state` shows
+  `mode_key` sr / aram with a non-empty `liveclient`.
+  WHAT A GAME CAN STILL ANSWER, the INVERSE check (same probe, recorder armed as above, 5 minutes or
+  more). PASS iff the grade is NO_ARMED with `armed` and `suppressed` both empty, every `stamp` record
+  in `_scratch/g413_log.json` has cue `none` and pulse `0`, the log holds no `glow` record, and
+  `coach.action` in `_scratch/g413_state.json` is null or empty. FAIL iff any stamp has another cue or
+  any glow is logged: a live imperative reached the page, which is a B4 compliance defect (record the
+  stamp, its time and `game_time_s`). Every other verdict keeps its meaning above. SUBSTITUTION: a
+  pass shows one headless page stayed quiet; it says nothing about the operator's eyeball, and it
+  never ticks the glow half.
+  PROPOSAL (a human decides): retire the glow half as ruled out by B4, as G2-28 did for its mounts, or
+  re-scope it to a cue B4 allows. Both halves of the row text ("suppressed pulses were benign", "still
+  glows") describe live headlines that are no longer served.
 - **G4-14** (was B39) RC2 P4.1-P4.5 composited-over-a-real-League-game eyeballs at 2560x1440
   borderless: DPI/dock sizing; opacity recede + idle dim + hover zones + drag strip; separated-window
   arrangement; `#ovset` panel selector + Interact-now; Re-arrange + Show dashboard. **P4.6 IS this
@@ -5615,6 +5667,23 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   and proves nothing here; a chip seen after the game ends is the stale last paint, not a
   pass. Grader: `tools/gated_g416_counter_chips.py`, tests
   `tests/test_gated_g416_counter_chips.py`.
+  **OVERLAY ROOM CHECK, ADDED TO STEP (5) AND THE PREDICATE (lane 9 PREP s144 cycle 304, source read
+  at `5e80f9760d`, 2026-12-19; NOT a tick, no game up).** The overlay can hide the whole COUNTER row
+  for lack of room while the dashboard shows it. Since `7f54865d50` (2026-11-09, S144-U-283, after
+  this block was written) the row carries `data-ovx-drop="counter"` and `_fitDropGroups`
+  (`web/js/lib/overlay_layout.js`) drops THREATS, then COUNTER, then DEFENSE when the `w-build` widget
+  runs out of height. MEASURED headless this cycle (the `?ui_mock=1&mode=sr` fixture with four COUNTER
+  chips, default layout, 1920x1080 at scale 1 and 2560x1440 at ovscale 1.333): with a DEFENSE row up
+  the overlay drops COUNTER and THREATS while the dashboard shows all of them; with no DEFENSE row
+  COUNTER shows. A heavy burst, AD or AP comp raises the DEFENSE row, so the comps this row wants can
+  be the ones that hide it. With `w-call` moved out of the BUILD column (x 1000) every section shows
+  (1920x1080 with and without a DEFENSE row, 2560x1440 with one only). SO, before the game, the
+  operator drags Coach Call sideways off the BUILD column (or drags BUILD to another column).
+  PREDICATE CHANGE: grader RENDER_MATCH with no COUNTER row on the overlay is a FAIL only when the
+  THREATS strip IS on screen in `w-build` (THREATS always goes first, so room is not the reason). With
+  neither on screen it is NO EVIDENCE: make the room and read again; still missing then = FAIL. The
+  same holds for `antiheal_dedup`: a vanished ANTIHEAL chip counts only while THREATS or another
+  COUNTER chip is on screen. ARAM was not measured.
 - **G4-17** (was the 2026-07-16 Slice B addendum) DS Slice B on-hit AP scorer OVERLAY RENDER eyeball -
   confirm the new `ds.onhit` build order (Nashor's Tooth present) actually renders on the in-game
   overlay build panel in a real **Gwen / Kayle / Kog'Maw** game. Backend + `/api/build-plan` already
