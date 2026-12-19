@@ -192,7 +192,13 @@ def test_the_fixture_has_the_five_champions_and_two_items_notice_counts():
 # Runtime / gitignored locations NOTICE names on purpose: ignored, never tracked.
 _IGNORED_ON_PURPOSE = ("data/tft/icon_cache/",)
 # Directories named as a whole: some tracked file lives under each.
-_DIR_TOKENS = ("data/", "tools/", "tests/fixtures/game_data_replay/", "ops/audit/lolmath_ds_sweep/")
+_DIR_TOKENS = (
+    "data/", "tools/", "tests/fixtures/game_data_replay/", "ops/audit/lolmath_ds_sweep/",
+    # RM-2231: the image directories NOTICE names under "Riot game art" (and the two it
+    # names as RC's own work); tests/test_notice_asset_dirs_rm2231.py owns that ledger.
+    "data/icons/", "web/icons/positions/", "web/icons/lobby/", "tests/fixtures/vision_template/",
+    "tests/fixtures/tft_cv_ocr/", "assets/wards/", "site/assets/screenshots/",
+)
 
 
 def _path_tokens() -> list[str]:

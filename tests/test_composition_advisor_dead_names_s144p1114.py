@@ -61,7 +61,7 @@ def _indexed_functions(doc: str) -> list[str]:
 
 
 def _token_hits(text: str) -> list[str]:
-    return [n for n in _DEAD if re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+    return [n for n in _DEAD if n in text and re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
 
 
 def test_dead_item_sets_are_not_bound():
