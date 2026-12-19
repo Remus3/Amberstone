@@ -10039,3 +10039,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old script against the new on the same answers): the chart, loading and unavailable states have the same markup and sizes. Only the failed refresh differs, and it now equals the chart. STRUCTURE - no sideways scroll. TYPOGRAPHY - 16 px at least. HIT-TARGETS - mode tabs 42 px tall, and focus stays on the tab when an answer lands on its own. ASCII - none added. HIERARCHY - unchanged.
 - Guard: tests/snapshot_panels/test_op_score_retry_s144u1072.py. tests/test_panels_release_via_guarded_fetch_s144u936.py lists op_score too.
 - Reverses if: the operator wants a failed refresh to be visible on a chart that stays.
+
+### S144-U-1074 (s144 uiux cycle 993, 2026-12-19) - the item value number is the whole lead
+
+- Found while the panels cycle 992 left unread were compared with what they draw. personal_context.js, minimap_rect.js, ds_shaper.js and right_now.js hold every field they draw.
+- Defect 1: the item value bar under the Active Match map is capped at 10,000, and the number beside it was capped too. Every bigger lead read "+10,000" or "-10,000". Measured on the stored matches, from the items held at the end: 49 of 516 ranked solo games end more than 10,000 apart, the widest 14,833.
+- Defect 2: a level board read "+0" in the green of a lead. Every game starts level.
+- Fix, web/js/panels/map_state.js and web/css/panels/active_match.css: only the bar is capped. A level board reads "0" in plain text, with no fill.
+- Ruling: the bar keeps its 10,000 cap. Past it the bar is full and the number tells the rest.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old files against the new on six boards): only the two defects differ. STRUCTURE - same bar ends and row height, no sideways scroll. TYPOGRAPHY - number 18 px in every state, so the row does not move at the first purchase. HIT-TARGETS - none in this row. ASCII - none added. HIERARCHY - the level "0" is at least 4.5:1 in all six themes.
+- Guard: tests/snapshot_panels/test_item_value_number_is_whole_s144u1074.py.
+- Reverses if: the operator wants the number rounded or capped, or the bar moves to another scale.

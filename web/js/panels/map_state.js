@@ -302,24 +302,17 @@ function renderItemValueDiff(p) {
     return;
   }
   wrap.classList.remove("hidden");
-  // Clamp to +/-10k for the fill bar scale.
-  const clamp = Math.max(-10000, Math.min(10000, diff));
-  const pct = Math.abs(clamp) / 10000;
+  // S144-U-1074: only the bar is capped, at +/-10k; the number is the whole
+  // lead (one ranked solo game in ten ends further apart). A level board is
+  // nobody's lead: no fill, a plain "0".
+  const half = Math.min(1, Math.abs(diff) / 10000) * 50;
   // Left edge is 50% (center). Fill extends right (ahead) or left (behind).
-  if (clamp >= 0) {
-    fill.style.left = "50%";
-    fill.style.right = `${50 - pct * 50}%`;
-    fill.classList.remove("behind");
-    fill.classList.add("ahead");
-  } else {
-    fill.style.right = "50%";
-    fill.style.left = `${50 - pct * 50}%`;
-    fill.classList.remove("ahead");
-    fill.classList.add("behind");
-  }
-  const signed = (clamp >= 0 ? "+" : "") + clamp.toLocaleString("en-US");
-  lbl.textContent = signed;
-  lbl.className = clamp >= 0 ? "gd-ahead" : "gd-behind";
+  fill.style.left = diff < 0 ? `${50 - half}%` : "50%";
+  fill.style.right = diff > 0 ? `${50 - half}%` : "50%";
+  fill.classList.toggle("ahead", diff > 0);
+  fill.classList.toggle("behind", diff < 0);
+  lbl.textContent = (diff > 0 ? "+" : "") + diff.toLocaleString("en-US");
+  lbl.className = diff > 0 ? "gd-ahead" : diff < 0 ? "gd-behind" : "gd-level";
 }
 
 function renderMinimap(p) {

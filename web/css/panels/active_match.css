@@ -297,7 +297,7 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
  * renderItemValueDiff), moved here from grid.css with its node: the #minimap
  * panel it sat in is inside the top-level <main>, hidden in every view, so the
  * shipped lens never rendered. Track centred at 50%; the fill runs right when
- * your team's on-board item value leads, left when it trails (clamped +/-10k).
+ * your team's on-board item value leads, left when it trails (bar capped at 10k).
  * The label was a hard-coded 13 px --text-faint and the number 15 px; now
  * --fs-xs --text-dim and --fs-sm. Guard:
  * tests/snapshot_panels/test_item_value_bar_relocated.py. */
@@ -337,6 +337,7 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   font-variant-numeric: tabular-nums;
 }
 #view-active-match .gold-diff-label #gold-diff-val.gd-ahead  { color: var(--good); font-weight: 900; font-size: var(--fs-sm); }
+#view-active-match .gold-diff-label #gold-diff-val.gd-level  { color: var(--text); font-weight: 900; font-size: var(--fs-sm); }
 /* Bare --bad on --surface-head read 3.89 - 4.45:1 in five of six themes; the
  * RM-1550 red-text lift (as S144-U-234) keeps it red at AA. The fill keeps
  * bare --bad, so the bar still reads red by hue. */

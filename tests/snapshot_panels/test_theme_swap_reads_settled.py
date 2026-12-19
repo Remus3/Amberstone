@@ -601,7 +601,12 @@ Audit (2026-12-18, s144 uiux cycle 974, S144-U-1049, the same detector):
   - test_native_controls_are_dark_s144u1049: flips data-theme in-page and reads
     the painted pixels of a Settings checkbox, the slider and their card. No
     sheet, and none needed: nothing it reads transitions on a swap.
-This module pins all one hundred and one verdicts at runtime with each test's own opener,
+Audit (2026-12-19, s144 uiux cycle 993, S144-U-1074, the module's own read
+with and without its sheet, hextech, 1920x920):
+  - test_item_value_number_is_whole_s144u1074: boot-stamped (?theme=), never
+    swaps in-page. Its colour, size and text reads are the same without the
+    sheet, but the bar fill IS still sliding at a read. LOAD-BEARING.
+This module pins all one hundred and two verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -690,7 +695,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The one hundred and one modules audited above, keyed by file name.
+# The one hundred and two modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -730,6 +735,7 @@ _COVERED = {
     "test_home_pick_name_contrast.py",
     "test_input_hint_contrast_s144u1014.py",
     "test_item_value_bar_relocated.py",
+    "test_item_value_number_is_whole_s144u1074.py",
     "test_last_match_build_wpa_contrast.py",
     "test_last_match_review_nav_hover.py",
     "test_lm_hero_stats_disclosure.py",
