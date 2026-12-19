@@ -11,12 +11,14 @@ Architecture:
 import asyncio
 import base64
 import functools
+import gc
 import json
 import os
 import socket
 import sys
 import threading
 import time
+import weakref
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -644,48 +646,113 @@ _PW_SESSION: dict = {"loop": None, "impl": None}
 # awaited future's `_asyncio_awaited_by` set and discards it only from the
 # futures that COMPLETE while it waits (Lib/asyncio/tasks.py `_wait`: the
 # discard sits in `_on_completion`; the `finally` removes the done callback
-# but never the awaited-by entry). Playwright waits every API call on
-# {transport.on_error_future, reply} (playwright/_impl/_connection.py
-# `inner_send`), and on_error_future stays pending for the whole session, so
-# that set keeps every finished call's Task - and each Task carries
-# `__pw_stack__`, the inspect.stack(0) of the whole Python stack with every
-# frame's locals (playwright/_impl/_sync_base.py `_sync`). Measured: 854
-# finished Tasks and 48k FrameInfo held after 6 snapshot modules; per-worker
-# RSS grew without bound across the session browser's life. Python 3.12 (the
-# CI runner) has no awaited-by tracking, which is why only local runs grew.
-def _session_error_future():
-    impl = _PW_SESSION.get("impl")
-    if impl is None:
-        return None
-    try:
-        return impl._connection._transport.on_error_future
-    except AttributeError:
-        return None
+# but never the awaited-by entry). A future that stays pending for the whole
+# session therefore keeps every finished waiter. Playwright 1.59 waited every
+# API call on {transport.on_error_future, reply} (`inner_send`), and each
+# waiting Task carried `__pw_stack__`, the inspect.stack(0) of the whole
+# Python stack with every frame's locals. Measured: 854 finished Tasks and 48k
+# FrameInfo held after 6 snapshot modules; per-worker RSS grew without bound
+# across the session browser's life. Python 3.12 (the CI runner) has no
+# awaited-by tracking, which is why only local runs grew.
+#
+# Playwright 1.66 restructured that path (a call now waits through
+# playwright/_impl/channel_owner.py `_wrap_api_call` -> isomorphic/
+# manual_promise.py `LongStandingScope._race`, whose waiter futures are
+# per-call; `__pw_stack__` is gone; the transport is no longer reachable from
+# the Browser's impl, so the old `impl._connection._transport` read found
+# nothing and the count read a vacuous 0). The sink is therefore NOT named any
+# more: the measurement is internals-free. A "sink" is any still-pending
+# Future of the session loop, and a "finished waiter" is a done task in its
+# `_asyncio_awaited_by` set, found by walking the live objects. Whatever
+# future a Playwright release (or this test process) leaves as the sink, it is
+# seen, and the release hooks below drop what it holds.
+def pending_futures(loop) -> list:
+    """Every still-pending Future (Tasks included) of `loop`, found by walking
+    gc's objects: Future and Task are C types that gc tracks."""
+    if loop is None:
+        return []
+    found = []
+    for obj in gc.get_objects():
+        if not isinstance(obj, asyncio.Future) or obj.done():
+            continue
+        try:
+            if obj.get_loop() is loop:
+                found.append(obj)
+        except RuntimeError:
+            continue
+    return found
+
+
+def _finished_waiters_of(fut) -> list:
+    return [t for t in (fut._asyncio_awaited_by or ()) if t.done()]
+
+
+def finished_waiters_by_sink(loop) -> dict:
+    """{pending Future of `loop`: [finished tasks it still lists as waiters]}.
+
+    Empty on an interpreter without awaited-by tracking, and for a None loop."""
+    if not hasattr(asyncio.Future, "_asyncio_awaited_by"):
+        return {}
+    found: dict = {}
+    for fut in pending_futures(loop):
+        done = _finished_waiters_of(fut)
+        if done:
+            found[fut] = done
+    return found
+
+
+def release_finished_waiters(loop, sinks=None) -> int:
+    """Drop every FINISHED task from the awaited-by set of each pending future
+    of `loop` (the bookkeeping asyncio.wait forgot); returns how many. A
+    pending task is never touched, and the set is introspection-only
+    bookkeeping, so Playwright's own behaviour is unchanged. `sinks` limits
+    the pass to those futures (no walk of the live objects)."""
+    discard = getattr(asyncio.futures, "future_discard_from_awaited_by", None)
+    if discard is None:
+        return 0
+    if sinks is None:
+        sinks = pending_futures(loop)
+    released = 0
+    for fut in list(sinks):
+        if fut.done():
+            continue
+        done = _finished_waiters_of(fut)
+        for t in done:
+            discard(fut, t)
+        released += len(done)
+    return released
 
 
 def pw_finished_waiters() -> int:
-    """How many FINISHED tasks the session browser's on_error_future still
-    lists as waiting on it (0 when there is no session browser, or on an
-    interpreter without awaited-by tracking)."""
-    fut = _session_error_future()
-    waiters = getattr(fut, "_asyncio_awaited_by", None) if fut is not None else None
-    return sum(1 for t in waiters or () if t.done())
+    """How many FINISHED tasks the session browser's loop still lists as
+    waiting on a pending future (0 when there is no session browser, or on an
+    interpreter without awaited-by tracking). Always a full walk: this is the
+    measurement, not the hook."""
+    found = finished_waiters_by_sink(_PW_SESSION.get("loop"))
+    return sum(len(v) for v in found.values())
 
 
-def pw_release_finished_waiters() -> int:
-    """Drop every FINISHED task from the session browser's on_error_future
-    awaited-by set (the bookkeeping asyncio.wait forgot); returns how many.
-    A pending task is never touched, and the set is introspection-only
-    bookkeeping, so Playwright's own behaviour is unchanged."""
-    fut = _session_error_future()
-    waiters = getattr(fut, "_asyncio_awaited_by", None) if fut is not None else None
-    discard = getattr(asyncio.futures, "future_discard_from_awaited_by", None)
-    if not waiters or discard is None:
+# The walk of the live objects costs ~0.13 s at a million objects, too much
+# for two hooks on every test of a worker that has grown to millions. The
+# hooks walk once per test MODULE (and so find a sink created since) and
+# otherwise release only from the pending futures that walk found (a sink that
+# first appears mid-module waits for the next module); the walk is the
+# measurement in pw_finished_waiters(), which is what the session test reads.
+_PW_SINKS: "weakref.WeakSet" = weakref.WeakSet()
+_PW_SCANNED = {"module": None, "loop": None}
+
+
+def pw_release_finished_waiters(module=None) -> int:
+    """release_finished_waiters() for the session browser's loop; a changed
+    `module` (or loop) first re-walks the live objects for sinks."""
+    loop = _PW_SESSION.get("loop")
+    if loop is None or not hasattr(asyncio.Future, "_asyncio_awaited_by"):
         return 0
-    finished = [t for t in waiters if t.done()]
-    for t in finished:
-        discard(fut, t)
-    return len(finished)
+    if (module, loop) != (_PW_SCANNED["module"], _PW_SCANNED["loop"]):
+        _PW_SINKS.clear()
+        _PW_SINKS.update(pending_futures(loop))
+        _PW_SCANNED.update(module=module, loop=loop)
+    return release_finished_waiters(loop, _PW_SINKS)
 
 
 # RM-2132: release after every setup (a module-scoped fixture or the session
@@ -699,13 +766,13 @@ def pw_release_finished_waiters() -> int:
 @pytest.hookimpl(hookwrapper=True, specname="pytest_runtest_setup")
 def pytest_runtest_setup_rm2132_release(item):
     yield
-    pw_release_finished_waiters()
+    pw_release_finished_waiters(getattr(item, "module", None))
 
 
 @pytest.hookimpl(hookwrapper=True, specname="pytest_runtest_teardown")
 def pytest_runtest_teardown_rm2132_release(item, nextitem):
     yield
-    pw_release_finished_waiters()
+    pw_release_finished_waiters(getattr(item, "module", None))
 
 
 def pw_loop_marker_problem(current, expected) -> str | None:
