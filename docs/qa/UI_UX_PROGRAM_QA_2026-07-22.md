@@ -10105,3 +10105,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old script against the new on five games): only the tags differ. STRUCTURE - card, dial, stats, bars and button keep their boxes, no sideways scroll. TYPOGRAPHY - tags 16 px, none cut. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
 - Guard: tests/snapshot_panels/test_pgr_snapshot_tags_true_of_the_median_s144u1079.py, and two new cases in web/js/panels/pgr_snapshot_ungraded_axis.test.mjs.
 - Reverses if: the operator wants the tags to name the best and worst axis of the game however good they are, or the rubric gains medians for ARAM or Arena.
+
+### S144-U-1081 (s144 uiux cycle 999, 2026-12-19) - the Home snapshot tags and the radar tip are true of the player's own median
+
+- Defect: the Home player-snapshot card names the window's strongest axis in green and its weakest in red, and the View Profile radar turns the weakest axis into a tip. An axis reads 50 at the operator's typical game, but `compute_gpi` took the highest and lowest axis whatever they read. Measured on the stored games, one 24 h window ending at each: of 634 Rift windows, 48 had a strong tag on an axis at or below 50 and 26 a weak tag on one at or above it. Of 2004 ARAM windows, 138 and 91.
+- Defect 2: no ward can be placed in ARAM, but 455 of those 2004 windows named vision, as "Vision Control" or "Visionless". Over rolling 20-game windows the radar told an ARAM player to ward more 225 times in 1985. No ward was bought, placed or killed in any of the 2004 games. The 145 with a vision score above 0 were played on four champions (Quinn, Kalista, Ashe, and one Fiddlesticks game).
+- Fix, core/player_gpi.py `compute_gpi`: the strongest axis must read above 50 and the weakest below it. Vision is never named in ARAM or Arena, so the next axis takes its place there. The card and the radar both read these fields, so both are fixed at the source and no script changed.
+- Ruling: the same rule as S144-U-1079 for the review. A missing tag or tip is right when there is nothing to name. The card already keeps the room of three tags.
+- Ruling: the scores, the dial, the bars and the radar's polygon do not change. The VISION bar and spoke still draw in ARAM.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old scorer against the new on five windows): only the tags and the tip differ. STRUCTURE - card, header, dial, stats, bars and button keep their boxes, no sideways scroll. TYPOGRAPHY - tags 16 px and not cut, tip 16 and 18 px. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
+- FUTURE: the tip words are written for the Rift. In ARAM "Objectives" still speaks of dragons and "Farming" of side waves (S144-U-1082).
+- Guard: tests/snapshot_panels/test_home_snapshot_tags_true_of_the_median_s144u1081.py, graded by the real scorer and read off the page.
+- Reverses if: the operator wants the tags to name the best and worst axis of the window however good they are, or wards come to ARAM.

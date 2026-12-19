@@ -67,6 +67,11 @@ DEFAULT_WINDOW = 20
 MIN_GAMES = 10            # below this the percentile baseline is too thin to trust
 MIN_DURATION_S = REMAKE_MAX_SECONDS  # drop remakes (RM-610: one shared cutoff, 300 s)
 MIN_REFERENCE_GAMES = 5   # below this the winning-games reference polygon is noise
+TYPICAL_SCORE = 50.0      # a relative axis reads this at the operator's typical game
+
+# Modes on a map where no ward can be placed: the vision axis still draws, but
+# it is never named as a strength, a weakness or a tip (S144-U-1081).
+_NO_WARD_MODES = ("aram", "arena")
 
 # (key, label, unit, higher_is_better, per-game metric selector)
 _RELATIVE_AXES: tuple[tuple[str, str, str, bool, Callable[[dict], float]], ...] = (
@@ -458,7 +463,10 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     games the axes were scored over) reaches MIN_GAMES (S144-T-119; it used
     to grade min(window, n_games), so a 1-game since_ts window read "high").
     ``weakest_axis`` / ``tip`` / ``strongest_axis`` are None when the
-    extreme relative-axis score is shared (S144-T-118).
+    extreme relative-axis score is shared (S144-T-118), and when no axis
+    reads below (above, for the strongest) ``TYPICAL_SCORE``: an axis at or
+    over the operator's norm is not a weakness (S144-U-1081). Vision is never
+    named in a mode with no wards.
     """
     if mode not in MODE_MAPS:
         mode = "sr"
@@ -498,9 +506,12 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     out["reference"] = _reference_block(games, window)
 
     # Weakest-axis call-out drives the single improvement tip. Only the relative
-    # skill axes are eligible (see _AXIS_TIPS); a shared minimum names none.
-    tip_axes = [a for a in axes if a["key"] in _AXIS_TIPS]
-    weakest = _unique_extreme(tip_axes, min)
+    # skill axes are eligible (see _AXIS_TIPS); a shared minimum names none, and
+    # neither does one at or above the operator's typical game (S144-U-1081).
+    tip_axes = [a for a in axes if a["key"] in _AXIS_TIPS
+                and not (a["key"] == "vision" and mode in _NO_WARD_MODES)]
+    weakest = _unique_extreme(
+        [a for a in tip_axes if a["score"] < TYPICAL_SCORE], min)
     out["weakest_axis"] = weakest["key"] if weakest else None
     out["tip"] = _AXIS_TIPS.get(weakest["key"]) if weakest else None
 
@@ -528,7 +539,8 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     out["kda_mean"] = round(sum(g["kda"] for g in recent) / len(recent), 2) if recent else None
 
     # Strongest relative axis (symmetric to weakest_axis; relative axes only).
-    strongest = _unique_extreme(tip_axes, max)
+    strongest = _unique_extreme(
+        [a for a in tip_axes if a["score"] > TYPICAL_SCORE], max)
     out["strongest_axis"] = strongest["key"] if strongest else None
     return out
 

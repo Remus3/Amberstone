@@ -77,12 +77,15 @@ def _derive_snapshot_tags(gpi: dict) -> list[dict]:
     """Tags in [strong, neutral, weak] order (spec 4.6).
 
     Normally three. A slot is OMITTED rather than invented when its axis is
-    missing, unknown or a shape axis. A FLAT profile drops both the strong
-    and the weak slot: compute_gpi's max() and min() name the same axis only
-    when every relative axis ties, and that is the norm whenever the window
-    holds the whole history (the mean midrank percentile of a full set is
-    exactly 50), which used to tag the first axis "Aggressive" and "Passive"
-    at once.
+    missing, unknown or a shape axis. compute_gpi names no strongest axis at
+    or below the operator's typical game, no weakest one at or above it, and
+    never vision in a mode with no wards (S144-U-1081).
+
+    A FLAT profile drops both the strong and the weak slot: compute_gpi's
+    max() and min() name the same axis only when every relative axis ties,
+    and that is the norm whenever the window holds the whole history (the
+    mean midrank percentile of a full set is exactly 50), which used to tag
+    the first axis "Aggressive" and "Passive" at once.
     """
     strong_key = gpi.get("strongest_axis")
     weak_key = gpi.get("weakest_axis")
