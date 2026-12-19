@@ -144,14 +144,17 @@ _REFRESH_WITNESS_JS = """
 
 
 def _open_lobby_stability(
-    pw_browser, mock_server, top8=None, poll=False, ui_mock=True, lcu=None
+    pw_browser, mock_server, top8=None, poll=False, ui_mock=True, lcu=None,
+    setup=None
 ):
     """Open the lobby view with optional /api/top8 seeding and optional
     LCU polling. Returns (ctx, page, errors, state_hits).
 
     `lcu` is a live dict the caller may mutate between poll cycles - the
     route handler re-serialises it on every hit, so a mutation lands on
-    the next tick and forces a genuine (non-gated) re-render."""
+    the next tick and forces a genuine (non-gated) re-render.
+
+    `setup(page)` runs on the new page before it loads."""
     import json as _json
 
     from tests.snapshot_panels.conftest import _WS_STUB
@@ -198,6 +201,8 @@ def _open_lobby_stability(
 
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if setup is not None:
+        setup(page)
     errors: list = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 

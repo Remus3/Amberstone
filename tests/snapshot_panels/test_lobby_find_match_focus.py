@@ -31,8 +31,15 @@ is the only thing between two clicks and two start_matchmaking commands.
 """
 import copy
 import json
-import time
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    freeze_clock,
+    settle_answers,
+)
 from tests.snapshot_panels._route_match import on_path
 from tests.snapshot_panels.test_lobby_render_stability import (
     _POLL_LCU,
@@ -42,9 +49,10 @@ from tests.snapshot_panels.test_lobby_render_stability import (
 _ACTIVE_ID = "document.activeElement ? document.activeElement.id : ''"
 
 
-def _open(pw_browser, mock_server, lcu):
+def _open(pw_browser, mock_server, lcu, setup=None):
     ctx, page, errors, _hits = _open_lobby_stability(
-        pw_browser, mock_server, poll=True, ui_mock=False, lcu=lcu
+        pw_browser, mock_server, poll=True, ui_mock=False, lcu=lcu,
+        setup=setup,
     )
     page.wait_for_function(
         "(() => { const b = document.getElementById('lv-find-match');"
@@ -141,75 +149,77 @@ def test_find_match_hold_keeps_focus_and_blocks_a_second_start(
     assert not errors, f"JS errors [find hold]: {errors[:3]}"
 
 
-def _flip_level(page, lcu):
-    """Change a rendered party field and wait for the refresh to draw it:
-    a real lobby refresh, not a gated no-op."""
-    m = lcu["lobby"]["members"][1]
-    m["summoner_level"] = 219 if m["summoner_level"] == 218 else 218
-    page.wait_for_function(
-        "document.querySelector('#lv-members-list')"
-        f".textContent.indexOf('LVL {m['summoner_level']}') >= 0",
-        timeout=10_000,
-    )
+_STATE = "/api/state"
+_LCU_CMD = "/api/lcu-cmd"
+_POLL_MS = 2000       # main.js setInterval(pollLcu, 2000)
+_HOLD_MS = 1500
 
 
-def test_hold_survives_a_lobby_refresh(mock_server, pw_browser):
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
+def test_hold_survives_a_lobby_refresh(hold_ms, mock_server, pw_browser):
     """The 2 s refresh wrote find.disabled = !enabled and re-enabled a
     held button. Click, let a real refresh land INSIDE the 1.5 s hold, and
-    read the hold back. The refresh runs on a 2 s poll, so a click is
-    timed off a just-landed refresh and retried until one lands inside."""
+    read the hold back.
+
+    S144-Q-524: the page clock is stopped, so the next poll comes 1 s into
+    the hold and its answer lands there however late it is ("held": every
+    state answer 1500 ms late)."""
     lcu = copy.deepcopy(_POLL_LCU)
-    ctx, page, errors = _open(pw_browser, mock_server, lcu)
-    posts = _count_lcu_posts(ctx)
+
+    def _setup(page):
+        page.clock.install()
+        page.add_init_script(WATCH_ANSWERS)
+        # A pushed state would switch the poll off for 4 s.
+        page.route("**/api/state-stream*", lambda route: route.abort())
+        if hold_ms:
+            def _late(route):
+                page.wait_for_timeout(hold_ms)
+                route.fallback()
+            page.route(on_path(_STATE), _late)
+
+    ctx, page, errors = _open(pw_browser, mock_server, lcu, setup=_setup)
+    _count_lcu_posts(ctx)
+
+    def asked(part):
+        return page.evaluate("(p) => window.__rcAsked(p)", part)
+
     try:
-        page.wait_for_function(
-            "document.querySelector('#lv-members-list')"
-            ".textContent.indexOf('LVL 218') >= 0",
-            timeout=15_000,
-        )
         page.focus("#lv-find-match")
-        st = None
-        for _ in range(6):
-            page.wait_for_function(
-                "!document.getElementById('lv-find-match')"
-                ".hasAttribute('aria-disabled')",
-                timeout=5_000,
-            )
-            _flip_level(page, lcu)
-            # A refresh just landed; the next is up to 2 s out. Click
-            # 1 s later so the next refresh can only land in the hold's
-            # last 0.5 s or after it.
-            page.wait_for_timeout(1000)
-            page.keyboard.press("Enter")
-            t0 = time.monotonic()
-            m = lcu["lobby"]["members"][1]
-            m["summoner_level"] = 219 if m["summoner_level"] == 218 else 218
-            page.wait_for_function(
-                "document.querySelector('#lv-members-list')"
-                f".textContent.indexOf('LVL {m['summoner_level']}') >= 0",
-                timeout=10_000,
-            )
-            if time.monotonic() - t0 < 1.3:
-                st = page.evaluate(
-                    "(() => { const b = document.getElementById("
-                    "'lv-find-match');"
-                    "  return { aria: b.getAttribute('aria-disabled'),"
-                    "    disabled: b.disabled,"
-                    "    active: document.activeElement === b }; })()"
-                )
-                n = len(posts)
-                page.keyboard.press("Enter")
-                page.wait_for_timeout(100)
-                st["refired"] = len(posts) != n
+        freeze_clock(page)
+        settle_answers(page, _STATE)
+        # Step to a poll, so the next one is a full period away.
+        before = asked(_STATE)
+        for _ in range(_POLL_MS // 100 + 1):
+            page.clock.run_for(100)
+            if asked(_STATE) > before:
                 break
-        assert st is not None, "no lobby refresh landed inside a hold window"
+        assert asked(_STATE) > before, "the lobby poll never asked"
+        settle_answers(page, _STATE)
+        page.clock.run_for(_POLL_MS - 1000)
+        settle_answers(page, _STATE)
+
+        page.keyboard.press("Enter")
+        assert asked(_LCU_CMD) == 1, "Enter on Find Match sent nothing"
+        lcu["lobby"]["members"][1]["summoner_level"] = 219
+        page.clock.run_for(1100)      # the poll is due 1 s into the hold
+        settle_answers(page, _STATE)
+        st = page.evaluate(
+            "(() => { const b = document.getElementById('lv-find-match');"
+            "  return { level: document.querySelector('#lv-members-list')"
+            "      .textContent.indexOf('LVL 219') >= 0,"
+            "    aria: b.getAttribute('aria-disabled'),"
+            "    disabled: b.disabled,"
+            "    active: document.activeElement === b }; })()"
+        )
+        assert st.pop("level"), "no lobby refresh landed inside the hold"
+        page.keyboard.press("Enter")
+        st["refired"] = asked(_LCU_CMD) != 1
         assert st == {
             "aria": "true", "disabled": False, "active": True,
             "refired": False,
         }, f"a lobby refresh inside the hold cleared it or lost focus: {st!r}"
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, ())
     assert not errors, f"JS errors [hold refresh]: {errors[:3]}"
 
 

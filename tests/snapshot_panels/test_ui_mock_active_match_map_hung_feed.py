@@ -26,9 +26,20 @@ window.fetch and counts the /api/vision-state requests active_match.js
 sends (by the caller's stack; main.js's Home minimap polls the same route)
 until each settles or its signal aborts. Time moves with Playwright's clock.
 Drive path: /?ui_mock=1&mode=mayhem#active-match with an empty /api/state.
+S144-Q-524: the clock is stopped once the pane is up, and every poll tick
+waits for the answers it asked for, except a hung one. The two hang tests
+also run with every live answer kept back 1000 ms ("held").
 """
 import json
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    freeze_clock,
+    settle_answers,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_ui_mock_active_match_map_stall import (
     _COUNT_JS,
@@ -39,27 +50,37 @@ from tests.snapshot_panels.test_ui_mock_active_match_map_stall import (
     _ROSTER_STALE,
     _STALLED,
     _STATUS_JS,
+    _TICK_MS,
     _advance_answered,
     _vs,
 )
 
 
+_VISION = "/api/vision-state"
+_HELD = pytest.mark.parametrize("hold_ms", [0, 1000], ids=["at_once", "held"])
+
+
 class _Feed:
     """The /api/vision-state stand-in. kind: 'live' writes a new t_now on
-    every answer, 'hung' never answers (the route is held, not fulfilled)."""
+    every answer, 'hung' never answers (the route is parked under the
+    request's ordinal, not fulfilled). hold_ms keeps back a live answer."""
 
-    def __init__(self, kind):
+    def __init__(self, kind, hold_ms=0):
         self.kind = kind
+        self.hold_ms = hold_ms
         self.hits = 0
-        self.held = []
+        self.parked = {}
 
     def __call__(self, route):
         self.hits += 1
+        hit = self.hits
         if self.kind == "hung":
-            self.held.append(route)
+            self.parked[hit - 1] = route
             return
+        if self.hold_ms:
+            route.request.frame.page.wait_for_timeout(self.hold_ms)
         route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps(_vs(1_700_000_000.0 + self.hits)))
+                      body=json.dumps(_vs(1_700_000_000.0 + hit)))
 
 
 def _open(pw_browser, mock_server, feed, fresh=_FRESH):
@@ -69,6 +90,7 @@ def _open(pw_browser, mock_server, feed, fresh=_FRESH):
     page.clock.install()
     page.add_init_script(_WS_STUB)
     page.add_init_script(_COUNT_JS)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/vision-state*", feed)
@@ -88,15 +110,17 @@ def _open(pw_browser, mock_server, feed, fresh=_FRESH):
         page.wait_for_function(
             f"({_STATUS_JS})() === {json.dumps(fresh)}", timeout=10_000,
         )
+        freeze_clock(page)
     return ctx, page, errors
 
 
-def _advance(page, ms):
-    """Run the page clock forward, then let the polls it fired land."""
-    page.clock.run_for(ms)
-    page.wait_for_timeout(400)
-    page.clock.run_for(500)
-    page.wait_for_timeout(400)
+def _advance(page, feed, ms):
+    """Run the page clock ms and one more poll tick forward, tick by tick,
+    each once the answers before it have landed (a hung one never does)."""
+    for _ in range(ms // _TICK_MS + 1):
+        page.clock.run_for(_TICK_MS)
+        settle_answers(page, _VISION, feed.parked, quiet_ms=20)
+    settle_answers(page, _VISION, feed.parked)
     return page.evaluate(_STATUS_JS)
 
 
@@ -123,21 +147,22 @@ def test_a_live_feed_keeps_one_request_open_at_a_time(
     assert not errors, errors[:3]
 
 
+@_HELD
 def test_a_hung_feed_reads_stalled_and_keeps_one_request_open(
-    mock_server, pw_browser
+    hold_ms, mock_server, pw_browser
 ):
     """The server stops answering after a live start: the counts stand
     under the 10 s cut, then the line reads stalled and the roster "no
     feed"; no more than one request is ever open, a hung one is given up
     and asked again, and the feed's return brings the counts back."""
-    feed = _Feed("live")
+    feed = _Feed("live", hold_ms)
     ctx, page, errors = _open(pw_browser, mock_server, feed)
     try:
         before = _counts(page)
         feed.kind = "hung"
-        got = _advance(page, 5_000)
+        got = _advance(page, feed, 5_000)
         assert got == _FRESH, got
-        got = _advance(page, 10_000)
+        got = _advance(page, feed, 10_000)
         m = _STALLED.match(got)
         assert m, got
         assert 11 <= int(m.group(1)) <= 20, got
@@ -149,36 +174,36 @@ def test_a_hung_feed_reads_stalled_and_keeps_one_request_open(
         # good: about one new request per 5 s over 16 s.
         assert 2 <= c["started"] - before["started"] <= 6, (before, c)
         # The stall line keeps counting while the request is still open.
-        later = _STALLED.match(_advance(page, 2_000))
+        later = _STALLED.match(_advance(page, feed, 2_000))
         assert later and int(later.group(1)) > int(m.group(1)), (got, later)
         feed.kind = "live"
-        got = _advance(page, 5_000)
+        got = _advance(page, feed, 5_000)
         assert got == _FRESH, got
         assert page.evaluate(_ROSTER_JS) == _ROSTER_FRESH
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, list(feed.parked.values()))
     assert not errors, errors[:3]
 
 
+@_HELD
 def test_a_feed_that_hangs_before_its_first_answer_says_it_did_not_load(
-    mock_server, pw_browser
+    hold_ms, mock_server, pw_browser
 ):
     """Nothing cached and nothing coming: "loading vision..." gives way to
     "vision feed did not load" once the first request is given up on."""
-    feed = _Feed("hung")
+    feed = _Feed("hung", hold_ms)
     ctx, page, errors = _open(pw_browser, mock_server, feed, fresh=None)
     try:
         page.wait_for_function(
             f"({_STATUS_JS})() === 'loading vision...'", timeout=10_000)
-        got = _advance(page, 6_000)
+        freeze_clock(page)
+        got = _advance(page, feed, 6_000)
         assert got == "vision feed did not load", got
         c = _counts(page)
         assert c["max"] == 1, c
         feed.kind = "live"
-        got = _advance(page, 5_000)
+        got = _advance(page, feed, 5_000)
         assert got == _FRESH, got
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, list(feed.parked.values()))
     assert not errors, errors[:3]

@@ -42,6 +42,11 @@ routes set each other off (one answer renders, and the render asks another
 route) waits for all of them at once:
 
     settle_routes(page, {'/api/ds-preview': parked, '/api/cs-archetype-pick': ()})
+
+A page under Playwright's clock keeps running in real time between run_for
+calls, so waiting for a late answer also ages everything the page times (a
+feed's age, a hold, a request limit). freeze_clock(page) stops it: after that
+only run_for moves page time, however long an answer takes.
 """
 import time
 
@@ -137,6 +142,12 @@ def settle_routes(page, routes, quiet_ms=100):
         elif (now - quiet_since) * 1000 >= quiet_ms:
             return
         page.wait_for_timeout(_POLL_MS)
+
+
+def freeze_clock(page, lead_ms=1000):
+    """Stop an installed page clock, lead_ms ahead of now: the clock can only
+    be stopped at a time it has not reached yet."""
+    page.clock.pause_at((page.evaluate("Date.now()") + lead_ms) / 1000)
 
 
 def close_watched(ctx, page, parked):
