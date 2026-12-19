@@ -95,7 +95,7 @@ db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/
 
 9f09c0a9adece589bfa2c3f86197e3837e10e1acda8d0b173f9cffae9c6d725a  web/js/panels/pgr_loadout.js
 
-fcd19a26c00a7d090829495d49f7802a2c43b9e941a31fe095952586f398bbc0  web/js/panels/pgr_winprob.js
+90f200cb6beb6bde84878ab3d1a430a6720b5a454c8562c852ff88d9fee411fb  web/js/panels/pgr_winprob.js
 
 6cae6d41f8741ce6388984c8225c7ee9f1125038a180b1acebdd8c9a408e5df1  web/js/panels/player_gpi.js
 

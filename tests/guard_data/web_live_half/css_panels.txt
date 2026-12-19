@@ -97,7 +97,7 @@ eaec5bc1f984bbdfe64bbaa52661829445c4fd8286e5d3573aa550fa4b0fb82c  web/css/panels
 
 ff9e0bff9756ae5df716a7ed1aae5d85ccf69ffcb0514331571dd3563216da63  web/css/panels/pgr_loadout.css
 
-76735ecd500d8caca47b722066bf2e782b024319644cc79c889d79b6a5774699  web/css/panels/pgr_winprob.css
+1e6bcb561af1f64e49c0c5938837982dec2e8f26cc323ef1963f7f3df915ab7c  web/css/panels/pgr_winprob.css
 
 ee4a74c315262aa832fa1e75e24d9e33066e3f65eb5b3e50a3da34c143c0a5f6  web/css/panels/player_gpi.css
 

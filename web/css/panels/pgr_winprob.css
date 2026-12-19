@@ -30,16 +30,25 @@
   color: var(--text-dim, #8b93a7);
 }
 
-/* The SVG fills the card width; viewBox preserveAspectRatio="none" lets
- * it stretch. A fixed height keeps the curve readable at 1920x1080. */
+/* S144-U-1060: .pwp-svg is the plot area alone, 180 px tall with its margins.
+ * Only .pwp-plot inside it stretches; the labels, dots and flag marks keep
+ * their shape at every width (an 11 px label was drawn 32 px wide at 1920 and
+ * 3.6 px at 320). Guard: tests/snapshot_panels/
+ * test_pgr_winprob_shapes_true_s144u1060.py. */
 .pwp-chart {
+  display: flow-root;
   width: 100%;
 }
 .pwp-svg {
   display: block;
-  width: 100%;
-  height: 180px;
+  width: calc(100% - 48px);
+  height: 146px;
+  margin: 8px 0 26px 48px;
 }
+.pwp-svg,
+.pwp-svg svg { overflow: visible; }
+/* The plot stretches; its lines do not. */
+.pwp-plot > * { vector-effect: non-scaling-stroke; }
 
 .pwp-axis {
   stroke: var(--border-soft);
@@ -55,7 +64,7 @@
 .pwp-line {
   fill: none;
   stroke: var(--signal-info, #8a8cf0);
-  stroke-width: 2;
+  stroke-width: 3;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
@@ -93,18 +102,15 @@
   opacity: 0.85;
 }
 .pwp-flag-head { fill: var(--accent-2); }
+.pwp-flag-hit { fill: none; pointer-events: all; }
 
 .pwp-ylab,
 .pwp-xlab {
   fill: var(--text-dim, #8b93a7);
-  /* operator-exception: inline-SVG chart-axis tick labels (0/50/100%,
-   * 0:00, end-time). Sub-floor by design - the --fs-xs 16px floor would
-   * crowd the 180px-tall curve and out-shout the line itself. Density
-   * context, the same sanctioned relaxation as compact chips (R40 /
-   * item-184). The operator reads the CURVE at a glance, not the ticks. */
-  font-size: 11px;
+  font-size: var(--fs-xs, 16px);
   font-variant-numeric: tabular-nums;
 }
+.pwp-ylab,
 .pwp-xlab-end { text-anchor: end; }
 
 .pwp-legend {

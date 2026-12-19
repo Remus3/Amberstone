@@ -9917,3 +9917,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Filed, S144-U-1060: the win probability chart on the PGR AI Analysis tab stretches sideways only, so its labels and dots are distorted.
 - Guard: tests/snapshot_panels/test_build_insights_chart_labels_readable_s144u1058.py. tests/snapshot_panels/test_perf_curve_values_spoken.py now measures the chart card, because the labels stand in the drawing's margins.
 - Reverses if: the operator asks for larger axis labels at 1920.
+
+### S144-U-1060 (s144 uiux cycle 983, 2026-12-18) - the win probability chart keeps the shape of its labels, dots and flag marks at every window width
+
+- Filed in cycle 982, measured again here.
+- Defect (headless, ui_mock, SR, Post Game Review, AI Analysis tab): the chart was one drawing stretched sideways only, with its labels and marks inside. An 11 px label was drawn 32 px wide at 1920, 6.6 at 480 and 3.6 at 320. A round swing dot was 23 x 8 px at 1920 and 2.6 x 8 at 320. The head of a "you flagged" mark was 23 px wide at 1920 and 2.6 at 320.
+- Fix: web/js/panels/pgr_winprob.js draws only the curve, its fill and the axis lines in a box that stretches. The labels, dots and flag marks stand beside it, placed by percentage, so nothing scales them.
+- Ruling: the labels are 16 px, the size of the legend under the chart and of the labels S144-U-1058 changed. The "operator-exception" for 11 px is gone. It feared that 16 px would crowd a 180 px chart; with the labels in the margins the plot is still 146 px tall and no label touches it.
+- Ruling: a dot is 10 px across, the size of the legend's colour marks. At 1920 that is narrower than the old 23 px oval and 2 px taller.
+- Ruling: the curve is 3 px at every width, as in S144-U-1058. It was 2 px where flat and up to 5.8 px where steep at 1920.
+- Ruling: the flag line is 1.5 px, with an unpainted strip 12 px wide around it, so its hover text is easy to reach. The dots lie above the strips.
+- The plot starts 48 px from the card's inner edge at every width (it was 117 px at 1920 and 13 px at 320), so the curve is a little wider at 1920 and narrower at 320. Minutes and values still line up with their labels.
+- 5-phase audit (headless, fourteen widths from 1920 to 320, old against new): STRUCTURE - nothing outside the drawing moved or changed size, the chart is still 180 px tall, no sideways scroll, no page error. TYPOGRAPHY - the five labels went to `--fs-xs`, no other size changed. HIT-TARGETS - the chart holds no control. ASCII - none added. HIERARCHY - the labels keep their dim colour; the curve is the heaviest mark. A screen reader hears the same text as before.
+- Guard: tests/snapshot_panels/test_pgr_winprob_shapes_true_s144u1060.py. tests/test_pgr_child_panel_floor_guard.py now asserts that the labels use the token, and web/js/panels/moment_flags.test.mjs reads the flag's place as a percentage.
+- Reverses if: the operator asks for smaller labels or larger dots on this chart.

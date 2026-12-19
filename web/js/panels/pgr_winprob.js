@@ -28,7 +28,9 @@ import { releaseBody } from "../lib/helpers.js";
 
 const MOUNT_ID = "pgr-winprob-mount";
 
-// SVG viewBox geometry (unitless; CSS scales it responsively).
+// SVG geometry (unitless). Only the curve's box stretches to the card; the
+// labels, dots and flag marks are placed beside it by percentage, so nothing
+// scales them (S144-U-1060).
 const VB_W = 600;
 const VB_H = 180;
 const PAD_L = 40; // y-axis labels
@@ -158,6 +160,14 @@ function _point(t, prob, tMin, tSpan) {
   return { x, y };
 }
 
+/** The same point as percentages of the plot box, for the unscaled marks. */
+function _pct(p) {
+  return {
+    x: `${(((p.x - PAD_L) / PLOT_W) * 100).toFixed(2)}%`,
+    y: `${(((p.y - PAD_T) / PLOT_H) * 100).toFixed(2)}%`,
+  };
+}
+
 /**
  * Build the SVG markup string for the win-prob curve.
  * `events` is the ascending-by-time event list; operatorTeam 100/200/0.
@@ -168,23 +178,23 @@ const FLAG_LABEL = "you flagged";
  * RM-638: one vertical marker per in-game "mark this moment" press
  * (payload.you_flagged, core/moment_marks.py) at its game_time_s, clamped
  * into the plotted time range. A <title> carries the "you flagged M:SS"
- * label (same hover contract as the swing dots). Pure string build.
+ * label (same hover contract as the swing dots); .pwp-flag-hit is the
+ * unpainted strip that makes the thin line easy to hover. Pure string build.
  */
 function _flagMarksHtml(flags, tMin, tMax, tSpan) {
-  const yTop = PAD_T;
-  const yBot = PAD_T + PLOT_H;
   return (flags || [])
     .filter((f) => f && isFinite(Number(f.game_time_s)))
     .map((f) => {
       const t = Math.max(tMin, Math.min(tMax, Number(f.game_time_s)));
-      const x = _point(t, 0.5, tMin, tSpan).x.toFixed(1);
+      const { x } = _pct(_point(t, 0.5, tMin, tSpan));
       const title = `${FLAG_LABEL} ${_fmtMmSs(f.game_time_s)}`;
       return (
         `<g class="pwp-flag-mark"><title>${_escHtml(title)}</title>` +
-        `<line class="pwp-flag" x1="${x}" y1="${yTop}" x2="${x}" y2="${yBot}"></line>` +
-        `<polygon class="pwp-flag-head" points="${x},${yTop + 6} ` +
-        `${(Number(x) - 4).toFixed(1)},${yTop} ${(Number(x) + 4).toFixed(1)},${yTop}">` +
-        `</polygon></g>`
+        `<svg x="${x}" aria-hidden="true">` +
+        `<rect class="pwp-flag-hit" x="-6" y="0" width="12" height="100%"></rect>` +
+        `<line class="pwp-flag" x1="0" y1="0" x2="0" y2="100%"></line>` +
+        `<polygon class="pwp-flag-head" points="0,6 -4,0 4,0"></polygon>` +
+        `</svg></g>`
       );
     })
     .join("");
@@ -249,7 +259,7 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
     .map((d) => {
       const e = d.row;
       const t = Math.max(tMin, Math.min(tMax, d.t));
-      const p = _point(t, _myWinProb(d.p, side), tMin, tSpan);
+      const p = _pct(_point(t, _myWinProb(d.p, side), tMin, tSpan));
       // good for us when our prob rose: ally-killed or enemy-objective
       // is already encoded in the wpa sign from team-100 perspective.
       const wpa = _num(e.wpa) || 0;
@@ -258,22 +268,22 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
       const label = _typeLabel(e.type, e.subtype);
       const title = `${label} ${_fmtMmSs(d.t)} ${_fmtSignedPP(wpaMine)}`;
       return (
-        `<circle class="pwp-dot pwp-dot-${sign}" cx="${p.x.toFixed(1)}" ` +
-        `cy="${p.y.toFixed(1)}" r="4"><title>${_escHtml(title)}</title></circle>`
+        `<circle class="pwp-dot pwp-dot-${sign}" cx="${p.x}" ` +
+        `cy="${p.y}" r="5"><title>${_escHtml(title)}</title></circle>`
       );
     })
     .join("");
 
-  // y-axis gridline labels at 0 / 50 / 100.
   const yTop = PAD_T;
   const yBot = PAD_T + PLOT_H;
   // x-axis end-time label.
   const tMaxLabel = _fmtMmSs(tMax);
 
   return (
-    `<svg class="pwp-svg" viewBox="0 0 ${VB_W} ${VB_H}" ` +
-    `preserveAspectRatio="none" role="img" ` +
+    `<svg class="pwp-svg" role="img" ` +
     `aria-label="win probability over game time">` +
+    `<svg class="pwp-plot" viewBox="${PAD_L} ${PAD_T} ${PLOT_W} ${PLOT_H}" ` +
+    `preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">` +
     // axis frame
     `<line class="pwp-axis" x1="${PAD_L}" y1="${yTop}" x2="${PAD_L}" y2="${yBot}"></line>` +
     `<line class="pwp-axis" x1="${PAD_L}" y1="${yBot}" x2="${PAD_L + PLOT_W}" y2="${yBot}"></line>` +
@@ -284,18 +294,19 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
     `<polygon class="pwp-area ${areaCls}" points="${areaPts}"></polygon>` +
     // the curve
     `<polyline class="pwp-line" points="${polyPts}"></polyline>` +
+    `</svg>` +
     // RM-638 "you flagged" markers (under the dots so a dot stays hoverable)
     _flagMarksHtml(flags, tMin, tMax, tSpan) +
     // swing dots
     dots +
     // y labels
-    `<text class="pwp-ylab" x="4" y="${(yTop + 4).toFixed(0)}">100%</text>` +
-    `<text class="pwp-ylab" x="4" y="${(yMid + 4).toFixed(0)}">50%</text>` +
-    `<text class="pwp-ylab" x="4" y="${(yBot).toFixed(0)}">0%</text>` +
+    `<text class="pwp-ylab" x="-6" y="0%" dy="0.35em">100%</text>` +
+    `<text class="pwp-ylab" x="-6" y="50%" dy="0.35em">50%</text>` +
+    `<text class="pwp-ylab" x="-6" y="100%" dy="0.35em">0%</text>` +
     // x labels
-    `<text class="pwp-xlab" x="${PAD_L}" y="${(VB_H - 6).toFixed(0)}">0:00</text>` +
-    `<text class="pwp-xlab pwp-xlab-end" x="${(PAD_L + PLOT_W).toFixed(0)}" ` +
-    `y="${(VB_H - 6).toFixed(0)}">${_escHtml(tMaxLabel)}</text>` +
+    `<text class="pwp-xlab" x="0%" y="100%" dy="1.3em">0:00</text>` +
+    `<text class="pwp-xlab pwp-xlab-end" x="100%" y="100%" dy="1.3em">` +
+    `${_escHtml(tMaxLabel)}</text>` +
     `</svg>`
   );
 }
