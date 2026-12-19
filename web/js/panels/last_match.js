@@ -1396,17 +1396,30 @@ function _pgrHasLaneRole(m, enriched) {
       _modeText(enriched && enriched.game_mode).toUpperCase());
 }
 
+// S144-U-1087: rubric components a family's map gives the player nothing to
+// do about: no ward in ARAM; no ward, minion wave, tower or neutral objective
+// in Arena. They have no score ("-"), where they read a measured 0. The same
+// list as the Home card's, core/player_gpi.py unplayed_axes (farming is
+// cs_per_min here).
+const _PGR_UNPLAYED = Object.freeze({
+  aram: Object.freeze(["vision"]),
+  arena: Object.freeze(["cs_per_min", "obj_participation", "vision"]),
+});
+
 function _buildPgrSnapshotModel(m, rubric) {
   const match = m || {};
   const enriched = match.enriched || null;
   const comps = (rubric && rubric.components) || {};
   const weights = (rubric && rubric.weights_used) || {};
+  const unplayed = _PGR_UNPLAYED[_reviewFamily(match, enriched)] || [];
+  const sat = (comp, weight) => (unplayed.includes(comp)
+    ? null : _pgrSaturation(comps, weights, comp, weight));
 
-  const satCs   = _pgrSaturation(comps, weights, "cs_per_min", "cs_per_min");
-  const satKda  = _pgrSaturation(comps, weights, "kda", "kda");
-  const satObj  = _pgrSaturation(comps, weights, "obj_participation", "obj_participation");
-  const satDpm  = _pgrSaturation(comps, weights, "dpm", "damage_per_min");
-  const satVis  = _pgrSaturation(comps, weights, "vision", "vision_score");
+  const satCs   = sat("cs_per_min", "cs_per_min");
+  const satKda  = sat("kda", "kda");
+  const satObj  = sat("obj_participation", "obj_participation");
+  const satDpm  = sat("dpm", "damage_per_min");
+  const satVis  = sat("vision", "vision_score");
   // S144-U-729: COMBAT is the mean of its GRADED halves only; null when
   // neither KDA nor DPM was graded.
   const combatHalves = [satKda, satDpm].filter((s) => s !== null);

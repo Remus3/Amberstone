@@ -10161,3 +10161,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE: the dial still averages those axes in (S144-U-1086).
 - Guard: tests/snapshot_panels/test_home_bars_fit_the_mode_s144u1085.py, graded by the real scorer and read off the page.
 - Reverses if: Riot brings wards to ARAM, or wards, waves or neutral objectives to Arena.
+
+### S144-U-1087 (s144 uiux cycle 1004, 2026-12-19) - the review card's bars score only what the map offers
+
+- Defect: the Post Game Review player-snapshot card draws INCOME, COMBAT, OBJECTIVES and VISION in every mode, each against the median game of a lane role. An axis the map has nothing for read a measured 0, which looks like a failure. Measured with the route's own scorer on the stored games: VISION read 0 in 1931 of 2081 ARAM games. OBJECTIVES and VISION read 0 in all 134 Arena games, and INCOME, minion kills per minute on this card, never read above 3.
+- Fix, web/js/panels/last_match.js `_PGR_UNPLAYED`: VISION in ARAM, and INCOME, OBJECTIVES and VISION in Arena, have no score. The card paints "-" with an empty track (S144-U-729). It is the list the Home card uses (S144-U-1085), and the guard holds the two equal.
+- Ruling: the bar stays and reads "-", as on the Home card. This replaces the bar half of the S144-U-1079 ruling for those axes. The 150 ARAM games with some vision score read "-" too, because no ward can be placed there.
+- Ruling: Arena's INCOME reads "-" here but shows the gold axis on the Home card. The rubric has no gold axis, so there is nothing to put in its place.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, the old script against the new on one Rift, one URF, one ARAM and one Arena game): only those bars differ. STRUCTURE - card, header, dial, stats, bars, tags and button keep their boxes, no sideways scroll. TYPOGRAPHY - bar labels and values 16 px, not cut. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
+- FUTURE: the dial still counts those axes as 0 in the game's grade, and the bars left still compare with a mid laner's medians (S144-U-1080).
+- Guard: tests/snapshot_panels/test_pgr_bars_fit_the_mode_s144u1087.py, graded by the real scorer and read off the page, and one new case in web/js/panels/pgr_snapshot_ungraded_axis.test.mjs.
+- Reverses if: Riot brings wards to ARAM, or wards, waves or neutral objectives to Arena, or the rubric gains medians for those modes.

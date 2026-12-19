@@ -57,7 +57,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 6467e2723896943d467f900bc7d92737b5183cc4860b6d500436b537dfa783f3  web/js/panels/item_build.js
 
-2d5c07fe86383b10e514d38579658b092e9ec46292e764338174150de854c9e5  web/js/panels/last_match.js
+a5da8e4a15ca5f741342a7343ef94f5dba7b6d8c3a3dac7842b70cc3fd375c0c  web/js/panels/last_match.js
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 

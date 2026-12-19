@@ -134,6 +134,26 @@ test("S144-U-1079: a game with no lane roles claims no role, strength or weaknes
   }
 });
 
+test("S144-U-1087: an axis the map does not offer has no score", () => {
+  const scores = (match) => Object.fromEntries(lastMatch.__test
+    ._buildPgrSnapshotModel({ id: 9003, ...match }, rubric(COMPS, WEIGHTS))
+    .bars.map((b) => [b.key, b.score]));
+  const all = { income: 40, combat: 100, objectives: 50, vision: 50 };
+  const aram = { ...all, vision: null };
+  const arena = { income: null, combat: 100, objectives: null, vision: null };
+  assert.deepStrictEqual(scores({ enriched: { queue_id: 450, game_mode: "ARAM" } }), aram);
+  assert.deepStrictEqual(scores({ enriched: { queue_id: 2400, game_mode: "KIWI" } }), aram);
+  assert.deepStrictEqual(scores({ mode: "ARAM" }), aram);
+  assert.deepStrictEqual(scores({ enriched: { queue_id: 1750, game_mode: "CHERRY" } }), arena);
+  assert.deepStrictEqual(scores({ mode: "ARENA" }), arena);
+  for (const enriched of [
+    { queue_id: 420, game_mode: "CLASSIC" }, { queue_id: 900, game_mode: "URF" },
+    { queue_id: 1300, game_mode: "NEXUSBLITZ" },
+  ]) {
+    assert.deepStrictEqual(scores({ enriched }), all, enriched.game_mode);
+  }
+});
+
 test("COMBAT averages only its graded halves", () => {
   // DPM ungraded: COMBAT is the KDA saturation (100), not (100 + 0) / 2.
   const m = build(COMPS, { ...WEIGHTS, damage_per_min: 0 });
