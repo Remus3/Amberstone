@@ -101,6 +101,13 @@ Pointers: open work -> `ROADMAP.md` + `BACKLOG.md`; recent sessions -> `WAKEUP_N
 
 ---
 
+2144. DONE 2026-12-18 (s199 continuation + /done) - **Session 199 continued: the hosted-CI reds of the s199 push are fixed forward, Dependabot #40 is re-applied, and the hand-off is finally written.**
+ - s199's own /done never rewrote `RC-NEXT-SESSION.txt` (it still read as written at s198, SESSION: 199); this /done writes SESSION: 200 and carries every item.
+ - Landed: `34118951dd` (RM-2221 CLI 2.1.352 re-pin), `b054d5fd68` (RM-2224 shard plugin tests skip without pytest-xdist), `5e26ee15e7` (RM-2223 DS controls label fit reads `offsetWidth`; Chromium 160 reports an input's `clientWidth` as the content box), `a774f86e33` (Dependabot #40 re-applied: pyyaml 6.0.5, pytest-xdist 3.9.0, bot hash blocks byte-identical), `b886deb634` (ROADMAP: RM-2223 / RM-2224 done, RM-2225 / RM-2226 filed).
+ - CI read of 7b1a5af560: ci run 50254756967 shard 6 red (RM-2223), docs-guards 50254756809 red (RM-2224); both fixed forward above. Shards 1-6 took 35/47/43/39/54/31 min; the run does not count toward RM-2036.
+ - Decision (main): #40 was hand-spliced from the bot's lock because every pin and hash equals the bot's; rejected: uv regeneration (slower, same pins). docs/OPERATIONS.md path B does not mention the via comments; carried as a small open item.
+ - Post-push: PR #40 closed with an applied-on-main comment (BOT-PR MERGE RULE); read back in the hand-off.
+
 2143. DONE 2026-12-18 (s199 + /done) - **Session 199: every red filed from the s197 CI is fixed forward, and the full suite now runs in 6 shards.**
  - Landed (source -> main): RM-2211 `e723f2cf0b`; RM-2210 `aae8a98231` `3f50ca714a` `3823705d4c` `bceb9605d6`; RM-2213 `fbeb150635` (two source commits folded, message corrected: the first one blamed Chromium 159); RM-2209 `42cca487f0`; RM-2212 `f6439aa161` `f437933736` `034ebf7777` `f05c5c6a2f`; CI-TIME `45eae225e8`; RM-2208 `8d62bf3c7e`; stop-gate timing tests `a6b4fdf038` `1bd17b4596`; DEPS `66fad3ed30` `f1c2265a47` `e65ba2a849` `214b876d7d` (two source commits folded, message corrected) `9aada4b438`. SLIDER (RM-2219) `45dadf24f3` `ce293bbf76` `706e69984d` `749d7aef3c`.
  - RM-2208: the Stop hook on the two slow commands went from 101.1 s to 4.8 s (30 s timeout); the verifier's 657 commands lost no report. Side effect: a spent budget also reports harmless commands.
