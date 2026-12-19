@@ -55,7 +55,7 @@ def _self_attrs(cls: ast.ClassDef) -> set[str]:
 
 
 def _token_hits(text: str) -> list[str]:
-    return [n for n in _DEAD_METHODS if re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+    return [n for n in _DEAD_METHODS if n in text and re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
 
 
 def test_dead_method_is_not_defined():

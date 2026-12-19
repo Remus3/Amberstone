@@ -419,7 +419,9 @@ def _top_level_names(rel: str) -> set[str]:
 
 
 def _token_hits(text: str) -> list[str]:
-    return [n for n in _DEAD if re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+    # `n in text` is a C-speed prefilter (RM-2227): a word-bounded hit implies
+    # the substring, so the regex only runs on the rare file that names one.
+    return [n for n in _DEAD if n in text and re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
 
 
 def test_dead_constants_are_not_bound():
@@ -457,7 +459,7 @@ def test_no_tracked_text_names_a_dead_constant():
 
 
 def _py_token_hits(text: str) -> list[str]:
-    return [n for n in _PY_DEAD if re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+    return [n for n in _PY_DEAD if n in text and re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
 
 
 def test_no_tracked_python_names_a_module_local_dead_name():
