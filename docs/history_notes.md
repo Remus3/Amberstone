@@ -49,6 +49,14 @@
 
 ---
 
+# 2026-12-14 - session 196: lane wind-down (operator order) + nightly fix (LEDGER 2140)
+
+- Lanes stopped per lane (queue draining via watcher pid 4732); lane branches not landed (743 commits, needs a dedicated landing session). Nightly red RM-2207 fixed (stale WAKEUP line cite). F3 WIP in stash@{0}.
+- What's next: read this /done push CI; adopt FLEET KIT v38 (MAIN ORDER 2026-12-13-1550, RM-2206); RM-2205 readout; landing session.
+- Do NOT redo: the wind-down; never drop stash@{0}; never answer MAIN's answer.
+
+---
+
 # 2026-12-13 - session 195: MF-5 lane re-arm and true-audit medium trial (LEDGER 2139)
 
 - s194 push CI green (ci 49189592748), 0 reds. Lanes re-armed 2026-12-14T01:55Z (DS held by S144_DS_STOP); rotator pid 6424; trial watcher pid 4964 counts 20 medium true-audit runs (progress s195-ta-trial.json).
