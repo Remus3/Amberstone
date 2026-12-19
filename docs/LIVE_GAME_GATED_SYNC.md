@@ -3352,7 +3352,7 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   pill changed (2 x 10 s plus a 10 s repaint allowance: a floor for the panel's own latency, not a
   proven bound). The
   2026-07-20 drain's tightest gap was 9.02 pct, three times the band, so the precondition is rare:
-  expect `NO_RESULT` more often than not.
+  expect `NO_RESULT` more often than not. (Not on Jinx, Caitlyn or Jhin: see REPEATABLE TICK below.)
   PROBE (`tools/gated_g238_top_pick_flip.py`, tests `tests/test_gated_g238_top_pick_flip.py`): when
   the overlay's HEADER level pill changes (not the stats panel), note the moment; wait at least 30 s
   (and stay before the next level-up, item purchase or enemy purchase); glance at the overlay's Meta Build row; then at once run `python
@@ -3389,6 +3389,36 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   panel keeps its old order when its own POST fails (`j.ok` false), so a HELD on a tick where the
   route was failing is stale; a `capture` that refuses ("route gave no plan") voids that tick, and an
   intermittent DS error in the RC log during the window voids it too.
+  **REPEATABLE TICK (lane 9 PREP s144 cycle 314, 2026-12-19, source read at `56a6fb4c3`; no game up; NOT a
+  tick).** The check no longer needs a lucky near-tie. On three champions the greedy top pick changes at a
+  known level, so one planned level-up grades the row.
+  WHY: for a burst carry (`core/ds_champion_fight_length.py`, which maps Jinx, Caitlyn and Jhin) the rows are
+  ordered by a burst-weighted score, but `_pick_top_safe` and the grader compare each row's `delta`, which is
+  plain DPS. Infinity Edge (3031) has the higher `delta`, so once shown it is kept even after The Collector
+  (6676) ranks first.
+  Measured with the production planner and the running engine (1.293.0, patch 16.24.1), Berserker's Greaves
+  (3006) as the only item, levels 6 to 16, SR and ARAM, three enemy stat lines from squishy to tanky. The
+  order was the same for all three stat lines, because these champions are scored against a fixed squishy
+  target. First level where 6676 ranks above 3031: Jinx 10 on SR and 9 in ARAM; Caitlyn 9; Jhin 9.
+  RECIPE (Practice Tool SR; own ONLY 3006, so sell any starting item): Jinx at level 9, or Caitlyn or Jhin at
+  level 8. Wait 30 s, glance, `capture`: the first unowned item in the Meta Build row should be Infinity Edge.
+  Gain ONE level, buy nothing, wait 30 s after the HEADER level pill changes, glance, `capture`, then `grade`.
+  Precondition on the second line: `greedy_order[0]` is NOT 3031. If it still is, a patch moved the
+  crossing: gain another level and repeat. If the first glance does not show 3031, reload nothing and start
+  again from a lower level.
+  PASS = `grade` reads PASS, with the operator seeing Infinity Edge still first. FAIL = The Collector is
+  first. Run through the real route in process, the grader told the two apart on all three champions: with the
+  shown order sent back the pick stayed 3031 and graded PASS; with it left out the pick became 6676 and
+  graded FAIL.
+  READ IT RIGHT: a PASS here shows that the panel sends back what it shows and that the route keeps it. It
+  does NOT show the 3 pct margin, because the gap on `delta` is far below zero (-35 to -51 pct). So
+  `tightest_gap_pct` goes negative on these champions: never set it beside the 9.02 baseline. The pair is
+  Infinity Edge and The Collector, not the PD and Kraken pair in the row title; it is the same code path.
+  That the hold compares a different number from the one that ranks the rows is a product question, filed as
+  S144-G-230: on Jinx at level 15 Lord Dominik's Regards (3036) leads 3031 by 33 pct on the ranking score
+  and 3031 is still kept.
+  SUBSTITUTION: all of this was computed with no game and no page. Only the two glances at the overlay are
+  render evidence.
 - **G2-39** (was B29) QA6 fullscreen-detect "switch to Borderless" hint + QA13 UIPI elevation-parity
   detect final validation. Low-confidence inferred rows - **build headless first**.
   **READY, BLOCKED ON BUILD (lane 9 PREP s144 cycle 53, source read at `c85a76ae0`; NOT a tick).** No
