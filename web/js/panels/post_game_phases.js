@@ -153,6 +153,7 @@ export function renderPhases(payload, operatorTeam) {
   const list = document.getElementById("lm-wpa-list");
   const foot = document.getElementById("lm-wpa-foot");
   if (!wrap || !list) return;
+  wrap.ariaBusy = null;
 
   const ok = _isRow(payload) && payload.ok === true;
   const phases = ok && Array.isArray(payload.top_phases)
@@ -214,7 +215,13 @@ let _kept = null;
  */
 export function fetchAndRenderPhases(matchId, operatorTeam) {
   const gen = ++_gen;
-  if (_kept && _kept.matchId !== matchId) _kept = null;
+  if (_kept && _kept.matchId !== matchId) {
+    _kept = null;
+    // S144-U-1090: the list on the page is another game's. Until this game's
+    // answer lands it only holds the room (pgr_winprob.css, aria-busy).
+    const wrap = document.getElementById("lm-wpa-wrap");
+    if (wrap) wrap.ariaBusy = "true";
+  }
   if (!matchId) {
     renderPhases({ ok: false }, operatorTeam);
     return;

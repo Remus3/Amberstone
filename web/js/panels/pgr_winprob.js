@@ -374,6 +374,7 @@ function _cardHtml(payload, operatorTeam) {
 export function renderWinprob(payload, operatorTeam) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
+  mount.ariaBusy = null;
   const ok = payload && payload.ok;
   const events = Array.isArray(payload && payload.events) ? payload.events : [];
   if (!ok || events.length < 2) {
@@ -412,7 +413,12 @@ export function renderPgrWinprob(matchId, operatorTeam) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
   const gen = ++_gen;
-  if (_kept && _kept.matchId !== matchId) _kept = null;
+  if (_kept && _kept.matchId !== matchId) {
+    _kept = null;
+    // S144-U-1090: the graph on the page is another game's. Until this game's
+    // answer lands it only holds the room (pgr_winprob.css, aria-busy).
+    mount.ariaBusy = "true";
+  }
   const renderIfCurrent = (data) => {
     if (gen !== _gen) return;
     _kept = { matchId, data };

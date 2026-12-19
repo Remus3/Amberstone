@@ -10191,3 +10191,12 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (S144-U-1090): until the new game's answer comes, the graph and the phase list of the game before still stand under the new game. From the code, not measured.
 - Guard: tests/snapshot_panels/test_pgr_failed_refresh_keeps_review_s144u1089.py and one case in web/js/panels/pgr_winprob.test.mjs.
 - Reverses if: the routes start to answer 5xx for a game that has no grade or no timeline.
+
+### S144-U-1090 (s144 uiux cycle 1007, 2026-12-19) - the graph and the phase list wait for their own game
+
+- Defect: the Post Game Review paints a new game at once, then asks /api/post-game-wpa for its win probability graph and its "Phases that mattered" list. Until that answer came, both still showed the game before. Reproduced headless with the answer held back: the old game's clock times and kills stood under the new champion.
+- Fix, web/js/panels/pgr_winprob.js and post_game_phases.js: when the review asks for another game, a panel that shows a game is marked aria-busy until its answer lands. web/css/panels/pgr_winprob.css hides the old data, keeps its room and reads "loading...".
+- Ruling: this is the rule the snapshot card has (S144-U-1088). A repaint of the same game is not marked. A new game with no timeline, or whose request fails, still hides both panels, so what is under them moves up then. A game with more or fewer phases than the one before changes the list's height when it lands.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900; drawn, waiting, drawn again): STRUCTURE - every box on the tab is the same in all three, no sideways scroll. TYPOGRAPHY - "loading..." is 18 px, clear of both titles. HIT-TARGETS - the tab has no control, and the hidden graph's hover titles cannot be reached. ASCII - none added. HIERARCHY - both titles stay, the message is in the dim text colour the graph's sub-line uses on the same card, and it shows in Windows High Contrast.
+- Guard: tests/snapshot_panels/test_pgr_graph_waits_for_its_game_s144u1090.py.
+- Reverses if: the review and its win probability come in one answer.

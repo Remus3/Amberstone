@@ -4,6 +4,25 @@
 
 #pgr-winprob-mount[hidden] { display: none; }
 
+/* S144-U-1090: a new game is on the page and its answer is not. The graph and
+ * the phase list (post_game_phases.js) keep the room of the game before, with
+ * its data hidden, so nothing moves when the answer lands. Guard:
+ * tests/snapshot_panels/test_pgr_graph_waits_for_its_game_s144u1090.py. */
+#pgr-winprob-mount[aria-busy="true"],
+#lm-wpa-wrap[aria-busy="true"] { position: relative; }
+#pgr-winprob-mount[aria-busy="true"] :is(.pwp-sub, .pwp-chart, .pwp-legend),
+#lm-wpa-wrap[aria-busy="true"] :is(.lm-wpa-list, .lm-wpa-foot) { visibility: hidden; }
+#pgr-winprob-mount[aria-busy="true"]::after,
+#lm-wpa-wrap[aria-busy="true"]::after {
+  content: "loading...";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-sm, 18px);
+  color: var(--text-dim, #8b93a7);
+}
+
 .pwp-card {
   margin: 8px 0 10px;
   padding: 10px 12px;
