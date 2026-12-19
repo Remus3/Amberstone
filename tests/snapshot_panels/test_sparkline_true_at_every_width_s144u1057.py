@@ -132,7 +132,7 @@ def test_a_fresh_chart_fills_its_pane(width, fresh):
         assert abs(peak["tip"] - line[minute][0]) < 0.6, (width, peak)
 
 
-@pytest.mark.parametrize("start,end", _MOVES)
+@pytest.mark.parametrize(("start", "end"), _MOVES)
 def test_a_resized_chart_is_the_fresh_chart(
         start, end, fresh, mock_server, pw_browser):
     ctx, page = _open(pw_browser, mock_server, start)

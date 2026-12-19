@@ -221,7 +221,7 @@ _PAINT = """(sels) => Object.fromEntries(sels.map((s) => {
 }))"""
 
 
-@pytest.mark.parametrize("chart,solid,dashed", [
+@pytest.mark.parametrize(("chart", "solid", "dashed"), [
     ("flow", ".pf-line-win", ".pf-line-loss"),
     ("opscore", ".op-line-win", ".op-line-loss"),
     ("curves", ".spk-ally", ".spk-enemy"),
@@ -263,7 +263,7 @@ def _swatch(page, item):
     return sum(row) / w, runs
 
 
-@pytest.mark.parametrize("chart,win,loss", [
+@pytest.mark.parametrize(("chart", "win", "loss"), [
     ("flow", ".pf-legend-item.pf-win", ".pf-legend-item.pf-loss"),
     ("opscore", ".op-legend-item.op-win", ".op-legend-item.op-loss"),
 ])

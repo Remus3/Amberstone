@@ -51,7 +51,7 @@ def _shots(page, dials):
             for k in dials}
 
 
-@pytest.mark.parametrize("forced,palette", [
+@pytest.mark.parametrize(("forced", "palette"), [
     ("none", "dark"), ("active", "dark"), ("active", "light")])
 def test_a_dial_without_a_timer_paints_no_arc(forced, palette, mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
