@@ -619,7 +619,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Operator ruling (round 2, supersedes R30 row-hide): all three tip rows
+/* Operator ruling (round 2): all three tip rows
  * always occupy their slots - a suppressed tip renders the dim "-"
  * sentinel (.is-empty) so the card height never shifts with sample size.
  * S144-U-1013: --text-dim, the S144-U-243 empty-state ink (faint 4.31:1). */
@@ -683,7 +683,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
  * 4.46 hextech, 4.48 moonlit on the Tonight's Pick card, under AA 4.5). */
 .home-coach-pick-reason {
   font-size: var(--fs-sm); color: var(--text-dim);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.04em; line-height: 24px;
 }
 
 /* s218 v6: deep-link focus from Recent 5 click. The history match
@@ -1055,12 +1055,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   white-space: nowrap;
 }
 
-/* (HOME round-2 M9: the V2 .home-alerts family was removed - grep found
- * zero JS creators and zero markup for it; the footer advisory badge +
- * digest pills already carry that signal.) */
-/* (HOME_QA A1: the .home-services-strip / -pill / -dot rules were removed
- * with the services snapshot - the footer health-dot already aggregates
- * RC + Vision + Supervisor status.) */
 /* RC2 reskin: RECENT 5 / THIS WEEK are SECONDARY panels (glance
  * hierarchy - they recede beneath the identity + Tonight's Pick focal
  * pair). They stay flat bordered surfaces with NO gold corner brackets,
@@ -1110,13 +1104,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   color: var(--accent);
   opacity: 0.35;
 }
-/* (HOME round-2 M4/M9: the dead pre-card home list family was deleted -
- * .home-today-stats/-row/-lbl/-val, the .home-recent-list,.home-week-list
- * combined rule, .home-recent-row, the late .home-recent-champ/-meta/
- * -kda/-mode cascade overrides that were clobbering the card-era styles,
- * and .home-week-row/-champ/-games/-kda/-grade. Grep-verified zero JS
- * creators for all of them; the live Recent 5 list is
- * #home-recent-list.home-recent-list further up.) */
 /* KEPT (not home-dead): the bare .home-recent-grade chip below is
  * consumed OUTSIDE the home view - the Session + History match rows
  * build <span class="home-recent-grade X"> (main.js _historyMatchRowEl
@@ -1142,8 +1129,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 .home-recent-grade.C { color: var(--text); background: var(--surface-2); }
 .home-recent-grade.D { color: color-mix(in oklab, var(--bad) 60%, var(--text)); background: var(--bad-soft); }
 .home-recent-grade.F { color: color-mix(in oklab, var(--bad) 60%, var(--text)); background: var(--bad-soft); }
-/* (HOME_QA A1: the legacy .home-services-row / -dot / -name / -detail rules
- * were removed with the services snapshot.) */
 
 /* Companion-window reflow (rc-shell mainWindow / out-of-game companion -
  * docs/ELECTRON_OVERLAY.md section 3.7 size presets 380-640px, operator runs
@@ -1215,34 +1200,31 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   .home-actions { grid-template-columns: repeat(3, 1fr); }
 }
 
-/* S144-U-310: the RECENT card, two rows, keyed to the CARD width. The one-row
- * card held 484 px of fixed tracks and gaps (488 since S144-U-1051), so its
- * name column was the card width minus 484: above 1200 wide (Home two
- * columns) it measured 0 px at 1201 and 1240 (every name and mode label gone), 43 px at 1280 and 129 px at
- * 1366, and the longest meta the builder writes ("ARAM MAYHEM . 32M .
- * 6.6/MIN", 248 px) needs a 732 px card. Under 760 px: stripe | portrait |
- * name + meta | grade, then the item strip under the portrait and name, the
- * KDA under the grade. The 1920 card (1084) and the 923 companion
- * card (795) keep one row. Guard:
+/* S144-U-310: the RECENT card, two rows, keyed to the CARD width: the one-row
+ * card holds 488 px of fixed tracks and gaps, and the longest meta the
+ * builder writes ("ARAM MAYHEM . 32M . 6.6/MIN", 248 px) needs a 732 px
+ * card. Under 760 px: stripe | portrait | name + meta | grade, then the item
+ * strip under the portrait and name, the KDA under the grade. The 1920 card
+ * (1084) and the 923 companion card (795) keep one row. Guard:
  * tests/snapshot_panels/test_home_recent_card_names_whole.py. */
 @container home-recent (width < 760px) {
   #home-recent-list.home-recent-list { min-height: calc(3 * 104px + 2 * var(--space-2)); }
   .home-recent-card {
-    grid-template-columns: 6px 44px minmax(0, 1fr) auto;
+    grid-template-columns: 6px 44px minmax(0, 1fr) auto 36px;
     column-gap: var(--space-2);
     row-gap: var(--space-1);
   }
   .home-recent-stripe { grid-column: 1; grid-row: 1 / span 2; }
   .home-recent-img    { grid-column: 2; grid-row: 1; }
-  .home-recent-main   { grid-column: 3; grid-row: 1; }
+  .home-recent-main   { grid-column: 3 / span 2; grid-row: 1; }
   .home-recent-card > .home-recent-grade-badge {
-    grid-column: 4; grid-row: 1; justify-self: end;
+    grid-column: 5; grid-row: 1;
   }
   .home-recent-items  {
     grid-column: 2 / span 2; grid-row: 2;
     flex-wrap: wrap; min-width: 0;
   }
-  .home-recent-kda    { grid-column: 4; grid-row: 2; justify-self: end; }
+  .home-recent-kda    { grid-column: 4 / span 2; grid-row: 2; justify-self: end; }
 }
 
 /* THIS WEEK row (RM-1431): the cells wrap onto a second line instead of
@@ -1256,16 +1238,30 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   }
   .home-week-bar-name { flex: 1 1 100px; }
   .home-week-bar-cs { min-width: 0; }
+  .home-hero-sub, .home-coach-pick-reason {
+    font-size: var(--fs-xs); letter-spacing: 0;
+  }
+}
+/* S144-U-1098: from here down each part takes a known number of lines, so
+ * the waiting page keeps the right room. Guard: tests/snapshot_panels/
+ * test_home_keeps_its_place_narrow_s144u1098.py */
+@media (max-width: 680px) {
+  .home-coach-pick-reason { min-height: 48px; }
+}
+@media (max-width: 639px) {
+  .home-week-chart { min-height: calc(3 * 73px - 1px + 2 * var(--space-2)); }
+  .home-week-bar-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto 44px;
+  }
+  .home-week-bar-row .home-recent-grade-badge { grid-area: 1 / 3; }
+  .home-week-bar-kda { grid-area: 2 / 1; }
+  .home-week-bar-cs { grid-area: 2 / 2 / auto / span 2; justify-self: end; }
 }
 
 /* RM-1431: narrow windows and high zoom (300% of the 1920x920 baseline is
- * 640 wide, 400% is 480; WCAG 1.4.10 reflows at 320). Below 720px the
- * 1200px block above still ran the document sideways: the RECENT / THIS
- * WEEK rows' fixed desktop columns held .home-body at 613px (scrollWidth 662
- * at 640 / 480 / 320), the 3-up launcher needed 426px at 320, and the
- * hero's two columns squeezed the greeting and Find Match column to 13px.
- * Here every Home row folds inside its own card instead. 1920x920 and the
- * 923x1280 companion never reach this block. Guard:
+ * 640 wide, 400% is 480; WCAG 1.4.10 reflows at 320). Here every Home row
+ * folds inside its own card, so the page never scrolls sideways. 1920x920
+ * and the 923x1280 companion never reach this block. Guard:
  * tests/snapshot_panels/test_home_narrow_reflow.py. */
 @media (max-width: 720px) {
   .home-overlay {
@@ -1298,19 +1294,31 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     overflow-wrap: anywhere;
   }
 }
-/* RM-1431 audit: under ~340px the KDA column (90px) out-grew the
- * champion name (66px at 320). Below 440px the KDA takes its own row under
- * the name, so the name column keeps the free width (a 124px column, the name 120px
- * wide, at 320). */
+/* RM-1431 audit: below 440px the KDA takes its own row, so the name column
+ * keeps the free width (124px at 320); S144-U-1098: so does the meta line. */
+@media (max-width: 500px) {
+  .home-hero-sub { min-height: 48px; }
+  .home-wl-pips { gap: 2px; }
+  .home-recent-meta { letter-spacing: 0; }
+}
 @media (max-width: 440px) {
-  .home-recent-stripe { grid-row: 1 / span 3; }
-  .home-recent-kda    { grid-column: 2 / span 3; grid-row: 2; justify-self: start; }
-  .home-recent-items  { grid-column: 2 / span 3; grid-row: 3; }
-  /* RM-1434: the Good / Bad / Ugly label sits above its value, so the
-   * value gets the card width (136px beside the 96px label at 320), and the
-   * champion name and reason sit under the portrait: beside it the name had
-   * 162px at 320, under "Nunu & Willump" (207px) and "Heimerdinger" (177px),
-   * so it ellipsized; under it the name has the card width (248px). */
+  #home-recent-list.home-recent-list { min-height: calc(3 * 153px + 2 * var(--space-2)); }
+  .home-recent-stripe { grid-row: 1 / span 4; }
+  .home-recent-main   { display: contents; }
+  .home-recent-champ  { grid-area: 1 / 3 / auto / span 2; }
+  .home-recent-meta   { grid-area: 2 / 2 / auto / -1; margin: 0; }
+  .home-recent-kda    { grid-area: 3 / 2 / auto / -1; justify-self: start; }
+  .home-recent-items  { grid-area: 4 / 2 / auto / -1; }
+  .home-week-chart { min-height: calc(3 * 99px - 1px + 2 * var(--space-2)); }
+  .home-week-bar-name { grid-column: 1 / span 2; }
+  .home-week-bar-kda { grid-area: 2 / 1 / auto / -1; }
+  .home-week-bar-games { grid-area: 3 / 1; }
+  .home-week-bar-cs { grid-row: 3; }
+  .home-rank-wl.is-reserved { min-height: 37px; }
+  .home-wl-form { flex-basis: 100%; }
+  /* RM-1434: the Good / Bad / Ugly label sits above its value, and the
+   * champion name and reason under the portrait, so each gets the card width
+   * (248px at 320) and "Nunu & Willump" (207px) is whole. */
   .home-pick-tip-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0;
@@ -1320,6 +1328,10 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     align-items: flex-start;
   }
   .home-coach-pick-meta { align-self: stretch; }
+}
+/* S144-U-1098: here a long name or meta line takes two lines. */
+@media (max-width: 359px) {
+  #home-recent-list.home-recent-list { min-height: calc(3 * 187px + 2 * var(--space-2)); }
 }
 
 .cs-card {

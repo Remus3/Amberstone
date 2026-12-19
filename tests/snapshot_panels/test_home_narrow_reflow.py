@@ -61,8 +61,9 @@ _PROBE = """
   for (const card of ov.querySelectorAll('.home-recent-card')) {
     const c = card.getBoundingClientRect();
     const parts = card.querySelectorAll(
-      '.home-recent-img, .home-recent-main, .home-recent-item-slot:not(.empty),'
-      + ' .home-recent-kda, .home-recent-grade-badge');
+      '.home-recent-img, .home-recent-champ, .home-recent-meta,'
+      + ' .home-recent-item-slot:not(.empty), .home-recent-kda,'
+      + ' .home-recent-grade-badge');
     for (const p of parts) {
       const b = p.getBoundingClientRect();
       if (b.left < c.left - 0.5 || b.right > c.right + 0.5
@@ -79,7 +80,11 @@ _PROBE = """
     Math.round(card.querySelector('.home-recent-kda').getBoundingClientRect().width)]);
   const overlap = [];
   for (const card of ov.querySelectorAll('.home-recent-card')) {
-    const kids = Array.from(card.children).filter((k) => k.getClientRects().length
+    // The name and the meta are parts of their own: under 440px their wrapper
+    // has no box (S144-U-1098).
+    const kids = Array.from(card.children).flatMap((k) =>
+      k.classList.contains('home-recent-main') ? Array.from(k.children) : [k]
+    ).filter((k) => k.getClientRects().length
       && !k.classList.contains('home-recent-stripe'));
     for (let i = 0; i < kids.length; i++) {
       for (let j = i + 1; j < kids.length; j++) {

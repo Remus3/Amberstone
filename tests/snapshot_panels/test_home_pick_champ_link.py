@@ -203,8 +203,9 @@ def test_focus_survives_the_home_tick_and_follows_the_new_pick(mock_server, pw_b
 _LAYOUT = {
     _DESKTOP: {"cardH": 132, "metaH": 63, "reasonTop": 86.5},
     _COMPANION: {"cardH": 212, "metaH": 63, "reasonTop": 86.5},
-    (640, 307): {"cardH": 212, "metaH": 63, "reasonTop": 86.5},
-    (320, 256): {"cardH": 368, "metaH": 85, "reasonTop": 168.0},
+    # S144-U-1098: the reason keeps two 24 px lines at 680 px and under.
+    (640, 307): {"cardH": 227, "metaH": 87, "reasonTop": 82},
+    (320, 256): {"cardH": 370, "metaH": 87, "reasonTop": 168.0},
 }
 
 # RM-1657: the reason line joins "<reason>", "<modes>" and "best <grade>" with a

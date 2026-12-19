@@ -10414,3 +10414,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not covered: four pages with a two-line keystone among them make the rail taller than the list in ARAM and Arena, so the card under it moves once as they land (35 px on the mock).
 - Guard: tests/snapshot_panels/test_rune_rail_shows_names_whole_s144u1106.py. test_champ_select_narrow_reflow.py now pins 224 px.
 - Reverses if: the rail leaves the build row, or a page gets a short name for its trees.
+
+### S144-U-1098 (s144 uiux cycle 1024, 2026-12-19) - at 800 px and under nothing on Home moves as it loads
+
+- Defect, measured headless on the mock summary: the waiting page kept the room of one-line text, and in a narrow window that text wraps. When /api/home/summary answered, the launcher tiles dropped 24 px at 768, 65 at 600, 141 at 480, 266 at 440, 368 at 400 and 479 at 320. Five parts grew: the hero line, the last-20 strip, the reason of Tonight's Pick, and the rows of RECENT 3 and THIS WEEK.
+- Fix, web/css/panels/home.css only: each part takes a known number of lines at a given width, and the waiting page keeps that room.
+  - 800 px and under: the hero line and the pick reason are 16 px with no letter spacing, so the hero line fits one line from about 500 px up.
+  - 680 and under: the reason keeps two lines. 639 and under: a THIS WEEK row is two lines (name, games and grade; KDA and CS). 500 and under: the hero line keeps two lines.
+  - 440 and under: a THIS WEEK row is three lines, the meta line of a RECENT 3 card has the card's width, and the strip keeps two lines. 359 and under: RECENT 3 keeps the room of a long name and a long meta line.
+  - In every two-line RECENT 3 card the name and meta now reach to the grade, so the longest meta line no longer wraps at 1201 px.
+- Ruling: a page that keeps its place is worth a little height, not a lot. A first version moved nothing but made the page 386 px taller at 480 px for good, to save a 141 px move once. It was dropped. Cost now on the mock: 0 px at 480, 15 at 640 and 680, 52 at 600, 129 at 440, 27 at 400, 18 at 320.
+- 5-phase audit (headless): STRUCTURE - 48 widths from 320 to 812 px, two states, in the test font and in Segoe UI: the ten parts keep place and size, nothing is cut, no sideways scroll. The one exception is below. 1920x920 and 923x1280 draw the same boxes as before. TYPOGRAPHY - none under 16 px. HIT-TARGETS - none under 42 px. ASCII - none added. HIERARCHY - unchanged; the week row reads name, KDA, CS from the top.
+- Not covered: from 640 to about 660 px a synthetic week (12 games, three-digit kills and assists) takes a second line and the tiles drop 26 px. A machine without Segoe UI draws another font; with Arial, Verdana or Georgia a part can still take one more line. An answer with no pick still drops the pick card (S144-U-1095).
+- Guard: tests/snapshot_panels/test_home_keeps_its_place_narrow_s144u1098.py.
+- Reverses if: the page is served with the day's summary already in it.
