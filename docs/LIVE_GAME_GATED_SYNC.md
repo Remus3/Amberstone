@@ -2920,6 +2920,39 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   only proves a drop reached disk through the live IPC; neither shows the panel FOLLOWED the cursor,
   that the window stayed interactive mid-drag, or that a border press stayed inert over a live HUD.
   Those are the eyeball halves, and the row does not close without them.
+  **CHECK C AND THE DIFF RULE CORRECTED (lane 9 PREP s144 cycle 315, 2026-12-19, source read at
+  `fe566e3ab`; no game up; NOT a tick).** Measured headless with a real mouse on the overlay page, mock
+  SR and ARAM games, 1920x1080 and 2560x1440 (`ovscale` 1.3333). The fixes still hold there: in PASSIVE
+  only the handle moved a panel, and in ACTIVE a border press moved nothing on all seven panels shown.
+  (1) DS CONTROLS HAS NO CONTENT DRAG. `#am-pane-ovds` is in `_NO_BODY_DRAG`, so a content press on
+  `w-ovds` never drags it, in ACTIVE either; only its handle does. Old CHECK C would grade that FAIL.
+  Read from source, not measured: `w-choices` (`#rn-choices`) is the same. In `w-build` the buttons do
+  not drag (about a quarter of its area); the rest does. `w-call`, `w-stats`, `w-nextbuy`,
+  `w-objgauges` and `w-arambalance` dragged by content. So CHECK C reads: a content press drags that
+  panel and no other, for those five and for `w-build` off its buttons; for `w-ovds` and `w-choices`
+  it must drag nothing.
+  (2) A BORDER PRESS NEEDS A CONTROL. ACTIVE ends by itself after `activeRevertSec` (20 s by default,
+  and in the saved settings), and after that no content press drags either. So right after each inert border
+  press, drag a panel by its content: the same one, or another one for `w-ovds`, whose knobs also work
+  in PASSIVE and so prove nothing. If that drag does nothing, the border press is NO RESULT, not PASS.
+  (3) UN-HIDE FIRST, THEN SNAP. In the saved layout (file time 2026-12-14T04:54Z) only `w-build`,
+  `w-nextbuy` and the launcher are shown of the live set; `w-call`, `w-stats`, `w-ovds`, `w-objgauges`
+  and `w-arambalance` are hidden by the operator. Show each from the launcher menu, wait one second,
+  and only then run `snap`. That menu click also writes the page's whole layout to disk, so the
+  snap starts from what the page holds. With nothing to show, hide one panel and show it again. Hide
+  them again after the final `diff`.
+  (4) THE DIFF RULE: an undragged panel must not read MOVED. UNMOVED and NOT_STORED are both fine (a
+  panel that was never moved or hidden has no stored entry); the old text accepted UNMOVED only.
+  (5) BUILD CHANGES HEIGHT WHEN COACH CALL MOVES. BUILD stops below Coach Call when they share a
+  column. In the mock SR game at 1920x1080, dragging Coach Call 40 px down dropped BUILD's GAP chip and
+  put its top edge 121 px lower; without a drag it never changed. That is the refit, not a wrong-panel
+  drag: BUILD's left edge and stored position stay as they were.
+  (6) A COVERED HANDLE CANNOT BE GRABBED. With BUILD dropped partly under DS Controls, a press on
+  BUILD's handle landed on DS Controls and nothing moved. Keep the tested handle clear of other
+  panels; a covered one is NO RESULT.
+  (7) CHECK A's scale and lower-half cases come free: the saved BUILD is at scale 0.6 in the lower
+  half. On a copy of that layout it followed the mouse within 1 px at every step, at both sizes.
+  Still live only: the real shell window, its hover zones, and all of it over a game.
 - **G2-33** `[NEW ROW 2026-07-18]` ~~PR enemy-spell chip cooldown timer live-verify (LEDGER 914 S3,
   `b827f782`; `web/js/panels/enemy_spells.js` - upgraded-Smite displayNames + cd=0 sticky "USED" chip).~~
   **MIS-FILED, CLASS 1: the code under test was deleted (lane 9 PREP s144 c65, RM-1511, source read at
@@ -3974,6 +4007,20 @@ survivability flips below cannot roll otherwise.
   with the relay down too). The 2026-10-25 idle gaps were measured under the task-run agent.
   They are informational only: each verdict takes `g_nat` from its own pre-click baseline
   window, so no re-measure is needed.
+  **RE-CHECK (lane 9 PREP s144 cycle 315, 2026-12-19, source read at `fe566e3ab`; no game up; NOT a
+  tick).** The check still holds, and (vi) is met today: the launcher is `running` and so is its
+  `lcu_agent` (this also ends the `halted` notes in G3-02). That pid runs `lcu_agent.py`, created
+  2026-12-19T16:46:08Z, and `tools/lcu_agent.py` and `lcu/` on local main have not changed since.
+  Re-read both before the champ select.
+  (a) Swap path since `07c96e843`: `_signal_state_refresh`, `capture_state`, `lcu_request` and the
+  five constants are identical. `drain_once`, `_cmd_poll_loop` and `_state_push_loop` changed only how
+  they build log lines (same text). `post` and `get` now go through `open_local` (loopback only).
+  `execute_command` first asks `_distribution_refusal`: a distribution build refuses every swap, so
+  the probe reads NO_RESULT there. Use the dev launch.
+  (b) Idle rehearsal from the main checkout, 17:40:52 to 17:41:12 local: `--watch 20` gave 20
+  captures, median gap 1.018 s, longest poll gap 0.088 s (the limit is 0.3 s), no swap, NO_RESULT,
+  exit 0. So the probe reads the live relay, and its polls are dense enough at idle for a FAIL to count.
+  It says nothing about a swap.
 - **G3-02** (was A10) KEYSTONE residual: operator visual reassurance of the rendered bench (data path
   proven; no capture pursued). SOURCE: ROADMAP.md:100.
   **PREP 2026-10-25 (lane 9 s133 cycle 8; NOT a tick). PRUNE CANDIDATE for a human.** The KEYSTONE bug
