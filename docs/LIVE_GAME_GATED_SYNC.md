@@ -800,7 +800,8 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   payload cached. Both renderers skip a repaint on an unchanged payload signature, and the champ-select
   gates hide the card directly on "no champion yet" without clearing that signature (RM-1162, from the s144 gated c38 report).
   So on the operator's long-lived rc-shell page the SECOND champ select on the same champion is
-  expected to FAIL; that is the defect, not a probe error. (The `_csvComputeSig` render gate is NOT a
+  expected to FAIL; that is the defect, not a probe error (STALE: fixed 2026-11-14, see the cycle 303
+  re-check below). (The `_csvComputeSig` render gate is NOT a
   cause: `_csvScheduleRender` clears the section signature before every post-fetch re-render.)
   **PROBE (read-only):** `python tools/gated_g101_cs_cards.py snippet` prints an async expression; in
   the real dashboard tab (operator Chrome DevTools console, or headless Chromium on
@@ -850,7 +851,8 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   paths only; ui_mock makes it NOT evidence.
   **DRAIN STEPS (SR draft or blind, own champion LOCKED):** (a) wait about 5 s after the lock with no
   pick change, then on the page as it is (no reload) run the snippet,
-  save, grade - a FAIL here on a second same-champion select is RM-1162 live evidence, keep it; (b)
+  save, grade - a FAIL here on a second same-champion select is RM-1162 live evidence, keep it
+  (STALE: since the fix it is a NEW defect, see the cycle 303 re-check below); (b)
   press F5, wait about 15 s with no pick change, run the snippet, save, grade. The PASS bundle plus its
   `captured_at`, queue id and per-card lines is the render evidence; no champion id goes into this file.
   The per-page UI-audit ritual the residual also asks for stays an operator-present act (it needs a
@@ -860,6 +862,27 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   GET of `/api/ds-skill-order` / `/api/personal-build` or a POST of `/api/build-order` is compute only,
   and the page-cache tie proves only that the drawn text is THIS champion's. Only a bundle from the real
   tab, origin, lock and page age checked, ticks this.
+  **AGE RE-CHECK (lane 9 PREP s144 cycle 303, 2026-12-19, S144-G-216; source read at `755f9a3211`; NOT a
+  tick, NOT a re-open; still READY for an SR draft or blind select).** No game this window (`/api/state`
+  mode_key `client`, liveclient empty, LCU phase None at 11:36 local).
+  (1) THE FOURTH TRAP IS FIXED, so its prediction is withdrawn. `renderDsSkillOrder` (`145f9206b3`) and
+  `renderPersonalBuild` (`b522f5eaf3`), both 2026-11-14, now skip a repaint only when the signature
+  matches AND the card's hidden state is the one the payload paints. Lock A, no pick, lock A again shows
+  both cards: `tests/test_gated_g101_cs_cards.py` `test_stale_signature_trap_is_fixed` runs both
+  renderers under node (for the personal build card it sets `hidden` by hand, as the gate does). A
+  HIDDEN_WITH_DATA FAIL is therefore a NEW defect to file, not RM-1162, although the grader's note still
+  names RM-1162. The BACKLOG RM-1162 row still reads OPEN (closure proposed to the merger).
+  (2) GRADER DEFECT, measured: the tool CANNOT return PASS for 21 of the 173 champions. Since
+  `8c27aa0e2a` (2026-11-11) both cards print the display name (`champDisplayName`), while `grade_dsso`
+  and `grade_pbw` compare that text with the payload's `champion`, which is the DDragon id. Run on a
+  bundle whose only change is id `MonkeyKing` / text `Wukong`, both cards grade INCONCLUSIVE ("render
+  lag") and no recapture clears it. It hits every champion whose `nameById` value in
+  `web/data/champions_index.json` differs from its id: names with a space, apostrophe or other
+  punctuation, plus Wukong, LeBlanc and Renata Glasc. RULE FOR THE DRAIN until the tool is fixed
+  (filed as S144-G-216): lock a champion whose display name equals its id (152 of 173, for example Jinx
+  or Ahri). On one of the 21 that INCONCLUSIVE is the tool's, not the page's; never read it as a PASS.
+  (3) The strip has a third no-chip state, `data-bo-state` `failed` ("build order unavailable right
+  now", `f3b985275a`); the grader already reads it INCONCLUSIVE. `empty` is still unreachable (RM-1163).
 - **G1-02** `[CS-CAPTURE]` (was A5) rc-shell PRE-GAME LOBBY `lcu.lobby.members[]` render (YOUR MAINS /
   PARTY / MY TOP-8; if empty, capture the agent's live `/lol-lobby/v2/lobby` read + `_slim_lobby_member`
   output) + eyeball the overlay surface gate `bc4625d8` (companion in lobby/CS, lean HUD once
@@ -973,7 +996,8 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   skips a repaint when the payload signature is unchanged (`cc_conditional_pressure.js`
   `renderCcConditionalPressure`, the `_CCP_SIG` early return), but the gate hides the chip directly
   without clearing that signature, so a chip hidden once stays hidden for a later identical payload -
-  a hidden chip is graded only on a dashboard RELOADED in this lobby. A fourth, MEASURED 2026-10-30 in
+  a hidden chip is graded only on a dashboard RELOADED in this lobby (trap FIXED 2026-11-14; the reload
+  rule stays, see the cycle 303 re-check below). A fourth, MEASURED 2026-10-30 in
   headless Chromium on the `?ui_mock=1&mode=sr#champ-select` fixture: the SHOWN `#view-champ-select`
   keeps its `hidden` attribute while its computed display is `block`, so view and chip are graded on
   rendered boxes (`getClientRects`), never on a `hidden` attribute. A fifth: "committed" ids include
@@ -1052,6 +1076,28 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   the live dashboard on `https://127.0.0.1:8888`, which no task starts since the 2026-10-31 launcher
   cutover (rc-shell `--profile dev` only); at 2026-11-09T09:13-06:00 the :8888 curl was empty and
   `:2999` answered nothing, so no game and no lobby this window.
+  **AGE RE-CHECK (lane 9 PREP s144 cycle 303, 2026-12-19, S144-G-217; source read at `755f9a3211`; NOT a
+  tick, NOT a re-open; still READY for a draft lobby).** Same idle probe as G1-01.
+  (1) TRAP 3 IS FIXED: `b522f5eaf3` (2026-11-14) makes `renderCcConditionalPressure` repaint a chip the
+  gate hid when the same payload returns. Keep the reload step anyway: the grader still requires a page
+  aged 10 to 90 s before it grades a hidden chip.
+  (2) GRADER DEFECT, measured: a correct chip can grade INCONCLUSIVE for good. Since `14abf35153`
+  (2026-11-14) the page no longer draws the route's `tier`. It derives the badge from the two chain
+  totals it prints, with a 0.3 s margin (`_chainTier`), while the route still bands the ratio of the
+  per-champion AVERAGES, and the grader's route tie still wants `route.tier` == the drawn tier.
+  Reproduced: the real renderer's markup for totals 1.1 s ally / 1.025 s enemy (route `good`) draws EVEN
+  and grades INCONCLUSIVE, "render lag". How often the two rules differ, over 1500 random SR rosters
+  per shape, scored offline with the route's own `_compute` and a Python copy of the margin rule:
+  195 at 5 v 5, 321 at 5 v 1, 249 at 3 v 2, 124 at 1 v 1 (8 to 21 percent; random rosters, not
+  real drafts).
+  (3) PREDICATE AMENDED before any lobby: the tier is tied to the chain totals, not to `route.tier`.
+  With ally total A and enemy total E from the bundle's `route` (`ally_total_cc_seconds`,
+  `enemy_total_cc_seconds`), the drawn tier must be `bad` iff E > A + 0.3, `good` iff A > E + 0.3, else
+  `warn`; every other clause stands. Until the tool is fixed (filed as S144-G-217): when the ONLY gap
+  printed is "rendered tier / seconds differ from the route body", compare the two drawn seconds with A
+  and E (within 0.05 s) and the drawn tier with this rule by hand from the saved bundle. Both hold = PASS
+  by the amended predicate, recorded with A, E, the drawn tier and `route.tier`. Either misses = capture
+  again, as before.
 - **G1-04** (was A4 + QA24) LOBBY1 top-8 friend-invite live verify (`b9cb0092`) + the QA24 non-friend
   invite path end-to-end + the operator-reported defect that inviting others does not send unless the
   confirm dialog is accepted. BLOCKED ON: a real invite target / second account. SOURCE:
@@ -8983,6 +9029,15 @@ Ids `LX-nn` map to the RM rows in `BACKLOG.md` "External-lift intake".
   overwrites each before the 1 s poll) leaves no trace in any source above. Never record a
   value read from the probing shell's own environment: that is a fact about the probe, not
   about RC.
+  RE-CHECK (s144 gated c303, 2026-12-19 at idle, read-only, source read at `755f9a3211`; NOT a tick).
+  The "no agent runs now" and "behaviour-preserving" readings above have aged. The launcher is
+  `running` / `owned` / `dev` and its `lcu_agent` entry is `running`, `started` 2026-12-19T16:46:08Z
+  (status file only; do the pid tie at the drain). Two later commits DO change behaviour, and that
+  agent started after both: `3f74d832c6` (`lcu/snapshot_shape.py`: only a positive 64-bit integer is a
+  game id) and `ace9d413e6` (`lcu/draft_log.py`: ids must be whole numbers, text fields are ASCII words
+  of at most 32 characters else '', and a session with more than 128 actions or groups stores nothing).
+  By reading, a well-formed SR draft is stored as before, so no predicate changes. `draft_log` is still
+  absent from the live DB, so the first drain's `tape_baseline.table_present=false` clause still holds.
   PROBE (from the main checkout; queue a ranked or normal DRAFT game, SR):
   (a) BEFORE entering the queue, start the tape:
   `mkdir -p ops/runtime/lx01; python tools/gated_lx01_draft_check.py tape --out
