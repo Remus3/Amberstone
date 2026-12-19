@@ -10130,3 +10130,12 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE: on the Home card the Survival tag still reads "Gank Prone" in ARAM and Arena, where nobody ganks (S144-U-1083).
 - Guard: tests/snapshot_panels/test_gpi_tips_fit_the_mode_s144u1082.py, graded by the real scorer and read off the page.
 - Reverses if: Riot brings wards, side lanes or neutral objectives to ARAM or Arena.
+
+### S144-U-1083 (s144 uiux cycle 1001, 2026-12-19) - the Home card's red Survival tag fits the map
+
+- Defect: the Home player-snapshot card names the window's weakest axis in red, and for Survival it said "Gank Prone" in every mode. ARAM and Arena have no jungler, so nobody was ganked there. Measured on the stored games, one 24 h window ending at each and graded against the mode's full history: 493 of 2004 ARAM windows and 52 of 159 Arena windows carried the tag.
+- Fix, dashboard/routes_player_snapshot.py _MODE_TAG_WORDS: in ARAM and Arena the weak Survival tag reads "Dies Often", which is what the axis measures (deaths per minute against the player's own games). It is as long as the old tag, 10 characters.
+- Ruling: the Rift keeps "Gank Prone" (118 of 634 windows). Every other word, the scores, the dial and the bars do not change.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old route against the new on one Rift, two ARAM and one Arena profile): only the tag's word differs. STRUCTURE - card, tag row neighbours and radar keep their boxes, no sideways scroll. TYPOGRAPHY - tags 16 px, not cut. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_home_survival_tag_fits_the_mode_s144u1083.py, graded by the real scorer and read off the page. tests/snapshot_panels/test_player_snapshot_tag_rows_s144u732.py now draws the per-mode words too.
+- Reverses if: Riot brings a jungler role to ARAM or Arena, or the operator wants one wording in every mode.
