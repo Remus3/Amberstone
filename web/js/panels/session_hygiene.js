@@ -285,6 +285,24 @@ function sessionHygieneHtml(payload) {
   );
 }
 
+// S144-U-1099: the card before its first answer. Its body is the card of a
+// store with no games, which the stylesheet hides and which only keeps the
+// room, so nothing below the card moves when the answer lands. The two numbers
+// only give the last line its usual length; they are never shown.
+const _NO_DATA = {
+  n: 1000, overall_wr: 0.5,
+  readiness: {
+    factors: ['session_position', 'rust', 'hour', 'weekday']
+      .map((factor) => ({ factor })),
+  },
+  wr_by_session_position: [{ position: 1 }],
+};
+function waitingHtml() {
+  const head = '<div class="session-card-head">SHOULD I QUEUE</div>';
+  return sessionHygieneHtml(_NO_DATA)
+    .replace(head, `${head}<div class="sh-wait">loading...</div>`);
+}
+
 // S144-U-424: the repaint key is the painted card, so a refetch that moves
 // only a shown value (the baseline, a tilt bar, a note, the basis, a flag
 // line, a factor count) repaints instead of leaving the stale text up.
@@ -308,6 +326,11 @@ export function renderSessionHygiene() {
   if (!mount) return;
   const now = Date.now();
   if (_cache && (now - _ts) < _TTL_MS) { _paint(mount, _cache); return; }
+  if (mount.hidden) {
+    mount.innerHTML = waitingHtml();
+    mount.setAttribute('aria-busy', 'true');
+    mount.hidden = false;
+  }
   // ?ui_mock=1 audit path: the Session view's mock fixture carries, under
   // `session_hygiene`, what core.session_hygiene computes for the fixture's
   // own six games (S144-U-469); the UNKNOWN branch (Y-04) is driven by the
@@ -335,12 +358,14 @@ function _paint(mount, data) {
   if (sig === _sig) return;
   _sig = sig;
   mount.hidden = false;
+  mount.removeAttribute('aria-busy');
   mount.innerHTML = sig;
 }
 
 function _degraded(mount) {
   _sig = '';
   mount.hidden = false;
+  mount.removeAttribute('aria-busy');
   mount.innerHTML = '<div class="session-card-head">SHOULD I QUEUE</div>' +
     '<div class="sh-empty">Session readiness unavailable.</div>';
 }

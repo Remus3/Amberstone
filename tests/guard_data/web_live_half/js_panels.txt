@@ -117,7 +117,7 @@ b1b54bd1aad79f870e68563bd0bd453e67b8c4e4e79e8fe59ff09ececfb76e03  web/js/panels/
 
 36090bbdbe1770602e0e3c8af8c090b2622cb8d8384b91e457f8b0ef074903df  web/js/panels/screen_read.js
 
-b07368128e679af6dde1ed95f3eb3ae50151ccf73cd30488f47fdaa42cccfcec  web/js/panels/session_hygiene.js
+eef0e91593ecba81aa4239d97013d4ca029a0e16e4c66444bd55e62a500a9ff7  web/js/panels/session_hygiene.js
 
 12f80a615c226fc9ada576082a54cbd95589ecaebd44a9a15879217cdce83272  web/js/panels/snowball_elasticity.js
 

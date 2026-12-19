@@ -5,6 +5,17 @@
 
 #session-hygiene-card[hidden] { display: none; }
 
+/* S144-U-1099: until the first answer the card is drawn with no data in it,
+ * for its room, and only its head and this line show. */
+#session-hygiene-card[aria-busy="true"] > :not(.session-card-head, .sh-wait) {
+  visibility: hidden;
+}
+#session-hygiene-card .sh-wait {
+  position: absolute;
+  font-size: var(--fs-sm);
+  color: var(--dim);
+}
+
 /* S144-U-196: the score and its two chips wrap when the card is narrower
  * than the three of them (256 px with the gaps). Unwrapped, this head was
  * the widest min-content in the Session grid, so at 320 px every card grew

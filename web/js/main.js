@@ -2364,7 +2364,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           .then((r) => (r && r.ok ? r.json() : releaseBody(r)));
     promise
       .then((d) => {
-        if (!d) return;
+        if (!d) return _sessionTrendGiveUp();
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
         // S144-U-463: dashboard/builders.py `_agg_session` sends the labels
         // and KDA as text, games as an integer, avg_kda as a number and the
@@ -2449,7 +2449,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         // R30 page-4: tilt/fatigue trend from the same matches (grade order).
         _renderSessionTrend(d.matches || [], d.time_played_s | 0);
       })
-      .catch(() => {});
+      .catch(_sessionTrendGiveUp);
+  }
+  // S144-U-1099: a first answer that fails gives the trend's kept room back; a
+  // trend already on the page stays.
+  function _sessionTrendGiveUp() {
+    const wrap = document.getElementById("session-trend");
+    if (wrap && wrap.hasAttribute("aria-busy")) { wrap.hidden = true; wrap.removeAttribute("aria-busy"); }
   }
 
   // R30 page-4 design review: session tilt/fatigue trend. gemini's job for
@@ -2475,6 +2481,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const textEl = document.getElementById("session-trend-text");
     const strip = document.getElementById("session-trend-strip");
     if (!wrap || !labelEl || !textEl || !strip) return;
+    wrap.removeAttribute("aria-busy");
     // matches arrive newest-first; chronological = oldest-first.
     const chrono = (Array.isArray(matches) ? matches.slice().reverse() : []);
     const graded = chrono

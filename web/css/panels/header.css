@@ -2601,7 +2601,9 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .session-trend-strip {
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center;
+  min-height: 24px;
 }
+.session-trend[aria-busy] .session-trend-text { color: var(--dim); }
 .session-trend-chip {
   min-width: 24px; height: 24px; padding: 0 var(--space-1);
   display: flex; align-items: center; justify-content: center;
@@ -2639,6 +2641,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * card the full width. 1920 desktop keeps the 2-up grid. */
 @media (max-width: 1200px) {
   .session-grid { grid-template-columns: 1fr; }
+  .session-trend-text { flex-basis: 100%; font-size: var(--fs-sm); }
 }
 .session-card {
   /* hx-card tactical frame: card body surface + gold corner brackets. */

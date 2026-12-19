@@ -90,12 +90,13 @@ _CARDS = {
     },
 }
 
-# What the card shows: "hidden", "degraded" (its "... unavailable." line),
+# What the card shows: "hidden", "loading" (S144-U-1099), "degraded" (its "... unavailable." line),
 # "good" (the painted card's caption) or "other".
 _PAINT = """([mount, caption]) => {
   const h = document.getElementById(mount);
   if (!h) return 'absent';
   if (h.hidden) return 'hidden';
+  if (h.getAttribute('aria-busy') === 'true') return 'loading';
   if (/unavailable/.test(h.textContent)) return 'degraded';
   if (h.querySelector(caption)) return 'good';
   return 'other';
@@ -199,7 +200,8 @@ def test_a_failed_or_hung_first_answer_is_held_off(
     assert reads[1][0] == 1, (
         f"{case}: asked again inside the 15 s window: {reads}")
     # A failed answer still says so at once; a hung one is not yet failed.
-    want = "hidden" if case[1] == "hang" else "degraded"
+    waiting = "loading" if case[0] == "hygiene" else "hidden"
+    want = waiting if case[1] == "hang" else "degraded"
     assert reads[1][1] == want, (case, reads)
 
 

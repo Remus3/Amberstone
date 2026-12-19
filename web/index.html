@@ -1201,11 +1201,12 @@
              (oldest->newest) + a verdict (cooling off / heating up / steady,
              fatigue-flagged on long declining sessions), derived from
              d.matches already in hand by _renderSessionTrend. Hidden for
-             <2 graded games (small-sample). -->
-        <div class="session-trend" id="session-trend" data-kind="" hidden>
+             <2 graded games (small-sample). S144-U-1099: drawn busy, so its
+             room is kept until the first answer. -->
+        <div class="session-trend" id="session-trend" data-kind="" aria-busy="true">
           <div class="session-trend-head">
             <span class="session-trend-label" id="session-trend-label">Session trend</span>
-            <span class="session-trend-text" id="session-trend-text"></span>
+            <span class="session-trend-text" id="session-trend-text">loading...</span>
           </div>
           <ol class="session-trend-strip" id="session-trend-strip"
               aria-label="Grade by game order, oldest to newest"></ol>

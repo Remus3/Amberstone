@@ -10270,3 +10270,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not covered: at 800 px the longest hero line wraps and moves the page 24 px, and at 480 px and under the rows wrap past the kept room (S144-U-1096).
 - Guard: tests/snapshot_panels/test_home_columns_keep_their_width_s144u1097.py. The 1920 and 923 week columns pinned in test_home_narrow_reflow.py moved with this.
 - Reverses if: the page is served with the day's summary already in it, or real weeks are measured wider than 590 px often.
+
+### S144-U-1099 (s144 uiux cycle 1014, 2026-12-19) - the Session cards keep their place as the view loads
+
+- Source: a scan of 18 mock views at 1920x920 with the first answers held back, reading Chromium's layout-shift entries. On Session, SHOULD I QUEUE and the session trend stand above everything else and both were hidden until their request answered, so OVERVIEW, PERFORMANCE and the lists dropped 540 px on every load.
+- Fix: SHOULD I QUEUE is drawn at once as the card of a store with no games, hidden but for its head and "loading..." (web/js/panels/session_hygiene.js, session_hygiene.css), so its room is the room of the real card at any width and in any font. The trend is authored the same way (web/index.html, aria-busy), and its strip is at least one chip tall.
+- At 1200 px and under the trend sentence has a row of its own at 18 px (it was 22 px beside the label). Before, the longer sentences wrapped there and the card was one to three lines tall, depending on the verdict.
+- Ruling: a session with fewer than two graded games, and a first summary that fails, drop the trend, so the cards under it move up once. Before, they did not move in those two cases. A later summary that fails keeps the trend on the page. A first readiness answer that fails shrinks its card to the "unavailable" line, as before.
+- 5-phase audit (headless, 9 sizes from 1920x920 to 320x800, waiting and answered, 1920 and 923 also in forced colours): STRUCTURE - the two cards, OVERVIEW and PERFORMANCE keep place and size from 860 to 1920; no sideways scroll, nothing cut. TYPOGRAPHY - none under 16 px. HIT-TARGETS - none added. ASCII - none added. HIERARCHY - the heads stay lit, the two lines are in the dim text colour, and they take the system text colour in Windows High Contrast.
+- Not covered: at 600 px and under the date line, the trend sentence and the factor notes wrap, so the view still grows there (41 px at 600). REPLAYED CHAMPIONS is authored drawn and is dropped when no champion was played twice, so MATCHES still moves once then. A readiness answer with two or more flags is taller by a line for each.
+- FUTURE (S144-U-1100): the same scan found the Post Game Review (its tabbed part drops about 570 px), the Lobby (220 px) and SR Champ Select (128 px) moving as they load.
+- Guard: tests/snapshot_panels/test_session_keeps_its_place_s144u1099.py. The hung-answer case in test_session_cards_retry_s144u634.py now reads "loading", and test_hidden_display_contract.py names the trend, which is no longer authored hidden.
+- Reverses if: the page is served with the session's answers already in it.
