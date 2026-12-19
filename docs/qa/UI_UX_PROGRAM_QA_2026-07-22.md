@@ -10172,3 +10172,12 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE: the dial still counts those axes as 0 in the game's grade, and the bars left still compare with a mid laner's medians (S144-U-1080).
 - Guard: tests/snapshot_panels/test_pgr_bars_fit_the_mode_s144u1087.py, graded by the real scorer and read off the page, and one new case in web/js/panels/pgr_snapshot_ungraded_axis.test.mjs.
 - Reverses if: Riot brings wards to ARAM, or wards, waves or neutral objectives to Arena, or the rubric gains medians for those modes.
+
+### S144-U-1088 (s144 uiux cycle 1005, 2026-12-19) - the review shows one game, never two
+
+- Defect: the Post Game Review asks /api/last-match for the newest game, then /api/post-game-rubric for its grade, and neither request knew a newer one had been sent. At the end of a game the page asks twice, ten seconds apart. Reproduced headless with the answers held back: a slow grade for the game before painted over the new game's grade, and a slow failure blanked it; a slow review put the game before back on the page; and until the new grade came, the old game's grade, tags and bars stood under the new champion.
+- Fix, web/js/panels/last_match.js: each request carries a generation. A grade paints only for the newest render, the rule the win probability chart already has (S144-T-1828). A review paints unless a newer one is already on the page, so a good answer still lands when the newer request fails.
+- Ruling: while the grade of another game is on its way the snapshot card reads "loading...", as the Home card does on a tab switch (S144-U-1001). It keeps the graded card's height, so nothing moves. A repaint of the same game keeps its grade on screen.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, the old script against the new, graded and waiting): STRUCTURE - with a grade on screen every box is the same as before, and while the card waits every box on the page is where it is once the grade lands. No sideways scroll. TYPOGRAPHY - "loading..." is 18 px and not cut, nothing in the card is under 16 px. HIT-TARGETS - View Profile 42 px tall, and a waiting card has nothing to click or focus. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_pgr_late_answer_never_repaints_s144u1088.py. It holds each answer back, so the order is chosen, not raced.
+- Reverses if: the review and its grade come in one answer.

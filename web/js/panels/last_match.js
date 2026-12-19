@@ -162,6 +162,17 @@ let _lastData = null;
 // an empty state), so a failed live fetch knows whether the view still
 // shows the index.html "loading..." placeholder.
 let _lmPainted = false;
+// S144-U-1088: request generations. A /api/last-match answer renders unless a
+// newer request's answer already has (_reviewShown), so a good answer still
+// lands when the newer request fails. Only the newest render's grade may paint
+// the snapshot card. So a slow answer for the game before never lands on the
+// new one. _gradeFor is the match id whose grade the card shows, null when it
+// shows none.
+// Guard: tests/snapshot_panels/test_pgr_late_answer_never_repaints_s144u1088.py.
+let _reviewGen = 0;
+let _reviewShown = 0;
+let _gradeGen = 0;
+let _gradeFor = null;
 
 // s-PGR-S2 (#9 augments): id -> {name, icon_url, rarity} from
 // /api/dictionary/augments (the patch-versioned cherry_augments
@@ -516,6 +527,7 @@ export function fetchAndRenderLastMatch() {
   try { _b = parseInt(localStorage.getItem("rc-pgr-baseline") || "20", 10); } catch (_) {}
   if (isNaN(_b)) _b = 20;
   _b = Math.max(5, Math.min(50, _b));
+  const gen = ++_reviewGen;
   // Item 183 + C3: UI scale v2.1 audit ritual short-circuit. When the
   // dev mock toggle is on AND ?mode=sr|aram|arena|tft|brawl is present, render the
   // local fixture instead of the live /api/last-match feed - so pages
@@ -526,20 +538,27 @@ export function fetchAndRenderLastMatch() {
     if (mockUrl) {
       _lmMockLoad(mockUrl)
         .then((data) => {
-          if (data) renderLastMatch(data);
-          else _liveFetch(_b);
+          if (data) _renderAnswer(data, gen);
+          else _liveFetch(_b, gen);
         });
       return;
     }
   }
-  _liveFetch(_b);
+  _liveFetch(_b, gen);
 }
 
-function _liveFetch(_b) {
+function _renderAnswer(data, gen) {
+  if (gen < _reviewShown) return;
+  _reviewShown = gen;
+  renderLastMatch(data);
+}
+
+function _liveFetch(_b, gen) {
   fetch(`/api/last-match?baseline=${_b}`, { headers: { "Accept": "application/json" } })
     .then((r) => r.json())
-    .then((data) => renderLastMatch(data))
+    .then((data) => _renderAnswer(data, gen))
     .catch((err) => {
+      if (gen !== _reviewGen) return;
       // Surface in console; leave any pre-existing rendered state in place.
       // S144-U-944: with nothing painted yet (a refused connection or a body
       // that is not JSON on the first visit) the view would read
@@ -554,6 +573,7 @@ function _liveFetch(_b) {
 function renderLastMatch(data) {
   _lastData = data;
   _lmPainted = true;
+  _gradeGen += 1;
   // RM-616 / s134 QA D4: the newest game was TFT - render its own card and
   // hide the LoL body, instead of a stale other-mode match.
   if (data && data.found && data.kind === "tft") {
@@ -1206,13 +1226,23 @@ function _setHeroRoleGrade(m) {
     if (valueEl) valueEl.textContent = "-";
     if (tierEl)  tierEl.textContent = "-";
     _setRubricComponents(null);
+    _gradeFor = null;
     if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
     return;
+  }
+  // S144-U-1088: another game's grade never stands under this one while its
+  // own is on the way; a repaint of the same game keeps the grade it has.
+  const gen = _gradeGen;
+  if (cardEl && _gradeFor !== matchId) {
+    _gradeFor = null;
+    renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel("loading..."));
   }
   const url = `/api/post-game-rubric?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { "Accept": "application/json" } })
     .then((r) => r.json())
     .then((data) => {
+      if (gen !== _gradeGen) return;
+      _gradeFor = matchId;
       if (!data || !data.ok) {
         _setRubricComponents(null);
         if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
@@ -1229,6 +1259,8 @@ function _setHeroRoleGrade(m) {
       if (cardEl) renderPlayerSnapshot(cardEl, _buildPgrSnapshotModel(m, data));
     })
     .catch((err) => {
+      if (gen !== _gradeGen) return;
+      _gradeFor = matchId;
       try { console.warn("[post-game-rubric] fetch failed:", err); } catch (_) {}
       _setRubricComponents(null);
       if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
@@ -1325,11 +1357,11 @@ function _pgrInferMode(m) {
 // (see player_snapshot.js's model contract docstring) so the card's
 // existing empty-state rendering (the "-" sentinel, reserved height)
 // applies unchanged.
-function _emptyPgrSnapshotModel() {
+function _emptyPgrSnapshotModel(label = "No grade yet") {
   return {
     header: { name: null, rank_tier: null, rank_lp: null, level: null,
               streak: null, champion_id: null, result: null },
-    dial: { value: 0, band: "poor", label: "No grade yet" },
+    dial: { value: 0, band: "poor", label },
     minis: [], bars: [], tags: [],
     profile_ref: { mode: null, window: null, match_id: null },
     confidence: "insufficient", sample_n: 0, empty: true,
@@ -2356,6 +2388,7 @@ function _setEmptyState(errMsg) {
   });
   // Task 7 (spec 7.2): clear the player-snapshot card alongside the
   // legacy chips it folds in - no stale card on the no-data path.
+  _gradeFor = null;
   const snapshotCard = document.getElementById("pgr-snapshot-card");
   if (snapshotCard) renderPlayerSnapshot(snapshotCard, _emptyPgrSnapshotModel());
   ["lm-tc-ally-mvp", "lm-tc-enemy-mvp"].forEach((id) => {
