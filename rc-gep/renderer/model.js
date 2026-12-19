@@ -15,7 +15,8 @@
 
 // Overwolf desktop ad unit. The slot is a sized PLACEHOLDER only: no ad SDK is
 // loaded and no request is made (the window CSP sets connect-src 'none').
-export const AD_SLOT = Object.freeze({ width: 400, height: 300 });
+// 400x600 PROVISIONAL (RM-2154 Q1/Q5, pending operator confirm).
+export const AD_SLOT = Object.freeze({ width: 400, height: 600 });
 
 export const PAGES = Object.freeze(["home", "compbook", "review", "league-review", "about"]);
 

@@ -505,6 +505,43 @@ button, try/catch, `--force-cmp` test); privacy disclosure (c, site owner);
 installer terms and privacy acceptance step (d); DevRel links submission (e,
 operator).
 
+### 2d. s200 C10 operator-grant items (2026-12-19; RM-2154 Q1/Q5/Q6/Q7, s185 Q10/Q11)
+
+- AD SLOT SIZE (RM-2154 Q1 and Q5), PROVISIONAL: the desktop-window Overwolf
+  Ads slot is 400 x 600 (one of the sizes ow-electron allows; it fills the rail
+  gap). Adopted as a provisional default under the 2026-12-19 operator grant;
+  the operator confirms or changes it at the RM-2154 Q/A. Carriers:
+  `rc-gep/renderer/model.js` `AD_SLOT`, `rc-gep/renderer/app.css` `.ad-slot`,
+  `tests/test_amberstone_app_look_rm2154.py`, `rc-gep/test/renderer_model.test.mjs`.
+  Reverses if: the operator names another allowed size, or Overwolf's ad review
+  rejects 400 x 600 in the desktop window.
+- PLATFORM (s185 Q10): the app and the site say Windows only; the site makes no
+  macOS claim (`site/faq.html` "Which operating systems does it support?").
+- OPEN SOURCE (s185 Q11): the site says the source is open source under the
+  Apache License 2.0 (`site/faq.html`, `site/terms.html` license section), and
+  that Riot data, art and trademarks and other third-party material are not
+  covered. NOTICE gap, listed not resolved (nothing deleted): the tracked
+  third-party-origin payloads NOTICE does not name are `data/icons/**` (468
+  PNGs: champion, item, ARAM item, rune, spell and map icons, Riot art),
+  `web/icons/positions/*` and `web/icons/lobby/*`, `assets/wards/*`,
+  `tests/fixtures/vision_template/*` and `tests/fixtures/tft_cv_ocr/*` (game
+  frame crops), and the app captures in `site/assets/screenshots/*` (provenance
+  of any Riot art in them not measured). NOTICE names the Riot, CDragon and
+  Meraki data sources generally and the TFT icon cache, but not these paths.
+  Provenance of each was not measured here; the operator decides to add
+  NOTICE lines or relocate them. Covered: fonts in `atlas.html` (OFL-1.1,
+  `LICENSES/`), the lolmath and fixture captures, `data/` JSON sources.
+- rc-gep README (RM-2154 Q6): `rc-gep/README.md` now matches this spec: the
+  public desktop app, shipped as a separate artifact through Overwolf's
+  installer (ADR-021 D1), registering TFT 28164 / 28162, League 5426 and the
+  launcher 10902 (`end_game` only), Windows only.
+- ow-electron install (RM-2154 Q7): `@overwolf/ow-electron` 44.11.3 (npm, MIT
+  licence file; its runtime binary and the Overwolf GEP packages stay
+  Overwolf-proprietary and are never vendored) is installed in
+  `<sidecar>\RC\Tools\ow-electron-cli\`, outside the repo; `ow-electron
+  --version` printed `v44.11.3`. No login, account or API key was used; a real
+  window launch still needs the operator's Overwolf credentials.
+
 ## 3. Live-data mechanism (GEP) and the vision cutover
 
 Live TFT state comes from the Overwolf Game Events Provider (GEP), delivered

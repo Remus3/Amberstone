@@ -5,7 +5,7 @@
   win-rates, own data only) refuses a forbidden key at any depth.
 - rc-gep/renderer/: ASCII + LF only, a CSP that forbids every network
   connection, no ad SDK / remote script, the Riot disclaimer verbatim from the
-  spec, and the Overwolf Ads slot sized 400x300 in the desktop rail only.
+  spec, and the Overwolf Ads slot sized 400x600 (provisional, RM-2154 Q1/Q5) in the desktop rail only.
 - The rc-gep node tests for the renderer and the window factory pass (a real
   ES module import, not `node --check`); skipped only where node is absent.
 """
@@ -190,13 +190,13 @@ def test_riot_disclaimer_is_verbatim_from_the_spec():
     assert got == want
 
 
-def test_ad_slot_is_400x300_and_lives_in_the_desktop_rail():
+def test_ad_slot_is_400x600_and_lives_in_the_desktop_rail():
     model = (RENDERER / "model.js").read_text(encoding="ascii")
-    assert re.search(r"AD_SLOT = Object\.freeze\(\{ width: 400, height: 300 \}\)", model)
+    assert re.search(r"AD_SLOT = Object\.freeze\(\{ width: 400, height: 600 \}\)", model)
     css = (RENDERER / "app.css").read_text(encoding="ascii")
     block = css.split(".ad-slot {", 1)[1].split("}", 1)[0]
     assert "width: 400px" in block
-    assert "height: 300px" in block
+    assert "height: 600px" in block
 
 
 def test_rc_gep_renderer_and_window_node_tests_pass():

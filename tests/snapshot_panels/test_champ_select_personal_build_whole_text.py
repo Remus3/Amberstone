@@ -29,7 +29,10 @@ game data): a six-item usual build, the shape a finished SR game records.
 """
 import pytest
 
-from tests.snapshot_panels.conftest import _WS_STUB
+from tests.snapshot_panels.conftest import (
+    _WS_STUB,
+    LIVE_RERENDER_CHURN_JS,
+)
 
 _VPS = [(1920, 920), (1366, 768), (1280, 720), (920, 1280), (380, 800)]
 _IDS = [f"{w}x{h}" for w, h in _VPS]
@@ -97,7 +100,7 @@ _READ = """(state) => {
 }"""
 
 
-def _measure(mock_server, pw_browser, vp):
+def _measure(mock_server, pw_browser, vp, churn_ms=0):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
@@ -115,15 +118,24 @@ def _measure(mock_server, pw_browser, vp):
             "'#csv-personal-build .pbw-row').length === 5", timeout=10_000)
         page.add_style_tag(content=_SHEET)
         page.evaluate("() => document.fonts.ready")
+        if churn_ms:
+            page.evaluate(LIVE_RERENDER_CHURN_JS, churn_ms)
         out["served"] = page.evaluate(_READ, "served")
-        page.evaluate(
-            """async (p) => {
+        # RM-2228: paint and read in ONE task. The live champ-select loop
+        # re-renders on its own clock (measured: a render 113 ms after a
+        # hand paint hides the card, the cache _resetPersonalBuild emptied
+        # has no payload, then the refetch repaints the served 5-row
+        # payload), so a read in a later call saw the served rows hidden or
+        # painted over on a slow CI shard. Nothing can interleave between
+        # the paint and the read after the import has resolved.
+        out["long"] = page.evaluate(
+            """async ([p, read, state]) => {
               const m = await import('/js/panels/personal_build.js');
               m._resetPersonalBuild();
               m.renderPersonalBuild(
                 document.getElementById('csv-personal-build'), p);
-            }""", _LONG)
-        out["long"] = page.evaluate(_READ, "long")
+              return (0, eval)(read)(state);
+            }""", [_LONG, _READ, "long"])
     finally:
         page.close()
         ctx.close()
@@ -179,3 +191,18 @@ def test_personal_build_rows_keep_their_columns(
         assert len({round(r["item"], 1) for r in rows}) == 1, (state, rows)
         assert {round(r["bar"]) for r in rows} == {72}, (state, rows)
         assert {round(r["lift"]) for r in rows} == {32}, (state, rows)
+
+
+def test_personal_build_card_read_survives_a_live_rerender(
+        mock_server, pw_browser):
+    # RM-2228: the live champ-select loop re-renders on its own clock (a
+    # fetch or description cache landing), and a render with no cached
+    # payload for the champion HIDES this card. The test paints the long
+    # payload by hand, so a read in a later call lost to a re-render on a
+    # slow CI shard (every row 0, hidden true). Re-render the view every
+    # 20 ms and the long card must still read whole.
+    got = _measure(mock_server, pw_browser, (1280, 720), churn_ms=20)["long"]
+    assert not got["hidden"]
+    assert len(got["rows"]) == _ROWS["long"], got["rows"]
+    assert {round(r["bar"]) for r in got["rows"]} == {72}, got["rows"]
+    assert {round(r["lift"]) for r in got["rows"]} == {32}, got["rows"]

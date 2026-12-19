@@ -11,7 +11,7 @@ These Terms of Service and End-User License Agreement (the "Terms") govern your 
 License to use Amberstone
 -------------------------
 
-Subject to these Terms, you are granted a personal, non-exclusive, non-transferable, revocable license to install and use Amberstone for your own, non-commercial use. You may not copy, modify, reverse engineer, distribute, sell, or create derivative works from the app except as permitted by law. The app is distributed through Overwolf, and your installation and use are also subject to Overwolf's terms.
+Subject to these Terms, you are granted a personal, non-exclusive, non-transferable, revocable license to install and use Amberstone for your own, non-commercial use. You may not copy, modify, reverse engineer, distribute, sell, or create derivative works from the app except as permitted by law. The app is distributed through Overwolf, and your installation and use are also subject to Overwolf's terms. Amberstone's source code is separately published under the Apache License 2.0; these Terms govern the app as distributed through Overwolf and do not limit the rights that license gives you in that source code.
 
 Riot Games and third-party services
 -----------------------------------

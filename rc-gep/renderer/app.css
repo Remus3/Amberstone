@@ -645,10 +645,11 @@ h1, h2, h3, h4, p { margin: 0; }
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+/* 400x600 PROVISIONAL (RM-2154 Q1/Q5, pending operator confirm). */
 .ad-slot {
   flex: none;
   width: 400px;
-  height: 300px;
+  height: 600px;
   display: flex;
   flex-direction: column;
   align-items: center;
