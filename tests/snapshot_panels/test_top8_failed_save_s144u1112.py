@@ -74,7 +74,7 @@ class _Saves(_Page):
         self.page.wait_for_timeout(100)
 
 
-@pytest.mark.parametrize("status,body", [
+@pytest.mark.parametrize(("status", "body"), [
     (500, {"error": "x"}), (200, {"ok": True}), (None, None),
 ], ids=["500", "no-list", "no-answer"])
 def test_a_failed_save_says_so_and_is_sent_again(

@@ -183,7 +183,7 @@ def test_a_waiting_list_claims_nothing(mock_server, pw_browser):
 
 
 @pytest.mark.parametrize("size", _SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
-@pytest.mark.parametrize("status,duo,says", [
+@pytest.mark.parametrize(("status", "duo", "says"), [
     (500, None, "duo picks unavailable right now"),
     (200, {"ok": True, "top_row": [], "bottom_row": []}, "no duo picks yet"),
 ], ids=["failed", "empty"])
@@ -198,7 +198,7 @@ def test_duo_picks_without_rows_keep_their_room(
         _same(after, before)
 
 
-@pytest.mark.parametrize("status,mains,says", [
+@pytest.mark.parametrize(("status", "mains", "says"), [
     (500, None, "Main champions unavailable."),
     (200, [], "no main champions yet"),
 ], ids=["failed", "empty"])

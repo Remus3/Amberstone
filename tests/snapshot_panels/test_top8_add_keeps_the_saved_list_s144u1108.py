@@ -110,7 +110,7 @@ def test_an_add_waits_for_the_saved_list(mock_server, pw_browser):
         assert view.alerts == []
 
 
-@pytest.mark.parametrize("status,body", [
+@pytest.mark.parametrize(("status", "body"), [
     (503, {"error": "x"}), (200, {"ok": True})], ids=["503", "no-list"])
 def test_a_failed_read_saves_nothing_and_is_asked_again(
         mock_server, pw_browser, status, body):
