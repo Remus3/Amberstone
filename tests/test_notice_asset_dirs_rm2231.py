@@ -69,6 +69,9 @@ UNREVIEWED_RASTER_DIRS = frozenset({
     "ops/audit",
 })
 
+# The cap on UNREVIEWED_RASTER_DIRS: pinned so "only shrinks" is enforced, not a comment.
+_MAX_UNREVIEWED = 4
+
 # 458 + 6 + 1 + 3 + 2 + 8 + 8 + 8 + 8 + 1 + 1 = 504 measured; a floor well below it.
 _MIN_TRACKED_RASTER = 400
 
@@ -147,3 +150,12 @@ def test_every_raster_dir_is_classified(counts: Counter) -> None:
 def test_unreviewed_set_has_no_stale_entries(counts: Counter) -> None:
     gone = sorted(d for d in UNREVIEWED_RASTER_DIRS if _under(counts, d) == 0)
     assert not gone, f"UNREVIEWED_RASTER_DIRS names directories with no raster: {gone}"
+
+
+def test_unreviewed_set_only_shrinks() -> None:
+    assert len(UNREVIEWED_RASTER_DIRS) <= _MAX_UNREVIEWED, (
+        f"UNREVIEWED_RASTER_DIRS has {len(UNREVIEWED_RASTER_DIRS)} entries, cap "
+        f"{_MAX_UNREVIEWED}: the set may only shrink. Adding a directory means "
+        "measuring its provenance and classifying it, not appending it here. "
+        "Lower the cap when an entry is classified."
+    )
