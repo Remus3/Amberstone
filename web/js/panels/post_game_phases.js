@@ -7,10 +7,10 @@
  *
  * The panel mounts inside #lm-wpa-wrap which lives under the AI
  * Analysis tab of the Last Match (Post Game Review) view (s220 S4
- * reframe; pre-S4 it was the Timeline tab). Stays hidden until a
- * non-empty response lands - the route fails-soft to ok=false on
- * matches without timeline coverage (event modes, very old matches,
- * pre-Match-V5 imports), in which case the panel stays out of the way.
+ * reframe; pre-S4 it was the Timeline tab). It holds its room and reads
+ * "loading..." until the first answer (waitPhases) - the route fails-soft
+ * to ok=false on matches without timeline coverage (event modes, very old
+ * matches, pre-Match-V5 imports), and then the panel leaves the page.
  *
  * Card layout per phase:
  *   [#1] [game_time]  EVENT TYPE  +X.X% wpa
@@ -244,6 +244,19 @@ export function fetchAndRenderPhases(matchId, operatorTeam) {
       try { console.warn("[post-game-phases] fetch failed:", err); } catch (_) {}
       renderPhases(_kept ? _kept.data : { ok: false }, operatorTeam);
     });
+}
+
+/**
+ * S144-U-1101: the list before its first answer, a full one that is hidden
+ * but for its title and "loading..." (pgr_winprob.css, aria-busy), so the
+ * parts under it do not drop when the answer lands.
+ */
+export function waitPhases() {
+  const row = { type: "CHAMPION_KILL", game_time: 0, wpa: 0, prob_before: 0.5,
+                prob_after: 0.5, actor_team: 100 };
+  renderPhases({ ok: true, top_phases: [row, row, row], event_count: 0 }, 100);
+  const wrap = document.getElementById("lm-wpa-wrap");
+  if (wrap) wrap.ariaBusy = "true";
 }
 
 /**

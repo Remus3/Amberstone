@@ -36,14 +36,14 @@ import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
 import { requestView } from '../lib/state.js';
 // s220 PGR S2: phases-that-mattered (WPA decomposition of the timeline).
-import { fetchAndRenderPhases, clearPhases } from './post_game_phases.js';
+import { fetchAndRenderPhases, clearPhases, waitPhases } from './post_game_phases.js';
 import { matchFamily } from '../lib/match_family.js';
 // Item 275 PGR S2: "your build, graded by your career" - career item-WPA
 // + skill-WPA chips on this match's actual loadout.
 import { renderPgrBuildWpa, waitPgrBuildWpa } from './pgr_build_wpa.js';
 // PGR reframe S3: win-prob "phases that mattered" graph (inline SVG of the
 // team win-probability curve over game time). Consumes /api/post-game-wpa.
-import { renderPgrWinprob, clearWinprob } from './pgr_winprob.js';
+import { renderPgrWinprob, clearWinprob, waitWinprob } from './pgr_winprob.js';
 // PGR reframe S4: lane / role comparison (operator vs same-role enemy,
 // final stats). Consumes the /api/last-match roster already in hand.
 import { renderPgrLaneCompare } from './pgr_lane_compare.js';
@@ -571,6 +571,9 @@ function _showWaiting() {
   _renderRankCompare(rank ? rank.value : "");
   waitPgrBuildWpa();
   waitPgrLoadout();
+  // S144-U-1101: and the two panels above the AI Analysis lists.
+  waitPhases();
+  waitWinprob();
 }
 
 function _renderAnswer(data, gen) {
@@ -2446,6 +2449,8 @@ function _setEmptyState(errMsg) {
   _setTakeaway(null);
   renderPgrBuildWpa(null);
   renderPgrLoadout(null);
+  clearPhases();
+  clearWinprob();
   ["lm-tc-ally-mvp", "lm-tc-enemy-mvp"].forEach((id) => {
     const c = document.getElementById(id);
     if (c) { c.hidden = true; c.dataset.kind = ""; c.innerHTML = ""; }

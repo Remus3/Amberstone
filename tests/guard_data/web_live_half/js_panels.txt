@@ -57,7 +57,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 6467e2723896943d467f900bc7d92737b5183cc4860b6d500436b537dfa783f3  web/js/panels/item_build.js
 
-1318bbd9759e9f68248cdd0147c8fe7b001ac63afb60712830f169a110ff1191  web/js/panels/last_match.js
+934e490f42d460c4b55b25ce07170f1ac254eece3bfa51d11a12116128fa9465  web/js/panels/last_match.js
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
@@ -95,7 +95,7 @@ eceb56442c8786084eb4cab6094904e4c543ea18667495655c318602d18a36f0  web/js/panels/
 
 76cf0338cb7921c0ca61c3e3d923121aa4664857ff9d74576cede3fad74a80ec  web/js/panels/pgr_loadout.js
 
-8c0d8da6014b308b923f01aa468b31e8865486ea8af73bb0573826ae958eacb2  web/js/panels/pgr_winprob.js
+4a08445e280b114b9bc3d61b5672cbb9a3210b97ddf5868bf452f3424552a61e  web/js/panels/pgr_winprob.js
 
 3704881a50e4a05245114beddc87e53101ac9a57b544091f168ef90cb4b997eb  web/js/panels/player_gpi.js
 
@@ -103,7 +103,7 @@ eceb56442c8786084eb4cab6094904e4c543ea18667495655c318602d18a36f0  web/js/panels/
 
 02030d06a1237e49399a4e94e8845732439b61609761f33cc4e52b21e8f4c8c7  web/js/panels/playstyle_labels.js
 
-5fa8981a1cf4e7fcd67f3b625a5815b89c1658c2c8f4e359ab707c7a210b8894  web/js/panels/post_game_phases.js
+65f4e0c784c5337c4a3ffa755c927a2aedfe5e08ad96204c030dec6478919abd  web/js/panels/post_game_phases.js
 
 ed562c1e615b733405417feb2a77d2b176b85349599709d3b0ecb770eb9da193  web/js/panels/replay_events.js
 

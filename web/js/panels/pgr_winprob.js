@@ -454,6 +454,17 @@ export function renderPgrWinprob(matchId, operatorTeam) {
     });
 }
 
+/** S144-U-1101: the graph before its first answer, a full card that is hidden
+ *  but for its title and "loading..." (pgr_winprob.css, aria-busy), so the
+ *  lists under it do not drop when the answer lands. */
+export function waitWinprob() {
+  const at = (game_time) => ({ game_time, prob_after: 0.5 });
+  renderWinprob({ ok: true, events: [at(0), at(60)], event_count: 10,
+                  model: "trained", model_version: 1 }, 100);
+  const mount = document.getElementById(MOUNT_ID);
+  if (mount) mount.ariaBusy = "true";
+}
+
 /** Hide the panel (non-SR modes / no timeline) and void any in-flight fetch. */
 export function clearWinprob() {
   _gen += 1;

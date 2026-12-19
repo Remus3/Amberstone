@@ -10296,3 +10296,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (S144-U-1101): inside the AI Analysis tab the win probability graph (about 277 px at 1920) and the phase list still push "What went right" down when they land.
 - Guard: tests/snapshot_panels/test_pgr_keeps_its_place_s144u1100.py.
 - Reverses if: the page is served with the review already in it.
+
+### S144-U-1101 (s144 uiux cycle 1016, 2026-12-19) - the AI Analysis tab keeps its place as its answers land
+
+- Defect: the phase list and the win probability graph stand above "What went right" and the two lists beside it, and both were hidden until /api/post-game-wpa answered. On a Summoner's Rift game with a timeline they take 486 px at 1920x920 and 515 px at 923x1280, so the lists dropped by that much on every first load.
+- Fix: until the first answer both are drawn with the room of their full selves and read "loading..." (web/js/panels/post_game_phases.js waitPhases, pgr_winprob.js waitWinprob, asked for by last_match.js _showWaiting). They are drawn by the code that draws the real ones and hidden by the rule S144-U-1090 already had, so no stylesheet changed.
+- Ruling: the room is kept before the mode is known. An ARAM or Arena game, a game with no timeline and a request that fails give the room back once, so their lists move up where they did not move before. Alternative: wait for the review to name an SR game, which moves the lists down once on every SR load instead.
+- A review that finds no game now also clears both panels. Before, they kept the graph of the game that was there.
+- 5-phase audit (headless, 12 sizes from 1920x920 to 320x800, waiting and answered, with and without a flagged moment; 1920 also in forced colours while waiting): STRUCTURE - both panels and the top of the lists keep their place from 800 to 1920; no sideways scroll, nothing cut. TYPOGRAPHY - "loading..." is 18 px; the 13 px line under the phase list is the recorded operator exception. HIT-TARGETS - none added. ASCII - none added. HIERARCHY - the titles stay lit, "loading..." is in the dim text colour, and in forced colours it takes the system text colour.
+- Not covered: at 923 px and under, a game with a moment flagged in game has one more legend entry on a line of its own (33 px; 52 px at 320). At 600 px and under the parts above the tabs still move the whole tab (S144-U-1100). A game with fewer than three ranked events has a shorter phase list.
+- Guard: tests/snapshot_panels/test_pgr_ai_tab_keeps_its_place_s144u1101.py.
+- Reverses if: the page is served with the review already in it, or most reviewed games are measured to have no timeline.
