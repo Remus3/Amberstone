@@ -63,10 +63,23 @@ def _close(srv, serve: threading.Thread) -> None:
     serve.join(timeout=2)
 
 
-def _handler(gate: threading.Event | None = None, boom: bool = False):
+def _wait_for(check, seconds: float = 10.0) -> bool:
+    """Whether ``check()`` came true within the (load-scaled) budget."""
+    deadline = time.monotonic() + fleet_test_guard.budget(seconds)
+    while not check():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def _handler(gate: threading.Event | None = None, boom: bool = False,
+             entered: threading.Event | None = None, late_s: float = 0.0):
     class H(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 (stdlib name)
             if self.path == "/block" and gate is not None:
+                if entered is not None:
+                    entered.set()
                 gate.wait(10)
             if self.path == "/boom" and boom:
                 raise RuntimeError("handler failure (test)")
@@ -75,6 +88,12 @@ def _handler(gate: threading.Event | None = None, boom: bool = False):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def finish(self) -> None:
+            # The client has its whole answer by now; the worker is not back
+            # at the queue until this returns.
+            super().finish()
+            time.sleep(late_s)
 
         def log_message(self, *a: object) -> None:
             pass
@@ -140,12 +159,14 @@ class WorkerPoolBehaviour(unittest.TestCase):
     def test_slow_request_does_not_serialize_a_fast_one(self) -> None:
         # S7 (tests/test_vision_server_threading_s7.py) on the pooled class.
         gate = threading.Event()
-        srv, port, serve = self._pool(_handler(gate), workers=4)
+        entered = threading.Event()
+        srv, port, serve = self._pool(_handler(gate, entered=entered), workers=4)
         try:
             blocked = threading.Thread(
                 target=lambda: _get(port, "/block", timeout=10), daemon=True)
             blocked.start()
-            time.sleep(0.1)
+            self.assertTrue(entered.wait(fleet_test_guard.budget(10)),
+                            "no worker ever took the slow request")
             t0 = time.monotonic()
             self.assertEqual(_get(port, "/fast"), 200)
             self.assertLess(time.monotonic() - t0, fleet_test_guard.budget(1.0))
@@ -156,15 +177,30 @@ class WorkerPoolBehaviour(unittest.TestCase):
             _close(srv, serve)
 
     def test_a_full_queue_drops_the_connection_instead_of_blocking(self) -> None:
+        self._assert_full_queue_drops(late_s=0.0)
+
+    def test_a_full_queue_drops_with_a_worker_slow_to_return(self) -> None:
+        # RM-2114: a worker answers its client BEFORE it goes back to the
+        # queue. On a loaded runner the last request got in between, found
+        # the slot still taken and was dropped - rightly - and the test read
+        # RemoteDisconnected. Always late here, so that order is certain.
+        self._assert_full_queue_drops(late_s=0.3)
+
+    def _assert_full_queue_drops(self, late_s: float) -> None:
         gate = threading.Event()
-        srv, port, serve = self._pool(_handler(gate), workers=1, queue_size=1)
+        entered = threading.Event()
+        srv, port, serve = self._pool(
+            _handler(gate, entered=entered, late_s=late_s),
+            workers=1, queue_size=1)
         try:
             occupy = threading.Thread(
                 target=lambda: _get(port, "/block", timeout=10), daemon=True)
             occupy.start()
-            time.sleep(0.2)                      # the one worker is now busy
+            self.assertTrue(entered.wait(fleet_test_guard.budget(10)),
+                            "the one worker never took the first request")
             queued = socket.create_connection(("127.0.0.1", port), timeout=2)
-            time.sleep(0.2)                      # ...and the one queue slot full
+            self.assertTrue(_wait_for(srv._queue.full),
+                            "the second connection never filled the one slot")
             dropped = socket.create_connection(("127.0.0.1", port), timeout=2)
             dropped.settimeout(2)
             try:
@@ -174,14 +210,17 @@ class WorkerPoolBehaviour(unittest.TestCase):
                 pass                             # a reset is a drop too
             finally:
                 dropped.close()
-            deadline = time.monotonic() + fleet_test_guard.budget(2)
-            while srv.dropped < 1 and time.monotonic() < deadline:
-                time.sleep(0.02)
+            self.assertTrue(_wait_for(lambda: srv.dropped >= 1))
             self.assertEqual(srv.dropped, 1)
             gate.set()
             occupy.join(timeout=5)
             queued.close()
+            # The first client has its answer, but the slot is free only once
+            # the worker is back and has taken the second connection out.
+            self.assertTrue(_wait_for(srv._queue.empty),
+                            "the worker never came back for the queued one")
             self.assertEqual(_get(port, "/fast"), 200)
+            self.assertEqual(srv.dropped, 1, "a request met a full queue")
         finally:
             gate.set()
             _close(srv, serve)
