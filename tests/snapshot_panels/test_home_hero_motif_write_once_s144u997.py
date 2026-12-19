@@ -52,7 +52,6 @@ from tests.snapshot_panels.conftest import _WS_STUB
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 _HOME = json.loads((ROOT / "web" / "data" / "ui_mock" / "home.json").read_text(encoding="utf-8"))
-_INDEX = re.compile(r"/data/(champions_index|champion_aliases)\.json")
 
 # Count the Home summary ticks: the interval is set with the named function.
 _TICKS = """(() => {
@@ -116,7 +115,8 @@ class _Home:
         page.add_init_script("try { localStorage.setItem('rc-home-mode-tab', 'ALL'); } catch (_) {}")
         page.on("pageerror", lambda err: self.errors.append(str(err)))
         if hold:
-            page.route(_INDEX, lambda route, _req: self.held.append(route))
+            page.route(re.compile(r"/data/(champions_index|champion_aliases)\.json"),
+                       lambda route, _req: self.held.append(route))
         if live:
             page.route(re.compile(r"/api/home/summary"), self._answer)
             url = "/#home"

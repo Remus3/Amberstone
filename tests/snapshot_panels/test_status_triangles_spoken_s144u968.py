@@ -107,7 +107,8 @@ def _open(pw_browser, mock_server, path, width=1920, height=920,
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
     if route:
-        page.route(*route)
+        tail, handler = route
+        page.route(f"**{tail}", handler)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.goto(mock_server.url + path, wait_until="domcontentloaded",
@@ -210,7 +211,7 @@ def test_champ_select_enemy_slots_speak_the_band(mock_server, pw_browser):
     ctx, page, errors = _open(
         pw_browser, mock_server, "/?ui_mock=1&mode=sr#champ-select",
         width=1920, height=1080,
-        route=("**/api/personal-vs*", _route_personal_vs))
+        route=("/api/personal-vs*", _route_personal_vs))
     try:
         page.wait_for_function(
             "(() => { const s = [...document.querySelectorAll("

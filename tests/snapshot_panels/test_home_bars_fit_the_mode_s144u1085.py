@@ -86,14 +86,14 @@ def _card(mock_server, pw_browser, mode, width, height, model):
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
-    def _answer(pattern, body):
-        page.route(pattern, lambda route: route.fulfill(
+    def _answer(path, body):
+        page.route(f"**{path}", lambda route: route.fulfill(
             status=200, content_type="application/json", body=body))
 
     home = HOME.read_text(encoding="utf-8")
-    _answer("**/data/ui_mock/home.json", home)
-    _answer("**/api/home/summary*", home)
-    _answer("**/api/player-snapshot*", json.dumps(model))
+    _answer("/data/ui_mock/home.json", home)
+    _answer("/api/home/summary*", home)
+    _answer("/api/player-snapshot*", json.dumps(model))
     try:
         page.goto(f"{mock_server.url}/?ui_mock=1#home",
                   wait_until="domcontentloaded", timeout=15_000)

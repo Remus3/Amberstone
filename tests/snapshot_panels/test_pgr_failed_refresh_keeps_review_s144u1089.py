@@ -132,9 +132,9 @@ _NO_GAME = {"found": False, "match": None, "history_count": 0}
 _STORE_BROKE = {**_NO_GAME, "error": "internal error - see logs"}
 # How each request can fail. The 5xx bodies are the routes' own.
 _FAILED = [503, 500, _REFUSED, _HTML]
-_REVIEW_ROUTE = "**/api/last-match*"
-_RUBRIC_ROUTE = "**/api/post-game-rubric*"
-_WPA_ROUTE = "**/api/post-game-wpa*"
+_REVIEW_ROUTE = "/api/last-match*"
+_RUBRIC_ROUTE = "/api/post-game-rubric*"
+_WPA_ROUTE = "/api/post-game-wpa*"
 
 
 class _Page:
@@ -173,7 +173,7 @@ class _Page:
                 route.fulfill(
                     status=how, content_type="application/json",
                     body=json.dumps({"ok": False, "error": "not available"}))
-        self.page.route(pattern, handler)
+        self.page.route(f"**{pattern}", handler)
 
     def __enter__(self):
         return self

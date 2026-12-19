@@ -80,12 +80,12 @@ def _open(browser, server, width, curve=None):
     ctx = browser.new_context(viewport={"width": width, "height": 900})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
-    for glob, answer in (("**/api/spike-curve*", curve or _CURVE),
-                         ("**/api/ds-sweep*", _SWEEP)):
+    for path, answer in (("/api/spike-curve*", curve or _CURVE),
+                         ("/api/ds-sweep*", _SWEEP)):
         def _serve(route, _request, body=json.dumps(answer)):
             route.fulfill(status=200, content_type="application/json",
                           body=body)
-        page.route(glob, _serve)
+        page.route(f"**{path}", _serve)
     page.goto(server.url + "/?ui_mock=1&mode=sr#active-match",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(_READY, timeout=10_000)

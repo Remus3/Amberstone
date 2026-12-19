@@ -50,7 +50,6 @@ _HOME = json.loads((ROOT / "web" / "data" / "ui_mock" / "home.json").read_text(e
 CARDS = "#home-recent-list .home-recent-card"
 # The champions index and the rename map ("renataglasc" -> "Renata") are
 # both held, so the first paint resolves neither name.
-_INDEX = re.compile(r"/data/(champions_index|champion_aliases)\.json")
 # A raw display name in a portrait URL (apostrophe or space) has no file.
 _RAW = re.compile(r"/img/champion/[^/?]*(%27|'|%20| )[^/?]*\.png")
 
@@ -123,7 +122,8 @@ class _Home:
         page.on("pageerror", lambda err: self.errors.append(str(err)))
         page.on("request", lambda r: self.reqs.append(r.url) if "/img/champion/" in r.url else None)
         if hold:
-            page.route(_INDEX, lambda route, _req: self.held.append(route))
+            page.route(re.compile(r"/data/(champions_index|champion_aliases)\.json"),
+                       lambda route, _req: self.held.append(route))
         page.route(re.compile(r"/img/champion/"), self._portrait)
         if live:
             page.route(re.compile(r"/api/home/summary"), self._answer)

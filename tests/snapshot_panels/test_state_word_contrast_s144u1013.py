@@ -39,7 +39,7 @@ _THEMES = ("hextech", "terminal", "ember", "bloodmoon", "moonlit", "arcane")
 _AA = 4.5
 # Home draws three rows per list, so the six letters take two loads.
 _GRADES = (("S", "A", "B"), ("C", "D", "F"))
-_HOME = "**/data/ui_mock/home.json"
+_HOME = "/data/ui_mock/home.json"
 _SHEET = "*, *::before, *::after { transition: none !important; animation: none !important; }"
 
 _READ = (
@@ -108,7 +108,7 @@ def _home(page):
     out = {}
     for grades in _GRADES:
         if grades is not _GRADES[0]:
-            page.route(_HOME, _answer(_home_fixture(grades)))
+            page.route(f"**{_HOME}", _answer(_home_fixture(grades)))
             page.reload(wait_until="domcontentloaded")
             page.add_style_tag(content=_SHEET)
         for grade in grades:
@@ -148,12 +148,12 @@ def _measure(mock_server, pw_browser, theme):
     builds = json.loads((WEB_DIR / "data" / "ui_mock" / "user_builds.json").read_text(encoding="utf-8"))
     bodies = {
         _HOME: _home_fixture(_GRADES[0]),
-        "**/data/ui_mock/champ_select_arena.json": _fixture(_GOLD, current_round="prismatic"),
-        "**/api/champions": _CHAMPIONS,
-        "**/api/sr-draft/user-builds**": {**builds, "ok": True},
+        "/data/ui_mock/champ_select_arena.json": _fixture(_GOLD, current_round="prismatic"),
+        "/api/champions": _CHAMPIONS,
+        "/api/sr-draft/user-builds**": {**builds, "ok": True},
     }
-    for pattern, body in bodies.items():
-        ctx.route(pattern, _answer(body))
+    for path, body in bodies.items():
+        ctx.route(f"**{path}", _answer(body))
     got: dict[str, list] = {}
     errors: list[str] = []
     try:

@@ -31,7 +31,6 @@ _THEMES = ("hextech", "terminal", "ember", "bloodmoon", "moonlit", "arcane")
 _AA = 4.5
 # The closest pair across the six themes is 40 apart (moonlit, blue and teal).
 _APART = 30
-_LOBBY = "**/data/ui_mock/lobby.json"
 _ADDED = ("ThirdFriend", "FourthFriend")
 
 
@@ -63,7 +62,7 @@ def _measure(mock_server, pw_browser, theme):
     mock_server.set_fixture("lobby")
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     ctx.set_default_timeout(15_000)
-    ctx.route(_LOBBY, _answer(_full_party()))
+    ctx.route("**/data/ui_mock/lobby.json", _answer(_full_party()))
     errors: list[str] = []
     got = {}
     try:
