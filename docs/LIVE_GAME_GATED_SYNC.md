@@ -518,6 +518,31 @@ INFO `:40-41`; OBS source default `Game Capture` `core/obs_frame_source.py:222`;
 2026-11-01T02:17:21Z). The 2026-10-27 listener and its baseline are gone; the next listener starts
 from code carrying all four commits above, provided its checkout is at or past `b45f95028`.
 
+**S6 RE-CHECK (lane 9 PREP s144 cycle 302, 2026-12-19, source read at `bad3df7d46`; NOT a tick; no
+game up; PASS, (a) to (e), the added predicate (4) and the SUBSTITUTION check unchanged).** (1) **A
+new listener is up and (a) reads it.** `python -B tools/gated_vision_pillow.py --json` at
+11:10 local: exit 0, process created 2026-12-19 10:46:12 local, both `stats_tie` booleans true,
+`stats.obs_lane` carries `bad_payload` (so it runs RM-1215 or later and predicate (4) applies), every
+`obs_lane` / `gdi_lane` / `capture_skip` counter 0, `frame_upload.calls` 0. `pil_loaded` is false and
+the other three `s6` checks None because no frame has been taken since start, the expected idle
+reading. `python -B tools/gated_frame_readback.py --json` in the same minute: exit 1, HTTP 404
+`no_frame_yet`. That idle readback itself moved the counters (same pid, read after it): `obs_lane.ws_error`
+and `capture_skip.not_foreground` each rose by 1, because the GET tries an OBS fetch, then the GDI grab.
+So the OBS round trip failed at that time (down, refused, closed or timed out), and a game without an
+`obs` frame can read PARTIAL at best. Both runs
+of (a) are still taken around the game; this baseline replaces neither.
+(2) **`f229a44bdb` changed `/upload-frame` and the self-grab, not the decode (b) rests on.** An upload
+whose base64 is not strict, or whose header Pillow cannot read, is now REFUSED (`bad_image_b64`,
+`undecodable_image`), so (b)'s "the body's claim only when that header is unreadable" now applies
+only when Pillow itself is absent. Each refusal still goes through `_record`, so (a)'s lifetime count
+of 0 still excludes every upload. One self-grab runs at a time, and a request that finds one in flight
+serves the cached frame: (b)'s `age_s` <= 5 already covers that. (3) **Cites at HEAD:**
+`_maybe_obs_frame` `vision_server/_frame.py:194`, `Image.open` `:236` plus `img.load()` `:237`,
+`_note_obs_fetch_failure` `:267`, `_downscaled` `:273`, `_maybe_self_grab` `:436`, `_frame_dims`
+`:537`, `handle_upload_frame` `:565` (refusals `_record` `:582`, success `:694`);
+`OBS_LANE_FAILURES` `vision_server/_stats.py:67`, `get_stats` `:229`; `ocr_crops`
+`core/moon_proxy.py:192` still has no production caller.
+
 **RM-752 follow-up READY (lane 9, s144 cycle 2, PREP only, no game up; NOT ticked): does Riot's
 `:2999` accept a TLSv1_2-floor, default-cipher handshake, so `tools/liveclient_relay.py` can drop its
 deliberate TLSv1 floor plus `ALL:@SECLEVEL=0` ciphers?** The question is the `Reverses if:` of
@@ -541,8 +566,10 @@ Predicate, stated before any game. Both runs give the same `verdict`, and each r
 - `relay_parity` true: a fail-closed pin. The tool hashes the canonical parse tree of every
   top-level relay statement that is TLS-relevant: it builds or tunes `_ssl_ctx`, makes a request,
   imports or names a TLS / HTTP module, or names `LIVE_URLS` / `fetch_live` / `_try_one`. Today
-  that is the imports, `LIVE_URLS`, the `_ssl_ctx` block, `_try_one`, `fetch_live`, `upload` and
-  `loop`. The hash must equal `_RELAY_TLS_SHA256`, which was set when `relay_context()` was checked
+  (re-read 2026-12-19) that is the imports, `LIVE_URLS`, the `_ssl_ctx` block, `_try_one`,
+  `fetch_live`, `_upload_url_problem`, `_NoRedirect`, `_build_direct_opener`, `upload` and `_tick`
+  (`loop` left the set when `_tick` took over its body). The hash must equal `_RELAY_TLS_SHA256`,
+  which was set when `relay_context()` was checked
   against that code.
   - Any change there reads false, including a later override, an `options |=`, an alias, the
     floor moved under an `if` or into a function, a request that passes another context, and
@@ -618,6 +645,22 @@ relay's context, not the relay's object.
   under an OpenSSL the relay may not load. Record which leg failed. Idle 2026-11-08: `state`
   `halted` (updated 2026-11-01T02:17:21Z), relay entry `halted`, `pid` null, so there is
   nothing to compare.
+- Day-of comparison REHEARSED idle, 2026-12-19 11:10 local (s144 gated c302; no game, NOT a tick),
+  the first comparison this row records against a running relay. Every leg was readable and held:
+  `profile` `dev`, `mode` `owned`, relay entry `running` with a `pid`; that process (created
+  10:46:08 local) is a `pythonw.exe` in the probe's `sys.executable` directory; its script file is
+  byte-equal to the main checkout's relay. It says nothing about a later launch, so it is re-read on
+  the day. Same minute, `python -B tools/gated_tls_2999_probe.py --json`: all four contexts
+  `refused` (2024 .. 2529 ms), `relay_parity` true, `listener.names` empty, verdict NOT-YET, exit 1,
+  Python 3.14.4, OpenSSL 3.0.19 27 Jan 2026; `liveclient_envelope` `status` 404 (nothing relayed),
+  which is the idle reading, not a dead relay.
+- The relay code this row reads changed in `637eac2d5c` and `8b3c3e0e8e` (body cap and JSON-object
+  check on the `:2999` read, loopback-only upload with no proxy and no redirect, upload reply
+  read). The pin was re-set with each; `_ssl_ctx`, the `:2999` request and `LIVE_URLS` are the same,
+  so the predicate stands. For the RAISE read-back: an upload the vision server refuses is now
+  logged as `upload failed: ...` in `logs/liveclient_relay.log` (once per change of failure, repeats
+  only at DEBUG), so an absent `agent_push` envelope with that line as the latest upload state,
+  stamped inside the game window, is an upload fault, not a TLS one.
 - The tick line records `openssl` and the day-of comparison.
 - `relay_parity` pins the relay's TLS-relevant code, which the rebuild was checked against.
 - Who owns the port: `listener` and `listener_after` must each name League of Legends.exe alone,
