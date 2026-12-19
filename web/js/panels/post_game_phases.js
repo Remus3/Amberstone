@@ -199,17 +199,22 @@ export function renderPhases(payload, operatorTeam) {
 // Request generation: every fetch, clear or empty-id call bumps it, and a
 // fetch only renders (or hides on failure) while it is still the newest.
 let _gen = 0;
+// S144-U-1089: the last list drawn and its match id. A request that fails
+// (refused, a 5xx, a body that is not JSON) says nothing about the match, so
+// a failed refresh of the same match draws this again instead of hiding it.
+let _kept = null;
 
 /**
  * Fetch /api/post-game-wpa for the given match id and render. The
  * operatorTeam (100 or 200) lets the panel label phases ally/enemy.
  * Caller is expected to know operatorTeam from the /api/last-match
- * response (data.match.tracked_side). A non-2xx answer is a failure
- * (panel hidden); a fetch superseded by a newer call or by clearPhases()
- * is dropped.
+ * response (data.match.tracked_side). A non-2xx answer hides the panel,
+ * except that a 5xx keeps the list already drawn for this match; a fetch
+ * superseded by a newer call or by clearPhases() is dropped.
  */
 export function fetchAndRenderPhases(matchId, operatorTeam) {
   const gen = ++_gen;
+  if (_kept && _kept.matchId !== matchId) _kept = null;
   if (!matchId) {
     renderPhases({ ok: false }, operatorTeam);
     return;
@@ -217,17 +222,20 @@ export function fetchAndRenderPhases(matchId, operatorTeam) {
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { "Accept": "application/json" } })
     .then((r) => {
-      if (!r || !r.ok) throw (releaseBody(r), new Error(`HTTP ${r ? r.status : "?"}`));
-      return r.json();
+      if (r && r.ok) return r.json();
+      if (r && r.status < 500 && gen === _gen) _kept = null;
+      throw (releaseBody(r), new Error(`HTTP ${r ? r.status : "?"}`));
     })
     .then((data) => {
       if (gen !== _gen) return;
+      _kept = null;
       renderPhases(data, operatorTeam);
+      _kept = { matchId, data };
     })
     .catch((err) => {
       if (gen !== _gen) return;
       try { console.warn("[post-game-phases] fetch failed:", err); } catch (_) {}
-      renderPhases({ ok: false }, operatorTeam);
+      renderPhases(_kept ? _kept.data : { ok: false }, operatorTeam);
     });
 }
 
@@ -237,5 +245,6 @@ export function fetchAndRenderPhases(matchId, operatorTeam) {
  */
 export function clearPhases() {
   _gen += 1;
+  _kept = null;
   renderPhases({ ok: false });
 }

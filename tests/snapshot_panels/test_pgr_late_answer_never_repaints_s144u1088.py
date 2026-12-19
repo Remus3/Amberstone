@@ -254,7 +254,7 @@ def test_an_older_review_still_paints_when_the_newer_request_fails(
 @pytest.mark.parametrize("then", ["no_game", "no_id"])
 def test_a_late_grade_never_paints_where_no_grade_belongs(
         mock_server, pw_browser, then):
-    newer = {"found": False, "error": "no matches"}
+    newer = {"found": False, "match": None, "history_count": 0}
     if then == "no_id":
         newer = _review(_NEW)
         del newer["match"]["match_id"]

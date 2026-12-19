@@ -403,13 +403,20 @@ export function renderWinprob(payload, operatorTeam) {
 // the latest, so a slow answer for an earlier match (or one that lands after
 // a mode switch cleared the panel) never redraws or hides the newer state.
 let _gen = 0;
+// S144-U-1089: the last graph drawn and its match id. A request that fails
+// (refused, a 5xx, a body that is not JSON) says nothing about the match, so
+// a failed refresh of the same match draws this again instead of hiding it.
+let _kept = null;
 
 export function renderPgrWinprob(matchId, operatorTeam) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
   const gen = ++_gen;
+  if (_kept && _kept.matchId !== matchId) _kept = null;
   const renderIfCurrent = (data) => {
-    if (gen === _gen) renderWinprob(data, operatorTeam);
+    if (gen !== _gen) return;
+    _kept = { matchId, data };
+    renderWinprob(data, operatorTeam);
   };
   if (_isMock()) {
     fetch("/data/ui_mock/pgr_winprob.json", { cache: "no-store" })
@@ -425,20 +432,26 @@ export function renderPgrWinprob(matchId, operatorTeam) {
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { Accept: "application/json" } })
     // S144-T-1829: a non-2xx answer is a failure, never a payload to draw.
-    .then((r) => (r && r.ok ? r.json() : (releaseBody(r), { ok: false })))
+    .then((r) => {
+      if (r && r.ok) return r.json();
+      releaseBody(r);
+      if (r && r.status >= 500) throw new Error(`HTTP ${r.status}`);
+      return { ok: false };
+    })
     .then((data) => renderIfCurrent(data))
     .catch((err) => {
       if (gen !== _gen) return;
       try {
         console.warn("[pgr-winprob] fetch failed:", err);
       } catch (_) {}
-      renderWinprob({ ok: false }, operatorTeam);
+      renderWinprob(_kept ? _kept.data : { ok: false }, operatorTeam);
     });
 }
 
 /** Hide the panel (non-SR modes / no timeline) and void any in-flight fetch. */
 export function clearWinprob() {
   _gen += 1;
+  _kept = null;
   renderWinprob({ ok: false }, 0);
 }
 

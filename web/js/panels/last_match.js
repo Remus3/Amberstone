@@ -169,10 +169,15 @@ let _lmPainted = false;
 // new one. _gradeFor is the match id whose grade the card shows, null when it
 // shows none.
 // Guard: tests/snapshot_panels/test_pgr_late_answer_never_repaints_s144u1088.py.
+// S144-U-1089: _gradeData is that grade's answer, null when there was none. A
+// request that fails (refused, a 5xx, a body that is not JSON, a review that
+// names an error instead of a game) says nothing about the game, so the review and the grade on the page stay.
+// Guard: tests/snapshot_panels/test_pgr_failed_refresh_keeps_review_s144u1089.py.
 let _reviewGen = 0;
 let _reviewShown = 0;
 let _gradeGen = 0;
 let _gradeFor = null;
+let _gradeData = null;
 
 // s-PGR-S2 (#9 augments): id -> {name, icon_url, rarity} from
 // /api/dictionary/augments (the patch-versioned cherry_augments
@@ -555,8 +560,17 @@ function _renderAnswer(data, gen) {
 
 function _liveFetch(_b, gen) {
   fetch(`/api/last-match?baseline=${_b}`, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
-    .then((data) => _renderAnswer(data, gen))
+    .then((r) => r.json().then((data) => {
+      // S144-U-1089: a store that could not be read answers with a 5xx, or a
+      // 200 that finds nothing and names an error; a real "no match" names
+      // none. With no game on the page the message still says why it is empty.
+      const failed = r.status >= 500 || !!(data && !data.found && data.error);
+      if (failed && _lastData && _lastData.found) {
+        console.warn(`[last-match] fetch failed: HTTP ${r.status}`);
+        return;
+      }
+      _renderAnswer(data, gen);
+    }))
     .catch((err) => {
       if (gen !== _reviewGen) return;
       // Surface in console; leave any pre-existing rendered state in place.
@@ -1227,43 +1241,54 @@ function _setHeroRoleGrade(m) {
     if (tierEl)  tierEl.textContent = "-";
     _setRubricComponents(null);
     _gradeFor = null;
+    _gradeData = null;
     if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
     return;
   }
   // S144-U-1088: another game's grade never stands under this one while its
   // own is on the way; a repaint of the same game keeps the grade it has.
   const gen = _gradeGen;
-  if (cardEl && _gradeFor !== matchId) {
+  if (_gradeFor !== matchId) {
     _gradeFor = null;
-    renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel("loading..."));
+    _gradeData = null;
+    if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel("loading..."));
   }
+  const paint = (data) => {
+    if (!data || !data.ok) {
+      _setRubricComponents(null);
+      if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
+      return;
+    }
+    const score = Math.round(Number(data.total_score) || 0);
+    const grade = String(data.percentile_grade || "-");
+    const role  = String(data.role || "-");
+    if (roleEl)  roleEl.textContent  = role;
+    if (valueEl) valueEl.textContent = String(score);
+    if (tierEl)  tierEl.textContent  = grade;
+    if (wrap)    wrap.dataset.tier   = grade;
+    _setRubricComponents(data);
+    if (cardEl) renderPlayerSnapshot(cardEl, _buildPgrSnapshotModel(m, data));
+  };
   const url = `/api/post-game-rubric?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
+    .then((r) => {
+      if (r.status >= 500) throw (releaseBody(r), new Error(`HTTP ${r.status}`));
+      return r.json();
+    })
     .then((data) => {
       if (gen !== _gradeGen) return;
       _gradeFor = matchId;
-      if (!data || !data.ok) {
-        _setRubricComponents(null);
-        if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
-        return;
-      }
-      const score = Math.round(Number(data.total_score) || 0);
-      const grade = String(data.percentile_grade || "-");
-      const role  = String(data.role || "-");
-      if (roleEl)  roleEl.textContent  = role;
-      if (valueEl) valueEl.textContent = String(score);
-      if (tierEl)  tierEl.textContent  = grade;
-      if (wrap)    wrap.dataset.tier   = grade;
-      _setRubricComponents(data);
-      if (cardEl) renderPlayerSnapshot(cardEl, _buildPgrSnapshotModel(m, data));
+      // Kept only once it has drawn, so an answer that cannot be drawn is
+      // never drawn again by the catch below.
+      _gradeData = null;
+      paint(data);
+      if (data && data.ok) _gradeData = data;
     })
     .catch((err) => {
       if (gen !== _gradeGen) return;
       _gradeFor = matchId;
       try { console.warn("[post-game-rubric] fetch failed:", err); } catch (_) {}
-      _setRubricComponents(null);
-      if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
+      paint(_gradeData);
     });
 }
 
@@ -2389,6 +2414,7 @@ function _setEmptyState(errMsg) {
   // Task 7 (spec 7.2): clear the player-snapshot card alongside the
   // legacy chips it folds in - no stale card on the no-data path.
   _gradeFor = null;
+  _gradeData = null;
   const snapshotCard = document.getElementById("pgr-snapshot-card");
   if (snapshotCard) renderPlayerSnapshot(snapshotCard, _emptyPgrSnapshotModel());
   ["lm-tc-ally-mvp", "lm-tc-enemy-mvp"].forEach((id) => {

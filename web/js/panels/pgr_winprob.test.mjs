@@ -349,12 +349,53 @@ test("S144-T-1829: a non-2xx answer is never rendered as a payload", async () =>
   const dom = installDom();
   const f = installFetch();
   try {
-    renderPgrWinprob("MATCH_A", 100);
+    renderPgrWinprob("MATCH_C", 100);
     f.calls[0].resolve(resp(GOOD_A, false));
     await flush();
     assert.strictEqual(dom.mount.hidden, true);
     assert.strictEqual(dom.mount.innerHTML, "");
   } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-1089: a failed refresh keeps this match's graph, never another's", async () => {
+  const dom = installDom();
+  const f = installFetch();
+  const warn = console.warn;
+  console.warn = () => {};
+  const failed = (status) => ({ ...resp(null, false), status });
+  try {
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[0].resolve(resp(GOOD_A));
+    await flush();
+    const drawn = dom.mount.innerHTML;
+    assert.ok(drawn.includes("pwp-card"));
+
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[1].resolve(failed(503));
+    await flush();
+    assert.strictEqual(dom.mount.hidden, false);
+    assert.strictEqual(dom.mount.innerHTML, drawn);
+
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[2].reject(new Error("network"));
+    await flush();
+    assert.strictEqual(dom.mount.innerHTML, drawn);
+
+    renderPgrWinprob("MATCH_E", 100);
+    f.calls[3].resolve(failed(503));
+    await flush();
+    assert.strictEqual(dom.mount.hidden, true);
+
+    // The graph of the match before is not brought back either.
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[4].resolve(failed(503));
+    await flush();
+    assert.strictEqual(dom.mount.hidden, true);
+  } finally {
+    console.warn = warn;
     f.restore();
     dom.restore();
   }
