@@ -33,6 +33,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 
@@ -44,7 +45,7 @@
   color: var(--text);
 }
 
-/* Mode toggle (SR / ARAM). Each button clears the --hit-min target floor so
+/* Mode toggle (SR / ARAM / ARENA). Each button clears the --hit-min target floor so
  * the click area is comfortable; the visible chrome stays compact. */
 .gpi-modes {
   display: flex;
@@ -80,10 +81,12 @@
   box-shadow: var(--focus-ring);
 }
 
-/* Controls cluster in the head: mode toggle + champion drilldown, kept on one
- * right-aligned row by .gpi-head's space-between. */
+/* Controls cluster in the head: mode toggle + champion drilldown, on one
+ * right-aligned row by .gpi-head's space-between. Head and cluster both wrap
+ * on a narrow card, where three buttons and the picker do not fit (S144-U-1084). */
 .gpi-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }

@@ -7,7 +7,7 @@
 // aggregate; no compute lives here.
 //
 // Backend wire:
-//   GET /api/player-profile?mode=<sr|aram>
+//   GET /api/player-profile?mode=<sr|aram|arena>
 //   Response: {
 //     ok, mode, champion, n_games, window, min_games,
 //     confidence: "high" | "low" | "insufficient",
@@ -52,7 +52,9 @@ const _GPI_LAST = Object.create(null);
 const _GPI_TTL_MS = 5 * 60 * 1000;
 
 const _DEFAULT_MOUNT = "player-gpi-panel";
-const _MODES = ["sr", "aram"];
+// S144-U-1084: the modes the route serves. Arena was missing, so an Arena card's
+// "View Profile" opened the Rift radar.
+const _MODES = ["sr", "aram", "arena"];
 
 // Cache key: one profile per (mode, champion-filter). An empty champion is the
 // all-games profile; keeping both in the key lets the drilldown selector switch
@@ -342,7 +344,7 @@ function _labelsSvg(axes) {
   return out;
 }
 
-// Build the mode toggle. Two buttons (SR / ARAM); the active mode is pressed.
+// Build the mode toggle. One button per mode (SR / ARAM / ARENA); the active mode is pressed.
 // Each button is --hit-min tall (CSS) so the click target clears the floor.
 function _toggleSvgless(activeMode) {
   const m = _mode(activeMode);

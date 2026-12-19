@@ -10139,3 +10139,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old route against the new on one Rift, two ARAM and one Arena profile): only the tag's word differs. STRUCTURE - card, tag row neighbours and radar keep their boxes, no sideways scroll. TYPOGRAPHY - tags 16 px, not cut. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
 - Guard: tests/snapshot_panels/test_home_survival_tag_fits_the_mode_s144u1083.py, graded by the real scorer and read off the page. tests/snapshot_panels/test_player_snapshot_tag_rows_s144u732.py now draws the per-mode words too.
 - Reverses if: Riot brings a jungler role to ARAM or Arena, or the operator wants one wording in every mode.
+
+### S144-U-1084 (s144 uiux cycle 1002, 2026-12-19) - View Profile on an Arena card opens the Arena radar
+
+- Defect: the Home snapshot card and the Post Game Review card hand their own mode to the View Profile radar, but the radar knew only SR and ARAM and read any other mode as SR. From the Home card's Arena tab, and from the review of an Arena game, it asked for the Rift profile, pressed SR and captioned it "SR". The route and the scorer already served Arena.
+- The two profiles differ. On the stored games the Rift profile reads 45.5 overall with Survival weakest, and the Arena profile 47.2 with Tempo weakest (159 Arena games).
+- Fix, web/js/panels/player_gpi.js _MODES: Arena is a third mode with its own button. A mode the route does not serve still reads as SR.
+- Fix, web/css/panels/player_gpi.css: the radar's head and its controls wrap. At 320 px the champion picker already left the card by 90 px with two buttons. At 480 px three buttons and the picker do not fit beside the title, so they take their own row.
+- This ends the note under S144-U-1082 that no page prints the Arena tips.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, the old files against the new on one Rift and one Arena profile): STRUCTURE - at 1920 and 923 the card, radar, score, caption and tip keep their boxes and the head stays one row. At 480 the card is 34 px taller, at 320 it is 82 px taller on the Rift and 109 px in Arena, where the caption takes two lines. No sideways scroll. TYPOGRAPHY - title 18 px, controls 16 px, unchanged. HIT-TARGETS - all three buttons and the picker are 42 px tall, and ARENA shows the focus ring. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_gpi_radar_opens_arena_s144u1084.py, graded by the real scorer and read off the page.
+- Reverses if: the route stops serving Arena.
