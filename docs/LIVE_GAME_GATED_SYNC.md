@@ -5497,6 +5497,37 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   then a keepCompanion-ON operator gets the dashboard snapped top-left on every in-game show. (B)
   drop or re-point the #ovset panel-set segment, as RM-1272 item 10 dropped the hotkey row. (C)
   re-base the `resolveSeparatedCompanionBounds` node tests on a full-screen overlay.
+  **CHECK (iv) CORRECTED: IN A LIVE GAME MOST COACH UPDATES CANNOT WAKE THE HUD (lane 9 PREP s144 cycle
+  305, source read at `da67aaa6e1`, 2026-12-19; NOT a tick, NOT struck, no game up).** Check (iv) above
+  ends "the next coach update wakes them". As written it can read a false FAIL. `overlay_idle.js` wakes
+  on a change in the rendered TEXT of five mounts (`IDLE_MOUNT_IDS`), and B4 leaves three of them
+  (`#rn-lead`, `#rn-choices`, `#rn-callouts`) with nothing to paint in a live game. In the fourth,
+  `#am-call-body`, only the OBJECTIVE line still comes from the coach (`withoutLiveDirectives`,
+  `2593abc1ed`). MEASURED headless this cycle (the real overlay page at 1920x1080, real renderers, real
+  idle handle forced idle before each step, synthetic SR and ARAM payloads, same result in both): with
+  the live gate closed, a new `action`, `immediate`, `next`, `choices`, or callouts plus lead did NOT
+  wake it; a new `objective` did, and so did an objective going empty. With the gate open every one of
+  those woke it. A repeat of the same payload, or a change of clock, gold and cs only, never did.
+  The fifth mount, `#am-build-body`, wakes on a changed build row by source; that was not measured.
+  THE DIM IS SMALL: it is opacity 0.85 (`web/css/overlay.css` section 6, `4569a76d72`, 2026-10-25),
+  not the 0.35 the 2026-06-20 ledger line below still names. "No dim seen" is weak evidence by eye.
+  REPLACEMENT FOR (iv), stated before any game: note the OBJECTIVE line, keep the cursor off every
+  widget and press nothing in the HUD. PASS iff the widgets dim slightly after about 8 s in which
+  neither the OBJECTIVE line nor a build row changed, AND they return to full when one of those two
+  next changes on screen. FAIL iff they stay dim through a visible change of either, or a dim never
+  comes in a full 20 s in which neither changed. If the operator cannot tell 0.85 from full, or
+  neither line changed after the dim, (iv) is NO EVIDENCE, not a FAIL. A cursor move over a widget or
+  a key press also wakes it, so a wake that follows one does not count.
+  THE FIGHT RULE, checked: `body[data-fight]` holds the HUD at full opacity and hides the OBJECTIVE
+  line (`web/css/overlay.css` section 7), which would read as "no dim". MEASURED this cycle with the
+  real `renderRightNow`: 32 live payloads (fight, lethal, push and empty headlines, HP 5 and 100, with
+  and without choices, SR and ARAM) never set it; with the gate open the same run turned it on. The
+  three edge flags (`spike_crossed`, `objective_steal_now`, `lethal_incoming`) have no producer today
+  and were not probed. So no fight hold is expected in a live game while B4 works. If the OBJECTIVE line vanishes while the HUD stays
+  at full, (iv) is NO EVIDENCE, and the cause is worth a look as a possible B4 leak (see G4-13).
+  EVIDENCE, added for (iv): the OBJECTIVE text before and after, and the local time of the dim and of
+  the wake. SUBSTITUTION: the headless run shows which inputs COMPUTE a wake; it never shows the dim
+  or the wake over a real game, and it ticks nothing.
 - **G4-15** (was B40) Live UI watch STANDING ritual (items 243/244): tick champ-select + in-game
   dashboard vs `/api/state` each ranked game. **Standing per-game, never one-shot - it does not close.**
   **READY (lane 9 PREP s144 cycle 91, S144-G-82, source read at `4f1027e1b`, 2026-11-06; NOT a
