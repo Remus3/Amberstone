@@ -1510,8 +1510,8 @@
 }
 /* s220: per-player score / MVP-SVP cell (left of level). MVP = best on
  * the winning side (gold, ties to the S-grade hue); SVP = best on the
- * losing side (accent); everyone else shows their lobby rank
- * (#1..#10) muted. Underlying score + factors are in the hover tip.
+ * losing side (accent); everyone else shows their team rank
+ * (#2..#N) muted. Underlying score + factors are in the hover tip.
  * s220 PGR S3: the cell now stacks the MVP/SVP/#rank badge over the
  * 0-100 numeric score so each row carries its score directly. */
 .lm-tc-score {

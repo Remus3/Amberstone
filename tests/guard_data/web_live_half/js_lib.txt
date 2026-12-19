@@ -69,6 +69,8 @@ fcb8318d985e9371a77a02457f2cf2f2c822b27ce10da784e0575c1ac3932c68  web/js/lib/ove
 
 b1e30c295421c0aa5a881c7d0582c53e3d1d14eff77825beb3bea686b4b30396  web/js/lib/queue_names.js
 
+ef7b4f155f0a66e5520ff60130dd5b0814ca48bd6f3490c2721ba0f447409097  web/js/lib/roster_score_tip.js
+
 861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
 
 027d85ecab379195b522243390cdf4ecf091003d2ad67a2420bcd4b83c634a3c  web/js/lib/state.js

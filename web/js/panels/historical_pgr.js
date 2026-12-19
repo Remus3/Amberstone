@@ -29,6 +29,7 @@ import { requestView } from '../lib/state.js';
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 // S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
 import { foldedModeWord } from '../lib/mode_words.js';
+import { rosterScoreTip } from '../lib/roster_score_tip.js';
 import { matchFamily } from '../lib/match_family.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
@@ -484,7 +485,15 @@ function _setTeamComp(enriched, family) {
     ((sideOf(r) === mySide ? allyMeta : enemyMeta)[r.participant_id])
     || { badge: "", rank: 0, score: 0 };
 
-  const tcRow = (r) => _renderTcRow(r, metaFor(r));
+  // S144-U-1078: the tooltip names the list the rank was counted in.
+  const tipFor = (r) => rosterScoreTip(metaFor(r), {
+    size: (sideOf(r) === mySide ? ally : enemy).length,
+    arena: !!arena,
+    others: !!arena && sideOf(r) !== mySide,
+    place: arena ? arena.place[sideOf(r)] : 0,
+    teams: arena ? arena.nTeams : 0,
+  });
+  const tcRow = (r) => _renderTcRow(r, metaFor(r), tipFor(r));
   allyList.innerHTML  = ally.map(tcRow).join("")  || `<li class="lm-tc-empty">-</li>`;
   enemyList.innerHTML = (arena ? arena.withLabels(enemy, tcRow) : enemy.map(tcRow).join(""))
     || `<li class="lm-tc-empty">-</li>`;
@@ -520,7 +529,7 @@ function _setTeamComp(enriched, family) {
   }
 }
 
-function _renderTcRow(r, sm) {
+function _renderTcRow(r, sm, tip) {
   const slug = (CHAMPS && CHAMPS.byId && CHAMPS.byId[String(r.champion_id)]) || "";
   const portrait = slug ? `/icons/champions/${slug}.png` : "";
   const name = _escHtml(r.game_name || "-");
@@ -537,14 +546,13 @@ function _renderTcRow(r, sm) {
     return t || `<div class="lm-tc-summ lm-tc-summ-empty"></div>`;
   }).join("");
   const m = sm || { badge: "", rank: 0, score: 0 };
-  const sVal = (typeof m.score === "number") ? m.score.toFixed(1) : "0.0";
   const sNum = (typeof m.score === "number") ? Math.round(m.score) : 0;
   const scoreCell = m.badge
-    ? `<div class="lm-tc-score" data-kind="${m.badge.toLowerCase()}" data-tt="${m.badge === "MVP" ? "MVP - best on the winning side" : "SVP - best on the losing side"} (overall score ${sVal}/100)">
+    ? `<div class="lm-tc-score" data-kind="${m.badge.toLowerCase()}" data-tt="${tip}">
          <span class="lm-tc-score-badge">${m.badge}</span>
          <span class="lm-tc-score-value">${sNum}</span>
        </div>`
-    : `<div class="lm-tc-score" data-kind="rank" data-tt="Lobby rank by overall score ${sVal}/100 - blend of KDA, damage, gold, CS, vision, tanked">
+    : `<div class="lm-tc-score" data-kind="rank" data-tt="${tip}">
          <span class="lm-tc-score-badge">#${m.rank || "-"}</span>
          <span class="lm-tc-score-value">${sNum}</span>
        </div>`;

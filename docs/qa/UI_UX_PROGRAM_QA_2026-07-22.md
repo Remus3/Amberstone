@@ -10083,3 +10083,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280 and 480x900, normal and High Contrast, the old script against the new): only the fill differs. STRUCTURE - same card, plot and text boxes, no sideways scroll. TYPOGRAPHY - title 18 px, the rest 16 px, unchanged. HIT-TARGETS - the card holds no control, and the dots keep their hover. ASCII - none added. HIERARCHY - unchanged, the fill stays a pale tint (0.16) under the curve.
 - Guard: tests/snapshot_panels/test_pgr_winprob_fill_says_ahead_or_behind_s144u1077.py, and two new cases in web/js/panels/pgr_winprob.test.mjs.
 - Reverses if: the operator wants the fill to name the side that ended ahead. Then the legend must say so.
+
+### S144-U-1078 (s144 uiux cycle 997, 2026-12-19) - the Team Comp score tooltip names the group a rank was counted in
+
+- Defect 1: the "#2" in a Post Game Review Team Comp score cell is counted inside one list, the player's team or the list of everyone else. Its tooltip said "Lobby rank", so one game held two players at "Lobby rank" #2. Measured on the stored 10-player Rift and ARAM games (2,745): in 17,895 of 21,960 ranked rows the number is not the player's place in the lobby, by up to 5 places.
+- Defect 2: in Arena the badge tooltip spoke of "the winning side" and "the losing side", which a game of six teams does not have.
+- Fix, new web/js/lib/roster_score_tip.js, used by web/js/panels/last_match.js and its archive view web/js/panels/historical_pgr.js: "Rank 2 of 5 on this team". In Arena the long list reads "Rank 2 of 10 across the other teams", and the badge gives the finish: "MVP - best on this team, which came #2 of 6". With no finish sent it claims none.
+- Ruling: the words were wrong and the number was right. The rank stays inside each list, so the MVP / SVP badge and "#2" to "#5" still read as one run.
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, both views, Rift and Arena, the old scripts against the new): the markup and every box in the table are the same, and only the tooltip words differ. STRUCTURE - the tooltip stays inside the window and is not cut, no sideways scroll. TYPOGRAPHY - tooltip 18 px, unchanged. HIT-TARGETS - the cell is not a control. ASCII - none added. HIERARCHY - unchanged.
+- FUTURE: the cell's tooltip opens on hover only, as before. The keyboard cannot reach it.
+- Guard: tests/snapshot_panels/test_pgr_team_comp_score_rank_names_its_group_s144u1078.py and web/js/lib/roster_score_tip.test.mjs.
+- Reverses if: the operator wants the cell to show a true lobby rank. Then the number changes and the word comes back.
