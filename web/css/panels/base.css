@@ -291,6 +291,12 @@ body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
     forced-color-adjust: none;
   }
   .health-dot, .ar-rar, .gpi-match-swatch { outline: 1px solid CanvasText; }
+
+  /* S144-U-1061: the browser repaints HTML words there but not SVG ones, so a
+   * chart label kept its theme's pale fill on a white page (2.34:1), and the
+   * overlay's "?" threat tile was white on white.
+   * Guard: tests/snapshot_panels/test_svg_text_in_high_contrast_s144u1061.py. */
+  svg text { fill: CanvasText !important; }
 }
 
 /* S144-U-1014: one ink for the hint inside every empty input. Fields with no

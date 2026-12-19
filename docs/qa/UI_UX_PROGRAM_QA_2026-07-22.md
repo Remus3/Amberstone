@@ -9931,3 +9931,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, fourteen widths from 1920 to 320, old against new): STRUCTURE - nothing outside the drawing moved or changed size, the chart is still 180 px tall, no sideways scroll, no page error. TYPOGRAPHY - the five labels went to `--fs-xs`, no other size changed. HIT-TARGETS - the chart holds no control. ASCII - none added. HIERARCHY - the labels keep their dim colour; the curve is the heaviest mark. A screen reader hears the same text as before.
 - Guard: tests/snapshot_panels/test_pgr_winprob_shapes_true_s144u1060.py. tests/test_pgr_child_panel_floor_guard.py now asserts that the labels use the token, and web/js/panels/moment_flags.test.mjs reads the flag's place as a percentage.
 - Reverses if: the operator asks for smaller labels or larger dots on this chart.
+
+### S144-U-1061 (s144 uiux cycle 984, 2026-12-18) - the words inside a chart are readable in Windows High Contrast
+
+- Filed in cycle 983, measured again here on every SVG mark of 37 page cases, in a dark and a light palette.
+- Defect (headless, forced colors on, light palette, default theme): High Contrast repaints HTML words in the system text colour, but not words drawn in an SVG. They kept the theme's pale fill while the page turned white. The skill radar's names and scores read 1.20:1, the axis labels of Game Flow, OP Score and the win probability chart 2.34:1, and the "?" of an empty threat ring 2.03:1 on Active Match and 1.00:1, white on white, in the overlay (WCAG 1.4.3 asks for 4.5:1). In a dark palette they read 6.5:1 or better.
+- Fix, web/css/panels/base.css: with forced colors on, all SVG text takes the system text colour. Nothing changes with forced colors off.
+- Ruling: one rule for all SVG text, with !important, not one per panel. The panels' own rules are more specific, and a chart added later is covered too. The overlay has the same rule.
+- 5-phase audit (headless, forced colors on, both palettes): STRUCTURE - only a fill changed, so nothing moves. TYPOGRAPHY - no size changed. HIT-TARGETS - none, a chart word takes no click. ASCII - none added. HIERARCHY - the words match the HTML text beside them, as everywhere else in High Contrast.
+- FUTURE (S144-U-1062): chart lines and dots keep their theme colours, and some are too pale on a white page: the win line of Game Flow and OP Score and the green swing dot 1.99:1, the win probability curve 2.36:1, the Home sparkline's dot and the MVP crown on the Post Game Review's Build tab 2.52:1, the overlay's drake and baron rings 2.16 and 2.23:1 (WCAG 1.4.11 asks for 3:1). Chart axis lines are faint in both palettes: 1.15:1 light and 1.26:1 dark on Game Flow and OP Score, 1.07 and 1.09:1 on the win probability chart.
+- Guard: tests/snapshot_panels/test_svg_text_in_high_contrast_s144u1061.py.
+- Reverses if: browsers start to repaint SVG text in High Contrast themselves.
