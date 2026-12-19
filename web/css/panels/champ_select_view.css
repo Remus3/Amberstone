@@ -2063,33 +2063,19 @@
  * between their old place and this one can match an element they style,
  * so the cascade is the same; they still come before the base rules. */
 @media (max-width: 720px) {
-  /* Arena: me + two teammates; a 64 px icon cell keeps 84 px. */
-  #view-champ-select .csv-duo-row {
-    grid-template-columns: repeat(auto-fill,
-      minmax(max(84px, calc((100% - 17px) / 3)), 1fr));
-  }
-  #view-champ-select .csv-duo-cell { min-width: 0; }
-  /* S144-U-308: the name wraps inside the cell (an ellipsis with no title
-   * cut "waiting..." by 22 px at 380). */
-  #view-champ-select .csv-duo-cell-name {
-    max-width: 100%;
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: center;
-  }
+  /* Arena: me + two teammates, sized as the sub-team cells are
+   * (S144-U-1053, .csv-arena-cell below). The summoner name line still
+   * ends in an ellipsis, so it adds no width of its own. */
+  #view-champ-select .csv-duo-row { display: flex; flex-wrap: wrap; }
+  #view-champ-select .csv-duo-cell { flex: 1 1 0; min-width: min-content; }
+  #view-champ-select .csv-duo-cell-name { text-align: center; }
+  #view-champ-select .csv-duo-cell-summ { width: 0; min-width: 100%; }
   /* Arena augments: a PRISMATIC grade label needs 92 px. */
   #view-champ-select .csv-augment-slots {
     grid-template-columns: repeat(auto-fill,
       minmax(max(96px, calc((100% - 13px) / 3)), 1fr));
   }
   #view-champ-select .csv-augment-slot { min-width: 0; }
-  /* Arena enemy sub-teams: icon + a wrapping name (+ lock mark). */
-  #view-champ-select .csv-arena-team-row {
-    grid-template-columns: repeat(auto-fill,
-      minmax(max(96px, calc((100% - 13px) / 3)), 1fr));
-  }
-  #view-champ-select .csv-arena-cell { min-width: 0; }
   /* The build list and the 200 px rune side rail share one flex row; the
    * rail drops under the builds when both do not fit (it held the builds
    * column to 14 px at 320) and then spans the line. */
@@ -2941,17 +2927,22 @@
   margin-bottom: 4px;
   text-align: center;
 }
-.csv-arena-team-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr); /* s234/#89: Arena sub-teams are 3 champs */
+.csv-arena-team-row { /* s234/#89: Arena sub-teams are 3 champs */
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 /* S144-U-308: icon | body. The body (champion name, then the lock mark
  * on a locked pick) takes the free width; before, an empty lock mark held
- * the 1fr track and the name was cut. */
+ * the 1fr track and the name was cut.
+ * S144-U-1053: three equal cells, but never narrower than the longest
+ * word of the name: a long name takes width from its neighbours, and a
+ * cell that no longer fits drops to a second line. */
 .csv-arena-cell {
+  flex: 1 1 0;
+  min-width: min-content;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 36px 1fr;
   gap: 6px;
   align-items: center;
   background: var(--surface-3);
@@ -2997,9 +2988,6 @@
   font-weight: 700;
   line-height: 1.2;
   color: var(--text);
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .csv-arena-cell.is-empty .csv-arena-cell-name { color: var(--text-dim); }
 .csv-arena-cell-body {
@@ -3007,7 +2995,6 @@
   flex-wrap: wrap;
   align-items: center;
   column-gap: 6px;
-  min-width: 0;
 }
 .csv-arena-cell-mark {
   display: flex;

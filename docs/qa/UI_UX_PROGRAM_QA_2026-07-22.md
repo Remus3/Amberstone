@@ -9841,3 +9841,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Left out: the same hyphen break on other views, not measured here.
 - Guard: tests/snapshot_panels/test_history_session_dates_whole_s144u1052.py. The wrap is also pinned in tests/snapshot_panels/test_match_row_time_right_align.py, updated here.
 - Reverses if: these dates are shown as words ("May 22").
+
+### S144-U-1053 (s144 uiux cycle 978, 2026-12-18) - a champion name in the Arena champ select is never split inside a word
+
+- Found by measuring 23 view and mode pairs at five window widths, at normal and wide text spacing (WCAG 1.4.12).
+- Defect (headless): from 1366 to 1201 px, and at 480, 360 and 320 px, the enemy cell read "Blitzcran" over "k" while the empty third cell beside it kept a full third of the row. At 400 and 320 px the duo row split "waiting...". Other long names broke the same way. From 923 to 640 px, where the cards span the page, none did.
+- Fix: web/css/panels/champ_select_view.css. A sub-team cell, and at 720 px and under a duo cell, starts as an equal third and is never narrower than the longest word of its name. A long name takes width from its neighbours.
+- Ruling: this replaces the S144-U-308 "break anywhere" rule for these names. A two-word name still wraps between its words.
+- Ruling: when three names do not fit side by side, a cell that does not fit drops to the next line. A split name was the only other way to keep one line at 13 px.
+- Cost: long names can make a card taller, because a cell drops a line. On the guard's synthetic roster the enemy list grows 62 px at 1366 and 111 px at 1201 at normal spacing. On a second long roster it grew 107 px at 1201, and 162 px there with wide spacing. With the shipped fixture at normal spacing it is never taller, and 31 px shorter at 1201 and 320. With wide spacing at 400 px the duo row takes a second line and is 150 px taller.
+- 5-phase audit (headless, two rosters at eleven widths, old against new): STRUCTURE - at 1920, 923, 721 and 640 px no text and no card moved; no sideways scroll, no page error. TYPOGRAPHY - no font size changed (13 px names, 11 px ME / ALLY tags, both documented exceptions). HIT-TARGETS - these cells hold no control. ASCII - none added. HIERARCHY - no colour or weight changed.
+- Left out, measured: at normal spacing words also split in a TFT board chip ("Fiddlesticks" at 1366, 923 and 480; accepted by S144-U-300), a Lobby party name at 1366 (one 12-letter word; S144-U-306), and the champ select personal build rows at 320 ("Infinity").
+- Guard: tests/snapshot_panels/test_arena_champ_select_names_whole_s144u1053.py. The old "three equal tracks" pins for these two rows left tests/snapshot_panels/test_champ_select_narrow_reflow.py for it.
+- Reverses if: the cells stop showing the name.
