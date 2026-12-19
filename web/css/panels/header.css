@@ -1730,6 +1730,10 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-xs);
   color: var(--text-dim);
   text-align: center;
+  /* S144-U-1107: the room of the BOT and SUPPORT rows, two lines each. */
+  display: grid;
+  align-items: center;
+  min-height: calc(4lh + var(--space-1));
 }
 .lv-duosyn-row {
   display: grid;
@@ -2089,8 +2093,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * (icon + copy button). YOUR MAINS = icon | Recent | Overall | Form.
  * PARTY MAINS = icon | Player | Mastery | Recent. Grid tracks are
  * driven by the container's [data-tab] set by _renderMains. */
-.lv-mc-grid-you   { grid-template-columns: 76px 1.0fr 1.6fr 1.8fr; }
-.lv-mc-grid-party { grid-template-columns: 76px 1.4fr 1.2fr 1.0fr; }
 .lv-mainchamps-categories {
   padding: 4px 4px;
   border-bottom: 1px solid var(--border-soft);
@@ -2388,31 +2390,16 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   color: var(--info);
   font-weight: 800;
 }
-.lobby-view-actions {
-  display: flex; gap: 10px; align-items: center;
+/* S144-U-1107: a Lobby list with no rows to show keeps their room. The party
+ * list holds its five rows; MAINS and TOP 8 draw their rows hidden, with the
+ * line (.lv-due, main.js _lvDueHtml) laid over them. */
+.lobby-view-card-party .home-empty {
+  min-height: calc(5 * var(--hit-min) + 20px);
 }
-.lobby-view-tips {
-  font-size: var(--fs-xs); color: var(--text-dim); line-height: 1.5;  /* E11 R4: 14 -> 16 floor */
-  display: flex; flex-direction: column; gap: 6px;
-}
-.lobby-view-tips .tip-row {
-  background: var(--surface-alt); border-radius: 4px;
-  padding: 6px 10px;
-}
-.lobby-view-recent-list {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-direction: column; gap: 4px;
-}
-.lobby-view-recent-list .lv-recent-row {
-  display: grid; grid-template-columns: 32px 1fr 70px 60px;
-  align-items: center; gap: 8px; font-size: var(--fs-xs);  /* E11 R4: 13 -> 16 floor */
-  background: var(--surface-alt); border-radius: 4px;
-  padding: 5px 8px;
-}
-.lobby-view-recent-list .lv-recent-grade {
-  font-weight: 900; font-size: var(--fs-xs); text-align: center;  /* E11 R4: 14 -> 16 floor */
-  padding: 1px 0; border-radius: 3px;
-}
+#view-lobby :has(> .lv-due) { position: relative; }
+#view-lobby :has(> .lv-due) > :not(.lv-due) { visibility: hidden; }
+#view-lobby .lv-due { position: absolute; inset: 0; padding: 0; }
+.lv-mc-copy-due { width: 22px; height: 22px; }  /* as .lv-mc-copy */
 /* RM-1776: at 720px and under the Lobby's MAINS and TOP 8 cards fit the
  * view too, and no value in them is cut. Measured before (ui_mock lobby
  * plus a populated Top 8 and YOUR MAINS, headless): the nine-track TOP 8
@@ -2443,6 +2430,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   .lv-top8-row::before { content: ""; order: 1; flex: 0 0 100%; }
   .lv-top8-row > :nth-child(n+5) { order: 2; }
   .lv-top8-row > :nth-child(5) { flex: 1 1 4em; min-width: 0; }
+  .lv-top8-row.is-placeholder { min-height: calc(1lh + 46px); }
   .lv-top8-search { display: flex; align-items: center; }
   .lv-top8-search > * { flex: none; }
   .lv-top8-search > .lv-top8-search-input { flex: 1 1 6em; min-width: 0; }
@@ -2474,6 +2462,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 @media not all and (max-width: 840px) {
   @container lv-top8 (width < 640px) {
+    .lv-top8-row.is-placeholder { min-height: 54px; }
     .lv-top8-row > .lv-member-action { margin-inline: 4px; }
   }
 }

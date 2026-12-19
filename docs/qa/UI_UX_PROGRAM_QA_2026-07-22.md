@@ -10342,3 +10342,24 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (S144-U-1100): the Lobby and Active Match.
 - Guard: tests/snapshot_panels/test_my_pick_keeps_its_place_s144u1105.py.
 - Reverses if: the builds and rune pages come with the champ-select state.
+
+### S144-U-1107 (s144 uiux cycle 1019, 2026-12-19) - the Lobby keeps its place as its answers land (S144-U-1100, fourth slice)
+
+- Defect, with the answers released one at a time: DUO PICKS waited as one line, so each time a party of two or more formed in a Summoner's Rift queue, MAINS and MY TOP 8 dropped 62 px when the picks landed (the live route took 1.1 s, read once). YOUR MAINS waited as one line and read "main champions populate when LCU mastery data is wired" while it was still asking. MY TOP 8 read as eight empty slots while it was still asking. Without a lobby the party list was one line, not its five rows.
+- Fix (web/js/main.js, web/css/panels/header.css): each part keeps the room of its answer. MAINS and MY TOP 8 read "loading..." until theirs lands. A DUO PICKS or MAINS answer that failed or is empty says so in the same room.
+- Ruling: an empty TOP 8 slot is as tall as a ranked friend where the rows take two lines (the list under 640 px wide, or the window at 840 px and under), so adding a friend does not move the search row either.
+- Ruling: DUO PICKS and the two lane buttons take no room before the lobby itself lands. They depend on the party and the queue, which are not known yet, and an ARAM or solo lobby never shows them. So when the page is opened on the Lobby before the first state, the first lobby may still move MAINS and MY TOP 8 once (121 px for a party in a Rift queue, none for a solo one at 1920 and 923 px). On its own the page opens the Lobby because the lobby is there. Alternative: always keep the room, which leaves 121 px blank for every solo player.
+- Two lines written for developers now say what the player sees: "no party members to show yet" and "no main champions yet". Eight CSS rules that nothing uses were removed, so header.css is 223 bytes smaller.
+- 5-phase audit (headless, solo and party of three at 14 sizes from 1920x1080 to 320x800, waiting and answered): STRUCTURE - no card or list moves or changes size at 24 of the 28, down to 480 px. TYPOGRAPHY - "loading..." is 18 px, "loading duo picks..." 16 px. HIT-TARGETS - a waiting list has nothing to press or tab to. ASCII - none added. HIERARCHY - titles stay lit, the waiting lines are in the dim text colours.
+- Not covered: at 400 px and under a TOP 8 row wraps to a third line, so each friend adds 21 px; at 320 px the YOUR MAINS rows wrap too. A friend with no rank is 1 to 2 px shorter than the room where rows take two lines. Fewer than four main champions is a shorter list.
+- FUTURE (S144-U-1100): Active Match.
+- Guard: tests/snapshot_panels/test_lobby_keeps_its_place_s144u1107.py.
+- Reverses if: the duo picks, the mains and the Top 8 come with the lobby state.
+
+### S144-U-1108 (s144 uiux cycle 1019, 2026-12-19) - adding a friend never overwrites a Top 8 that was not read
+
+- Defect, found while reading the waiting state for S144-U-1107 and reproduced headless: POST /api/top8 replaces the whole list, and the page took a list it had not got yet for an empty one. A friend added while /api/top8 was still being asked, or after that read had failed, was saved as the only entry, so the saved friends were gone. A failed read was never asked again, and it also saved this browser's old backup copy over the list.
+- Fix (web/js/main.js): only an answer with a list in it is a list. An add waits for it. After a failed read the card says "My Top 8 unavailable right now.", asks again after 15 s, and an add asks at once; if that fails too it says the friend was not added and keeps the typed name. A read is given up after 10 s.
+- Ruling: a page that saves a whole list must not save before it has read that list.
+- Guard: tests/snapshot_panels/test_top8_add_keeps_the_saved_list_s144u1108.py.
+- Reverses if: the route takes one friend at a time instead of the whole list.

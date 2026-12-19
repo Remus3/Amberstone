@@ -5545,6 +5545,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     lastLcuPartyType: null,      // s209: track external LCU changes vs operator clicks
     autoAccept:    false,    // s162 v2: Auto Accept default off
     mainsTab:      null,     // s162 v4: "you" | "party" | null (auto from party_size)
+    mainsFirstAt:  0,        // S144-U-1107: first render that found no champion index (clock ms)
     duo:           null,     // RM-881 (b): lobby duo-synergy controller (_lvDuoCtl)
     findHoldUntil: 0,        // RM-1139: Find Match double-fire hold (clock ms)
     findHoldSeq:   0,        // RM-1139: only the click that set the hold clears it
@@ -5981,7 +5982,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // ("Lee Sin", "Master Yi", "Miss Fortune"). The CHAMPS-ready event
     // listener (wired below) re-fires this renderer once the index
     // lands; the 2s state envelope also retries by default.
-    if (!CHAMPS.ready) return;
+    // S144-U-1107: until then the card reads "loading..." in the room of its
+    // rows, for 15 s at most.
+    if (!CHAMPS.ready) {
+      if (!_LV.mainsFirstAt) _LV.mainsFirstAt = Date.now();
+      _renderMainChamps(null, Date.now() - _LV.mainsFirstAt > 15000);
+      return;
+    }
     const lcu = (state.latest && state.latest.lcu) || {};
     const tab = _mainsTabState();
     // Tab visual state. S144-U-775: the selected tab is also the one Tab
@@ -6188,14 +6195,32 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       '</span>'
     );
   }
+  // S144-U-1107: a list that has no rows to show holds their room. The line
+  // is laid over hidden rows (header.css .lv-due).
+  function _lvDueHtml(says) {
+    return '<li class="home-empty lv-due">' + says + '</li>';
+  }
+  function _mcDueRowHtml() {
+    return '<li class="lv-mc-row is-placeholder">' +
+      '<span class="lv-mc-champ"><span class="lv-mc-icon"></span>' +
+        '<span class="lv-mc-copy-due"></span></span>' +
+      '<span class="lv-mc-recent">' + _lvResultHtml("") +
+        '<span class="lv-mc-kda">-</span></span>' +
+      _mcOverallHtml({}) + _mcFormHtml({}) + '</li>';
+  }
   function _renderMainChamps(mc, failed) {
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
     if (!mc || !Array.isArray(mc.champions) || !mc.champions.length) {
-      delete list.dataset.mcSig;
-      list.innerHTML = failed
-        ? '<li class="home-empty">Main champions unavailable.</li>'
-        : '<li class="home-empty">main champions populate when LCU mastery data is wired</li>';
+      // S144-U-1107: the line stands over four hidden rows, the count the
+      // answer draws, so the cards keep their place when it lands. No list
+      // yet is "loading...", never "you have none".
+      const says = failed ? "Main champions unavailable."
+        : (mc ? "no main champions yet" : "loading...");
+      const emptySig = "empty:" + says;
+      if (list.dataset.mcSig === emptySig) return;
+      list.dataset.mcSig = emptySig;
+      list.innerHTML = _mcDueRowHtml().repeat(4) + _lvDueHtml(says);
       return;
     }
     const champs = mc.champions.slice(0, 4);
@@ -6532,7 +6557,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // RM-326: the empty state is static, so re-writing it every 2s is
       // pure churn. Stamp it with a sentinel signature and skip.
       if (ul.dataset.lvPartySig !== "empty") {
-        ul.innerHTML = '<li class="home-empty">no members visible - LCU agent needs to forward lcu.lobby.members[]</li>';
+        ul.innerHTML = '<li class="home-empty">no party members to show yet</li>';
         ul.dataset.lvPartySig = "empty";
       }
       return;
@@ -7632,7 +7657,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   ]);
   // In-memory cache hydrated from /api/top8. Starts uninitialized so
   // the first _top8Load() triggers a fetch + re-render once landed.
-  const _TOP8 = { cache: null, hydrating: false, hydrateP: null };
+  // S144-U-1108: cache stays null until an answer with a list in it lands;
+  // failedAt is the clock ms of a read that brought none (0 = none failed).
+  // POST /api/top8 replaces the whole list, so a list that was not read must
+  // never pass for an empty one.
+  const _TOP8 = { cache: null, hydrating: false, hydrateP: null, failedAt: 0 };
+  const _TOP8_RETRY_MS = 15 * 1000;
   // S144-U-798 (b): the ?ui_mock=1 page's Top 8 is lobby.json "top8", in
   // the row shape /api/top8 serves. A page-local copy: reorder / tag / add /
   // remove edit it in place, and _top8Save never sends it to /api/top8 or
@@ -7660,10 +7690,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     _TOP8.hydrating = true;
-    _TOP8.hydrateP = fetch("/api/top8", { cache: "no-store" })
+    _TOP8.hydrateP = fetch("/api/top8", { cache: "no-store",
+                                          signal: AbortSignal.timeout(10000) })
       .then((r) => r.ok ? r.json() : releaseBody(r))
       .then((data) => {
-        let entries = (data && Array.isArray(data.entries)) ? data.entries : [];
+        if (!data || !Array.isArray(data.entries)) throw new Error("no Top 8 list");
+        let entries = data.entries;
         // Migration: if server is empty but localStorage has entries
         // from a pre-s171 dashboard session, push them up so the
         // operator doesn't lose their Top 8 across the upgrade.
@@ -7684,12 +7716,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         }
         _TOP8.cache = entries;
         _TOP8.hydrating = false;
+        _TOP8.failedAt = 0;
         return entries;
       })
       .catch(() => {
-        _TOP8.cache = [];   // server unreachable - render empty rather than loop
+        // Asked again by the next refresh after _TOP8_RETRY_MS, or by an add.
+        _TOP8.failedAt = Date.now();
         _TOP8.hydrating = false;
-        return [];
+        return null;
       });
     if (onReady) _TOP8.hydrateP.then(onReady);
   }
@@ -7717,7 +7751,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // _renderTop8 tick land the real list (caller fires render again
     // when the promise resolves).
     if (_TOP8.cache == null) {
-      _top8Hydrate(() => { try { _renderTop8(); } catch (_) {} });
+      if (!_TOP8.hydrating
+          && (!_TOP8.failedAt || Date.now() - _TOP8.failedAt >= _TOP8_RETRY_MS)) {
+        _top8Hydrate(() => { try { _renderTop8(); } catch (_) {} });
+      }
       return [];
     }
     return _TOP8.cache;
@@ -7784,8 +7821,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     if (btn && !btn.disabled) { try { btn.focus(); } catch (_) {} }
   }
+  // S144-U-1107: true while there is no Top 8 list to show yet.
+  function _top8Waiting() {
+    const lcu = (state.latest && state.latest.lcu) || {};
+    if (Array.isArray(lcu.top8)) return false;
+    if (_lobbyIsMock() && (_TOP8_MOCK.list || !_lobbyMockSettled)) {
+      return !_TOP8_MOCK.list;
+    }
+    return _TOP8.cache == null;
+  }
   function _renderTop8() {
     const list = _top8Load();
+    const waiting = _top8Waiting();
     const ul = document.getElementById("lv-top8-list");
     if (!ul) return;
     // s162 v5: which Top 8 entries are currently in the party?
@@ -7803,7 +7850,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // Skipping the rebuild also skips _wireTop8Actions below, which is
     // load-bearing: re-wiring surviving nodes would stack a duplicate
     // click listener on every button on every 2s tick.
-    const _t8Sig = _top8Sig(list, partyKeys);
+    const says = !waiting ? ""
+      : (_TOP8.failedAt ? "My Top 8 unavailable right now." : "loading...");
+    const _t8Sig = says + _top8Sig(list, partyKeys);
     if (ul.dataset.lvTop8Sig === _t8Sig) return;
     ul.dataset.lvTop8Sig = _t8Sig;
     const _t8Focus = _lvFocusToken(ul);
@@ -7890,6 +7939,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
       ul.appendChild(li);
     }
+    if (says) ul.insertAdjacentHTML("beforeend", _lvDueHtml(says));
     _wireTop8Actions();
     // RM-326: carry focus across the rebuild. A reorder overrides this
     // immediately afterwards via _top8FocusAction (RM-327), because the
@@ -7973,10 +8023,24 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const input = document.getElementById("lv-top8-search-input");
     const addBtn = document.getElementById("lv-top8-search-add");
     if (!input || !addBtn) return;
+    let addWaits = false;
     function tryAdd() {
       const raw = (input.value || "").trim();
       if (!raw) return;
       const list = _top8Load();
+      if (_top8Waiting()) {
+        // S144-U-1108: a save replaces the whole list, so the add waits for
+        // the saved one to be read.
+        if (addWaits || (_lobbyIsMock() && !_lobbyMockSettled)) return;
+        addWaits = true;
+        _top8Hydrate(() => {
+          addWaits = false;
+          _renderTop8();
+          if (_TOP8.cache != null) { tryAdd(); return; }
+          window.alert(`Your Top 8 could not be read, so ${raw} was not added. Try again.`);
+        });
+        return;
+      }
       // Reject duplicates by riot_id / summoner_name
       const exists = list.some((e) => (e.riot_id || e.summoner_name) === raw);
       if (exists) {
