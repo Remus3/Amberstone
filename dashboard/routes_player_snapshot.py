@@ -125,8 +125,10 @@ def _band(value: float) -> str:
     return "poor"
 
 
-def _mean(*vals: float) -> float:
-    return round(sum(vals) / len(vals), 1)
+def _mean(*vals: float | None) -> float | None:
+    """Mean of the scores that are not None; None when no score is left."""
+    scores = [v for v in vals if v is not None]
+    return round(sum(scores) / len(scores), 1) if scores else None
 
 
 def _fmt_kda(gpi: dict) -> str:
@@ -162,7 +164,14 @@ def _build_snapshot_model(gpi: dict, mode: str, hours: int) -> dict:
     empty = insufficient or window_n == 0
     label = f"{mode.upper()} last {hours}h"
 
+    # An axis the mode's map offers nothing to do about has no score
+    # (S144-U-1085): every game ties at zero there, which reads a typical 50.
+    # The card paints a None bar as "-" with an empty track.
+    unplayed = player_gpi.unplayed_axes(mode)
+
     def _score(k):
+        if k in unplayed:
+            return None
         return float((axes.get(k) or {}).get("score") or 0.0)
 
     if empty:

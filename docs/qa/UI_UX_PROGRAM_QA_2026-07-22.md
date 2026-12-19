@@ -10150,3 +10150,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, the old files against the new on one Rift and one Arena profile): STRUCTURE - at 1920 and 923 the card, radar, score, caption and tip keep their boxes and the head stays one row. At 480 the card is 34 px taller, at 320 it is 82 px taller on the Rift and 109 px in Arena, where the caption takes two lines. No sideways scroll. TYPOGRAPHY - title 18 px, controls 16 px, unchanged. HIT-TARGETS - all three buttons and the picker are 42 px tall, and ARENA shows the focus ring. ASCII - none added. HIERARCHY - unchanged.
 - Guard: tests/snapshot_panels/test_gpi_radar_opens_arena_s144u1084.py, graded by the real scorer and read off the page.
 - Reverses if: the route stops serving Arena.
+
+### S144-U-1085 (s144 uiux cycle 1003, 2026-12-19) - the Home card's bars score only what the map offers
+
+- Defect: the Home player-snapshot card draws INCOME, COMBAT, OBJECTIVES and VISION in every mode. An axis nobody can play for ties at zero in every game, and a tie reads 50, a typical game. Measured on the stored games, one 24 h window ending at each: all 159 Arena windows read OBJECTIVES 50 and VISION 50 on a map with no ward, tower or neutral objective, and 1039 of 2004 ARAM windows read VISION 46, the score of a window with no vision. Arena's INCOME also averaged in farming, on a map with no minion waves.
+- Fix, dashboard/routes_player_snapshot.py: a bar is the mean of its axes that the mode's map offers, by the list that already keeps an axis out of the tags and the tip (core/player_gpi.py `unplayed_axes`). A bar with none left has no score and the card paints "-" with an empty track, as the review card does for an axis it did not grade (S144-U-729).
+- Arena's INCOME is now the gold axis alone. It changes in 156 of the 159 stored Arena windows, by 7 points in the median and 28 at most.
+- Ruling: the bar stays and reads "-". Dropping it would make the card shorter in two modes and move the column on a tab switch. This replaces the bar half of the S144-U-1081 ruling that the VISION bar still draws a score in ARAM. The radar still draws all eight axes.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, the old route against the new on one Rift, one ARAM and one Arena profile): STRUCTURE - card, header, dial, stats, bars, tags and button keep their boxes, no sideways scroll. TYPOGRAPHY - bar labels and values 16 px, not cut. HIT-TARGETS - View Profile 42 px tall, unchanged. ASCII - none added. HIERARCHY - unchanged.
+- FUTURE: the dial still averages those axes in (S144-U-1086).
+- Guard: tests/snapshot_panels/test_home_bars_fit_the_mode_s144u1085.py, graded by the real scorer and read off the page.
+- Reverses if: Riot brings wards to ARAM, or wards, waves or neutral objectives to Arena.

@@ -131,6 +131,11 @@ _MODE_AXIS_TIPS: dict[str, dict[str, str]] = {
 }
 
 
+def unplayed_axes(mode: str) -> tuple[str, ...]:
+    """Return the axes ``mode``'s map gives the operator nothing to do about."""
+    return _UNNAMED_AXES.get(mode, ())
+
+
 def _axis_tip(mode: str, key: str) -> str | None:
     """Return the tip for ``key``: the mode's own line, else the Rift's."""
     return _MODE_AXIS_TIPS.get(mode, {}).get(key) or _AXIS_TIPS.get(key)
@@ -543,7 +548,7 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     # skill axes are eligible (see _AXIS_TIPS); a shared minimum names none, and
     # neither does one at or above the operator's typical game (S144-U-1081).
     tip_axes = [a for a in axes if a["key"] in _AXIS_TIPS
-                and a["key"] not in _UNNAMED_AXES.get(mode, ())]
+                and a["key"] not in unplayed_axes(mode)]
     weakest = _unique_extreme(
         [a for a in tip_axes if a["score"] < TYPICAL_SCORE], min)
     out["weakest_axis"] = weakest["key"] if weakest else None
