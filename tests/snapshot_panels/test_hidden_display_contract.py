@@ -222,10 +222,11 @@ def test_every_hidden_element_computes_display_none(mock_server, pw_browser):
     for must in ("csv-sugg-counter-picks", "csv-team-analysis",
                  "csv-sugg-team-damage", "spend-gates-list"):
         assert must in static_ids, f"{must} not found as a static hidden id"
-    # S144-U-1094: the page keeps the W/L strip's room until the first answer,
-    # so only main.js hides it now; it must still collapse when it does.
-    assert 'id="home-hero-rank-wl"' in _INDEX.read_text(encoding="utf-8")
-    static_ids.append("home-hero-rank-wl")
+    # S144-U-1094 / -1095: the page keeps the room of these until the first
+    # answer, so only main.js hides them now; they must still collapse.
+    for el_id in ("home-hero-rank-wl", "home-combo", "home-coach-pick"):
+        assert f'id="{el_id}"' in _INDEX.read_text(encoding="utf-8")
+        static_ids.append(el_id)
     ex_classes = [k[6:] for k in _EXCEPTIONS if k.startswith("class:")]
     ex_ids = [k[3:] for k in _EXCEPTIONS if k.startswith("id:")]
     failures = []

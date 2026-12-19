@@ -5066,7 +5066,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (overlay) overlay.dataset.modeTab = tab;
     // S144-U-1001: reset the snapshot card at the pick, not two replies on.
     _homeSnapshotForTab(tab, document.getElementById("home-snapshot-card"));
-    _homeMarkWaiting(_HOME.paintedTab !== undefined && _HOME.paintedTab !== tab);
+    if (_HOME.paintedTab !== undefined) _homeMarkWaiting(_HOME.paintedTab !== tab);  // S144-U-1095: the pick is authored waiting
     _HOME.fetching = false;
     _HOME.lastFetchAt = 0;
     _homeFetchAndRender();

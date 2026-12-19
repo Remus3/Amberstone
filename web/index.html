@@ -333,8 +333,10 @@
            to the "-" sentinel when tips are absent (item 281).
          (HOME_QA C1: Section 3 "Advisories" was dropped - the footer
           health-dot + advisory badge already carry that signal.) -->
-    <div class="home-combo" id="home-combo" hidden>
-      <div class="home-coach-pick hx-card" id="home-coach-pick" hidden>
+    <!-- S144-U-1095: the card keeps its room until the first answer, as a
+         picked tab does (home.css, aria-busy); no pick drops it. -->
+    <div class="home-combo" id="home-combo" aria-busy="true">
+      <div class="home-coach-pick hx-card" id="home-coach-pick">
         <div class="home-coach-pick-head hx-card-head">TONIGHT'S PICK</div>
         <div class="home-coach-pick-body">
           <div class="home-pick-section home-pick-section-1">

@@ -10235,3 +10235,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Guard: tests/snapshot_panels/test_home_hero_line_waits_for_first_answer_s144u1094.py.
 - tests/snapshot_panels/test_hidden_display_contract.py (RM-1206) found the strip by its authored `hidden`; it now names the strip, so a strip the script hides must still collapse.
 - Reverses if: the page is served with the day's summary already in it.
+
+### S144-U-1095 (s144 uiux cycle 1011, 2026-12-19) - Tonight's Pick keeps its room until the first Home answer
+
+- Defect: web/index.html authored the Tonight's Pick card hidden, so on every load RECENT 3 and THIS WEEK were drawn in its place and dropped by the card and its gap when /api/home/summary answered: 140 px at 1920x920, 220 px at 923x1280.
+- Fix: the card is authored in the state a newly picked tab already gives it (S144-U-1093, `aria-busy` on #home-combo): drawn, its data hidden, reading "loading...". In web/js/main.js the first call of _homeApplyModeTab, before any answer, leaves that state alone. No stylesheet changed.
+- Ruling: a card that most answers fill keeps its room while the first answer is out. An answer with no pick, or a first answer that fails, drops the card, so the lists move up once. Before, they did not move in those two cases.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900, each also in forced colours; waiting and answered): STRUCTURE - the card and the top of RECENT 3 keep their place at 1920 and 923; no sideways scroll. TYPOGRAPHY - the line is 18 px. HIT-TARGETS - none added; the champion button is not a Tab stop while it waits. ASCII - none added. HIERARCHY - the title is lit, the line is dim, and the line takes the system text colour in Windows High Contrast.
+- Not covered: the reason and the tips wrap in a narrow window, so the card still grows by 15 px at 480 and 24 px at 320 when the mock answer lands.
+- FUTURE (S144-U-1096): RECENT 3 and THIS WEEK keep the room of one line while they load, so they grow by 80 px at 1920 when the rows land, and the launcher tiles under them drop. At 923 THIS WEEK, under RECENT 3, drops by the same 80 px.
+- Guard: tests/snapshot_panels/test_home_pick_keeps_its_room_before_first_answer_s144u1095.py.
+- tests/snapshot_panels/test_hidden_display_contract.py found the card and its wrapper by their authored `hidden`; it now names both, so a card the script hides must still collapse.
+- Reverses if: the page is served with the day's summary already in it.
