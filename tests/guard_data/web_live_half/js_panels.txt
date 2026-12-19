@@ -73,7 +73,7 @@ b152ced1c4f92b9bc46e74059d102c728fa57dacb3415f6d853107cc41dad850  web/js/panels/
 
 a26c4fce982ec3d5e3c184bc1abfb6409409c5fcd923b3d5a07be6757b80d570  web/js/panels/objective_gauges.js
 
-8c896a6b37bd0bdffc5e17e9b8fd423ffc779eb1a9f1891bea253146b72fd86c  web/js/panels/op_score.js
+1f524e09f554c632f9fee401def55359b4d59033aa5d8fa6e1ffa720f8f7e93b  web/js/panels/op_score.js
 
 86db6bb98ad7d498b2f3fe572b3142311863236a87d77874e912f277cafdf734  web/js/panels/ops_panels.js
 

@@ -10025,3 +10025,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, dashboard 1920x920 and overlay 1920x1080, the old script against the new on the same data): every reading is the same. STRUCTURE - no sideways scroll, nothing wider than the pane, and no rebuild in 5 s of unchanged ticks. TYPOGRAPHY - hint words and "+N" at 16 px, no hint cut. HIT-TARGETS - a pick is 48 x 65 px. ASCII - none added. HIERARCHY - unchanged.
 - Guard: tests/snapshot_panels/test_build_pane_repaints_what_it_draws_s144u1071.py.
 - Reverses if: the pane starts to update its parts in place instead of being rebuilt.
+
+### S144-U-1072 (s144 uiux cycle 992, 2026-12-19) - the OP Score tab keeps its chart when a refresh fails
+
+- Found while the repaint gates named in cycle 991 were compared with what their panels draw. It was the only Build Insights tab still running its own fetch.
+- Defect 1: an OP Score answer lives 5 minutes. Opening the tab after that paints the old chart and asks again, and when that ask failed, "OP-Score stats unavailable." replaced the chart.
+- Defect 2: nothing asked again after a failure, so the line stayed until the operator left the tab and came back.
+- Fix, web/js/panels/op_score.js: the tab asks through web/js/lib/guarded_fetch.js, as Game Length and Game Flow do (S144-U-637 / -638). A failed mode is held off 15 s, then asked again on its own, at most 3 times in a row.
+- Ruling: a mode with an answer keeps it through a failed refresh, with no extra note on screen. It is the operator's own history, so a chart a few minutes old is still right, and the sibling tabs do the same.
+- Ruling: a mode opened inside its hold-off reads "unavailable", not "Loading", because no request is out.
+- Ruling: the request timeout stays at 20 s here (15 s on the sibling tabs). This cycle had no reason to change it.
+- The other gates: ds_skill_order.js, augment_reco.js, champ_benchmarks.js and the overlay DS controls were read against their renderers. personal_build.js and the overlay DS controls leave drawn fields out, and lane/true-audit has both fixes unlanded (S144-T-2955, S144-T-2989).
+- 5-phase audit (headless, 1920x920, 923x1280 and 480x900, the old script against the new on the same answers): the chart, loading and unavailable states have the same markup and sizes. Only the failed refresh differs, and it now equals the chart. STRUCTURE - no sideways scroll. TYPOGRAPHY - 16 px at least. HIT-TARGETS - mode tabs 42 px tall, and focus stays on the tab when an answer lands on its own. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_op_score_retry_s144u1072.py. tests/test_panels_release_via_guarded_fetch_s144u936.py lists op_score too.
+- Reverses if: the operator wants a failed refresh to be visible on a chart that stays.

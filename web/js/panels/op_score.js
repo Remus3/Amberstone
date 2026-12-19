@@ -22,7 +22,7 @@
 //   populated rewind DB; mirrors perf_curve.js).
 //
 // Discipline mirrors perf_curve.js: pure ESM, ASCII only, per-key cache + TTL,
-// inflight guard, sig-dedup, no DOM writes outside renderOpScore(), degraded-
+// guarded fetch (S144-U-1072), sig-dedup, no DOM writes outside renderOpScore(), degraded-
 // mode text on error (never a raw error string). The Y-axis is a fixed 0-100
 // (the score is already normalized) - no dynamic yMax like perf_curve.
 //
@@ -39,12 +39,11 @@
 //   title (S144-T-901);
 // - the body must carry ok === true to be cached (S144-T-898).
 // The repaint gate is the rendered markup itself, and the degraded line sets
-// it too, so a changed arc or threshold repaints and the same data after a
-// failed refresh replaces "unavailable" (S144-T-902). A failure only paints
-// over the mode it was fetched for (S144-T-903). A fetch, body read included,
-// is aborted after _FETCH_TIMEOUT_MS, and a fetch that throws synchronously is
-// a failure, so neither can pin the in-flight flag for the page lifetime
-// (S144-T-904).
+// it too, so a changed arc or threshold repaints and a good answer replaces
+// "unavailable" (S144-T-902). A failure only paints over the mode it was
+// fetched for (S144-T-903). A fetch, body read included, is aborted after
+// _FETCH_TIMEOUT_MS, and a fetch that throws synchronously is a failure, so
+// neither can pin its mode for the page lifetime (S144-T-904).
 //
 // Loading state (s144 uiux, S144-U-953, the S144-U-693 Game Length step).
 // A mode with no answer yet paints the strip (its tab selected) over
@@ -54,17 +53,27 @@
 // answer, so a pressed mode kept the LEFT mode's chart, caption and n under
 // the LEFT mode's selected tab until (if) the answer landed - up to the 20 s
 // timeout - and the first open was a blank mount for the same wait.
+//
+// Failures (s144 uiux, S144-U-1072, the S144-U-638 Game Flow step). The fetch
+// runs through the shared guarded GET (web/js/lib/guarded_fetch.js), keyed by
+// mode. Before, a failed refresh of an answer past the TTL replaced the chart
+// with "unavailable", and nothing asked again until the tab was reopened. Now
+// a mode that has an answer keeps it, a failed mode is held off 15 s and then
+// asked again on its own, at most 3 times in a row, and a mode shown inside
+// its hold-off says "unavailable", not "Loading".
 
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { escHtml } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'bi-opscore-mount';
 const _PANE = 'bi-opscore';           // S144-U-952 mode tab / tabpanel ids
 const _MODES = ['aram', 'sr', 'arena'];
 const _CACHE = Object.create(null);     // key -> response JSON
-const _INFLIGHT = Object.create(null);
+const _FAILED = Object.create(null);    // key -> its last ask failed
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 const _FETCH_TIMEOUT_MS = 20 * 1000;
+const _GUARD = createGuardedFetch({ timeoutMs: _FETCH_TIMEOUT_MS });
 const _MAX_MINUTE = 240;                 // no game runs 4 hours; past it is junk
 const _DEFAULT_MIN_GAMES = 5;
 let _sig = '';
@@ -364,10 +373,7 @@ function _paint(data) {
   _show(_html(data));
 }
 
-// Degraded line for the mode `key` was fetched for; a failure for a mode the
-// user has since left never paints over the current one.
-function _degraded(key) {
-  if (key !== _key()) return;
+function _degraded() {
   _show(_modeBar() + _panel(`<div class="op-empty">OP-Score stats unavailable.</div>`));
 }
 
@@ -393,33 +399,39 @@ export function renderOpScore() {
   // never shows the mode it left under its own selected tab.
   if (cached) _paint(cached);
   if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
-  if (!_INFLIGHT[key]) _ask(key);
+  // S144-U-1072: a started ask clears the failed mark and its own failure
+  // sets it again; with no ask started (in flight, or held off) it stands.
+  const wasFailed = !!_FAILED[key];
+  _FAILED[key] = false;
+  const started = _GUARD.get(key, _url(),
+    (data) => data.ok === true,
+    (data) => {
+      _CACHE[key] = data; _TS[key] = Date.now();
+      // A painter error degrades the tab, as the old fetch catch did.
+      if (_key() === key) {
+        try { _paint(data); } catch (_e) { _degraded(); }
+      }
+    },
+    _retry,
+    () => {
+      _FAILED[key] = true;
+      // Only the mode on screen says it failed, and one with an answer keeps
+      // it: an old chart of your own games beats the "unavailable" line.
+      if (_key() === key && !_CACHE[key]) _degraded();
+    });
+  if (!started) _FAILED[key] = wasFailed;
   // S144-U-953: a mode with no answer paints now, not when (if) one lands,
   // and a mode pressed back to while its answer is still out paints it too.
-  if (!cached) _loading();
+  if (cached) return;
+  if (_FAILED[key]) _degraded();
+  else _loading();
 }
 
-// One request for `key` (the mode on screen when it was asked for).
-function _ask(key) {
-  _INFLIGHT[key] = true;
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), _FETCH_TIMEOUT_MS) : null;
-  const opts = { headers: { 'Accept': 'application/json' } };
-  if (ctrl) opts.signal = ctrl.signal;
-  let req;
-  try { req = fetch(_url(), opts); } catch (e) { req = Promise.reject(e); }
-  Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : (releaseBody(r), Promise.reject(r && r.status))))
-    .then((data) => {
-      if (!data || data.ok !== true) { _degraded(key); return; }
-      _CACHE[key] = data; _TS[key] = Date.now();
-      if (_key() === key) _paint(data);
-    })
-    .catch(() => { _degraded(key); })
-    .finally(() => {
-      if (timer !== null) clearTimeout(timer);
-      _INFLIGHT[key] = false;
-    });
+// The hold-off's nudge: re-render only a tab that already holds content, so a
+// retry never fetches a tab the user has not opened.
+function _retry() {
+  const mount = document.getElementById(_MOUNT);
+  if (mount && mount.innerHTML) renderOpScore();
 }
 
 // --- test hooks -----------------------------------------------------

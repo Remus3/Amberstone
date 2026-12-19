@@ -19,9 +19,9 @@ fetch( call outside comments; each one's only GET is createGuardedFetch().get,
 and guarded_fetch.js releases every non-2xx Response it drops
 (`(r && r.ok) ? r.json() : _releaseBody(r)`), pinned behaviourally by
 web/js/lib/guarded_fetch.test.mjs "a non-2xx answer's body is released, not
-dropped unread (RM-2174)".
+dropped unread (RM-2174)". op_score joined the list with S144-U-1072.
 
-THE CHECK. Each of the fourteen modules: no raw fetch( call with comments
+THE CHECK. Each listed module: no raw fetch( call with comments
 blanked, imports createGuardedFetch from ../lib/guarded_fetch.js and calls
 it, and does not import releaseBody. guarded_fetch.js keeps its release on
 the non-2xx branch and its node test keeps the RM-2174 case. A module that
@@ -42,7 +42,7 @@ GUARDED_TEST = ROOT / "web" / "js" / "lib" / "guarded_fetch.test.mjs"
 
 MODULES = (
     "champ_benchmarks", "draft_elo", "draft_score", "duration_winrate",
-    "patch_impact", "perf_curve", "personal_build", "player_gpi",
+    "op_score", "patch_impact", "perf_curve", "personal_build", "player_gpi",
     "playstyle_labels", "session_hygiene", "snowball_elasticity",
     "spike_markers", "stats_panel", "threat_donut",
 )
@@ -68,10 +68,10 @@ def _src(name: str) -> str:
     return (PANELS / f"{name}.js").read_text(encoding="utf-8")
 
 
-def test_the_fourteen_modules_exist():
+def test_the_listed_modules_exist():
     missing = [m for m in MODULES if not (PANELS / f"{m}.js").is_file()]
     assert not missing, missing
-    assert len(MODULES) == 14
+    assert len(MODULES) == 15
 
 
 def test_the_raw_fetch_detector_is_not_blind():
