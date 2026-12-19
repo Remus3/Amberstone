@@ -1380,6 +1380,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-friends-title-text {
   text-align: center;
 }
+/* S144-U-1112 */
+.lv-top8-save-state {
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0;
+  color: var(--warn); text-transform: none; white-space: nowrap;
+}
 
 /* ---- s162 v5: My Top 8 panel ---- */
 .lv-top8-list {

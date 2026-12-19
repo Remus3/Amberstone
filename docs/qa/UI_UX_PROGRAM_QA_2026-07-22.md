@@ -10375,3 +10375,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (S144-U-1111): the cards under the list still wait hidden or short, so each one moves the cards under it. At 720 px wide and under, where the panes stack, the map moves with them (1807 px at 640x900). The card files are also changed on lane/true-audit, so this waits until that lane lands.
 - Guard: tests/snapshot_panels/test_build_list_leads_its_pane_s144u1110.py.
 - Reverses if: the cards leave the BUILD pane.
+
+### S144-U-1112 (s144 uiux cycle 1021, 2026-12-19) - a My Top 8 change that was not saved says so and is sent again
+
+- Defect 1, reproduced headless: a save that failed (an error, an answer without a list, or no answer) was silent. The page went on showing the change, and the next load shows the old list.
+- Defect 2, reproduced headless: each change sent its own save at once, and each answer replaced the page's list. With three friends A, B, C moved to B, C, A in two clicks, the late answer to the first click put B, A, C back, and a third click saved A, B, C: the second move was lost.
+- Fix (web/js/main.js, web/index.html, web/css/panels/header.css): one save at a time, always of the newest list, and an answer to an older list replaces nothing. A failed save reads "not saved yet" beside the title. It is sent again after 15 s, or with the next change. A save is given up after 10 s.
+- Ruling: the words stand in the title line, not in a line of their own, so a failed save moves nothing in the list. The title is a status region, so a screen reader hears "My Top 8 not saved yet".
+- Ruling: the change stays on the page after a failed save. Alternative: put the old list back, which throws the player's change away for a short outage such as an RC restart.
+- 5-phase audit (headless, 11 sizes from 1920x920 to 320x800): STRUCTURE - nothing moves down to 360 px, no sideways scroll. TYPOGRAPHY - 16 px. HIT-TARGETS - no control added. ASCII - none added. HIERARCHY - the title stays the largest and brightest; the words are in the warning colour, 8.15:1 (arcane) to 9.71:1 (bloodmoon) on the card over the five named themes.
+- Not covered: at 320 px the words take a line of their own, 26 px, while the save is failing. A change that is still not saved when the page is closed is lost.
+- Guard: tests/snapshot_panels/test_top8_failed_save_s144u1112.py.
+- Reverses if: the route takes one change at a time instead of the whole list.

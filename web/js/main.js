@@ -7640,8 +7640,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // on Chrome cache-clear, drifts when hitting Legion under different
   // hostnames/IPs) to server-side at /api/top8 on Legion. The cache
   // hydrates from /api/top8 on first call; subsequent reads are sync
-  // off the cache so the existing render path stays untouched. Saves
-  // POST async to /api/top8 and update the cache optimistically.
+  // off the cache so the existing render path stays untouched. A change
+  // shows at once and is sent by _top8Persist.
   const TOP8_KEY = "rc-top8-list";
   const TOP8_MAX = 8;
   // s170 wipe: riot_ids that came from sim fixtures.
@@ -7661,7 +7661,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // failedAt is the clock ms of a read that brought none (0 = none failed).
   // POST /api/top8 replaces the whole list, so a list that was not read must
   // never pass for an empty one.
-  const _TOP8 = { cache: null, hydrating: false, hydrateP: null, failedAt: 0 };
+  // S144-U-1112: saving = a save is out; unsent = the list changed while it
+  // was; saveFailed = the newest list is not on the server yet.
+  const _TOP8 = { cache: null, hydrating: false, hydrateP: null, failedAt: 0,
+                  saving: false, unsent: false, saveFailed: false, retry: 0 };
   const _TOP8_RETRY_MS = 15 * 1000;
   // S144-U-798 (b): the ?ui_mock=1 page's Top 8 is lobby.json "top8", in
   // the row shape /api/top8 serves. A page-local copy: reorder / tag / add /
@@ -7696,6 +7699,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       .then((data) => {
         if (!data || !Array.isArray(data.entries)) throw new Error("no Top 8 list");
         let entries = data.entries;
+        let migrated = false;
         // Migration: if server is empty but localStorage has entries
         // from a pre-s171 dashboard session, push them up so the
         // operator doesn't lose their Top 8 across the upgrade.
@@ -7709,7 +7713,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                   const rid = e && (e.riot_id || e.summoner_name);
                   return !(rid && _TOP8_FAKE_RIOT_IDS.has(rid));
                 });
-                if (entries.length) _top8Persist(entries);  // fire-and-forget
+                migrated = entries.length > 0;
               }
             }
           } catch (_) {}
@@ -7717,6 +7721,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _TOP8.cache = entries;
         _TOP8.hydrating = false;
         _TOP8.failedAt = 0;
+        if (migrated) _top8Persist();
         return entries;
       })
       .catch(() => {
@@ -7727,18 +7732,33 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       });
     if (onReady) _TOP8.hydrateP.then(onReady);
   }
-  function _top8Persist(list) {
-    return fetch("/api/top8", {
-      method: "POST", cache: "no-store",
+  // S144-U-1112: send the page's list. One save at a time, so an older list
+  // is never written last, and an answer to an older list replaces nothing. A
+  // save that fails is sent again after _TOP8_RETRY_MS, or with the next change.
+  function _top8Persist() {
+    clearTimeout(_TOP8.retry);
+    _TOP8.unsent = _TOP8.saving;
+    if (_TOP8.saving) return;
+    _TOP8.saving = true;
+    fetch("/api/top8", {
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(10000),
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ entries: list }),
+      body: JSON.stringify({ entries: _TOP8.cache }),
     })
       .then((r) => r.ok ? r.json() : releaseBody(r))
       .then((data) => {
-        if (data && Array.isArray(data.entries)) _TOP8.cache = data.entries;
-        return data;
+        if (!data || !Array.isArray(data.entries)) throw new Error("Top 8 not saved");
+        if (!_TOP8.unsent) _TOP8.cache = data.entries;
+        return false;
       })
-      .catch(() => null);
+      .catch(() => true)
+      .then((failed) => {
+        _TOP8.saving = false;
+        _TOP8.saveFailed = failed;
+        if (_TOP8.unsent) _top8Persist();
+        else if (failed) _TOP8.retry = setTimeout(_top8Persist, _TOP8_RETRY_MS);
+        _renderTop8();
+      });
   }
   function _top8Load() {
     // s162 v5: sim fixtures can pre-populate via lcu.top8 - fixture
@@ -7763,7 +7783,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // S144-U-798 (b): the mock list was edited in place; it goes nowhere.
     if (_top8IsMockList(list)) return;
     _TOP8.cache = Array.isArray(list) ? list : [];
-    _top8Persist(_TOP8.cache);
+    _top8Persist();
     // s171 backup: also write the localStorage copy so a temporarily
     // dead /api/top8 (RC restart, etc.) still has a fallback the next
     // time the server is up + migrate-on-empty re-pushes.
@@ -7835,6 +7855,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const waiting = _top8Waiting();
     const ul = document.getElementById("lv-top8-list");
     if (!ul) return;
+    const saveState = document.getElementById("lv-top8-save-state");
+    const saveSays = _TOP8.saveFailed ? "not saved yet" : "";
+    if (saveState.textContent !== saveSays) saveState.textContent = saveSays;
     // s162 v5: which Top 8 entries are currently in the party?
     // S144-U-798 (b): through _lobbyResolveLcu, so the ?ui_mock=1 page
     // matches the Top 8 against the party it paints (lobby.json).
