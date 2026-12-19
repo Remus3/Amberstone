@@ -63,7 +63,7 @@ c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 
-88d353922388eb7eab6f30883fc190f16de3f1dee73570b5214b7685913e228d  web/css/panels/last_match.css
+c33dedc184c28de52668a51844d62ed77eaf554b96b775a342d130795bd35d59  web/css/panels/last_match.css
 
 740749e7e97e133829885355f82c3f2f59d3307c8d97ce7917f4fbc57160adf8  web/css/panels/map_state.css
 
@@ -91,11 +91,11 @@ eaec5bc1f984bbdfe64bbaa52661829445c4fd8286e5d3573aa550fa4b0fb82c  web/css/panels
 
 605e2f7d0b0e631d125ae85b8842454e420e7f1c330c20347f45613815e140b4  web/css/panels/personal_context.css
 
-317a983eebd1eb0317b6afee93832cdfdac6dcea1e6cecb0b518235a886da512  web/css/panels/pgr_build_wpa.css
+4fb002766e36df33c64e91c06872dfeda1b48867a8a9d90266662e87076ac9ad  web/css/panels/pgr_build_wpa.css
 
 331ecc99bba7871a5cc6e44646b5710c6eee7bf60c59940a6a97eecfe23e0a84  web/css/panels/pgr_lane_compare.css
 
-ff9e0bff9756ae5df716a7ed1aae5d85ccf69ffcb0514331571dd3563216da63  web/css/panels/pgr_loadout.css
+682409111a99e6dfbd9c1f2a8846a4f758edf6c1aeb898f48cd4e456d136c1db  web/css/panels/pgr_loadout.css
 
 8b9dd5f007d1b4696980883107dc09147c009b994bfc9f60f24d7f956748ae09  web/css/panels/pgr_winprob.css
 

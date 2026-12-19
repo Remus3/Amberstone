@@ -279,6 +279,10 @@ function _augRowHtml(augArr, augById) {
 function _spellRowHtml(sp1, sp2) {
   const tags = [_spellTag(sp1), _spellTag(sp2)].filter((s) => s).join('');
   if (!tags) return '';
+  return _spellShellHtml(tags);
+}
+
+function _spellShellHtml(tags) {
   return (
     `<div class="pld-row pld-row-spells">` +
     `<span class="pld-label">Spells</span>` +
@@ -304,15 +308,32 @@ function _cardHtml(match, dicts) {
   const spellRow = _spellRowHtml(en.spell1_id, en.spell2_id);
   if (!loadoutRow && !spellRow) return '';
   const sub = augMode ? 'augments + spells (descriptive)' : 'runes + spells (descriptive)';
+  return _shellHtml(champ, sub, loadoutRow + spellRow);
+}
+
+function _shellHtml(champ, sub, rows) {
   return (
     `<div class="pld-card">` +
     `<div class="pld-head">` +
     `<span class="pld-title">LOADOUT</span>` +
     `<span class="pld-sub">${champ ? _escHtml(champ) + ' . ' : ''}${sub}</span>` +
     `</div>` +
-    loadoutRow + spellRow +
+    rows +
     `</div>`
   );
+}
+
+/** S144-U-1100: the card before its first answer, a full one that is hidden
+ *  but for its title and "loading..." and only keeps the room. */
+export function waitPgrLoadout() {
+  const mount = document.getElementById(MOUNT_ID);
+  if (!mount) return;
+  const runes = { primary: [1, 1, 1, 1], secondary: [1, 1], sub_style: 1 };
+  mount.innerHTML = _shellHtml('Champ', 'runes + spells (descriptive)',
+    '<span class="pld-wait">loading...</span>' + _runeRowHtml(runes, {}) +
+    _spellShellHtml('<span class="pld-spell"></span>'.repeat(2)));
+  mount.setAttribute('aria-busy', 'true');
+  mount.hidden = false;
 }
 
 /** Render the descriptive loadout strip for the reviewed match. Idempotent.
@@ -322,6 +343,7 @@ export function renderPgrLoadout(data) {
   if (!mount) return;
   _VIEW.data = data;
   if (!data || !data.found || !data.match) {
+    mount.removeAttribute('aria-busy');
     mount.innerHTML = '';
     mount.hidden = true;
     return;
@@ -331,6 +353,7 @@ export function renderPgrLoadout(data) {
     // A newer render owns the card (an older match, or a hide, must not
     // be painted back when this render's dictionaries land late).
     if (_VIEW.data !== data) return;
+    mount.removeAttribute('aria-busy');
     try {
       const html = _cardHtml(match, dicts || {});
       mount.innerHTML = html;

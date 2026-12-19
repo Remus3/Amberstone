@@ -137,6 +137,15 @@ function _chipHtml(wpa, n) {
   );
 }
 
+const _NO_DATA_CHIP = '<span class="pbw-chip pbw-na">no data</span>';
+
+function _rowHtml(kind, label, cells) {
+  return (
+    `<div class="pbw-${kind}-row">` +
+    `<span class="pbw-strip-label">${label}</span>${cells}</div>`
+  );
+}
+
 // S144-U-535: a cell names its item from the career row, else from the
 // items index (ITEMS.byId, web/data/items_index.json). The career model is
 // built over Summoner's Rift legendaries only (core/item_wpa.py
@@ -152,7 +161,7 @@ function _itemName(iid, row) {
 function _itemCellHtml(iid, itemById) {
   const row = itemById[iid];
   const name = _itemName(iid, row);
-  const chip = row ? _chipHtml(row.wpa, row.n) : '<span class="pbw-chip pbw-na">no data</span>';
+  const chip = row ? _chipHtml(row.wpa, row.n) : _NO_DATA_CHIP;
   return (
     `<div class="pbw-item" title="${_escHtml(name)}">${_itemImgTag(iid, name)}${chip}</div>`
   );
@@ -160,7 +169,10 @@ function _itemCellHtml(iid, itemById) {
 
 function _skillRowHtml(champId, skillByChamp) {
   const rows = (skillByChamp[champId] || []).slice();
-  if (!rows.length) return '';
+  // S144-U-1100: the row is always there, so the strip is one height.
+  if (!rows.length) {
+    return _rowHtml('skill', 'Max order', `<div class="pbw-skill">${_NO_DATA_CHIP}</div>`);
+  }
   // Best (highest wpa) max-order gets the highlight.
   let bestWpa = -Infinity;
   rows.forEach((r) => { if (Number(r.wpa) > bestWpa) bestWpa = Number(r.wpa); });
@@ -174,10 +186,7 @@ function _skillRowHtml(champId, skillByChamp) {
       `${_chipHtml(r.wpa, r.n)}</div>`
     );
   }).join('');
-  return (
-    `<div class="pbw-skill-row">` +
-    `<span class="pbw-strip-label">Max order</span>${cells}</div>`
-  );
+  return _rowHtml('skill', 'Max order', cells);
 }
 
 function _strH(match, itemById, skillByChamp) {
@@ -190,16 +199,33 @@ function _strH(match, itemById, skillByChamp) {
   const itemCells = items.map((iid) => _itemCellHtml(iid, itemById)).join('');
   const skillRow = en.champion_id != null
     ? _skillRowHtml(en.champion_id, skillByChamp) : '';
+  return _cardHtml(champ, itemCells, skillRow);
+}
+
+function _cardHtml(champ, itemCells, skillRow) {
   return (
     `<div class="pbw-card">` +
     `<div class="pbw-head">` +
     `<span class="pbw-title">YOUR BUILD - GRADED BY YOUR CAREER</span>` +
     `<span class="pbw-sub">${champ ? _escHtml(champ) + ' . ' : ''}career WPA over your match history (descriptive, not meta)</span>` +
     `</div>` +
-    `<div class="pbw-item-row"><span class="pbw-strip-label">Items</span>${itemCells}</div>` +
+    _rowHtml('item', 'Items', itemCells) +
     skillRow +
     `</div>`
   );
+}
+
+/** S144-U-1100: the strip before its first answer, a full one that is hidden
+ *  but for its title and "loading..." and only keeps the room. */
+export function waitPgrBuildWpa() {
+  const mount = document.getElementById(MOUNT_ID);
+  if (!mount) return;
+  const cell = `<div class="pbw-item"><span class="pbw-item-icon"></span>${_NO_DATA_CHIP}</div>`;
+  mount.innerHTML = _cardHtml('Champ',
+    '<span class="pbw-wait">loading...</span>' + cell.repeat(_BUILD_SLOTS),
+    _skillRowHtml(null, {}));
+  mount.setAttribute('aria-busy', 'true');
+  mount.hidden = false;
 }
 
 /** Render the build-WPA strip for the reviewed match. Idempotent.
@@ -223,6 +249,7 @@ export function renderPgrBuildWpa(data) {
   _lastData = data;
   _wireItemsReady();
   if (!data || !data.found || !data.match) {
+    mount.removeAttribute('aria-busy');
     mount.innerHTML = '';
     mount.hidden = true;
     return;
@@ -233,6 +260,9 @@ export function renderPgrBuildWpa(data) {
   const embedded = _isMock() && match.enriched
     && (match.enriched.career_item_wpa || match.enriched.career_skill_wpa);
   const draw = (itemById, skillByChamp) => {
+    // A newer render owns the strip.
+    if (_lastData !== data) return;
+    mount.removeAttribute('aria-busy');
     try {
       const html = _strH(match, itemById || {}, skillByChamp || {});
       mount.innerHTML = html;

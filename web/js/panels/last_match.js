@@ -40,7 +40,7 @@ import { fetchAndRenderPhases, clearPhases } from './post_game_phases.js';
 import { matchFamily } from '../lib/match_family.js';
 // Item 275 PGR S2: "your build, graded by your career" - career item-WPA
 // + skill-WPA chips on this match's actual loadout.
-import { renderPgrBuildWpa } from './pgr_build_wpa.js';
+import { renderPgrBuildWpa, waitPgrBuildWpa } from './pgr_build_wpa.js';
 // PGR reframe S3: win-prob "phases that mattered" graph (inline SVG of the
 // team win-probability curve over game time). Consumes /api/post-game-wpa.
 import { renderPgrWinprob, clearWinprob } from './pgr_winprob.js';
@@ -49,7 +49,7 @@ import { renderPgrWinprob, clearWinprob } from './pgr_winprob.js';
 import { renderPgrLaneCompare } from './pgr_lane_compare.js';
 // PGR reframe S5: descriptive loadout strip (mode-aware runes/augments +
 // summoner spells). Consumes enriched.runes / arena_augments / spells.
-import { renderPgrLoadout } from './pgr_loadout.js';
+import { renderPgrLoadout, waitPgrLoadout } from './pgr_loadout.js';
 // Task 7 (spec 7.2): PGR player-snapshot adapter. Presentational-only
 // component (Task 5); _buildPgrSnapshotModel assembles its model
 // client-side from the last-match `m` + the /api/post-game-rubric
@@ -533,6 +533,7 @@ export function fetchAndRenderLastMatch() {
   if (isNaN(_b)) _b = 20;
   _b = Math.max(5, Math.min(50, _b));
   const gen = ++_reviewGen;
+  if (!_lmPainted) _showWaiting();
   // Item 183 + C3: UI scale v2.1 audit ritual short-circuit. When the
   // dev mock toggle is on AND ?mode=sr|aram|arena|tft|brawl is present, render the
   // local fixture instead of the live /api/last-match feed - so pages
@@ -550,6 +551,26 @@ export function fetchAndRenderLastMatch() {
     }
   }
   _liveFetch(_b, gen);
+}
+
+// S144-U-1100: until the first answer every part above the tabs is drawn with
+// the room of its full self and reads "loading...", so the tabs do not drop as
+// the answers land. Guard:
+// tests/snapshot_panels/test_pgr_keeps_its_place_s144u1100.py.
+function _showWaiting() {
+  const card = document.getElementById("pgr-snapshot-card");
+  if (card) renderPlayerSnapshot(card, _emptyPgrSnapshotModel("loading..."));
+  const wrap = document.getElementById("lm-takeaway");
+  const text = document.getElementById("lm-takeaway-text");
+  if (wrap && text) {
+    text.textContent = "loading...";
+    wrap.setAttribute("aria-busy", "true");
+    wrap.hidden = false;
+  }
+  const rank = document.getElementById("lm-rank-select");
+  _renderRankCompare(rank ? rank.value : "");
+  waitPgrBuildWpa();
+  waitPgrLoadout();
 }
 
 function _renderAnswer(data, gen) {
@@ -721,6 +742,9 @@ function _renderRankCompare(tier) {
   const avg = tierData[modeKey] || tierData.SR;
   if (!avg) { set({}); _setEmpty(true); return; }
   _setEmpty(false);
+  // S144-U-1100: the averages are per mode, so none is shown before the first
+  // answer names the mode.
+  if (!_lmPainted) { set({}); return; }
   set({
     "lm-rank-kda":    avg.kda.toFixed(1),
     "lm-rank-vision": String(avg.vision),
@@ -775,6 +799,7 @@ function _setTakeaway(qr) {
   const labelEl = document.getElementById("lm-takeaway-label");
   const textEl = document.getElementById("lm-takeaway-text");
   if (!wrap || !labelEl || !textEl) return;
+  wrap.removeAttribute("aria-busy");
   const pick = _pickTakeaway(qr || {});
   if (!pick) {
     wrap.hidden = true;
@@ -2417,6 +2442,10 @@ function _setEmptyState(errMsg) {
   _gradeData = null;
   const snapshotCard = document.getElementById("pgr-snapshot-card");
   if (snapshotCard) renderPlayerSnapshot(snapshotCard, _emptyPgrSnapshotModel());
+  // S144-U-1100: no game, so the parts that only speak of one leave the page.
+  _setTakeaway(null);
+  renderPgrBuildWpa(null);
+  renderPgrLoadout(null);
   ["lm-tc-ally-mvp", "lm-tc-enemy-mvp"].forEach((id) => {
     const c = document.getElementById(id);
     if (c) { c.hidden = true; c.dataset.kind = ""; c.innerHTML = ""; }

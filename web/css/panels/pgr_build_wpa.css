@@ -4,6 +4,17 @@
 
 #pgr-build-wpa-mount[hidden] { display: none; }
 
+/* S144-U-1100: before the first answer the card is drawn for its room, and
+ * only its title and this line show. */
+#pgr-build-wpa-mount[aria-busy] .pbw-card * { visibility: hidden; }
+#pgr-build-wpa-mount[aria-busy] .pbw-card .pbw-title,
+#pgr-build-wpa-mount[aria-busy] .pbw-card .pbw-wait { visibility: visible; }
+.pbw-wait {
+  position: absolute;
+  font-size: var(--fs-xs, 16px);
+  color: var(--text-dim, #8b93a7);
+}
+
 .pbw-card {
   margin: 6px 0 4px;
   padding: 8px 10px;

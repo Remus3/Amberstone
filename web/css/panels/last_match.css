@@ -189,9 +189,8 @@
 
 /* R30 page-3 design review: autopsy takeaway headline. The single most
  * actionable quick_review signal, lifted above the hero so the PGR answers
- * "what do I change next game?" at a glance instead of burying it in the
- * AI Analysis tab. data-kind tints the left accent: warn (a fix to make)
- * or good (a strength to keep). Hidden until _setTakeaway populates it. */
+ * "what do I change next game?" at a glance. data-kind tints the left
+ * accent: warn (a fix to make) or good (a strength to keep). */
 .lm-takeaway {
   display: flex;
   align-items: baseline;
@@ -203,6 +202,7 @@
   border-radius: var(--panel-radius-sm);
 }
 .lm-takeaway[hidden] { display: none; }
+.lm-takeaway[aria-busy] * { color: var(--dim); }
 .lm-takeaway[data-kind="good"] { border-left-color: var(--good); }
 .lm-takeaway-label {
   font-size: var(--fs-xs);

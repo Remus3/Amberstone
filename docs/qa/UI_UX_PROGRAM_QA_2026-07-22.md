@@ -10282,3 +10282,17 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE (S144-U-1100): the same scan found the Post Game Review (its tabbed part drops about 570 px), the Lobby (220 px) and SR Champ Select (128 px) moving as they load.
 - Guard: tests/snapshot_panels/test_session_keeps_its_place_s144u1099.py. The hung-answer case in test_session_cards_retry_s144u634.py now reads "loading", and test_hidden_display_contract.py names the trend, which is no longer authored hidden.
 - Reverses if: the page is served with the session's answers already in it.
+
+### S144-U-1100 (s144 uiux cycle 1015, 2026-12-19) - the Post Game Review keeps its place as the answers land (first slice)
+
+- Source: the S144-U-1099 scan. Five parts stand above the review's tabs and each arrived late: the snapshot card, the takeaway line, the rank picker's "pick a rank" state, the career strip and the loadout strip. With the answers released one at a time on the SR mock, the tabs dropped from y 280 to 851 at 1920x920 and from 433 to 1303 at 923x1280.
+- Fix: until the first answer each part is drawn with the room of its full self and reads "loading..." (web/js/panels/last_match.js _showWaiting, pgr_build_wpa.js waitPgrBuildWpa, pgr_loadout.js waitPgrLoadout). The two strips are drawn by the code that draws the real ones, hidden but for the frame, the title and that word, and ask for no picture.
+- Ruling: a champion with no career max order reads "no data" in the Max order row, which was left out before. The row is then always there, so the strip is one height. Live, 171 champions have at least one such row.
+- Ruling: with a rank saved, its averages read "-" until the first answer, because they depend on the mode.
+- Ruling: a review with no takeaway, and no game at all, give the room back, so the parts under it move up once. No game now also clears the takeaway and both strips, which kept the game before.
+- At 900 px and under the rune row is 42 px tall, like the augment row (it was 38), so SR and Arena take the same room.
+- 5-phase audit (headless, 12 sizes from 1920x920 to 320x800, SR and Arena, waiting and answered): STRUCTURE - every part and the top of the tabs keep place at 1920, 1600, 1366, 1200, 1080, 923 and 860; no sideways scroll, nothing cut. TYPOGRAPHY - none under 16 px. HIT-TARGETS - none added, none under 42 px. ASCII - none added. HIERARCHY - the frames and titles stay lit, "loading..." is in the dim text colour, and in forced colours it takes the system text colour.
+- Not covered: at 600 px and under the hero, the takeaway and the augments wrap, so the tabs still drop (113 to 296 px). Near 1000 px the career strip's head is one or two lines, depending on the champion's name (29 px). At 800 px the Arena page head wraps (19 px). An Arena game whose augments need a second line is taller by that line.
+- FUTURE (S144-U-1101): inside the AI Analysis tab the win probability graph (about 277 px at 1920) and the phase list still push "What went right" down when they land.
+- Guard: tests/snapshot_panels/test_pgr_keeps_its_place_s144u1100.py.
+- Reverses if: the page is served with the review already in it.
