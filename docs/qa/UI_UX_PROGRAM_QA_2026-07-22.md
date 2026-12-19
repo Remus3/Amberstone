@@ -9800,3 +9800,18 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Left out: web/legacy_index.html and web/mock/, which the live dashboard does not load.
 - Guard: tests/snapshot_panels/test_native_controls_are_dark_s144u1049.py.
 - Reverses if: a light theme ships.
+
+### S144-U-1050 (s144 uiux cycle 975, 2026-12-18) - the User Builds choosers show every rune and spell name whole
+
+- Found by the first check of WCAG 1.4.12 (a reader's own wider letter, word and line spacing must not cut words): 36 page cases at 1920, 923 and 480 px wide.
+- Defect (headless), already there at normal spacing: the spell grid kept eleven columns down to a 1101 px window. At 1366 a cell was 56 px wide, so "Barrier", "Teleport" and others ended in an ellipsis. At 1920 "Teleport" and "Snowball" lost 1 px. At 480 the rune names did the same ("Press the Attack", "Fleet Footwork"). The whole name was only in the hover title.
+- Fix, web/css/panels/header.css: the spell grid takes as many columns as fit at 76 px or more, the rune rows at 114 px or more. Those widths hold the longest word of each. A rune name of several words wraps between words. The side padding of a cell went from 8 to 4 px.
+- Ruling: wrap the name, do not shrink the text; 16 px is the floor.
+- Cost: the spells take two rows at 1366 px (the form is 85 px taller). At 480 px a rune row of three takes two lines, and the form is 622 px taller.
+- Ruling: at 720 px and under the rune rows stand 24 px apart and the lines inside a row 8 px, because one rune is picked per row.
+- 5-phase audit (headless, User Builds at 1920x920, 1366x700, 923x1280, 480x900 and 320x900): STRUCTURE - at 1920 no cell moved or changed size, only the two cut names are 1.3 px wider; no sideways page scroll, no page error. TYPOGRAPHY - 16 px, as before. HIT-TARGETS - every cell is 76 px or wider and 77 px or taller. ASCII - none added. HIERARCHY - the picked rune is still the brightest in its row.
+- FUTURE (S144-U-1051): with wide spacing, one line under a Home recent match is cut by 5 px at 923 px wide. It fits at normal spacing.
+- Left out: the Lobby duo names cut at 480 px (S144-U-1044, the queue lane's RM-881), and the overlay, where a reader cannot set text spacing.
+- Not checked: views with no ui_mock page, and text drawn as a picture.
+- Guard: tests/snapshot_panels/test_user_builds_names_whole_s144u1050.py.
+- Reverses if: the choosers become lists with the name beside the icon.

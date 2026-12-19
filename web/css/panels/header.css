@@ -3445,25 +3445,18 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-xs); color: var(--text-faint);
   letter-spacing: 0.04em; margin-left: auto;
 }
+/* S144-U-1050: as many columns as fit, each wide enough for the longest
+ * spell name (Teleport). A fixed eleven went down to 56 px and cut them. */
 .ub-sp-grid {
-  display: grid; grid-template-columns: repeat(11, minmax(56px, 1fr));
-  gap: var(--space-2);
-}
-@media (max-width: 1100px) {
-  .ub-sp-grid { grid-template-columns: repeat(6, minmax(56px, 1fr)); }
-}
-/* S144-U-196: at 720 px and under the spell grid takes as many 56 px
- * columns as fit instead of a fixed six (6 x 56 + gaps = 376 px, wider than
- * the whole view at 320). Placed after the 1100 px rule so it wins there. */
-@media (max-width: 720px) {
-  .ub-sp-grid { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+  display: grid; gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
 }
 .ub-sp-cell {
   display: flex; flex-direction: column; align-items: center;
   gap: var(--space-1);
   background: var(--surface-alt); border: 1px solid var(--border);
   border-radius: var(--panel-radius-sm);
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-1);
   min-height: var(--hit-min);
   cursor: pointer;
   font-family: inherit;
@@ -3483,8 +3476,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .ub-sp-cell-name {
   font-size: var(--fs-xs); color: var(--text-dim); text-align: center;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-width: 100%;
 }
 
 .ub-rp-tabs, .ub-rp-sec-trees {
@@ -3545,16 +3536,22 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .ub-rp-rows {
   display: flex; flex-direction: column; gap: var(--space-2);
 }
+/* S144-U-1050: a column holds the longest word (Transcendence), and a longer
+ * name wraps between words. In a narrow pane a row takes two lines, so the
+ * rows stand further apart than the lines: one rune is picked per row. */
 .ub-rp-row {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  gap: var(--space-2);
+  display: grid; gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 114px), 1fr));
+}
+@media (max-width: 720px) {
+  .ub-rp-rows { gap: var(--space-5); }
 }
 .ub-rp-rune {
   display: flex; flex-direction: column; align-items: center;
   gap: var(--space-1);
   background: var(--surface); border: 2px solid transparent;
   border-radius: var(--panel-radius-sm);
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-1);
   min-height: var(--hit-min);
   cursor: pointer; font-family: inherit;
   transition: border-color 0.1s, background 0.1s, transform 0.1s;
@@ -3577,8 +3574,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .ub-rp-rune span {
   font-size: var(--fs-xs); color: var(--text-dim); text-align: center;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-width: 100%;
 }
 .ub-rp-rune.selected span { color: var(--text); }
 .ub-rp-empty {
