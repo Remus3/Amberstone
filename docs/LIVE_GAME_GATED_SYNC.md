@@ -2658,6 +2658,47 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
 ### `[BATCH OVERLAY-INTERACT]` - overlay up, one pass of click / drag / hover
 
 - **RM-1272** `[NEW ROW 2026-11-05]` phase surfaces and hotkey reminders, live half; the build read a mock capture only (`?ui_mock=1`, LEDGER 2031). CHECK in a real game after an rc-shell relaunch: reminders show Ctrl+Shift+A on `w-launcher` and `w-build`; the read-only IPC returns the shell's binding map; the field strips to the launcher over the end-of-game screen; hidden `w-lead` and `w-callouts` stay hidden. Not counted in the OPEN figure above.
+  **RM-1272 CHECKS WRITTEN (lane 9 PREP s144 cycle 313, 2026-12-19, source read at `3e7446bb4`; no game
+  up; NOT a tick, nothing struck).** The one-sentence CHECK above holds four claims. Two are ready, one
+  can be seen only by luck, and one cannot be graded in a live game at all.
+  - HIDDEN `w-lead` AND `w-callouts` "STAY HIDDEN" IS EMPTY IN A LIVE GAME. The server blanks both feeds
+    while a game is live (`LIVE_SUPPRESSED_ENVELOPE_FIELDS` in `dashboard/_state_builder.py`), so both stay
+    off whether or not the hide works. The fix behind the claim (`f86835b1f`) matters only when they have
+    content, so `test_the_hidden_gate_beats_every_widget_display_rule`, on a mock page, is its only proof.
+    CHECK HIDE below grades the general per-panel hide on a panel that does have live data. It would pass
+    with that fix reverted, so never cite it for `w-lead` or `w-callouts`.
+  - THE END-OF-GAME STRIP IS SHORT. It needs a post-game phase while `liveclient` is still filled.
+    `/api/state` drops `liveclient` once it is over 5 s old, and the shell then hides the whole window at
+    its next poll (every 2 s). If the phase arrives later than that, the window just goes away. That is
+    correct, and it is not evidence for the strip.
+  - `w-ovds` carries a reminder too. `w-choices` has one that never shows in a live game, because its
+    content is blanked as well. Every reminder is hidden in a fight, by design.
+  Measured headless on the overlay page, SR and ARAM, 1920x1080 and 2560x1440, with a stand-in shell
+  bridge: the reminder is drawn on `w-launcher`, `w-build` and `w-ovds`, and on none of them with
+  `data-fight` set to 1. A post-game phase with the feed still up leaves only the launcher.
+  Precondition: rc-shell relaunched, overlay up, a live SR or ARAM game, P1
+  `curl -sk https://127.0.0.1:8888/api/state` -> `mode_key`, `liveclient.game_time_s`, fetch time.
+  (REMINDERS) out of a fight, in the overlay page console:
+  `JSON.stringify({ipc: await rcShell.getOverlayHotkeys(), phase: document.body.dataset.ovxPhase, fight: document.body.dataset.fight || '', hints: [...document.querySelectorAll('.ovx-hotkey-hint')].map(h => [h.parentElement.dataset.ovxId, h.textContent, h.getBoundingClientRect().width > 0])})`
+  PASS iff `ipc` is `active` Ctrl+Shift+A, `visible` Ctrl+Shift+O, `hide` Alt+Shift+O, `reset` Alt+Shift+R;
+  `w-launcher`, `w-build` and `w-ovds` each read Ctrl+Shift+A and `true`; and the operator can read the
+  text on all three over the game. "getOverlayHotkeys is not a function" means the shell was not
+  relaunched: redo it. A panel the operator has hidden reads `false`: show it first. `fight` "1" is
+  INCONCLUSIVE. The text alone does not prove the shell was asked, because the page falls back to the same
+  four keys; the `ipc` part does.
+  (HIDE) tap the menu square and switch "Next Buy" off while it is showing an item. PASS iff it disappears
+  at once, is still gone 60 s later, and comes back when switched on again. If it is empty, use "Stats".
+  (END) before the game ends, start this logger in the overlay page console:
+  `window.__ovxLog = []; setInterval(() => { const on = [...document.querySelectorAll('.ovx-widget')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.ovxId).join(' '); const k = document.body.dataset.ovxPhase + ': ' + on; const l = window.__ovxLog; if (!l.length || l[l.length - 1][1] !== k) l.push([new Date().toISOString(), k]); }, 250)`
+  Watch the overlay as the game closes, then read `JSON.stringify(window.__ovxLog)`. PASS iff the operator
+  sees the panels go and the menu square stay over the end-of-game screen, and the log has a
+  `post-game` line at that time that names no panel except `w-launcher`. FAIL = panels still on screen while the newest line starts
+  `post-game`. Panels on screen while it starts `in-game` is INCONCLUSIVE: the phase had not arrived. The
+  whole overlay going at once is NO EVIDENCE, even with a `post-game` line, because the page keeps
+  running after its window is hidden. The small ON/OFF icon is a separate window: ignore it.
+  EVIDENCE CONTRACT: the P1 body, the console output of each check, the time of each sighting, and what the
+  operator saw. SUBSTITUTION: the console reads the page, not the screen, so no check closes on its output
+  alone. The measurements above had no game, no shell window and no real end of game.
 - **RM-1384** `[NEW ROW 2026-11-05]` the overlay window in champ select and loading, a DECISION owed to a live session (operator, chat 2026-11-05, VERBATIM: "RM-1384 - NOT SURE - WAIT FOR LIVE GATED"; LEDGER 2054; row in `BACKLOG.md`, OPEN). `liveGameFromState` (`rc-shell/src/overlay_state.js`) is unchanged by RM-1272, so the phase table's champ select and loading rows are true of the field but paint no pixel in normal play, and the companion carries them. CHECK in one session that passes through champ select and a loading screen (a practice-tool lobby does both), rc-shell relaunched: record whether the overlay window shows in each phase and whether it should, against the S134 T1 measured rule; if it should, read the phase table back live in both phases. Gated on a live session, never closed synthetically. Not counted in the OPEN figure above.
 - **G2-31** (was B25) Overlay build-module interaction round-trips: D1 tooltip hover (LEDGER 780
   flagged rune icons render with NO hover tooltip - fix pending), D2 right-click radial + zone
