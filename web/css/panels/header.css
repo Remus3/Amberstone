@@ -3675,14 +3675,10 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 /* RM-1432: below 720px (300% zoom of the 1920x920 baseline is 640, the
  * WCAG reflow reference is 320) the view trigger may be narrower than its
- * 465px (403px before RM-1553). Its current-view label is pinned to
- * 290px so the trigger is the
- * same size on every view (s218); here that label alone gives way. It keeps
- * its 290px width (so the trigger's own size is still 465px whatever the
- * label says) and may shrink below it only when the row is narrower, so
- * at a given window size the trigger is one width on every view. Measured
- * before: at 320 the trigger ran 131px past its 288px row and the caret sat
- * outside the window. Where the trigger fits its row nothing moves. */
+ * content. Only the current-view label gives way. It keeps its pinned
+ * 290px width, so the trigger is one width on every view (s218), and
+ * shrinks only when the row is narrower. The AUTO prefix goes before the
+ * name does (RM-1436, the wrap on the base .title-current rule). */
 @media (max-width: 720px) {
   .header-row-1 > #view-trigger { flex: 0 1 auto; min-width: 0; }
   #view-trigger .title-current {
@@ -3690,12 +3686,30 @@ body:not([data-view="home"]) #home-overlay { display: none; }
     min-width: 0;
     text-overflow: ellipsis;
   }
-  /* RM-1436: at 320 the label is cut to about 115px and "AUTO - " took
-   * half of it, so PRE-GAME LOBBY / ACTIVE MATCH / POST GAME REVIEW lost
-   * their name. web/js/main.js writes the prefix and the name as two spans;
-   * the wrapping flex row that drops the whole prefix first now lives on
-   * the base .title-current rule (RM-1553), so it also covers the one
-   * label wider than the pinned 290px at full size. */
+}
+/* S144-U-1065: at 540px and under one row cannot hold the brand and the
+ * longest name (in Segoe UI 11 of 12 names were cut at 320), so the name
+ * takes its own line under the brand. Both lines are 16px, which fits the
+ * 43px row; 0.04em holds the archive name in 258px at 320. */
+@media (max-width: 540px) {
+  #view-trigger {
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    gap: 0;
+    padding-block: 0;
+    font-size: var(--fs-xs);
+    line-height: 1.2;
+  }
+  #view-trigger .title-label { justify-self: start; }
+  #view-trigger .title-current {
+    order: 1;
+    grid-column: 1 / -1;
+    max-width: 100%;
+    border-left: 0;
+    padding-left: 0;
+    letter-spacing: 0.04em;
+  }
 }
 /* RM-1437: on Active Match the in-game pills wrap under the view trigger
  * below 1200px, and each kept its desktop slot (43px tall, sized with spare

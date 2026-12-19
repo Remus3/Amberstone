@@ -9977,3 +9977,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, normal theme and High Contrast in both palettes): STRUCTURE - no dial moves or changes size. TYPOGRAPHY - no text changed. HIT-TARGETS - none. ASCII - none added. HIERARCHY - an empty ring is quieter than one with a timer.
 - Guard: tests/snapshot_panels/test_objective_dial_no_timer_no_arc_s144u1064.py.
 - Reverses if: the operator asks for a mark at the top of an empty ring.
+
+### S144-U-1065 (s144 uiux cycle 988, 2026-12-19) - the header names the current view whole in a narrow window
+
+- Filed as a candidate in cycle 980 ("cut at 320"), measured here in Segoe UI, the face the app renders in. The harness stub font is narrower and hid most of it.
+- Defect: the brand and the view name shared one row and only the name gave way. 11 of the 12 names were cut at 320 px, 7 at 360 and 4 at 400; the archive name was cut up to 520. Nothing held the whole text.
+- Fix, web/css/panels/header.css: at 540 px and under the name has its own line under the brand. The trigger keeps its 43 px height and one width on every view (s218), and from 541 px up nothing changed.
+- Ruling: two lines, not a hidden brand. Both lines are 16 px and fit the row the trigger already had, so nothing had to go. The "AUTO" prefix still gives way first; at 320 only the archive name needs that.
+- 5-phase audit (headless, Home, Lobby, Post Game Review and Active Match at nine widths, old against new): STRUCTURE - no box outside the trigger moved, except from 520 to 540, where the narrower trigger leaves room for a pill beside it, the header loses a row and the page moves up 42 px. No sideways scroll. TYPOGRAPHY - the brand goes from 20 px to 16 px, the floor, at 540 and under. HIT-TARGETS - 43 px tall, the 2 px focus ring and the open menu are as before, with forced colors on as well. ASCII - none added. HIERARCHY - the brand is white, the name under it in the accent colour.
+- The other cycle 980 candidate, the Lobby view scrolling sideways at 482 px and under, is the DUO PICKS champion names: RM-881, the queue lane's row. Not touched.
+- Guard: tests/snapshot_panels/test_view_name_whole_when_narrow_s144u1065.py.
+- Reverses if: the brand leaves the trigger, or the operator asks for a one-line header on narrow windows.
