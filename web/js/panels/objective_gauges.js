@@ -352,6 +352,8 @@ function dialName(d) {
 // Render one dial (pure). No untrusted strings flow in - key/label come
 // from our own constant maps, everything else is a number - so the markup
 // is safe to assemble directly.
+// S144-U-1064: a dial that reads "-" gets no arc. Its arc had zero length, and
+// round line ends paint a dot there, at 12 o'clock.
 function dialHtml(d) {
   const arc = (Math.max(0, Math.min(1, d.frac)) * OG_RING_C).toFixed(1);
   const eta = d.state === "up" ? "UP" : d.state === "none" ? "-" : fmtEta(d.etaS);
@@ -360,8 +362,8 @@ function dialHtml(d) {
     + ` data-og-alert="${d.alert || ""}" role="img" aria-label="${dialName(d)}">`
     + `<svg viewBox="0 0 88 88" width="88" height="88" aria-hidden="true">`
     + `<circle class="og-track" cx="44" cy="44" r="36"></circle>`
-    + `<circle class="og-arc" cx="44" cy="44" r="36"`
-    + ` stroke-dasharray="${arc} ${OG_RING_C}"></circle>`
+    + (eta === "-" ? "" : `<circle class="og-arc" cx="44" cy="44" r="36"`
+      + ` stroke-dasharray="${arc} ${OG_RING_C}"></circle>`)
     + `</svg>`
     + `<div class="og-inner"><div class="og-label">${d.label}</div>`
     + `<div class="og-eta${d.state === "up" ? " is-up" : ""}">${eta}</div>`

@@ -107,7 +107,7 @@ _CHARTS = {
               {"gpi-area": 1, "gpi-dot": 8, "gpi-ref-area": 1, "gpi-match-dot": 8,
                "gpi-spoke": 8}),
     "threats": ("active-match", "aram", _threats, {}),
-    "overlay": ("active-match", "sr", _threats, {"og-arc": 3, "og-track": 3}),
+    "overlay": ("active-match", "sr", _threats, {"og-arc": 2, "og-track": 3}),
     "planted": ("home", "sr", _planted, {"ps-dial-track": 1, "ps-dial-fill": 1}),
     "curves": (None, None, None, {"spk-ally": 1, "spk-enemy": 1, "dsw-line": 1}),
 }

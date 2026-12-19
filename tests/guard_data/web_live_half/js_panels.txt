@@ -71,7 +71,7 @@ a9f3673e65b74f17226cd0de1293da49710c7c2c1e762621ebc982c94ea36536  web/js/panels/
 
 b152ced1c4f92b9bc46e74059d102c728fa57dacb3415f6d853107cc41dad850  web/js/panels/objective_chips.js
 
-379c1b7ac13da745a01ed54f94bc701b65e3b46aa8e31a32812be48bcb91c8ee  web/js/panels/objective_gauges.js
+a26c4fce982ec3d5e3c184bc1abfb6409409c5fcd923b3d5a07be6757b80d570  web/js/panels/objective_gauges.js
 
 8c896a6b37bd0bdffc5e17e9b8fd423ffc779eb1a9f1891bea253146b72fd86c  web/js/panels/op_score.js
 

@@ -9966,3 +9966,14 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Sibling sweep: text whose look differs by hue was listed on the S144-U-1047 page cases with forced colors off. No other text there needs its hue to be understood: the words, signs or numbers already differ, or the pick has its own mark.
 - Guard: tests/snapshot_panels/test_strength_strip_in_high_contrast_s144u1063.py.
 - Reverses if: the cells show their words in every theme.
+
+### S144-U-1064 (s144 uiux cycle 987, 2026-12-19) - an overlay objective dial with no timer paints an empty ring
+
+- Filed in cycle 986 from the source, measured here on the rendered overlay.
+- Defect (headless, overlay, forced colors off and on): a dial that reads "-" still drew its arc, with a length of zero. The arc has round line ends, so a coloured dot stood at 12 o'clock, like a timer that had just started. ELDER showed it in every game until a Dragon Soul was taken, and DRAKE from then on.
+- Fix: web/js/panels/objective_gauges.js leaves the arc out when the centre reads "-". That includes a time past 99:59, which the dial also prints as "-".
+- Ruling: the round ends stay. A dial that is counting or up looks as it did, so a timer at its very start still shows its dot.
+- Sibling sweep: the rating dial (web/js/panels/player_snapshot.js) already draws no fill at zero, and no other ring in web/js has round ends.
+- 5-phase audit (headless, normal theme and High Contrast in both palettes): STRUCTURE - no dial moves or changes size. TYPOGRAPHY - no text changed. HIT-TARGETS - none. ASCII - none added. HIERARCHY - an empty ring is quieter than one with a timer.
+- Guard: tests/snapshot_panels/test_objective_dial_no_timer_no_arc_s144u1064.py.
+- Reverses if: the operator asks for a mark at the top of an empty ring.

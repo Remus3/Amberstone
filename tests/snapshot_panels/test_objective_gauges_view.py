@@ -104,12 +104,13 @@ def test_gauges_render_live_sr_state(mock_server, pw_browser):
                 "el => el.textContent")
             assert txt == eta, f"{key} ETA {txt!r} != {eta!r}"
 
-        # Ring arc carries the per-objective doctrine hue.
-        for key, hue in _HUES.items():
+        # Ring arc carries the per-objective doctrine hue. ELDER has no timer
+        # yet, so no arc (S144-U-1064); the soul test below reads its hue.
+        for key in ("drake", "baron"):
             stroke = _css(
                 page, f'#am-obj-gauges .og-dial[data-obj="{key}"] .og-arc',
                 "stroke")
-            assert stroke == hue, f"{key} arc stroke {stroke!r} != {hue!r}"
+            assert stroke == _HUES[key], f"{key} arc stroke {stroke!r}"
 
         # ovx-widget field registration at its ambient default.
         assert page.eval_on_selector(
@@ -173,6 +174,9 @@ def test_gauges_soul_driven_elder_paints(mock_server, pw_browser):
                 f'#am-obj-gauges .og-dial[data-obj="{key}"] .og-eta',
                 "el => el.textContent")
         assert got["elder"] == "4:20", got
+        stroke = _css(
+            page, '#am-obj-gauges .og-dial[data-obj="elder"] .og-arc', "stroke")
+        assert stroke == _HUES["elder"], f"elder arc stroke {stroke!r}"
         assert got["drake"] == "-", got
         # S144-T-875: an untaken Baron stays UP past 20:00 until a take
         # (core/event_callouts RM-305), never "-" 30s after it spawned.
