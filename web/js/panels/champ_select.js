@@ -1958,6 +1958,10 @@ function _csvComputeSig(cs, mode, myCid, myName) {
     // RM-1202: the Arena pane renders cs.augments, so a new offer, a new
     // round or a filled slot must clear the gate too.
     _csvAugSig(cs.augments),
+    // S144-U-1068 / -1070: the Arena roster and the ARAM bench are drawn too,
+    // and either can change while both teams stay the same.
+    `teams:${JSON.stringify(Array.isArray(cs.arena_teams) ? cs.arena_teams : [])}`,
+    `bench:${JSON.stringify(Array.isArray(cs.bench) ? cs.bench : [])}`,
     `spells:${mySpells}`,
     `ds:${dsKey}|usr:${userKey}|arch:${archKey}|adapt:${adaptCount}|ccbe:${ccBlendedCount}|ccp:${ccCondCount}|pbw:${pbwCount}|cnt:${counterCount}`,
     verdictKey,

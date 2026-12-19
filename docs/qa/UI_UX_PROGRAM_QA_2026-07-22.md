@@ -10000,3 +10000,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - 5-phase audit (headless, eight widths from 1920 to 320): STRUCTURE - the line was already there, so no row is added. TYPOGRAPHY - no size changed, and "Ally 18" is whole at every width. HIT-TARGETS - the cell holds no control. ASCII - none added. HIERARCHY - the label keeps its dim tone under the white champion name.
 - Guard: tests/snapshot_panels/test_arena_duo_summoner_label_s144u1066.py.
 - Reverses if: the server puts the label on the sub-team cell itself (that one already wins), or the operator drops the line.
+
+### S144-U-1068 / S144-U-1070 (s144 uiux cycle 990, 2026-12-19) - a changed Arena roster or ARAM bench is painted
+
+- S144-U-1068 was filed in cycle 989 from the source and is measured here. S144-U-1070, the ARAM bench, was found while every payload field the view draws was compared with the render gate.
+- Defect: Champ Select skips a render while nothing it watches has changed, and it watched neither the Arena sub-teams nor the ARAM bench. When only one of those changed, the old enemy cards, duo cells or bench stayed until something else moved. A stale bench cell is also a live button: it asks the client for a champion that is gone.
+- Fix, web/js/panels/champ_select.js: the gate reads both lists whole. The same lists again still skip the render.
+- Ruling: the whole list, not picked fields. The server sends only ids, a name and a flag, and a hand-picked key is what left these two out.
+- Ruling: bench order counts, because the cells are drawn in that order.
+- Left alone: the seconds in the line under the title stay out of the gate on purpose (s209). The header timer counts down.
+- How often the League client sends such a change alone was not measured. That needs a live lobby.
+- 5-phase audit (headless, 1920x920, Arena and ARAM): STRUCTURE - no markup or CSS changed, no scroll either way, and no text cut with a full, short or empty list. TYPOGRAPHY - none changed. HIT-TARGETS - a bench cell is 119 x 58 px; keyboard focus stays on its bench cell when the bench changes, and moves to the cell in its place when that champion leaves. ASCII - none added. HIERARCHY - unchanged.
+- Guard: tests/snapshot_panels/test_champ_select_late_roster_and_bench_s144u1068.py.
+- Reverses if: the server starts sending a value in either list that changes on every tick.
