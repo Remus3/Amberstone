@@ -581,6 +581,48 @@ _WS_STUB = """
 })();
 """
 
+# RM-2228 / RM-2229: the live champ-select loop re-renders on its own clock
+# (every rc:champion-tags-ready / rc:lol-descriptions-ready / fetch landing
+# calls _csvScheduleRender, web/js/panels/champ_select.js), and a render
+# replaces the card innerHTML or hides a card whose cached payload is gone. A
+# test that paints a card by hand and reads it in a LATER call, or that holds
+# an element handle across a Playwright wait, loses to that re-render on a
+# slow shard (hosted CI shard 5 and 6, runs 50428306504 / 50463537810) while
+# it passes on a quiet dev box. This starts the same re-render at a fixed
+# rate so a test can prove it survives the race instead of hoping to win it.
+LIVE_RERENDER_CHURN_JS = """(period) => {
+  if (window.__rcChurn) clearInterval(window.__rcChurn);
+  window.__rcChurn = setInterval(() => document.dispatchEvent(
+    new CustomEvent('rc:champion-tags-ready')), period);
+}"""
+
+STOP_LIVE_RERENDER_CHURN_JS = """() => {
+  if (window.__rcChurn) clearInterval(window.__rcChurn);
+  window.__rcChurn = 0;
+}"""
+
+
+def element_screenshot(page, selector, path):
+    """Screenshot the element `selector` matches NOW, holding no element handle.
+
+    Locator.screenshot resolves the element once, then waits for it to be
+    stable (two equal frames); a live re-render that replaces the element in
+    that window raises "Element is not attached to the DOM" (RM-2229), and a
+    retry loses the same race again while the re-render keeps going (measured:
+    five re-queries all failed under a 20 ms re-render). One evaluate scrolls
+    the element in and reads its box, and the shot clips the page to that box,
+    so no handle outlives the call and a replaced element is shot as the
+    replacement.
+    """
+    box = page.evaluate(
+        """(sel) => {
+          const el = document.querySelector(sel);
+          el.scrollIntoView({block: 'center', inline: 'center'});
+          const r = el.getBoundingClientRect();
+          return {x: r.x, y: r.y, width: r.width, height: r.height};
+        }""", selector)
+    page.screenshot(path=str(path), clip=box)
+
 
 # RM-1974c: Playwright's sync API keeps its own event loop as the main
 # thread's asyncio running-loop marker between calls
