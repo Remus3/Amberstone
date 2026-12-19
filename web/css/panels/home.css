@@ -721,6 +721,25 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   color: var(--dim);
 }
 
+/* S144-U-1093: another mode tab was picked and its summary is not here yet
+ * (main.js _homeMarkWaiting). The old tab's data is hidden but keeps its
+ * room, so nothing moves; Find Match and every title stay. The line takes no
+ * room (absolute). Guard:
+ * tests/snapshot_panels/test_home_tab_waits_for_its_summary_s144u1093.py */
+#home-overlay [aria-busy="true"] :is(.home-hero-bg, .home-hero-sub, .home-rank-wl,
+  .home-hero-chip-row, .home-coach-pick-body, .home-recent-list,
+  .home-week-chart) { visibility: hidden; }
+#home-overlay [aria-busy="true"] :is(.home-coach-pick-body, .home-recent-list,
+  .home-week-chart) { position: relative; }
+#home-overlay [aria-busy="true"] :is(.home-coach-pick-body, .home-recent-list,
+  .home-week-chart)::before {
+  content: "loading...";
+  visibility: visible;
+  position: absolute; inset: 0 0 auto;
+  font-size: var(--fs-sm); line-height: 2; text-align: center;
+  color: var(--dim);
+}
+
 /* HIST1: a populated Session / History match row is clickable - it
  * opens that match's detached historical PGR. Affordance only; the
  * wiring lives in main.js (_wireMatchRowToHistoricalPgr). */

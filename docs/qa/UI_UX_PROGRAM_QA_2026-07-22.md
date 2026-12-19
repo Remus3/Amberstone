@@ -10211,3 +10211,15 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - FUTURE: the Home mode tabs have the same gap for RECENT 3, THIS WEEK, the last-20 strip and the hero numbers. From the code, not measured. An /api/history request that never answers now reads "loading..." until another scope is picked or the view is opened again.
 - Guard: tests/snapshot_panels/test_history_scope_waits_for_its_sessions_s144u1091.py.
 - Reverses if: the sessions of every scope come in one answer.
+
+### S144-U-1093 (s144 uiux cycle 1009, 2026-12-19) - Home never shows one mode's games under another mode's tab
+
+- Defect: picking a mode tab on Home (ALL, SR, ARAM, ARENA) moves the tab at once and then asks /api/home/summary. Until that answer came, RECENT 3, THIS WEEK, Tonight's Pick, the last-20 strip, the hero line, the CS / MIN chip and the champion behind the hero were still the mode before's. Reproduced headless with the answer held back. Only the snapshot card was reset at the pick (S144-U-1001).
+- Fix: web/js/main.js `_homeMarkWaiting` marks the hero, the pick and the two lists aria-busy at the pick of a tab that is not the one on the page. web/css/panels/home.css hides the old data, keeps its room and reads "loading..." in both lists and in the pick.
+- Ruling: this is the rule History has (S144-U-1091). Going back to the tab on the page shows it at once. The 20 s refresh, and the retry of a tab that did not load, hide nothing. Find Match, the tabs and every title stay.
+- When the answer lands the parts take the new mode's size, and a mode with no pick drops the pick card, as before.
+- 5-phase audit (headless, 1920x920, 923x1280, 480x900 and 320x900; drawn and waiting): STRUCTURE - every box from the hero down is the same, no sideways scroll. TYPOGRAPHY - "loading..." is 18 px. HIT-TARGETS - none added; the old cards and the pick's name cannot be clicked or focused. ASCII - none added. HIERARCHY - titles stay, the line is in the dim text colour, and it takes the system text colour in Windows High Contrast.
+- FUTURE: before the very first answer the hero line reads "no games yet today", which is the authored text in web/index.html, not an answer. From the code, not measured.
+- FUTURE: a summary request that never answers now reads "loading..." until a tab is picked again, because the 20 s refresh waits for the request that is out. Before, the old mode stayed on screen. No timeout was added.
+- Guard: tests/snapshot_panels/test_home_tab_waits_for_its_summary_s144u1093.py.
+- Reverses if: the summaries of every mode come in one answer.

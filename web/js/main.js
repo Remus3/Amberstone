@@ -4979,6 +4979,15 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // failed tab switch never leaves the previous tab's card (rank unknown).
     _renderHomeSnapshot(_HOME.modeTab, null);
   }
+  // S144-U-1093: a tab pick asks for its summary, and until the answer lands
+  // the hero, the pick and the two lists only keep the room of the tab before
+  // (home.css, aria-busy), so its games never stand under the new tab. Set at
+  // a pick only: the 20 s refresh and the retry of a failed tab hide nothing.
+  // Guard: tests/snapshot_panels/test_home_tab_waits_for_its_summary_s144u1093.py.
+  function _homeMarkWaiting(on) {
+    document.querySelectorAll("#home-hero, #home-combo, #home-overlay .home-body")
+      .forEach((el) => { el.ariaBusy = on ? "true" : null; });
+  }
   function _homeFetchAndRender() {
     if (_HOME.fetching) return;
     _HOME.fetching = true;
@@ -5007,6 +5016,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       .then((data) => {
         if (gen !== _HOME.gen) return;  // superseded - never paint stale data
         _HOME.fetching = false;
+        _homeMarkWaiting(false);
         if (!data || !Array.isArray(data.recent)) { _homeFetchFailed(); return; }
         _HOME.lastFetchAt = Date.now();
         _HOME.paintedTab = tab;
@@ -5056,6 +5066,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (overlay) overlay.dataset.modeTab = tab;
     // S144-U-1001: reset the snapshot card at the pick, not two replies on.
     _homeSnapshotForTab(tab, document.getElementById("home-snapshot-card"));
+    _homeMarkWaiting(_HOME.paintedTab !== undefined && _HOME.paintedTab !== tab);
     _HOME.fetching = false;
     _HOME.lastFetchAt = 0;
     _homeFetchAndRender();
