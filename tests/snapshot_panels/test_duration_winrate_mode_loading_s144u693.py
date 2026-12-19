@@ -34,11 +34,23 @@ mount's paint, its text, the selected mode button, the tabpanel's
 aria-busy / aria-labelledby and the focused control. No pixels. The good
 answers are the measured mock payloads (S144-U-567); no game, match or
 player id anywhere (RM-906).
+
+S144-Q-524: every step waits for the answers it asked for, not a fixed time;
+the failure test also runs with each answer kept back 1500 ms ("held").
 """
 import json
 from pathlib import Path
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    settle_answers,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
+
+_HOLD_MS = 1500
 
 _ROOT = Path(__file__).resolve().parents[2]
 _MOCK = _ROOT / "web" / "data" / "ui_mock"
@@ -93,16 +105,19 @@ class _Tab:
     in ask order ("ok" | "fail" | "park"); past the list every ask is
     answered ok. "park" holds the request for release_ok()."""
 
-    def __init__(self, mock_server, pw_browser, verdicts, wait_first=True):
+    def __init__(self, mock_server, pw_browser, verdicts, wait_first=True,
+                 hold_ms=0):
         self.verdicts = verdicts
+        self.hold_ms = hold_ms
         self.hits = {"aram": 0, "sr": 0, "arena": 0}
-        self.parked = []
+        self.parked = {}  # ordinal of the request -> (mode, route)
         self.errors: list[str] = []
         mock_server._store["data"] = {}
         self.ctx = pw_browser.new_context(
             ignore_https_errors=True, viewport={"width": 1920, "height": 920})
         page = self.page = self.ctx.new_page()
         page.add_init_script(_WS_STUB)
+        page.add_init_script(WATCH_ANSWERS)
         page.add_init_script(
             "document.addEventListener('rc:champs-ready', () => {"
             " window.__s144u693Ready = true; });")
@@ -130,8 +145,10 @@ class _Tab:
         n = self.hits[mode]
         verdict = seq[n - 1] if n <= len(seq) else "ok"
         if verdict == "park":
-            self.parked.append((mode, route))
+            self.parked[sum(self.hits.values()) - 1] = (mode, route)
             return
+        if self.hold_ms:
+            self.page.wait_for_timeout(self.hold_ms)
         if verdict == "fail":
             route.fulfill(status=503, content_type="application/json",
                           body=json.dumps({"ok": False,
@@ -145,33 +162,34 @@ class _Tab:
             if self.hits[mode] >= want:
                 break
             self.page.wait_for_timeout(50)
-        self.page.wait_for_timeout(300)
+        self.answered()
+
+    def answered(self):
+        settle_answers(self.page, "/data/ui_mock/duration_winrate", self.parked)
 
     def release_ok(self):
-        mode, route = self.parked.pop(0)
+        mode, route = self.parked.pop(min(self.parked))
         route.fulfill(status=200, content_type="application/json",
                       body=_BODY[mode])
-        self.page.wait_for_timeout(400)
+        self.answered()
 
     def press_mode(self, mode):
         self.page.click(
             f"#bi-duration-mount .dw-mode-btn[data-dw-mode='{mode}']")
-        self.page.wait_for_timeout(300)
+        self.answered()
 
     def type_champion(self, name):
         self.page.focus("#bi-duration-mount .dw-champ-input")
         self.page.keyboard.type(name)
         self.page.keyboard.press("Enter")
-        self.page.wait_for_timeout(300)
+        self.answered()
 
     def read(self):
         return self.page.evaluate(_READ)
 
     def close(self):
-        try:
-            self.page.close()
-        finally:
-            self.ctx.close()
+        close_watched(self.ctx, self.page,
+                      [route for _, route in self.parked.values()])
 
 
 def test_a_pressed_mode_paints_loading_not_the_left_modes_chart(
@@ -246,9 +264,11 @@ def test_a_mode_pressed_back_while_its_answer_is_out_paints_loading(
     assert again["text"] == "Loading SR game-length stats...", again
 
 
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
 def test_a_mode_pressed_back_inside_its_failure_hold_off_says_unavailable(
-        mock_server, pw_browser):
-    tab = _Tab(mock_server, pw_browser, {"sr": ("fail",)})
+        mock_server, pw_browser, hold_ms):
+    tab = _Tab(mock_server, pw_browser, {"sr": ("fail",)},
+               hold_ms=hold_ms)
     try:
         tab.press_mode("sr")         # SR's answer fails: degraded
         failed = tab.read()
