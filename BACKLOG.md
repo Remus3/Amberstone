@@ -3967,9 +3967,51 @@ Cycle index (newest last). The rows were filed with provisional `S144-R-<nn>` id
   - **STILL OPEN.**
     - A squishy target (40 armor, 35 magic resist) on top of both changes: 50.1 / 37.0 (38.6 / 34.7) for all 15, against 46.1 / 37.3 (38.8 / 35.0). Better on one half only, so it is not part of this row.
     - AP assassins stay near chance. The carry scorer gives them 37.5 (40.2); whether that is more than luck was not tested.
-    - The three on-hit champions (Gwen, Kayle, Kog'Maw). Kayle opens with Guinsoo's Rageblade and Statikk Shiv (3%, 2%), although 93% own Nashor's Tooth and 83% Dusk and Dawn.
+    - The three on-hit champions (Gwen, Kayle, Kog'Maw). Kayle opens with Guinsoo's Rageblade and Statikk Shiv (3%, 2%), although 93% own Nashor's Tooth and 83% Dusk and Dawn. Answered in cycle 483 (S144-R-201).
   - **NOT MEASURED.** Owning an item says what players buy, not what wins. The lethality that Voltaic Cyclosword adds for 4 seconds is not counted.
   - **Reverses if:** S144-R-195 is struck, or the burst scorer starts to count timed item effects for every caller.
+- **Cycle 483 (run s144r483, PROBED 2026-12-18 at local main `34118951dd`, DS data patch 16.24.1, ENGINE 1.293.0, by re-ranking the item lists of S144-R-195 with one input of the on-hit scorer changed at a time, then rebuilding the class tables of Gwen, Kayle and Kog'Maw; same match cache and patch split as cycle 478; independent read-only verifier before commit).** Topic: the open question of cycle 482, why Kayle opens with Guinsoo's Rageblade and Statikk Shiv. Shares below are players of 16.18 to 16.21 who own a planned item, first two / all five, class `mixed`, with 16.1 to 16.17 in brackets.
+  - **ANSWER.** The second item is wrong because of rows already filed: with S144-R-177, S144-R-180, S144-R-182 and S144-R-183 in, Nashor's Tooth (93% own it) takes the place of Statikk Shiv (2%). Kayle 2 / 38 (8 / 39) -> 48 / 38 (51 / 39), random pick 27 (29). Kog'Maw 17 / 10 (22 / 16) -> 17 / 36 (26 / 34), random 20 (20). Gwen stays at 51 / 47 (56 / 46), random 35 (36). S144-R-177 alone does not do it for Kayle.
+  - Guinsoo's Rageblade (3% own it) stays first for Kayle in every variant of the on-hit scorer but one (the ability half times 7, with both parts of S144-R-201). As one item at level 11 it adds 54.9 damage per second against 42.2 for Nashor's Tooth, and the filed rows widen that. The two new rows below do not change it either.
+  - The samples are small: Kayle 154 players (320), Gwen 364 (513), Kog'Maw 386 (664).
+- **S144-R-201 OPEN (Tier-2, medium: `agents/daemon_slayer/dps.py`, `agents/daemon_slayer/_passive_damage_overrides.py`, `agents/daemon_slayer/_passive_as_overrides.py`, `agents/daemon_slayer/onhit_dps.py`, tests; `ENGINE_VERSION` bump, build-order tables regenerated and a DS `:8860` restart; build after S144-R-182 and S144-R-183, together with S144-R-202; lane 6; gated: none) - the engine leaves out Kayle's passive: from level 11 every attack also sends a wave of fire that deals 20 to 41 (+10% bonus AD) (+25% AP) magic damage, and five stacks give her 30% (+5% per 100 AP) attack speed. With Nashor's Tooth, Dusk and Dawn and Rabadon's Deathcap at level 16 her damage per second is 213 instead of 308.**
+  - **LIVE EFFECT TODAY: yes.** Kayle is ranked by the on-hit scorer, which counts only the on-hit part of her E (35 +10% bonus AD +20% AP). The wave has the larger AP ratio of the two.
+  - **GROUND TRUTH, PROBED.**
+    - CommunityDragon 16.24, `KaylePassive`: `PassiveWaveDamage` is 20, +3 per level from level 12, + 0.25 AP + 0.10 bonus AD (Arena 0.17 and 0.07). `EnrageASPerStack` 6, `EnrageMaxStacks` 5, `LevelForPassiveRank2` 11, `LevelForPassiveRank3` 16.
+    - The ability file of the engine has the same text, with the 1% attack speed per 100 AP per stack. Its `damage_blocks` for the passive is empty, so no damage scorer sees it.
+    - No row for Kayle in `_PASSIVE_AS_OVERRIDES` (only Irelia, Jax, Ezreal and Volibear), and no row ("Kayle", "P", 0) in `_PASSIVE_DAMAGE_OVERRIDES`.
+  - **A TEST NOTE THAT MISLEADS.** `test_passive_damage_exhausted_scans_s144d347.py` lists Kayle P under `_PER_STACK_NOT_TARGET_DAMAGE`. That is right for the stacks (they give attack speed), but the same passive has the wave. The list is not a decision against it.
+  - **EFFECT, PROBED in-process** (the unpatched run reproduces all 36 shipped cells of the three champions).
+    - On-hit damage per second, 2000 health, 80 armor, 60 magic resist, today -> wave -> wave and attack speed. Level 11: no items 48.5 -> 57.5 -> 62.4, Nashor's Tooth 90.7 -> 116.5 -> 124.3, with Dusk and Dawn 143.0 -> 182.7 -> 192.1. Level 16 with Rabadon's Deathcap as well: 213.2 -> 290.3 -> 307.7.
+    - In the ranking without a list at level 11, Nashor's Tooth goes from 6th to 5th, Dusk and Dawn from 11th to 8th, Rabadon's Deathcap from 57th to 22nd.
+    - Tables, this row alone: 4 of Kayle's 4 cells on the Rift and 4 in ARAM, all by the set of items (Nashor's Tooth and Statikk Shiv come into 3, Yun Tal Wildarrows leaves 3), none in Arena, no first item. On top of S144-R-177, S144-R-180, S144-R-182 and S144-R-183: 3, 3 and 0.
+    - With the lists and the four filed rows: 48 / 38 (51 / 39) -> 48 / 40 (51 / 41); Statikk Shiv leaves and Shadowflame comes in.
+  - **DEFAULT CHOSEN (the executing lane may tune).**
+    - A second entry for attacks, next to the on-hit one, that only counts from level 11. Full stacks, the convention the engine already uses for stacks in a long fight. The on-hit scorer passes `assume_passive_as_stacks` for Kayle only; the other four champions in that table are not ranked by it.
+    - One target. In the game the wave hits everyone in its path.
+  - **ACCEPTANCE.** Failing first: at level 10 the wave adds nothing; at level 11 without items it adds 9.0 damage per second to the figures above, and at level 16 it uses 35, not 20; the attack speed of five stacks is 30% at 0 AP and 35% at 100 AP. Gwen and Kog'Maw are identical. Then the figures above and the regenerated tables.
+  - **TRAPS.**
+    - The wave is sent on attack, not on hit. The second application of Guinsoo's Rageblade (S144-R-182) and of Dusk and Dawn (S144-R-183) must not repeat it. If it goes into the E entry, they will.
+    - Before S144-R-182 and S144-R-183 this row makes the planned build worse with the lists: 2 / 38 (8 / 39) -> 2 / 24 (8 / 26), because Dusk and Dawn drops out.
+    - From level 11 to 15 the wave needs five stacks first. At level 16 it is permanent.
+    - The text says that critical strikes change the wave. Not counted here.
+    - Arena has its own ratios; the registry has no mode (S144-R-164).
+    - 92 test files that name Kayle, the on-hit scorer or the two registries, with this row and S144-R-202 patched in: 3651 passed, 29 skipped, none failed.
+  - **MEASURED, NOT FILED: the same kind of gap for the other two.** Gwen's E gives 15 (+20% AP) on hit and up to 80% attack speed for 4 seconds; Kog'Maw's Q gives up to 25% attack speed all the time. At half uptime for Gwen's E, 4 of her cells change on the Rift, 4 in ARAM and 3 in Arena; for Kog'Maw's Q 1, 1 and 2. No first item changes. The shares stay the same today, and for Kog'Maw the five items get worse on top of the filed rows (17 / 36 -> 17 / 24). Gwen's uptime is a guess, because the first attack gives back part of the cooldown.
+  - **CLOSED NEGATIVES, do NOT re-open for these three with the lists.** Kayle's first two items stay at 2 (8) with: coherence 1.0 instead of 0.3, the ability half times 3 or 7 (the time base of RM-98), the measured enemy of S144-R-192, a squishy target, the carry scorer, `sort_by="efficiency"`. The mage, burst and bruiser scorers give Kayle 20 (24), below a random pick, and make Gwen worse.
+  - **Reverses if:** Riot changes the passive, or Kayle is no longer ranked by the on-hit scorer.
+- **S144-R-202 OPEN (Tier-2, low: `agents/daemon_slayer/dps.py`, tests; `ENGINE_VERSION` bump, build-order tables regenerated and a DS `:8860` restart; together with S144-R-201; lane 6; gated: none) - on-hit damage from a champion's own kit is counted at the attack speed of the item stats, while the same attacks are counted at the higher speed that stacking items give. So Guinsoo's Rageblade does not speed up Kog'Maw's W, Gwen's passive or Kayle's E. 18 of 36 build-order cells of these three change.**
+  - **LIVE EFFECT TODAY: yes**, for the three champions of the on-hit scorer. Others only when `apply_passive_damage` is switched on.
+  - **GROUND TRUTH, PROBED.** `compute_dps` writes the 32% stack bonus of Guinsoo's Rageblade, the Flurry of Yun Tal Wildarrows, rune attack speed and the kit stacks into `stats_for_rotation["as"]`. The kit part is `passive_aa_per_hit * eff_as` (`dps.py:1713`), and `eff_as` is `stats["as"]` (`:1528`), without them.
+  - **EFFECT, PROBED in-process.**
+    - On-hit damage per second at level 11, target as in S144-R-201, with Guinsoo's Rageblade: Kog'Maw 126.0 -> 133.9, Kayle 103.4 -> 108.9, Gwen 100.8 -> 104.0. With Yun Tal Wildarrows Kog'Maw 129.8 -> 131.7. With Nashor's Tooth or nothing: no change.
+    - Tables: 6 cells on the Rift, 5 in ARAM, 7 in Arena. Guinsoo's Rageblade takes the first place from Liandry's Torment in two Kog'Maw cells (`burst_heavy`, `poke`) on the Rift and the same two in ARAM. On top of S144-R-177, S144-R-180, S144-R-182 and S144-R-183: 2, 4 and 2 cells, 5 first items.
+    - With the lists the first two items and the five stay the same for all three, so the shares say nothing for or against it.
+    - With it, the attack speed stacks of S144-R-201 also count for the kit part: Kayle at level 16 with the three items there 307.7 -> 343.3.
+  - **DEFAULT CHOSEN.** Use `stats_for_rotation["as"]` for the kit part only. `raw_attack_dps` is a display value of the stat line and stays.
+  - **ACCEPTANCE.** Failing first: Kog'Maw at level 11 with Guinsoo's Rageblade gives 133.9; with Nashor's Tooth every number is identical; with `apply_passive_damage` off every number is identical. Then the regenerated tables.
+  - **TRAPS.** S144-R-182 adds extra applications to the same line; keep them per attack of the rotation. The tests are the 92 files of S144-R-201.
+  - **Reverses if:** the kit part moves into the rotation itself.
 
 ## Session 144 landing filings (2026-10-27) - RM-910..RM-953, indexed in ROADMAP NOW (the session 144 merger: the s134 lanes' provisional ids carried by the 77 landed lane commits, mapped by lane in landing order, ids ascending inside a lane; LEDGER 1938-1944)
 
