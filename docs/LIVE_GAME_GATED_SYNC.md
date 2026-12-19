@@ -190,6 +190,9 @@ is standing and never closes; no count moved.
 G2-36 was tagged BLOCKED ON WIRING and the G7-04 glance marked not takeable on 2026-12-19 (s144 lane
 gated cycle 306: both ask for a panel inside the coaching grid, which no view and not the overlay
 shows); both stay OPEN; no count moved.
+G5-03 got a new SURFACE and PREDICATE on 2026-12-19 (s144 lane gated cycle 307: the panel it named is
+in that same hidden grid, the boot shows in the Active Match BUILD rows, and no boot anvil is needed);
+it stays OPEN; no count moved.
 The 2026-08-12 `hz_choice_shadow` game_id row was filed as a SECOND "G3-14"; it is G3-16 since
 2026-10-24 and, like G6-04, was never in the 111 (its commit `0dc5dbd0d` did not touch this line).
 G5-11 (the focus-board Arena team layout, filed 2026-10-27 by s144 lane gated cycle 11) was never in
@@ -6403,8 +6406,9 @@ checkout. The three glance rows an ordinary Arena game reaches:
   frame whose `ts` is checked against `game_time_s`) lists items and none is Runaan's Hurricane; an
   empty or unrendered panel is NO RESULT, not a pass; if `augments_picked` lacks `DrawYourSword` while
   the HUD shows it, record the HUD-reconcile miss instead (the row's stated likelier cause).
-- **G5-03 boots mirror.** Pixel-only: needs a boot anvil to roll (none in 8 rounds 2026-07-04). The
-  G5-01 probe above prints `offered`, which names a boot anvil if one rolls; then capture the frame.
+- **G5-03 boots mirror.** Pixel-only, any Arena game, NO boot anvil needed (corrected 2026-12-19, s144
+  cycle 307): read the Ultimate Build row of the Active Match BUILD pane. Snippet and predicate are in
+  the row's SURFACE AND PREDICATE block below.
 Not readied this cycle: G5-05 / G5-06 / G5-08 (each needs a DS flag or a replay design first).
 (Cycle 6, 2026-10-25: G5-06 and G5-08 are now readied in their own rows below - G5-06 has a CHECK and
 a precondition, G5-08 a one-glance tooltip CHECK plus a "Not actually live-gated" CANDIDATE. G5-05 is
@@ -6530,6 +6534,38 @@ waits on the RM-875 wiring.)
   (`offered`), `coaches/arena_coach.py:908`. Cites that MOVED: the `main.js` item CDN retries are
   now `:2854-2856` and `:3716-3718` (were `:2868-2870` / `:3730-3732`); the `active_match.js` item
   retry is now `:3537-3544` (was `:3501-3508`). The live predicate above is unchanged.
+  **SURFACE AND PREDICATE CORRECTED (lane 9 PREP s144 cycle 307, 2026-12-19, source read at
+  `90f0c2c47`; S144-G-224; no game up; NOT a tick, nothing struck). This block REPLACES the cycle-97
+  predicate, which could not PASS.** (1) WRONG PANEL: "the rendered Arena build panel" of the three
+  blocks above is `#item-build` (`web/js/panels/item_build.js`). It sits in the top-level
+  `.coaching-grid` that `web/css/panels/header.css` hides in all 12 `VIEW_IDS` and `web/css/overlay.css`
+  hides in the overlay (same finding as G2-36, S144-G-222). The Arena coach's `item_build` names are
+  drawn only there. (2) RIGHT PANEL: the BUILD pane of Active Match (`#am-build-body`,
+  `_renderAmBuildBody`), which is also the overlay's `w-build` widget. Its Meta Build and Ultimate
+  Build rows come from `POST /api/build-order`; in Arena `core/build_order.py` `_select_boots` maps the
+  planned boot to its 22-prefixed id (`_BOOTS_ARENA_MIRROR`), and the row draws that id's icon.
+  (3) NO ANVIL NEEDED: the boot is planned, not offered. Ultimate Build is planned from an empty
+  inventory, so it holds one boot all game, except for Yuumi and Cassiopeia (`_BOOTSLESS_CHAMPS`).
+  (4) A BOUGHT BOOT IS NOT THE TEST: once any boot is owned, Meta Build plans no boot, and a bought boot
+  the planner did not choose shows in neither row. The old rule graded that FAIL; it would be a false
+  FAIL. (5) MEASURED headless, recorded Arena row plus the real planner with a stub item ranking, on the
+  dashboard at 1920x920 and the overlay at 1920x1080: no boot owned = `223006` in Meta and in Ultimate;
+  `223008` owned = no boot in Meta, `223006` still in Ultimate, `223008` in neither; `223006` owned = none
+  in Meta, `223006` marked owned in Ultimate. `#item-build` had no box in any of the six runs. The
+  Daemon Slayer row (`/api/ds-preview`) was not measured.
+  CHECK (Arena game, Active Match or the overlay open, console of the page the operator looks at):
+  `[...document.querySelectorAll('#am-build-body .bm-ult img')].filter(i => /\/item\/22(3005|3006|3008|3009|3020|3047|3111|3158)\.png/.test(i.src)).map(i => [i.src.match(/(\d+)\.png/)[1], i.alt, i.getClientRects().length > 0, i.complete && i.naturalWidth > 0])`
+  PREDICATE (stated before any game): PASS iff it returns one entry, its id is the 22-prefixed boot, its
+  name is that boot's name and both flags are `true`, and the operator sees that icon in the Ultimate
+  Build row. FAIL if the row has items but the list is empty (a missing boot, a bare 3xxx id, or the
+  lettered fallback tile) or a flag is `false`. NO RESULT if the row has no items (engine down, no
+  champion yet) or the champion is Yuumi or Cassiopeia. Record the returned list, the champion,
+  `game_time_s` and the time. CONTROL: with the `223006` icon blocked, the same snippet returned `[]`
+  and the row showed a "BG" tile. The harness serves stand-in icons, so the real picture stays the live
+  half. (6) AN EARLIER PASS EXISTS: `docs/history_notes.md` (2026-07-08 drain) says "D3 PASS (Arena boots
+  223008 DDragon icon)" and the row was never updated. It does not close this row: it gives no surface,
+  time or game clock, and `223008` (Gluttonous Greaves) is not a boot the planner can pick. A human may
+  still rule that it does.
 - **G5-04** (was D9) R74/DSV8 `assume_physical_burst` (Goredrinker 226630 Thirsting Slash, 175% base
   AD physical AoE active) - **PREMISE REWRITTEN 2026-07-18: the blocker is NOT "no prismatic rolled",
   it is WIRING.** SETTLED HEADLESS: the engine math is exact and leak-free. The measured burst delta
