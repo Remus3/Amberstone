@@ -33,8 +33,11 @@ mutual-exclusion lock live in `ops/loop/lanes.py:136-137` (`LANES = ("upgrade", 
   code, not lore: `ops/loop/lane_launcher.py:84` (`WORKTREE_BASE = <worktree-base>`, overridable via
   `RC_LANE_WORKTREE_BASE`) and `:145` (`rc-lane-<lane>`). `ops/loop/lanes.py:317` `_require_worktree` raises
   on an absent worktree. If the toplevel is `<repo>`, STOP and report; do not edit.
-- **A fresh worktree has no hooks.** `python scripts/install_hooks.py` first (CLAUDE.md hard rule:
-  `core.hooksPath` is LOCAL config and is not cloned). Then recall before building: `python
+- **Do NOT run `scripts/install_hooks.py` from the worktree.** Worktrees share `.git/config`, and that
+  installer rewrites `core.hooksPath` for every tree at once (`scripts/install_hooks.py`, the
+  `git config core.hooksPath .githooks` call). Hooks DO fire in a worktree, but they execute the MAIN
+  TREE's hook bodies; never treat a hook's PRESENCE as proof it fires (`tools/precommit_gate.py` is the
+  backstop). Then recall before building: `python
   tools/perseus_recall.py "<the item in your own words>"` - if a `settled` or `ledger` hit says CLOSED,
   report that instead of building.
 - **Read, do not re-derive:** `CLAUDE.md` (UI Fixture Ritual, Execution Efficiency R1-R11, Session Default,
