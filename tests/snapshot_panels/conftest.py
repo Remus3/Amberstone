@@ -10,6 +10,7 @@ Architecture:
 """
 import asyncio
 import base64
+import contextlib
 import functools
 import gc
 import json
@@ -732,47 +733,74 @@ def pw_finished_waiters() -> int:
     return sum(len(v) for v in found.values())
 
 
-# The walk of the live objects costs ~0.13 s at a million objects, too much
-# for two hooks on every test of a worker that has grown to millions. The
-# hooks walk once per test MODULE (and so find a sink created since) and
-# otherwise release only from the pending futures that walk found (a sink that
-# first appears mid-module waits for the next module); the walk is the
-# measurement in pw_finished_waiters(), which is what the session test reads.
+# The release never walks: a walk once per test file cost about 3 s each on a
+# worker of several GB (s202: about 75 percent of worker time). Every entry of
+# an awaited-by set that asyncio's Python code makes (wait, gather, shield,
+# TaskGroup, staggered) goes through `futures.future_add_to_awaited_by`, looked
+# up on the module at each call, so recording its first argument names every
+# possible sink as it becomes one, however and whenever it was created. (A
+# plain `await fut` is recorded by the C task step, which also discards it when
+# the task wakes, so it cannot leave a finished waiter.) The walk stays the
+# independent measurement in pw_finished_waiters().
 _PW_SINKS: "weakref.WeakSet" = weakref.WeakSet()
-_PW_SCANNED = {"module": None, "loop": None}
 
 
-def pw_release_finished_waiters(module=None) -> int:
-    """release_finished_waiters() for the session browser's loop; a changed
-    `module` (or loop) first re-walks the live objects for sinks."""
-    loop = _PW_SESSION.get("loop")
-    if loop is None or not hasattr(asyncio.Future, "_asyncio_awaited_by"):
-        return 0
-    if (module, loop) != (_PW_SCANNED["module"], _PW_SCANNED["loop"]):
+@contextlib.contextmanager
+def _record_awaited_futures():
+    """While open, every future this thread adds a waiter to is in _PW_SINKS
+    (weakly). Playwright's sync API runs its loop on the calling thread."""
+    original = getattr(asyncio.futures, "future_add_to_awaited_by", None)
+    if original is None:  # no awaited-by tracking: nothing can be held
+        yield
+        return
+    thread = threading.get_ident()
+
+    def recording(fut, waiter, /):
+        original(fut, waiter)
+        if isinstance(fut, asyncio.Future) and threading.get_ident() == thread:
+            _PW_SINKS.add(fut)
+
+    asyncio.futures.future_add_to_awaited_by = recording
+    try:
+        yield
+    finally:
+        asyncio.futures.future_add_to_awaited_by = original
         _PW_SINKS.clear()
-        _PW_SINKS.update(pending_futures(loop))
-        _PW_SCANNED.update(module=module, loop=loop)
+
+
+def pw_release_finished_waiters() -> int:
+    """release_finished_waiters() for the session browser's loop, from the
+    recorded futures only (no walk of the live objects)."""
+    loop = _PW_SESSION.get("loop")
+    if loop is None:
+        return 0
+    for fut in list(_PW_SINKS):
+        if fut.done() or fut.get_loop() is not loop:
+            _PW_SINKS.discard(fut)
     return release_finished_waiters(loop, _PW_SINKS)
 
 
 # RM-2132: release after every setup (a module-scoped fixture or the session
 # browser's own launch makes calls there) and after every teardown, so the
-# finished Tasks of one test never outlive it. Scoped by this conftest to the
-# snapshot_panels items, the only users of the session browser.
-# `specname`, because this module already defines pytest_runtest_setup (the
-# RM-2030 marker check above) and a second def of that name would replace it.
-# pytest registers a conftest hook only when its NAME starts with "pytest_"
-# (_pytest/config/__init__.py parse_hookimpl_opts), whatever its specname.
+# finished Tasks of one test never outlive it.
+# The scope is this folder, the only user of the session browser, and the
+# FUNCTION NAMES are what keeps it so: for an item elsewhere pytest drops this
+# conftest's hooks only where `hasattr(conftest, <hook name>)` holds (pluggy
+# subset_hook_caller). A hook registered by `specname` under another name is
+# not dropped and runs for every file of the worker, as the teardown one did
+# until s202. The setup hook can use `specname` (a second def of that name
+# would replace the RM-2030 marker check) only because that check carries the
+# plain name. Pinned by test_pw_waiter_release_no_heap_walk_rm2132.py.
 @pytest.hookimpl(hookwrapper=True, specname="pytest_runtest_setup")
 def pytest_runtest_setup_rm2132_release(item):
     yield
-    pw_release_finished_waiters(getattr(item, "module", None))
+    pw_release_finished_waiters()
 
 
-@pytest.hookimpl(hookwrapper=True, specname="pytest_runtest_teardown")
-def pytest_runtest_teardown_rm2132_release(item, nextitem):
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item, nextitem):
     yield
-    pw_release_finished_waiters(getattr(item, "module", None))
+    pw_release_finished_waiters()
 
 
 def pw_loop_marker_problem(current, expected) -> str | None:
@@ -820,7 +848,7 @@ def pw_browser():
         if os.environ.get("GITHUB_JOB") != "md-guards":
             raise RuntimeError("playwright is not installed")
         pytest.skip("playwright is not installed in the docs-guards job")
-    with sync_playwright() as pw:
+    with _record_awaited_futures(), sync_playwright() as pw:
         b = pw.chromium.launch(
             headless=True,
             args=["--no-sandbox", "--disable-dev-shm-usage"],
