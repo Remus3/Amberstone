@@ -10428,3 +10428,13 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Not covered: from 640 to about 660 px a synthetic week (12 games, three-digit kills and assists) takes a second line and the tiles drop 26 px. A machine without Segoe UI draws another font; with Arial, Verdana or Georgia a part can still take one more line. An answer with no pick still drops the pick card (S144-U-1095).
 - Guard: tests/snapshot_panels/test_home_keeps_its_place_narrow_s144u1098.py.
 - Reverses if: the page is served with the day's summary already in it.
+
+### S144-U-1115 (s144 uiux cycle 1025, 2026-12-19) - three tests read the page before, or not as, it is drawn
+
+- The page is right in all three; tests only, no file under web/ changed.
+- Cause 1, test_home_snapshot_card.py and test_last_match_view.py: the player-snapshot card draws "loading..." first (S144-U-1001 on Home, S144-U-1100 on the review), in the same mount and over a hidden copy of the dial. The tests waited for the mount, so they could read the copy (band "poor") instead of the answer. With both answers held 600 ms the old tests fail and the new ones pass.
+- Cause 2, test_home_portraits_write_once_s144u987.py: it counted a rebuild of RECENT 3 in image requests and wanted three. Chromium 160 (Playwright 1.66) draws an image the page already holds without asking again, no-store or not (measured: one request for four builds of one src), so only the new portrait is requested. Cycle 921 had measured a request per rebuilt card; the older browser was not run again.
+- Ruling: a test of the graded card waits for the graded card (no ps-is-empty), not for the mount.
+- Ruling: a rebuild is counted in nodes built, not in image requests. An empty image request log does not prove a still panel; a watch on its nodes and src does. The two guards that assert an empty log on a still feed (S144-U-986, S144-U-987) have that watch.
+- Checked by breaking the page: a rebuild on every tick, two rebuilds in one task and a hidden portrait each turn the portrait guard red.
+- Reverses if: the card gets a mount of its own for the waiting state, or a browser asks again for an image the page holds.

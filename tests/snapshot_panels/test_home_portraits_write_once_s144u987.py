@@ -23,12 +23,19 @@ The contract pinned here:
   the test fails as unmeasured): no champion portrait or item icon request,
   no node added to or removed from #home-recent-list, no src / alt write on
   the pick portrait, the same card nodes and the same text at the end;
-- positive control: a changed RECENT row rebuilds the cards once (one
-  portrait request per card), then holds; a changed Tonight's Pick writes
-  its src once (one request for the new champion), then holds;
+- positive control: a changed RECENT row rebuilds the cards once (three
+  cards built, all three portraits drawn), then holds; a changed Tonight's
+  Pick writes its src once (one request for the new champion), then holds;
 - another writer of the list (the did-not-load line a failed tab switch
   paints) re-arms the rebuild: the next good answer paints the cards back
   even though its rows equal the last ones drawn.
+
+S144-U-1115: a rebuild is counted in cards built, not in image requests.
+Chromium 160 draws an image the page already holds without asking for it
+again, no-store or not (measured headless: 1 request for 4 builds of one
+src), so a rebuild asks only for the portrait that is new. For the same
+reason an empty request log alone does not prove a still list: the node
+and src watch does.
 
 Champion names are public champion names; the routed live payloads reuse
 the ui_mock Home fixture's own rows. Synthetic values only (RM-906).
@@ -65,13 +72,20 @@ _TICKS = """(() => {
 # Buffer every write to the RECENT list and the pick portrait; mark the
 # start nodes so the end read can prove they are the same nodes.
 _WATCH = """(sel) => {
-  const st = window.__u987 = {n: 0, keys: {}};
+  const st = window.__u987 = {n: 0, keys: {}, built: 0};
   const ul = document.getElementById('home-recent-list');
   const img = document.getElementById('home-coach-pick-img');
   document.querySelectorAll(sel).forEach((c) => { c.__u987 = 1; });
   const note = (k) => { st.n++; st.keys[k] = (st.keys[k] || 0) + 1; };
-  new MutationObserver((recs) => { for (const r of recs) note('list:' + r.type); })
-    .observe(ul, {subtree: true, childList: true, characterData: true});
+  new MutationObserver((recs) => {
+    for (const r of recs) {
+      note('list:' + r.type);
+      // By class, not by sel: a card replaced in the same task has left the list.
+      for (const a of r.addedNodes) {
+        if (a.classList && a.classList.contains('home-recent-card')) st.built++;
+      }
+    }
+  }).observe(ul, {subtree: true, childList: true, characterData: true});
   new MutationObserver((recs) => {
     for (const r of recs) note('pick:' + r.attributeName);
   }).observe(img, {attributes: true, attributeFilter: ['src', 'alt']});
@@ -86,6 +100,11 @@ _PAINT = """(sel) => {
     champs: cards.map((c) => c.querySelector('.home-recent-champ').textContent),
     text: ul.textContent.replace(/\\s+/g, ' ').trim(),
     same: cards.map((c) => c.__u987 === 1),
+    drawn: cards.map((c) => {
+      const p = c.querySelector('img.home-recent-img');
+      const ok = p.complete && p.naturalWidth > 0 && p.style.visibility !== 'hidden';
+      return ok ? p.getAttribute('src').split('/').pop() : 'not drawn';
+    }),
     pickSrc: img.getAttribute('src'),
     pickAlt: img.alt,
   };
@@ -223,9 +242,12 @@ def test_changed_rows_rebuild_once_then_hold(mock_server, pw_browser):
     assert not pg.errors, f"JS errors: {pg.errors[:3]}"
     assert mid["champs"] == ["Ahri", "Kai'Sa", "Renata Glasc"], mid
     assert mid["same"] == [False, False, False], ("no rebuild ran", mid)
-    assert seen1["n"] > 0, seen1
-    portraits = sorted(u for u in fetched1 if u.endswith(".png") and not u[:-4].isdigit())
-    assert portraits == ["Ahri.png", "Kaisa.png", "Renata.png"], fetched1
+    assert seen1["built"] == 3, ("not one rebuild of three cards", seen1)
+    assert mid["drawn"] == ["Ahri.png", "Kaisa.png", "Renata.png"], mid
+    # The browser may draw the two it holds without asking (S144-U-1115).
+    portraits = sorted(u for u in fetched1 if not u[:-4].isdigit())
+    assert portraits.count("Ahri.png") == 1, fetched1
+    assert set(portraits) <= set(mid["drawn"]) and len(portraits) == len(set(portraits)), fetched1
     assert seen2["n"] == 0 and fetched2 == [], (seen2, fetched2)
     assert end["same"] == [True, True, True], end
 
